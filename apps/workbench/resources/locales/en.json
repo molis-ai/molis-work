@@ -14120,6 +14120,7 @@
     "workbench.sessions.error.search-unsupported": "This tool doesn’t support searching session contents.",
     "workbench.sessions.error.too-many-groups": "Choose up to {limit} folder groups at a time for filing suggestions.",
     "common.question.reask-draft": "Unsent answer draft",
+    "common.material.stopped-round": "Record of where the earlier turn stopped",
     "workbench.cli.install-next-memory": "The new Home asks before saving memories.",
     "workbench.cli.install-next": "Molis Work is installed. No projects were created. External tool settings and project files are unchanged. Connect tools, configure projects and install the background service separately. After connecting Codex or Claude Code, start a new session to load MCP and skills. Say “continue with Molis Work” to resume using session and folder links. You’ll be asked to choose if several projects match.",
     "workbench.cli.install-next-service": "If the background service is enabled, run service status first. For needs_repair, run service_install_command. Use service_restart_command only for running or unhealthy when you only need to reload changes. The installer leaves unknown processes running.",

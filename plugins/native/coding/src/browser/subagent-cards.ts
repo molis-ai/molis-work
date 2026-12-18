@@ -1,5 +1,5 @@
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
-import { codingRetryRequest } from "../continuation.js";
+import { codingRetryRequest } from "../retry-subagent.js";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { listArg, format, renderTaskAttemptBudget, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";

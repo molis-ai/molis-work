@@ -13245,6 +13245,7 @@
     "workbench.sessions.error.search-unsupported": "这个工具不支持直接搜索会话内容。",
     "workbench.sessions.error.too-many-groups": "一次最多为 {limit} 个目录组提供归属建议。请分批选择。",
     "common.question.reask-draft": "没交出去的回答草稿",
+    "common.material.stopped-round": "上一轮停下时的记录",
     "workbench.cli.install-next-memory": "新 Home 会先询问你是否保存记忆。",
     "workbench.cli.install-next": "Molis Work 已安装。没有创建项目，也没有修改外部工具配置或项目文件。接入工具、设置项目和安装常驻服务需单独操作。接入 Codex 或 Claude Code 后请新开会话，以载入 MCP 和技能清单。发送「继续用 Molis Work」后，系统会按会话和目录关联续接项目，多个候选时请你选择。",
     "workbench.cli.install-next-service": "已启用常驻服务时，先执行 service status。若为 needs_repair，执行 service_install_command。仅当状态为 running 或 unhealthy 且只需载入新内容时，执行 service_restart_command。安装器不会终止未知进程。",

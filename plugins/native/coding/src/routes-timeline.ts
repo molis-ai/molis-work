@@ -320,23 +320,9 @@ const ROUTES: RouteMaker[] = [
         const later = await Promise.all(snapshot.runs.slice(index + 1).map(entry => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, entry]).then(view => withRound(a.context, view))));
         if (!planContinuesAfterTalk(run, later)) throw codingErrors.invalid("Only the latest round can resume", { key: "coding.server.continue-latest" });
       }
-      const reviews = await codingActions(a.context, beforeWrite).invoke(agent.readRunReviews, [session, ref]);
-      // A receipt that cannot be read is reported as such, never skipped: the continuation must not overstate what ran.
-      const commands = await Promise.all((run.command_outputs ?? []).map(async command => {
-        try { return { call_id: command.call_id, output: await codingActions(context, beforeWrite).invoke(agent.readCommandOutput, [session, { run_id: ref.run_id, call_id: command.call_id }]) }; }
-        catch { return { call_id: command.call_id, output: null }; }
-      }));
       const plan = run.step_board && !run.step_board.terminal ? codingTaskBoardPlans(context, record.session_id, [run]).find(entry => entry.board && entry.revision) : undefined;
-      // A round that dispatched subtasks hands them on as facts; unreadable is said, never read as "none". A plan's
-      // subtasks count from every round of that plan, newest first: one finished two rounds ago must not be sent again.
-      const planRuns = plan && run.step_board
-        ? (await Promise.all(snapshot.runs.map(each => each.run_id === ref.run_id ? run : codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, each]).then(view => withRound(a.context, view)))))
-          .filter(each => each.step_board?.taskboard_id === run.step_board!.taskboard_id && each.step_board.plan === run.step_board!.plan).reverse()
-        : [run];
-      const withChildren = planRuns.filter(each => ["coordinator", "writers"].includes(each.frozen.role_id));
-      const subagents = withChildren.length
-        ? await Promise.all(withChildren.map(each => codingActions(a.context, beforeWrite).invoke(agent.listSubagents, [session, each.ref]))).then(lists => lists.flat(), () => null) : [];
-      const next = codingContinuation({ number: index + 1, run, reviews, commands, plan_unfinished: Boolean(plan), subagents });
+      // How the round goes on and what it shows; what the stopped round did, the Host states itself when the round starts (`resume: "from-stop"`).
+      const next = codingContinuation({ number: index + 1, run, plan_unfinished: Boolean(plan) });
       // A plan run in parallel goes on in parallel; any other plan continues as one execution round.
       return { ...next, continued_from: run.ref, ...(plan?.plan?.confirmed ? { intent: next.intent === "parallel" ? "parallel" : "execute",
         plan_revision: plan.plan.revision, plan_version_uuid: plan.plan.confirmed.version_uuid, continue_plan_of: run.ref.run_id } : {}) };

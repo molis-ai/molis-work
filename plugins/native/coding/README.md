@@ -150,7 +150,7 @@ Coding 的目标目录、当前约定/状态、进展保存和回执按 id 和�
 `coding.runs.control` 的本人补充由受保护 HTTP 的 `original_input: {input_id,text,use:"supplement"}` 信封证明；Host 剥离信封并绑定当前安装/动作，`key` 必须为 `send.<input_id>`。业务 `source` 不授予作者身份，无证明按 Host 输入。原话与拼接模型正文分别沿现 SDK 输入主人保存，重试复用同一键，不另建正文记录；初始输入仍用原有无 use 信封。验收见 `specs/ai-input-receipts/spec.md` MIX-IN-01–03。
 
 
-从断点继续只复制 AgentHost `continuation_task` 中已证明的精确子任务说明；raw `task` 留给历史查看。未知开场明确提示没有带入，不隐去子任务身份、状态或普通 assistant 结果。主会话摘要仍以 App 已保存 task 与合法对话形成，不能因历史归因拒绝而改用 raw SDK 历史兜底。见 `tests/coding-continuation.test.ts`、`tests/prologue-subagents.test.ts`。
+从断点继续时，页面只指明接哪一轮（`continued_from` 加 `resume: "from-stop"`）：新一轮的任务原样是那一轮的原任务（按开轮记录读出），上一轮做了什么由 AgentHost 按自己的回执另给一份材料（[Prologue AI 手册](../../../docs/platform/PROLOGUE-AI.md)），其中子任务只带 `continuation_task` 中已证明的精确说明；raw `task` 留给历史查看。未知开场明确提示没有带入，不隐去子任务身份、状态或普通 assistant 结果。主会话摘要仍以 App 已保存 task 与合法对话形成，不能因历史归因拒绝而改用 raw SDK 历史兜底。见 `tests/coding-continuation.test.ts`、`tests/agent-continuation-facts.test.ts`、`tests/prologue-subagents.test.ts`。
 
 本人归档/恢复继续使用 `coding.sessions.update` 的 archive 布尔值：原忙碌/恢复检查后先 SDK archive 再业务归档；恢复先业务位再原 SDK restore。草稿没有 Runtime 映射时只改业务位。两侧失败保留实际状态，由本人明确再选，不反向补偿。`coding.sessions.list`/`GET /sessions` 是本人严格分页目录，按平台分页原语收 `cursor`、`page_size`（不写时为 50，不设上限），回 `items`、`next_cursor`；游标绑定项目、归档选择和原排序位置，不读取 Run 正文；刷新时一次读回已显示的条数，列表不缩回第一页；原目录的已归档切换和恢复使用同一 owner 入口。
 

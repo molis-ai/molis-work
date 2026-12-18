@@ -168,13 +168,14 @@ export async function continueRound(page: Page, runId: string | null, reask?: { 
     const chosen = s.intent;
     const next: ContinuationRead = reask || runId === null ? { intent: chosen } : await api<ContinuationRead>(page, sessionPath(id, runId) + "/continuation");
     if (s.current !== id) return;
-    // A plan round continues on its own graph; everything else starts a fresh round with the Host's facts. The rest of a plan runs
+    // A plan round continues on its own graph; everything else starts a fresh round that the Host gives its own record of where the
+    // earlier one stopped (`resume: "from-stop"`); its task stays that round's own, read by the server. The rest of a plan runs
     // the way the person picks now: steps left after subtasks (such as running the tests) may need execution rather than another round of parallel writers.
     const intent = next.continue_plan_of && ["execute", "parallel"].includes(chosen) ? chosen : next.intent;
     // A parallel round goes on with the directories it was given; the saved split is what those subtasks used.
     const selection = currentSelection(page, id);
     if (intent === "parallel") selection.writer_assignments = structuredClone(s.configurations.get(id)?.writer_assignments || []);
-    await startRound(page, id, next.task, intent, modelValue, selection, { ...noticeFields(next.material_notice_offsets), ...(next.continue_plan_of ? { plan_revision: next.plan_revision, plan_version_uuid: next.plan_version_uuid, continue_plan_of: next.continue_plan_of } : {}), ...(next.continued_from ? { continued_from: next.continued_from, ...(next.line ? { continuation_line: next.line } : {}) } : {}), ...(reask ? { reask } : {}) });
+    await startRound(page, id, undefined, intent, modelValue, selection, { ...(next.continue_plan_of ? { plan_revision: next.plan_revision, plan_version_uuid: next.plan_version_uuid, continue_plan_of: next.continue_plan_of } : {}), ...(next.continued_from ? { continued_from: next.continued_from, resume: "from-stop", ...(next.line ? { continuation_line: next.line } : {}) } : {}), ...(reask ? { reask } : {}) });
     if (!reask) status(page, uiText.text("coding.run.continued"));
     s.follow.resume();
     await refreshState(page);

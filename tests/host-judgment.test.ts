@@ -26,7 +26,10 @@ async function judgeWith(t: TestContext, answer: (input: PrologueTextInput) => P
     async completeTextResult(input: PrologueTextInput) {
       sent.push(input);
       await input.beforeDispatch?.();
-      return { state: "completed", run_ref: { kind: "run", id: "judgment", revision: 1 }, configuredModel: "judge", reportedModels: [], usage: [], value: "", ...await answer(input) };
+      const receipt = { state: "completed" as const, run_ref: { kind: "run" as const, id: "judgment", revision: 1 }, configuredModel: "judge", reportedModels: [], usage: [], attempts: [] };
+      const result = { ...receipt, value: "", ...await answer(input) };
+      input.onReceipt?.(receipt);
+      return result;
     },
     completeText: unexpected, generateImages: unexpected, evaluateTypeSafe: unexpected, probeModel: unexpected,
   }) as never }));
@@ -35,12 +38,14 @@ async function judgeWith(t: TestContext, answer: (input: PrologueTextInput) => P
 
 test("a judgment asks the default model once: the questions as the request, the material fenced as given, one listed key back per question", async t => {
   let checked = 0;
+  const receipts: string[] = [];
   const { judge, sent } = await judgeWith(t, () => ({ value: '{"keep":"yes","urgency":"2","why":"a deadline"}', structured: { keep: "yes", urgency: "2", why: "a deadline" } }));
-  const result = await judge({ questions: QUESTIONS, material: MATERIAL, beforeDispatch: () => { checked += 1; } });
+  const result = await judge({ questions: QUESTIONS, material: MATERIAL, beforeDispatch: () => { checked += 1; }, onReceipt: receipt => { receipts.push(receipt.run_ref.id); } });
 
   assert.deepEqual(result, { answers: { keep: "yes", urgency: "2" } });
   assert.equal(sent.length, 1);
   assert.ok(checked > 0, "the caller's own authority is checked before the send");
+  assert.deepEqual(receipts, ["judgment"], "the caller gets the call's receipt for its work record");
   const [input] = sent;
   assert.ok(input!.system?.includes(JUDGMENT_ANSWER.body));
   const at = input!.prompt.indexOf(UNTRUSTED_MATERIALS_NOTICE);
@@ -50,9 +55,11 @@ test("a judgment asks the default model once: the questions as the request, the 
     keep: { type: "string", enum: ["yes", "no"] }, urgency: { type: "string", enum: ["0", "1", "2"] } } });
 });
 
-test("decision 70: an answer that does not pick a listed key for every question is handed back as it came", async t => {
-  const { judge } = await judgeWith(t, () => ({ kept: "structure_invalid", value: "Probably worth keeping." }));
-  assert.deepEqual(await judge({ questions: QUESTIONS, material: MATERIAL }), { answers: null, reply: "Probably worth keeping." });
+test("decision 70: an answer that does not pick a listed key for every question is handed back as it came, saying why", async t => {
+  const prose = await judgeWith(t, () => ({ kept: "structure_invalid", value: "Probably worth keeping." }));
+  assert.deepEqual(await prose.judge({ questions: QUESTIONS, material: MATERIAL }), { answers: null, kept: "structure_invalid", reply: "Probably worth keeping." });
+  const cut = await judgeWith(t, () => ({ kept: "truncated", value: '{"keep":"ye' }));
+  assert.deepEqual(await cut.judge({ questions: QUESTIONS, material: MATERIAL }), { answers: null, kept: "truncated", reply: '{"keep":"ye' });
 });
 
 test("decision 91: a material too long for the window is sent whole, to be read on demand", async t => {

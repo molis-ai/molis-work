@@ -9,13 +9,13 @@ import { hostTextGeneration, textModelRequired, type HostTextGeneration } from "
  * stays its callers' own optional route.
  */
 export function hostJudgment(homeDirectory: string, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory })): AgentJudgment {
-  return async ({ questions, material, signal, beforeDispatch }) => {
+  return async ({ questions, material, signal, beforeDispatch, onReceipt }) => {
     const generate = generation();
     if (!generate) throw textModelRequired();
     const input = judgmentInput({ questions, material });
     const prompt = preparePrompt(homeDirectory, { ...JUDGMENT_ANSWER, data: input.text, material_notice_offsets: input.material_notice_offsets });
     const reply = await generate(prompt.user, promptRequest(prompt, { structured: judgmentStructure(questions),
-      ...(signal ? { signal } : {}), ...(beforeDispatch ? { beforeDispatch } : {}) }));
+      ...(signal ? { signal } : {}), ...(beforeDispatch ? { beforeDispatch } : {}), ...(onReceipt ? { onReceipt } : {}) }));
     // A withdrawn model or connection, or the caller's cancel, drops the answer (C-09).
     reply.validateResult();
     return judgmentResult(questions, reply);

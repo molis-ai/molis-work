@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import type { AssistantActivity } from "@molis-ai/molis-work-contracts/services/assistant";
-import { presentActivity } from "@molis-ai/molis-work-app-local-host";
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { presentActivity } from "../apps/local-host/src/assistant/assistant-service.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
 // STF-10 (specs/spatial-transfer): what the Assistant did in a plugin says where it went from and to, and the page showing that
 // conversation draws it, with restraint (D-5).
 
-const TODO = builtinPluginUuid("todo"), PAGES = builtinPluginUuid("pages");
+const TODO = randomUUID(), PAGES = randomUUID();
 const plugin = (plugin_id: string) => ({ kind: "plugin", plugin_id }), composer = { kind: "assistant-composer" };
 
 test("T-23 T-24 a read or write a plugin completed carries where it went; an unfinished, refused or platform step does not", () => {

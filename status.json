@@ -1,6 +1,6 @@
 {
   "revision": "02571f63537e08b7ae0e87c557a3061b9916e4e9",
-  "generatedAt": "2026-12-18T16:27:22Z",
+  "generatedAt": "2026-12-18T16:37:32Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -5110,15 +5110,17 @@
         "3400",
         "3410",
         "3421",
-        "3423"
+        "3423",
+        "3427"
       ],
       "openPrs": [
         "3421",
-        "3423"
+        "3423",
+        "3427"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3421 lane/91b-2-feed、#3423 lane/91b-2-goals。此前Schedule 已交付（两处原生时间控件换成页面时刻框与日历、状态字中性、已暂停行 data-dimmed；对话界面与 accepts_objects 按决定 84 豁免，归 125-4）。91B-2 其余插件另有 PR。",
+      "note": "开放 PR：#3421 lane/91b-2-feed、#3423 lane/91b-2-goals、#3427 lane/91b-2-inbox。此前Schedule 已交付（两处原生时间控件换成页面时刻框与日历、状态字中性、已暂停行 data-dimmed；对话界面与 accepts_objects 按决定 84 豁免，归 125-4）。91B-2 其余插件另有 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": [],

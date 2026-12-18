@@ -62,7 +62,6 @@ export function mountTodoWorkbench(root: HTMLElement): void {
         <div data-todo-reminder-rows></div>
       </section>
       <p class="todo-summary" data-todo-summary aria-live="polite"></p>
-      <p class="todo-note" data-todo-note role="status" aria-live="polite" hidden><span data-todo-note-text></span><button class="mw-btn mw-btn--link" type="button" data-todo-note-view hidden>${uiText("todo.note.view")}</button><button class="mw-btn mw-btn--link" type="button" data-todo-undo hidden>${uiText("todo.action.undo")}</button></p>
       <div class="todo-loading" data-todo-loading>
         <span class="mw-skeleton"></span><span class="mw-skeleton"></span><span class="mw-skeleton"></span>
       </div>
@@ -75,14 +74,17 @@ export function mountTodoWorkbench(root: HTMLElement): void {
       <div class="todo-rows" data-todo-rows role="listbox" aria-multiselectable="true" aria-label="${uiText("todo.list.label")}"></div>
       <button class="mw-btn mw-btn--ghost" type="button" data-todo-more hidden>${uiText("todo.action.load-more")}</button>
       <div class="todo-review" data-todo-review hidden></div>
-      <div class="todo-batch" data-todo-batch hidden role="toolbar" aria-label="${uiText("todo.batch.label")}">
-        <strong data-todo-batch-count></strong>
-        <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="done">${icon("check")}<span>${uiText("todo.action.complete")}</span></button>
-        <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="shift">${uiText("todo.batch.shift")}</button>
-        <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="today">${uiText("todo.batch.today")}</button>
-        <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="unplan">${uiText("todo.batch.unplan")}</button>
-        <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="archive" hidden>${uiText("todo.action.archive")}</button>
-        <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="clear">${uiText("todo.batch.clear")}</button>
+      <div class="todo-dock">
+        <p class="todo-note" data-todo-note role="status" aria-live="polite" hidden><span data-todo-note-text></span><button class="mw-btn mw-btn--link" type="button" data-todo-note-view hidden>${uiText("todo.note.view")}</button><button class="mw-btn mw-btn--link" type="button" data-todo-undo hidden>${uiText("todo.action.undo")}</button></p>
+        <div class="todo-batch" data-todo-batch hidden role="toolbar" aria-label="${uiText("todo.batch.label")}">
+          <strong data-todo-batch-count></strong>
+          <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="done">${icon("check")}<span>${uiText("todo.action.complete")}</span></button>
+          <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="shift">${uiText("todo.batch.shift")}</button>
+          <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="today">${uiText("todo.batch.today")}</button>
+          <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="unplan">${uiText("todo.batch.unplan")}</button>
+          <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="archive" hidden>${uiText("todo.action.archive")}</button>
+          <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="clear">${uiText("todo.batch.clear")}</button>
+        </div>
       </div>
     </div>
     <div class="plugin-stage-workspace todo-detail" data-todo-stage-workspace hidden>

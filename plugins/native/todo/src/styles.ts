@@ -36,7 +36,12 @@ export const TODO_STYLES = `
   .todo-reminder-later > summary { list-style: none; }
   .todo-reminder-later > summary::-webkit-details-marker { display: none; }
   .todo-reminder-later .mw-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 6; min-width: 140px; }
-  .todo-note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 4px; font-size: 12px; color: var(--muted); }
+  /* The foot of the list: the note about what was just done and the bar for the picked rows stay in view while the list scrolls,
+     and take no room above the rows, so a note never moves the next row from under the pointer. */
+  .todo-dock { position: sticky; bottom: 8px; z-index: 5; display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 8px; pointer-events: none; }
+  .todo-dock > * { pointer-events: auto; }
+  .todo-note { display: flex; align-items: center; gap: 8px; align-self: flex-start; max-width: 100%; margin: 0; padding: 6px 12px; border-radius: var(--r-card, 12px); background: var(--paper); box-shadow: var(--lift-3); font-size: 13px; color: var(--ink-soft); }
+  .todo-note[hidden] { display: none; }
   .todo-note.is-error { color: var(--red, var(--ink)); }
   .todo-loading { display: flex; flex-direction: column; gap: 8px; padding: 4px; }
   .todo-loading[hidden] { display: none; }
@@ -106,7 +111,7 @@ export const TODO_STYLES = `
     .todo-candidate { grid-template-columns: 32px minmax(0, 1fr); }
     .todo-candidate-actions { grid-column: 2; justify-content: flex-start; }
   }
-  .todo-batch { position: sticky; bottom: 8px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 8px; padding: 6px 8px; border-radius: var(--r-card, 12px); background: var(--paper); box-shadow: var(--lift-3); }
+  .todo-batch { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 6px 8px; border-radius: var(--r-card, 12px); background: var(--paper); box-shadow: var(--lift-3); }
   .todo-batch[hidden] { display: none; }
   .todo-batch strong { font-weight: 400; font-size: 13px; margin-right: 6px; font-variant-numeric: tabular-nums; }
 

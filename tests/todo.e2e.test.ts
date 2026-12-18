@@ -233,6 +233,9 @@ test("91B-2 Todo list by keyboard: Space, Shift+↓, Ctrl+A and Esc pick rows; t
   await waitFor("document.querySelectorAll('[data-todo-row]').length === 4");
   assert.deepEqual(await evaluate("[document.querySelector('[data-todo-rows]').getAttribute('role'), document.querySelector('[data-todo-rows]').getAttribute('aria-multiselectable')]"), ["listbox", "true"]);
   assert.equal(await evaluate("document.querySelector('[data-todo-view=today]').textContent"), "今天 4");
+  // Created in one moment, the rows keep Todo's own order; the checks follow the order on the page.
+  const order = await evaluate<string[]>("[...document.querySelectorAll('[data-todo-row] .todo-title')].map(node => node.textContent)");
+  assert.deepEqual([...order].sort(), [...titles].sort());
 
   // One Tab stop on the list; Space picks, Shift+↓ picks a run, Esc lets go; nothing opens or changes on the way.
   await click("[data-todo-summary]");
@@ -242,8 +245,8 @@ test("91B-2 Todo list by keyboard: Space, Shift+↓, Ctrl+A and Esc pick rows; t
   await press("ArrowDown", "ArrowDown", 40, 8);
   await press("ArrowDown", "ArrowDown", 40, 8);
   await waitFor("document.querySelector('[data-todo-batch-count]').textContent === '已选 3 件'");
-  assert.deepEqual(await picked(), titles.slice(0, 3));
-  assert.equal(await focusedTitle(), titles[2]);
+  assert.deepEqual(await picked(), order.slice(0, 3));
+  assert.equal(await focusedTitle(), order[2]);
   await press("Escape", "Escape", 27);
   await waitFor("document.querySelector('[data-todo-batch]').hidden");
   assert.deepEqual(await picked(), []);
@@ -256,22 +259,26 @@ test("91B-2 Todo list by keyboard: Space, Shift+↓, Ctrl+A and Esc pick rows; t
   await waitFor("document.querySelector('[data-todo-batch-count]').textContent === '已选 1 件'");
   assert.equal(await evaluate("document.querySelector('[data-todo-stage-workspace]').hidden"), true);
   await press("Escape", "Escape", 27);
-  assert.equal(statusOf(titles[0]), "open", "picking writes nothing");
+  assert.equal(statusOf(order[0]), "open", "picking writes nothing");
 
   // Ticking in a row: → reaches the done button, Enter ticks it; the row leaves 今天 and the keyboard is on the next one's.
   await evaluate("document.querySelector('[data-todo-row]').focus()");
+  const topOf = (title: string) => evaluate<number>(`Math.round([...document.querySelectorAll('[data-todo-row]')].find(row => row.querySelector('.todo-title').textContent === ${JSON.stringify(title)}).getBoundingClientRect().top)`);
+  const firstTop = await topOf(order[0]);
   await press("ArrowRight", "ArrowRight", 39);
   assert.equal(await evaluate("document.activeElement?.matches('[data-todo-done]')"), true);
   await press("Enter", "Enter", 13);
-  await waitFor(`document.querySelector('[data-todo-note-text]').textContent === '已完成「${titles[0]}」' && document.querySelectorAll('[data-todo-row]').length === 3`);
-  assert.equal(statusOf(titles[0]), "done");
+  await waitFor(`document.querySelector('[data-todo-note-text]').textContent === '已完成「${order[0]}」' && document.querySelectorAll('[data-todo-row]').length === 3`);
+  assert.equal(statusOf(order[0]), "done");
   assert.equal(await evaluate("document.activeElement?.matches('[data-todo-done]')"), true);
-  assert.equal(await focusedTitle(), titles[1]);
+  assert.equal(await focusedTitle(), order[1]);
+  // The next row took the place of the ticked one: the note about it floats at the foot and pushes nothing down.
+  assert.equal(await topOf(order[1]), firstTop);
   assert.equal(await evaluate("document.querySelector('[data-todo-view=today]').textContent"), "今天 3");
   await press("Enter", "Enter", 13);
   await waitFor(`document.querySelectorAll('[data-todo-row]').length === 2 && document.querySelector('[data-todo-view=today]').textContent === '今天 2'`);
-  assert.equal(statusOf(titles[1]), "done");
-  assert.equal(await focusedTitle(), titles[2]);
+  assert.equal(statusOf(order[1]), "done");
+  assert.equal(await focusedTitle(), order[2]);
 
   // Todo refuses the next tick: the row is put back as a todo, says so, and the same press ticks it once Todo answers again.
   // The frame may run in its own process, so its requests are held where they are sent from.
@@ -283,16 +290,17 @@ test("91B-2 Todo list by keyboard: Space, Shift+↓, Ctrl+A and Esc pick rows; t
     void (session && session !== sessionId ? frameCommand("Fetch.failRequest", answer) : command("Fetch.failRequest", answer, sessionId));
   });
   await press("Enter", "Enter", 13);
-  await waitFor(`document.querySelector('[data-todo-note-text]').textContent.includes('还没标成完成') && document.querySelector('[data-todo-note]').classList.contains('is-error')`);
-  assert.equal(statusOf(titles[2]), "open");
-  assert.deepEqual(await evaluate(`(() => { const row = [...document.querySelectorAll('[data-todo-row]')].find(node => node.textContent.includes(${JSON.stringify(titles[2])})); const done = row.querySelector('[data-todo-done]');
-    return [done.classList.contains('is-done'), row.hasAttribute('data-dimmed'), done.getAttribute('aria-label'), document.activeElement === done]; })()`), [false, false, `完成「${titles[2]}」`, true]);
+  // What went wrong is the platform's failure sentence; the row itself shows the todo is still open.
+  await waitFor("!document.querySelector('[data-todo-note]').hidden && document.querySelector('[data-todo-note]').classList.contains('is-error')");
+  assert.equal(statusOf(order[2]), "open");
+  assert.deepEqual(await evaluate(`(() => { const row = [...document.querySelectorAll('[data-todo-row]')].find(node => node.textContent.includes(${JSON.stringify(order[2])})); const done = row.querySelector('[data-todo-done]');
+    return [done.classList.contains('is-done'), row.hasAttribute('data-dimmed'), done.getAttribute('aria-label'), document.activeElement === done]; })()`), [false, false, `完成「${order[2]}」`, true]);
   refuse();
   await command("Fetch.disable", {}, sessionId);
   await frameCommand("Fetch.disable", {});
   await press("Enter", "Enter", 13);
-  await waitFor(`document.querySelector('[data-todo-note-text]').textContent === '已完成「${titles[2]}」' && document.querySelectorAll('[data-todo-row]').length === 1`);
-  assert.equal(statusOf(titles[2]), "done");
+  await waitFor(`document.querySelector('[data-todo-note-text]').textContent === '已完成「${order[2]}」' && document.querySelectorAll('[data-todo-row]').length === 1`);
+  assert.equal(statusOf(order[2]), "done");
 
   // In 已完成 the done rows step back with their buttons at full strength.
   await click("[data-todo-view=closed]");

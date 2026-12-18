@@ -89,16 +89,17 @@ export function ensurePreinstalled(target: PreinstallTarget, changed?: { marked(
   const runtime = new PluginRuntime(records, undefined, {
     owners: HOST_CODE_OWNERS, inProcess: { admit: new Set() }, ...(target.consents ? { consents: target.consents } : {}),
     assertPresentation: manifest => assertSurfacePresentation(manifest, { db: target.db, ...(home ? { home } : {}), projectId: null, ...(target.registry ? { registry: target.registry } : {}) }),
-    ...(home ? { installationChanged: () => pluginChanged(home) } : {}),
   });
   const withdrawn: { plugin_id: string; name: string }[] = [];
+  let wrote = false;
   for (const step of steps) {
     const pluginId = step.kind === "withdrawn" ? step.record.plugin_id : step.entry.plugin_uuid;
     try {
-      if (step.kind === "install") runtime.installPreinstalled(listedDefinition(step.entry));
+      if (step.kind === "install") { runtime.installPreinstalled(listedDefinition(step.entry)); wrote = true; }
       else if (step.kind === "replace") {
         changed?.marked(step.record.install_id);
         runtime.installPreinstalled(listedDefinition(step.entry));
+        wrote = true;
         changed?.changed(step.record.install_id);
       } else if (step.kind === "conflict") hostLog.warn("plugins", "preinstalled_uuid_taken", undefined, { plugin_id: pluginId });
       else if (step.kind === "withdrawn") withdrawn.push({ plugin_id: pluginId, name: readInstalledManifest(target.db, step.record)?.name ?? pluginId });
@@ -106,6 +107,8 @@ export function ensurePreinstalled(target: PreinstallTarget, changed?: { marked(
       hostLog.warn("plugins", "preinstall_failed", error, { plugin_id: pluginId, step: step.kind });
     }
   }
+  // The Home's declarations are read again once, after every package is in, not once per row.
+  if (home && wrote) pluginChanged(home);
   if (home) raisePluginWithdrawnNotices(home, RELEASE, withdrawn);
 }
 

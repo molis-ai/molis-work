@@ -1,6 +1,6 @@
 {
   "revision": "5dcdb20d9eb614b5dd2aed36a1552b8ba5aea33c",
-  "generatedAt": "2026-12-18T01:21:43Z",
+  "generatedAt": "2026-12-18T01:53:58Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -3714,8 +3714,8 @@
       "batch": "62",
       "title": "给智能组合一份统一的动作、工具与技能候选",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -10284,6 +10284,14 @@
     {
       "number": 3369,
       "title": "fix(workbench,ui-host,local-host): S-30 side messages, failure fidelity, #3329 motion/layout, directory invalidation, search race, and asset fixes"
+    },
+    {
+      "number": 3382,
+      "title": "fix(workbench): 正文底部的渐隐从 20 像素收到 8 像素"
+    },
+    {
+      "number": 3383,
+      "title": "fix(workbench): 项目主页在旁边打开后刷新，标签和分屏不再丢"
     }
   ]
 }

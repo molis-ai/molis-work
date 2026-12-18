@@ -28,6 +28,14 @@ try {
     // Check what starting the server loaded before importing its catalog ourselves.
     assert.ok(imports.has(import.meta.resolve("@molis-ai/molis-work-app-local-host")));
     const startup = new Set(imports);
+    // This child also exercises the developer-only board, which used to import page renderers as soon as it opened.
+    const board = served.origin + "/__ui/catalog/conditions?part=rows&lang=en&text=mixed";
+    delete process.env.MOLIS_WORK_DEVELOPER_MODE;
+    assert.equal((await fetch(board)).status, 404);
+    process.env.MOLIS_WORK_DEVELOPER_MODE = "1";
+    const rows = await fetch(board);
+    assert.equal(rows.status, 200);
+    await rows.text();
     const { BUILTIN_PLUGIN_CATALOG } = await import("@molis-ai/molis-work-app-workbench");
     const { builtinPluginUuid } = await import("./builtin-plugin-uuids.js");
     const goals = builtinPluginUuid("goals"), pages = builtinPluginUuid("pages");
@@ -76,7 +84,7 @@ try {
   // ui.js carries the declarations. The browser entries, editor and document renderers belong in the frame.
   const native = new URL("../../plugins/native/", import.meta.url).href;
   const pageImports = () => [...imports].filter(url => {
-    if (clients.has(url)) return true;
+    if (clients.has(url) || url.endsWith("/board-specimens.js")) return true;
     if (!url.startsWith(native)) return false;
     const file = url.slice(native.length);
     return file.includes("/browser/") || file.includes("/page/") || file.endsWith("-ui.js") || file.endsWith("/editor-browser.js");
@@ -85,7 +93,7 @@ try {
 
   // Check the same hook on a served bundle, a document, page helpers and browser-only code.
   assert.ok(pagesClient);
-  const controls = [pagesClient, import.meta.resolve("@molis-ai/molis-work-plugin-goals/page"),
+  const controls = [pagesClient, import.meta.resolve("@molis-ai/molis-work-plugin-coding/board-specimens"), import.meta.resolve("@molis-ai/molis-work-plugin-goals/page"),
     new URL("../../plugins/native/coding/src/browser/main/code-paint.ts", import.meta.url).href,
     new URL("./page/timeline.js", import.meta.resolve("@molis-ai/molis-work-plugin-coding")).href,
     new URL("./page/recovery-parts.js", import.meta.resolve("@molis-ai/molis-work-plugin-coding")).href,

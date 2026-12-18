@@ -1,31 +1,22 @@
-import { WORKBENCH_LANGUAGES, DEFAULT_WEB_LOCALE, type WebLocale, drawCatalogText, pluginSurfaceClients } from "@molis-ai/molis-work-app-workbench/board-parts";
-import { t as uiText, escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { DEV_BOARD_PLUGIN_SPECIMENS, type BoardPluginSpecimenProvider, type PluginBoardSpecimenPorts } from "@molis-ai/molis-work-design-board";
+import { WORKBENCH_LANGUAGES, DEFAULT_WEB_LOCALE, type WebLocale, pluginSurfaceClients } from "@molis-ai/molis-work-app-workbench/board-parts";
+import { t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { DEV_BOARD_PLUGINS } from "@molis-ai/molis-work-design-board";
 import { boardFrameParam, type BoardFrameParam } from "./condition-specimens.js";
 
-/**
- * The component board's 插件行视图 (specs/visual-ui-experience VUX-39, 113-B1): dev-only row specimens registered in
- * `@molis-ai/molis-work-design-board` are drawn here by each owner's own renderer, in the workbench's context, so the rows
- * are the rows its page draws; the board only lays them out and says they are samples. No plugin is named here.
- */
 type Say = (text: string, values?: Record<string, string | number>) => string;
 
-export function renderBoardPluginRows(readText: Say, sample: PluginBoardSpecimenPorts["sample"], providers: readonly BoardPluginSpecimenProvider[] = DEV_BOARD_PLUGIN_SPECIMENS): string {
-  // Each specimen draws with its owner's words and the board's fixed day format.
-  const portsOf = (_pluginId: string): PluginBoardSpecimenPorts => ({ escape: escapeHtml, text: readText, icon: (name) => icon(name as Parameters<typeof icon>[0]), formatDate: (value) => value.slice(0, 10), sample });
-  const figures = providers.flatMap((entry) => drawCatalogText(entry.manifest, () => entry.specimens(portsOf(entry.manifest.plugin_uuid))).map((one) => `<figure class="mw-cond-plugin" data-board-plugin="${escapeHtml(entry.manifest.plugin_uuid)}" data-board-specimen="${escapeHtml(one.id)}" data-place="${one.place}">
-      <figcaption><strong>${escapeHtml(entry.manifest.name)}</strong><span>${escapeHtml(one.title)}</span><span class="mw-cond-tag">${escapeHtml(uiText.text("workbench.board-plugin-rows.sample-data-simulated"))}</span></figcaption>
-      <div class="mw-cond-plugin__body">${one.html}</div>
-    </figure>`));
+/** The board owns the headings. Only the row frame in the browser loads the specimen renderers. */
+export function renderBoardPluginRows(): string {
   return `<section data-board-plugin-rows><h2>${escapeHtml(uiText.text("workbench.board-plugin-rows.plugin-rows"))}</h2><p class="mw-cond-note">${escapeHtml(uiText.text("workbench.board-plugin-rows.drawn-each-plugin-s-own-row-renderer-data"))}</p>
-    <div class="mw-cond-plugins">${figures.join("")}</div></section>`;
+    <div class="mw-cond-plugins"></div></section>`;
 }
 
 /** The sheets the specimens' plugins bring beside the workbench sheet (and those of the plugins their rows draw), so a specimen is styled as its page is. */
-export function boardPluginStyleLinks(providers: readonly BoardPluginSpecimenProvider[] = DEV_BOARD_PLUGIN_SPECIMENS): string {
-  const drawn = new Set(providers.map((entry) => entry.manifest.plugin_uuid));
+export function boardPluginStyleLinks(): string {
+  const manifests = Object.values(DEV_BOARD_PLUGINS).map(row => row.manifest);
+  const drawn = new Set(manifests.map(manifest => manifest.plugin_uuid));
   const ids = new Set(pluginSurfaceClients().filter((client) => drawn.has(client.id)).flatMap((client) => client.styles));
-  const features = providers.flatMap(entry => (entry.manifest.ui.style_features ?? []).map(feature => "feature-" + feature));
+  const features = manifests.flatMap(manifest => (manifest.ui.style_features ?? []).map(feature => "feature-" + feature));
   return [...new Set([...features, ...ids])].map((id) => `<link rel="stylesheet" href="/assets/molis-work-plugins/${encodeURIComponent(id)}.css">`).join("");
 }
 
@@ -44,7 +35,7 @@ const params = (say: Say): readonly BoardFrameParam[] => [
   ["width", say("workbench.board-plugin-rows.container"), [["760", say("workbench.board-plugin-rows.wide-window")], ["420", say("workbench.board-plugin-rows.one-split-pane")], ["360", say("workbench.board-plugin-rows.phone")]]],
 ];
 
-/** The board's section: one strip (read by the board's strip program, which 条件与状态 carries) and the conditions frame's rows part. */
+/** The board's section: one strip (read by the catalog's shared parameter handler) and the conditions frame's rows part. */
 export function renderPluginRowsSection(say: Say, lang: WebLocale = DEFAULT_WEB_LOCALE): string {
   return `<section class="mw-catalog__section" id="plugin-rows" data-primitive="plugin-rows"><h2>${escapeHtml(say("workbench.board-plugin-rows.plugin-rows"))}</h2>
     <div class="mw-cond-params" data-rows-params>${params(say).map((one) => boardFrameParam(one, one[0] === "lang" ? lang : undefined)).join("")}</div>

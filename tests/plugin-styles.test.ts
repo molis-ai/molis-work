@@ -147,10 +147,11 @@ test("RAC-761 the plugin sheets come after the lightweight plugin base sheet in 
 
 test("RAC-762 the component board's plugin rows link the sheets of the plugins whose rows they draw", () => {
   const options = parseConditionFrame(new URLSearchParams("part=rows"));
-  const page = renderMolisWorkConditionsSpecimen(options, { readText, htmlLang });
+  const ports = { readText, htmlLang, catalogTextPacks: () => [] };
+  const page = renderMolisWorkConditionsSpecimen(options, ports);
   assert.match(page, new RegExp(String.raw`<link rel="stylesheet" href="\/assets\/molis-work-plugins\/${builtinPluginUuid("coding")}\.css">`), "Coding's rows are drawn with Coding's sheet");
   assertSheetOrder(page, builtinPluginUuid("coding"));
-  assert.doesNotMatch(renderMolisWorkConditionsSpecimen(parseConditionFrame(new URLSearchParams("part=reply")), { readText, htmlLang }),
+  assert.doesNotMatch(renderMolisWorkConditionsSpecimen(parseConditionFrame(new URLSearchParams("part=reply")), ports),
     /molis-work-plugins\//, "the reply part draws no plugin row");
 });
 

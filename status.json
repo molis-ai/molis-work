@@ -1,6 +1,6 @@
 {
   "revision": "8bf48bfb490a3e7f45be4cd236cd7dbdb33a8a75",
-  "generatedAt": "2026-12-18T06:11:59Z",
+  "generatedAt": "2026-12-18T06:13:37Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10259,6 +10259,10 @@
     {
       "number": 3396,
       "title": "fix(63-2a): 任务板上对话自己那一步不算助理开的任务"
+    },
+    {
+      "number": 3398,
+      "title": "91-3 · 核对助理检索过程的目录与原件回执"
     }
   ]
 }

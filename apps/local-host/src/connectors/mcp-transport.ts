@@ -29,6 +29,7 @@ import { hostLog } from "../host-log.js";
 import { connectorMcpProviderId } from "../local-provider-permissions.js";
 import { type IntegrationRegistry, type McpServiceOwner, homeIntegrationRegistry } from "../integration-registry.js";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "../plugin-registry.js";
+import { PREINSTALLED_PACKAGES } from "../preinstalled-packages.js";
 import { PRODUCT_VERSION } from "../product-version.js";
 import { publicAddress, sendPublicHttpsResponse } from "../public-https.js";
 import { assertConnectorCredentialVault, MCP_CALLBACK as CALLBACK, mcpOAuthOrigins } from "./install-auth.js";
@@ -178,9 +179,12 @@ export function mcpSourceCheck(registry: IntegrationRegistry): McpSourceCheck {
 type OriginalMcpContribution = Pick<McpServiceOwner, "plugin_id"> & { readonly declaration: string };
 let originalMcpContributions: ReadonlyMap<string, OriginalMcpContribution> | undefined;
 
-/** Derived once from this Host build's original Manifests, never from the Home's current claimant. */
+/**
+ * Derived once from the Manifests of the release's preinstalled packages, never from the Home's current claimant: the owner's installation
+ * must run the package the release lists for its UUID (129-6 ②), and declare the method as that package does.
+ */
 export function productMcpClientEligible(serviceId: string, owner: McpServiceOwner | undefined): boolean {
-  if (!owner) return false;
+  if (!owner?.package_digest || !PREINSTALLED_PACKAGES.matches(owner.plugin_id, owner.package_digest)) return false;
   return originalMcpClient(serviceId, owner.plugin_id, mcpDeclarationFingerprint(owner.method));
 }
 

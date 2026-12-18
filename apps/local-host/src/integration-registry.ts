@@ -16,7 +16,8 @@ import {
   type SourcePresentation,
   type SourcePresentationInput,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { currentPluginInvocation, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation, readPluginRuntimeRecord, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { checkedSourcePresentation, checkedSourcePresentationInput, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { isPreinstalledDefinition } from "./preinstalled-packages.js";
 import { builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
@@ -61,6 +62,8 @@ export interface McpServiceOwner {
   readonly install_id: string;
   readonly installation_generation: string;
   readonly method: PluginMcpMethodDeclaration;
+  /** The package the owner's installation runs in the Home now (its install row), when there is one: a product client asks it is the release's. */
+  readonly package_digest?: string;
 }
 
 /** A package's instance in one partition: what it contributes, whether it still runs as the installation recorded, and what that installation holds. */
@@ -115,7 +118,7 @@ export class IntegrationRegistry {
   private readonly declarations: IntegrationDeclarations;
   private readonly registrations = new Map<string, Registration>();
 
-  constructor(options: { platform?: readonly PluginConnectionServiceDeclaration[] } = {}, home?: string) {
+  constructor(options: { platform?: readonly PluginConnectionServiceDeclaration[] } = {}, private readonly home?: string) {
     this.declarations = new IntegrationDeclarations(options.platform, home ? new HomeServices(home) : undefined);
   }
 
@@ -182,7 +185,10 @@ export class IntegrationRegistry {
   mcpOwner(serviceId: string): McpServiceOwner | undefined {
     const service = this.connectionService(serviceId);
     const method = service?.declaration.auth.methods.find(declaredMcpMethod);
-    return service && method ? { ...this.authOwner(service), method } : undefined;
+    if (!service || !method) return undefined;
+    const owner = this.authOwner(service);
+    const digest = this.home ? withReadOnlyHomePluginStore(this.home, db => readPluginRuntimeRecord(db, owner.install_id)?.package_digest) : undefined;
+    return { ...owner, method, ...(digest ? { package_digest: digest } : {}) };
   }
 
   private authOwner({ owner: plugin_id, generation, installId }: RegisteredConnectionService) {

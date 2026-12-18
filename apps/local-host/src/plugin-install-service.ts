@@ -240,8 +240,12 @@ export class PluginInstallService {
     if (hasIntegrationDeclarations(manifest)) assertConnectorText(manifest, { reader: pkg.localePacks });
     await this.assertIntegrationsFree(manifest);
     // The same refusals the Runtime makes at install (S-75.2, S-reserved-host-prefix), here before anything is confirmed (S-84): an id, a
-    // default-rule key or a word prefix that has an owner is not this package's to take.
+    // default-rule key or a word prefix that has an owner is not this package's to take. A UUID the release preinstalls is the release's,
+    // whatever the file's digest: its own package is already in the application, and a file is never installed over it.
     assertIdUnowned(manifest.plugin_uuid, HOST_CODE_OWNERS);
+    if (HOST_CODE_OWNERS.preinstalled.has(manifest.plugin_uuid)) {
+      throw pluginErrors.id_namespace_conflict(`Plugin UUID ${manifest.plugin_uuid} is preinstalled with the app`, { key: "workbench.plugin-runtime.error.already-included" });
+    }
     assertOwnedNames(manifest, HOST_CODE_OWNERS);
     const rows = await this.ports.installed(who.project_id, manifest.plugin_uuid);
     const here = rows.find(({ record }) => record.plugin_id === manifest.plugin_uuid && record.state !== 'uninstalled');

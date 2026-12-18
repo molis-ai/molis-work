@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { UI_TRANSFER_LIMITS, type UiTransferLayout, type UiTransferLook, type UiTransferPoint, type UiTransferVisualSnapshot } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
+import { UI_TRANSFER_LIMITS, type UiTransferBox, type UiTransferLayout, type UiTransferLook, type UiTransferPoint, type UiTransferVisualSnapshot } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 
 /**
  * What a transfer's source looks like, read from the element in this document (spatial transfer, specs/spatial-transfer §4.2).
@@ -17,7 +17,9 @@ export interface TransferSource extends Omit<UiTransferVisualSnapshot<CanvasImag
  * long one is cut there too (by code point, never inside a character). Nothing here is stored, sent or shown as what someone
  * wrote (decision 91 is about that).
  */
-export const clipText = (text: string | null | undefined, chars: number) => Array.from((text ?? "").replace(/\s+/g, " ").trim()).slice(0, chars).join("");
+export const clipText = (text: string | null | undefined, chars: number) =>
+  // Only the start is read (a long container's text is not folded whole); controls that turn or hide text are left out.
+  Array.from((text ?? "").slice(0, chars * 8).replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "").replace(/\s+/g, " ").trim()).slice(0, chars).join("");
 
 function pictureIn(source: Element): HTMLImageElement | HTMLCanvasElement | undefined {
   const marked = source.matches("[data-mw-transfer-thumb]") ? source : source.querySelector("[data-mw-transfer-thumb]");
@@ -77,30 +79,46 @@ const CARD = "[data-mw-transfer-source], [role=row], [role=listitem], [role=opti
 /** A press inside one of these is part of choosing (a menu, a dialog, a popover), not what is chosen for. */
 const LAYER = "[role=menu], [role=menubar], [role=dialog], [role=alertdialog], [role=listbox], dialog, [popover]";
 
-/** What the person last pressed to start something: the card it was on, where, and what it looked like then. */
+/** What the person last pressed to start something: the card it was on, where, and where it was on screen then. */
 export interface TransferPress {
   readonly at: number;
   readonly element: Element;
-  /** Read at the press, for a source that has gone by the time the change is confirmed (a moved row, a closed card). */
-  readonly look: TransferSource;
+  readonly point?: UiTransferPoint;
+  /** Measured at the press, for a source that has gone by the time the change is confirmed (a moved row, a closed card). */
+  readonly rect: UiTransferBox;
 }
 
+/** What a press's card looks like: read now while it is on screen, else from the card as it was taken away, where it was. */
+export function pressLook(press: TransferPress): TransferSource {
+  const look = readTransferSource(press.element, press.point);
+  return press.element.isConnected && look.rect.width ? look : { ...look, rect: press.rect };
+}
+
+const EDITABLE = "input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox]";
+
 /**
- * Keeps what the person last pressed in this document (pointer, or Enter or Space on what has focus), outside menus, dialogs and
- * popovers, so a change confirmed a moment later can fly from it. `listen` attaches a capturing listener to this document.
+ * Keeps what the person last pressed in this document (pointer, or Enter or Space on a control that has focus, not while typing),
+ * so a change confirmed a moment later can fly from it. A press inside a menu, a dialog or a popover is part of choosing what to do
+ * with the card pressed before it: it is not kept, and it keeps that card current while the person chooses. Only the card, the
+ * point and one box are taken at the press; how it looks is read when it is needed (`pressLook`). `listen` attaches a capturing
+ * listener to this document.
  */
 export function rememberPresses(listen: (type: "pointerdown" | "keydown", handler: (event: Event) => void) => void): () => TransferPress | null {
   let last: TransferPress | null = null;
   const note = (target: EventTarget | null, point?: UiTransferPoint) => {
     const element = (target as Element | null)?.closest?.("*");
-    if (!element || element.closest(LAYER) || element === document.body || element === document.documentElement) return;
-    const source = element.closest(CARD) ?? element;
-    last = { at: performance.now(), element: source, look: readTransferSource(source, point) };
+    if (!element || element === document.body || element === document.documentElement) return;
+    if (element.closest(LAYER)) {
+      if (last) last = { ...last, at: performance.now() };
+      return;
+    }
+    const source = element.closest(CARD) ?? element, box = source.getBoundingClientRect();
+    last = { at: performance.now(), element: source, ...(point ? { point } : {}), rect: { x: box.left, y: box.top, width: box.width, height: box.height } };
   };
   listen("pointerdown", (event) => note(event.target, { x: (event as PointerEvent).clientX, y: (event as PointerEvent).clientY }));
   listen("keydown", (event) => {
-    const key = (event as KeyboardEvent).key;
-    if (key === "Enter" || key === " ") note(event.target);
+    const key = event as KeyboardEvent, target = event.target as Element | null;
+    if ((key.key === "Enter" || key.key === " ") && !key.repeat && !target?.closest?.(EDITABLE)) note(target);
   });
   return () => last;
 }

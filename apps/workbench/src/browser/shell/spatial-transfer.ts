@@ -1,4 +1,4 @@
-import { rememberPresses } from "@molis-ai/molis-work-design-system/browser";
+import { pressLook, rememberPresses } from "@molis-ai/molis-work-design-system/browser";
 import { UI_TRANSFER_ANCHOR_KINDS, type UiTransferAnchor, type UiTransferBox, type UiTransferRequest, type UiTransferTone, type UiTransferVisualSnapshot } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 import type { TransferFrame } from "../plugin-frame/transfer.js";
 import { boxInFrame, checkAnchor, checkSource, countOf, keyOf, release, type CheckedSource } from "./transfer-check.js";
@@ -6,8 +6,10 @@ import { placeOf, shown, type TransferPlace } from "./transfer-places.js";
 
 /** A press this long before the change was confirmed is still what started it (a write that took a while). */
 const PRESS_MS = 10_000;
+/** A framed page may start this many flights at once and this many more each second; the rest only lose the picture. */
+const FRAME_BURST = 4;
 
-type Box = Omit<UiTransferVisualSnapshot<CanvasImageSource>, never>;
+type Box = UiTransferVisualSnapshot<CanvasImageSource>;
 
 const isAnchor = (value: unknown): value is UiTransferAnchor =>
   !!value && typeof value === "object" && (UI_TRANSFER_ANCHOR_KINDS as readonly unknown[]).includes((value as { kind?: unknown }).kind);
@@ -32,56 +34,70 @@ const boxOf = (place: TransferPlace): UiTransferBox => place.box ?? (() => {
  */
 export function installSpatialTransfer(): void {
   if (globalThis.molisSpatialTransfer) return;
+  // A manual popover, so the kernel can lift it into the top layer above a modal dialog that is still closing (transfer.ts).
   const stage = document.createElement("div");
   stage.className = "mw-transfer-stage";
   stage.setAttribute("aria-hidden", "true");
+  stage.setAttribute("popover", "manual");
   document.body.append(stage);
 
   const frames = new Set<TransferFrame>();
   const pressed = rememberPresses((type, handler) => document.addEventListener(type, handler, { capture: true, passive: true }));
-  /** The last frame the person acted in, and when: a press in the page after it wins. */
+  /** The last frame the person pressed something in, and when (its bridge reports it while the person is in it): a press in the page after it wins. */
   let touched: { at: number; frame: TransferFrame } | null = null;
   const touch = (frame: TransferFrame) => { touched = { at: performance.now(), frame }; };
-  document.addEventListener("focusin", (event) => {
-    const frame = [...frames].find((one) => one.frame === event.target);
-    if (frame) touch(frame);
-  }, true);
+  const budgets = new WeakMap<TransferFrame, { tokens: number; at: number }>();
+  const allowed = (frame: TransferFrame) => {
+    const now = performance.now(), held = budgets.get(frame) ?? { tokens: FRAME_BURST, at: now };
+    held.tokens = Math.min(FRAME_BURST, held.tokens + (now - held.at) / 1000 * FRAME_BURST);
+    held.at = now;
+    budgets.set(frame, held);
+    if (held.tokens < 1) return false;
+    held.tokens -= 1;
+    return true;
+  };
 
-  /** What the person last pressed to start this: in the frame they acted in last, else in the page. */
+  /** What the person last pressed to start this: in the frame they pressed in last, else (or when it has nothing) in the page. */
   const pressedSource = async (): Promise<Element | Box | null> => {
     const now = performance.now(), press = pressed();
     const page = press && now - press.at < PRESS_MS ? press : null;
     const frame = touched && now - touched.at < PRESS_MS && (!page || touched.at > page.at) ? touched.frame : null;
-    if (frame) return checkSource(await frame.source(), frame.frame) as Box | null;
-    if (!page) return null;
-    return shown(page.element) ? page.element : page.look;
+    const framed = frame ? checkSource(await frame.source(), frame.frame) as Box | null : null;
+    if (framed || !page) return framed;
+    return shown(page.element) ? page.element : pressLook(page);
   };
 
-  const show = async (request: { from?: Element | UiTransferVisualSnapshot<unknown> | UiTransferAnchor | CheckedSource; to: UiTransferAnchor | Element | UiTransferBox; look?: CheckedSource; count?: number; coalesceKey?: string; tone?: UiTransferTone; arrive?: () => void }, origin?: TransferFrame) => {
-    const craft = globalThis.molisCraft;
-    if (!craft || document.visibilityState !== "visible") return;
-    const place: TransferPlace | null = isAnchor(request.to) ? await placeOf(request.to, frames, origin)
-      : isElement(request.to) ? { element: request.to } : isBox(request.to) ? { box: request.to, arrive: request.arrive } : null;
-    if (!place) return;
-    let from: Element | Box | null;
-    if (isAnchor(request.from)) {
-      // A pull: it comes from the place named, looking as the frame described it.
-      const start = await placeOf(request.from, frames, origin);
-      const { rect: _landing, clickPoint: _pressed, ...look } = request.look ?? { layout: "chip" as const, title: "" };
-      from = start ? { ...look, rect: boxOf(start) } as Box : null;
-    } else from = (request.from as Element | Box | undefined) ?? await pressedSource();
-    const point = isElement(from) ? pressed()?.look.clickPoint : undefined;
-    const to = place.element ?? placeAt(place.box!);
-    craft.transfer(from as Element, to as Element, {
-      ...(point && pressed()?.element === from ? { point } : {}),
-      ...(request.count ? { count: request.count } : {}),
-      ...(request.coalesceKey ? { coalesceKey: request.coalesceKey } : {}),
-      ...(request.tone ? { tone: request.tone } : {}),
-      ...(place.arrive ? { arrive: place.arrive } : {}),
-    } as Parameters<typeof craft.transfer>[2]);
-    // A frame's picture is drawn into the flight at once; the copy it sent is not kept.
-    for (const picture of [(from as CheckedSource | null)?.thumbnail, request.look?.thumbnail]) if (typeof ImageBitmap === "function" && picture instanceof ImageBitmap) picture.close();
+  type Request = { from?: Element | UiTransferVisualSnapshot<unknown> | UiTransferAnchor | CheckedSource; to: UiTransferAnchor | Element | UiTransferBox; look?: CheckedSource; count?: number; coalesceKey?: string; tone?: UiTransferTone; arrive?: () => void };
+  const show = async (request: Request, origin?: TransferFrame) => {
+    let from: Element | Box | null = null;
+    try {
+      const craft = globalThis.molisCraft;
+      if (!craft || document.visibilityState !== "visible") return;
+      const place: TransferPlace | null = isAnchor(request.to) ? await placeOf(request.to, frames, origin)
+        : isElement(request.to) ? { element: request.to } : isBox(request.to) && request.arrive ? { box: request.to, arrive: request.arrive } : null;
+      if (!place) return;
+      if (isAnchor(request.from)) {
+        // A pull: it comes from the place named, looking as the frame described it.
+        const start = await placeOf(request.from, frames, origin);
+        const { rect: _landing, clickPoint: _pressed, ...look } = request.look ?? { layout: "chip" as const, title: "" };
+        from = start ? { ...look, rect: boxOf(start) } as Box : null;
+      } else from = (request.from as Element | Box | undefined) ?? await pressedSource();
+      const press = pressed(), point = isElement(from) && press?.element === from ? press.point : undefined;
+      // The kernel takes a place that is only a box (a point in a frame) and an `arrive` of the shell's own, beyond the public type.
+      craft.transfer(from as Element, (place.element ?? placeAt(place.box!)) as Element, {
+        ...(point ? { point } : {}),
+        ...(request.count ? { count: request.count } : {}),
+        ...(request.coalesceKey ? { coalesceKey: request.coalesceKey } : {}),
+        ...(request.tone ? { tone: request.tone } : {}),
+        ...(place.arrive ? { arrive: place.arrive } : {}),
+      } as Parameters<typeof craft.transfer>[2]);
+    } finally {
+      // A frame's picture is drawn into the flight at once, or not at all: the copy it sent is never kept.
+      for (const picture of [(from as CheckedSource | null)?.thumbnail, (request.from as CheckedSource | undefined)?.thumbnail, request.look?.thumbnail])
+        if (typeof ImageBitmap === "function" && picture instanceof ImageBitmap) picture.close();
+    }
   };
+  const start = (request: Request, origin?: TransferFrame) => void show(request, origin).catch(() => undefined);
 
   globalThis.molisSpatialTransfer = {
     frame(frame) {
@@ -94,21 +110,22 @@ export function installSpatialTransfer(): void {
     touched: touch,
     // A framed page's own request: every field is checked, and nothing of a refused one is kept.
     received(message, origin) {
+      if (!allowed(origin)) return release(message.type === "transfer-send" ? message.snapshot : message);
       if (message.type === "transfer-send") {
         const from = checkSource(message.snapshot, origin.frame), to = checkAnchor(message.to);
         if (!from || !to) return release(from ?? message.snapshot);
-        void show({ from, to, count: countOf(message.count), coalesceKey: keyOf(message.coalesceKey, origin.pluginId), ...(message.tone === "ask" ? { tone: "ask" as const } : {}) }, origin);
+        start({ from, to, count: countOf(message.count), coalesceKey: keyOf(message.coalesceKey, origin.pluginId), ...(message.tone === "ask" ? { tone: "ask" as const } : {}) }, origin);
       } else {
         const from = checkAnchor(message.from), to = boxInFrame(message.to, origin.frame);
         const look = checkSource({ ...(message.look && typeof message.look === "object" ? message.look : {}), rect: message.to, thumbnail: message.thumbnail }, origin.frame);
         if (!from || !to || !look) return release(look ?? message);
-        void show({ from, to, look, count: countOf(message.count), arrive: () => origin.arrived(message.id) }, origin);
+        start({ from, to, look, count: countOf(message.count), arrive: () => origin.arrived(message.id) }, origin);
       }
     },
   };
   document.addEventListener("molis-work:transfer-animate", (event) => {
     const request = (event as CustomEvent<UiTransferRequest<Element>>).detail;
-    if (request && (isAnchor(request.to) || isElement(request.to))) void show(request);
+    if (request && (isAnchor(request.to) || isElement(request.to))) start(request);
   });
 }
 

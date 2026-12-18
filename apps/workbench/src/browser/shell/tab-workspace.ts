@@ -140,8 +140,9 @@ export function sideOpeners(placeOf: Workspace["placeOf"], pane: () => Workspace
   // the plugin's own frames (its "open as a page" goes to the main area) (context-program §21.6).
   const openItemInSide = (plugin: string, item: string, title?: string, origin?: string) => {
     const key = item && origin !== plugin && placeOf(plugin)?.side_item;
-    if (key) {
-      pane()?.open(key, { item, title });
+    const side = key ? pane() : null;
+    if (key && side) {
+      side.open(key, { item, title });
       // Another plugin's item goes to read in the column: it flies there (spatial transfer, T-06).
       requestTransfer({ to: { kind: "side-panel", tab: key } });
     }

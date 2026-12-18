@@ -173,8 +173,14 @@ export function createTransfer(reduced: () => boolean, settle: (to: Element, ton
     badge(flight);
     flights.set(key, flight);
     active.add(flight);
-    /* Above everything, in the shell's stage when the page has one (aria-hidden, takes no pointer). */
-    (document.querySelector("body > .mw-transfer-stage") ?? document.body).append(ghost);
+    /* Above everything, in the shell's stage when the page has one (aria-hidden, takes no pointer): a manual popover lifted into the
+       top layer again for each flight, so a modal dialog opened since does not cover it. */
+    const stage = document.querySelector<HTMLElement>("body > .mw-transfer-stage");
+    if (stage?.hasAttribute("popover") && typeof stage.showPopover === "function") {
+      if (stage.matches(":popover-open")) stage.hidePopover();
+      stage.showPopover();
+    }
+    (stage ?? document.body).append(ghost);
 
     /* ② Thrown: across on the quint curve, while up and down is a parabola in time (rising above both ends by a share of the
        distance), so it comes down into the place at the end rather than drifting into it. */

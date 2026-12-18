@@ -186,7 +186,8 @@ export function createPageMessages({
     });
     if (brought.length) tray.sel = null;
     materials.paintMats();
-    // What was brought flies into the strip from what the person pressed (spatial transfer, T-18); the materials picker shows its own.
+    // What was brought flies into the strip from what the person pressed (spatial transfer, T-18). Pieces from the project materials
+    // picker (its surface, `knowledge`) fly from the picker instead, sent where it hands them over (knowledge/entry.ts).
     if (brought.length && source?.surface !== "knowledge") requestTransfer({ to: { kind: "assistant-composer" }, count: brought.length });
     if (detail.open !== false) setPanel(true);
     if (!info.detailsPane || info.detailsPane.hidden || !info.detailsPane.contains(document.activeElement)) input.focus();

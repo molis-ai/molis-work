@@ -231,7 +231,7 @@ export type FrameUp =
   | { type: "transfer-send"; snapshot: unknown; to: unknown; count?: unknown; coalesceKey?: unknown; tone?: unknown }
   | { type: "transfer-pull"; id: number; from: unknown; look: unknown; thumbnail?: ImageBitmap; to: unknown; count?: unknown }
   | { type: "transfer-source-result"; id: number; snapshot: unknown }
-  | { type: "transfer-anchor-result"; id: number; box: unknown } | { type: "transfer-pressed" };
+  | { type: "transfer-anchor-result"; id: number; box: unknown } | { type: "transfer-pressed" } | { type: "transfer-anchor-set"; anchor: string; on: boolean };
 export type FrameReadError = { message: string } & Partial<Pick<UiRequestFailure, "code" | "status" | "callId" | "recovery">>;
 
 export type FrameDown =

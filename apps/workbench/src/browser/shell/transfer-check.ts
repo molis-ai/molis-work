@@ -22,7 +22,9 @@ export interface CheckedSource {
 const LONGEST_KEY = 120;
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high);
-const words = (value: unknown, chars: number) => typeof value === "string" ? Array.from(value.replace(/\s+/g, " ").trim()).slice(0, chars).join("") : "";
+// Plain words only: controls that turn or hide text are left out, so a page cannot make the flight read otherwise than it shows.
+const words = (value: unknown, chars: number) => typeof value === "string"
+  ? Array.from(value.slice(0, chars * 8).replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "").replace(/\s+/g, " ").trim()).slice(0, chars).join("") : "";
 
 /** A place named by a frame: one of the twelve kinds, with short string fields only. */
 export function checkAnchor(value: unknown): UiTransferAnchor | null {
@@ -38,12 +40,12 @@ export function checkAnchor(value: unknown): UiTransferAnchor | null {
   return anchor as unknown as UiTransferAnchor;
 }
 
-/** Where the frame's viewport is in the shell's, and the part of it on screen. */
+/** Where the frame's viewport is in the shell's (a pane that is being scaled draws it smaller), and the part of it on screen. */
 function viewOf(frame: HTMLIFrameElement) {
-  const box = frame.getBoundingClientRect();
-  const left = box.left + frame.clientLeft, top = box.top + frame.clientTop;
-  const right = Math.min(left + frame.clientWidth, innerWidth), bottom = Math.min(top + frame.clientHeight, innerHeight);
-  return { left, top, shown: { x: Math.max(left, 0), y: Math.max(top, 0), right, bottom } };
+  const box = frame.getBoundingClientRect(), scale = frame.offsetWidth ? box.width / frame.offsetWidth : 1;
+  const left = box.left + frame.clientLeft * scale, top = box.top + frame.clientTop * scale;
+  const right = Math.min(left + frame.clientWidth * scale, innerWidth), bottom = Math.min(top + frame.clientHeight * scale, innerHeight);
+  return { left, top, scale, shown: { x: Math.max(left, 0), y: Math.max(top, 0), right, bottom } };
 }
 
 /** A box in the frame's viewport moved into the shell's and cut to what of the frame is on screen; null when nothing is left. */
@@ -51,9 +53,9 @@ export function boxInFrame(value: unknown, frame: HTMLIFrameElement): UiTransfer
   if (!value || typeof value !== "object") return null;
   const { x, y, width, height } = value as Record<string, unknown>;
   if (![x, y, width, height].every(finite) || (width as number) < 0 || (height as number) < 0) return null;
-  const { left, top, shown } = viewOf(frame);
-  const x0 = Math.max(left + (x as number), shown.x), y0 = Math.max(top + (y as number), shown.y);
-  const x1 = Math.min(left + (x as number) + (width as number), shown.right), y1 = Math.min(top + (y as number) + (height as number), shown.bottom);
+  const { left, top, scale, shown } = viewOf(frame);
+  const x0 = Math.max(left + (x as number) * scale, shown.x), y0 = Math.max(top + (y as number) * scale, shown.y);
+  const x1 = Math.min(left + ((x as number) + (width as number)) * scale, shown.right), y1 = Math.min(top + ((y as number) + (height as number)) * scale, shown.bottom);
   return x1 > x0 && y1 > y0 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
 }
 
@@ -70,10 +72,10 @@ export function checkSource(value: unknown, frame: HTMLIFrameElement): CheckedSo
   const side = UI_TRANSFER_LIMITS.thumbnailPx;
   const thumbnail = picture && picture.width <= side && picture.height <= side ? picture : (picture?.close(), undefined);
   if (!rect) { thumbnail?.close(); return null; }
-  const { left, top } = viewOf(frame);
+  const { left, top, scale } = viewOf(frame);
   const point = given.clickPoint as Record<string, unknown> | undefined;
   const clickPoint = point && finite(point.x) && finite(point.y)
-    ? { x: clamp(left + point.x, rect.x, rect.x + rect.width), y: clamp(top + point.y, rect.y, rect.y + rect.height) } : undefined;
+    ? { x: clamp(left + point.x * scale, rect.x, rect.x + rect.width), y: clamp(top + point.y * scale, rect.y, rect.y + rect.height) } : undefined;
   const { min, max } = UI_TRANSFER_LIMITS.radius;
   const layout = (UI_TRANSFER_LAYOUTS as readonly unknown[]).includes(given.layout) ? given.layout as UiTransferLayout : "card";
   const subtitle = words(given.subtitle, UI_TRANSFER_LIMITS.subtitleChars);

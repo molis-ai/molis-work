@@ -156,13 +156,15 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
     }
     finish();
   };
+  const flown = new WeakSet<Delivery>();
   const finish = () => {
     const lost = deliveries.some(({ state }) => state === "unknown"),
       left = missing(),
-      arrived = deliveries.filter(({ state }) => state === "there").length;
+      arrived = deliveries.filter((one) => one.state === "there" && !flown.has(one));
     // What arrived in the projects flies from the window to where the spaces are switched (spatial transfer, T-12): only what the
-    // Host confirmed there, never what was refused or is not known.
-    if (arrived && root.isConnected) requestTransfer({ from: root, to: { kind: "project-switcher" }, count: arrived });
+    // Host confirmed there and has not flown yet (a later check finds more), never what was refused or is not known.
+    arrived.forEach((one) => flown.add(one));
+    if (arrived.length && root.isConnected) requestTransfer({ from: root, to: { kind: "project-switcher" }, count: arrived.length });
     become(lost ? "unknown" : "sent");
     if (!lost) void host.changed();
     if (host.isOpen()) return;

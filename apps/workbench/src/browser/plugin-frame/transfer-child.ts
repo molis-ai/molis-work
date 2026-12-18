@@ -1,4 +1,4 @@
-import { captureTransferSnapshot, rememberPresses } from "@molis-ai/molis-work-design-system/browser";
+import { captureTransferSnapshot, pressLook, rememberPresses } from "@molis-ai/molis-work-design-system/browser";
 import type { UiPageTransfer, UiTransferPull, UiTransferSend, UiTransferVisualSnapshot } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 
@@ -20,7 +20,10 @@ const boxOf = (element: Element) => {
  * page: what the person last pressed here (for a platform action this page started) and where a place it registered is.
  */
 export function childTransfer(port: MessagePort, scope: FrameScope): UiPageTransfer<Element> {
-  const send = (message: FrameUp, moved: Transferable[] = []) => port.postMessage(message, moved);
+  // What the page passes that cannot be copied (a function in `to`) is dropped, with the picture it carried.
+  const send = (message: FrameUp, moved: ImageBitmap[] = []) => {
+    try { port.postMessage(message, moved); } catch { moved.forEach((picture) => picture.close()); }
+  };
   // Capturing, so a page that stops a press on its way up still tells what was pressed; the shell hears that this page was pressed
   // last (not what), and asks for it only when a change it started is confirmed.
   const pressed = rememberPresses((type, handler) => document.addEventListener(type, (event) => {
@@ -41,11 +44,12 @@ export function childTransfer(port: MessagePort, scope: FrameScope): UiPageTrans
       const source = last && performance.now() - last.at < 10_000 ? last : null;
       if (!source) return send({ type: "transfer-source-result", id: message.id, snapshot: null });
       // A card still on screen is read as it is now, with its picture; one that has gone, as it was when it was pressed.
-      const now = source.element.isConnected ? captureTransferSnapshot(source.element, source.look.clickPoint) : Promise.resolve({ ...source.look, thumbnail: undefined });
+      const now = source.element.isConnected ? captureTransferSnapshot(source.element, source.point) : Promise.resolve({ ...pressLook(source), thumbnail: undefined });
       void now.then((snapshot) => {
         const { rest, bitmap } = plain(snapshot);
+        if (!scope.alive) return bitmap?.close();
         send({ type: "transfer-source-result", id: message.id, snapshot: { ...rest, ...(bitmap ? { thumbnail: bitmap } : {}) } }, bitmap ? [bitmap] : []);
-      });
+      }, () => send({ type: "transfer-source-result", id: message.id, snapshot: null }));
     } else if (message.type === "transfer-anchor") {
       const place = anchors.get(message.anchor);
       send({ type: "transfer-anchor-result", id: message.id, box: place?.isConnected ? boxOf(place) : null });
@@ -77,9 +81,15 @@ export function childTransfer(port: MessagePort, scope: FrameScope): UiPageTrans
       send({ type: "transfer-pull", id, from: request.from, look, ...(bitmap ? { thumbnail: bitmap } : {}), to: boxOf(request.to), count: request.count }, bitmap ? [bitmap] : []);
     },
     registerAnchor(id: string, element: Element) {
-      if (typeof id !== "string" || !id || typeof element?.getBoundingClientRect !== "function") return () => undefined;
+      if (typeof id !== "string" || !id || id.length > 200 || typeof element?.getBoundingClientRect !== "function") return () => undefined;
       anchors.set(id, element);
-      return () => { if (anchors.get(id) === element) anchors.delete(id); };
+      // The shell asks this page only about the names it registered.
+      send({ type: "transfer-anchor-set", anchor: id, on: true });
+      return () => {
+        if (anchors.get(id) !== element) return;
+        anchors.delete(id);
+        send({ type: "transfer-anchor-set", anchor: id, on: false });
+      };
     },
   };
 }

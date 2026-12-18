@@ -39,6 +39,8 @@ const letGo = (value: unknown) => { const picture = (value as { thumbnail?: unkn
  */
 export function pageTransfer(port: MessagePort, scope: FrameScope, frame: HTMLIFrameElement, pluginId: string) {
   let next = 0;
+  /** The names of the places this page registered: the shell asks about these alone, so no other page's words reach it. */
+  const places = new Set<string>();
   const asked = new Map<number, (value: unknown) => void>();
   const ask = (message: FrameDown & { id: number }) => new Promise<unknown>((resolve) => {
     const timer = setTimeout(() => { asked.delete(message.id); resolve(null); }, ANSWER_MS);
@@ -49,15 +51,20 @@ export function pageTransfer(port: MessagePort, scope: FrameScope, frame: HTMLIF
     frame, pluginId,
     visible: () => scope.alive && scope.visible && frame.isConnected && frame.getClientRects().length > 0,
     source: () => self.visible() ? ask({ type: "transfer-source", id: ++next }) : Promise.resolve(null),
-    anchor: (id) => self.visible() ? ask({ type: "transfer-anchor", id: ++next, anchor: id }) : Promise.resolve(null),
-    landed: (id) => port.postMessage({ type: "transfer-landed", anchor: id } satisfies FrameDown),
+    anchor: (id) => self.visible() && places.has(id) ? ask({ type: "transfer-anchor", id: ++next, anchor: id }) : Promise.resolve(null),
+    landed: (id) => { if (places.has(id)) port.postMessage({ type: "transfer-landed", anchor: id } satisfies FrameDown); },
     arrived: (id) => port.postMessage({ type: "transfer-arrived", id } satisfies FrameDown),
   };
   const release = globalThis.molisSpatialTransfer?.frame(self);
   scope.own(() => { release?.(); for (const answer of asked.values()) answer(null); asked.clear(); });
   return (message: FrameUp) => {
     const shell = globalThis.molisSpatialTransfer;
-    if (message.type === "transfer-pressed") { if (shell && self.visible()) shell.touched(self); }
+    // Pressed in this frame: true only while the person is in it (the page's own word is not enough).
+    if (message.type === "transfer-pressed") { if (shell && self.visible() && document.activeElement === frame) shell.touched(self); }
+    else if (message.type === "transfer-anchor-set") {
+      if (typeof message.anchor !== "string" || !message.anchor || message.anchor.length > 200) return;
+      if (message.on && places.size < 200) places.add(message.anchor); else if (!message.on) places.delete(message.anchor);
+    }
     else if (message.type === "transfer-source-result" || message.type === "transfer-anchor-result") {
       const answer = asked.get(message.id), value = message.type === "transfer-source-result" ? message.snapshot : message.box;
       asked.delete(message.id);

@@ -83,10 +83,8 @@ export async function placeOf(anchor: UiTransferAnchor, frames: ReadonlySet<Tran
     case "plugin-launcher": return at(launcher());
     case "settings-entry": return at(first(one("[data-bar-you]"), switcher));
     case "tab-strip": return at(tab((ear) => anchor.tab_id ? ear.dataset.tabId === anchor.tab_id : !anchor.surface || ear.dataset.plugin === anchor.surface || ear.dataset.tabOwner === anchor.surface));
-    case "anchor": {
-      const own = origin ? await inFrame(origin, anchor.id) : null;
-      return own ?? at(each(`[data-mw-transfer-anchor=${quoted(anchor.id)}]`));
-    }
+    // A place a page registered is the page's own: only the frame that asks can name it.
+    case "anchor": return origin ? inFrame(origin, anchor.id) : null;
     case "plugin": {
       if (anchor.anchor_id) {
         for (const frame of [...frames].filter((one) => one.pluginId === anchor.plugin_id && one.visible())) {

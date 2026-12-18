@@ -125,7 +125,8 @@ export class IntegrationRegistry {
   attach(instance: PackageInstance, reader: PluginLocaleReader | null = null, iconDataUris?: Readonly<Record<string, string>>): boolean {
     const { definition, installId, partitionId } = instance;
     const { manifest } = definition;
-    // S-75: only the release's own package of its UUID (its listed digest, in the extension process) carries its authorization.
+    // S-75, S-104: only the release's own package of its UUID (its listed package and Manifest digests, in the extension process) carries
+    // its authorization, and may take over a service id the Home holds for it.
     const confirmed = isPreinstalledDefinition(definition);
     if (!confirmed) this.assertFree(manifest);
     const id = manifest.plugin_uuid, held = this.registrations.get(id);

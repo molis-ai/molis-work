@@ -1,7 +1,7 @@
 import { escapeHtml as esc, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ComputerState, ComputerControlMode } from "@molis-ai/molis-work-contracts/services/computer";
-import { surfaceReviews, type SurfaceReview } from "../reviews.js";
+import { reviewFieldText, reviewWordsText, surfaceReviews, type SurfaceReview } from "../reviews.js";
 
 interface ComputerReviews {
   state(): ComputerState | null;
@@ -80,9 +80,9 @@ export function bindComputerReviews({ state, visible, sayError, routePrefix, app
       '<h2 tabindex="-1">' +
       esc(globalThis.t.text("workbench.side-panel-computer.assistant-asks-confirm")) +
       "</h2><p>" +
-      esc(doc.summary || "") +
+      esc(reviewWordsText(doc.summary_text)) +
       "</p><dl>" +
-      fields.map((f) => "<dt>" + esc(f.label) + "</dt><dd>" + esc(f.value) + "</dd>").join("") +
+      fields.map((f) => "<dt>" + esc(reviewWordsText(f.label_text)) + "</dt><dd>" + esc(reviewFieldText(f)) + "</dd>").join("") +
       "</dl>" +
       (note ? "<p>" + esc(note) + "</p>" : "") +
       '<div class="side-computer-approval-row">' +

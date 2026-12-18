@@ -1,6 +1,6 @@
 {
   "revision": "ca6c101a6214e05ffe77af0ab027202d73789c25",
-  "generatedAt": "2026-12-18T12:40:25Z",
+  "generatedAt": "2026-12-18T12:42:46Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -25,7 +25,7 @@
       "62-4B-1",
       "91-3",
       "91B-3",
-      "129-2"
+      "129-6"
     ],
     "design": [
       "118-1",
@@ -5118,9 +5118,7 @@
       "who": "yijunw0212",
       "note": "开放 PR：#3400 lane/91b-2-issues、#3410 lane/91b-2-schedule。此前Risk 已交付（静止状态环、行退后、按窗格排版、复查用页面日历、record_row）。91B-2 其余插件另有 PR。",
       "waiting": [],
-      "partial": [
-        "129-2"
-      ],
+      "partial": [],
       "externalPrereqs": [],
       "scope": "按单插件推进；已随 129-2 迁完页面的插件可先开工。"
     },
@@ -5132,7 +5130,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "部分可做",
+      "condition": "可开始",
       "group": "ready",
       "prs": [],
       "openPrs": [],
@@ -5140,9 +5138,7 @@
       "who": "",
       "note": "",
       "waiting": [],
-      "partial": [
-        "129-2"
-      ],
+      "partial": [],
       "externalPrereqs": [],
       "scope": "按单插件推进；已随 129-2 迁完页面的插件可先开工。"
     },
@@ -6652,10 +6648,10 @@
       "batch": "129",
       "title": "内置插件页面改由浏览器在隔离框中绘制",
       "kind": "实现",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "已合入",
+      "progressText": "已合入",
+      "condition": "",
+      "group": "merged",
       "prs": [
         "3285",
         "3292",
@@ -6715,7 +6711,7 @@
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "余下的主区、设置、弹层和宿主清理统一交付，等待保护队列合入后核实整项。",
+      "note": "20 个插件、设置、表单和弹层在各自的隔离框内按需绘制。已移除宿主代绘与旧接口，主线合入与行为证据已核对。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6782,6 +6778,25 @@
       "parts": [],
       "who": "",
       "note": "129.md：页面、深链、侧栏、看板、资源地址和材料快照只认插件 UUID，短名与双重查找删除",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "129-6": {
+      "code": "129-6",
+      "anchor": "batch-129-item-6",
+      "batch": "129",
+      "title": "内置插件也是标准插件包，随应用预装",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7327,27 +7342,6 @@
       "note": "",
       "waiting": [
         "111-3b"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "129-6": {
-      "code": "129-6",
-      "anchor": "batch-129-item-6",
-      "batch": "129",
-      "title": "内置插件也是标准插件包，随应用预装",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 129-2",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "129-2"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9478,7 +9472,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、62-4B-1 等 109 项",
+      "condition": "等 57、62-4B-1 等 108 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9593,7 +9587,6 @@
         "126-3",
         "127-5",
         "128-3",
-        "129-2",
         "129-6"
       ],
       "partial": [],

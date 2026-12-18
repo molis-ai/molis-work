@@ -85,8 +85,9 @@ export function ensurePreinstalled(target: PreinstallTarget, changed?: { marked(
   const records = pluginInstallRecords(target.db), { home } = target;
   const steps = preinstallPlan(PREINSTALLED_LIST, records.list(), pluginId => home !== undefined && keepsPackagesOf(home, pluginId));
   if (typeof target.key === "string") reconciled.add(target.key); else reconciledStores.add(target.key);
+  // Nothing is admitted to the Host's process: a listed package runs in the extension process only.
   const runtime = new PluginRuntime(records, undefined, {
-    owners: HOST_CODE_OWNERS, ...(target.consents ? { consents: target.consents } : {}),
+    owners: HOST_CODE_OWNERS, inProcess: { admit: new Set() }, ...(target.consents ? { consents: target.consents } : {}),
     assertPresentation: manifest => assertSurfacePresentation(manifest, { db: target.db, ...(home ? { home } : {}), projectId: null, ...(target.registry ? { registry: target.registry } : {}) }),
     ...(home ? { installationChanged: () => pluginChanged(home) } : {}),
   });

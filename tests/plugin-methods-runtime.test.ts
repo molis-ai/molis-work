@@ -7,7 +7,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { packageMethod, methodBundle, codeBundle, packageAuthor, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { person } from "./fixtures/home-sandbox.js";
-import { MolisWorkLocalHost, pluginInstallActions, pluginControlActions, PluginPackageStore, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, pluginInstallActions, pluginControlActions, PluginPackageStore } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, rmSync, chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,6 +22,7 @@ import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, homeAgentD
 import { pagesManifest, pagesSkills } from "@molis-ai/molis-work-plugin-pages";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 /**
  * W4-02 (decision #18): the methods a Runtime or installed plugin's Manifest declares take effect as a built-in Plugin's do. The Host
@@ -141,7 +142,7 @@ test("W4-02-04 RAC-192 RAC-194 a built-in plugin's methods come with its running
     assert.deepEqual(listed(home, "94020ba8-1177-4976-a21a-f2ee58b702e2"), [], "not running: no method for other Agents");
     const pages = platformIn(home), own = probe({ pluginId: "94020ba8-1177-4976-a21a-f2ee58b702e2", methods: [...pagesManifest.methods ?? []], bodies: [...pagesSkills] });
     try {
-      assert.deepEqual((await pages.platform.start([{ definition: registerHostCode(own.definition) }])).running, ["94020ba8-1177-4976-a21a-f2ee58b702e2"]);
+      assert.deepEqual((await pages.platform.start([preinstalledEntry(pages.platform, own.definition)])).running, ["94020ba8-1177-4976-a21a-f2ee58b702e2"]);
       assert.equal(own.started(), 1);
       const meetingNotes = pagesManifest.methods?.find(method => method.skill_id === "meeting-notes");
       assert.ok(meetingNotes);

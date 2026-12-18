@@ -12,7 +12,7 @@ import {
   type PluginDefinition, type PluginEventRecord, type PluginEventSubscribeDeclaration, type PluginManifest, type PluginPermissionDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { announceConnectionChanged, connectorManagementActions, createPluginPlatform, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, DEMO_PROJECT_ID, ensureProjectPlugins, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores, releaseProjectPlugins, seedDemoBoard, servicePermission, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { announceConnectionChanged, connectorManagementActions, createPluginPlatform, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, DEMO_PROJECT_ID, ensureProjectPlugins, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores, releaseProjectPlugins, seedDemoBoard, servicePermission, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { PluginHostEvents, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -24,6 +24,7 @@ import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // FI-4 platform half, S-54: a connection of the Home changing is announced as `host.connection.changed@1` (broadcast, permission
 // `connections:observe`) to the installations of the projects whose platform runs now, with only the connection's id; what a subscriber
@@ -71,7 +72,7 @@ async function platform(t: TestContext) {
     } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
   });
   const watcher = probe(S, [CHANGED], [OBSERVE]), switchedOff = probe(V, [CHANGED], [OBSERVE]), deaf = probe(D, [], []);
-  const report = await running.start([watcher, switchedOff, deaf].map(item => ({ definition: registerHostCode(item.definition) })));
+  const report = await running.start([watcher, switchedOff, deaf].map(item => (preinstalledEntry(running, item.definition))));
   assert.deepEqual(report.failed, [], JSON.stringify(report));
   const installOf = (pluginId: string) => running.runtime.list().find(install => install.plugin_id === pluginId)!;
   /** The person switching one permission of a plugin off in the permission service. */

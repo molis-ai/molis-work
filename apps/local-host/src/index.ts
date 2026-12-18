@@ -125,7 +125,8 @@ export {
   BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY, PLATFORM_PLUGIN_REGISTRATIONS,
   catalogProblems, projectRuntimeDeclarations, requiredCompanions, type ProjectRuntimeDeclaration,
 } from "./plugin-registry.js";
-export { preinstalledIcons } from "./preinstalled-packages.js";
+export { isPreinstalledDefinition, isPreinstalledRecord, PREINSTALLED_LIST, PREINSTALLED_PACKAGES, preinstalledIcons } from "./preinstalled-packages.js";
+export { ensurePreinstalled, preinstallPlan } from "./preinstall-reconcile.js";
 export { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
 export { exists } from "./file-reads.js";
 export type { CreateMolisWorkProjectInput } from "./project-catalog-contract.js";

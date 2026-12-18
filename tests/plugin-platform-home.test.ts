@@ -9,12 +9,13 @@ import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-cont
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { homeIntegrationRegistry, effectivePluginManifests, installedPluginDeclarations, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, existingPartitionPluginHost, DEMO_PROJECT_ID, HOST_CODE_OWNERS, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, molisWorkHostProjectReference, seedDemoBoard, registerHostCode, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, effectivePluginManifests, installedPluginDeclarations, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, existingPartitionPluginHost, DEMO_PROJECT_ID, isPreinstalledDefinition, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, molisWorkHostProjectReference, seedDemoBoard, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ownsDefinition, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { uninstallConnectionServices } from "../apps/local-host/dist/connectors/oauth.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
+import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // W3-06 D0: the plumbing the Home-level services stand on. A plugin platform takes a position on its Home (the Home it can
 // reach in process, or `null`, which says it reaches none), and a Host can be given plugins that exist only for a test or a
@@ -188,7 +189,7 @@ test("a plugin id may appear once in a start list: a fixture cannot stand in for
     const item = platformParts(directory);
     try {
       const platform = createPluginPlatform({ ...item.options, home: null });
-      await assert.rejects(platform.start([{ definition: registerHostCode(probe()) }, { definition: probe({ author: "a-second-copy" }) }]),
+      await assert.rejects(platform.start([preinstalledEntry(platform, probe()), { definition: probe({ author: "a-second-copy" }) }]),
         new RegExp(PROBE.replaceAll(".", "\\.")));
       assert.deepEqual(platform.supervisor.states(), []);
     } finally { item.store.close(); }
@@ -203,9 +204,9 @@ test("a fixture given to a Host starts in the project's platform beside the ship
       const own = rows.filter(row => row.provider.plugin_id === PROBE);
       assert.deepEqual(own.map(row => [row.capability_id, row.availability.available]), [[`${PROBE}.hello`, true]]);
       assert.ok(rows.some(row => row.provider.plugin_id === SHIPPED), "the shipped plugins still start");
-      // Not a shipped plugin: the Host's build does not own it (S-75 ⑥ admits it only as the test's own object). Like every in-process
-      // installation it answers as its plugin id (`resolveActionProviderId`), which no shipped plugin can share (`assertInstallIdentity`).
-      assert.equal(ownsDefinition(HOST_CODE_OWNERS, fixture), false);
+      // Not a preinstalled plugin (S-75 ⑥ admits it only as the test's own object). Like every in-process installation it answers as its
+      // plugin id (`resolveActionProviderId`), which no preinstalled plugin can share (`assertInstallIdentity`).
+      assert.equal(isPreinstalledDefinition(fixture), false);
       assert.equal(own[0]!.provider.provider_id, PROBE);
       assert.equal(await host.actionClient(reference!).invoke(asUser(reference!.project_id), hello(PROBE), {}), `hello from ${PROBE}`);
     } finally { await host.close(); }

@@ -2,8 +2,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginManifestDigest, UNINSTALL_PENDING } from "@molis-ai/molis-work-plugin-runtime";
-import { preinstallPlan } from "../apps/local-host/dist/preinstall-reconcile.js";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pluginManifestDigest, SqlitePluginRuntimeRepository, UNINSTALL_PENDING } from "@molis-ai/molis-work-plugin-runtime";
+import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+import { ASSISTANT_STORE_NAME, AssistantStore, existingPartitionPluginHost, MolisWorkLocalHost, openHomePluginStore, pluginInstallRecords, PREINSTALLED_LIST, preinstallPlan } from "@molis-ai/molis-work-app-local-host";
 
 const A = "1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a01", B = "1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a02", C = "1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a03";
 const manifest = (plugin_uuid: string, name = "Listed"): PluginManifest => ({ plugin_uuid, name, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
@@ -46,4 +52,65 @@ test("129-6 a preinstalled package the release no longer lists is withdrawn; ins
     row("1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a04"), row("1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a05", { install_id: "other", package_digest: "e".repeat(64) })];
   assert.deepEqual(kinds(preinstallPlan([], rows, id => id === B)), [["withdrawn", A]],
     "B is a package the Home keeps, C was uninstalled, the fourth has no package and the fifth is not an installation of its UUID");
+});
+
+// The Home as a Host opens it: the release's list reconciled into the install table once per launch, before any partition opens.
+const listed = PREINSTALLED_LIST;
+const homeRows = (home: string) => pluginInstallRecords(existingPartitionPluginHost(home)!.installDb()).list();
+const declared = (manifest: PluginManifest) => manifest.permissions.map(item => item.permission).sort();
+
+test("129-6 a Home's first launch installs every listed package with what it declares; a relaunch changes nothing", { timeout: 120_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "preinstall-home-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  let host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const first = new Map(homeRows(home).map(row => [row.plugin_id, row]));
+  for (const entry of listed) {
+    const row = first.get(entry.plugin_uuid);
+    assert.deepEqual([row?.package_digest, row?.manifest_digest, row?.execution, row?.state], [entry.package_digest, pluginManifestDigest(entry.manifest), "sandbox", "installed"], entry.plugin_uuid);
+    assert.deepEqual(row?.grants, declared(entry.manifest), entry.plugin_uuid);
+  }
+  await host.close();
+  host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  try {
+    assert.deepEqual(homeRows(home).map(row => [row.plugin_id, row.installation_generation, row.installed_at, row.updated_at]).sort(),
+      [...first.values()].map(row => [row.plugin_id, row.installation_generation, row.installed_at, row.updated_at]).sort(), "the same release again writes nothing");
+  } finally { await host.close(); }
+});
+
+test("129-6 an update moves an installation onto the new package in place; what the person uninstalled stays so; a package the release dropped is withdrawn and told once, and the others still run", { timeout: 180_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "preinstall-update-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  const [moved, removed] = listed.filter(entry => !entry.manifest.runtime?.scope);
+  const withdrawnId = "7d5c1a8e-2b4f-4c6d-9e0a-1f3b5c7d9e21";
+  const store = openHomePluginStore(home), rows = new SqlitePluginRuntimeRepository(store.db);
+  try {
+    // An older release's package of `moved`, holding less than the new one declares; `removed`, uninstalled by the person; and a plugin an
+    // older release preinstalled that this one does not list (its Manifest kept in the install table's archive, as any install keeps it).
+    rows.save({ ...rows.get(moved!.plugin_uuid)!, package_digest: "0".repeat(64), grants: [] });
+    rows.save({ ...rows.get(removed!.plugin_uuid)!, state: "uninstalled", uninstalled_at: "2026-12-18T00:00:00.000Z" });
+    const dropped = { ...moved!.manifest, plugin_uuid: withdrawnId, name: "Dropped plugin", ui: { contributions: [] } } as PluginManifest;
+    rows.save({ ...rows.get(moved!.plugin_uuid)!, install_id: withdrawnId, plugin_id: withdrawnId, package_digest: "e".repeat(64), manifest_digest: pluginManifestDigest(dropped) }, dropped);
+  } finally { store.db.close(); }
+  const before = (() => { const again = openHomePluginStore(home); try { return new SqlitePluginRuntimeRepository(again.db).get(moved!.plugin_uuid)!; } finally { again.db.close(); } })();
+
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  try {
+    const now = new Map(homeRows(home).map(row => [row.plugin_id, row]));
+    const after = now.get(moved!.plugin_uuid)!;
+    assert.deepEqual([after.install_id, after.installation_generation, after.installed_at, after.state], [before.install_id, before.installation_generation, before.installed_at, before.state],
+      "the same installation, so its data stays attached");
+    assert.deepEqual([after.package_digest, after.grants], [moved!.package_digest, declared(moved!.manifest)], "it runs the new package and holds what it declares");
+    assert.equal(now.get(removed!.plugin_uuid)?.state, "uninstalled", "an update does not bring back what the person uninstalled");
+    assert.deepEqual([now.get(withdrawnId)?.state, now.get(withdrawnId)?.package_digest], ["installed", "e".repeat(64)], "a withdrawn row and its data stay until uninstalled");
+    const partitioned = existingPartitionPluginHost(home)!.plugins();
+    assert.ok(!partitioned.includes(withdrawnId) && !partitioned.includes(removed!.plugin_uuid), "neither runs");
+    assert.ok(listed.filter(entry => entry !== removed && !declaresOnly(entry.manifest)).every(entry => partitioned.includes(entry.plugin_uuid)), "every other listed plugin runs in each partition");
+    const notices = () => { const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME); try { return new AssistantStore(db).openNotices(LOCAL_PERSON_ACTOR_ID).filter(notice => notice.kind === "plugin"); } finally { db.close(); } };
+    assert.deepEqual(notices().map(notice => [notice.work_title, notice.settings_path]), [["Dropped plugin", "/settings/plugins"]]);
+  } finally { await host.close(); }
+  // The same release again: nothing to tell.
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
+  try { assert.equal(new AssistantStore(db).openNotices(LOCAL_PERSON_ACTOR_ID).filter(notice => notice.kind === "plugin").length, 1); } finally { db.close(); }
 });

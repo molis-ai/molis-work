@@ -10,7 +10,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
 
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -18,6 +18,7 @@ import { artifactPreview } from "./fixtures/artifact-preview.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 const ID = "3b27a6b4-a678-4dea-bb94-b2de3c12f928", EVENT = `${ID}.written`, PERMISSION = "sceneprobe:write";
 const scene: ActionSceneDefinition = { scene_id: `${ID}.scene`, version: 1, title: "场景探针", description: "检查场景回调", trigger: "manual",
@@ -143,7 +144,7 @@ async function setup(t: TestContext) {
     try { await platform.closeCoordination(); for (const install of platform.runtime.list()) if (install.state === "running") await platform.runtime.stop(install.install_id); }
     finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
   });
-  assert.deepEqual((await platform.start([{ definition: registerHostCode(definition) }])).running, [ID]);
+  assert.deepEqual((await platform.start([preinstalledEntry(platform, definition)])).running, [ID]);
   services!.storage!.set("seed", "readable");
   const caller = (): ActionCallContext => ({ actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [PERMISSION] });
   const invoke = (kind: Mutation, context = caller()) => {

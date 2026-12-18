@@ -7,7 +7,7 @@ import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/a
 import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_TYPE, FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginDefinition, PluginInputsClient, PluginManifest, PluginOutputsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, registerHostCode, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { createDiffPlugin, DIFF_PLUGIN_ID, diffActions, type DiffView } from "@molis-ai/molis-work-plugin-diff";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -16,6 +16,7 @@ import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 test.beforeEach(t => { if ("after" in t) t.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("diff") })); });
 
@@ -74,8 +75,8 @@ async function startPlugins(project: ReturnType<typeof openProject>) {
   const report = await project.platform.start([
     { definition: source }, { definition: probe(PROBE, true), grants: ["artifact:read"] },
     { definition: probe(PROCESS_ONLY, false), grants: ["artifact:read"] },
-    { definition: registerHostCode({ ...diff, async start(context) { assert.ok(context.services?.inputs); clients.set(DIFF_PLUGIN_ID, context.services.inputs);
-      return await diff.start(context); } }) },
+    preinstalledEntry(project.platform, { ...diff, async start(context) { assert.ok(context.services?.inputs); clients.set(DIFF_PLUGIN_ID, context.services.inputs);
+      return await diff.start(context); } }),
   ]);
   assert.deepEqual(report.failed, []); assert.deepEqual(report.blocked, []);
   return { clients, get outputs() { return outputs; } };

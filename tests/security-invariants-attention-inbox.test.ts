@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { attentionReader, createPluginPlatform, forgetAttentionHandlingEverywhere, LocalProjectDatabase, partitionPluginScope, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { attentionReader, createPluginPlatform, forgetAttentionHandlingEverywhere, LocalProjectDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { ATTENTION_TABLE_SQL, PLUGIN_ATTENTION_WRITE_PERMISSION, type PluginLifecycleState, type PluginManifest, type PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -27,6 +27,7 @@ import { grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home
 import { attentionEntryKey, attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // Batch 113 item 20: the partition's Attention is read from each owner — every installation that declares `attention.subjects` and holds
 // `attention:write` — and every row is checked again against what its owner declared; the person's Inbox is the kinds an owner declared
@@ -230,7 +231,7 @@ async function runtimeInbox(t: TestContext) {
       for (const instance of running.runtime.list()) if (instance.state === "running") await running.runtime.stop(instance.install_id);
     } finally { owned.close(); store.close(); rmSync(directory, { recursive: true, force: true }); }
   });
-  const started = await running.start([{ definition: registerHostCode(createInboxPlugin()) }]);
+  const started = await running.start([preinstalledEntry(running, createInboxPlugin())]);
   assert.deepEqual([...started.running], [inboxManifest.plugin_uuid], JSON.stringify(started));
   /** A person's call; `atCheck` runs at each time the platform asks whether the call still stands, with how many times it has asked. */
   const caller = (atCheck: (asked: number) => void = () => {}): ActionCallContext => {

@@ -17,7 +17,7 @@ import { ATTENTION_ENTRIES_TABLE, OVERVIEW_TABLE, PLUGIN_NOTIFICATION_DELIVERY_A
 import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { PluginEvidenceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import { captureHostLog, closeHomeExtensionHost, connectorPluginSlotActions, createNotificationDelivery, createPluginPlatform, declaredNotificationReceivers, DEMO_PROJECT_ID, existingPartitionPluginHost, LocalProjectDatabase, openHomePluginStore, PartitionPlatformServices, partitionPluginScope, pluginSyncDatabaseDeclaration, seedDemoBoard, withConnectorConnections, withFunctionsService, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, closeHomeExtensionHost, connectorPluginSlotActions, createNotificationDelivery, createPluginPlatform, declaredNotificationReceivers, DEMO_PROJECT_ID, existingPartitionPluginHost, LocalProjectDatabase, openHomePluginStore, PartitionPlatformServices, partitionPluginScope, pluginSyncDatabaseDeclaration, seedDemoBoard, withConnectorConnections, withFunctionsService, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { installIdentity, PluginNotificationQueue } from "@molis-ai/molis-work-plugin-runtime";
 import { homeIntegrationRegistry, installHostUiText, pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { applySqliteBaseline, createEvidenceContentStore, createLazyFileSecretStore, ensureStorageSpace, LocalSqliteStorage, openPartitionLibrary, releaseHeldHomeSqlite, runWithMolisWorkHome, type SqliteDatabase } from "@molis-ai/molis-work-storage";
@@ -36,6 +36,7 @@ import { libraryGit, publishLibrary, repositoryDns } from "./fixtures/research-l
 import { openTestHome } from "./fixtures/test-home.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 /** A station's answer (`{ subject, title }`) as the Feed item it made. */
 const itemOf = (made: unknown) => { const { subject, title } = made as WorkflowItemRef; return { item_id: subject.id, title }; };
@@ -200,12 +201,11 @@ async function platform(t: TestContext, options: { afterPlan?: () => Promise<voi
         return result;
       } } : pull } });
   } };
-  // Started with its release, as a bundled plugin is: Attention reads an owner's declaration from the archived Manifest.
-  const feedHosted = registerHostCode(feedDefinition);
-  const started = await running.start([{ definition: feedHosted }]);
+  // Started from its installation, as a preinstalled plugin is: Attention reads an owner's declaration from the archived Manifest.
+  const started = await running.start([preinstalledEntry(running, feedDefinition)]);
   assert.deepEqual([...started.running].sort(), [feedManifest.plugin_uuid], JSON.stringify(started));
   if (goalsRunning && options.goals) {
-    const goalsStarted = await goalsRunning.start([{ definition: registerHostCode(goalsStandIn(options.goals, goalsAsked)) }]);
+    const goalsStarted = await goalsRunning.start([preinstalledEntry(goalsRunning, goalsStandIn(options.goals, goalsAsked))]);
     assert.deepEqual([...goalsStarted.running].sort(), ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"], JSON.stringify(goalsStarted));
   }
   feedStorage = new LocalSqliteStorage(scope.libraryPath());
@@ -924,7 +924,7 @@ test("BL-feed-precise-wakeup reconciles a stale due entry on plugin startup/reco
       home: standIn<NonNullable<Parameters<typeof createPluginPlatform>[0]["home"]>>({ directory: home, completeText: () => null }),
       installDatabase: homeInstalls.db, partitionScope: scope });
     try {
-      await running.start([{ definition: registerHostCode(createFeedPlugin()) }]);
+      await running.start([preinstalledEntry(running, createFeedPlugin())]);
       const expected = mode === "no-sources" ? null : futureDue;
       assert.equal(due.next(), expected, `startup recovery reconciles stale due entry (${mode})`);
       if (mode === "scheduled-source") {

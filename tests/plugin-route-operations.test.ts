@@ -1,6 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { recoveredCodingPage } from "./coding-page.js";
-import { existingPartitionPluginHost, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { existingPartitionPluginHost, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -16,6 +16,7 @@ import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
+import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
 /**
  * The HTTP operations every Runtime plugin shares (restart, release-quarantine, upgrade, "not running", then the
@@ -59,7 +60,7 @@ async function withCrashedCoding(run: (api: {
       manifest: { ...current.manifest, name: "Coding (failing build)" } };
     // The seeded older Coding declares a presentation; this bare runtime has no Host catalog to check it against, and the test is about recovery.
     const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS, maxRecoveryAttempts: 1, assertPresentation: () => undefined });
-    const installed = runtime.install({ definition: registerHostCode(failing), deployment: "local", grants: failing.manifest.permissions.map(p => p.permission) }).install;
+    const installed = runtime.install({ definition: preinstalled(failing), deployment: "local", grants: failing.manifest.permissions.map(p => p.permission) }).install;
     await assert.rejects(runtime.start(installed.install_id), { code: "plugin.executor_failed", kind: "invalid", text_key: "workbench.project-plugin-stages.start-failed" });
     assert.equal(repository.get(installed.install_id)!.state, "crashed");
     repository.save({ ...repository.get(installed.install_id)!, execution: "sandbox" });

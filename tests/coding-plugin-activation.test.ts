@@ -10,16 +10,13 @@ import test from "node:test";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import {
-  DEMO_PROJECT_ID,
-  LocalProjectDatabase, MolisWorkLocalHost,
-  createPluginPlatform, openHomePluginStore, partitionPluginScope,
-  seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, openHomePluginStore, partitionPluginScope, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { acquireStorageOwner, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MemoryPluginConsentLedger, installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { CODING_PLUGIN_ID, codingManifest, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
+import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 /**
  * Coding really starts under Plugin Runtime.
@@ -81,7 +78,7 @@ test("Coding 由 Plugin Runtime 启动，并注册它声明的视图", async () 
   try {
     const { store, platform } = project(directory, codingManifest);
     const report = await platform.start([
-      { definition: registerHostCode(createCodingPlugin()) },
+      preinstalledEntry(platform, createCodingPlugin()),
     ]);
     assert.deepEqual(report.failed, []);
     assert.deepEqual(report.blocked, []);
@@ -100,7 +97,7 @@ test("Coding 起来时 Agent 服务还没接上：它的状态路由按没人提
     await new MolisWorkLocalHost({ homeDirectory: join(directory, "home"), completeText: null }).close();
     const { store, platform, actions, home, withCatalog } = project(directory, codingManifest);
     try {
-      const report = await platform.start([{ definition: registerHostCode(createCodingPlugin()) }]);
+      const report = await platform.start([preinstalledEntry(platform, createCodingPlugin())]);
       assert.deepEqual(report.running, [CODING_PLUGIN_ID]);
       const install = platform.supervisor.installation(CODING_PLUGIN_ID)!;
       const invokeState = () => platform.router().dispatch({ method: "GET", pathname: `/api/plugins/${CODING_PLUGIN_ID}/state`, actor_id: "tester", query: {}, holds: install.holds });
@@ -137,7 +134,7 @@ test("装上即授予：声明了 artifact:write 的插件起来时就持有它�
   const directory = mkdtempSync(join(tmpdir(), "coding-activation-"));
   try {
     const { store, platform } = project(directory);
-    // 随宿主发布的构建（Coding）一律拿到它声明的全部权限（hostBuildGrants）；这里用一个不随宿主发布、同样声明 artifact:write 的插件。
+    // 随宿主发布的构建（Coding）一律拿到它声明的全部权限（安装即授权，`installPreinstalled`）；这里用一个不随宿主发布、同样声明 artifact:write 的插件。
     const needsWrite = definePlugin({ manifest: { plugin_uuid: "beb15c18-4a1a-40a8-91b3-9a11f660e003", name: "需要写成果",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "artifact:write", reason: "发布成果" }], capabilities: { provides: [] },
@@ -158,7 +155,7 @@ test("跑起来的贡献，恰好兑现 Manifest 声明的那两个视图", asyn
   const directory = mkdtempSync(join(tmpdir(), "coding-activation-"));
   try {
     const { store, platform } = project(directory, codingManifest);
-    const report = await platform.start([{ definition: registerHostCode(createCodingPlugin()) }]);
+    const report = await platform.start([preinstalledEntry(platform, createCodingPlugin())]);
     assert.deepEqual(report.running, [CODING_PLUGIN_ID]);
 
     const contribution = platform.supervisor.contribution(CODING_PLUGIN_ID);

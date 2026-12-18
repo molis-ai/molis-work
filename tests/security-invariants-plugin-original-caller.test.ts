@@ -9,7 +9,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import type {
   PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { captureHostLog, createHostPermissions, charactersProvider, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openHomePluginStore, partitionPluginScope, seedDemoBoard, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, createHostPermissions, charactersProvider, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openHomePluginStore, partitionPluginScope, seedDemoBoard, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { createCharactersReplicationBinding, openCharacters } from "./fixtures/characters-store.js";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
@@ -22,6 +22,7 @@ import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
 // S-18: the platform services a plugin writes through ask the original caller of the action the plugin runs for themselves, in
 // the same turn as the write. What the plugin hands them (a wait of its own, or none) cannot stand in for that caller, and a
@@ -179,7 +180,7 @@ async function platform(t: TestContext) {
     } finally { homeInstalls.db.close(); store.close(); rmSync(home, { recursive: true, force: true }); }
   });
   // The ids are not in the Host's catalog, so the Home reads what they declare from the release each install keeps (A3).
-  const hosted = (definition: PluginDefinition) => ({ definition: registerHostCode(definition) });
+  const hosted = (definition: PluginDefinition) => ({ definition: preinstalled(definition) });
   assert.deepEqual((await running.start([hosted(plugin.definition), hosted(subscriber.definition)])).running.toSorted(), [LISTENER, ID].toSorted());
   const written = (target: Target, name: string): boolean => {
     const services = plugin.services();

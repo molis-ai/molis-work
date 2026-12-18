@@ -15,7 +15,7 @@ import type {
   PluginConnectionServiceDeclaration,
   PluginIntegrationDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { registerHostCode, closeHomeExtensionHost, createConnectorSourcePort, IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, PluginInstallService, readCodePackage, resolveOAuthSettings, runWithLocale, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { closeHomeExtensionHost, createConnectorSourcePort, IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, PluginInstallService, readCodePackage, resolveOAuthSettings, runWithLocale, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { platformDefinition, MemoryPluginConsentLedger, pluginLocaleReader, parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { integrationCode, integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { packageAuthor, payloadOf } from "./fixtures/code-package.js";
@@ -27,6 +27,7 @@ import { definePlugin, parsePluginManifest, pollingSource } from "@molis-ai/moli
 import { githubIntegrationManifest, gmailIntegrationManifest, gmailSourcePresentation, rssIntegrationManifest, rssSourcePresentation } from "@molis-ai/molis-work-integration-catalog";
 import { registration } from "@molis-ai/molis-work-integration-catalog/registration";
 import ts from "typescript";
+import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
 // D5-07 (user decision 100: only the Manifest in code is kept): GitHub, Gmail and RSS came into the catalog's package with the plugin
 // identities they had, and the integrations stand in the order the separate packages were started in.
@@ -877,7 +878,7 @@ test("FSS-36 a locale preview cannot start an unopened integration registry", as
 
 test("RAC-490 a service registration belongs to the definition the Host runs", () => {
   const registry = new IntegrationRegistry(), id = "81f78f8e-4983-45b2-82de-3a3dea0b12eb";
-  const original = registerHostCode({ ...holderOf(id, "offered") });
+  const original = preinstalled({ ...holderOf(id, "offered") });
   const definition = platformDefinition(original);
   original.manifest = holderOf(id, "unrelated").manifest;
   registry.attach({ ...serviceInstance(definition.manifest, id), definition });

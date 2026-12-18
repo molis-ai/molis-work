@@ -216,7 +216,7 @@ test("a round whose digest the model is still writing runs beside the project's 
 });
 
 // Batch 109 (install means grant, user decision 2026-11-28): Coding's install holds model:invoke from the one consent at install, and a
-// start of the Host's build holds every permission it declares again (hostBuildGrants), so there is no product path that switches it
+// start of the Host's build holds every permission it declares again (install means grant), so there is no product path that switches it
 // off. The case that switched it off in the install record and expected the two drafts refused has no such path any more; what stays is
 // that Coding, as installed, drafts both: the commit message and the digest of earlier rounds.
 test("PG035-07 Coding holds model:invoke as installed, so its commit and history drafts run and the rest of Coding works", { timeout: 30_000 }, async t => {

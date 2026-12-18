@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, seedDemoBoard, registerHostCode, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, seedDemoBoard, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -32,6 +32,7 @@ import m_route_grants_assert from "node:assert/strict";
 import m_route_grants_test from "node:test";
 import type { PluginDefinition as m_route_grants_PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionInstallation as m_route_grants_partitionInstallation, serveHomeRuntime as m_route_grants_serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonly permissionService?: true } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "plugin-installations-")), file = join(directory, "project.db");
@@ -67,7 +68,7 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonl
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read] },
       async start(value) { context = value; return { actions: [{ ...read, handle: () => (borrowed ?? value.services!.installations!).list() }] }; },
     };
-    const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);
+    const report = await platform.start([preinstalledEntry(platform, definition)]); assert.deepEqual(report.failed, []);
     const installation = () => platform.runtime.list().find(record => record.plugin_id === id)!;
     return { id, platform, definition, installation, get client() { return context!.services!.installations; }, borrow: (client: PluginInstallationClient) => { borrowed = client; },
       read: () => actions.client.invoke({ actor_id: "tester", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, read, {}) as Promise<PluginInstallationView[]> };
@@ -91,7 +92,7 @@ test("SYS-15-I1: shared Runtime installation metadata is current, public and lim
   await b.platform.runtime.uninstall(before.install_id, { retain_private_data: true });
   assert.equal(a.client!.get(before.install_id)?.state, "uninstalled");
   assert.ok(!a.client!.list().some(record => record.install_id === before.install_id));
-  b.platform.runtime.install({ definition: registerHostCode(b.definition), deployment: "local" });
+  b.platform.runtime.install({ definition: preinstalled(b.definition), deployment: "local" });
   await b.platform.runtime.start(b.installation().install_id);
   const after = a.client!.get(b.installation().install_id)!;
   assert.equal(after.name, "installation-target"); assert.notEqual(after.installation_generation, before.installation_generation);

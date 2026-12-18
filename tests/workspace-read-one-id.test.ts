@@ -19,7 +19,7 @@ import { materialsActions, materialsFileSource, type MaterialsReadResult } from 
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionCheckRequest } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { HOST_WORKSPACE_CHANGED_EVENT, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { DEMO_PROJECT_ID, HOST_PROVIDER_ID, LocalProjectDatabase, MolisWorkLocalHost, PluginHostExecutor, molisWorkHostProjectReference, recordInstallConsent, seedDemoBoard, registerHostCode, HOST_CODE_OWNERS, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, HOST_PROVIDER_ID, LocalProjectDatabase, MolisWorkLocalHost, PluginHostExecutor, molisWorkHostProjectReference, recordInstallConsent, seedDemoBoard, HOST_CODE_OWNERS, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { directoriesWebOf, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startProjectPlugins } from "./fixtures/plugin-callers.js";
@@ -30,6 +30,7 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { listedPackage, ownersOf } from "./fixtures/isolated-host.js";
 /** The parts of the routes' JSON answers this test reads; a key a route does not send fails the assertion that reads it. */
 interface Reply {
   project: { project_id: string }; workspaces: Array<{ workspace_id: string }>; sources: Array<{ id: string; plugin_id: string; kinds: Array<{ kind: string }> }>;
@@ -314,7 +315,7 @@ test("Git and Coding read the linked folder through the one action in a real Hos
   }
 });
 
-test("a Home that installed Git and Coding before the read permission existed follows the new Manifest and holds it, without asking", () => {
+test("a Home that installed Git and Coding before the read permission existed moves onto the new release's package and holds it, without asking", () => {
   for (const manifest of [gitManifest, codingManifest] as readonly PluginManifest[]) {
     // The Manifest as the Home last saw it: no read permission, no read dependency on any action, no read id consumed, and no
     // subscription to the Host's workspace broadcast, which needs that permission (BL-379).
@@ -329,9 +330,12 @@ test("a Home that installed Git and Coding before the read permission existed fo
     const records = new MemoryPluginRuntimeRepository();
     // Coding declares presentations (batch 15); a real Host checks them against its action directory, which is not what this test is about.
     const assertPresentation = () => undefined;
-    const installed = new PluginRuntime(records, undefined, { owners: HOST_CODE_OWNERS, assertPresentation }).install({ definition: registerHostCode({ manifest: before, start: async () => ({}) } as PluginDefinition), deployment: "local" }).install;
+    // Two releases, each listing its own package of the plugin; each launch reconciles the Home with its release (129-6 ②).
+    const older = listedPackage({ manifest: before, start: async () => ({}) } as PluginDefinition, "a".repeat(64));
+    const newer = listedPackage({ manifest, start: async () => ({}) } as PluginDefinition, "b".repeat(64));
+    const installed = new PluginRuntime(records, undefined, { owners: ownersOf([older]), assertPresentation }).installPreinstalled(older).install;
     assert.ok(!installed.grants.includes("workspace:read"), manifest.plugin_uuid);
-    const followed = new PluginRuntime(records, undefined, { owners: HOST_CODE_OWNERS, assertPresentation }).install({ definition: registerHostCode({ manifest, start: async () => ({}) } as PluginDefinition), deployment: "local" }).install;
+    const followed = new PluginRuntime(records, undefined, { owners: ownersOf([newer]), assertPresentation }).installPreinstalled(newer).install;
     assert.equal(followed.install_id, installed.install_id, "the same installation, so its private data stays attached");
     assert.ok(followed.grants.includes("workspace:read"), manifest.plugin_uuid);
     for (const permission of installed.grants) assert.ok(followed.grants.includes(permission), `${manifest.plugin_uuid} keeps ${permission}`);

@@ -19,7 +19,7 @@ test('Runtime contributions prepare only selected installed owners and lose auth
  const idle:SyncReplicaAdapter={next:()=>null,receive(){throw new Error('unexpected incoming');},acknowledge(){},cursor:()=>0,counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){throw new Error('unexpected resolve');}};
  const definition:PluginDefinition={manifest:{plugin_uuid:'b38361b7-2ef5-4856-804b-6b9129adfea0',name:'Fixture',publisher:{publisher_id:'example'},entrypoints:[{deployment:'local',entrypoint:'./index.js'}],permissions:[{permission:'storage:private',reason:'Owner records'}],capabilities:{provides:[]},artifacts:{produces:[],consumes:[]},ui:{contributions:[]},sync:{protocol_version:1,collections:[{id:'content',title:'Content',schema_version:1,requires:[]},{id:'journal',title:'Journal',schema_version:1,requires:[]}]}},
   async start(){return {sync:[{collection_id:'content',replica:idle,async prepareUploads(){preparations++;await readHistory();completed++;return [];}},{collection_id:'journal',replica:{...idle,next(){throw new Error('Unselected owner must not be read');}}}]};}};
- const runtime=new PluginRuntime(undefined,undefined,{owners:ownersOf([definition]),actions:{registry:new ActionService()}}),supervisor=new PluginSupervisor(runtime);
+ const runtime=new PluginRuntime(undefined,undefined,{owners:ownersOf(),actions:{registry:new ActionService()}}),supervisor=new PluginSupervisor(runtime);
  await supervisor.start([{definition,grants:['storage:private']}]);
  f.closeWith(async()=>{for(const record of runtime.list())if(record.state==='running')await runtime.stop(record.install_id);});
  const registrations: Array<ReturnType<typeof runtimeSyncRegistration>>=[];
@@ -62,7 +62,7 @@ test('AP-09 runtimeSyncRegistration read-only polls do not dirty overview_librar
   },
   async start() { return { sync: [{ collection_id: 'content', replica }] }; },
  };
- const runtime = new PluginRuntime(undefined, undefined, { owners: ownersOf([definition]), actions: { registry: new ActionService() } });
+ const runtime = new PluginRuntime(undefined, undefined, { owners: ownersOf(), actions: { registry: new ActionService() } });
  const supervisor = new PluginSupervisor(runtime);
  await supervisor.start([{ definition, grants: ['storage:private'] }]);
  f.closeWith(async () => { for (const record of runtime.list()) if (record.state === 'running') await runtime.stop(record.install_id); });

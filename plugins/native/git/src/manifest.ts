@@ -37,7 +37,7 @@ export const gitManifest: PluginManifest = {
   summary: "Inspect repository status, changes and operation results. Prepare staging, commit, branch, push and pull request operations for the person's approval.", summary_text: { key: "git.directory.summary" },
   market: { category: "develop" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
     { permission: "artifact:read", reason: "读取项目目录引用、已固定的 Git 差异与待确认的变更", reason_text: { key: "git.permission.artifact-read.reason" } },
     { permission: "artifact:write", reason: "保存工作区的固定差异与已确定的 Git 操作结果", reason_text: { key: "git.permission.artifact-write.reason" } },

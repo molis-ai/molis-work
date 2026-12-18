@@ -29,7 +29,7 @@ export const feedManifest: PluginManifest = {
   summary: "Follow sources, read updates, and save what matters.", summary_text: { key: "feed.directory.summary" },
   market: { category: "inform" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: FEED_PERMISSIONS,
   // A Goal's material is read after the Goal itself has been read, as the caller (`feed.goals.context`).
   capabilities: { provides: [] },

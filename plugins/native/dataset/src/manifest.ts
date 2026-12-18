@@ -24,7 +24,7 @@ export const datasetManifest: PluginManifest = {
   summary: "Work with tables, import CSV, and restore earlier versions.", summary_text: { key: "dataset.directory.summary" },
   market: { category: "data" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: localizeManifestPermissions([
     { permission: "storage:private", reason: "本机数据表库" },
     { permission: "artifact:write", reason: "把数据表存为成果" },

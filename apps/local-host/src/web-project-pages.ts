@@ -81,7 +81,7 @@ async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
   view = { ...view, plugin_stages: [...(view.plugin_stages ?? []), ...stages.html], plugin_stage_surfaces: [...(view.plugin_stage_surfaces ?? []), ...stages.surfaces],
     ...(stages.page ? { page_stage: stages.page } : {}),
     unavailable_plugin_stages: [...(view.unavailable_plugin_stages ?? []), ...stages.unavailable] };
-  const installed = await installedPluginEntries({ store, projectId: input.projectId, homeDirectory, routePrefix: view.route_prefix,
+  const installed = await installedPluginEntries({ store, artifacts: pluginServices.artifacts, processItems: pluginServices.processItems, projectId: input.projectId, homeDirectory, routePrefix: view.route_prefix,
     actorId: LOCAL_PERSON_ACTOR_ID, actions: pluginServices.actions,
     ...(pluginServices.dependencyCheck ? { dependencyCheck: pluginServices.dependencyCheck } : {}) }).catch(noInstalledEntries);
   const owner = input.match?.owner;

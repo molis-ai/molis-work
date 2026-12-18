@@ -42,8 +42,8 @@ export const MOTION_STYLES = `
      arcs into a token and is taken in where it went. The script moves it (translate, scale, opacity, the paper's clip-path);
      these rules only draw it. Stacked sheets behind say several went together, the count says how many more. */
   /* The shell's one stage for flights (spatial-transfer.ts): above every page, hidden from assistive technology, taking no pointer. */
-  .mw-transfer-stage { position: fixed; inset: 0; z-index: 2147482000; pointer-events: none; overflow: hidden; width: auto; height: auto; margin: 0; padding: 0; border: 0; background: none; }
-  .mw-transfer-stage:popover-open { display: block; }
+  /* Shown whether or not it is lifted into the top layer as a popover (only around a dialog, transfer.ts). */
+  .mw-transfer-stage { display: block; position: fixed; inset: 0; z-index: 2147482000; pointer-events: none; overflow: hidden; width: auto; height: auto; margin: 0; padding: 0; border: 0; background: none; }
   .craft-transfer {
     position: fixed; z-index: 2147482000; left: 0; top: 0; pointer-events: none; contain: layout style;
     --transfer-shadow: drop-shadow(0 10px 18px color-mix(in srgb, var(--shadow-color) 16%, transparent)) drop-shadow(0 1px 2px color-mix(in srgb, var(--shadow-color) 12%, transparent));

@@ -173,10 +173,11 @@ export function createTransfer(reduced: () => boolean, settle: (to: Element, ton
     badge(flight);
     flights.set(key, flight);
     active.add(flight);
-    /* Above everything, in the shell's stage when the page has one (aria-hidden, takes no pointer): a manual popover lifted into the
-       top layer again for each flight, so a modal dialog opened since does not cover it. */
+    /* Above everything, in the shell's stage when the page has one (aria-hidden, takes no pointer). Only when a dialog is about (one
+       open, or the source in one that may still be closing) is the stage, a manual popover, lifted into the top layer above it, and
+       it leaves with its last flight: an open popover is what the shell reads as a layer in use (plugin-frame/parent.ts and others). */
     const stage = document.querySelector<HTMLElement>("body > .mw-transfer-stage");
-    if (stage?.hasAttribute("popover") && typeof stage.showPopover === "function") {
+    if (stage?.hasAttribute("popover") && typeof stage.showPopover === "function" && (document.querySelector("dialog[open]") || element?.closest("dialog"))) {
       if (stage.matches(":popover-open")) stage.hidePopover();
       stage.showPopover();
     }
@@ -215,6 +216,7 @@ export function createTransfer(reduced: () => boolean, settle: (to: Element, ton
       clearTimeout(fallback);
       flying.forEach((animation) => animation.cancel());
       ghost.remove();
+      if (stage && !stage.childElementCount && stage.matches(":popover-open")) stage.hidePopover();
       active.delete(flight);
       if (flights.get(key) === flight) flights.delete(key);
     };

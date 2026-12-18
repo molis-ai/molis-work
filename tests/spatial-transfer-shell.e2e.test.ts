@@ -85,10 +85,21 @@ test("spatial transfer in the Workbench: places fall back by what is on screen, 
     const flight = await send(to);
     assert.match((await under(flight.to)) ?? "", expected, `${JSON.stringify(to)} lands on ${await under(flight.to)}`);
   }
+  // With no dialog about, the stage stays out of the top layer: an open popover is what the shell reads as a layer in use.
+  assert.equal(await evaluate(`document.querySelector("body > .mw-transfer-stage").matches(":popover-open")`), false, "the stage is no open layer");
   // A name that is no place, or a field that is not one, shows nothing.
   await evaluate(`document.dispatchEvent(new CustomEvent("molis-work:transfer-animate", { detail: { to: { kind: "elsewhere" } } }))`);
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal(await evaluate("window.__flights.length"), 0, "an unknown place flies nowhere");
+  // A modal dialog open: the flight is lifted above it, and the stage leaves the top layer with its last flight.
+  await evaluate(`(() => {
+    const dialog = document.createElement("dialog"); dialog.id = "probe-dialog"; document.body.append(dialog); dialog.showModal();
+    document.dispatchEvent(new CustomEvent("molis-work:transfer-animate", { detail: { to: { kind: "project-switcher" } } }));
+  })()`);
+  await waitFor("window.__flights.length === 1");
+  assert.equal(await evaluate(`document.querySelector("body > .mw-transfer-stage").matches(":popover-open")`), true, "lifted above an open dialog");
+  await evaluate(`window.__land(); document.getElementById("probe-dialog").close(); document.getElementById("probe-dialog").remove()`);
+  await waitFor(`!document.querySelector("body > .mw-transfer-stage").matches(":popover-open")`);
 
   // The column open on the Shelf: what goes to the Shelf lands on its block's title, not its tool.
   await click('[data-side-tools] [data-side-tool="plugin:system.shelf/side"]');

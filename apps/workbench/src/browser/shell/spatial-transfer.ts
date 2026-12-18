@@ -34,7 +34,7 @@ const boxOf = (place: TransferPlace): UiTransferBox => place.box ?? (() => {
  */
 export function installSpatialTransfer(): void {
   if (globalThis.molisSpatialTransfer) return;
-  // A manual popover, so the kernel can lift it into the top layer above a modal dialog that is still closing (transfer.ts).
+  // A manual popover, so the kernel can lift it into the top layer above a dialog, open or still closing, and only then (transfer.ts).
   const stage = document.createElement("div");
   stage.className = "mw-transfer-stage";
   stage.setAttribute("aria-hidden", "true");

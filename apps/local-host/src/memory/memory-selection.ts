@@ -6,6 +6,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { MEMORY_RECALL } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration } from "../host-complete-text.js";
+import { hostTextOrigin, observeHostTextUsage } from "../host-text-observation.js";
 import { recordKeptMemoryReply } from "./memory-reply.js";
 
 type Selection = NonNullable<NonNullable<PrologueNodeAdapterOptions["memory"]>["selection"]>;
@@ -17,8 +18,9 @@ export function modelMemorySelection(home: string, generation = hostTextGenerati
     if (!generate) throw new ActionError("actions.model_required", "No text model for memory selection", { text_key: "common.error.model-required" });
     const data = fencedMaterials({ task: input.query, candidates: input.candidates }, randomUUID());
     const prompt = materialPrompt(home, MEMORY_RECALL, data);
+    const onReceipt = observeHostTextUsage(home, hostTextOrigin({ actor_id: input.caller.actor_id, project_id: input.caller.project_id }), MEMORY_RECALL.prompt_id);
     const result = await generate(prompt.user, promptRequest(prompt, { signal: input.signal, beforeDispatch: input.beforeDispatch, assertDispatchCurrent: input.assertCurrent,
-      maxOutputTokens: "model-window", keepPartialOnCancel: true, structured: { name: "memory_selection", schema: {
+      maxOutputTokens: "model-window", keepPartialOnCancel: true, ...(onReceipt ? { onReceipt } : {}), structured: { name: "memory_selection", schema: {
         type: "object", additionalProperties: false, properties: { positions: { type: "array", items: { type: "integer" } } }, required: ["positions"],
       } } }));
     result.validateResult();

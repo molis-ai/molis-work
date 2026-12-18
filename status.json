@@ -1,6 +1,6 @@
 {
   "revision": "02571f63537e08b7ae0e87c557a3061b9916e4e9",
-  "generatedAt": "2026-12-18T16:24:47Z",
+  "generatedAt": "2026-12-18T16:27:22Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -5098,8 +5098,8 @@
       "batch": "91B",
       "title": "工作类九个插件和集成目录逐个打磨",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [

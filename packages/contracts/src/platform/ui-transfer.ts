@@ -160,6 +160,20 @@ export interface UiPageTransfer<Element = unknown, Bitmap = unknown> {
 }
 
 /**
+ * Something moved without a press on this page (the Assistant read from or wrote to a plugin, one plugin's output reached
+ * another): where from and where to, for a page that shows both ends. Display only: it names places, never content, carries no
+ * record and grants nothing, and a page, a replay or a reader that skips it loses only the picture. It travels on streams the
+ * page already follows: a step of the conversation in front (`AssistantActivity.transfer_hint`) and the shell's event stream
+ * (`transfer_hint` in shell-events.ts). A new approval or question that joins what waits on the person is
+ * `{ to: { kind: "attention-stack" }, tone: "ask" }`.
+ */
+export interface UiTransferHint {
+  readonly from: UiTransferAnchor;
+  readonly to: UiTransferAnchor;
+  readonly tone?: UiTransferTone;
+}
+
+/**
  * The page event `molis-work:transfer-animate` (dom-events.ts): a part of the Workbench page asks the shell's spatial transfer
  * (`spatial-transfer`, its one owner) to show something going to `to`. Sent at the moment the platform confirmed the change
  * (written, opened, attached), never before and never for a failure or a cancel.
@@ -168,8 +182,9 @@ export interface UiTransferRequest<Element = unknown> {
   /**
    * What went: an element of this page, or what it looks like and where. Absent: what the person last pressed to start it, in
    * the page or in a plugin's frame (asked of that frame), within a few seconds; with nothing pressed, only the place answers.
+   * A semantic place, for what no one pressed here (`UiTransferHint`): it flies from there as a chip with `snapshot`'s words.
    */
-  readonly from?: Element | UiTransferVisualSnapshot;
+  readonly from?: Element | UiTransferVisualSnapshot | UiTransferAnchor;
   /** Where it went: a semantic place, or an element of this page. */
   readonly to: UiTransferAnchor | Element;
   readonly snapshot?: UiTransferLook;

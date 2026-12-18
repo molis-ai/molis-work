@@ -4,11 +4,12 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { AggregateSlices } from "./aggregate-slices.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget, InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { UiTransferHint } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 import { isInvalidateTopic, mergeInvalidateTargets, type PlatformShellTopic, type ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 
 type Invalidation = Extract<ShellEventFrame, { kind: "invalidate" }>;
 type Change = Omit<Invalidation, "seq">;
-type Word = Change | Omit<Extract<ShellEventFrame, { kind: "home_recent" }>, "seq"> | { kind: "attention" | "directory"; partition_id: string | null } | { kind: "platform"; partition_id: null; topic: PlatformShellTopic };
+type Word = Change | Omit<Extract<ShellEventFrame, { kind: "home_recent" }>, "seq"> | { kind: "attention" | "directory"; partition_id: string | null } | { kind: "platform"; partition_id: null; topic: PlatformShellTopic } | { kind: "transfer_hint"; partition_id: string; hint: UiTransferHint };
 type PendingChange = { target: InvalidateTarget; origin?: string; onlyIfChanged: boolean };
 /** A change as its owner raised it, before batching and the subject proof: for in-process caches, which disclose nothing. */
 export type RaisedChange = { readonly owner: RefreshOwner; readonly topics: readonly InvalidateTopic[]; readonly revision?: string };
@@ -103,6 +104,8 @@ export class ShellEvents {
   private readonly revisions = new WeakMap<RefreshOwner, Map<InvalidateTopic, string>>();
   private readonly inFlight = new Set<{ readonly partition_id: string | null; readonly done: Promise<void> }>();
   private seq = 0;
+  /** The newest frame that left the replay window: a page that stopped before it missed something. */
+  private forgotten = 0;
   private flushTimer?: ReturnType<typeof setImmediate>;
   private readonly lifetime = new AbortController();
 
@@ -116,7 +119,7 @@ export class ShellEvents {
   bindSubjectReader(read: CheckSubjects): () => void {
     if (this.flushTimer !== undefined) { clearImmediate(this.flushTimer); this.flushTimer = undefined; }
     this.startup = randomUUID();
-    this.seq = 0; this.pending.clear(); this.inFlight.clear(); this.history.length = 0;
+    this.seq = 0; this.forgotten = 0; this.pending.clear(); this.inFlight.clear(); this.history.length = 0;
     const lifetime = new AbortController();
     // The proof belongs to this Home's person, independently of the request or page which published the change.
     const bound = AsyncLocalStorage.bind((frame: Change, signal: AbortSignal) => read(frame, AbortSignal.any([signal, lifetime.signal])));
@@ -160,7 +163,7 @@ export class ShellEvents {
       const [epoch, serial] = after.split(":");
       const seq = Number(serial);
       if (epoch !== this.epoch || after !== this.epoch + ":" + seq || !Number.isSafeInteger(seq)
-        || seq < (this.history[0]?.frame.seq ?? 1) - 1 || seq > this.seq) receive({ frame: { kind: "reset", seq: this.seq } });
+        || seq < this.forgotten || seq > this.seq) receive({ frame: { kind: "reset", seq: this.seq } });
       else for (const entry of this.history) if (entry.frame.seq > seq) receive(entry);
     }
     this.listeners.add(receive);
@@ -170,6 +173,9 @@ export class ShellEvents {
   attention(partition_id: string | null): void { this.publish({ kind: "attention", partition_id }); }
   /** Home-wide platform state changed (appearance, sync status, a connection authorization): every page of this Home rereads its own. */
   platform(topic: PlatformShellTopic): void { this.publish({ kind: "platform", partition_id: null, topic }); }
+
+  /** Something moved between two plugins of this partition, for the pages open now (display only; see `UiTransferHint`). */
+  transferHint(partition_id: string, hint: UiTransferHint): void { this.publish({ kind: "transfer_hint", partition_id, hint }); }
 
   invalidate(owner: RefreshOwner, input?: unknown, origin?: string, onlyIfChanged = false): void {
     let target = invalidationTarget(input);
@@ -277,8 +283,11 @@ export class ShellEvents {
 
   private deliver(frame: ShellEventFrame, owner?: RefreshOwner, reader?: AbortSignal): void {
     const entry = { frame, owner: owner && new WeakRef(owner), reader: reader && new WeakRef(reader) };
-    this.history.push(entry);
-    if (this.history.length > 256) this.history.shift();
+    // A hint pictures a move as it happens: a page that comes back later is never shown it, and it takes no place in the replay window.
+    if (frame.kind !== "transfer_hint") {
+      this.history.push(entry);
+      if (this.history.length > 256) this.forgotten = this.history.shift()!.frame.seq;
+    }
     for (const listener of this.listeners) {
       try { listener(entry); } catch { /* A disconnected reader cannot interrupt the others. */ }
     }

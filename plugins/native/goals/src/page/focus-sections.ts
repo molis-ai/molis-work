@@ -21,12 +21,6 @@ export function createFocusSections(primitives: {
   escapeHtml: (value: unknown) => string;
 }) {
   const { escapeHtml } = primitives;
-function sectionHeading(iconName: PluginIconName, title: string, description = ""): string {
-  return `<header class="section-heading"><span>${icon(iconName)}</span><div><h2>${escapeHtml(uiText.text(title))}</h2>${
-    description ? `<p>${escapeHtml(uiText.text(description))}</p>` : ""
-  }</div></header>`;
-}
-
 function subsectionHeading(iconName: PluginIconName, title: string, description = ""): string {
   return `<header class="subsection-heading"><span>${icon(iconName)}</span><div><h3>${escapeHtml(uiText.text(title))}</h3>${
     description ? `<p>${escapeHtml(uiText.text(description))}</p>` : ""
@@ -63,5 +57,5 @@ function renderFocusSectionDeck(cards: FocusSectionCardOptions[], label: string,
 }
 
 
-  return { sectionHeading, subsectionHeading, renderFocusSectionDeck };
+  return { subsectionHeading, renderFocusSectionDeck };
 }

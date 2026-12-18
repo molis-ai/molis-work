@@ -26,7 +26,7 @@ export const lingguangManifest: PluginManifest = {
   summary: "Capture ideas and discuss the selected ones before deciding which to keep.", summary_text: { key: "lingguang.directory.summary" },
   market: { category: "knowledge" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: localizeManifestPermissions([
     ...[...new Set([...LINGGUANG_ACTION_PERMISSIONS, ...Object.values(lingguangContentActions).flatMap(d => d.action.permissions)])].map(permission => ({ permission, reason: "读写交接内容" })),
     { permission: "storage:private", reason: "本机灵光库" },

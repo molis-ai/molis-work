@@ -166,7 +166,7 @@
 
 | 种类 | 谁装配 | 项目里「添加或移除」怎样生效 |
 | --- | --- | --- |
-| 构建随附的插件 | `scripts/build-builtin-plugins.mjs` 写入 `dist/builtin-plugins/catalog.json`。Host 从这份清单读取声明，`PartitionPluginHost` 按分区启动实例。打开分区时，启动不需要执行代码的实例在首次使用时才加载入口 | `partitionReachesPlugin` 读取成员关系和本分区停用记录。声明个人范围的插件在各分区独立运行 |
+| 构建随附的插件 | `scripts/build-builtin-plugins.mjs` 把每个插件打成标准包，写入 `dist/preinstalled-plugins/` 和预装清单 `preinstalled.json`。Host 从清单读取声明，从包里读代码、词条和正文，`PartitionPluginHost` 按分区启动实例。打开分区时，启动不需要执行代码的实例在首次使用时才加载入口 | `partitionReachesPlugin` 读取成员关系和本分区停用记录。声明个人范围的插件在各分区独立运行 |
 | 创作台生成与从包安装的插件 | `apps/local-host/src/installed-plugin-host.ts`（`lifecycle`）管安装记录与批准，插件跑在项目监督器（`project-plugins.ts`）那同一套平台上，代码在 ExtensionHost 里运行（第 113 批 X-2a）；已安装的在同一时机恢复 | Molis Work 安装单或设置调用安装动作。设置负责启停、卸载与替换已安装内容（无版本升级/回滚引擎） |
 
 下表是 Plugin Runtime 管理这两类插件的链路：

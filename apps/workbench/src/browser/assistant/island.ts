@@ -1,6 +1,7 @@
 import type { AssistantSendInput, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS } from "@molis-ai/molis-work-contracts/services/assistant";
+import { afterPress } from "../after-press.js";
 import { createBrowserHandback } from "./browser-handback.js";
 import { createCatalog } from "./catalog.js";
 import { createChoosers } from "./choosers.js";
@@ -38,6 +39,7 @@ import { createThreadReply } from "./thread-reply.js";
 import type {
   Host, Session, Selection, Display, Editor, Tray, Api, Project, Store, Subject, View, Round,
 } from "./types.js";
+import { conversationFlights } from "./flights.js";
 import { createWorkItem } from "./work-item.js";
 import { createWorks } from "./works.js";
 import { createWorkList, requestedWork } from "./work-list.js";
@@ -181,6 +183,7 @@ export function createAssistant(host: Host) {
   /* A change the Assistant made is announced once, so the surface that owns that data can show it (and not overwrite it). */
   let announced = new Map<string, Set<string>>();
   let announcing = false;
+  const flights = conversationFlights({ thread, open: () => Boolean(panel && !panel.hidden) });
   const announceEffects = (work: AssistantWork, rounds: Round[]) => {
     const visible = new Map<string, Set<string>>();
     for (const round of rounds) {
@@ -190,13 +193,16 @@ export function createAssistant(host: Host) {
       // Old pages and first views are history. A new run can also finish before its first frame arrives.
       const live = previous || (session.justSent?.work === work.work_id && session.justSent.run === round.run_id);
       round.activity.forEach((item, index) => {
-        if (item.verb !== "change" || item.state !== "completed" || !item.capability_id) return;
+        if ((item.verb !== "change" && item.verb !== "read") || item.state !== "completed" || !item.capability_id) return;
         const key = (item.sequence ?? index) + ":" + item.call_id;
         done.add(key);
-        if (announcing && live && !previous?.has(key)) window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: work.work_id, capability_id: item.capability_id } }));
+        if (!announcing || !live || previous?.has(key)) return;
+        if (item.verb === "change") window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: work.work_id, capability_id: item.capability_id } }));
+        flights.step(round.run_id, item);
       });
     }
     announced = visible;
+    flights.tasks(work.work_id, session.view?.delegated ?? [], announcing);
   };
 
   /* 上下文, 工作环境, 连接与工具 are drawn in assistant-side-context.ts: what the next Send carries and what rounds used; where the work runs and what it can call. */
@@ -381,6 +387,8 @@ export function createAssistant(host: Host) {
   const notifications = createNotices({
     conversation, switchTo, setPanel, heading, paintList, panel, api, host, island, session, renderer,
   });
+  // The rows above the input come and go on their own, and the conversation stands on them: not while something in it is pressed.
+  const settled = afterPress(target => island.contains(target), lifetime.signal);
   const materials = createMaterials({
     getWork, isLive, choices,
     externalMentions: (...args) => composer.externalMentions(...args),
@@ -388,7 +396,7 @@ export function createAssistant(host: Host) {
     pickFile: (...args) => composer.pickFile(...args), conversation,
     stripPending: (...args) => composer.stripPending(...args), api, blocks, kit, usageBox, panel, input,
     openRelated: id => { composer.askAssistant(); void switchTo(id); setPanel(true); },
-    heading, island, readText, session, tray,
+    heading, island, readText, session, settled, tray,
   });
   const starters = createStarters({ signal: lifetime.signal, readText, tray, heading, materials, input });
   const catalog = createCatalog({ choices, compose, tray, materials, starters, input, session, readText });
@@ -424,7 +432,7 @@ export function createAssistant(host: Host) {
     threadReply, display, editorState, getWork, choices, readText, host, targeting, paintAim, composer, listing,
     switchTo, heading, setPanel, info, input, tray, materials, reload, refresh, poll, api, session, adoptView, showWorkError,
   });
-  display.stepRow = nextRow && createStepRow({ row: nextRow, thread, readText, el, drawn: conversation.drawn, jumpTo: stripPanel.jumpTo, bindText: conversation.bindText, setReviewWord: reviews.setReviewWord, view: () => (session.view?.work.work_id === session.curId ? session.view : null), open: () => Boolean(panel && !panel.hidden),
+  display.stepRow = nextRow && createStepRow({ row: nextRow, settled, thread, readText, el, drawn: conversation.drawn, jumpTo: stripPanel.jumpTo, bindText: conversation.bindText, setReviewWord: reviews.setReviewWord, view: () => (session.view?.work.work_id === session.curId ? session.view : null), open: () => Boolean(panel && !panel.hidden),
     // A page's words and materials go in the input, in the work it named; nothing is sent.
     reply: (message) => threadReply.replyToThread(message), take: message => messages.take(message, starters.setWords),
     other: (id) => {

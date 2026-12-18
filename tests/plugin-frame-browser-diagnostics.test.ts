@@ -1193,6 +1193,16 @@ test("X1-03 each session shares one channel without publishing its name and stop
   const hidden = follower.subscribe({ visible: () => false, frame: event => queued.push(event.kind) }, true);
   assert.deepEqual(queued, ["invalidate"]);
   hidden.close(); follow.close();
+  // STF-10: a transfer hint is shown and moves no cursor, so a tab that heard one, or missed one, reads nothing again for it.
+  const boot = "00000000-0000-4000-8000-000000000003:", shown = open("e".repeat(64), boot + "40"), heard: string[] = [];
+  const watch = shown.subscribe({ frame: event => heard.push(event.kind + ":" + event.seq) });
+  const relay = (frame: ShellEventFrame, prev: number) => followers.at(-1)!.onmessage?.({ data: { id: boot + frame.seq, frame, prev: boot + prev } as never });
+  const place = { kind: "plugin", plugin_id: builtinPluginUuid("feed") } as const;
+  relay({ kind: "transfer_hint", partition_id: "p", hint: { from: place, to: place }, seq: 41 }, 40);
+  relay({ kind: "attention", partition_id: null, seq: 42 }, 40);
+  relay({ kind: "attention", partition_id: null, seq: 44 }, 42);
+  assert.deepEqual(heard, ["transfer_hint:41", "attention:42", "attention:44"]);
+  watch.close();
 });
 
 test("X1-12 a change between server rendering and page subscription reaches the mounted owner", async () => {

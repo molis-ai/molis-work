@@ -29,7 +29,7 @@ export const feedManifest: PluginManifest = {
   summary: "Follow sources, read updates, and save what matters.", summary_text: { key: "feed.directory.summary" },
   market: { category: "inform" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: FEED_PERMISSIONS,
   // A Goal's material is read after the Goal itself has been read, as the caller (`feed.goals.context`).
   capabilities: { provides: [] },
@@ -97,7 +97,8 @@ export const feedManifest: PluginManifest = {
         ],
       }],
     },
-    style_features: ["keep-edits", "source-ladder", "detail-reading"],
+    // The reader is Feed's own page on the reading measure (91B-2), so it takes no shared detail-card sheet.
+    style_features: ["keep-edits", "source-ladder"],
     search_row: { selector: "[data-feed-task-toggle]", id_dataset: "feedTaskToggle" },
     record_row: { selector: "[data-feed-entry-id]", id_dataset: "feedEntryId" },
     contributions: [FEED_UI_CONTRIBUTION_ID],

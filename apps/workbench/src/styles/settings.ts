@@ -13,9 +13,9 @@ export const SETTINGS_STYLES = `
   .settings-shell { min-width: 0; min-height: 0; height: 100%; overflow: hidden; display: grid; grid-template-columns: 228px minmax(0, 1fr); }
   .settings-shell--standalone { grid-template-columns: minmax(0, 1fr); }
   .settings-shell--standalone .settings-document { margin-inline: auto; }
-  .settings-navigation { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 12px; border-right: 1px solid var(--line); background: var(--nav-bg); display: flex; flex-direction: column; gap: 4px; }
+  .settings-navigation { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 12px; background: var(--nav-bg); display: flex; flex-direction: column; gap: 4px; }
   .settings-nav-group { min-width: 0; display: grid; gap: 4px; }
-  .settings-nav-group + .settings-nav-group { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .settings-nav-group + .settings-nav-group { margin-top: 24px; }
   .settings-nav-label { min-width: 0; padding: 0 12px 4px; display: grid; gap: 4px; color: var(--faint); }
   .settings-nav-label > span { font-size: 11px; font-weight: 400; letter-spacing: .07em; text-transform: uppercase; }
   .settings-nav-label > small { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
@@ -229,7 +229,7 @@ export const SETTINGS_STYLES = `
     .settings-connection-row > .mw-btn { grid-column: 2 / -1; justify-self: start; }
     .settings-connection-row__actions { grid-column: 1 / -1; }
     .settings-shell { min-height: 0; height: 100%; grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
-    .settings-navigation { overflow-x: auto; overflow-y: hidden; padding: 8px 8px; border-right: 0; border-bottom: 1px solid var(--line-strong); flex-direction: row; }
+    .settings-navigation { overflow-x: auto; overflow-y: hidden; padding: 8px 8px; flex-direction: row; }
     .settings-desktop-project,
     .settings-desktop-heading{ display: none !important; }
     .settings-nav-body { display: contents; }

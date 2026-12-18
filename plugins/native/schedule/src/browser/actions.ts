@@ -1,5 +1,6 @@
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { showActionStatus } from "./dom.js";
+import { rescheduleAt } from "./reschedule.js";
 import { openEdit } from "./form.js";
 import { openOperation } from "./operation.js";
 import type { SchedulePage } from "./page.js";
@@ -67,12 +68,17 @@ function toggleJob(page: SchedulePage, button: HTMLButtonElement): Promise<void>
   return change(page, button, uiText.text("schedule.error.update"), () => post(host, "/jobs/" + encodeURIComponent(id) + "/enabled", { enabled }, uiText.text("schedule.error.update")), () => refreshStage(page, button.dataset.scheduleDetailId || id, "job"));
 }
 
-/** Gives a reminder skipped after a missed time the new time picked beside the button (read as local time, sent with its zone). */
+/** Gives a reminder skipped after a missed time the day and time picked above the button (read as local time, sent with its zone). */
 function rescheduleReminder(page: SchedulePage, button: HTMLButtonElement): Promise<void> {
   const { host } = page, id = button.dataset.scheduleReminderReschedule ?? "";
-  const value = button.closest("[data-schedule-detail]")?.querySelector<HTMLInputElement>("[data-schedule-reschedule-at]")?.value ?? "";
-  const at = value ? new Date(value) : null;
-  if (!at || Number.isNaN(at.getTime())) { showActionStatus(button, uiText.text("schedule.error.reschedule-time")); return Promise.resolve(); }
+  const picked = rescheduleAt(button.closest("[data-schedule-detail]"));
+  if ("missing" in picked) {
+    showActionStatus(button, uiText.text(picked.missing === "day" ? "schedule.error.reschedule-time" : "schedule.error.time-of-day"));
+    picked.box?.focus();
+    return Promise.resolve();
+  }
+  const { at } = picked;
+  if (Number.isNaN(at.getTime())) { showActionStatus(button, uiText.text("schedule.error.reschedule-time")); return Promise.resolve(); }
   // The same bounds Schedule checks, said here in the page's language before anything is sent.
   if (at.getTime() < Date.now() - 60_000) { showActionStatus(button, uiText.text("schedule.error.reschedule-past")); return Promise.resolve(); }
   if (at.getTime() > Date.now() + 366 * 24 * 60 * 60 * 1000) { showActionStatus(button, uiText.text("schedule.error.reschedule-far")); return Promise.resolve(); }

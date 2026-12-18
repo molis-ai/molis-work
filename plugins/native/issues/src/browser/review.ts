@@ -43,6 +43,6 @@ export function installReview(page: IssuesPage): void {
     await page.stopReview();
     if (JSON.stringify(page.values()) !== JSON.stringify(data) || state.importing) { page.flag(t.text("issues.review.changed")); return; }
     if (result.status === "named") { page.fill({ ...data, title: result.title, type: result.type ?? data.type }); page.flag(t.text("issues.review.done")); }
-    else page.flag(t.text("issues.review.need-more", { question: result.question }));
+    else page.flag(t.text("issues.review.need-more", { question: result.question }), false, undefined, true);
   };
 }

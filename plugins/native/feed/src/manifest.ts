@@ -29,7 +29,7 @@ export const feedManifest: PluginManifest = {
   summary: "Follow sources, read updates, and save what matters.", summary_text: { key: "feed.directory.summary" },
   market: { category: "inform" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: FEED_PERMISSIONS,
   // A Goal's material is read after the Goal itself has been read, as the caller (`feed.goals.context`).
   capabilities: { provides: [] },
@@ -61,7 +61,7 @@ export const feedManifest: PluginManifest = {
   connections: { slots: [{ binding: "per_record", service_kind: "source", reason: "读取你为这个来源选好的账号" }] },
   action_scenes: [feedRuntimeCaptureScene],
   // The page's requests: each adapts one HTTP call to Feed's own actions (`createFeedRouteHandlers`), under /api/plugins/<plugin_id>/. The
-  // project instance answers them; the page's HTML is the shell's.
+  // project instance answers with data. Feed draws the page in its frame.
   routes: [
     { route_id: "feed.snapshot", method: "GET", path: "/snapshot", permission: "feed:read" },
     { route_id: "feed.out-rules.judgments", method: "GET", path: "/out-rules/judgments", permission: "feed:read" },
@@ -97,8 +97,8 @@ export const feedManifest: PluginManifest = {
         ],
       }],
     },
-    page_routes: [{ route_id: "feed-stage", path: `/api/stage/${FEED_PLUGIN_ID}`, query: FEED_PAGE_INPUTS }],
-    style_features: ["keep-edits", "source-ladder", "detail-reading"],
+    // The reader is Feed's own page on the reading measure (91B-2), so it takes no shared detail-card sheet.
+    style_features: ["keep-edits", "source-ladder"],
     search_row: { selector: "[data-feed-task-toggle]", id_dataset: "feedTaskToggle" },
     record_row: { selector: "[data-feed-entry-id]", id_dataset: "feedEntryId" },
     contributions: [FEED_UI_CONTRIBUTION_ID],
@@ -106,7 +106,8 @@ export const feedManifest: PluginManifest = {
       { view_id: "directory", slot: "navigator", title: "Feed", contribution_id: FEED_UI_CONTRIBUTION_ID, icon: "rss", hue: "brown", order: 40, group: "advance", rail: "core", pinned_default: true, accepts_objects: true,
         deep_link_aliases: ["sources"], record_kinds: ["source"],
         refresh: { revalidate_on_visible: true, triggers: [HOST_CONNECTION_CHANGED_EVENT] },
-        stage_data: { action: feedQueryActions.stage.capability_id, input: FEED_PAGE_INPUTS, object_action: feedQueryActions.reader.capability_id }, stage_surfaces: ["workbench", "source-workbench"] },
+        stage_data: { action: feedQueryActions.stage.capability_id, read_input: FEED_PAGE_INPUTS,
+          frame_assets: { filter: JSON.stringify({ status: "all" }) }, object_action: feedQueryActions.reader.capability_id }, stage_surfaces: ["workbench", "source-workbench"] },
     ],
     // A Goal made from a message keeps that message's text; the person's page reads it for the prompt that advances the Goal (GAS-01).
     subject_context: [{ subject_kind: "goal", action: feedQueryActions.linkedContext.capability_id }],

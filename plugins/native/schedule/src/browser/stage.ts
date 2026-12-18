@@ -1,5 +1,6 @@
 import { scheduleRows } from "./workbench.js";
-import { boundRescheduleTime, detailOf } from "./dom.js";
+import { detailOf } from "./dom.js";
+import { keepReschedule, settleReschedule } from "./reschedule.js";
 import type { SchedulePage } from "./page.js";
 import type { RowKind } from "./types.js";
 import { post } from "./request.js";
@@ -61,7 +62,7 @@ export function select(page: SchedulePage, id: string | null | undefined, kind: 
     row.classList.toggle("is-selected", selected); row.setAttribute("aria-selected", String(selected)); row.tabIndex = selected ? 0 : -1;
   });
   workbench.querySelectorAll<HTMLElement>("[data-schedule-detail]").forEach(detail => { detail.hidden = detail.dataset.scheduleDetail !== id; });
-  if (kind === "job") boundRescheduleTime(detailOf(workbench, id));
+  if (kind === "job") settleReschedule(detailOf(workbench, id));
   const empty = workbench.querySelector<HTMLElement>("[data-schedule-detail-empty]");
   if (empty) empty.hidden = true;
   page.pane.hidden = true;
@@ -127,6 +128,7 @@ async function drawStage(page: SchedulePage, turn: number, openId: string | unde
     list.replaceChildren(...(chrome ? [chrome, ...incoming] : incoming));
     const empty = workspace.querySelector("[data-schedule-detail-empty]");
     const target = moved ? now : { id: openId, kind: openId ? kind : "none" as const };
+    keepReschedule(workspace, nextWorkspace);
     workspace.querySelectorAll("[data-schedule-detail]").forEach(detail => detail.remove());
     nextWorkspace.querySelectorAll("[data-schedule-detail]").forEach(detail => { if (empty) workspace.insertBefore(detail, empty); else workspace.append(detail); });
     list.scrollTop = scrollTop;

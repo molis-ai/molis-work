@@ -162,7 +162,7 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
     ...(connectorId === "feishu" ? { name_text: { key: "feishu.connection.title" } } : connectorId === "wechat" ? { name_text: { key: "wechat.directory.name" } } : {}),
     publisher: { publisher_id: "io.adeptify" },
     runtime: { scope: "home" },
-    entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
+    entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [
       ...[spec.permission_host, ...(spec.additional_permission_hosts ?? [])].map(host => ({
         permission: `network:${host}`,

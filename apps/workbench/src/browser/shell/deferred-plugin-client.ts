@@ -102,9 +102,9 @@ export const createDeferredClients = (host: DeferredHost, deferredPacks: FramePa
     const registered = packs.find((pack) => pack.id === id);
     // R8, C-10: declarative surfaces with a Host-bound producer use the platform's frame bridge.
     return source
-      ? { id, plugin_id: root.dataset.installedPlugin!, bundle: id, assets: [], projection: source }
+      ? { id, plugin_id: root.dataset.installedPlugin!, bundle: id, projection: source }
       : registered ||
-          (root.dataset.pluginProducer && root.dataset.pluginOwner === id ? { id, plugin_id: id, bundle: id, assets: [] } : null);
+          (root.dataset.pluginProducer && root.dataset.pluginOwner === id ? { id, plugin_id: id, bundle: id } : null);
   };
   const surfacePack = (root: HTMLElement, base: NonNullable<ReturnType<typeof surfaceClient>>) => {
     const dir = readDirectory(document).find((entry) => entry.id === base.plugin_id);
@@ -179,7 +179,6 @@ export const createDeferredClients = (host: DeferredHost, deferredPacks: FramePa
           client.assertCurrent();
         } else {
           setSurfaceState(root, "loading");
-          for (const asset of base.assets) await noted(root, load(asset));
           await noted(root, loadPlatformClient(base.id));
           if (!root.isConnected || scope.signal.aborted) return false;
           const factory = globalThis.molisWorkbenchPluginFactories?.[base.bundle] as ((host: { root: HTMLElement }) => void) | undefined;

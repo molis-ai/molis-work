@@ -95,7 +95,7 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
       }
       return "已用原来读到的库存完成保存。";
     };
-    const model = await connectorAssistantModel(t, home.home, takingUpSteps(reply, steps), undefined, home.withCatalog, { retainToolText: SOURCE });
+    const model = await connectorAssistantModel(t, home.home, takingUpSteps(reply, steps), home.withCatalog, { retainToolText: SOURCE });
     // Replay keeps every non-repeatable tool receipt, including the pages of the live catalog.
     // Give the recovery model room for those receipts and keep compaction at 48k tokens.
     if (scenario === "recover") await home.withCatalog({ homeDirectory: home.home }, catalog => {
@@ -157,7 +157,7 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
 test("ASC-25 ASC-34: setup context is scoped to the actor, session and project and respects the current read grant", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Setup context", [builtinPluginUuid("pages")]);
   const prefix = `/projects/${project.project_id}`;
-  const model = await connectorAssistantModel(t, home.home, () => "已查看本轮情况。", undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+  const model = await connectorAssistantModel(t, home.home, () => "已查看本轮情况。", home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
   const sent = await home.web.post<AssistantSendResult>(prefix + "/api/assistant/send", { text: "先查看本轮情况", request_id: crypto.randomUUID() });
   const settled = (rounds: number) => untilSetup(async () => {
     const view = await home.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${sent.work.work_id}`);

@@ -15,7 +15,7 @@ type Kit = Pick<ReturnType<typeof createSideKit>, "tile" | "glyph" | "group" | "
 export const createSideContext = ({ readText, el, tile, glyph, group, sideAct, paintBlock, keepFocus, current, pending, sidePanelHere,
   readBack, openObject, objectState, objectTitle, objectDetail, objectGlyph, surfaceName, pickFile, addFiles, expired, block }: Kit & {
   readText: ReadText; el: typeof element; current(): View | null; pending(): Preview[]; sidePanelHere(): boolean;
-  readBack(material: Preview, title: string): (() => void) | null; pickFile(): void; addFiles(files: File[]): void;
+  readBack(material: Preview, title: string, run?: string): (() => void) | null; pickFile(): void; addFiles(files: File[]): void;
   expired: string; block(): HTMLElement;
 }) => {
   const GLYPH = { image: "image", file: "file", method: "zap", capability: "zap", text: "note", selection: "text", object: "file" };
@@ -31,9 +31,9 @@ export const createSideContext = ({ readText, el, tile, glyph, group, sideAct, p
     return box;
   };
   const materialTitle = createMaterialTitle(readText);
-  const materialTile = ({ material, round }: { material: Preview; round?: number }) => {
+  const materialTile = ({ material, round, run }: { material: Preview; round?: number; run?: string }) => {
     const box = el("div", "assistant-tile"), name = materialTitle(material);
-    const readable = readBack(material, name);
+    const readable = readBack(material, name, run);
     const title = el(readable ? "button" : "span", "assistant-item-title", name);
     if (readable) { (title as HTMLButtonElement).type = "button"; title.setAttribute("aria-label", globalThis.t.text("workbench.assistant-side-context.preview-named", { name })); box.classList.add("is-openable"); title.addEventListener("click", readable); }
     box.append(tile(GLYPH[material.kind] || "file", ""), title, el("span", "assistant-item-sub", [materialKindLabel(material.kind) || globalThis.t.text("workbench.assistant-side-context.material"),
@@ -47,20 +47,20 @@ export const createSideContext = ({ readText, el, tile, glyph, group, sideAct, p
     const latest = rounds.length ? rounds[rounds.length - 1] : null, since = latest ? Date.parse(latest.started_at) : Infinity;
     const objects = work && view!.objects ? view!.objects.filter((o) => o.relation === "material") : [];
     // Each material once, at the latest round that used it.
-    const used = new Map<string, { material: Preview; round: number; now: boolean }>();
+    const used = new Map<string, { material: Preview; run: string; round: number; now: boolean }>();
     // A round's selection is what it saw of the page, the same as what was handed over; its page object is a material object.
     const seen = (round: Round): Preview[] => [...(round.materials || []).filter((material) => !material.object),
       ...(round.context && round.context.selection ? [{ kind: "selection" as const, title: round.context.selection.text.replace(/\s+/g, " ").slice(0, 28) }] : [])];
     rounds.forEach((round, index) => seen(round).forEach((material) => {
-      const key = material.material_id ? "material:" + material.material_id : "selection:" + round.run_id;
+      const key = material.material_id ? JSON.stringify([material.material_id, material.citation?.anchor]) : "selection:" + round.run_id;
       used.delete(key);
-      used.set(key, { material, round: index + 1, now: round === latest });
+      used.set(key, { material, run: round.run_id, round: index + 1, now: round === latest });
     }));
     const at = new Map<string, number>();
     rounds.forEach((r, i) => (r.materials || []).forEach((m) => m.object && at.set(m.object.kind + ":" + m.object.id, i + 1)));
     const roundOf = (o: AssistantWorkObject) => at.get(o.subject.kind + ":" + o.subject.id), usedNow = (o: AssistantWorkObject) => roundOf(o) ? roundOf(o) === rounds.length : Date.parse(o.recorded_at) >= since;
     const waiting = pending();
-    const now = [...objects.filter(usedNow).map((o) => objectTile(o)), ...[...used.values()].filter((one) => one.now).map((one) => materialTile({ material: one.material }))];
+    const now = [...objects.filter(usedNow).map((o) => objectTile(o)), ...[...used.values()].filter((one) => one.now).map((one) => materialTile({ material: one.material, run: one.run }))];
     const before = [...objects.filter((o) => !usedNow(o)).map((o) => objectTile(o, roundOf(o))), ...[...used.values()].filter((one) => !one.now).map(materialTile)];
     const node = block();
     const signature = JSON.stringify([typeof document !== "undefined" ? document.documentElement?.lang : "", work && work.work_id, sidePanelHere(), waiting.map((one) => one.kind + ":" + one.title),

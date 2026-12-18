@@ -26,7 +26,7 @@ export type EvaluationReplayScenario = (context: EvaluationReplayContext) => Pro
  * Relies strictly on declared action metadata/effect (no brittle capability-name regexes) and fails closed
  * when the action is undeclared / cannot be discovered.
  */
-function isExternalEffectCapability(view: ActionView | undefined): string | null {
+export function externalEffectOf(view: ActionView | undefined): string | null {
   if (!view) {
     return "isolated_replay_blocks_undeclared_action";
   }
@@ -83,7 +83,7 @@ export async function executeIsolatedReplay(options: {
     if (visited.has(key)) return null;
     visited.add(key);
     const view = await lookupView(ctx, ref);
-    const direct = isExternalEffectCapability(view);
+    const direct = externalEffectOf(view);
     if (direct !== null) return direct;
     for (const required of view?.action.required_actions ?? []) {
       const nested = await findExternalBlock(ctx, required, visited);

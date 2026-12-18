@@ -1,5 +1,6 @@
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { builtinIntegrationDeclarations } from "./integration-registry.js";
+import { catalogTextPacks } from "./workbench-renderer.js";
 import { developerMode } from "./developer-mode.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { WorkbenchAppearancePorts } from "@molis-ai/molis-work-app-workbench";
@@ -59,7 +60,7 @@ export async function handleComponentBoardHttp(request: IncomingMessage, respons
         : url.pathname === "/__ui/catalog/conditions"
           ? () => {
               const options = parts.parseConditionFrame(url.searchParams);
-              return inLocale(options.lang, () => parts.renderMolisWorkConditionsSpecimen(options, { readText, htmlLang }, currentAppearance));
+              return inLocale(options.lang, () => parts.renderMolisWorkConditionsSpecimen(options, { readText, htmlLang, catalogTextPacks }, currentAppearance));
             }
           : url.pathname === "/__ui/catalog/assistant"
             ? () => {

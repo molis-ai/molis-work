@@ -1,7 +1,7 @@
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { codeOf, isAbort, statusOf, stepOf } from "./dom.js";
 import { invalidNamingNote, issueNote, type IssueNote } from "./note.js";
-import type { CreatedIssue, Issue, IssuesHost, IssuesPage, PageReport, Pending, QuestionResult, SavedResult, TitledResult } from "./types.js";
+import type { CaptureWait, CreatedIssue, Issue, IssuesHost, IssuesPage, PageReport, Pending, QuestionResult, SavedResult, TitledResult } from "./types.js";
 
 const t = globalThis.t;
 
@@ -54,7 +54,7 @@ export function installCapture(page: IssuesPage): void {
     })]));
   });
   // The row is the one place to continue (more words, a failure): opening it shows the words and pictures as they were.
-  const attention = (item: Pending, note: IssueNote, kind: "failed" | "question" = "failed") => {
+  const attention = (item: Pending, note: IssueNote, kind: CaptureWait = "failed") => {
     item.state = "attention";
     item.note = note;
     item.kind = kind;
@@ -91,7 +91,7 @@ export function installCapture(page: IssuesPage): void {
     drop(item);
     add(record);
     page.render();
-    page.toast(t.text("issues.capture.recorded", { title: record.title }), token ? t.text("issues.capture.undo") : "", token ? () => undo(record, item, token) : null);
+    page.toast(t.text("issues.capture.recorded", { title: record.title }), token ? () => undo(record, item, token) : undefined);
   };
   // Retires an unfinished draft. It may have been saved meanwhile: then that record is the result.
   const release = async (item: Pending) => {
@@ -113,7 +113,7 @@ export function installCapture(page: IssuesPage): void {
       const result = await page.api<SavedResult | QuestionResult | TitledResult>("name-draft", { draft_id: item.id });
       if (!live()) return;
       if (result.status === "saved") saved(item, result.issue);
-      else if (result.status === "needs_type") { item.card = { title: result.title, type: "" }; attention(item, issueNote("issues.capture.pick-type")); }
+      else if (result.status === "needs_type") { item.card = { title: result.title, type: "" }; attention(item, issueNote("issues.capture.pick-type"), "pick"); }
       else attention(item, issueNote("issues.review.need-more", { question: result.question }), "question");
     } catch (error) {
       if (isAbort(error) || !live()) return;
@@ -131,6 +131,7 @@ export function installCapture(page: IssuesPage): void {
     const item: Pending = { id: crypto.randomUUID(), text: el.desc.value, images: state.images, page: where(host) };
     // The words are kept with their row before the box empties, so closing the page now loses nothing.
     state.pending.unshift(item);
+    state.fresh = item.id;
     page.remember();
     el.desc.value = "";
     state.images = [];
@@ -162,7 +163,7 @@ export function installCapture(page: IssuesPage): void {
     state.editing = false;
     await page.back();
     const canUndo = Boolean(original && token);
-    page.toast(t.text("issues.capture.recorded", { title: record.title }), canUndo ? t.text("issues.capture.undo") : "", canUndo ? () => undo(record, original!, token!) : null);
+    page.toast(t.text("issues.capture.recorded", { title: record.title }), canUndo ? () => undo(record, original!, token!) : undefined);
   };
   page.keep = async (item, data) => {
     const already = await release(item);

@@ -165,6 +165,10 @@ export const PAGE_STATE_OWNERS = {
     ],
     state: "The current project's mainline work-item selection, switcher list, per-item counts, and 「放进事项」 picker dialog.",
   },
+  "spatial-transfer": {
+    files: ["apps/workbench/src/browser/shell/spatial-transfer.ts"],
+    state: "The flights of spatial transfer drawn above the page (specs/spatial-transfer): where each named place is on screen now, what the person last pressed (in the page or in which plugin frame), and the flights under way. It holds no record and changes no other state.",
+  },
 } as const satisfies Readonly<Record<string, PageStateOwner>>;
 
 export type PageStateOwnerId = keyof typeof PAGE_STATE_OWNERS;
@@ -329,7 +333,7 @@ export const DOM_EVENTS = [
   {
     name: "molis-work:record-selected", kind: "request", owner: "tab-workspace", on: "document",
     detail: "{ plugin, itemId, title? }",
-    summary: "The selected record inside a shell-rendered plugin surface changed; the active item tab follows the selection.",
+    summary: "The plugin frame reported a selection change. The active item tab follows it.",
   },
   {
     name: "molis-work:refresh-artifact-pane", kind: "request", owner: "tab-workspace", on: "element", bubbles: true,
@@ -391,13 +395,18 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis-work:task-role-picker", kind: "request", owner: "character-picker", on: "document",
-    detail: "{ target, project_id: string | null, selection?: CharacterTaskSelection | null, required?: boolean, new_work?: boolean }",
+    detail: "{ target, project_id: string | null, work_id?: string, selection?: CharacterTaskSelection | null, required?: boolean, new_work?: boolean, signal: AbortSignal }",
     summary: "Open the role picker over the requesting Assistant island in the task's own scope.",
   },
   {
     name: "molis-work:terminal-theme-change", kind: "announcement", owner: "preferences", on: "window",
     detail: "{ theme }",
     summary: "The terminal colour theme changed; open terminals repaint.",
+  },
+  {
+    name: "molis-work:transfer-animate", kind: "request", owner: "spatial-transfer", on: "document",
+    detail: "UiTransferRequest (platform/ui-transfer)",
+    summary: "Show something going to a place (onto the Shelf, into the side column, the input, a tab, another plugin or space), at the moment the platform confirmed the move: it lifts from where it was (what the person pressed, when the sender names nothing), arcs and is caught there. Presentation only; skipped when motion is reduced or the page is hidden.",
   },
   {
     name: "molis-work:ui-environment-changed", kind: "announcement", owner: "appearance", on: "window",

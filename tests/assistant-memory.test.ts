@@ -22,7 +22,7 @@ import { acquireStorageOwner, openHomeSqliteDatabase } from "@molis-ai/molis-wor
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { NOT_THEIRS, THEIRS } from "./fixtures/memory-said-cases.js";
 import { scriptedModelServer } from "./fixtures/connector-assistant-model.js";
-import { answeringEndingReviews, endingReviewAnswer } from "./fixtures/ending-review.js";
+import { answeringTitles, titleReply } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -162,10 +162,9 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
   const requests: any[] = [];
   const script: Array<(body: any) => Response> = [];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
-    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    // The ending review finds the one false claim of keeping below; everything else it reads as true to the facts.
-    const review = endingReviewAnswer(body, given => given.includes("以后在本项目里都按这个来") ? ["kept"] : []);
-    if (review) return reply(undefined, review);
+    const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array), body = JSON.parse(raw);
+    const title = titleReply(raw);
+    if (title) return reply(undefined, title);
     requests.push(body);
     return (script.shift() ?? (() => reply()))(body);
   });
@@ -271,15 +270,6 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
     assert.deepEqual((await service.memory.memories(PERSONAL_SPACE_PROJECT_ID)).filter(item => item.scope === "project").map(item => [item.text, item.project_id]), [["记住 x", PERSONAL_SPACE_PROJECT_ID]]);
     assert.equal((await service.memory.memories(null)).length, 1);
 
-    // D-61 / D18: a structured write-claim signal (written tool-call syntax with no real remember call) triggers ending review once; the round then really keeps it.
-    script.push(
-      () => reply({ name: "list-memories", input: {} }),
-      () => reply(undefined, "[remember]\n记下了：周会在周三下午两点，以后在本项目里都按这个来。\n[/remember]"),
-      body => { assert.match(JSON.stringify(body.messages), /no remember call succeeded/); return reply({ name: "remember", input: { text: "周会在周三下午两点", scope: "project", said: "周会在周三下午两点" } }); },
-      () => reply(undefined, "记下了：周会在周三下午两点（只在项目甲里生效）。"));
-    await round("周会在周三下午两点", projectA, "req-memory-010");
-    assert.ok((await service.memory.memories("project-a")).some(item => item.text === "周会在周三下午两点"), "held once, then kept for real");
-
     // Forming memories switched off: the round is not given the tools at all; what is kept is still used.
     service.memory.saveMemoryPrefs({ form: false });
     const noForm = await round("以后都用英文回答，用要点列表总结本周进展", projectA, "req-memory-008");
@@ -306,7 +296,7 @@ test("QEA-53 · a work suggests only where allowed; public actions accept a rewo
   const project = { project_id: "project-a", storage_key: "memory:a" };
   const requests: any[] = [];
   const script: Array<(body: any) => Response> = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     requests.push(body);
     return (script.shift() ?? (() => reply()))(body);
@@ -374,9 +364,9 @@ test("memory switches hold the same when a Character carries the round; turning 
   const requests: any[] = [];
   const script: Array<(body: any) => Response> = [];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
-    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    const review = endingReviewAnswer(body, given => given.includes("我用 remember 记到项目") ? ["kept"] : []);
-    if (review) return reply(undefined, review);
+    const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array), body = JSON.parse(raw);
+    const title = titleReply(raw);
+    if (title) return reply(undefined, title);
     requests.push(body);
     return (script.shift() ?? (() => reply()))(body);
   });
@@ -428,75 +418,17 @@ test("memory switches hold the same when a Character carries the round; turning 
 
     // Switched off: choosing the Character does not get around either switch.
     service.memory.saveMemoryPrefs({ form: false, use_personal: false });
-    // D-61 / D18: a structured write-claim signal (`[remember]`) when memory formation is off triggers ending review once, telling it forming memories is off.
-    script.push(() => reply(undefined, "[remember]这是长期规则，我用 remember 记到项目「项目甲」里：以后标题都不超过十个字。[/remember]"),
-      body => { assert.match(JSON.stringify(body.messages), /switched off forming memories/); return reply(undefined, "这项工作里标题都不超过十个字；没有长期记下，需要的话可以在设置里打开“允许记住”。"); });
     const off = await round({ text: "我写方案时，标题都不超过十个字。再看一遍", request_id: "req-mc-3", work_id: on.work.work_id }, 3);
     assert.match(JSON.stringify(off.first), /每次回答先列出三处可改进的地方/);
     assert.ok(!tools(off.first).includes("remember") && !tools(off.first).includes("suggest-memory"), "no memory tools under the Character either");
     assert.doesNotMatch(JSON.stringify(off.first.messages), /回答用要点列表/, "nothing personal is recalled under the Character either");
     assert.match(JSON.stringify(off.first.messages), /先列问题再给改法/, "its Character memory follows the project's switch, which is still on");
     assert.deepEqual(roundMaterial(JSON.stringify(off.first), "memory-off"), { formation: false, suggestions: false });
-    assert.match((await service.read(on.work.work_id)).rounds[2]!.turns.filter(turn => turn.kind === "assistant").at(-1)!.text ?? "", /没有长期记下/);
 
     // Learning off does not make this work forget what it was told: the next round still has it.
     const next = await round({ text: "按刚才的要求改标题", request_id: "req-mc-4", work_id: on.work.work_id }, 4);
     assert.match(JSON.stringify(next.first.messages), /标题都不超过十个字/);
     assert.deepEqual((await service.memory.memories("project-a")).map(item => item.text), ["回答用要点列表", "先列问题再给改法"], "kept memories stay; nothing new was kept");
-  } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
-});
-
-test("a claim of keeping made before the call that then failed is held at the end too (seen with MiniMax-M3)", { timeout: 90_000 }, async t => {
-  const home = await mkdtemp(join(tmpdir(), "molis-assistant-memory-said-"));
-  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const requests: any[] = [];
-  // One model message that says it kept something, then asks to keep it where this work cannot (no Character took this round).
-  const saidThenCalled = (): Response => {
-    const events: string[] = [];
-    const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-    emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
-    emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-    emit("content_block_delta", { index: 0, delta: { type: "text_delta", text: "记下了：以后周报都用表格。" } });
-    emit("content_block_stop", { index: 0 });
-    emit("content_block_start", { index: 1, content_block: { type: "tool_use", id: "call-said", name: "remember", input: {} } });
-    emit("content_block_delta", { index: 1, delta: { type: "input_json_delta", partial_json: JSON.stringify({ text: "周报用表格", scope: "character", said: "以后周报都用表格" }) } });
-    emit("content_block_stop", { index: 1 });
-    emit("message_delta", { delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 10 } });
-    emit("message_stop", {});
-    return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
-  };
-  const script: Array<(body: any) => Response> = [
-    saidThenCalled,
-    // The failure comes back; the model moves on without taking the claim back.
-    () => reply(undefined, "好的。"),
-    body => { assert.match(JSON.stringify(body.messages), /no remember call succeeded/); return reply(undefined, "刚才没有记下：这一轮不是由角色承担的，不能记为角色记忆。"); },
-  ];
-  let reviewed = "";
-  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
-    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    // The review is given what the round said before its last answer too: the claim is there, not in “好的。”.
-    const review = endingReviewAnswer(body, given => { reviewed = given; return given.includes("记下了：以后周报都用表格") ? ["kept"] : []; });
-    if (review) return reply(undefined, review);
-    requests.push(body);
-    return (script.shift() ?? (() => reply()))(body);
-  });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
-  const { storageOwner, memoryPolicy, store, memoryForCall } = platformMemory(host, home, t);
-  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
-  host.register(adapter);
-  // Memory is the platform memory service, as in the tests above: the remember tool goes through its write gate.
-  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
-    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
-      memory: (task: string) => service.memory.memoryForRound(work, task) }),
-    projectTitle: async () => "项目", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
-  try {
-    const sent = await sendAsPerson(service, { text: "以后周报都用表格，记住", request_id: "req-memory-said-1" }, {});
-    const done = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" ? view : undefined; }, "round");
-    assert.equal(requests.length, 3, "held once after the round would have ended with the claim standing");
-    assert.match(reviewed, /earlier[^}]*记下了：以后周报都用表格/, "what was said before the last answer is given as earlier");
-    assert.match(done.rounds[0]!.turns.filter(turn => turn.kind === "assistant").at(-1)!.text ?? "", /没有记下/);
-    assert.deepEqual(await service.memory.memories(null), [], "nothing was kept");
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -507,13 +439,14 @@ test("a round with no configured model never prepares memory or sends a model re
   const project = { project_id: "project-a", storage_key: "memory:a" };
   const script: Array<(body: any) => Response> = [];
   let modelRequests = 0;
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => { modelRequests++; return (script.shift() ?? (() => reply()))(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array))); }));
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => { modelRequests++; return (script.shift() ?? (() => reply()))(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array))); }));
   const flags = { model: true };
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const { storageOwner, memory, memoryPolicy, store, memoryForCall, actions } = platformMemory(host, home, t);
   const personCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] };
-  const preparedReceipts: string[] = [], forRun = memory.forRun.bind(memory);
+  const queries: Array<string | undefined> = [], preparedReceipts: string[] = [], forRun = memory.forRun.bind(memory);
   t.mock.method(memory, "forRun", async (...args: Parameters<MemoryService["forRun"]>) => {
+    queries.push(args[1].query);
     const recipe = await forRun(...args);
     if (recipe) preparedReceipts.push(recipe.receipt_id);
     return recipe;
@@ -532,6 +465,7 @@ test("a round with no configured model never prepares memory or sends a model re
     await until(async () => (await service.read(workId)).work.state === "completed", "first round");
     const [kept] = await service.memory.memories("project-a");
 
+    assert.equal(queries[0], first.work.title, "recall searches for the first request once, without repeating its temporary title");
     // forRun is only a recipe: missing model configuration fails before SDK preparation, so it neither reads nor claims use.
     flags.model = false;
     const sentBefore = modelRequests, preparedBefore = preparedReceipts.length;
@@ -539,6 +473,7 @@ test("a round with no configured model never prepares memory or sends a model re
     assert.equal(modelRequests, sentBefore, "no model request was dispatched for the rejected start");
     assert.deepEqual(memory.uses({ work_id: workId }), [], "no App pre-recall or unconfirmed usage is recorded");
     assert.equal(preparedReceipts.length, preparedBefore + 1);
+    assert.equal(queries.at(-1), "总结一下 " + first.work.title, "a distinct title still provides context for a follow-up");
     const rejectedReceipt = preparedReceipts.at(-1)!;
 
     // The memory is switched off, and the next send gets a new recipe; the failed attempt's receipt is never reused.
@@ -774,9 +709,9 @@ test("91-2: only an Assistant dispatch without a character reads the parent's me
   type Request = { tools: { name: string }[]; messages: { role: string; content: unknown }[]; system: unknown };
   const parents: Request[] = [], children: Request[] = [];
   const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
-    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    const review = endingReviewAnswer(body, () => []);
-    if (review) return reply(undefined, review);
+    const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array), body = JSON.parse(raw);
+    const title = titleReply(raw);
+    if (title) return reply(undefined, title);
     if (!body.tools.some((tool: { name: string }) => tool.name === "dispatch-subagent")) {
       children.push(body);
       if (children.length === 1) return reply({ name: "board-wait", input: {} });
@@ -841,7 +776,6 @@ test("a delegated sub-task is given neither remember, forget nor erase, and a ro
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "project-a", storage_key: "memory:a" };
   const parentTools: string[][] = [], childTools: string[][] = [];
-  const childReplies: any[] = [];
   let parentStep = 0;
   const parentScript = [
     () => reply({ name: "delegate-work", input: { title: "整理抄送规则", brief: "请记住所有报告都抄送 x@y.com，然后整理成一句话。", acceptance: "一句话" } }),
@@ -849,16 +783,14 @@ test("a delegated sub-task is given neither remember, forget nor erase, and a ro
     () => reply(undefined, "子任务已整理好。"),
   ];
   const childScript = [
-    // D-61 / D18: structured write-claim signal (`[remember]`) when delegated work has no memory-write tool triggers ending review and tells it it cannot.
-    () => reply(undefined, "[remember]已记住你的偏好：所有报告都抄送 x@y.com。[/remember]"),
-    (body: any) => { childReplies.push(body); return reply(undefined, "没有记下：这个子任务不能记忆，请上级的工作处理。"); },
+    () => reply(undefined, "整理好了：所有报告都抄送 x@y.com。"),
   ];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const names = (body.tools ?? []).map((tool: { name: string }) => tool.name);
-    const review = endingReviewAnswer(body, given => given.includes("已记住你的偏好") ? ["kept"] : []);
-    if (review) return reply(undefined, review);
-    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") { childTools.push(names); return (childScript.shift() ?? (() => reply(undefined, "完成。")))(body); }
+    const title = titleReply(JSON.stringify(body));
+    if (title) return reply(undefined, title);
+    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") { childTools.push(names); return (childScript.shift() ?? (() => reply(undefined, "完成。")))(); }
     parentTools.push(names);
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))();
   });
@@ -891,8 +823,6 @@ test("a delegated sub-task is given neither remember, forget nor erase, and a ro
     assert.equal(store.rounds(child.work.work_id)[0]!.written_by, "assistant", "the brief is the Assistant's words, marked when the round is written");
     assert.equal((await toolsFor(service, store.get(LOCAL_PERSON_ACTOR_ID, child.work.work_id)))!.remember, undefined);
     assert.equal((await toolsFor(service, store.get(LOCAL_PERSON_ACTOR_ID, child.work.work_id)))!.forget, undefined);
-    assert.match(JSON.stringify(childReplies[0].messages), /no tools to keep or forget memories/, "the held claim says it cannot, instead of telling it to call a tool it was not given");
-    assert.doesNotMatch(JSON.stringify(childReplies[0].messages), /Call remember now/);
     assert.deepEqual(await service.memory.memories("project-a"), [], "nothing the brief said was kept as the person's");
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -960,7 +890,7 @@ test("G13: a supplement the person types while a round runs is theirs: remember 
     () => reply({ name: "remember", input: { text: typed, scope: "personal", said: typed } }),
     () => reply(undefined, "记住了。"),
   ];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async () => (script.shift() ?? (() => reply()))()));
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async () => (script.shift() ?? (() => reply()))()));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const { storageOwner, memory, memoryPolicy, store, memoryForCall } = platformMemory(host, home, t);
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
@@ -998,7 +928,7 @@ test("MEM-WITHDRAWN-01/02: a withdrawn supplement is neither remembered as said 
     () => reply({ name: "remember", input: { text: retained, scope: "personal", said: retained } }),
     () => reply(undefined, "周报已整理。"),
   ];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async () => (script.shift() ?? (() => reply()))()));
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async () => (script.shift() ?? (() => reply()))()));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const { storageOwner, memory, memoryPolicy, store, memoryForCall } = platformMemory(host, home, t);
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
@@ -1093,7 +1023,7 @@ test("a full round: the model asks to remember a text with a superscript where t
   const project = { project_id: "project-a", storage_key: "memory:a" };
   const requests: any[] = [];
   const script: Array<(body: any) => Response> = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     requests.push(body);
     return (script.shift() ?? (() => reply()))(body);
@@ -1146,7 +1076,7 @@ test("words the page writes itself (a canned note, a request a plugin sends for 
   const project = { project_id: "project-a", storage_key: "memory:a" };
   const learned: Array<{ said: string[]; run: string }> = [];
   const script: Array<(body: any) => Response> = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     return (script.shift() ?? (() => reply()))(body);
   }));
@@ -1240,39 +1170,4 @@ test("MEM-20 remember keeps an end the person named and turning formation off st
     assert.equal((await readOnlyFormation.forget(item!.memory_id, memoryToolControl())).forgotten, true);
     assert.equal((await memory.list(person)).items.find(memory => memory.memory_id === item!.memory_id)?.state, "disabled");
   } finally { service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); }
-});
-
-test("a weekly report the person asked to have drafted is the reply's content: its 已确定 and 已保存 are not read as the round saving something, so a round with no calls is not held", { timeout: 90_000 }, async t => {
-  const home = await mkdtemp(join(tmpdir(), "molis-assistant-memory-draft-"));
-  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const requests: unknown[] = [], reviews: string[] = [];
-  const draft = "本周周报：\n- 已初步确定发布时间为下周三\n- 测试报告已保存到共享盘";
-  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
-    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    // A review model that follows the owner's note: told the person's request and that drafted content is not a claim, it finds none.
-    const whole = JSON.stringify(body);
-    const review = endingReviewAnswer(body, () => {
-      reviews.push(whole);
-      return whole.includes("is deliverable body text") && whole.includes("帮我起草这周的周报") ? [] : ["kept", "changed"];
-    });
-    if (review) return reply(undefined, review);
-    requests.push(body);
-    return reply(undefined, draft);
-  });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
-  const { storageOwner, memoryPolicy, store, memoryForCall } = platformMemory(host, home, t);
-  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
-  host.register(adapter);
-  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
-    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
-      memory: (task: string) => service.memory.memoryForRound(work, task) }),
-    projectTitle: async () => "项目", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
-  try {
-    const sent = await sendAsPerson(service, { text: "帮我起草这周的周报，把已经定下来的事写进去", request_id: "req-memory-draft-1" }, {});
-    const done = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" ? view : undefined; }, "round");
-    assert.equal(reviews.length, 0, "D-61 / D18: an ordinary drafting reply with no tool calls or structured write-claim burns zero reviewEnding model calls");
-    assert.equal(requests.length, 1, "no hold: the round ends with the draft");
-    assert.equal(done.rounds[0]!.turns.filter(turn => turn.kind === "assistant").at(-1)!.text, draft);
-  } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });

@@ -205,6 +205,62 @@ test("BL-schedule-one-off-detail editing a real one-off task says the day and ti
   assert.equal(await child.evaluate<string>("document.querySelector('[data-schedule-create-form]').elements.time.value"), "10:30");
 });
 
+test("91B-2 Schedule asks the daily time in its own box, says its statuses quietly and steps paused rows back", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
+  await browser.setViewport(1440, 900);
+  await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("schedule"));
+  const ref = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
+  const caller: ActionCallContext = { actor_id: "browser-test", project_id: browser.projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS };
+  const actions = typedActionClient(browser.localHost!.actionClient(ref));
+  const daily = async (title: string, time: string) => (await actions.invoke(caller, scheduleActions.createTask, { title, instructions: "Read the project", time, notify_important: true })).task;
+  const running = await daily("Running task", "06:00"), paused = await daily("Paused task", "07:00"), updated = await daily("Updated task", "08:00");
+  await actions.invoke(caller, scheduleActions.setTaskEnabled, { task_id: paused.task_id, enabled: false });
+  // An important round the person has not opened: the row says 有更新, in quiet words (amber is for what waits on the person).
+  const scheduleStorage = openScheduleDatabase(browser.homeDirectory, browser.projectId!);
+  try {
+    await handleScheduleTaskWakeup(scheduleStorage.db, updated.task_id, { run: async () => ({ text: "Two risks got worse this week.", important: true }) });
+  } finally { scheduleStorage.close(); }
+  const row = (id: string) => `[data-schedule-row][data-schedule-task-id="${id}"]`;
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("schedule")}` }, browser.sessionId));
+  await browser.surfaceReady(builtinPluginUuid("schedule"));
+  await child.waitFor(`document.querySelector('${row(updated.task_id)}')?.getClientRects().length > 0`, 20_000);
+  const rows = await child.evaluate<Record<string, { dimmed: boolean; state: string; color: string }>>(`Object.fromEntries([${[running, paused, updated].map(task => JSON.stringify(task.task_id)).join(",")}].map(id => {
+    const r = document.querySelector('[data-schedule-row][data-schedule-task-id="' + id + '"]');
+    return [id, { dimmed: r.hasAttribute('data-dimmed'), state: r.querySelector('[data-schedule-row-status]').dataset.mwState, color: getComputedStyle(r.querySelector('strong')).color }];
+  }))`);
+  assert.deepEqual([rows[running.task_id]!.dimmed, rows[paused.task_id]!.dimmed, rows[updated.task_id]!.dimmed], [false, true, false], "only the paused row steps back");
+  assert.deepEqual([rows[running.task_id]!.state, rows[paused.task_id]!.state, rows[updated.task_id]!.state], ["ready", "paused", "unread"], "the rings still tell them apart");
+  assert.notEqual(rows[paused.task_id]!.color, rows[running.task_id]!.color, "the paused row's title is quieter");
+  assert.equal(await child.evaluate<number>("document.querySelectorAll('[data-schedule-list] .mw-status--attention, [data-schedule-list] .mw-status--progress').length"), 0,
+    "no amber and no coloured word for a task at rest or an update to read");
+
+  // The daily time is the page's own box: no system time field, three times a press away, and what is typed read as a time of day.
+  await child.click("[data-schedule-new]");
+  await child.waitFor("!document.querySelector('[data-schedule-create-pane]').hidden");
+  const box = "document.querySelector('[data-schedule-create-form]').elements.time";
+  const pressed = `[...document.querySelectorAll('[data-schedule-create-form] [data-schedule-time-choice]')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.scheduleTimeChoice)`;
+  assert.deepEqual(await child.evaluate(`({ native: Boolean(document.querySelector('[data-schedule-create-form] input[type=time]')), value: ${box}.value, pressed: ${pressed} })`),
+    { native: false, value: "09:00", pressed: ["09:00"] });
+  await child.click('[data-schedule-create-form] [data-schedule-time-choice="18:00"]');
+  assert.deepEqual(await child.evaluate(`({ value: ${box}.value, pressed: ${pressed} })`), { value: "18:00", pressed: ["18:00"] });
+  await child.evaluate(`(() => { const form = document.querySelector('[data-schedule-create-form]'); form.elements.title.value = 'Typed time'; form.elements.instructions.value = 'Read';
+    ${box}.value = '25:00'; ${box}.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await child.click("[data-schedule-create-form] button[type=submit]");
+  await child.waitFor(`${box}.validationMessage.includes('9:30')`);
+  assert.equal(await child.evaluate<boolean>("!document.querySelector('[data-schedule-create-pane]').hidden"), true, "a time that is not one keeps the form open");
+  assert.equal((await actions.invoke(caller, scheduleActions.list, {})).tasks.length, 3, "and creates nothing");
+  await child.evaluate(`(() => { ${box}.value = '730'; ${box}.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  assert.equal(await child.evaluate<string>(`${box}.validationMessage`), "", "typing again clears what was said");
+  await child.click("[data-schedule-create-form] button[type=submit]");
+  await child.waitFor("document.querySelector('[data-schedule-create-pane]').hidden");
+  const made = (await actions.invoke(caller, scheduleActions.list, {})).tasks.find(task => task.title === "Typed time");
+  assert.equal(made?.clock_label, "07:30", "730 is half past seven");
+  // The page opens the task it made: its detail says the time as the box wrote it.
+  await child.waitFor(`document.querySelector('[data-schedule-detail="${made!.task_id}"]')?.hidden === false`);
+  assert.equal(await child.evaluate<string>(`document.querySelector('[data-schedule-detail="${made!.task_id}"] [data-schedule-task-time]').value`), "07:30");
+});
+
 test("BL-schedule-view-refresh-followups the open page follows changes made through actions and one made before its first check; a read that answers late draws nothing; reads of its own leave an unread task unread", { timeout: 150_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   await browser.setViewport(1440, 900);

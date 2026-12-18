@@ -7,7 +7,7 @@ import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { readFileSync } from "node:fs";
 import { buildGoalCollectionModel, GOAL_DISPLAY_STATUSES, goalsManifest, type GoalsTreeItem } from "@molis-ai/molis-work-plugin-goals";
 import type { GoalRecord, GoalRelationRecord } from "@molis-ai/molis-work-plugin-goals/contract";
-import { createGoalsRendererFactories } from "@molis-ai/molis-work-plugin-goals/page";
+import { createTreeRenderer } from "@molis-ai/molis-work-plugin-goals/page";
 import { createGoalsPresentationHandlers } from "../plugins/native/goals/dist/presentation.js";
 import type { GoalCollectionStateRow } from "../plugins/native/goals/dist/module/presentation-read.js";
 
@@ -44,7 +44,7 @@ test("Goals visits current work in tree order and keeps unfinished children of c
     { id: "later", title: "Plan later", kind: "goal" }, { id: "child", title: "Plan child", kind: "goal" },
   ] }], more: 0 });
 
-  const renderer = createGoalsRendererFactories(unused).tree({ translate: String, escapeHtml: String, icon: String,
+  const renderer = createTreeRenderer({ translate: String, escapeHtml: String, icon: String,
     renderStatus: String, renderActionStatus: String, renderVisibleGoalStatus: item => item.display_status, displayStatuses: GOAL_DISPLAY_STATUSES });
   const items = goals.filter(item => ["start", "decide", "later"].includes(item.goal_id)).map((goal): GoalsTreeItem =>
     ({ goal, status: "execution_pending", display_status: "continue", relations: [] }));

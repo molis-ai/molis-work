@@ -1,11 +1,14 @@
-import { listArg, escapeHtml as esc, icon, renderAlert, renderButton, renderCard, renderFrame, renderMenu, renderMenuItem, renderPopover }
+import { listArg, escapeHtml as esc, icon, renderAlert, renderButton, renderFrame, renderMenu, renderMenuItem, renderPopover }
   from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderDraftForm } from "./form.js";
-import { act, levelBadge, prose, section, severityGrid, statusLabel, statusMark, when } from "./parts.js";
+import { act, levelBadge, loading, prose, section, severityGrid, statusLabel, statusMark, when } from "./parts.js";
 import { renderReview } from "./review.js";
 import type { RiskEvent, RiskPage, RiskRecord, RiskStatus } from "./types.js";
 
-/** One risk (design B: two columns, facts on the right; design C: the same, compact, in the side panel). */
+/**
+ * One risk (design B: two columns, facts on the right; design C: the same, compact, in the side panel). Sections sit on the sheet
+ * under their own heading, without a card around them. Where the pane is too narrow for two columns the facts come first.
+ */
 
 const STATUSES: RiskStatus[] = ["open", "mitigating", "accepted", "closed"];
 
@@ -59,25 +62,28 @@ function activity(page: RiskPage, events: readonly RiskEvent[], risk: RiskRecord
 function linkSection(page: RiskPage, risk: RiskRecord): string {
   const links = page.state.record!.links;
   const writable = risk.status !== "closed";
-  const none = links.length ? "" : renderAlert({ tone: "info", title: globalThis.t.text("risk.record.no-links"), body: globalThis.t.text("risk.record.standalone") });
+  // No link is a plain fact about this risk, not a notice: one quiet line.
+  const none = links.length ? "" : `<p class="rk-muted">${esc(globalThis.t.text("risk.record.standalone"))}</p>`;
   // The shell draws each object as its owner presents it (or says it is gone or out of reach); the page keeps only kind and id.
   const rows = links.map(link => `<li class="rk-link"><span class="rk-link__slot" data-rk-link-slot data-kind="${esc(link.subject.kind)}" data-id="${esc(link.subject.id)}"></span>${
     writable ? renderButton({ label: globalThis.t.text("risk.action.unlink"), variant: "ghost", size: "sm", icon: "x", iconOnly: true,
       attrs: { "data-rk-act": "unlink", "data-rk-value": `${link.subject.kind}\n${link.subject.id}` } }) : ""}</li>`).join("");
   // Any object the project's search can reference may be linked, whatever plugin owns it (spec slimming §5.2: not Goals only).
-  const add = writable ? `<span class="rk-anchor">${act(globalThis.t.text("risk.action.link"), "pop", { value: "link", variant: "ghost", icon: "link" })}${page.state.pop === "link" ? linkPicker() : ""}</span>` : "";
+  const add = writable ? `<span class="rk-anchor">${act(globalThis.t.text("risk.action.link"), "pop", { value: "link", variant: "ghost", icon: "link",
+    attrs: { "aria-expanded": String(page.state.pop === "link"), "aria-haspopup": "dialog" } })}${page.state.pop === "link" ? linkPicker() : ""}</span>` : "";
   return section(globalThis.t.text("risk.record.links"), `${none}${rows ? `<ul class="rk-links">${rows}</ul>` : ""}`, add);
 }
 
 function linkPicker(): string {
   return renderPopover({ preview: true, className: "rk-pop rk-pop--form", body: `<form data-rk-form="link-search"><label class="rk-label" for="rk-link-query">${esc(globalThis.t.text("risk.record.find-link"))}</label>
-    <input class="mw-input mw-input--sm" id="rk-link-query" name="query" autocomplete="off"></form><ul class="mw-items rk-found" data-rk-found></ul>` });
+    <input class="mw-input mw-input--sm" id="rk-link-query" name="query" autocomplete="off"></form><ul class="rk-found" data-rk-found></ul>` });
 }
 
 function facts(page: RiskPage, risk: RiskRecord): string {
-  return renderCard({ title: globalThis.t.text("risk.record.facts"), className: "rk-facts", body: `<dl class="rk-dl"><dt>${esc(globalThis.t.text("risk.field.status"))}</dt><dd>${statusControl(page, risk)}</dd>
+  return section(globalThis.t.text("risk.record.facts"), `<dl class="rk-dl"><dt>${esc(globalThis.t.text("risk.field.status"))}</dt><dd>${statusControl(page, risk)}</dd>
     <dt>${esc(globalThis.t.text("risk.record.severity"))}</dt><dd class="rk-gridrow">${severityGrid(risk, "large")}<span class="rk-badges">${levelBadge("impact", risk.impact)}${levelBadge("likelihood", risk.likelihood)}</span></dd>
-    <dt>${esc(globalThis.t.text("risk.field.owner"))}</dt><dd>${risk.owner_name ? `<span class="rk-owner">${icon("user")}${esc(risk.owner_name)}</span>` : `<span class="rk-muted">${esc(globalThis.t.text("risk.record.no-owner"))}</span>`}</dd></dl>` });
+    <dt>${esc(globalThis.t.text("risk.field.owner"))}</dt><dd>${risk.owner_name ? `<span class="rk-owner">${icon("user")}${esc(risk.owner_name)}</span>` : `<span class="rk-muted">${esc(globalThis.t.text("risk.record.no-owner"))}</span>`}</dd></dl>`,
+  "", "facts");
 }
 
 /** What the risk is and how it is handled; editing takes their place. */
@@ -100,17 +106,16 @@ function compact(page: RiskPage, risk: RiskRecord): string {
 export function renderRecord(page: RiskPage): string {
   const { state } = page;
   const back = page.side ? "" : `<div class="rk-back">${renderButton({ label: globalThis.t.text("risk.overview.title"), variant: "link", size: "sm", icon: "chevron-left", attrs: { "data-rk-act": "back" } })}</div>`;
-  if (state.recordError) {
-    return back + renderFrame({ title: globalThis.t.text("risk.overview.title"), panel: renderAlert({ tone: "danger", title: globalThis.t.text("risk.record.failed"), attrs: { "data-rk-failure": "record" } }), className: "rk-frame" });
-  }
-  if (!state.record) return `${back}<p class="rk-muted" aria-busy="true">${esc(globalThis.t.text("risk.overview.loading"))}</p>`;
+  if (state.recordError) return back + renderAlert({ tone: "danger", title: globalThis.t.text("risk.record.failed"), attrs: { "data-rk-failure": "record" } });
+  if (!state.record) return back + loading();
   const risk = state.record.risk;
   if (page.side) {
     const expand = renderButton({ label: globalThis.t.text("risk.action.expand"), variant: "ghost", size: "sm", icon: "maximize", iconOnly: true, attrs: { "data-rk-act": "expand" } });
     return renderFrame({ title: risk.title, action: expand, panel: `${banner(risk)}${compact(page, risk)}`, className: "rk-frame rk-frame--side" });
   }
   const main = page.state.editing ? body(page, risk) : `${body(page, risk)}${activity(page, page.state.record!.events, risk)}`;
-  const side = `${facts(page, risk)}${linkSection(page, risk)}${renderReview(page, risk)}`;
+  const side = `${linkSection(page, risk)}${renderReview(page, risk)}`;
   return back + renderFrame({ title: risk.title, description: globalThis.t.text("risk.record.updated", { when: when(risk.updated_at) }),
-    panel: `${banner(risk)}<div class="rk-two"><div class="rk-col">${main}</div><aside class="rk-col rk-side">${side}</aside></div>`, className: "rk-frame" });
+    panel: `${banner(risk)}<div class="rk-two"><div class="rk-col rk-facts">${facts(page, risk)}</div><div class="rk-col rk-main">${main}</div><aside class="rk-col rk-side">${side}</aside></div>`,
+    className: "rk-frame" });
 }

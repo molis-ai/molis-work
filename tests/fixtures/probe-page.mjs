@@ -3,7 +3,7 @@ import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./dedicated-headless-browser.ts";
 import { pluginFrameBrowser } from "./plugin-frame-browser.ts";
 
-export async function exercisePage(home, project, id, create, disable) {
+export async function exercisePage(home, project, id, create, disable, server) {
   const browser = await ChromeHarness.start(home, { executable: requiredHeadlessTestBrowser() });
   assert.ok(browser);
   const cleanups = [];
@@ -14,9 +14,34 @@ export async function exercisePage(home, project, id, create, disable) {
     await page.viewport(1440, 900);
     const driver = { sessionId: page.sessionId, command: browser.command.bind(browser),
       on: browser.on.bind(browser), evaluate: expression => page.evaluate(expression) };
-    await page.command("Page.navigate", { url: project + "/?openPlugin=" + id });
+    const assets = "/assets/molis-work-plugins/" + id;
+    const clients = [assets + ".js", new URL(project).pathname + "/plugins/" + id + "/client.mjs"];
+    const requests = [];
+    const observe = request => {
+      const path = new URL(request.url, project).pathname;
+      if (clients.includes(path) || path === assets + ".css") requests.push(path);
+    };
+    server.on("request", observe);
+    cleanups.push(() => server.off("request", observe));
+    await page.command("Page.navigate", { url: project + "/" });
+    await page.wait("document.querySelector('[data-plugin-strip]') && window.molisShellStreams?.size");
+    await page.click("[data-bar-menu=plugins]");
+    const entry = '[data-plugin-strip] [data-work-surface-open="' + id + '"]';
+    await page.wait(`document.querySelector('${entry}')?.checkVisibility()`);
+    assert.equal(await page.evaluate(`!!document.querySelector('iframe[data-plugin-frame="${id}"]')`), false);
+    assert.deepEqual(requests, [], "listing an available plugin must not load its page");
     const stage = await pluginFrameBrowser(context, driver, id);
     const rows = "[...document.querySelectorAll('.probe-notes li')].map(row => row.textContent)";
+    await page.click(entry);
+    await stage.waitFor(rows + ".length === 1");
+    assert.ok(requests.some(path => clients.includes(path)), "opening the plugin loads its client");
+    assert.deepEqual(await stage.evaluate(rows), ["<b>Notebook</b>"]);
+    // The shell consumes openPlugin. Wait for this document's load, not a persistent query string.
+    await page.command("Page.enable");
+    await Promise.all([
+      browser.event("Page.loadEventFired", (_, session) => session === page.sessionId),
+      page.command("Page.navigate", { url: project + "/?openPlugin=" + id }),
+    ]);
     await stage.waitFor(rows + ".length === 1");
     const initial = await stage.evaluate(rows);
     assert.equal(await stage.evaluate("!!document.querySelector('.probe-notes b')"), false);

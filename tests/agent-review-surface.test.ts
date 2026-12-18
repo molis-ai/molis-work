@@ -1,6 +1,7 @@
 // PA-22: base SDK adoption behavior and retained review/budget boundaries.
 import { reviewPrimitives as p, receipt, row } from "./fixtures/agent-review-row.js";
 import assert from "node:assert/strict";
+import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import nodeTest from "node:test";
 import { ensureSystemAgentService, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import type { BackgroundTaskCollection } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -20,6 +21,7 @@ const test = (name: string, run: () => void | Promise<void>) => nodeTest(name, (
 import {
   assistantReviewHtml,
   isDecidable,
+  isReviewDocumentReadable,
   leakedMarkup,
   renderAgentReviewSurface,
   reviewPhase,
@@ -50,6 +52,16 @@ test("C6: the assistant review and its task card carry every page, including a l
     const full = card.slice(card.indexOf('data-review-detail="full-change"'));
     for (const page of pages) assert.ok(full.includes(p.escape(page.value)));
   }
+});
+
+test("a tool card stored in an older shape reads as unreadable on the card and in the Assistant, and the read does not fail", () => {
+  const stored = row();
+  stored.request.document = { kind: "tool-operation", tool: "act__note", summary: "旧摘要", fields: [{ key: "content", label: "内容", value: "x" }] } as never;
+  assert.equal(isReviewDocumentReadable(stored.request.document), false);
+  const pending = projectAssistantReview(stored.request, () => null, stored.decisions);
+  assert.deepEqual(pending.fields, []);
+  assert.equal(pending.summary, say.text({ owner: "workbench", key: "workbench.agent-review.unreadable" }));
+  assert.deepEqual(assistantReviewDisplay(pending), { summary: [{ owner: "workbench", key: "workbench.agent-review.unreadable" }], fields: [] });
 });
 
 nodeTest("SUP-09 the task card shows the full target of a pending edit", { timeout: 60_000 }, async t => {
@@ -166,7 +178,7 @@ test("W5-01-CODING-48 a round's proposal from any plugin offers the feedback fie
   const documents: AgentReviewRow["request"]["document"][] = [
     row().request.document,
     { kind: "command", command: "npm", args: ["test"], cwd: ".", timeout_ms: 30000, escalate: false },
-    { kind: "tool-operation", tool: "dispatch-subagent", summary: "派出一个子任务", fields: [] },
+    { kind: "tool-operation", tool: "dispatch-subagent", summary_text: ["派出一个子任务"], fields: [] },
     { kind: "mcp", server: "docs", tool: "search", arguments_json: "{}" },
   ];
   for (const plugin_id of ["4195638c-0ef3-4d89-9f95-e97baad5e8c8", "95ab007d-0860-4293-a1ae-8e8c24434b7d"]) {

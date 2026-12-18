@@ -1,3 +1,5 @@
+import { renderGoalHistory } from "@molis-ai/molis-work-plugin-goals/page";
+import { withGoalLocale } from "./goals-page-mount.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -108,8 +110,12 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
     assert.equal(nextHistory.items.filter(item => history.items.some(first => first.item_id === item.item_id)).length, 0);
     const body = await actions.invoke(goalsActions.historyItem, { goal_id, item_id: event_id });
     assert.equal(body?.item.original_id, event_id);
-    assert.match(body!.html, /原文 3 &lt;script&gt;保留但转义&lt;\/script&gt;/);
-    assert.doesNotMatch(body!.html, /<script>/);
+    assert.ok(body);
+    assert.deepEqual(body.work_event, event);
+    assert.equal("html" in body, false);
+    const html = withGoalLocale("zh", () => renderGoalHistory(body));
+    assert.match(html, /原文 3 &lt;script&gt;保留但转义&lt;\/script&gt;/);
+    assert.doesNotMatch(html, /<script>/);
     assert.equal(await actions.invoke(goalsActions.historyItem, { goal_id, item_id: "MISSING" }), null);
     await actions.invoke(goalsActions.create, { goal_id: "OTHER-GOAL", title: "另一个目标", idempotency_key: "other" });
     await assert.rejects(actions.invoke(goalsActions.event, { goal_id: "OTHER-GOAL", event_id }), { code: "goals.event.not_found" });

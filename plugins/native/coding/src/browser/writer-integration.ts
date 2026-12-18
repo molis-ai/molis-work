@@ -3,6 +3,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { el, showFailure } from "./dom.js";
 import type { PagePorts } from "./types.js";
+import { drawIntegration } from "./change-view.js";
 import { hunks, take, type Side } from "./conflict-hunks.js";
 
 /** One file a writer directory changed, as `GET …/integration` lists it. */
@@ -12,7 +13,6 @@ interface IntegrationFile {
   readonly selectable: boolean;
   readonly target: "added" | "modified" | "deleted";
   readonly reason?: string;
-  readonly diff_html?: string;
   readonly before_text?: string | null;
   readonly after_text?: string | null;
   /** Both sides changed the file: the merge a person finishes. */
@@ -157,13 +157,14 @@ function openMerge(state: Integration, key: string, file: IntegrationFile, confl
 
 /** What would change in the main workspace, as a folded diff; without one, the two full texts. */
 function changes(_L: WriterIntegrationPorts["translate"], row: HTMLElement, key: string, file: IntegrationFile, shown: number) {
-  if (file.diff_html) {
+  const html = drawIntegration(file);
+  if (html) {
     const diff = el("details", "", "coding-integration-diff");
     diff.open = shown <= 3;
     diff.append(el("summary", uiText.text("coding.integration.diff")));
     const body = el("div");
     body.dataset.codePath = key;
-    setContentHtml(body, file.diff_html);
+    setContentHtml(body, html);
     diff.append(body);
     row.append(diff);
     return;

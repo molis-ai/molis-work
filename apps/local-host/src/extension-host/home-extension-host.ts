@@ -8,7 +8,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { catalogWorkspaceRoots } from "../catalog-workspace-roots.js";
 import { ExtensionHost } from "./extension-host.js";
-import { BUILTIN_PLUGINS_DIRECTORY, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type LocalAccessPolicy } from "./launch.js";
+import { PREINSTALLED_PLUGINS_DIRECTORY, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type LocalAccessPolicy } from "./launch.js";
 import { startNetworkForwarder, type NetworkForwarder } from "./network-forwarder.js";
 
 interface HomeHosts {
@@ -97,7 +97,7 @@ export function homeExtensionHost(homeDirectory: string, localAccess?: LocalAcce
 
 /**
  * A confined ExtensionHost for a Home-free standalone project (PG094-CLI-02/03): reads only the ExtensionHost and shipped
- * built-in bundles, with zero Home directories or installed package roots, and stops when its standalone project closes.
+ * preinstalled packages, with zero Home directories or installed package roots, and stops when its standalone project closes.
  */
 export function standaloneExtensionHost(scopeKey: string): Promise<ExtensionHost> {
   const key = resolve(scopeKey);
@@ -105,7 +105,7 @@ export function standaloneExtensionHost(scopeKey: string): Promise<ExtensionHost
   if (existing?.closing) return Promise.reject(stopped());
   if (existing) return existing.started;
   const started = (async () => {
-    const roots = [EXTENSION_HOST_DIRECTORY, BUILTIN_PLUGINS_DIRECTORY];
+    const roots = [EXTENSION_HOST_DIRECTORY, PREINSTALLED_PLUGINS_DIRECTORY];
     return new ExtensionHost({ launch: await extensionHostLaunch(roots) });
   })();
   standaloneHosts.set(key, { started });

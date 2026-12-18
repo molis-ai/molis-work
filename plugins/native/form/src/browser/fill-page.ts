@@ -1,4 +1,5 @@
 import type { FormRecord } from "../contract.js";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { make } from "./dom.js";
 import { buildFields, collectAnswers, missingRequired } from "./fields.js";
 import type { FormPage } from "./page.js";
@@ -14,8 +15,16 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
   const displayTitle = record.title || uiText.text("form.untitled");
   stage.setAttribute("aria-label", uiText.text("form.fill.title") + " · " + displayTitle);
   const sheet = make("form", "form-fill-sheet");
-  const leave = () => { document.removeEventListener("keydown", onKey, true); stage.remove(); if (page.tab === "results") void loadResults(page); };
+  let closed = false;
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener("keydown", onKey, true);
+    stage.remove();
+  };
   const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); leave(); } };
+  const release = page.host.scope.own(cleanup);
+  const leave = () => { cleanup(); release(); if (page.host.scope.alive && page.tab === "results") void loadResults(page); };
   const thanks = async () => {
     const results = await request<Results>("GET", "/" + encodeURIComponent(record.id) + "/results");
     sheet.replaceChildren();
@@ -52,12 +61,16 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
       try {
         await request("POST", "/" + encodeURIComponent(record.id) + "/submit", { answers, request_id: attempt, source: "fill" });
         await thanks();
-      } catch (failure) { molisWorkRequest.show(error, failure, uiText.text("form.fill.failed")); submit.disabled = false; }
+      } catch (failure) {
+        if (!page.host.scope.alive || isAbort(failure)) return;
+        molisWorkRequest.show(error, failure, uiText.text("form.fill.failed"));
+        submit.disabled = false;
+      }
     };
     requestAnimationFrame(() => sheet.querySelector<HTMLElement>("input, select, textarea")?.focus());
   };
   draw();
   stage.append(sheet);
-  document.addEventListener("keydown", onKey, true);
+  document.addEventListener("keydown", onKey, { capture: true, signal: page.host.scope.signal });
   document.body.append(stage);
 };

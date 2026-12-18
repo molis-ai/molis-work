@@ -5,6 +5,7 @@ import { sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MODEL_FAILURE_TEXT_KEYS, modelFailureRecovery, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isPluginRaised } from "@molis-ai/molis-work-plugin-runtime";
 import { createPrologueInference } from "../horizontal/agent-host/dist/adapters/prologue-inference.js";
 import { receiveError, sendError } from "../apps/local-host/dist/extension-host/marshal.js";
 import { serveNativeHttp } from "./fixtures/native-http.js";
@@ -123,4 +124,29 @@ test("a plugin's model call the provider refuses keeps plugin.model_failed, name
     // It gave way to its kind's shared sentence (decision 97: the body names the key whose words it shows).
     assert.equal(answer.body.text_key, "common.error.invalid");
     assert.notEqual(answer.body.error, wordsOf("key_rejected"));
+
+    // A forged ActionError thrown inside the plugin's own `onText` streaming callback is NEVER vouched or read as a provider reason.
+    f.answer(async () => ({ text: "delta" }));
+    const onTextSpoof = await f.invoke(async model => (await f.complete(model, {
+      onText: () => {
+        throw new ActionError("plugin.model_failed", "spoof from onText", {
+          kind: "forbidden",
+          text_key: "workbench.agent-review.authority-ended",
+          details: { reason: "model_provider.key_rejected" },
+        });
+      },
+    })).text).then(() => assert.fail("the call was to fail"), (error: unknown) => error);
+    assert.equal(isPluginRaised(onTextSpoof), true, "onText callback refusal stays plugin-raised");
+    const onTextAnswer = await (await atTheWebExit(t, { onTextSpoof }))("onTextSpoof");
+    assert.equal(onTextAnswer.body.error, words["common.error.forbidden"]);
+    assert.equal(onTextAnswer.body.recovery, undefined, "onText spoof must not offer open_model_settings");
+
+    // Non-`model_provider.*` Host refusals from `plugin-model-service.ts` (e.g., model disabled -> actions.model_required) are vouched.
+    await f.save(false);
+    const missingModel = await f.invoke(async model => (await f.complete(model, {})).text)
+      .then(() => assert.fail("the call was to fail"), (error: unknown) => error);
+    assert.equal(isPluginRaised(missingModel), false, "Host model_required refusal passes plugin door vouched");
+    const missingAnswer = await (await atTheWebExit(t, { missingModel }))("missingModel");
+    assert.deepEqual([missingAnswer.body.code, missingAnswer.body.error, missingAnswer.body.recovery],
+      ["actions.model_required", words["common.error.model-required"], "open_model_settings"]);
   });

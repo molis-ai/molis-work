@@ -59,7 +59,7 @@ export function normalizeChildShortcut(key: Pick<KeyboardEvent, "key" | "code" |
 }
 
 /** The trusted shell chooses which search, workspace navigation, work line, and declared tool chords can cross this boundary. */
-export function pageNavigation(scope: FrameScope, port: MessagePort, side: boolean, frame?: HTMLIFrameElement, isReady: () => boolean = () => true) {
+export function pageNavigation(scope: FrameScope, port: MessagePort, side: boolean, frame?: HTMLIFrameElement, isReady: () => boolean = () => true, settingsForm = false) {
   let owner = document;
   if (parent !== window) {
     try { owner = parent.document; } catch { /* A foreign parent supplies no shell shortcuts. */ }
@@ -80,6 +80,7 @@ export function pageNavigation(scope: FrameScope, port: MessagePort, side: boole
     ...(document.querySelector("[data-work-bar]") ? ["Alt+L"] : []),
     ...(document.querySelector('[data-directory-open="settings"]') ? ["Mod+Comma"] : []),
   ];
+  if (settingsForm && ownsWorkspace) local.push("Escape");
   shortcuts.push(...local);
   // The channel keeps focus after the visibility message, including a previously hidden side view.
   // Hand DOM and WindowProxy focus into the opaque child iframe only after it reports ready so an
@@ -206,6 +207,7 @@ export function childNavigation(port: MessagePort, scope: FrameScope, config: Fr
     if (inTerminal && /^Mod\+Digit[1-9]$/.test(chord)) return;
     // ⌥[ types a character in a field, which keeps it as the shell's own fields do; ⌥L is the shell's everywhere but a terminal.
     if (inEditable && ["Mod+Shift+T", "Mod+Shift+Enter", "Alt+ArrowLeft", "Alt+ArrowRight", "Alt+BracketLeft"].includes(chord)) return;
+    if (config.settingsForm && chord === "Escape" && (inEditable || document.querySelector("form button[type=submit]:disabled"))) return;
     if (!mac && (chord === "Mod+BracketLeft" || chord === "Mod+BracketRight")) return;
     if (mac && (chord === "Alt+ArrowLeft" || chord === "Alt+ArrowRight")) return;
     if (chord && config.shortcuts.includes(chord)) { key.preventDefault(); port.postMessage({ type: "shortcut", keys: chord } satisfies FrameUp); }

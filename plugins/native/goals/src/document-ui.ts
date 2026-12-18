@@ -1,9 +1,8 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { GoalsDocumentItem, GoalsDocumentContext, GoalsDocumentUiPrimitives } from "./document-ui-model.js";
 import { renderGoalEventDocument } from "./event-document-ui.js";
 
-function createDocumentRenderer(primitives: GoalsDocumentUiPrimitives) {
+export function createDocumentRenderer(primitives: GoalsDocumentUiPrimitives) {
   const { escapeHtml, icon, formatDate, renderStatus, sectionHeading } = primitives;
 
   function renderGoalDocument(item: GoalsDocumentItem, context: GoalsDocumentContext, selected: boolean): string {
@@ -45,27 +44,3 @@ function createDocumentRenderer(primitives: GoalsDocumentUiPrimitives) {
   }
   return { renderGoalDocument, renderTrashGoalDocument, renderEmptyGoalCollection };
 }
-export type GoalsDocumentRenderer = ReturnType<typeof createDocumentRenderer>;
-export const GOALS_DOCUMENT_UI_CONTRIBUTION_ID = "io.molis.work.native.goals.document.v1";
-export type GoalsDocumentUiModel = { primitives: GoalsDocumentUiPrimitives } & (
-  | { kind: "document"; args: Parameters<GoalsDocumentRenderer["renderGoalDocument"]> }
-  | { kind: "trash"; args: Parameters<GoalsDocumentRenderer["renderTrashGoalDocument"]> }
-  | { kind: "empty-collection"; args: Parameters<GoalsDocumentRenderer["renderEmptyGoalCollection"]> }
-);
-/** Which surface each renderer method mounts (W5-06): the shell builds its renderer from this, and the descriptor lists these. */
-export const GOALS_DOCUMENT_UI_SURFACES = { renderGoalDocument: "document", renderTrashGoalDocument: "trash", renderEmptyGoalCollection: "empty-collection" } as const satisfies Record<keyof GoalsDocumentRenderer, GoalsDocumentUiModel["kind"]>;
-export const goalsDocumentUiContribution: UiContribution<GoalsDocumentUiModel> = {
-  descriptor: {
-    contribution_id: GOALS_DOCUMENT_UI_CONTRIBUTION_ID, kind: "embedded", label: "Goal document",
-    surfaces: Object.values(GOALS_DOCUMENT_UI_SURFACES).map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })), slots: [],
-  },
-  render({ surface, model }) {
-    if (surface !== model.kind) throw new Error("Goals document surface does not match its model");
-    const renderer = createDocumentRenderer(model.primitives);
-    switch (model.kind) {
-      case "document": return renderer.renderGoalDocument(...model.args);
-      case "trash": return renderer.renderTrashGoalDocument(...model.args);
-      case "empty-collection": return renderer.renderEmptyGoalCollection(...model.args);
-    }
-  },
-};

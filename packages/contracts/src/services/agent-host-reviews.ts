@@ -23,8 +23,8 @@ export interface AgentTextReviewDocument {
   exists: boolean;
   before_text: string | null;
   after_text: string;
-  /** Other sessions whose work under way in the same directory covers this file, as the proposal was made. */
-  concurrent?: string[];
+  /** Other sessions whose work under way in the same directory covers this file, as the proposal was made: each in words. */
+  concurrent_text?: AgentReviewWords[];
   /**
    * What the check before review found (Coding A4-2): new errors against the file as it is, and what formatting did. `after_text`
    * is already the formatted version when formatting changed it; `formatting.as_written` is the text as the model wrote it.
@@ -85,13 +85,35 @@ export interface AgentCommandGrants {
   network: boolean;
 }
 
+/**
+ * What a person reads on a review, in order: data shown as it is (a site, a title, an app's name) or the platform's words with their
+ * arguments, drawn in the reader's language. The document carries them as made; no reader composes a sentence of its own (decision 97).
+ */
+export type AgentReviewWords = readonly (string | OwnedTextRef)[];
+
+/** Review words as text, each platform piece read by `read` in the reader's language and each data piece as it is. */
+export function readReviewWords(words: AgentReviewWords, read: (text: OwnedTextRef) => string): string {
+  return words.map(word => typeof word === "string" ? word : read(word)).join("");
+}
+
+/** One labelled value on a tool card: the value as data, in words, or both (the data then stays for code, the words for reading). */
+export type AgentToolReviewField = {
+  /** What the field is, for code that reads it (the site a grant names, a warning); never shown. */
+  key: string;
+  label_text: AgentReviewWords;
+  /** How `value` is shown when it is code or exact data. */
+  format?: "diff" | "sh" | "json" | "exact";
+  /** `value` names an object the reader may know by its title. */
+  subject?: true;
+} & ({ value: string; value_text?: AgentReviewWords } | { value?: never; value_text: AgentReviewWords });
+
 export interface AgentToolOperationReviewDocument {
   kind: "tool-operation";
   /** Signed declaration of the original tool. Workbench renders these labels and literal values as text. */
   plugin_review?: { kind: string; title: string; fields: { label: string; value: string }[] };
   tool: string;
-  summary: string;
-  fields: Array<{ key?: string; label: string; value: string }>;
+  summary_text: AgentReviewWords;
+  fields: AgentToolReviewField[];
   /** Reversible desktop action not yet permanently allowed; the card offers allowing that ordinary app permanently in UPS (Decision 70). */
   round_allow?: { app: string; label: string };
 }

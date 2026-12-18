@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { cliFlagValue, dispatchCli, printCliLine, readCliJsonPayload, withCliText, type CliCommandPorts, type CliTextFn } from "@molis-ai/molis-work-app-cli";
-import { createMolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { runV1Cli } from "@molis-ai/molis-work-app-local-host";
+import { createMolisWorkLocalHost, runLocalCli, runV1Cli } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 
 async function captureCli(operation: () => Promise<number>): Promise<string[]> {
@@ -48,14 +48,90 @@ test("RAC-112: plugin dispatch keeps successful arguments and catches synchronou
 
   ports.plugin = () => { throw new Error("sync failure"); };
   assert.equal(await withCliText(say, () => dispatchCli(["plugin", "list"], ports)), 1);
-  assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix: sync failure"]);
+  assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix: common.error.internal: "]);
 
   const pending = Promise.withResolvers<number>();
   ports.plugin = () => pending.promise;
   const dispatched = withCliText(say, () => dispatchCli(["plugin", "install"], ports));
   pending.reject(new Error("async failure"));
   assert.equal(await dispatched, 1);
-  assert.deepEqual(errors, ["workbench.cli.error-prefix: async failure"]);
+  assert.deepEqual(errors, ["workbench.cli.error-prefix: common.error.internal: "]);
+});
+
+test("CLI error sanitization never leaks raw OS paths, renders forwarded plugin words, guards non-platform keys, and covers uninstall", async t => {
+  const errors: string[] = [];
+  t.mock.method(console, "error", (message: string) => { errors.push(message); });
+  const unused = async () => assert.fail("unexpected port");
+  const ports: CliCommandPorts = { home: unused, plugin: unused, install: unused, service: unused, uninstall: unused, v1: unused };
+  const keysSeen: string[] = [];
+  const say: CliTextFn = (key, values) => {
+    keysSeen.push(key);
+    return values?.message !== undefined ? `${key}:${values.message}` : `[${key}]`;
+  };
+
+  // 1. Raw OS errors (ENOENT or non-Home-entry EACCES even with forged text_key) must never leak to stderr; fall back to common.error.internal.
+  ports.plugin = () => { throw Object.assign(new Error("ENOENT: no such file or directory, open '/Users/alice/.secret/token.json'"), { code: "ENOENT" }); };
+  assert.equal(await withCliText(say, () => dispatchCli(["plugin", "list"], ports)), 1);
+  assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix:[common.error.internal]"]);
+  assert.equal(keysSeen.includes("ENOENT"), false);
+
+  ports.plugin = () => {
+    throw Object.assign(new Error("EACCES: permission denied, open '/Users/alice/.secret/key'"), {
+      code: "EACCES",
+      text_key: "workbench.storage.error.folder-permission",
+      text_args: { path: "/Users/alice/.secret/key" },
+    });
+  };
+  assert.equal(await withCliText(say, () => dispatchCli(["plugin", "list"], ports)), 1);
+  assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix:[common.error.internal]"]);
+
+  // 2. Forwarded Host response carrying localized plugin dictionary words renders those words directly via responseWords.
+  keysSeen.length = 0;
+  ports.plugin = () => {
+    throw actionErrorFromResponse(404, { code: "todo.not_found", text_key: "todo.error.not-found", error: "找不到这件待办" });
+  };
+  assert.equal(await withCliText(say, () => dispatchCli(["plugin", "list"], ports)), 1);
+  assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix:找不到这件待办"]);
+  assert.deepEqual(keysSeen, ["workbench.cli.error-prefix"], "forwarded response words skip cliText lookup for foreign plugin keys");
+
+  // 3. Local ActionError naming a non-platform plugin text_key never passes that key to cliText; falls back to its kind's shared key.
+  keysSeen.length = 0;
+  ports.plugin = () => {
+    throw new ActionError("todo.not_found", "raw debug message", { kind: "not_found", text_key: "todo.error.not-found" });
+  };
+  assert.equal(await withCliText(say, () => dispatchCli(["plugin", "list"], ports)), 1);
+  assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix:[common.error.not-found]"]);
+  assert.deepEqual(keysSeen, ["common.error.not-found", "workbench.cli.error-prefix"]);
+
+  // 4. Platform text_key renders via cliText with its args.
+  keysSeen.length = 0;
+  ports.plugin = () => {
+    throw new ActionError("actions.missing", "debug only", { text_key: "workbench.cli.protocol-db-missing", text_args: { path: "/tmp/x.db" } });
+  };
+  assert.equal(await withCliText(say, () => dispatchCli(["plugin", "list"], ports)), 1);
+  assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix:[workbench.cli.protocol-db-missing]"]);
+  assert.deepEqual(keysSeen, ["workbench.cli.protocol-db-missing", "workbench.cli.error-prefix"]);
+
+  // 5. runLocalCli routes `uninstall` through dispatchCli so thrown ActionErrors exit 1 cleanly using localized dictionary words (never raw debug message).
+  const previousLocale = process.env.MOLIS_WORK_LOCALE;
+  const uninstallHome = mkdtempSync(join(tmpdir(), "molis-work-cli-uninstall-"));
+  process.env.MOLIS_WORK_LOCALE = "zh";
+  try {
+    // `--purge-user-data --confirm` without matching `--confirm-home` causes `service.confirm` to throw `installer.uninstall.purge_confirmation_required`.
+    const exitCode = await runLocalCli(["uninstall", "--home", uninstallHome, "--purge-user-data", "--confirm"], {
+      defaultSourceDirectory: () => uninstallHome,
+      withCatalog: async () => assert.fail("unused"),
+      runPlugin: async () => 0,
+    });
+    assert.equal(exitCode, 1);
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0]!.includes("Purge confirmation does not match"), false, "uninstall error renders dictionary copy instead of raw debug message");
+    assert.match(errors[0]!, /失败|清除/u, "uninstall error renders localized zh dictionary words");
+  } finally {
+    rmSync(uninstallHome, { recursive: true, force: true });
+    if (previousLocale === undefined) delete process.env.MOLIS_WORK_LOCALE;
+    else process.env.MOLIS_WORK_LOCALE = previousLocale;
+  }
 });
 
 test("CLI preserves first-flag and inline JSON precedence, file errors and Goal URL output", () => {

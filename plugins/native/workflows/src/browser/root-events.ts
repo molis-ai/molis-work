@@ -3,7 +3,7 @@ import { required, settle, targetOf } from "./dom.js";
 import { filterPicks } from "./dialog.js";
 import { cancelHand, resumeRun } from "./handoff.js";
 import type { WorkflowsPage } from "./page.js";
-import { moveTo, removeAt, debounce, flushSave, saveFlow, undo } from "./save.js";
+import { moveTo, removeAt, debounce, flushSave, saveFlow, undo, watchSave } from "./save.js";
 
 const uiText = globalThis.t;
 
@@ -73,7 +73,12 @@ export function wireRoot(page: WorkflowsPage) {
       if (titleComposing || event.isComposing || event.keyCode === 229) return;
       const input = tgt as HTMLInputElement;
       if (event.key === "Enter") { event.preventDefault(); input.blur(); }
-      if (event.key === "Escape") { input.value = ui.workflow?.title ?? input.value; clearTimeout(page.pendingEdits.get("title")?.timer); page.pendingEdits.delete("title"); input.blur(); }
+      if (event.key === "Escape") {
+        input.value = ui.workflow?.title ?? input.value; clearTimeout(page.pendingEdits.get("title")?.timer); page.pendingEdits.delete("title");
+        // The name went back to what is stored: the save line starts over from what is really waiting (nothing, or a write under way).
+        watchSave(page);
+        input.blur();
+      }
       return;
     }
     if (tgt.matches("[data-wf-pick-filter]") && event.key === "ArrowDown") {

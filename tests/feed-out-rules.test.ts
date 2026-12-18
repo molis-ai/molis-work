@@ -24,6 +24,7 @@ import {
 import { FEED_CAPTURE_SCENE_ID, INBOX_ADMIT_OPTION_ID } from "@molis-ai/molis-work-plugin-feed";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { FEED_API, feedTestRoutes } from "./fixtures/feed-http.js";
+import { readFeedFrame } from "./workbench-renderer-fixture.js";
 
 const TOKEN = "feed-out-rules-test-token-0123456789012345";
 
@@ -260,7 +261,8 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
   const registered = await webFetch(`${origin}${prefix}${FEED_API}/sources`, { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} }) });
   assert.equal(registered.status, 201, await registered.clone().text());
-  const page = await (await webFetch(`${origin}${prefix}/`)).text();
+  const stage = await webFetch(`${origin}${prefix}/api/stage/${builtinPluginUuid("feed")}`);
+  const page = await readFeedFrame(stage, prefix);
   // A rule by description is one of the person's judgment rules, written only in the personal space (统筹 12-05 ruling 2, #2657, not the
   // user's words): a project's Feed offers no such field and points there instead. Was: the field was offered in every project.
   assert.doesNotMatch(page, /data-feed-rule-instructions/);

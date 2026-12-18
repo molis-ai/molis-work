@@ -86,10 +86,6 @@ const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, { sites: readonly 
     sites: ["handleModelSettingsHttp -> testConfiguredModel"],
     reason: "模型设置页连通性检测入口，仅调用 testConfiguredModel 验证配置",
   },
-  "horizontal/agent-host/src/adapters/ending-review.ts": {
-    sites: ["reviewEnding -> .startRun"],
-    reason: "62-4A 退役前的 Prologue 收尾核对底层适配器，执行经 AgentHost 登记解析的收尾核对提示词",
-  },
   "horizontal/agent-host/src/adapters/prologue-inference.ts": {
     sites: ["createPrologueInference -> .startAgentRun", "createPrologueInference -> .startRun"],
     reason: "Prologue 单次推理底层协议适配器，执行 Host 已解析的请求",
@@ -621,8 +617,6 @@ test("unregistered agent tasks, handoff prompts and invented declarations must a
 
 // Retirement defers rewriting a body only. All normal registration, delivery and access checks still apply.
 const RETIRING_BODIES = [
-  ["62-4A", "apps/local-host", "assistant-ending-review"],
-  ["62-4A", "plugins/native/coding", "coding-ending-review"],
   ["125-4", "plugins/native/schedule", "schedule-base"],
   ["125-4", "plugins/native/schedule", "schedule-reader"],
   ["115-2A", "plugins/native/coding", "coding.history-summary"],

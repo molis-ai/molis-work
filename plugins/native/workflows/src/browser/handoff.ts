@@ -117,7 +117,7 @@ function handoffBox(page: WorkflowsPage, run: Run, index: number) {
   const target = chain.stations[index + 1]!;
   if (target.action && step.pending?.attempted_at && !busy) {
     // The action was called and never confirmed: nothing repeats it until the person has checked.
-    return '<div class="wf-handoff__bar is-blocked wf-uncertain" role="status"><span data-mw-state="verify" aria-hidden="true"></span><span>'
+    return '<div class="wf-handoff__bar wf-uncertain" role="status"><span data-mw-state="verify" aria-hidden="true"></span><span>'
       + esc(step.pending.attempt_error ? uiText.text("workflows.action.last-failed", { action: target.action.title }) : uiText.text("workflows.action.last-unconfirmed", { action: target.action.title }))
       + " · " + esc(uiText.text("workflows.action.check-first", { place: target.action.group || uiText.text("workflows.run.the-plugin") })) + "</span>"
       + `<button class="mw-btn mw-btn--secondary" type="button" data-wf-action="stop">${esc(uiText.text("workflows.run.end"))}</button>`
@@ -155,6 +155,7 @@ export async function resumeRun(page: WorkflowsPage, index: number, manual?: { t
   const pending = run.steps[index]!.pending;
   const previewing = !pending && link.kind === "manual" && !manual;
   const busy = ui.busy = { index, kind: previewing ? "preview" as const : "handoff" as const }; drawRun(page);
+  let finished = false;
   try {
     if (previewing) {
       const preview = await page.api<PreviewAnswer>("/instances/" + run.instance_id + "/preview", { from: index });
@@ -166,6 +167,9 @@ export async function resumeRun(page: WorkflowsPage, index: number, manual?: { t
           ...(!pending ? manual : {}), ...(options.retry ? { retry_action: true } : {}) });
       if (!current()) return;
       ui.instance = answer.instance; ui.handoff = null; ui.step = answer.instance.current;
+      // Only when this call's own handoff took the run to its end: an answer kept aside because another call handed on first is not.
+      finished = run.status !== "done" && answer.instance.status === "done"
+        && (answer.instance.steps[index]?.kept_handoffs?.length ?? 0) === (run.steps[index]?.kept_handoffs?.length ?? 0);
       if (answer.instance.steps[index]?.handoff) {
         const target = run.chain.stations[index + 1]!;
         toast(page, target.action ? uiText.text("workflows.toast.action-ran", { action: target.action.title }) : uiText.text("workflows.toast.handed-to", { next: label(page, target) }));
@@ -199,6 +203,9 @@ export async function resumeRun(page: WorkflowsPage, index: number, manual?: { t
     if (ownedBusy) ui.busy = null;
     if (current()) {
       remember(page); drawRun(page);
+      // The person's own handoff took the run to its end: the moment is marked once, on the run's status.
+      const status = finished ? view.querySelector(".wf-run__status") : null;
+      if (status) window.molisCraft?.celebrate(status);
       if (previewing) view.querySelector<HTMLElement>("[data-wf-manual] input[name=title]")?.focus();
     } else if (ownedBusy && page.root.dataset.wfMode === "instance") drawRun(page);
     void settle(page);

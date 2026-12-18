@@ -68,6 +68,9 @@ test("a Japanese Pages title keeps its text and shows keyboard focus after a the
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=ja&next=" + encodeURIComponent(path) }, b.sessionId));
   const title = "document.querySelector('[data-pages-title]')";
   await pages.waitFor(`${title}?.value === ${JSON.stringify(record.title)} && document.documentElement.lang === 'ja'`);
+  const modules = await pages.evaluate<string[]>("performance.getEntriesByType('resource').map(r => new URL(r.name).pathname).filter(p => p.endsWith('.js'))");
+  assert.deepEqual(modules.filter(p => p.startsWith("/assets/molis-work-plugins/")), [`/assets/molis-work-plugins/${builtinPluginUuid("pages")}.js`]);
+  assert.ok(!modules.includes("/assets/molis-work-pages-editor.js"), "the editor ships inside the Pages module");
   await pages.click("[data-pages-title]");
   await pages.waitFor(`document.activeElement === ${title}`);
   for (const theme of ["light", "dark"]) {

@@ -1,6 +1,6 @@
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingRoundTally, type ChangeTally, type RoundNet, type RoundWrite } from "../../round-tally.js";
-import { editedPaths } from "../../timeline.js";
+import { editedPaths } from "../../page/timeline.js";
 import { api, sessionPath } from "./request.js";
 import type { Page } from "./page.js";
 import type { RunView } from "./shapes.js";

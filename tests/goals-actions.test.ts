@@ -219,7 +219,9 @@ test("official MCP launcher: granted reads and the trash lifecycle use the share
     assert.deepEqual(missing.structuredContent, { result: null });
     const history = await sdk.callTool({ name: molisWorkActionToolName(goalsActions.historyItem), arguments: { goal_id: input.goal_id, item_id: eventId } });
     assert.equal(history.isError, false, JSON.stringify(history));
-    assert.match((history.structuredContent as { result: { html: string } }).result.html, /来自标准 MCP 的原文/);
+    const detail = (history.structuredContent as { result: { work_event: unknown } }).result;
+    assert.deepEqual(detail.work_event, event);
+    assert.equal("html" in detail, false);
     const lifecycleInput = { goal_id: input.goal_id, reason: "用户确认整理", idempotency_key: "public-active" };
     assert.equal((await invokePlanning(goalsActions.active, lifecycleInput)).active_goal_id, input.goal_id);
     const repeatActive = { ...lifecycleInput, idempotency_key: "repeat-active" };

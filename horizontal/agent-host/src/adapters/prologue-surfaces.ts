@@ -2,6 +2,7 @@ import type { EffectKind, ExactRef, PolicyRule, UiExpectedTarget } from "@prolog
 import { SURFACE_TOOLS } from "../tool-catalog.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostSurfaceDriver, HostSurfaceRoundEnd } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import type { AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { SelectPrompt } from "../model-dispatch.js";
 import { SURFACE_BUSY, SURFACE_READONLY } from "../surface-prompts.js";
@@ -9,7 +10,7 @@ import type { TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { agentErrors } from "../errors.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { createSurfaceBinding, detachSurfaceBindings, type SurfaceBinding, type SurfaceRuntime } from "./prologue-surface-binding.js";
-import { presentToolReview, reviewField, reviewText } from "../review-presentation.js";
+import { reviewField, reviewText } from "../review-presentation.js";
 import { describeBrowserAction, describeDesktopAction, surfaceActionWords, type SurfaceReviewDetail } from "./prologue-surface-review-words.js";
 
 /**
@@ -68,7 +69,7 @@ export interface SurfaceAttachment {
   /** Which surfaces are attached this round, so the guidance can name the browser, the desktop, or both. */
   readonly surfaces: readonly ("browser" | "desktop")[];
   /** Range reads use only this round's browser binding. */
-  readonly readObservationText?: (id: string, offset: number, length?: number) => Promise<TextRange>;
+  readonly readObservationText?: (id: string, offset: number, length?: number) => Promise<TextRange | undefined>;
   /** The desk's target id when the desktop is attached, so the round's record knows its calls are desktop steps. */
   readonly desktop_target?: string;
   /** Bound to this exact attachment, not the session's later current round. */
@@ -273,11 +274,6 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
   };
 }
 
-const DESKTOP_VERBS: Record<string, string> = {
-  pointer: "点击", key: "按键", text: "输入文字", scroll: "滚动", drag: "拖动", hover: "悬停", menu: "选择菜单", wait: "等待",
-  app: "打开或切换应用", upload: "把本机文件交给应用", download: "从应用取出文件到本机",
-};
-
 /** Acting inside an app, not opening one or moving a file across: what a person may allow in that app for good (Decision 70). */
 export const reversibleAppAction = (action: string, proposalKind: EffectKind): boolean =>
   proposalKind === "external_send" && !["app", "upload", "download"].includes(action);
@@ -287,14 +283,14 @@ export async function desktopActionCard(
   target: SurfaceReviewTarget | undefined,
   action: string, scope: string, label: string, typed: string | undefined, proposalKind: EffectKind,
 ) {
-  const detail = target ? await target.describe(action, label, typed) : { raw: label, words: [label], reviewable: false };
+  const detail = target ? await target.describe(action, label, typed) : { words: [label], reviewable: false };
   const appName = target ? await target.appName(scope) : scope;
-  const reversible = detail.reviewable && reversibleAppAction(action, proposalKind), actionWords = surfaceActionWords(DESKTOP_VERBS, action, "desktop");
-  return { reviewable: detail.reviewable, focus: detail.focus, document: presentToolReview({ kind: "tool-operation", tool: "surface-act", summary: `在「${appName}」${DESKTOP_VERBS[action] ?? action}`,
-    ...(reversible ? { round_allow: { app: scope, label: appName } } : {}) }, [
-    reviewField("应用", appName, "app"), reviewField("动作", DESKTOP_VERBS[action] ?? action, "action", { value: actionWords }),
-    reviewField("详情", detail.raw, "detail", { value: detail.words }),
-    ...(action === "upload" || action === "download" ? [reviewField("注意", "这会在这台电脑和应用之间传文件，确认前请核对是哪个文件", "warning",
-      { value: [reviewText("workbench.assistant-review.surface.app-transfer-warning")] })] : []),
-  ], [reviewText("workbench.assistant-review.surface.in-app"), " ", appName, " · ", ...actionWords]) };
+  const reversible = detail.reviewable && reversibleAppAction(action, proposalKind), actionWords = surfaceActionWords(action, "desktop");
+  const document: AgentToolOperationReviewDocument = { kind: "tool-operation", tool: "surface-act",
+    summary_text: [reviewText("workbench.assistant-review.surface.in-app"), " ", appName, " · ", ...actionWords],
+    ...(reversible ? { round_allow: { app: scope, label: appName } } : {}), fields: [
+      reviewField("app", { value: appName }), reviewField("action", { value_text: actionWords }), reviewField("detail", { value_text: detail.words }),
+      ...(action === "upload" || action === "download" ? [reviewField("warning", { value_text: [reviewText("workbench.assistant-review.surface.app-transfer-warning")] })] : []),
+    ] };
+  return { reviewable: detail.reviewable, focus: detail.focus, document };
 }

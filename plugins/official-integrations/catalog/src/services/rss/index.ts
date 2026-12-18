@@ -1,6 +1,6 @@
+import { pluginDefinition } from "../../plugin-definition.js";
 import { siteReaders } from "../../material-sites/index.js";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
+import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { presets } from "./catalog.js";
 import { youtubeChannelFeedUrl, YOUTUBE_PUBLIC_FEED_HOST } from "./youtube-channel.js";
 export { rssSourcePresentation } from "./sources.js";
@@ -32,7 +32,7 @@ export const rssIntegrationManifest = {
   limits: { source_pull: { max_items: 20, deadline_ms: 60_000 } },
   source_presentations: ["rss-http"],
   runtime: { scope: "home" },
-  entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
     { permission: "materials:fetch", reason: "读取公开视频字幕和笔记中的图片", reason_text: { key: "rss.permission.pages.reason" } },
     { permission: "materials:read", reason: "从公开笔记中的图片提取文字", reason_text: { key: "rss.permission.images.reason" } },
@@ -45,8 +45,8 @@ export const rssIntegrationManifest = {
   ui: { contributions: ["settings.integration.rss"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "rss" } },
 } as const satisfies PluginManifest;
 
-export function createRssIntegrationPlugin() {
-  return definePlugin({
+export function createRssIntegrationPlugin(): PluginDefinition {
+  return pluginDefinition({
     manifest: rssIntegrationManifest,
     async start() {
       return { site_readers: siteReaders, sources: rssSources(rssIntegrationManifest), presentSource: (_id, request) => rssSourcePresentation(request) };

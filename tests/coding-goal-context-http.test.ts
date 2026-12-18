@@ -1,3 +1,4 @@
+import { loadCodingClient } from "./coding-page.js";
 import { requestData } from "./coding-request-data.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
@@ -11,7 +12,7 @@ import { createServer } from "node:http";
 import { handleProjectPluginHttp, releaseProjectPlugins, hostDependencyCheck, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { CODING_PLUGIN_ID, CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { agentHostCapabilities as agent, AGENT_RUNTIME_CAPABILITIES, type AgentRunView, type AgentRuntimeCapabilityMatrix, type AgentStartInput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -141,7 +142,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
   };
   const note = (goal_id: string, idempotency_key: string) => host.withProject(ref, runtime => { const coordinator = goalApplicationOf(runtime); return coordinator.goalEvents.recordNote({ project_id: projectId, goal_id, actor_id: "web-user", actor_kind: "user", idempotency_key, body: "目标进展已更新" }); });
   try {
-    new Function(`return (${CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT})`);
+    await loadCodingClient();
     const created = await request("/sessions", "POST", { title: "目标关联" }); assert.equal(created.status, 200, JSON.stringify(created.body));
     const id = created.body.session.session_id, sessionPath = `/sessions/${id}`;
     const start = () => request(`${sessionPath}/runs`, "POST", { task: "只读已关联目标", intent: "discuss", workspace_id: workspaceId, provider_id: "p", model_id: "m", goal_id: "foreign", text_materials: [{ text: "伪造目标与已验收" }] });

@@ -1,5 +1,4 @@
-export { INBOX_UI_CONTRIBUTION_ID, inboxUiContribution, inboxUiDescriptor, renderInboxWorkbench,
-  type InboxUiModel, type InboxUiPrimitives, type InboxUiSurface } from "./ui.js";
+export { INBOX_UI_CONTRIBUTION_ID, inboxUiContribution, inboxUiDescriptor } from "./ui.js";
 export { INBOX_STYLES } from "./styles.js";
 export { buildInboxUiEntries, inboxKindLabel, inboxReasonLabel, inboxStatusLabel, isActiveInboxStatus,
   type InboxEntryProjectionRecord, type InboxOpenTarget, type InboxSubjectRef, type InboxUiEntry, type InboxUiFilter } from "./projection.js";

@@ -1,4 +1,4 @@
-import { requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { drawComparison } from "./comparison.js";
 import { renderDiffStage } from "./workbench.js";
@@ -44,9 +44,9 @@ export function diffPage(host: Host): void {
       body.querySelectorAll<HTMLElement>("[data-change-index]").forEach(button => button.setAttribute("aria-pressed", String(Number(button.dataset.changeIndex) === selected)));
       note.textContent = "";
     } catch (error) {
-      if (!signal.aborted && lifetime.visible && id === read) {
+      if (!signal.aborted && !isAbort(error) && lifetime.visible && id === read) {
         body.replaceChildren();
-        molisWorkRequest.show(note, error); note.append(document.createTextNode(uiText.text("diff.stage.retry")));
+        molisWorkRequest.show(note, error, uiText.text("diff.error.unreadable"), { retry: () => void load() });
       }
     } finally {
       if (lifetime.alive && id === read) busy(false);

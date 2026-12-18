@@ -160,7 +160,6 @@
     "goals.error.management-required": "Set up the goal library from the management tools on this device.",
     "goals.error.goal-view": "Choose a current goal, an archived goal, or one in the trash.",
     "goals.error.progress-view": "Progress is available only for current and archived goals.",
-    "goals.error.progress-missing": "No progress information was found for this goal.",
     "goals.error.goal-unavailable": "This goal is archived or no longer exists.",
     "goals.error.priority-invalid": "Enter a priority from 0 to 100.",
     "goals.error.status-invalid": "Choose a supported work status.",

@@ -85,32 +85,8 @@ const RECORDS_SCHEMA_SQL = `
   );
 `;
 
-const EVALUATION_HOLDS_SCHEMA_SQL = `
-  CREATE TABLE IF NOT EXISTS evaluation_holds (
-    hold_id TEXT PRIMARY KEY,
-    owner TEXT NOT NULL,
-    sample_id TEXT NOT NULL,
-    project_id TEXT,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    expires_at TEXT,
-    note TEXT
-  );
-  CREATE INDEX IF NOT EXISTS evaluation_holds_sample ON evaluation_holds (sample_id);
-  CREATE INDEX IF NOT EXISTS evaluation_holds_project ON evaluation_holds (project_id);
-  CREATE TABLE IF NOT EXISTS evaluation_hold_records (
-    hold_id TEXT NOT NULL,
-    record_id TEXT NOT NULL,
-    seq INTEGER,
-    PRIMARY KEY (hold_id, record_id)
-  );
-  CREATE INDEX IF NOT EXISTS evaluation_hold_records_seq ON evaluation_hold_records (seq);
-  CREATE INDEX IF NOT EXISTS evaluation_hold_records_record ON evaluation_hold_records (record_id);
-`;
-
 /**
- * Records, their evidence snapshots, the coverage register, and evaluation sample holds (contract-design §3, §6, §8;
- * evaluation-path-design §2), in the Home's `observation` block (`<Home>/observation/observation.db`, 113-4 ②). Only this package reads or
+ * Records, their evidence snapshots, and the coverage register (contract-design §3, §6, §8), in the Home's `observation` block (`<Home>/observation/observation.db`, 113-4 ②). Only this package reads or
  * writes these tables; the block has no version (`OBSERVATION_HOME_TABLES` in lifecycle.ts registers them).
  */
-export const OBSERVATION_SCHEMA_SQL = `${RECORDS_SCHEMA_SQL}${EVALUATION_HOLDS_SCHEMA_SQL}`;
+export const OBSERVATION_SCHEMA_SQL = RECORDS_SCHEMA_SQL;

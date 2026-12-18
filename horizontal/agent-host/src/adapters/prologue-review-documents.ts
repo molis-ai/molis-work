@@ -6,7 +6,8 @@ import { ACTION_TOOL_PREFIX, actionToolRefs } from "./prologue-action-tools.js";
 import { PrologueApprovalBridge, type ProloguePendingPort } from "./prologue-approvals.js";
 import { mcpConnectionId } from "./prologue-mcp.js";
 import type { PrologueSurfaces } from "./prologue-surfaces.js";
-import { presentReview, presentToolReview, reviewField, reviewText, type ReviewWord } from "../review-presentation.js";
+import type { AgentReviewDocument, AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { reviewField, reviewText } from "../review-presentation.js";
 import { createSurfaceReview, type SurfaceReview } from "./prologue-surface-review.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
 import { readResource, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
@@ -63,8 +64,8 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
     } else if (!attempt?.frozen.action_gateway) throw agentErrors.review_not_permitted("Change is outside this run's action gateway", { key: "common.error.forbidden" });
     // History is drawn from the original proposal, never today's directory or
     // a recreated live gateway. This card cannot authorize execution.
-    if (!live || !fixed && !deps.state.gatewayRuns.has(pending.origin!.session!)) return presentToolReview({ kind: "tool-operation", tool: subject.name, summary: effect.proposal.summary },
-      [reviewField("本次完整参数", subject.input, "exact-arguments", { format: "exact" })]);
+    if (!live || !fixed && !deps.state.gatewayRuns.has(pending.origin!.session!)) return { kind: "tool-operation", tool: subject.name, summary_text: [effect.proposal.summary],
+      fields: [reviewField("exact-arguments", { value: subject.input, format: "exact" })] };
     const selected = deps.state.actionReviews.get(pending.origin!.session!)?.forEffect(effect);
     if (!selected) throw agentErrors.review_unreadable("Cannot read original action review authority", { key: "workbench.agent-review.unreadable" });
     return gatewayReview(subject.input, selected.view, subject.name, selected.control.accountSelection);
@@ -78,10 +79,10 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
     const held = deps.state.actionReviews.get(pending.origin!.session!)?.forEffect(effect);
     if ((held?.view.action.agent_scenario?.review || held?.control.accountSelection) && held.view.capability_id === selected.capability_id && held.view.provider.provider_id === selected.provider_id)
       return actionToolReview(held.view, subject.name, args, held.control.accountSelection);
-    return presentToolReview({ kind: "tool-operation", tool: subject.name, summary: effect.proposal.summary }, [
-      reviewField("Capability", selected.capability_id, "capability"),
-      reviewField("Provider", selected.provider_id, "provider"), reviewField("Arguments", JSON.stringify(args, null, 2), "arguments"),
-    ]);
+    return { kind: "tool-operation", tool: subject.name, summary_text: [effect.proposal.summary], fields: [
+      reviewField("capability", { value: selected.capability_id }),
+      reviewField("provider", { value: selected.provider_id }), reviewField("arguments", { value: JSON.stringify(args, null, 2) }),
+    ] };
   }
   if (subject.name.startsWith("mcp:")) {
     if (typeof subject.input !== "string") throw agentErrors.review_unreadable("Original MCP arguments unavailable", { key: "workbench.agent-review.unreadable" });
@@ -148,8 +149,7 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
     || typeof review.baseExists !== "boolean" || typeof review.baseText !== "string" || typeof review.nextText !== "string") throw agentErrors.review_unreadable("Incomplete edit review", { key: "workbench.agent-review.unreadable" });
   // A file a conversation's main round writes joins its scope; other conversations under way that cover it are named on the card.
   const origin = pending.origin, sessionId = origin?.run && origin.session && deps.state.liveSessions.get(origin.session) === origin.run ? origin.session : undefined;
-  let concurrent: string[] = [];
-  const concurrencyWords: ReviewWord[] = [];
+  let concurrent_text: AgentReviewWords[] = [];
   if (sessionId) {
     const boards = deps.conversationBoards;
     void boards.project.touch(sessionId, review.path).catch(() => undefined);
@@ -157,11 +157,8 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
       const project = (await deps.index.read(sessionId))?.owner.project_id;
       const mine = project === undefined ? undefined : (await boards.project.read(project)).items.find(item => item.session_id === sessionId);
       const seen = project === undefined || !mine ? { overlaps: [] } : await boards.project.read(project, { session_id: sessionId, directory: mine.directory, paths: [review.path] });
-      concurrent = seen.overlaps.map(({ conversation }) => {
-        const title = conversation.title, running = conversation.state === "running";
-        concurrencyWords.push(reviewText(running ? "workbench.assistant-review.overlap-running" : "workbench.assistant-review.overlap-waiting", { title }));
-        return `会话「${title}」（${running ? "进行中" : "等待开始"}）`;
-      });
+      concurrent_text = seen.overlaps.map(({ conversation }) => [reviewText(conversation.state === "running"
+        ? "workbench.assistant-review.overlap-running" : "workbench.assistant-review.overlap-waiting", { title: conversation.title })]);
     } catch { /* the card still shows the change itself */ }
   }
   // A write into the round's own folder (a conversation's main round; a subtask writes into its own workspace and is asked) carries that
@@ -177,9 +174,8 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
   }
   // The check before review of exactly this text, when the round's hook made one (prologue-write-checks.ts).
   const checks = pending.origin?.session ? deps.state.writeChecks.get(writeCheckKey(pending.origin.session, review.path, review.nextText)) : undefined;
-  return presentReview({ kind: "text-edit", ...(childDirectory ? { workspace_path: childDirectory } : {}), target_path: review.path, exists: review.baseExists,
-    before_text: review.baseExists ? review.baseText : null, after_text: review.nextText, ...(concurrent.length ? { concurrent } : {}), ...(checks ? { checks: structuredClone(checks) } : {}) },
-  { concurrent: concurrencyWords });
+  return { kind: "text-edit", ...(childDirectory ? { workspace_path: childDirectory } : {}), target_path: review.path, exists: review.baseExists,
+    before_text: review.baseExists ? review.baseText : null, after_text: review.nextText, ...(concurrent_text.length ? { concurrent_text } : {}), ...(checks ? { checks: structuredClone(checks) } : {}) };
 }
 
 /** The pending port the approval bridge uses: read, whether it can be answered now, answer, and the card to show. */
@@ -392,7 +388,7 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
       try { recorded = await deps.decisions.read(reference); }
       catch {
         const subject = effect.proposal.subject;
-        const document = presentToolReview({ kind: "tool-operation", tool: subject.what === "tool" ? subject.name : effect.proposal.kind, summary: effect.proposal.summary }, []);
+        const document: AgentReviewDocument = { kind: "tool-operation", tool: subject.what === "tool" ? subject.name : effect.proposal.kind, summary_text: [effect.proposal.summary], fields: [] };
         queue.restoreUnreadableDecision({ review_id: reference.id, reference, run: { session_id: pending.origin.session, run_id: pending.origin.run },
           project_id: projectId, plugin_id: index.owner.plugin_id, kind: document.kind, document, requested_at: new Date(effect.preparedAtMs).toISOString() }, undecided);
         deps.state.reviewEffects.set(reference.id, effect.ref);

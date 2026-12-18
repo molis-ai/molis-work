@@ -1,9 +1,11 @@
 import { onWorkbenchClick } from "./actions.js";
+import { wireClocks } from "./clock.js";
 import { wireForm } from "./form.js";
 import { wireMore } from "./more.js";
 import { wireOperation } from "./operation.js";
 import { createPage } from "./page.js";
 import { detailOf } from "./dom.js";
+import { wireReschedule } from "./reschedule.js";
 import { openNow, refreshStage, select } from "./stage.js";
 import type { ScheduleHost } from "./types.js";
 
@@ -19,6 +21,8 @@ export function scheduleClient(host: ScheduleHost): void {
   const { list, workbench } = page;
   wireOperation(page);
   wireForm(page);
+  wireClocks(workbench, page.scope.signal);
+  wireReschedule(workbench, page.scope.signal);
   let pendingTask: { id: string; quiet: boolean; markRead: boolean } | undefined;
   // The frame stops waiting for a quiet restore on user input. A late page may add rows but must not open one.
   const interruptRestore = (event: Event) => {

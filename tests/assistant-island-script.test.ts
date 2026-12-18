@@ -20,9 +20,9 @@ test("the Assistant module exports one factory and tolerates a page without a do
 });
 
 test("the browser hand-back, re-ask and skill redo are page sends, while the input preserves its author", async () => {
-  const sent: Array<{ written_by?: string; text?: string; submission_id?: string }> = [];
+  const sent: Array<{ written_by?: string; text?: string; submission_id?: string; target?: string; answer_to?: unknown; materials?: unknown[]; context?: unknown }> = [];
   const work = { ...assistantWorkFixture, session_id: "held" };
-  const session = { works: [work], curId: work.work_id, view: { work, rounds: [] } };
+  const session = { signal: new AbortController().signal, works: [work], curId: work.work_id, view: { work, rounds: [] } };
   const api = async (path: string, method: string, body: typeof sent[number]) => {
     assert.deepEqual([path, method], ["/send", "POST"]);
     sent.push(body);
@@ -33,10 +33,10 @@ test("the browser hand-back, re-ask and skill redo are page sends, while the inp
   const shared = { api, session, reload: async () => {}, poll: noop, getWork: () => work, host: { route: (path: string) => path } };
   assistantModule("browser-handback", globals).createBrowserHandback({ ...shared, paintSum: noop });
   doc.dispatchEvent(new CustomEvent("molis:side-browser-control", { detail: { session_id: "held", action: "handback" } }));
-  const sender = assistantModule("send", globals).createSend({ ...shared, readText: t.text, remember: noop, paintList: noop, setPanel: noop,
+  const sender = assistantModule("send", globals).createSend({ ...shared, inPartition: (_: string, path: string) => path, readText: t.text, remember: noop, paintList: noop, setPanel: noop,
     drafts: { writing: new Map() }, heading: { drawHead: noop }, scoped: String, store: { get: () => null, set: noop },
-    targeting: {}, choices: {}, materials: { pageContext: () => ({}), sendMaterials: () => [], takeMaterials: noop },
-    tray: { files: [], joined: new Set(), removed: new Set() }, receipts: { target: noop }, conversation: { scrollOwner: noop },
+    targeting: {}, choices: {}, materials: { pageContext: () => ({ selection: { text: "not for the page" } }), sendMaterials: () => [], takeMaterials: noop },
+    tray: { files: [], joined: new Set(), removed: new Set() }, receipts: { target: () => "answer", answerTo: () => ({ run_id: "held", pending_id: "q", pending_revision: 1 }) }, conversation: { scrollOwner: noop, pending: { settle: noop, draw: noop } },
   });
   await sender.reaskQuestion(work, { run_id: "r" }, { pending_id: "q" });
   await sender.redoWithSkills(work, { text: "redo" }, []);
@@ -44,13 +44,42 @@ test("the browser hand-back, re-ask and skill redo are page sends, while the inp
   await sender.post("page", { written_by: "page" });
   assert.deepEqual(sent.map(body => body.written_by), ["page", "page", "page", undefined, "page"]);
   assert.equal(sent[3]!.text, "person");
+  assert.equal(sent[3]!.target, "answer");
+  assert.ok(sent[3]!.answer_to);
+  assert.notEqual(sent[4]!.target, "answer", "a page handover cannot answer a question waiting in the person's composer");
+  assert.equal(sent[4]!.answer_to, undefined);
+  assert.equal(sent[4]!.context, undefined);
+});
+
+test("CUI-18: a read-only check after refresh unlocks the draft only while this page owns the checked attempt", async () => {
+  const work = assistantWorkFixture.work_id, id = crypto.randomUUID();
+  const record = { id, submission_id: crypto.randomUUID(), work, target: work, partition: assistantWorkFixture.scope.project_id, route: "/api/assistant/send", page: "prior" };
+  let stored = JSON.stringify(record);
+  const reads: string[] = [];
+  const sender = assistantModule("send", { crypto, encodeURIComponent }).createSend({
+    scoped: String, host: { route: String }, readText: t.text, editorState: {}, session: { curId: work, signal: new AbortController().signal },
+    store: { get: () => stored, set: (_key: string, value: string) => { stored = value; } },
+    inPartition: (_: string, path: string) => path, api: (_: string, method: string, _body: unknown, route: string) => {
+      reads.push(method + " " + route); return { state: "not-sent" };
+    },
+  });
+  const previous = sender.previousReceipt(noop, noop);
+  assert.equal(sender.checkingReceipt(), true);
+  await previous().action.run();
+  assert.deepEqual(reads, ["GET /api/assistant/requests/" + id]);
+  assert.equal(JSON.parse(stored).id, id, "a delayed original still shares the same idempotency key");
+  assert.equal(sender.checkingReceipt(), false);
+  assert.equal(previous(), null);
+  stored = JSON.stringify({ ...record, page: "a different window retrying with the same key" });
+  assert.equal(sender.checkingReceipt(), true, "the other attempt has no receipt yet");
+  assert.ok(previous().action);
 });
 
 test("a page handover sends directly with stable keys without touching the person's input", async () => {
   const sent: Array<[string, { named: string; written_by: string }]> = [];
   const { delegate } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
-    tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, choices: { ensureExecutors: async () => {} }, heading: { aboutObject: async () => {} },
-    composer: { say: (...args: typeof sent[number]) => sent.push(args) }, materials: { paintMats: noop }, targeting: {},
+    session: { signal: new AbortController().signal }, tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, choices: { ensureExecutors: async () => {} }, heading: { aboutObject: async () => {} },
+    composer: { checkingReceipt: () => false, say: (...args: typeof sent[number]) => sent.push(args) }, materials: { paintMats: noop }, targeting: {},
   });
   const text = "from the page", long = "page-message-".repeat(8);
   for (const message_id of ["handover", long + "a", long + "a", long + "b"]) {
@@ -66,6 +95,23 @@ test("a page handover sends directly with stable keys without touching the perso
   assert.equal(keys[0], "msg-handover");
   assert.equal(keys[1], keys[2], "retrying a long message keeps its request key");
   assert.notEqual(keys[1], keys[3], "the last character of a long message id still counts");
+});
+
+test("a late handover cannot send or attach to the next draft, even on returning to the same work", async () => {
+  const opened = Promise.withResolvers<void>();
+  const tray = { files: [], materialRevision: 0 };
+  const sent: string[] = [];
+  const { delegate } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
+    session: { signal: new AbortController().signal }, tray, editorState: { sending: 0 },
+    choices: { ensureExecutors: async () => {} }, heading: { aboutObject: () => { tray.materialRevision++; return opened.promise; } },
+    composer: { checkingReceipt: () => false, say: (text: string) => sent.push(text) }, materials: { paintMats: noop }, targeting: {},
+  });
+  const first = delegate({ message_id:"handover", text:"from the page", materials:[{ title:"first", text:"original" }] });
+  tray.materialRevision += 2; // Leave and reopen the original conversation.
+  opened.resolve();
+  await first;
+  assert.deepEqual(sent, []);
+  assert.deepEqual(tray.files, []);
 });
 
 test("the viewing label is translated as one sentence for each language", () => {
@@ -110,7 +156,7 @@ test("S-plugin-connection-card B1 the mounted card checks every address before e
     const globals = { URL, t, clearTimeout, document: listener, window: { ...listener, open: () => ({ close: noop, location: { replace: open } }) },
       molisWorkRequest: Object.assign(async () => ({ authorization_url: url }), { show: showFailureWords }),
       molisWorkOpenExternalUrl: external ? open : undefined };
-    const card = assistantModule("connection", globals).createConnection({ thread: listener, api: async () => ({ state: "ask", html: "login", setup: {} }) });
+    const card = assistantModule("connection", globals).createConnection({ session: { signal: new AbortController().signal }, thread: listener, api: async () => ({ state: "ask", html: "login", setup: {} }) });
     const note = { set textContent(value: string) { denied.push(value); }, classList: { add: noop } };
     const root = { dataset: {}, isConnected: true, contains: () => false, setAttribute: noop, removeAttribute: noop,
       querySelector: (selector: string) => selector === ".connection-need-area__note" ? note : null,
@@ -129,9 +175,10 @@ test("D0007 D0337 actual list script rejects late A/B/A responses and preserves 
   const pending: Array<{ route: string; resolve(value: { items: Array<{ work_id: string; draft: string; draft_revision?: number }>; next_cursor?: string | null }): void }> = [];
   let route = "A";
   const session = { works: [] as typeof assistantWorkFixture[], curId: null as string | null };
+  const removed: string[] = [], released: string[] = [];
   const { loadWorks } = assistantModule("works", { document: new EventTarget(), CustomEvent }).createWorks({
     host: { route: () => route }, api: (_path: string, _method: string, _body: unknown, at: string) => new Promise(resolve => pending.push({ route: at, resolve })),
-    session, island: { isConnected: true }, paintList: noop, paintAim: noop, info: { paintSum: noop }, heading: { drawHead: noop },
+    session, streaming: () => false, removed: (id: string) => removed.push(id), release: (id: string) => released.push(id), island: { isConnected: true }, paintList: noop, paintAim: noop, info: { paintSum: noop }, heading: { drawHead: noop },
   });
   const list = { loadWorks, read: () => structuredClone(session.works), edit: (id: string, draft: string, draft_revision: number) => {
     session.curId = id;
@@ -153,6 +200,27 @@ test("D0007 D0337 actual list script rejects late A/B/A responses and preserves 
   pending[4]!.resolve({ items: [{ ...work, draft: "older server text", draft_revision: 2 }] }); await refresh;
   assert.equal(list.read()[0].draft, "new local text", "refresh preserves the person's current draft");
   assert.equal(list.read()[0].draft_revision, 7, "the draft and its revision remain one observation");
+  const pendingList = list.loadWorks();
+  list.edit(work.work_id, "saved while looking away", 8);
+  session.curId = null;
+  pending.at(-1)!.resolve({ items: [{ ...work, draft: "new local text", draft_revision: 7 }] }); await pendingList;
+  assert.deepEqual([list.read()[0].draft, list.read()[0].draft_revision], ["saved while looking away", 8],
+    "a list read before saving and switching cannot roll back a background draft");
+  const foreignEdit = list.loadWorks();
+  pending.at(-1)!.resolve({ items: [{ ...work, draft: "confirmed in another window", draft_revision: 9 }] }); await foreignEdit;
+  assert.deepEqual([list.read()[0].draft, list.read()[0].draft_revision], ["confirmed in another window", 9]);
+  const old = list.loadWorks();
+  session.curId = "just-receipted";
+  pending[7]!.resolve({ items: [] }); await old;
+  assert.deepEqual(released, ["older-work"], "only a confirmed removal releases a background editor");
+  assert.deepEqual(removed, [], "an older listing cannot revoke a just-opened work");
+  await new Promise<void>(resolve => setImmediate(resolve));
+  pending[8]!.resolve({ items: [{ ...work, work_id: "just-receipted" }] });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(list.read()[0].work_id, "just-receipted");
+  const closed = list.loadWorks();
+  pending[9]!.resolve({ items: [] }); await closed;
+  assert.deepEqual(removed, ["just-receipted"], "confirmed removal uses the stream's own teardown");
 });
 
 test("a work in front takes the new conversation's starting points out of its details, so they never show its state as it was", () => {
@@ -165,7 +233,7 @@ test("a work in front takes the new conversation's starting points out of its de
   }
   const list = new Node();
   const session = { works: [], curId: null, urgentWorks: new Set(), unreadWorks: new Set() };
-  const { paintEmpty } = assistantModule("head", { document: { ...listener, createElement: () => new Node() } }).createHead({
+  const { paintEmpty } = assistantModule("head", { location: { pathname: "/projects/demo/" }, document: { ...listener, createElement: () => new Node() } }).createHead({
     session, thread: listener, WAITING: new Set(), island: { querySelector: (selector: string) => selector === "[data-assistant-empty-list]" ? list : null },
     readText: String, stateLabel: (state: string) => "state:" + state, startersFor: () => [],
   });
@@ -175,6 +243,7 @@ test("a work in front takes the new conversation's starting points out of its de
   island.set({ works: [{ work_id: "w1", title: "Draft the plan", state: "running", updated_at: "2026-12-03T01:00:00Z" }] });
   island.paintEmpty();
   assert.deepEqual(states(), ["state:running"]);
+  assert.equal((list.children.find(node => node.className.includes("assistant-start--work")) as Node & { href: string }).href, "/projects/demo/#assistant-work=w1");
   // That work is opened and finishes: its details no longer carry the list, nor a 「进行中」 for it.
   island.set({ curId: "w1", works: [{ work_id: "w1", title: "Draft the plan", state: "completed", updated_at: "2026-12-03T01:05:00Z" }] });
   island.paintEmpty();
@@ -231,7 +300,7 @@ test("the recipient uses a clone of the named page glyph from its own sprite", (
 test("files from the side pane explain why a page receiver cannot accept them", () => {
   const notes: string[] = [];
   const composer = assistantModule("composer", { document: listener, navigator: { platform: "Mac" } }).createComposer({
-    readText: t.text, compose: listener, editorState: { boundPage: {} }, host: { showToast: (text: string) => notes.push(text) },
+    session: { signal: new AbortController().signal }, readText: t.text, input: listener, compose: listener, sender: { checkingReceipt: () => false }, editorState: { boundPage: {} }, host: { showToast: (text: string) => notes.push(text) },
   });
   composer.addFiles([new File(["draft"], "draft.txt")]);
   assert.deepEqual(notes, [t.text("workbench.side-panel-browser.files-were-not-given-page")]);
@@ -327,7 +396,7 @@ test("the sidebar starts reading a new work or revision immediately and ignores 
   assert.deepEqual(shown, ["latest"]);
 });
 
-test("the subtask float submits Work and SDK decisions against the original child and binding", async () => {
+test("the subtask record submits Work and SDK decisions against the original child and binding", async () => {
   class Trigger {}
   const focus = new Trigger(), document = new EventTarget();
   const decisions: unknown[] = [];
@@ -343,7 +412,7 @@ test("the subtask float submits Work and SDK decisions against the original chil
   runInNewContext(pageTextScript("en"), globals);
   const reviews = assistantModule("review", globals).createReview({ kit: {}, bindReviewCode: noop });
   const entry = assistantModule("subtask-entry", globals).createSubtaskEntry({
-    host: { route: (path: string) => "/projects/p" + path }, island: { isConnected: true }, reviews, permissions: {},
+    host: { route: (path: string) => "/projects/p" + path }, base: () => "/projects/p/api/assistant", island: { isConnected: true }, reviews, permissions: {},
     showError: (error: unknown) => { throw error; },
   });
   await entry.openSubtask("child-work");
@@ -385,4 +454,62 @@ test("the subtask float submits Work and SDK decisions against the original chil
   ]);
   entry.closeSubtask();
   assert.equal(opened!.signal.aborted, true);
+});
+
+test("losing a chosen executor during drafting cannot redirect the next message or change its selected mode", async () => {
+  const events = new EventTarget();
+  const session = { signal: new AbortController().signal, project: { id: "one" }, curId: null, works: [] };
+  const targeting = { nextScope: "project", nextExec: "reports", nextMode: "review" };
+  const host = { route: (path: string) => path };
+  const shared = { session, targeting, host, getWork: () => null, readText: t.text };
+  const globals = { document: events, crypto, window: listener };
+  const offer = { plugin_id: "reports", title: "Reports", modes: [{ id: "review", title: "Review" }] };
+  let entries = [offer];
+  const choices = assistantModule("choosers", globals).createChoosers({
+    ...shared, island: listener, api: async () => ({ executors: entries }), paintAim: noop, paintSum: noop,
+  });
+  await choices.ensureExecutors();
+  assert.equal(choices.executorOffer("reports")?.title, "Reports");
+  entries = [];
+  events.dispatchEvent(new CustomEvent("molis-work:plugins-changed", { detail: { gone: ["reports"] } }));
+  await choices.ensureExecutors();
+  assert.equal(choices.executorOffer("reports"), null);
+  const failure = new Error("unavailable");
+  const bodies: Array<{ executor?: { plugin_id?: string }; mode?: string }> = [];
+  const sender = assistantModule("send", globals).createSend({
+    ...shared, choices, api: async (_: string, method: string, body: typeof bodies[number]) => { assert.equal(method, "POST"); bodies.push(body); throw failure; },
+    materials: { pageContext: noop, sendMaterials: () => [], executorSession: noop },
+    store: { get: noop, set: noop }, scoped: String, setPanel: noop, tray: { files: [], removed: new Set(), joined: new Set() },
+    conversation: { pending: { settle: noop } }, renderer: { render: noop }, poll: noop,
+  });
+  await assert.rejects(sender.post("keep this private"), failure);
+  assert.deepEqual(bodies.map(body => [body.executor?.plugin_id, body.mode]), [["reports", "review"]]);
+  assert.ok(choices.executorChoices().some((one: { id: string }) => one.id === "reports"));
+  entries = [offer];
+  await choices.ensureExecutors(true);
+  assert.equal(choices.executorOffer(targeting.nextExec)?.title, "Reports");
+  choices.disposeChoosers();
+});
+
+test("CUI-19: the assistant page cursor keeps opened history alongside a refreshed executor window", () => {
+  const { replaceWindow } = assistantModule("work-stream");
+  const work = assistantWorkFixture;
+  const own = (run_id: string, started_at: string) => ({ run_id, started_at, executor: "assistant" });
+  const plugin = (run_id: string, started_at: string) => ({ run_id, started_at, executor: "plugin" });
+  const pinned = own("opened-early", "01"), boundary = own("boundary", "03"), current = own("latest", "05");
+  const previous = { work, rounds: [pinned, plugin("before", "02"), boundary, plugin("retired", "04"), current], earlier_rounds: pinned.run_id };
+  const refreshed = { work, rounds: [plugin("before", "02"), boundary, plugin("new", "04"), current], earlier_rounds: boundary.run_id };
+  const shown = replaceWindow(previous, refreshed);
+  assert.deepEqual(Array.from(shown.rounds, (row: { run_id: string }) => row.run_id), ["opened-early", "before", "boundary", "new", "latest"]);
+  assert.equal(shown.earlier_rounds, pinned.run_id);
+  const latest = { work, rounds: [current], earlier_rounds: current.run_id };
+  const reduced = replaceWindow(shown, latest);
+  assert.deepEqual(Array.from(reduced.rounds, (row: { run_id: string }) => row.run_id), ["opened-early", "boundary", "latest"],
+    "only the page before the assistant cursor survives, never an old plugin session");
+  const inserted = { ...refreshed, rounds: [plugin("older-than-opened", "00"), ...refreshed.rounds] };
+  const combined = replaceWindow(previous, inserted);
+  assert.deepEqual(Array.from(combined.rounds, (row: { run_id: string }) => row.run_id),
+    ["older-than-opened", "opened-early", "before", "boundary", "new", "latest"]);
+  assert.equal(replaceWindow(null, inserted), inserted);
+  assert.equal(replaceWindow(previous, { ...latest, work: { ...work, work_id: "other" } }).rounds.length, 1);
 });

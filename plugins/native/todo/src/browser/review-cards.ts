@@ -65,8 +65,10 @@ function renderCandidate(page: TodoPage, batch: TodoBatch, candidate: TodoCandid
     added: uiText.text("todo.review.done-added"), merged: uiText.text("todo.review.done-merged"), updated: uiText.text("todo.review.done-updated"), ignored: uiText.text("todo.review.done-ignored"),
   };
   const choice = choiceFor(page, candidate);
-  const row = make("article", `todo-candidate${candidate.decision ? " is-decided" : ""}`);
+  const row = make("article", "todo-candidate");
   row.dataset.todoCandidate = candidate.candidate_id;
+  // A decided candidate steps back; its buttons stay readable (DESIGN.md「Rows at rest」).
+  if (candidate.decision) row.setAttribute("data-dimmed", "");
   const pick = make("input", "mw-check");
   pick.type = "checkbox";
   pick.dataset.todoPickCandidate = candidate.candidate_id;

@@ -36,6 +36,7 @@ import { ActionError, actionErrorFromAvailability, LOCAL_PERSON_ACTOR_ID, exactA
 import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
 import { readDerivedDirectories } from "./plugin-vcs-derived.js";
 import { draftText } from "./model-draft.js";
+import { answerAside } from "./conversation-aside.js";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentHostCapabilities, type AgentMcpLibrary, type AgentReviewRequest, type AgentRuntimeDescriptor, type AgentSkillOwner, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { resolveConfiguredHome } from "./product-home.js";
@@ -182,6 +183,11 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     })
       .catch(error => { ready = undefined; throw error; });
   };
+  const ownInference = async () => {
+    await initialize();
+    if (!prologue) throw new ActionError("actions.model_required", "Drafting requires a text model", { text_key: "common.error.model-required" });
+    return prologue.inference;
+  };
   // Connected external MCP tools join the project directory; they follow every list, save and connection change.
   const externalMcp = createExternalMcpDirectory({ localHost: options.localHost, homeDirectory: options.homeDirectory });
   const unregister = registerAgentHostCapabilities<MolisWorkProjectRuntime>(
@@ -203,15 +209,15 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
       authority: (runtime, pluginId, caller) => startAuthority(runtime, pluginId, options, caller),
       projectId: (runtime) => runtime.project_id,
       mcpChanged: (runtime, runtimeId, library, owner, check) => externalMcp.sync(runtime, runtimeId, library, owner, check),
+      answerAside: (_runtime, aside, invocation) => answerAside({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), resolveInference: ownInference }, aside,
+        { signal: invocation.signal, beforeDispatch: () => invocation.beforeEffect() }),
       writeCheckers: async (runtime) => ({ workspaces: await workspaceGrants(options, runtime.project_id), store: keptWriteCheckers(prologue) }),
     },
   );
   // Drafts borrow the same owner as Agent runs; only the ephemeral model Session is scoped to the request.
   const unregisterDraft = options.localHost.registerAction(agentHostCapabilities.draftText, async (_project, input, invocation) => {
     if (!options.prologue) throw new ActionError("actions.model_required", "Drafting requires a text model", { text_key: "common.error.model-required" });
-    return draftText({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), resolveInference: async () => {
-      await initialize(); if (!prologue) throw new ActionError("actions.model_required", "Drafting requires a text model", { text_key: "common.error.model-required" }); return prologue.inference;
-    } }, input, { signal: invocation.signal, beforeDispatch: () => invocation.beforeEffect(), plugin: invocation.plugin });
+    return draftText({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), resolveInference: ownInference }, input, { signal: invocation.signal, beforeDispatch: () => invocation.beforeEffect(), plugin: invocation.plugin });
   });
   const inference = inferenceClient(initialize, () => prologue);
   const afterStart = async <T>(read: () => T): Promise<T> => {
@@ -365,7 +371,7 @@ async function bindRoundReport(host: RoundHost, owner: HostPluginCaller, project
 
 async function preparePluginAgent(options: AgentHostCompositionOptions, caller: HostPluginCaller, reads?: boolean, report?: PluginRoundReport) {
   caller.assertActive();
-  if (!caller.project_id || !options.projectReference) throw new ActionError("actions.connection_required", "Agent requires a project connection catalog", { text_key: "common.error.unavailable" });
+  if (!caller.project_id || !options.projectReference) throw new ActionError("actions.unavailable", "Agent requires a project connection catalog", { text_key: "common.error.unavailable" });
   if (report) {
     const manifest = caller.declaration.manifest;
     const declared = manifest.actions?.find(action => action.capability_id === report.reference.capability_id);

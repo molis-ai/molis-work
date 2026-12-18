@@ -2,7 +2,9 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildRoundMaterialsHtml, codingTimelineWords, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
+import { createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
+import { buildRoundMaterialsHtml } from "../plugins/native/coding/dist/page/recovery-parts.js";
+import { codingTimelineWords } from "../plugins/native/coding/dist/page/timeline-words.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createCodingExecutionReport } from "../plugins/native/coding/dist/report.js";
 import { pagePack, pageText, withPageText } from "./fixtures/page-text.js";

@@ -5,26 +5,22 @@ import { readFileSync } from "node:fs";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { createGoalsActionHandlers, GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
-import { createLocalHostWorkbenchRenderer } from "@molis-ai/molis-work-app-local-host";
-import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import type { MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
 import { openTestHome } from "./fixtures/test-home.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
-import { pluginDocument } from "./fixtures/plugin-documents.js";
+import { goalsFirstPaint, goalParts, readGoalsStage, frozenGoalsStage } from "./fixtures/goals-stage.js";
 
-test("RAC-2682 the declared Goals refresh surface returns content without document tags", () => {
+test("RAC-2682 the Goals browser refresh renders the current collection without wrapping another document", () => {
   const view = JSON.parse(readFileSync(new URL("./fixtures/goals-page-golden/view.json", import.meta.url), "utf8")) as MolisWorkWebView & { goals: Array<{ goal: { goal_id: string } }> };
-  const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
   for (const [selection, goalId] of [["current", "V1"], ["archive", "GRAPH"], ["trash", "AUTO-CONNECT"]] as const) {
-    const html = renderer.declaredPageSurface(GOALS_PLUGIN_ID, "board-refresh", view,
-      { collection: view, selection, selected: null, presentation_states: view.goals.map(item => ({ goal_id: item.goal.goal_id, status: "open" })) }, { goal_id: goalId });
+    const html = goalParts(frozenGoalsStage(view, selection, goalId), "golden", "Golden").refresh();
     assert.doesNotMatch(html, /<(?:!doctype\b|\/?(?:html|head|body)\b)/iu);
-    assert.match(html, /^\n    <div data-refresh-tree-chrome/u);
+    assert.match(html, /^\s*<div data-refresh-tree-chrome/u);
     assert.match(html, new RegExp(String.raw`<section data-document-pane><section data-goal-surface data-work-surface="${GOALS_PLUGIN_ID}">`, "u"));
     assert.match(html, new RegExp('data-goal-view="' + goalId + '"', "u"));
     assert.match(html, /<dialog[^>]+data-create-dialog/u);
     assert.match(html, /<script id="molis-work-data" type="application\/json">/u);
-    assert.match(html, /\n  $/u);
+    assert.match(html, /<\/script>\s*$/u);
   }
 });
 
@@ -63,7 +59,11 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   assert.deepEqual(subjects.map(subject => states.get(subject.id)), ["pending_decision", "pending_acceptance"]);
   assert.deepEqual(values.map(item => item.values?.status), subjects.map(subject => states.get(subject.id)));
   assert.deepEqual((await actions.invoke(goalsActions.stage, { goal_id: subjects[1]!.id })).presentation_states, stage.presentation_states);
-  assert.deepEqual(stage.selected, { goal_id: goal.goal_id, document });
+  assert.equal(stage.selected?.goal_id, goal.goal_id);
+  assert.deepEqual(stage.selected?.document, document);
+  assert.match(stage.selected!.review_version, /^[a-f0-9]{64}$/u);
+  assert.deepEqual(stage.presentation, { title: "Declared stage selection · Molis Work", collection: "current", open_stage: true,
+    address_item: { item_id: goal.goal_id, title: "Declared stage selection" } });
   assert.equal(stage.selection, "current");
   assert.deepEqual(await actions.invoke(goalsActions.collection, {}), before, "reading the stage leaves the owner facts unchanged");
   // ExtensionHost runs Goals in a child process (113-5); verify the read-count invariant directly on the real production
@@ -135,8 +135,10 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   const pageResponse = await fetch(`${served.origin}/projects/${project.project_id}/goals/${goal.goal_id}`);
   assert.equal(pageResponse.status, 200);
   const html = await pageResponse.text();
-  const goalsHtml = pluginDocument(html, GOALS_PLUGIN_ID);
-  assert.doesNotMatch(html, /<section[^>]+data-goal-canvas-shell(?=[\s>])/u, "SLIM-06: Goals stage stays inside its inert plugin document, never inline in shell DOM");
+  const base = `${served.origin}/projects/${project.project_id}`;
+  const initial = await readGoalsStage(base, { collection: "current", goal_id: goal.goal_id });
+  const goalsHtml = goalsFirstPaint(initial, project.project_id, "Goals stage").html;
+  assert.doesNotMatch(html, /<section[^>]+data-goal-canvas-shell(?=[\s>])/u, "SLIM-06: the Goals canvas belongs to its browser frame and stays outside the shell DOM");
   assert.equal((goalsHtml.match(/data-goal-canvas-shell(?=[\s>])/g) ?? []).length, 1, "the actual Runtime stage is not drawn again from the catalog");
   assert.match(html, /<title>Declared stage selection · Molis Work<\/title>/);
   assert.match(html, new RegExp(String.raw`data-desktop-surface="${GOALS_PLUGIN_ID}"`));
@@ -150,9 +152,10 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   assert.ok(requirement, "the web form's criterion has an original requirement ID");
   await command.invoke(goalsActions.requestDecision, { goal_id: goal.goal_id, idempotency_key: "later-request", purpose: "suggestion", question: "Wait for a decision?",
     options: [{ option_id: "yes", label: "Yes", impact: "Proceed" }, { option_id: "no", label: "No", impact: "Revise" }], scope: { requirement_ids: [requirement.id] } });
-  const refreshed = await fetch(`${served.origin}/projects/${project.project_id}/api/board/refresh?goal_id=${subjects[0]!.id}`);
-  assert.equal(refreshed.status, 200);
-  assert.match(chip(await refreshed.text(), goal.goal_id), /等你决定|Needs your decision/u, "the refresh reads the new state of a now unselected Goal");
-  assert.ok(goalsHtml.includes('id="molis-work-data"'), "Goals bootstrap stays inside its inert plugin document");
-  assert.ok(html.indexOf('data-plugin-document') < html.indexOf('/assets/molis-work-workbench.js'));
+  const refreshed = await readGoalsStage(base, { route_kind: "refresh", goal_id: subjects[0]!.id });
+  assert.match(chip(goalParts(refreshed, project.project_id, "Goals stage").refresh(), goal.goal_id), /等你决定|Needs your decision/u, "the refresh reads the new state of a now unselected Goal");
+  assert.ok(goalsHtml.includes('id="molis-work-data"'), "the browser client places the Goals bootstrap inside its own frame");
+  assert.doesNotMatch(html, /id="molis-work-data"/u);
+  const initialIndex = html.indexOf("data-plugin-initial");
+  assert.ok(initialIndex >= 0 && initialIndex < html.indexOf("/assets/molis-work-workbench.js"));
 });

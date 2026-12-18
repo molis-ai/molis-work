@@ -67,7 +67,6 @@ export type { FeedRuleJudgmentSelection } from "./rule-actions.js";
 export { feedQueryActions, createFeedQueryHandlers, type FeedDirectorySnapshot, type FeedStageData, type FeedReaderData } from "./query-actions.js";
 export { feedInformationPlanAction, feedInformationPlanContext, feedInformationPlanPrompt, checkedFeedInformationPlan, createFeedInformationPlanHandler, FEED_PLAN_DRAFT_TARGET, type FeedInformationPlan, type FeedInformationPlanState } from "./information-plan.js";
 export { feedPrompts } from "./prompts.js";
-export { buildFeedStageUiModel, buildFeedReaderUiModel } from "./stage-ui.js";
 export { feedSourcePresentationId } from "./source-presentation.js";
 export { feedNotificationActions, FEED_NOTIFICATION_ACTIONS, createFeedNotificationHandlers, type FeedNotificationPorts } from "./notification-actions.js";
 export { FEED_CONTENT_LEDGER_BATCH, type FeedContentRelease } from "./content-ledger.js";

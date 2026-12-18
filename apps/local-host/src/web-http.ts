@@ -8,7 +8,7 @@ import type { ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { withRecordedCallId } from "./call-id-response.js";
 import { hostLog } from "./host-log.js";
 import { hostErrors } from "./host-errors.js";
-import { localizeActionErrorResponse, localizeWebErrorBody, sanitizeGatewayErrorBody } from "./ui-error-words.js";
+import { localizeActionErrorResponse, localizeWebErrorBody } from "./ui-error-words.js";
 import { activeLocale, resolveWebLocale } from "./web-locale.js";
 
 /**
@@ -87,7 +87,7 @@ export function writeLocalJson(response: ServerResponse, status: number, value: 
 }
 
 export function sendLocalGatewayJson(response: ServerResponse, status: number, value: unknown): void {
-  const sanitized = status >= 400 ? sanitizeGatewayErrorBody(status, value) : value;
+  const sanitized = status >= 400 ? localizeWebErrorBody(status, value) : value;
   writeLocalJson(response, status, sanitized);
 }
 

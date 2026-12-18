@@ -231,6 +231,21 @@ test("an answer without an explanation uses the caller's fallback, then a neutra
   assert.equal(none.code, "ui_host.uncoded");
 });
 
+test("an interrupted error envelope cannot decide a write, while a named refusal keeps its own step", async () => {
+  for (const fragment of ["", '{"code":"things.pending"', "<html>Bad gateway</html>", "{}", "[]"]) {
+    const { request } = harness(() => new Response(fragment, { status: 409 }));
+    const broken = await failureOf(request("/api/things", { body: {} }));
+    assert.equal(broken.status, 409);
+    assert.equal(broken.recovery, "check_result");
+    assert.notEqual((await failureOf(request("/api/things", { body: {}, readOnly: true }))).recovery, "check_result");
+  }
+  const partial = harness(() => new Response(JSON.stringify({ error: "未能读取结果" }), { status: 409 }));
+  const answer = await failureOf(partial.request("/api/things", { body: {} }));
+  assert.deepEqual([answer.message, answer.code, answer.recovery], ["未能读取结果", "ui_host.uncoded", "check_result"]);
+  const { request } = harness(() => new Response(JSON.stringify({ code: "things.stale", error: "已变更" }), { status: 409 }));
+  assert.equal((await failureOf(request("/api/things", { body: {} }))).recovery, null);
+});
+
 test("accept lets a chosen non-2xx status be read as the answer, as JSON or as text", async () => {
   const { request } = harness(() => new Response(JSON.stringify({ fragment: "<p>gone</p>" }), { status: 404 }));
   assert.deepEqual(await request("/api/things/1", { accept: [404] }), { fragment: "<p>gone</p>" });
@@ -290,6 +305,13 @@ test("a successful answer is read as JSON (empty is null), as text, or refused w
   assert.equal(failure.status, 200);
   assert.equal(failure.message, "读取失败");
   assert.equal(failure.body, "not json");
+  const damaged = await failureOf(broken.request("/api/things", { body: {} }));
+  assert.equal(damaged.code, "ui_host.invalid_response");
+  assert.equal(damaged.recovery, "check_result", "a write may already have been committed before its answer was cut off");
+  const pending = await failureOf(broken.request("/api/things", { body: {}, fallback: "请在列表核对提交结果" }));
+  assert.deepEqual([pending.message, pending.code, pending.status, pending.recovery, pending.body],
+    ["请在列表核对提交结果", "ui_host.invalid_response", 200, "check_result", "not json"]);
+  assert.notEqual((await failureOf(broken.request("/api/things", { body: {}, readOnly: true }))).recovery, "check_result");
 });
 
 test("no answer: a read says the service cannot be reached, a write says the outcome is unknown; neither is retried", async () => {

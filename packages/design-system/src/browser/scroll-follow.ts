@@ -52,7 +52,13 @@ function molisFollow(scroller: HTMLElement, options: { onChange?: (state: State)
     scroller.addEventListener("wheel", wheel, { passive: state === DETACHED, signal });
   }
   listenForWheel();
-  scroller.addEventListener("touchmove", input, passive);
+  let finger: number | undefined;
+  scroller.addEventListener("touchstart", event => { finger = event.touches[0]?.clientY; }, passive);
+  scroller.addEventListener("touchmove", event => {
+    const y = event.touches[0]?.clientY;
+    if (finger !== undefined && y !== undefined && y > finger) leave(); else input();
+    finger = y;
+  }, passive);
   // Keep the pressed target still until the browser can deliver its click. Only a scrollbar press owns the scroll itself.
   scroller.addEventListener("pointerdown", event => {
     if (event.button !== 0 || pressed !== null) return;

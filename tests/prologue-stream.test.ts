@@ -54,6 +54,9 @@ test("a child Agent is one step from its start to its end, and an earlier view k
   assert.equal(state.activity.at(-1)?.state, "failed");
   assert.equal(state.activity.at(-1)?.error_code, undefined);
   assert.ok([before, ...state.activity].every(item => !item?.summary), "the reader supplies words from state and code");
+  apply(state, { type: "tool-call", call: { id: "subagent-d", name: "read" } }, started("d"), ended("d", "completed"));
+  assert.deepEqual(state.activity.slice(-2).map(item => [item.name, item.state]), [["read", "started"], ["subagent", "completed"]],
+    "a child with the same projected id cannot settle a separate read");
   assert.equal(state.unknown_frames, 0);
 });
 
@@ -319,7 +322,7 @@ test("a question to the person is named by what it asks", () => {
   // A questionnaire reads as its own question, not the model's reason for asking (seen with MiniMax-M3).
   apply(state, { type: "tool-call", call: { id: "q2", name: "ask-user", input: { why: "用户拒绝删除这条待办，需要明确下一步怎么处理",
     questions: [{ prompt: "这条待办你想怎么处理？", options: ["保留不动", "改个截止日期"] }, { prompt: "要提醒你吗？", options: ["要", "不要"] }] } } });
-  assert.equal(state.activity[1]!.target, "这条待办你想怎么处理？（等 2 个问题）");
+  assert.equal(state.activity[1]!.target, "这条待办你想怎么处理？\n要提醒你吗？");
 });
 
 test("compaction is a phase, not an outcome", () => {
@@ -628,7 +631,7 @@ test("terminal phases refuse late resurrecting events, and mixed pendings preser
   assert.equal(applyRunEvent(ended, { type: "text-delta", text: "迟到文本" }, AT), false);
   assert.equal(applyRunEvent(ended, { type: "awaiting-approval", effectRef: { kind: "effect", id: "e-late", revision: 1 }, pendingRef: { kind: "pending", id: "p-late", revision: 1 }, why: "late" }, AT), false);
   assert.equal(applyRunEvent(ended, { type: "awaiting-input", pendingRef: { id: "q-late" }, kind: "text", why: "late" }, AT), false);
-  assert.equal(applyRunEvent(ended, { type: "model-response-repair", reason: "stop-held" }, AT), false);
+  assert.equal(applyRunEvent(ended, { type: "model-response-repair", reason: "tool-not-declared" }, AT), false);
   assert.equal(ended.phase, "completed");
   assert.deepEqual(ended.awaiting_approval, []);
   assert.deepEqual(ended.awaiting_input, []);

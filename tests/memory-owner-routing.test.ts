@@ -15,7 +15,6 @@ import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { offeredTools } from "./fixtures/external-checks.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
-import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { isKnowledgeOrganize } from "./fixtures/knowledge-organize.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { compactionAnswer, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
@@ -49,8 +48,8 @@ const proposeInput = (key: string) => ({ action: "add" as const, kind: "constrai
 async function ownerFixture(t: TestContext) {
   const script: ModelStep[] = [], seen: ModelRequest[] = [];
   const f = await codingProductHost(t, async given => {
-    const request = given as ModelRequest, review = compactionAnswer(request) ?? endingReviewAnswer(request, () => []);
-    if (review !== undefined) return cogniaScriptedResponse(undefined, review);
+    const request = given as ModelRequest, snapshot = compactionAnswer(request);
+    if (snapshot !== undefined) return cogniaScriptedResponse(undefined, snapshot);
     const selection = memorySelectionAnswer(request);
     if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: selection });
     // Automatic extraction has its own registered structured prompt; no incidental learning is scripted here.

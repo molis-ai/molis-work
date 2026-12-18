@@ -13,6 +13,7 @@ export {
   createHomeCustomPages, HOME_CUSTOM_PAGES_SCHEMA_SQL, homeCustomPageAssetOf,
   type HomeCustomPageAsset, type HomeCustomPageInput, type HomeCustomPages,
 } from "./custom-pages.js";
+export { surfaceCandidates } from "./candidates.js";
 export { SurfaceCompositionService } from "./composition.js";
 export type { SurfaceActionDirectory, SurfaceComposePorts, SurfaceCorrectPorts, SurfaceHomePlugin, SurfaceHomePorts, SurfacePlugin, SurfaceRelation } from "./ports.js";
 

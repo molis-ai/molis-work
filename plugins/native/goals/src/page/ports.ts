@@ -1,34 +1,12 @@
-import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GoalInputsCreatableKind } from "./inputs.js";
 
 export type GoalsTranslate = (text: string, values?: Record<string, string | number>) => string;
 
-/** A hint the page writes next to a heading (the design system's `renderHint`). */
-export interface GoalsHintOptions {
-  id: string;
-  label: string;
-  text?: string;
-  html?: string;
-  iconName?: PluginIconName;
-}
-
-/** Mounts one surface of a registered contribution where the contribution declares it, and returns what it draws. */
-export type MountSurface = (contributionId: string, surface: string, model: unknown) => string;
-
-/**
- * What the Goals page takes from the workbench that Goals does not own: the request's words and formats, the way a registered
- * contribution is mounted, and the three things the shell or another plugin draws (an Artifacts reference, the kinds the page's
- * plugins can make new, the design system's hint). `TView` is the page view the workbench holds; Goals reads
- * the part of it that `GoalsPageView` names and hands the rest back untouched.
- *
- * Every port is a property with a function type, never a method: a method's parameters are checked both ways, so a port whose model gains
- * a required field on the shell's side would still compile here with the field left out; a property's are checked one way, so it does not.
- */
+/** Browser composition reads the active locale and structured page context from the public SDK. */
 export interface GoalsPagePorts<TView> {
-  mount: MountSurface;
+  proposalReviewVersion: (proposalId: string) => string;
+  eventReviewVersion: (goalId: string) => string;
   readText: GoalsTranslate;
-  /** The words of Goals itself (its Manifest dictionary), for what Goals draws. */
-  goalsL: GoalsTranslate;
   currentLocale: () => string;
   formatDate: (value: string | null | undefined) => string;
   renderList: (values: string[], empty: string) => string;
@@ -37,5 +15,4 @@ export interface GoalsPagePorts<TView> {
   renderReference: (value: string, label?: string) => string;
   /** The kinds a Goal's inputs offer to make new, from the plugins the page shows. */
   creatableKinds: (view: TView) => readonly GoalInputsCreatableKind[];
-  renderHint: (options: GoalsHintOptions) => string;
 }

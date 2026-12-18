@@ -84,7 +84,6 @@
     "dataset.list.failed-hint": "请稍后重试",
     "dataset.list.failed-title": "列表暂时读不到",
     "dataset.list.row-count": "{count} 行",
-    "dataset.list.retry": "重试",
     "dataset.list.size": "{columns} 列 × {rows} 行",
     "dataset.more.aria": "更多操作",
     "dataset.more.label": "更多",

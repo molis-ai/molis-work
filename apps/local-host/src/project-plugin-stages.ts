@@ -11,6 +11,7 @@ import type { UiPageContribution, UiRenderRequest } from "@molis-ai/molis-work-c
 import type { PluginSupervisorState } from "@molis-ai/molis-work-plugin-runtime";
 import { installedProjectPlugins } from "./effective-plugin-manifests.js";
 import { hasStoredPackage } from "./installed-release.js";
+import { preinstalledHasClient } from "./preinstalled-packages.js";
 import { hostLog } from "./host-log.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { PluginPlatform } from "./plugin-platform.js";
@@ -20,7 +21,9 @@ import { installedManifestMatches, runningInstallationMatches, installedStageIde
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 
 /** A plugin whose stage the project page draws: a catalog registration. */
-export type StageEntry = Pick<ProjectRuntimeDeclaration, "manifest" | "workbench">;
+/** A shown plugin's stage: its Manifest, and for the build's own installation whether its package ships a page script. */
+export interface StageEntry { readonly manifest: PluginManifest; readonly workbench?: { readonly hasClient: boolean } }
+const buildStage = (build: ProjectRuntimeDeclaration, manifest: PluginManifest): StageEntry => ({ manifest, workbench: { hasClient: preinstalledHasClient(build) } });
 
 /** Locate the first declared main surface on this running contribution. */
 export function projectHomeStageLocation(manifest: PluginManifest, contribution: UiPageContribution) {
@@ -54,8 +57,8 @@ export function renderProjectRuntimeStages(state: ProjectPluginState, store: Loc
   const entries: StageEntry[] = [];
   for (const { manifest, source } of installedProjectPlugins(options.homeDirectory)) {
     if (!manifest || source !== "builtin" || !runs.has(manifest.plugin_uuid) || !shown.has(manifest.plugin_uuid)) continue;
-    const entry = buildRegistration(manifest);
-    if (entry && stageContributionId(manifest)) entries.push(entry);
+    const build = buildRegistration(manifest);
+    if (build && stageContributionId(manifest)) entries.push(buildStage(build, build.manifest));
   }
   return renderPartitionPluginStages(state, store, entries, options);
 }
@@ -253,7 +256,7 @@ export function stageEntryFor(state: ProjectPluginState, pluginId: string): Stag
   if (!platform || !manifest || manifest.plugin_uuid !== pluginId) return undefined;
   const active = platform.supervisor.state(pluginId);
   const build = active?.install_id && !hasStoredPackage(platform.runtime.get(active.install_id)) && buildRegistration(manifest);
-  return build ? { ...build, manifest } : { manifest };
+  return build ? buildStage(build, manifest) : { manifest };
 }
 
 function shownStageEntries(state: ProjectPluginState, showing: ReadonlySet<string>): StageEntry[] {

@@ -30,7 +30,7 @@ export const gmailIntegrationManifest = {
   publisher: { publisher_id: "io.adeptify" },
   source_presentations: ["gmail-scope"],
   runtime: { scope: "home" },
-  entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
     { permission: "network:googleapis.com", reason: "读取 Gmail 邮件，经授权后保存草稿、发送和回复邮件", reason_text: { key: "gmail.permission.network.reason" } },
     { permission: "secret:gmail", reason: "使用按账号隔离保存的 Gmail 连接凭据", reason_text: { key: "gmail.permission.secret.reason" } },

@@ -14,7 +14,6 @@ import { activeSyncProjections, needsOwnerProjection, servesSyncCollection } fro
  * and can interrupt an ongoing stop hook. Any later load uses the remaining grants (C-09).
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { DocumentReader, RecentMailReader, SiteReader, WebSearchReader } from '@molis-ai/molis-work-contracts/platform/plugin-readers';
@@ -30,7 +29,8 @@ import { assertCapturedPluginActionCurrent, assertContributionMatchesManifest, b
 import { attachNonBlockingCall } from '@molis-ai/molis-work-kernel';
 import { pluginStopped, type ExtensionHost } from './extension-host/extension-host.js';
 import { nonBlockingStub, type NonBlockingStubOptions } from './extension-host/peer.js';
-import { BUILTIN_PLUGINS_DIRECTORY, type LocalAccessPolicy } from './extension-host/launch.js';
+import type { LocalAccessPolicy } from './extension-host/launch.js';
+import { preinstalledRelease, type PreinstalledDeclaration } from './preinstalled-packages.js';
 import { forwarderProxyUrl } from './extension-host/network-forwarder.js';
 import { packageAgentBodies } from './installed-agent-bodies.js';
 import type { InstalledRelease } from './installed-release.js';
@@ -47,17 +47,6 @@ export interface CodeDefinitionPorts {
   hold?(definition: PluginDefinition, installId: string): (() => void) | undefined;
 }
 
-/** Static pre-start metadata written by `scripts/build-builtin-plugins.mjs` beside each bundled built-in `index.mjs`. */
-interface BuiltinCodeMeta {
-  readonly plugin_uuid: string;
-  readonly entry_sha256: string;
-  readonly has_health: boolean;
-  readonly has_event_types: boolean;
-  readonly prompt_bodies?: Readonly<Record<string, string>>;
-  readonly agent_skills?: readonly AgentSkillDefinition[];
-  readonly methods?: readonly PluginMethodDefinition[];
-}
-
 interface ExtensionCodeSpec {
   readonly manifest: PluginManifest;
   readonly entry: string;
@@ -65,7 +54,6 @@ interface ExtensionCodeSpec {
   readonly prompt_bodies?: Readonly<Record<string, string>>;
   readonly agent_skills?: readonly AgentSkillDefinition[];
   readonly methods?: readonly PluginMethodDefinition[];
-  readonly hasHealth?: boolean;
 }
 
 interface Instance {
@@ -459,17 +447,6 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       },
     } : {}),
 
-    ...(spec.hasHealth ? {
-      async health(context: PluginStartContext) {
-        const instance = instances.get(keyOf(context.project_id));
-        if (!instance || instance.stopped) throw pluginStopped(manifest.plugin_uuid);
-        if (!live(instance)) await restarted(instance);
-        assertWorkerLive(instance);
-        if (!instance.loaded?.health) return { ok: true, message: 'ok' };
-        return instance.loaded.health(context);
-      },
-    } : {}),
-
     start: context => start(context, false),
     ...(canDefer ? { startOnFirstUse: (context: PluginStartContext, failed?: Instance['firstLoadFailed']) => start(context, true, failed) } : {}),
 
@@ -514,23 +491,19 @@ export function codePackageDefinition(release: InstalledRelease, ports: CodeDefi
 }
 
 /**
- * A shipped built-in plugin definition executed inside the exact same confined `ExtensionHost` process as installed packages (113-5 ②,
- * SLIM-07 / C-10). Its bundle and static pre-start metadata live in `BUILTIN_PLUGINS_DIRECTORY/<plugin_uuid>/`.
+ * A preinstalled plugin's definition (`preinstalled-packages.ts`): the code of its standard package runs in the same confined
+ * ExtensionHost as every installed package, under the release list's Manifest, with the bodies and words its package ships. Until the
+ * preinstalled packages are installed like any other (129-6 ②), the Host's registry owns it, so it carries no package digest.
  */
-export function builtinCodeDefinition(manifest: PluginManifest, ports: CodeDefinitionPorts, builtinsDirectory = BUILTIN_PLUGINS_DIRECTORY): PartitionCodeDefinition {
-  const directory = join(builtinsDirectory, manifest.plugin_uuid);
-  const meta = JSON.parse(readFileSync(join(directory, 'meta.json'), 'utf8')) as BuiltinCodeMeta;
-  if (meta.plugin_uuid !== manifest.plugin_uuid) {
-    throw pluginErrors.declaration_invalid(`Bundled plugin metadata mismatch for ${manifest.plugin_uuid}`, { key: "common.error.invalid" });
-  }
-  return extensionCodeDefinition({
-    manifest,
-    entry: join(directory, 'index.mjs'),
-    ...(meta.prompt_bodies !== undefined ? { prompt_bodies: meta.prompt_bodies } : {}),
-    ...(meta.agent_skills !== undefined ? { agent_skills: meta.agent_skills } : {}),
-    ...(meta.methods !== undefined ? { methods: meta.methods } : {}),
-    hasHealth: meta.has_health,
+export function builtinCodeDefinition(entry: PreinstalledDeclaration, ports: CodeDefinitionPorts): PartitionCodeDefinition {
+  const release = preinstalledRelease(entry);
+  const definition = extensionCodeDefinition({
+    manifest: entry.manifest,
+    entry: join(release.directory, PLUGIN_PACKAGE_FILES.entry),
+    ...packageAgentBodies(release),
   }, ports);
+  installedAssets.set(definition, { localePacks: release.packaged.localePacks, iconDataUris: release.packaged.iconDataUris });
+  return definition;
 }
 
 /** What a project's installed plugins build their definitions from (code packages and content packs). */

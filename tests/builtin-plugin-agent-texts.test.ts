@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { projectRuntimeDeclarations } from "../apps/local-host/dist/plugin-registry.js";
+import { preinstalledHasClient } from "../apps/local-host/dist/preinstalled-packages.js";
 import { BUILTIN_DEFINITIONS, SHIPPED_PARTS } from "./fixtures/builtin-definitions.js";
 
 /**
@@ -22,8 +23,8 @@ test("RAC-192 the built-in definitions are the whole catalog", () => {
     .filter(id => !id.startsWith("system.")).sort();
   const catalog = projectRuntimeDeclarations();
   assert.deepEqual(listed, catalog.map(entry => entry.manifest.plugin_uuid).sort(), "include plugins without a workbench surface");
-  assert.deepEqual(catalog.filter(entry => entry.workbench).map(entry => entry.manifest.plugin_uuid).sort(),
-    BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest.plugin_uuid).sort(), "the workbench and Host agree on every surface");
+  assert.deepEqual(catalog.filter(entry => preinstalledHasClient(entry)).map(entry => entry.manifest.plugin_uuid).sort(),
+    BUILTIN_PLUGIN_CATALOG.filter(entry => entry.workbench.clientFactory).map(entry => entry.manifest.plugin_uuid).sort(), "the workbench and Host agree on every page");
 });
 
 test("RAC-192 every built-in Agent declaration's definition ships a body for each prompt and method it names", () => {

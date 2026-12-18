@@ -1,7 +1,7 @@
 import { issuesPrompts } from "./prompts.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ISSUES_PLUGIN_ID, ISSUES_ACTIONS } from "./actions.js";
-import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
+import { localizeManifestActions, skillBodyPath } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
 import { issuesSkills } from "./skills.js";
 import { ISSUES_DATABASE } from "./database.js";
@@ -14,7 +14,7 @@ export const issuesManifest: PluginManifest = {
   prompts: issuesPrompts,
   plugin_uuid: ISSUES_PLUGIN_ID, name: "Issue", name_text: { key: "issues.directory.name" }, summary: "Record, review, and organize the person’s own issues.", summary_text: { key: "issues.directory.summary" },
   market: { category: "plan" },
-  publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
     { permission: "issues:read", reason: "查看你的个人问题记录", reason_text: { key: "issues.permission.issues-read.reason" } },
     { permission: "issues:write", reason: "记录、编辑和删除你的个人问题", reason_text: { key: "issues.permission.issues-write.reason" } },
@@ -22,7 +22,7 @@ export const issuesManifest: PluginManifest = {
     { permission: "model:invoke", reason: "在你触发时，帮录入或整理的问题起标题并判断类型", reason_text: { key: "issues.permission.model-invoke.reason" } },
   ],
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, actions: localizeManifestActions(ISSUES_ACTIONS, ACTION_TEXT),
-  methods: issuesSkills.map(({ body: _body, ...method }) => ({ ...method, tools: [...method.tools] })),
+  methods: issuesSkills.map(({ body: _body, ...method }) => ({ ...method, tools: [...method.tools], body: skillBodyPath(method.skill_id) })),
   // Each partition's own library (specs/unified-partition-plugins §4.2, batch 108): the personal space's, or a project's where it is enabled.
   databases: { partition: ISSUES_DATABASE },
   sync: issuesSync,

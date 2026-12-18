@@ -10,7 +10,7 @@ import { assertExistingHomeSpace, assertExistingHomeSpacePreflight, idempotentSq
 /**
  * The Home's 4 unified SQLite blocks (`SLIM-05`):
  * - `home`: `<Home>/home/home.db` — platform Home-wide facts, installations, assistant, connectors, rules, characters, memory, sessions, etc.
- * - `observation`: `<Home>/observation/observation.db` — work records and evaluation.
+ * - `observation`: `<Home>/observation/observation.db` — work records; the evaluation's tables too, once the Home uses it (`on_demand`).
  * - `search`: `<Home>/search/search.db` — rebuildable full-text & overview indexes.
  * - `sync`: `<Home>/sync/sync.db` — device sync cursors, queues, and payload modes.
  * Plugins never put tables in a block; each plugin keeps its own library in its partition (`openPartitionLibrary`).
@@ -36,6 +36,11 @@ export interface HomeTables {
   readonly owner: string;
   /** Statements that can run again and again (`CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`): no version, no upgrade step. */
   readonly schema: string;
+  /**
+   * Set for tables an ordinary Home has no use for (the evaluation's, BLIND-26): opening the block for another owner leaves them out, and
+   * opening it for one of them makes every on-demand table of that block. Deleting a project never makes them.
+   */
+  readonly on_demand?: true;
   /** What the owner forgets when a project is deleted; the Host's deletion steps are read from the list, not written per owner. */
   readonly forgetProject?: HomeProjectForgetting;
 }
@@ -47,7 +52,7 @@ const listed: HomeTables[] = [];
 /** How many of `listed` have been worked out (`resolveListed`); each entry is worked out once. */
 let resolvedCount = 0;
 /** Every object (table, index, trigger, view) of an accepted registration, by lowercase name, with its owner and normalized DDL statement. */
-const objects = new Map<string, { readonly block: HomeBlock; readonly owner: string; readonly sql: string }>();
+const objects = new Map<string, { readonly block: HomeBlock; readonly owner: string; readonly sql: string; readonly on_demand: boolean }>();
 /** The accepted registrations, in the order they were listed; each block's library is made of those in it. */
 const accepted: HomeTables[] = [];
 /** Each refused registration with why: its owner gets this error when it opens its block. */
@@ -55,7 +60,8 @@ const refused = new Map<HomeTables, ActionError>();
 /** Bumped by every new registration, so a connection opened before it gets the new tables on its next lease. */
 let generation = 0;
 
-const sameTables = (known: HomeTables, tables: HomeTables) => known.block === tables.block && known.owner === tables.owner && known.schema === tables.schema;
+const sameTables = (known: HomeTables, tables: HomeTables) => known.block === tables.block && known.owner === tables.owner && known.schema === tables.schema
+  && known.on_demand === tables.on_demand;
 
 /**
  * Extracts declared SQLite objects (tables, indexes, triggers, views) from `tables.schema` purely syntactically without
@@ -120,48 +126,61 @@ function accept(tables: HomeTables): void {
         : `${name} already registered by ${known.owner} in ${known.block}.db, cannot register for ${tables.owner} in ${tables.block}.db`);
     }
   }
-  for (const [name, sql] of created) objects.set(name, { block: tables.block, owner: tables.owner, sql });
+  for (const [name, sql] of created) objects.set(name, { block: tables.block, owner: tables.owner, sql, on_demand: tables.on_demand === true });
   accepted.push(tables);
 }
 
-const acceptedSchema = (block: HomeBlock) => accepted.filter(tables => tables.block === block).map(tables => `${tables.schema};`).join("\n");
+/** With `onDemand`, the block's on-demand tables are part of it too; without, they are neither made nor missed. */
+const acceptedSchema = (block: HomeBlock, onDemand: boolean) =>
+  accepted.filter(tables => tables.block === block && (onDemand || !tables.on_demand)).map(tables => `${tables.schema};`).join("\n");
 
 /** One owner forgets a deleted project in one transaction of its block; a Home that never made the block has nothing to open. */
 export function forgetHomeProject(home: string, tables: HomeTables, projectId: string): void {
   const forgetting = tables.forgetProject;
   if (forgetting === undefined) throw new ActionError("actions.definition_invalid", `${tables.owner} did not declare forgetProject`, { text_key: "common.error.invalid" });
-  if (!existsSync(homeSqlitePath(home, tables.block))) return;
+  if (!homeTablesExist(home, tables)) return;
   withHomeTransaction(home, tables, db => forgetting.forget(db, projectId, home));
 }
 
+/** Whether the Home already has the tables, without making them: an ordinary Home has the block but none of its on-demand tables. */
+export function homeTablesExist(home: string, tables: HomeTables): boolean {
+  if (!existsSync(homeSqlitePath(home, tables.block))) return false;
+  if (!tables.on_demand) return true;
+  const beside = listed.find(known => known.block === tables.block && !known.on_demand);
+  if (beside === undefined) return true;
+  return withHomeDatabase(home, beside, ({ writer }) => hasRegistered(writer, [...declaredObjectsOf(tables).objects.keys()]));
+}
+
 const pools = new Map<string, LibraryPool<HomeBlock, PartitionLibrary>>();
-const applied = new WeakMap<PartitionLibrary, number>();
+/** What an open library was last given: the registrations known then, and whether its on-demand tables are among them. */
+const applied = new WeakMap<PartitionLibrary, { readonly generation: number; readonly on_demand: boolean }>();
 /** How long a block stays open with no lease; the next lease opens it again. */
 const IDLE_MS = 30_000;
 
-function hasAllRegisteredObjects(block: HomeBlock, db: SqliteBaselineDatabase): boolean {
+function hasRegistered(db: SqliteBaselineDatabase, names: readonly string[]): boolean {
   const rows = db.prepare("SELECT lower(name) AS name FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'").all() as Array<{ name: string }>;
   const existing = new Set(rows.map(row => row.name));
-  for (const [name, entry] of objects) {
-    if (entry.block === block && !existing.has(name)) return false;
-  }
-  return true;
+  return names.every(name => existing.has(name));
 }
+
+const hasAllRegisteredObjects = (block: HomeBlock, db: SqliteBaselineDatabase, onDemand: boolean) =>
+  hasRegistered(db, [...objects].filter(([, entry]) => entry.block === block && (onDemand || !entry.on_demand)).map(([name]) => name));
 
 /**
  * Creates any missing registered tables/indexes idempotently (`CREATE ... IF NOT EXISTS`, C-12 / Decision 88 Ruling 28 D7).
  * Does not compare on-disk table structures against `:memory:` DDL or refuse the whole block when one owner's table drifts;
  * any drifted table surfaces at that owner's own read/write without affecting sibling owners or `permission_grants`.
  */
-function applyRegistered(block: HomeBlock, db: SqliteBaselineDatabase): void {
+function applyRegistered(block: HomeBlock, db: SqliteBaselineDatabase, onDemand: boolean): void {
   resolveListed();
-  if (!hasAllRegisteredObjects(block, db)) db.exec(idempotentSqliteSchema(acceptedSchema(block)));
+  if (!hasAllRegisteredObjects(block, db, onDemand)) db.exec(idempotentSqliteSchema(acceptedSchema(block, onDemand)));
 }
 
-function refreshRegistered(block: HomeBlock, library: PartitionLibrary): void {
-  if ((applied.get(library) ?? -1) === generation) return;
-  applyRegistered(block, library.writer);
-  applied.set(library, generation);
+function refreshRegistered(tables: HomeTables, library: PartitionLibrary): void {
+  const done = applied.get(library), onDemand = tables.on_demand === true || done?.on_demand === true;
+  if (done?.generation === generation && done.on_demand === onDemand) return;
+  applyRegistered(tables.block, library.writer, onDemand);
+  applied.set(library, { generation, on_demand: onDemand });
 }
 
 function poolOf(home: string): LibraryPool<HomeBlock, PartitionLibrary> {
@@ -172,8 +191,8 @@ function poolOf(home: string): LibraryPool<HomeBlock, PartitionLibrary> {
       homeDirectory: home,
       idleMs: IDLE_MS,
       open: block => {
-        const library = openLibraryFile(home, home, homeSqlitePath(home, block), db => applyRegistered(block, db));
-        applied.set(library, generation);
+        const library = openLibraryFile(home, home, homeSqlitePath(home, block), db => applyRegistered(block, db, false));
+        applied.set(library, { generation, on_demand: false });
         return library;
       },
     });
@@ -225,7 +244,7 @@ export function openHomeDatabase(home: string, tables: HomeTables): LibraryLease
     throw new ActionError("actions.definition_invalid", `${tables.owner} requested a lease inside a ${tables.block}.db transaction`, { text_key: "common.error.invalid" });
   }
   try {
-    refreshRegistered(tables.block, lease.connection);
+    refreshRegistered(tables, lease.connection);
   } catch (error) {
     lease.release();
     throw error;
@@ -318,7 +337,7 @@ export function openHomeBlockDatabase(home: string, tables: HomeTables): Databas
   if (refusal !== undefined) throw refusal;
   return openHomeSqliteDatabase(home, tables.block, db => {
     db.exec("PRAGMA foreign_keys = ON;");
-    if (!hasAllRegisteredObjects(tables.block, db)) db.exec(idempotentSqliteSchema(acceptedSchema(tables.block)));
+    applyRegistered(tables.block, db, tables.on_demand === true);
   }, { journalMode: "wal", synchronous: "NORMAL", busyTimeoutMs: 5000 });
 }
 

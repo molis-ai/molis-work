@@ -371,7 +371,7 @@ async function bindRoundReport(host: RoundHost, owner: HostPluginCaller, project
 
 async function preparePluginAgent(options: AgentHostCompositionOptions, caller: HostPluginCaller, reads?: boolean, report?: PluginRoundReport) {
   caller.assertActive();
-  if (!caller.project_id || !options.projectReference) throw new ActionError("actions.connection_required", "Agent requires a project connection catalog", { text_key: "common.error.unavailable" });
+  if (!caller.project_id || !options.projectReference) throw new ActionError("actions.unavailable", "Agent requires a project connection catalog", { text_key: "common.error.unavailable" });
   if (report) {
     const manifest = caller.declaration.manifest;
     const declared = manifest.actions?.find(action => action.capability_id === report.reference.capability_id);

@@ -25,7 +25,7 @@ import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "./automatio
 import { CONNECTORS_HOME_TABLES } from "./connectors/store.js";
 import { WEB_SEARCH_HOME_TABLES } from "./web-search-store.js";
 import { NAVIGATION_PINS_HOME_TABLES } from "./navigation-pins-store.js";
-import { OBSERVATION_HOME_TABLES } from "@molis-ai/molis-work-service-observation";
+import { OBSERVATION_HOLDS_HOME_TABLES, OBSERVATION_HOME_TABLES } from "@molis-ai/molis-work-service-observation";
 import { BLUEPRINTS_HOME_TABLES } from "@molis-ai/molis-work-service-blueprints";
 import { EVALUATION_HOME_TABLES } from "@molis-ai/molis-work-service-evaluation";
 import { EXTERNAL_SESSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-sessions";
@@ -81,6 +81,7 @@ export const HOME_DATABASE_TABLES: readonly HomeTables[] = [
   EXTERNAL_SESSIONS_HOME_TABLES,
   MEMORY_LEDGER_HOME_TABLES,
   // `observation` block (`<Home>/observation/observation.db`)
+  OBSERVATION_HOLDS_HOME_TABLES,
   OBSERVATION_HOME_TABLES,
   EVALUATION_HOME_TABLES,
   // `sync` block (`<Home>/sync/sync.db`)

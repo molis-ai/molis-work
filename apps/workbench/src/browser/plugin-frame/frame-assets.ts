@@ -1,6 +1,6 @@
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import type { UiStageProjection, UiPageData, UiFrameAssetConsumer, UiFrameAssetReference, UiFrameBlockTarget, UiSerializedFrameAsset } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiFrameBlock, UiStageProjection, UiPageData, UiFrameAssetConsumer, UiFrameAssetReference, UiFrameBlockTarget, UiSerializedFrameAsset } from "@molis-ai/molis-work-contracts/platform/ui";
 import { framePage } from "./document.js";
 import { readFrameData, validStageInput, readInputPageDocument, readOwnPageDocument } from "./view.js";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
@@ -310,24 +310,24 @@ export function pageFrameAssetsConsumer(
       } else if (message.type === "frame-assets-read-block") {
         const target = message.target;
         if (!target || typeof target !== "object") throw new Error("Invalid block target");
-        let html: string;
+        let block: UiFrameBlock;
         if (target.kind === "stage") {
           if (!WORK_SURFACE.test(target.surface) || !FRAME_READING_ID.test(target.objectId)) throw new Error("Invalid block target");
-          html = await molisWorkRequest<string>(
+          block = await molisWorkRequest<UiFrameBlock>(
             routePrefix("/api/stage/" + encodeURIComponent(target.surface) + "/objects/" + encodeURIComponent(target.objectId) + "?surface=frame-block"),
-            { as: "text", headers: { "x-molis-plugin-page": pageId }, scope, signal },
+            { headers: { "x-molis-plugin-page": pageId }, scope, signal },
           );
         } else if (target.kind === "artifact") {
           if (!isUuid(target.version_uuid)) throw new Error("Invalid block target");
-          html = await molisWorkRequest<string>(
+          block = await molisWorkRequest<UiFrameBlock>(
             routePrefix("/artifacts/versions/" + target.version_uuid),
-            { as: "text", accept: [404], headers: { "x-molis-work-fragment": "frame-block", "x-molis-plugin-page": pageId }, scope, signal },
+            { headers: { "x-molis-work-fragment": "frame-block", "x-molis-plugin-page": pageId }, scope, signal },
           );
         } else {
           throw new Error("Invalid block target");
         }
         scope.assertCurrent(signal);
-        send({ html });
+        send({ block });
       }
     } catch (error) {
       if (scope.alive && !controller.signal.aborted) {
@@ -380,6 +380,10 @@ export function childFrameAssetsConsumer(port: MessagePort, scope: FrameScope): 
       return (await call(id => ({ type: "frame-assets-resolve", id, sourceId: asset.sourceId!, reference: asset.reference }), signal)).asset ?? undefined;
     },
     drag: async (value, signal) => (await call(id => ({ type: "frame-assets-drag", id, value }), signal)).asset ?? undefined,
-    readBlock: async (target: UiFrameBlockTarget, signal?: AbortSignal) => (await call(id => ({ type: "frame-assets-read-block", id, target }), signal)).html ?? "",
+    readBlock: async (target: UiFrameBlockTarget, signal?: AbortSignal) => {
+      const { block } = await call(id => ({ type: "frame-assets-read-block", id, target }), signal);
+      if (!block || block.kind !== target.kind) throw new Error("Missing frame reading");
+      return block;
+    },
   };
 }

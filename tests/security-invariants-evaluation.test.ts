@@ -13,10 +13,11 @@ import {
   EVALUATION_PROVIDER_ID,
   evaluationActions,
   type EvaluationSampleInput,
+  type EvaluationSampleListOutput,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { createHostObservation, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { createHostObservation, installHostUiText, observationPluginDataCleared } from "@molis-ai/molis-work-app-local-host";
 import { EvaluationService } from "@molis-ai/molis-work-service-evaluation";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
@@ -78,6 +79,17 @@ function sampleFixture(overrides: Partial<EvaluationSampleInput> = {}): Evaluati
       },
     ],
     ...overrides,
+  };
+}
+
+/** One of the person's own questions, answered from what `provider_id`'s action gave back when the work was done. */
+function ownQuestion(sample_id: string, provider_id: string, project_id: string | null = null): EvaluationSampleInput {
+  return {
+    sample_id, version: 1, title: "读笔记", purpose: "own", work_mode: "assistant", project_id, initial_intent: "读一下笔记", query: {}, origin: { kind: "written" },
+    task: { turns: ["读一下笔记"], capabilities: [{ capability_id: "notes.read", provider_id, provider_title: "笔记", title: "读笔记", description: "读笔记", effect: "read",
+      input_schema: { type: "object", properties: {} }, answers: [{ output: { text: "周五交稿" } }] }] },
+    expectations: [{ expectation_id: "answer", stage: "delivery", description: "说出交稿日", source: "evaluator",
+      rule: { evaluator_id: sample_id, evaluator_version: "1", rubric: "交稿日", points: [{ point_id: "p0", requirement: "周五" }] } }],
   };
 }
 
@@ -157,6 +169,45 @@ test("S-evaluation-isolation 1: evaluation actions refuse non-person and delegat
     service.invoke(delegated, evaluationActions.metricsSummarize, { purpose: "validation" }),
     refused("evaluation.forbidden"),
   );
+});
+
+test("S-evaluation-isolation 7: rounds of questions and drafts from work refuse non-person and delegated callers", async (t) => {
+  const { service } = setupHarness(t);
+  const calls = [
+    [evaluationActions.roundsStart, { scope: { kind: "all" } }], [evaluationActions.roundsList, {}], [evaluationActions.roundsGet, { round_id: "r" }],
+    [evaluationActions.roundsStop, { round_id: "r" }], [evaluationActions.roundsResume, { round_id: "r" }], [evaluationActions.samplesDraft, { project_id: "p1", run_id: "run" }],
+  ] as const;
+  for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
+    const caller = person({ audience, principal: simulatedPrincipal(audience), actor_id: `rt:${audience}` });
+    const offered = new Set((await service.discover(caller)).map(view => view.capability_id));
+    for (const [action, input] of calls) {
+      assert.equal(offered.has(action.capability_id), false, `${audience} must not see ${action.capability_id}`);
+      // The kernel's own refusal: the action is never offered to this caller, so the handler is never reached.
+      await assert.rejects(service.invoke(caller, action as never, input as never), refused("actions.forbidden"), `${audience} ${action.capability_id}`);
+    }
+  }
+  const delegated = person({ delegated_by: "6079ae78-aa2e-4339-8c0a-da40e1ab87e0" });
+  for (const [action, input] of calls) await assert.rejects(service.invoke(delegated, action as never, input as never), refused("evaluation.forbidden"), action.capability_id);
+});
+
+test("S-observation-records 13: a question drafted from work records is read only through the evaluation use", async (t) => {
+  const { service } = setupHarness(t);
+  await service.invoke(person(), observationActions.settingsSet, { uses: { evaluation: false } });
+  await assert.rejects(service.invoke(person(), evaluationActions.samplesDraft, { project_id: "p1", run_id: "run" }), refused("observation.use_disabled"));
+});
+
+test("S-observation-records 13: clearing a plugin's data deletes the questions holding what its actions gave back, with their runs", async (t) => {
+  const { service, directory } = setupHarness(t);
+  await service.invoke(person(), evaluationActions.samplesPut, ownQuestion("own-notes", "notes-plugin"));
+  await service.invoke(person(), evaluationActions.samplesPut, ownQuestion("own-other", "other-plugin"));
+  await service.invoke(person(), evaluationActions.samplesPut, ownQuestion("own-elsewhere", "notes-plugin", "project-b"));
+  // A project-level installation in project A: its own questions and the ones kept outside any project go, project B's stay.
+  observationPluginDataCleared(directory, { plugin_id: "notes-plugin", install_id: "install-notes", execution: "host" } as never, "project-a");
+  const left = await service.invoke(person(), evaluationActions.samplesList, { purpose: "own" }) as EvaluationSampleListOutput;
+  assert.deepEqual(left.samples.map(sample => sample.sample_id).sort(), ["own-elsewhere", "own-other"]);
+  observationPluginDataCleared(directory, { plugin_id: "notes-plugin", install_id: "install-notes", execution: "host" } as never);
+  const after = await service.invoke(person(), evaluationActions.samplesList, { purpose: "own" }) as EvaluationSampleListOutput;
+  assert.deepEqual(after.samples.map(sample => sample.sample_id), ["own-other"]);
 });
 
 test("S-evaluation-isolation 2: frozen sample versions refuse any spec or pinned_record_ids mutation without corrupting existing holds", async (t) => {
@@ -381,12 +432,16 @@ test("S-evaluation-isolation 4: disabling observation evaluation use immediately
   observation.layer.flush();
 
   await service.invoke(person(), evaluationActions.samplesPut, sampleFixture());
+  await service.invoke(person(), evaluationActions.samplesPut, ownQuestion("own-sec", "notes-plugin"));
   await service.invoke(person(), observationActions.settingsSet, { uses: { evaluation: false } });
 
   await assert.rejects(
     service.invoke(person(), evaluationActions.runsExecute, { sample_id: "sample-sec-1" }),
     refused("observation.use_disabled"),
   );
+  // A question done in an environment of its own reads none of the person's records, and the switch still stops it.
+  await assert.rejects(service.invoke(person(), evaluationActions.runsExecute, { sample_id: "own-sec" }), refused("observation.use_disabled"));
+  await assert.rejects(service.invoke(person(), evaluationActions.roundsStart, { scope: { kind: "own" } }), refused("observation.use_disabled"));
   await assert.rejects(
     service.invoke(
       person(),

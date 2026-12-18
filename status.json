@@ -1,6 +1,6 @@
 {
   "revision": "6dbe7192e18593d6e4292c0fb6525df11aec341b",
-  "generatedAt": "2026-12-18T19:06:29Z",
+  "generatedAt": "2026-12-18T19:08:33Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10203,6 +10203,10 @@
     {
       "number": 3445,
       "title": "62-4B-1d · 校验失败改存结构化字段"
+    },
+    {
+      "number": 3447,
+      "title": "docs(skills,gates): sync roadmap receipts, SDK UI primitives, and remove dead budget entry"
     }
   ]
 }

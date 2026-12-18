@@ -57,10 +57,17 @@ test("Feed reads and warm Web projections use each owner's current authority, re
       assert.equal(response.status, 200);
       return (await response.json()).page.data.tasks.length;
     };
+    const inboxPage = () => fetch(base + "/api/stage/" + INBOX_PLUGIN_ID);
+    const inboxEntries = async () => {
+      const response = await inboxPage();
+      assert.equal(response.status, 200);
+      return (await response.json()).page.data.entries as InboxStageData["entries"];
+    };
     const first = await view();
+    assert.equal(first.stage_data[INBOX_PLUGIN_ID], undefined);
     assert.equal(first.stage_data[builtinPluginUuid("schedule")], undefined);
     assert.equal(first.stage_data[builtinPluginUuid("feed")].snapshot.items.find((row: { item_id: string }) => row.item_id === item.item_id)?.body, null);
-    assert.equal(first.stage_data[builtinPluginUuid("inbox")].entries.length, 1); assert.equal(await scheduleTasks(), 1);
+    assert.equal((await inboxEntries()).length, 1); assert.equal(await scheduleTasks(), 1);
     const read = await actions.invoke(feedQueryActions.item, { item_id: item.item_id });
     assert.deepEqual(read.item, feed.getFeedItem(projectId, item.item_id));
     // RAC-2507/2511/2512: real Runtime owners compose stage data through their declared public reads.
@@ -93,12 +100,13 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     assert.deepEqual(revoked.stage_data[builtinPluginUuid("goals")], first.stage_data[builtinPluginUuid("goals")], "Goals retains its own authority");
     assert.equal(revoked.stage_data[builtinPluginUuid("feed")], undefined);
     assert.equal("feed_connector_auth" in revoked, false); assert.equal((await schedulePage()).status, 403);
-    assert.equal(revoked.stage_data[builtinPluginUuid("inbox")].entries.length, 1, "Inbox retains its own authority");
+    assert.equal((await inboxEntries()).length, 1, "Inbox retains its own authority");
     for (const route of ["/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot", `/api/stage/${builtinPluginUuid("feed")}/objects/${encodeURIComponent(item.item_id)}?surface=persisted-detail`]) {
       const response = await fetch(base + route); assert.equal(response.status, 403);
       assert.equal((await response.json() as { code: string }).code, "actions.plugin_disabled");
     }
-    disabled.add("41df8c2c-f1c7-4cd6-8f20-e59848760bc1"); assert.equal((await view()).stage_data[builtinPluginUuid("inbox")], undefined);
+    disabled.add(INBOX_PLUGIN_ID);
+    assert.equal((await inboxPage()).status, 403);
     disabled.clear();
     const recovered = await view();
     assert.deepEqual(recovered.stage_data[builtinPluginUuid("goals")], first.stage_data[builtinPluginUuid("goals")]);
@@ -106,7 +114,7 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     feed.ingestItem({ source, externalId: "two", title: "没有 Goals 事件的新材料", summary: "摘要", occurredAt: new Date().toISOString(), attention: false });
     const restored = await view();
     assert.deepEqual(restored.stage_data[builtinPluginUuid("goals")], first.stage_data[builtinPluginUuid("goals")]);
-    assert.equal(restored.stage_data[builtinPluginUuid("feed")].snapshot.items.length, 2); assert.equal(restored.stage_data[builtinPluginUuid("inbox")].entries.length, 1);
+    assert.equal(restored.stage_data[builtinPluginUuid("feed")].snapshot.items.length, 2); assert.equal((await inboxEntries()).length, 1);
     assert.equal(await scheduleTasks(), 1);
     assert.equal((await fetch(`${base}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot`)).status, 200);
     const promoted = await actions.invoke(feedItemActions.promote, { item_id: item.item_id });
@@ -271,7 +279,7 @@ test("RAC-2507 RAC-2509 a single-database fixture also reads the actual owners a
   } finally { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata without executing its handler", { timeout: 60_000 }, async t => {
+test("T405-FULL17-A/B Inbox page and refresh read their saved judgment metadata without executing its handler", { timeout: 60_000 }, async t => {
   const rule: ActionDefinition = { capability_id: "metadata-fixture.inbox.judge", operation: "command", action: {
     title: "已保存的外部判断", description: "A separately installed judgment", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: ["metadata-fixture:judge"],
     subject_kinds: ["inbox_entry"], input_schema: inboxNextScene.input_schema, output_schema: inboxNextScene.result_schema, output_type: inboxNextScene.result_type } };
@@ -301,17 +309,23 @@ test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata 
   await host.actionClient(one.reference).invoke(caller, inboxActions.readJudgment, {});
   await host.sceneClient(one.reference).bind(caller, { binding_id: inboxSceneBindingId(one.project_id), scene_id: inboxNextScene.scene_id, scene_version: 1,
     project_id: one.project_id, enabled: true, function: { capability_id: rule.capability_id }, title: "Inbox 下一步", href: base });
-  for (const path of [base, `${base}/api/stage/${INBOX_PLUGIN_ID}`]) {
-    const response = await request(path); assert.equal(response.status, 200, await response.clone().text());
-    assert.match(await response.text(), /已保存的外部判断/); assert.equal(executions, 0, "rendering reads declarations and never evaluates the judgment");
-  }
-  const board = await request(`${base}/api/board`); assert.equal(board.status, 200);
-  const stage = ((await board.json()) as { stage_data: Record<string, InboxStageData> }).stage_data[INBOX_PLUGIN_ID]!;
+  const shell = await request(base);
+  assert.equal(shell.status, 200);
+  assert.doesNotMatch(await shell.text(), /已保存的外部判断/);
+  const board = await request(base + "/api/board");
+  assert.equal(board.status, 200);
+  assert.equal((await board.json()).stage_data[INBOX_PLUGIN_ID], undefined);
+  const readPage = async (): Promise<InboxStageData> => {
+    const reply = await request(base + "/api/stage/" + INBOX_PLUGIN_ID);
+    assert.equal(reply.status, 200, await reply.clone().text());
+    return (await reply.json()).page.data;
+  };
+  const stage = await readPage();
   assert.equal(stage.judgment?.name, rule.action.title); assert.equal(stage.judgment?.available, true);
   assert.equal(executions, 0);
   const evaluated = await host.actionClient(one.reference).invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(item)] }) as { judgments: unknown[] };
   assert.equal(evaluated.judgments.length, 1); assert.equal(executions, 1);
-  const current = await request(`${base}/api/board`), snapshot = (await current.json()).stage_data[builtinPluginUuid("inbox")];
+  const snapshot = await readPage();
   assert.equal(snapshot.judgments.length, 1, "stage recommendations retain the real saved binding, subject and revision filters");
   assert.equal(executions, 1, "reading the saved recommendation does not run the handler again");
   for (const view of views) assert.equal(Object.hasOwn(view, "stage_scene_metadata"), false, "the judgment's availability and handler never receive the Host envelope");

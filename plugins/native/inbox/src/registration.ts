@@ -1,4 +1,3 @@
-import { INBOX_CLIENT_FACTORY_SCRIPT } from "./client.js";
 import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { INBOX_STYLES, createInboxPlugin, inboxManifest, inboxUiContribution } from "./index.js";
 
@@ -15,7 +14,7 @@ export const registration: PluginRegistration = {
 
 /** This plugin's own workbench entry: its stage contributions, frame stylesheet and page client. */
 export const workbench: PluginWorkbenchRegistration = {
-  clientFactory: INBOX_CLIENT_FACTORY_SCRIPT, clientMounts: "surfaces",
+  clientFactory: new URL("./client.mjs", import.meta.url), clientMounts: "surfaces",
   order: 6,
   contributions: [inboxUiContribution],
   stylesheet: INBOX_STYLES,

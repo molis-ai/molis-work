@@ -672,7 +672,9 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
     summary: "Feed block summary", body: "Feed block private content", occurredAt: now, attention: false,
   }).item;
 
-  browser.observePageClient(builtinPluginUuid("cognia"), "globalThis.__blockHost = host;");
+  for (const owner of ["cognia", "inbox"] as const) {
+    browser.observePageClient(builtinPluginUuid(owner), "globalThis.__blockHost = host;");
+  }
   await pluginFrameInitScript(t, browser, `
     const factories = {};
     globalThis.molisWorkbenchPluginFactories = new Proxy(factories, { set(target, name, factory) {

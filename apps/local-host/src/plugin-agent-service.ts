@@ -79,7 +79,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
       };
       try {
         const runtime = pluginAgentRuntime(home);
-        if (!runtime) throw new ActionError("actions.connection_required", "Agent service is not connected", { text_key: "common.error.unavailable" });
+        if (!runtime) throw new ActionError("actions.unavailable", "Agent service is not connected", { text_key: "common.error.unavailable" });
         await beforeEffect(); await lifetime.wait(runtime.ready); assertCurrent();
         let report: unknown;
         const reported = () => report !== undefined;

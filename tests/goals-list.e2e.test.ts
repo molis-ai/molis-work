@@ -46,4 +46,9 @@ test("the narrow Goals list keeps nested titles clear of their status and opens 
   await goals.waitFor(`document.querySelector('[data-goal-event-document][data-goal-view="WEB-SCAN-ROW"]')?.checkVisibility()`);
   await goals.click("[data-goal-collapse]");
   await goals.waitFor(`document.querySelector('${child}[aria-pressed="true"]')?.checkVisibility()`);
+  await goals.waitFor(`document.hasFocus() && document.activeElement.matches('${child}')`);
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await goals.frameCommand("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+  }
+  await goals.waitFor(`document.activeElement.matches('[data-goal-stage-list] :focus-visible:not(${child})')`);
 });

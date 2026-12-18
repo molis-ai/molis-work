@@ -46,6 +46,8 @@ export const STUDIO_STANDARDS: readonly StudioStandard[] = [
     text: "Use real buttons, links and labels, keep keyboard focus visible, and give icons without text an accessible name." },
   { id: "own-visual-style", group: "interface", enabled: true,
     text: "The plugin may keep a visual style of its own (illustrations, canvas, its own type scale): fitting the workbench is a default, not a rule." },
+  { id: "shown-moves", group: "interface", enabled: true,
+    text: "The workbench shows things flying to where they went. Moves through the platform (placing, opening beside, the Shelf, the Assistant) need no code: mark each card with `data-mw-transfer-source`. For a move the plugin makes itself to another plugin or place, call `host.transfer.send` once the write succeeded. Do not draw flights inside the frame." },
   // ③ Language and wording.
   { id: "locales", group: "language", enabled: true, text: levels("current-only", {
     "current-only": "Write the interface in the person's current language only: one `locales/<lang>.json`, declared in `ui.locales`. Keep every visible string in it, never inline.",

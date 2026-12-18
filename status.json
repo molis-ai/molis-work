@@ -1,6 +1,6 @@
 {
   "revision": "3b579113c12a6e85c3439b0679924ef4b5395ebc",
-  "generatedAt": "2026-12-18T05:43:53Z",
+  "generatedAt": "2026-12-18T05:55:33Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10277,6 +10277,10 @@
     {
       "number": 3391,
       "title": "91-3 · 减少工作台与插件框加载量，校准首屏实测"
+    },
+    {
+      "number": 3395,
+      "title": "fix(workbench): 选中的插件接过圆钮暂接的焦点；成员变更自己的 directory 回声不再重读"
     }
   ]
 }

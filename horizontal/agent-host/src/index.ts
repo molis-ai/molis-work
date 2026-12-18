@@ -77,6 +77,7 @@ export { SURFACE_PROMPTS } from "./surface-prompts.js";
 export { rolePromptDelivery } from "./adapters/prologue-role-materials.js";
 export { promptBody, promptReadResult } from "./material-instructions.js";
 export { hostSupplement, supplementMaterial } from "./supplement-context.js";
+export { JUDGMENT_ANSWER, judgmentInput, judgmentResult, judgmentStructure, type AgentJudgment, type AgentJudgmentQuestion, type AgentJudgmentRequest, type AgentJudgmentResult } from "./judgment.js";
 export { PARKED_ANSWER, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, RUN_PROMPTS, SKILL_BINDINGS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
 export { attachedImages } from "./run-images.js";
 export { reviewField, reviewText } from "./review-presentation.js";

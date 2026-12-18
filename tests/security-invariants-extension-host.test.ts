@@ -1670,7 +1670,7 @@ test("S-plugin-network-forwarder every Linux bwrap tier hides where this machine
   const forwarderRoot = join(tmpDir, "molis-fwd-own");
   const forwarderDir = join(forwarderRoot, "fwd-1");
   const otherHostRoot = join(tmpDir, "molis-fwd-other");
-  const outsideCode = join(base, "app", "builtin-plugins");
+  const outsideCode = join(base, "app", "preinstalled-plugins");
   for (const dir of [codeRoot, project, forwarderDir, otherHostRoot, outsideCode]) await mkdir(dir, { recursive: true });
   const node = "/usr/bin/node";
   const nodeArgs = ["--permission", "extension-host.js"];

@@ -25,7 +25,7 @@ export const scheduleManifest: PluginManifest = {
   summary: "Schedule one-time or daily conversation tasks, reminders and plugin operations.", summary_text: { key: "schedule.directory.summary" },
   market: { category: "automate" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
     { permission: "storage:private", reason: "保存这个项目里的定时任务与提醒排期", reason_text: { key: "schedule.permission.storage-private.reason" } },
     { permission: "schedule:read", reason: "读取这个项目的定时任务与提醒", reason_text: { key: "schedule.permission.schedule-read.reason" } },

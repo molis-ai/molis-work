@@ -82,7 +82,7 @@ function feedEntries(view: FeedStageView): FeedUiEntry[] {
       source_label: item.source_label || item.source_kind,
       disposition: item.disposition === "inbox" ? "feed" : item.disposition,
       title: feedDisplayTitle(item),
-      summary: richPlainText(item.summary || item.body) || uiText.text("feed.stage-ui.no-additional-summary"),
+      summary: richPlainText(item.summary || item.body),
       updated_at: item.source_updated_at || item.updated_at,
       read: Boolean(item.read_at),
       attention_rank: 0,

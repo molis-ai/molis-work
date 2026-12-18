@@ -6,6 +6,7 @@ import { OBSERVATION_LIMITS, type ObservationCoverageState } from "@molis-ai/mol
 import { observationErrors } from "./errors.js";
 import { collectUnreferenced, resolveEvidence } from "./evidence.js";
 import type { ObservationKeys } from "./keys.js";
+import { OBSERVATION_HOLDS_HOME_TABLES, holdsKept } from "./hold-tables.js";
 import { OBSERVATION_HOME_TABLES, purgePluginRows, type PluginPurge } from "./lifecycle.js";
 import { enforceDiskCap, measureStoredBytes, sweepExpiredRecords } from "./cleanup.js";
 import { readStoredSettings } from "./management-state.js";
@@ -307,6 +308,11 @@ export class ObservationWriter {
     return this.started || existsSync(homeSqlitePath(this.options.home, OBSERVATION_HOME_TABLES.block));
   }
 
+  /** Makes the hold tables in a Home whose first hold this is. */
+  openHolds(): void {
+    withHomeDatabase(this.options.home, OBSERVATION_HOLDS_HOME_TABLES, () => undefined);
+  }
+
   /** Borrows the block for reads and the lifecycle hooks; undefined when it cannot be opened. */
   withDatabase<T>(work: (db: DatabaseSync, keys: ObservationKeys) => HomeDatabaseResult<T>): { readonly value: T } | undefined {
     return this.borrow(db => work(db, this.keys!));
@@ -331,8 +337,10 @@ export class ObservationWriter {
     for (const [fold] of this.folds) this.folds.delete(fold);
     this.approxStoredBytes = undefined;
     this.flush();
-    const forgetting = OBSERVATION_HOME_TABLES.forgetProject!;
-    if (!this.borrow(db => homeTransaction(db, () => forgetting.forget(db, projectId), OBSERVATION_HOME_TABLES.owner), true)) throw new Error("observation store unavailable");
+    if (!this.borrow(db => homeTransaction(db, () => {
+      if (holdsKept(db)) OBSERVATION_HOLDS_HOME_TABLES.forgetProject!.forget(db, projectId);
+      OBSERVATION_HOME_TABLES.forgetProject!.forget(db, projectId);
+    }, OBSERVATION_HOME_TABLES.owner), true)) throw new Error("observation store unavailable");
   }
 
   /** The person cleared a plugin's data (contract-design §6): its own records go, and the content of the calls it answered or made. */

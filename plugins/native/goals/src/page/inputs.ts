@@ -1,7 +1,7 @@
+import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { goalEntryActions } from "../contract/goal-entry-actions.js";
 import { GOALS_PLUGIN_ID } from "../identity.js";
-import { GOAL_MATERIAL_SNAPSHOT_SOURCE } from "../contract/goal-inputs.js";
+import { GOAL_INPUT_REVIEW_CHANGE, GOAL_MATERIAL_SNAPSHOT_SOURCE } from "../contract/goal-inputs.js";
 
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 /**
@@ -50,9 +50,8 @@ export function renderGoalInputsHtml(item: GoalInputsItem, { escapeHtml, renderR
       let subject: [string, string] | null = null;
       try { const value = JSON.parse(binding.source_ref); if (Array.isArray(value) && value.length === 2) subject = [String(value[0]), String(value[1])]; } catch { subject = null; }
       if (!subject) return "";
-      const { capability_id } = goalEntryActions.inputsReviewChange;
       const review = subject[0] === WORKSPACE_FILE_SUBJECT_KIND && binding.state === "confirmed" && binding.snapshot_digest
-        ? ` data-placement-source-review-action="${escapeHtml(JSON.stringify({ capability_id, provider_id: GOALS_PLUGIN_ID }))}" data-placement-source-review-draft="${escapeHtml(JSON.stringify({ goal_id: goalId }))}"` : "";
+        ? ` data-placement-source-review-action="${escapeHtml(JSON.stringify({ capability_id: GOAL_INPUT_REVIEW_CHANGE, provider_id: GOALS_PLUGIN_ID }))}" data-placement-source-review-draft="${escapeHtml(JSON.stringify({ goal_id: goalId }))}"` : "";
       return `<article class="placement-linked-material" data-placement-material data-placement-kind="${escapeHtml(subject[0])}" data-placement-id="${escapeHtml(subject[1])}" data-placement-target-kind="goal" data-placement-target-id="${goalId}" data-placement-input-binding="${escapeHtml(binding.binding_id)}" data-placement-input-digest="${escapeHtml(binding.snapshot_digest ?? "")}"${review} data-goal-id="${goalId}"><div><strong>${escapeHtml(binding.input_name)}</strong>${follows}<small data-placement-material-state>${escapeHtml(uiText.text("goals.inputs.loading"))}</small></div><span class="placement-linked-material-actions"></span></article>`;
     }
     const pending = binding.source_type === "feed_item" && binding.state === "proposed";
@@ -61,15 +60,16 @@ export function renderGoalInputsHtml(item: GoalInputsItem, { escapeHtml, renderR
   });
   const fixed = (item.artifact_inputs ?? []).map((input) => {
     const path = `/artifacts/versions/${encodeURIComponent(input.version_uuid)}`, title = input.title ?? uiText.text("goals.inputs.fixed-this-version");
+    const version = input.version == null ? uiText.text("goals.inputs.fixed-this-version") : uiText.text("goals.inputs.fixed-version-version", { version: input.version });
     // The reference stays when the version cannot be read; it is never swapped for a later one.
     const note = { available: "", unavailable: uiText.text("goals.inputs.version-unavailable"), archived: uiText.text("goals.inputs.version-archived"), missing: uiText.text("goals.inputs.version-can-t-be-found") }[input.state];
-    return `<article class="placement-linked-material goal-input-fixed" data-placement-input-fixed><div><a href="#" data-workbench-item-plugin="artifacts" data-workbench-item-id="${escapeHtml(path)}" data-workbench-item-title="${escapeHtml(title)}"><strong>${escapeHtml(title)}</strong></a><span class="goal-input-mode" data-placement-input-mode="fixed">${escapeHtml(input.version == null ? uiText.text("goals.inputs.fixed-this-version") : uiText.text("goals.inputs.fixed-version-version", { version: input.version }))}</span>${note ? `<small>${escapeHtml([note, input.reason].filter(Boolean).join(" · "))}</small>` : ""}</div><span class="placement-linked-material-actions"><button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-placement-input-remove data-placement-input-post="${goalRoute}/artifact-inputs" data-placement-input-body="${escapeHtml(JSON.stringify({ reference: { version_uuid: input.version_uuid }, used: false }))}" data-placement-input-fail="${escapeHtml(uiText.text("goals.inputs.couldn-t-remove"))}">${uiText("goals.inputs.remove")}</button></span></article>`;
+    return `<article class="placement-linked-material goal-input-fixed" data-placement-input-fixed><div><a href="#" data-workbench-item-plugin="artifacts" data-workbench-item-id="${escapeHtml(path)}" data-workbench-item-title="${escapeHtml(title.length <= UI_ITEM_TITLE_LIMIT ? title : version)}"><strong>${escapeHtml(title)}</strong></a><span class="goal-input-mode" data-placement-input-mode="fixed">${escapeHtml(version)}</span>${note ? `<small>${escapeHtml([note, input.reason].filter(Boolean).join(" · "))}</small>` : ""}</div><span class="placement-linked-material-actions"><button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-placement-input-remove data-placement-input-post="${goalRoute}/artifact-inputs" data-placement-input-body="${escapeHtml(JSON.stringify({ reference: { version_uuid: input.version_uuid }, used: false }))}" data-placement-input-fail="${escapeHtml(uiText.text("goals.inputs.couldn-t-remove"))}">${uiText("goals.inputs.remove")}</button></span></article>`;
   });
   const rows = [...live, ...fixed].join("");
   // The button carries the declared title; the placement client names a new object and its card from it, so no table by plugin lives there.
   const create = creatable.map(({ station, title, label }) => `<button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-placement-create="${escapeHtml(station)}" data-placement-create-title="${escapeHtml(title)}" data-placement-target-kind="goal" data-placement-target-id="${goalId}" data-goal-id="${goalId}">${escapeHtml(label ?? title)}</button>`).join("");
   return `<section class="placement-linked-materials" data-placement-linked-materials data-placement-goal-materials data-goal-inputs data-goal-id="${goalId}"><h3>${uiText("goals.inputs.inputs")}</h3>
-    <div class="placement-linked-create"><button type="button" class="mw-btn mw-btn--primary mw-btn--sm" data-placement-input-add data-placement-target-kind="goal" data-placement-target-id="${goalId}">${uiText("goals.inputs.add-input")}</button><span>${uiText("goals.inputs.create-goal")}</span>${create}</div>
+    <div class="placement-linked-create"><button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-placement-input-add data-placement-target-kind="goal" data-placement-target-id="${goalId}">${uiText("goals.inputs.add-input")}</button><span>${uiText("goals.inputs.create-goal")}</span>${create}</div>
     ${rows ? `<div class="bound-list">${rows}</div>` : `<p class="empty-row">${uiText("goals.inputs.no-inputs-yet")}</p>`}
     <p class="placement-linked-hint">${uiText("goals.inputs.follow-original-goal-sees-now-fix-version-goal")}</p></section>`;
 }

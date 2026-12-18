@@ -20,7 +20,7 @@ JSON 导出由动作服务读取已保存的演示稿，返回文件名、MIME �
 
 浏览器按需在隔离框加载 `dist/client.mjs`，生成列表、编辑区、色板和大纲弹窗。构建时 esbuild 从 `src/browser/factory.ts` 打包，`tsconfig.browser.json` 检查类型。请求经共同的 `molisWorkRequest`，路径来自 `host.pluginRoute`，浏览器代码里不写插件 id。
 
-界面文字用 `ppt.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)和[英文](locales/en.json)词包，服务端和浏览器共用。
+界面文字用 `ppt.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)、[英文](locales/en.json)和[日文](locales/ja.json)词包，服务端和浏览器共用。
 
 验证与系统剩余范围见 [动作体系迁移记录](../../../specs/action-architecture/migration.md)。插件作者接入见 [Plugin 开发 · 对外 MCP](../../../docs/platform/PLUGIN-DEVELOPMENT.md#对外-mcp)。
 

@@ -20,7 +20,7 @@
 - **权限、连接器与异常态 100% 零特权（平权看异常态，决定 92 ①②）**：
   - 平权不只核正常挂载，必须同步核验异常与停用态：崩溃重开重试、停用后从全部发现/搜索/模型与 MCP 工具面隐去并统一返回 `actions.plugin_disabled`、以及外装连接器自带安装期钉死的 OAuth / 远端 MCP 授权（升级重问，凭据仍留宿主密钥库代发）均须与自带插件同权；插件自有权限不得混挂进平台服务表。
   - 同分区 `via: "scope_default"` 默认放行下，严查是否有插件绕过 **`U-01` 红线**（经本人已连接外部私密账号拉回的 Feed 条目，同分区插件**绝不得**凭 `scope_default` 静默读取，必须显式声明并获授 `feed:read`）或 **`U-03` 红线**（非人类插件严禁创建新的外部付费生图服务配置）。
-  - 同名插件或同名能力同时存在时，`find-capabilities` 等发现接口必须把全部候选（带 `plugin_uuid`、名称、可选展示级 `official` 标签、摘要与能力）完整交给 AI 按上下文消歧，严禁平台硬报错 `found !== "one"` 或暗中优先挑内置第一个。
+  - 同名插件或同名能力同时存在时，`find-capabilities` 等发现接口必须把全部候选（带 `plugin_uuid`、名称、可选展示级 `official` 标签、摘要与能力）完整交给 AI 按上下文消歧，严禁平台硬报错 `found !== "one"` 或暗中优先挑内置第一个。凡是给人或模型挑选的清单，都应现读事实主人的目录；筛掉一类要以声明字段为据，另写名单或按名字排除就是缺陷。
 
 ## 2. 尽可能平台化与产品化（Platformization & Productization）
 
@@ -31,9 +31,9 @@
 - **严查业务插件私造平台级轮子**：
   - **要求与验收**：是否统一消费平台 `modules/acceptance`（任何对象均可挂要求、核证据、记本人认可），而非某插件私建验收表？
   - **项目指导与上下文**：是否统一走 `modules/projects` 指导单点注入与 `S06` `context_providers`（`subject_context` / `composer_source`），而非各插件私拼项目背景？
-  - **任务板、长跑与步进暂停**：对话内多步规划、后台任务进度、Goal 长跑（`verifier`）与「每步先问我（`ask_each_step`）」是否构建在中性 `TaskBoard`、`conversation_board` Manifest 与通用 `step_pause_mode` / `AgentReviewRow` 之上，而非残留助理或 Coding 专属孤岛（如 `assistant-step-gate.ts`）？
+  - **任务板、长跑与步进暂停**：对话内多步规划、后台任务进度、目标长跑、「每步先问我」、换新会话接着做与旁问，是否用共用的任务板、`agentConversationActions` 和 `conversation_board` 声明，而非某个插件或助理自己的一套？助理私有的 `assistant-step-gate.ts` 由 `117-2` 退场，在那之前不算新缺陷，新增第二处才算。
   - **调度、提醒与通知**：周期与到期唤醒是否统一走 `services.due` + 平台重复规则，通知是否走通用 Opt-In Manifest `notifications.channels`（由插件声明渠道与推荐默认档位、平台统一呈现设置），而非某插件自起 `setInterval` 轮询或硬编码系统弹窗？
-  - **UI 舞台、拖拽预检与空间传递动效**：关目录后能否独立完成主任务？列表按需复用 `renderListDetailStage`，`focus` / `split` 是渲染参数，允许其他布局。文件上传拖拽是否复用 `molisDropZone` 声明式 `accept` 预检？跨区域/跨插件飞入收纳是否走平权 `host.transfer` / `data-mw-transfer-source`（决定 80），而非写死在某两个内置页面之间？
+  - **UI 舞台、拖拽预检与空间传递动效**：关目录后能否独立完成主任务？列表按需复用 `renderListDetailStage`，`focus` / `split` 是渲染参数，允许其他布局。文件上传拖拽是否复用 `molisDropZone` 声明式 `accept` 预检？跨区域/跨插件飞入收纳是否走平权 `host.transfer` / `data-mw-transfer-source`（决定 80），而非写死在某两个内置页面之间？走平台通道的移动应零代码自动飞；没人按下的移动（助理读写、端口流转）只带 `UiTransferHint`（两个地点，不带内容、不给权限、不重放）。动效本身失败、被跳过都不算缺陷，业务结果仍须用自己的话说清。
   - **跨插件协作 22 场景（`S01..S22`）**：新增一个同类插件或连接器提供方，按现有源码列出必须修改的文件——若除了该插件自身目录外还要改宿主路由、工作台硬编码名单或无关业务包，立即作为**平台化缺失缺陷**检出，并指明应抽离的公开契约。
 
 ### 2.2 尽可能产品化：消灭工程毛坯感与半成品框架

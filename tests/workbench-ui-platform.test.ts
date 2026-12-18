@@ -3,7 +3,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { OwnedUiContribution, StagePagePublisher, UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { OwnedUiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   THEME_BOOTSTRAP_SCRIPT,
   VISUAL_FOUNDATION_CLIENT_SCRIPT,
@@ -12,15 +12,14 @@ import {
 import {
   WORKBENCH_UI_SLOTS,
   createWorkbenchUiHost,
-  mountContributionsOf,
+  BUILTIN_PLUGIN_CATALOG,
   renderWorkbenchDocument,
-  renderWorkbenchRefreshDocument,
   renderStagePage,
 } from "@molis-ai/molis-work-app-workbench";
 import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
-import { surfaceRenderer, surfaceRenderers, type SurfaceCallModel } from "@molis-ai/molis-work-plugin-goals/page";
+
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 
 test("Workbench owns the document shell and escapes document metadata", () => {
@@ -55,13 +54,13 @@ test("K1-01 document metadata keeps hostile markup inside its text and attribute
   assert.doesNotMatch(html, /<img/);
 });
 
-test("RAC-2680/RAC-2682 Host refresh documents preserve content bytes, escape attributes and keep absent content empty", () => {
+test("RAC-2680/RAC-2682 shell metadata preserves content and drops absent attributes", () => {
   const body = '\n    <section data-document-pane>Content &amp; context</section>\n  ';
-  assert.equal(renderWorkbenchRefreshDocument({
-    body_html: body,
+  const document = renderWorkbenchDocument({
+    lang: "en", title: "", head_html: "", body_html: body,
     body_attributes: { "data-board-view": "archive", title: 'a" & <tag>', inert: true, hidden: false },
-  }), '<!doctype html><html><body data-board-view="archive" title="a&quot; &amp; &lt;tag&gt;" inert>' + body + '</body></html>');
-  assert.equal(renderWorkbenchRefreshDocument({ body_html: "", body_attributes: { "data-board-view": "current" } }), "");
+  });
+  assert.ok(document.includes('<body data-board-view="archive" title="a&quot; &amp; &lt;tag&gt;" inert>\n' + body + '\n</body>'));
 });
 
 test("UI Host mounts only declared Plugin surfaces into compatible Workbench slots", () => {
@@ -128,7 +127,7 @@ test("UI Host mounts only declared Plugin surfaces into compatible Workbench slo
 });
 
 test("W5-06 UI Host mounts a surface in the slot its contribution declares, and only in a slot this host offers", () => {
-  const contribution: OwnedUiContribution<SurfaceCallModel<{ tag: string }>> = {
+  const contribution: OwnedUiContribution<{ kind: string; args: unknown[]; primitives: { tag: string } }> = {
     descriptor: {
       contribution_id: "io.molis.work.test.declared.v1",
       plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144",
@@ -165,13 +164,11 @@ test("W5-06 UI Host mounts a surface in the slot its contribution declares, and 
     (error) => error instanceof ActionError && error.code === "ui_host.contribution_not_found",
   );
 
-  // A renderer built from a method→surface map hands each call to the declared surface as { kind, args, primitives }. The builder is the
-  // Goals page's (the one such builder); the mount it is given is the UiHost's `mountDeclared`, as the workbench gives it.
-  const mount = (contributionId: string, surface: string, model: unknown): string => host.mountDeclared({ contribution_id: contributionId, surface, model }).html;
-  const renderer = surfaceRenderers<{ renderPanel: (value: string, count: number) => string }, { tag: string }>(mount, id, { renderPanel: "panel" })({ tag: "em" });
-  assert.equal(renderer.renderPanel("x", 2), '<em data-surface="panel">panel:x,2</em>');
-  const render = surfaceRenderer<(value: string) => string, { tag: string }>(mount, id, "panel")({ tag: "b" });
-  assert.equal(render("y"), '<b data-surface="panel">panel:y</b>');
+  const mount = (tag: string, ...args: unknown[]) => host.mountDeclared({
+    contribution_id: id, surface: "panel", model: { kind: "panel", args, primitives: { tag } },
+  }).html;
+  assert.equal(mount("em", "x", 2), '<em data-surface="panel">panel:x,2</em>');
+  assert.equal(mount("b", "y"), '<b data-surface="panel">panel:y</b>');
 });
 
 /**
@@ -197,10 +194,10 @@ test("T-116 a page is mounted only on its own plugin's contributions: another pl
   const own = mountable.find(item => item.plugin_id === GOALS_PLUGIN_ID), foreign = mountable.find(item => item.plugin_id !== GOALS_PLUGIN_ID);
   assert.ok(own && foreign, "the workbench host holds Goals' contributions and another plugin's");
   const code = (expected: string, kind?: string) => (error: unknown) => error instanceof ActionError && error.code === expected && (kind === undefined || error.kind === kind);
-  const mount = mountContributionsOf(GOALS_PLUGIN_ID, host);
+  const mount = (contribution_id: string, surface: string, model: unknown) =>
+    host.mountDeclared({ contribution_id, surface, model }, GOALS_PLUGIN_ID);
   // The Goals page's mount: a contribution another plugin owns is refused, whatever surface it names.
   assert.throws(() => mount(foreign.contribution_id, foreign.surfaces![0]!.surface_id, {}), code("ui_host.plugin_denied", "forbidden"));
-  assert.throws(() => host.mountDeclared({ contribution_id: foreign.contribution_id, surface: foreign.surfaces![0]!.surface_id, model: {} }, GOALS_PLUGIN_ID), code("ui_host.plugin_denied"));
   // Its own contribution passes the owner check: it stops at the next check (this surface is not declared), not at ownership.
   assert.throws(() => mount(own.contribution_id, "no-such-surface", {}), code("ui_host.surface_invalid"));
   assert.throws(() => mount("io.molis.work.absent.v1", "panel", {}), code("ui_host.contribution_not_found"));
@@ -208,32 +205,24 @@ test("T-116 a page is mounted only on its own plugin's contributions: another pl
   assert.throws(() => host.mountDeclared({ contribution_id: foreign.contribution_id, surface: "no-such-surface", model: {} }), code("ui_host.surface_invalid"));
 });
 
-test("RAC-2682 page parts are a synchronous snapshot and overlays belong to the same contribution", () => {
-  const seen: string[] = [], value = { text: "original" };
-  let retained: StagePagePublisher | undefined;
-  const contribution: UiContribution<{ page?: StagePagePublisher }> = {
+test("RAC-2682 only the route owner can supply page metadata and a dialog does not mount on the host", () => {
+  const manifest = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === GOALS_PLUGIN_ID)!.manifest;
+  const contribution = {
     descriptor: { contribution_id: "page.probe", kind: "primary-page", label: "Page", slots: [], surfaces: [
       { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
       { surface_id: "dialog", target_slot_id: "workbench.overlay", format: "declarative-html" },
     ] },
-    render({ model, surface }) {
-      seen.push(surface);
-      if (surface === "workbench") {
-        retained = model.page;
-        model.page?.publish({ title: "Original", bootstrap: { id: "data", value }, overlays: { before_global_search: "dialog" } });
-      } else assert.equal(model.page, undefined, "overlays cannot publish another page result");
-      return `<section>${surface}</section>`;
-    },
-  };
-  const rendered = renderStagePage(contribution, {}, "probe", true);
-  assert.deepEqual(seen, ["workbench", "dialog"]);
-  assert.equal(rendered.page?.before_global_search, "<section>dialog</section>");
-  retained!.publish({ title: "Too late" }); value.text = "mutated";
-  assert.equal(rendered.page?.parts.title, "Original");
-  assert.deepEqual(rendered.page?.parts.bootstrap?.value, { text: "original" });
-  assert.throws(() => renderStagePage({ ...contribution, render({ model }) {
-    (model as { page?: { publish(v: unknown): void } }).page?.publish({ overlays: { before_global_search: "foreign-dialog" } }); return "main";
-  } }, {}, "probe", true), /Page overlay is not declared/);
+    get render(): never { assert.fail("the host must not request a browser renderer"); },
+  } as const;
+  const item = { item_id: "a", title: "Original" };
+  const options = { hasClient: true, page_owner: GOALS_PLUGIN_ID, stage_data: {
+    [GOALS_PLUGIN_ID]: { presentation: { title: "Page", address_item: item, private: true } },
+  } };
+  const result = renderStagePage(manifest, contribution, options);
+  item.title = "mutated";
+  assert.deepEqual(result.surfaces, [{ contribution_id: "page.probe", surface: "workbench" }]);
+  assert.deepEqual(result.page?.parts, { title: "Page", open_stage: false, address_item: { item_id: "a", title: "Original" } });
+  assert.equal(renderStagePage(manifest, contribution, { ...options, page_owner: "other" }).page, undefined);
 });
 
 test("W5-06 C-10 every surface a Workbench contribution declares names a slot the Workbench host offers (no cross-plugin HTML slots)", () => {
@@ -247,12 +236,15 @@ test("W5-06 C-10 every surface a Workbench contribution declares names a slot th
 
 test("Workbench registers Native Plugin surfaces against stable slots", () => {
   const descriptors = createWorkbenchUiHost().list();
-  assert.ok(descriptors.some(item => item.contribution_id === "io.molis.work.native.goals.proposal"), "the Goals proposal surface must be registered");
+  const goals = descriptors.find(item => item.contribution_id === "io.molis.work.goals.stage");
+  assert.deepEqual(goals?.surfaces?.map(surface => [surface.surface_id, surface.target_slot_id]), [
+    ["workbench", "workbench.main"], ["create-dialog", "workbench.overlay"],
+  ]);
   const feed = descriptors.find((item) => item.contribution_id === "io.molis.work.native.feed.ui.v1");
   assert.ok(feed);
   assert.deepEqual(
     new Set(feed.surfaces?.map((surface) => surface.target_slot_id)),
-    new Set(["workbench.main", "workbench.overlay"]),
+    new Set(["workbench.main"]),
   );
   const shelf = descriptors.find((item) => item.contribution_id === "io.molis.work.native.shelf.ui.v1");
   assert.ok(shelf);

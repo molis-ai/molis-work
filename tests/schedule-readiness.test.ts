@@ -1,4 +1,3 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { SchedulePluginRouteTable, SCHEDULE_NATIVE_PLUGIN_ROUTES } from "./schedule-direct-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -10,16 +9,14 @@ import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import {
-  MolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, registeredBuiltinText, runWithLocale, runWithRegisteredText, withConnectorConnections,
+  MolisWorkLocalHost, molisWorkHostProjectReference, withConnectorConnections,
 } from "@molis-ai/molis-work-app-local-host";
 import {
-  SCHEDULE_ACTION_PERMISSIONS, SCHEDULE_CLIENT_FACTORY_SCRIPT, createScheduleRouteHandlers, scheduleActions as s, scheduleManifest, scheduleUiContribution,
-  type ScheduleUiModel,
+  SCHEDULE_ACTION_PERMISSIONS, createScheduleRouteHandlers, scheduleActions as s,
 } from "@molis-ai/molis-work-plugin-schedule";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { directScheduleActions } from "./schedule-direct-actions.js";
-import { scheduleHost, zh } from "./fixtures/schedule-host.js";
-import { chinesePagePacks, installPageClientText } from "./fixtures/page-text-packs.js";
+import { mountScheduleClient, scheduleFirstPaint } from "./fixtures/schedule-host.js";
 import { initializeBoard } from "./fixtures/goals-board.js";
 import { directoriesOf } from "./fixtures/catalog-host.js";
 
@@ -102,19 +99,8 @@ test("a Host that gives no readiness check answers the way other missing host po
   assert.deepEqual([answered?.status, (answered?.body as { code: string }).code], [503, "actions.unredeemed"]);
 });
 
-function renderReadinessForm(): string {
-  installHostUiText();
-  const words = registeredBuiltinText(scheduleManifest);
-  assert.ok(words);
-  const primitives: ScheduleUiModel["primitives"] = { escape: String, icon: name => `<i data-icon="${name}"></i>`, text: zh, formatDate: value => value };
-  const model = { route_prefix: "/projects/p1", shown_plugins: [builtinPluginUuid("schedule")], data: { jobs: [], tasks: [] }, primitives };
-  return runWithLocale("zh", () => runWithRegisteredText(words, () => scheduleUiContribution.render({
-    contribution_id: "io.molis.work.native.schedule.ui.v1", surface: "workbench", model,
-  })));
-}
-
 test("the new-task form carries two hidden hints, one per missing thing, and nothing in it blocks creating", () => {
-  const html = renderReadinessForm();
+  const html = scheduleFirstPaint({});
   // The form is written in the detail pane (batch 18, decided 2026-11-04: no dialog).
   assert.doesNotMatch(html, /data-schedule-create-dialog|<dialog[^>]*data-schedule-create/, "creating opens no dialog");
   const form = html.slice(html.indexOf("data-schedule-create-pane"), html.indexOf("</section>", html.indexOf("data-schedule-create-pane")));
@@ -132,7 +118,7 @@ test("the new-task form carries two hidden hints, one per missing thing, and not
 });
 
 test("each hint says where to fix it with a plain link: the model settings, and the project's folder settings", () => {
-  const html = renderReadinessForm();
+  const html = scheduleFirstPaint({});
   const hint = (kind: string) => new RegExp(`<div[^>]*data-schedule-hint="${kind}"[^>]*>([\\s\\S]*?)</div>`).exec(html)?.[1] ?? "";
   assert.match(hint("model"), /<a href="\/settings\/models"[^>]*>打开模型设置<\/a>/, "the model settings are global, so the link carries no project prefix");
   assert.match(hint("workspace"), /<a href="\/projects\/p1\/settings\/workspaces"[^>]*>打开文件夹设置<\/a>/, "the project's folders are bound in this project's settings, on the folders page");
@@ -176,7 +162,7 @@ function fakeNode(dataset: Record<string, string> = {}): FakeNode {
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
 
 async function scheduleDialog() {
-  const workbench = fakeNode(), list = fakeNode();
+  const workbench = fakeNode();
   const hints = new Map([["model", fakeNode({ scheduleHint: "model" })], ["workspace", fakeNode({ scheduleHint: "workspace" })]]);
   for (const hint of hints.values()) hint.hidden = true;
   workbench.querySelectorAll = selector => selector === "[data-schedule-hint]" ? [...hints.values()] : [];
@@ -186,7 +172,6 @@ async function scheduleDialog() {
   const documentListeners: Record<string, Listener[]> = {};
   const saved = { fetch: globalThis.fetch, document: (globalThis as { document?: unknown }).document, storage: Object.getOwnPropertyDescriptor(globalThis, "sessionStorage") };
   Object.assign(globalThis, { document: {
-    querySelector: (selector: string) => selector === "[data-schedule-workbench]" ? workbench : selector === "[data-schedule-list]" ? list : null,
     addEventListener: (type: string, fn: Listener) => { (documentListeners[type] ??= []).push(fn); },
   } });
   // The page listens on its own document for a change of language.
@@ -199,9 +184,7 @@ async function scheduleDialog() {
       asked.push(async answer => { resolve(new Response(JSON.stringify(answer), { status: 200, headers: { "content-type": "application/json" } })); await flush(); });
     });
   }) as typeof fetch;
-  const restoreText = installPageClientText("zh", chinesePagePacks("schedule"));
-  const factory = Function(`return (${SCHEDULE_CLIENT_FACTORY_SCRIPT})`)() as (host: unknown) => void;
-  factory(scheduleHost());
+  mountScheduleClient(workbench);
   const detail = fakeNode();
   detail.querySelector("h1").textContent = "晨报";
   detail.querySelector("[data-schedule-task-notify]").value = "true";
@@ -232,7 +215,6 @@ async function scheduleDialog() {
       for (const listener of workbench.listeners.click ?? []) await listener({ target });
     },
     restore() {
-      restoreText();
       globalThis.fetch = saved.fetch; Object.assign(globalThis, { document: saved.document });
       if (saved.storage) Object.defineProperty(globalThis, "sessionStorage", saved.storage); else delete (globalThis as { sessionStorage?: unknown }).sessionStorage;
     },

@@ -40,10 +40,9 @@ test("S-continuation-start the runtime's start ask names the owner the session i
     request_key: "k1", wait_id: "w1", taskboard_id: "g1", node_id: "n1" }], "the owner comes from the session index");
   assert.equal(during, true, "while the Host starts it, the next round of that session binds to the continuation");
   assert.equal(starts.starting.has("k1"), false, "and once answered it is no longer marked");
-  // A starter's answer is recorded with its code cut to the runtime's 64 characters and its note whole (the runtime shortens notes itself).
-  starts.serve(async () => ({ refused: { code: "x".repeat(100), note: "y".repeat(300) } }));
-  const refused = await host.startContinuation!(asked()) as { refused: { code: string; note: string } };
-  assert.deepEqual([refused.refused.code.length, refused.refused.note.length], [64, 300]);
+  // A starter's answer is recorded as its code alone, cut to the runtime's 64 characters: words are read from the code where it is shown.
+  starts.serve(async () => ({ refused: { code: "x".repeat(100) } }));
+  assert.deepEqual(await host.startContinuation!(asked()), { refused: { code: "x".repeat(64) } });
   withdraw();
 });
 
@@ -70,25 +69,30 @@ test("PWA-155 the Home serves its starter once the runtime is there, however man
   assert.equal(served.length, 1, "and only once");
 });
 
-test("S-continuation-start a plugin's continuation is told only to the projects that own it, and the Assistant's only to a served Assistant (PWA-155)", async () => {
+test("S-continuation-start a plugin's continuation is told only to the projects that own it, and an owner's own start hears only its own sessions (PWA-155)", async () => {
   const { host, runtimes, ask } = fakeHost();
   runtimes.push("prologue");
   const hub = agentContinuationStarts(host);
   const assistant = { plugin_id: ASSISTANT_PLUGIN_ID, install_id: "assistant" };
-  assert.deepEqual(await ask(request(assistant, "assistant-personal")), { later: { code: "assistant.not_attached" } });
-  const withdraw = hub.serveAssistant(async () => ({ run: { run_id: "r1", session_id: "s1" } }) satisfies AgentContinuationStartAnswer);
+  assert.deepEqual(await ask(request(assistant, "assistant-personal")), { later: { code: "agent.continuation_owner_not_running" } });
+  const asked: AgentContinuationStartRequest[] = [];
+  const withdraw = hub.serve(assistant, async heard => { asked.push(heard); return { run: { run_id: "r1", session_id: "s1" } } satisfies AgentContinuationStartAnswer; });
   assert.deepEqual(await ask(request(assistant, "assistant-personal")), { run: { run_id: "r1", session_id: "s1" } });
+  // The same plugin under another installation, and another plugin, are not this owner: its start is never asked for them.
+  assert.deepEqual(await ask(request({ ...assistant, install_id: "other-install" }, "assistant-personal")), { later: { code: "agent.continuation_owner_not_running" } });
+  assert.deepEqual(await ask(request(PLUGIN, "assistant-personal")), { later: { code: "agent.continuation_owner_not_running" } });
+  assert.equal(asked.length, 1, "an owner's start hears only its own sessions");
   withdraw();
-  assert.deepEqual(await ask(request(assistant, "assistant-personal")), { later: { code: "assistant.not_attached" } }, "withdrawn, the Assistant starts nothing");
+  assert.deepEqual(await ask(request(assistant, "assistant-personal")), { later: { code: "agent.continuation_owner_not_running" } }, "withdrawn, the owner starts nothing");
   // A plugin's session: its project is told, another project is not, and the answer is `later` (the plugin starts its round itself).
   assert.deepEqual(await ask(request(PLUGIN)), { later: { code: "agent.continuation_owner_not_running" } });
   const inP: AgentContinuationStartRequest[] = [], inQ: AgentContinuationStartRequest[] = [];
   const stopP = hub.observeProject("p", heard => inP.push(heard)); hub.observeProject("q", heard => inQ.push(heard));
-  assert.deepEqual(await ask(request(PLUGIN)), { later: { code: "agent.continuation_app_starts", note: "插件自己接着做" } });
+  assert.deepEqual(await ask(request(PLUGIN)), { later: { code: "agent.continuation_app_starts" } });
   assert.deepEqual([inP.length, inQ.length], [1, 0], "another project's plugins hear nothing of it");
   // A project's fault stays its own.
   hub.observeProject("p", () => { throw new Error("broken listener"); });
-  assert.deepEqual(await ask(request(PLUGIN)), { later: { code: "agent.continuation_app_starts", note: "插件自己接着做" } });
+  assert.deepEqual(await ask(request(PLUGIN)), { later: { code: "agent.continuation_app_starts" } });
   stopP();
   await ask(request(PLUGIN));
   assert.equal(inP.length, 2, "a stopped listener hears nothing more");

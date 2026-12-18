@@ -34,7 +34,7 @@ export async function startRun(page: WorkflowsPage) {
   if (ui.workflow !== flow || page.edits.get(flow.workflow_id)?.error || flow.stations.length < 2) return;
   const first = flow.stations[0]!.plugin;
   const hint = `<p class="wf-hint">${esc(uiText.text("workflows.run.starts-from", { plugin: label(page, first) }))}</p>`;
-  showForm(page, uiText.text("workflows.run.start"), hint + skeletonPicks(), uiText.text("workflows.run.started"), null);
+  showForm(page, uiText.text("workflows.run.start"), hint + skeletonPicks(), uiText.text("workflows.run.start-run"), null);
   const opening = page.dialogId;
   const current = () => opening === page.dialogId && dlg.open && ui.workflow === flow;
   try {

@@ -230,7 +230,8 @@ test("visual foundation gives every Focus detail one responsive section deck", (
   // calm-desktop's --focus-canvas-inset clamp went in W5-05 slice 5: later layers set the inset (0px, 8px), so it decided no value; so did its 700px two-column row and the relations comment.
   const withPlugins = renderMolisWorkWorkbenchWithPluginStylesheets();
   assert.match(withPlugins, /\.goal-document \{[\s\S]*background: transparent;[\s\S]*display: grid;[\s\S]*gap: 16px;/); // spacing scale
-  assert.match(withPlugins, /\.goal-hero,[\s\S]*\.goal-workspace-panels \{[\s\S]*border-radius: 14px;[\s\S]*background: var\(--paper\)/);
+  // 91B-2: a Goal in the trash reads like any open Goal, one column without panels, so no template draws .goal-hero or .goal-workspace-panels.
+  assert.doesNotMatch(withPlugins, /\.goal-hero\b|\.goal-workspace-panels\b/);
   assert.match(withPlugins, /\.focus-section-card-row \{[\s\S]*display: grid;[\s\S]*repeat\(auto-fit, minmax\(136px, 1fr\)\)/);
   assert.match(withPlugins, /\.focus-section-card-copy > small \{[\s\S]*max-height: none;[\s\S]*overflow: visible;/);
   assert.match(withPlugins, /\.focus-section-card-trigger,[\s\S]*height: 100%;[\s\S]*align-items: start;/);
@@ -364,7 +365,7 @@ test("RAC-412: the same-origin plugin client route sends only bundles in the hos
     assert.ok(!built.has(id));
     assert.equal(pluginWorkbenchClientAsset(id), null, `${id} is not served`);
   }
-  const served = pluginWorkbenchPacks().filter((pack) => pack.clientFactory).map((pack) => pack.plugin_uuid);
+  const served = pluginWorkbenchPacks().filter((pack) => pack.clientFactory || pack.platformClient).map((pack) => pack.plugin_uuid);
   assert.ok(served.length > 0 && served.every((id) => pluginWorkbenchClientAsset(id) !== null));
   assert.equal(await serveStatus(`/assets/molis-work-plugins/${served[0]}.js`), 200, "a bundle in the host build is served");
   for (const pathname of ["/assets/molis-work-plugins/not-built-in.js", "/assets/molis-work-plugins/../../package.js", "/assets/molis-work-plugins/%2E%2E%2Fpackage.js", "/assets/molis-work-plugins/__proto__.js"]) {

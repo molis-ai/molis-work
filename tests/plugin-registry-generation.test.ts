@@ -196,15 +196,16 @@ test("W5-02-REG-02: loading the Host rejects an invalid catalog before the modul
   const runner = `
     import fs from "node:fs";
     import { syncBuiltinESMExports } from "node:module";
-    const target = new URL("./builtin-plugins/catalog.json", import.meta.resolve("@molis-ai/molis-work-app-local-host"));
+    import { fileURLToPath } from "node:url";
+    const target = fileURLToPath(new URL("./preinstalled-plugins/preinstalled.json", import.meta.resolve("@molis-ai/molis-work-app-local-host")));
     const read = fs.readFileSync;
     fs.readFileSync = (path, ...args) => {
       const data = read(path, ...args);
-      if (path.href !== target.href || process.argv[1] === "valid") return data;
-      const entries = JSON.parse(data);
+      if ((path instanceof URL ? fileURLToPath(path) : String(path)) !== target || process.argv[1] === "valid") return data;
+      const entries = JSON.parse(data).plugins;
       if (process.argv[1] === "duplicate") entries.push(entries[0]);
       else entries[0].manifest.dependencies = [{ plugin_uuid: "da96ce9f-a57e-4c3d-b1e1-bcc99a9d7181", enable_with: true, reason: "test" }];
-      return JSON.stringify(entries);
+      return JSON.stringify({ plugins: entries });
     };
     syncBuiltinESMExports();
     await import("@molis-ai/molis-work-app-local-host");

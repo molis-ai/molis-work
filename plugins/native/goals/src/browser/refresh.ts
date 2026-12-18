@@ -9,7 +9,7 @@ export interface RefreshHost {
   readonly refreshCreateChoices: (nextDialog: Element, draft: unknown) => void;
 }
 
-/** A refresh worked out from a page the Host drew again: what it selects, where a moved Goal went, and how to apply it. */
+/** The selection and any move inferred from the next frame contents, ready to apply. */
 export interface GoalRefresh {
   readonly nextSelected: string;
   readonly move: { readonly path: string; readonly message: string } | null;
@@ -24,8 +24,9 @@ export function refreshClient(host: RefreshHost) {
     collectionPath: string, collectionOnly = false, followSelection = true): GoalRefresh => {
     const renderedGoalId = parsed.querySelector<HTMLElement>("[data-goal-view]")?.dataset.goalView || "";
     const goalStillExists = currentGoals.some((item) => item.goal.goal_id === goalId);
+    // The archive and trash pages open on their list: the project's current Goal is never theirs to select.
     const nextSelected = renderedGoalId ||
-      (goalStillExists ? goalId : navigation.active_goal_id || "");
+      (goalStillExists ? goalId : collectionPath === "/" ? navigation.active_goal_id || "" : "");
     const nextTree = parsed.querySelector("[data-tree-scroll]");
     const nextDocument = parsed.querySelector("[data-document-pane]");
     const nextFooter = parsed.querySelector("[data-tree-footer]");
@@ -57,7 +58,7 @@ export function refreshClient(host: RefreshHost) {
       move = { path, message };
     }
 
-    // Called only after the Host rechecks selection and interaction guards.
+    // Called only after the page rechecks selection and interaction guards.
     const apply = () => {
       const createDraft = dialog?.open ? readCreateDraft() : null;
       // Keep only handwritten reasons for proposals still present, separately in the list and Goal detail.

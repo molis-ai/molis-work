@@ -6,7 +6,7 @@
 
 ## 一次典型调用
 
-Host 把任务和 job 记录交给隔离页中的 UI contribution；Plugin Runtime 按 Manifest 在 `/api/plugins/<plugin_uuid>` 挂载路由，调用同一份任务动作。其他插件用公共 `services.due` 登记自己的到点唤醒，或消费 `reminders.add/cancel` 与 `schedules.add/cancel`。旧 typed `schedule.register` 与共享项目库 `services.scheduler` 入口已删除。
+工作台打开 Schedule 时，插件在隔离页内读取和绘制任务。Plugin Runtime 按 Manifest 在 `/api/plugins/<plugin_uuid>` 挂载路由，调用同一份任务动作。其他插件用公共 `services.due` 登记自己的到点唤醒，或消费 `reminders.add/cancel` 与 `schedules.add/cancel`。旧 typed `schedule.register` 与共享项目库 `services.scheduler` 入口已删除。
 
 ## 从哪里读代码
 
@@ -14,23 +14,25 @@ Host 把任务和 job 记录交给隔离页中的 UI contribution；Plugin Runti
 
 | 文件 | 用途 |
 | --- | --- |
-| [src/ui.ts](src/ui.ts) | 列表、对话详情、写在详情区里的新建与编辑表单 |
+| [src/ui.ts](src/ui.ts)、[src/registration.ts](src/registration.ts) | 登记主页面的描述、样式与客户端模块地址 |
 | [src/roles.ts](src/roles.ts) | 唯一的只读角色 `reader`：每一轮都用它跑 |
 | [src/tasks.ts](src/tasks.ts) | 对话任务 sqlite |
 | [src/wakeup.ts](src/wakeup.ts) | 到点执行与次日重排 |
 | [src/reminders.ts](src/reminders.ts)、[src/reminder-actions.ts](src/reminder-actions.ts) | 按安装隔离的提醒、事务投递与公共动作 |
 | [src/reminder-management.ts](src/reminder-management.ts) | 提醒管理投影、重装后提醒的归属确认与原子恢复 |
 | [src/operations.ts](src/operations.ts)、[src/operation-actions.ts](src/operation-actions.ts) | 安装插件的定时操作、持久单次执行记录及公共动作 |
-| [src/operation-management.ts](src/operation-management.ts)、[src/operation-ui.ts](src/operation-ui.ts) | 原输入与执行历史、当前安装复查、未知结果的明确重试或跳过 |
+| [src/operation-management.ts](src/operation-management.ts)、[src/browser/operation-ui.ts](src/browser/operation-ui.ts) | 原输入与执行历史、当前安装复查、未知结果的明确重试或跳过 |
 | [src/routes.ts](src/routes.ts) | HTTP 路由表 |
 | [src/route-handlers.ts](src/route-handlers.ts) | 创建、打开、暂停用例 |
-| [src/browser/](src/browser) | 页面的客户端（TypeScript，`tsconfig.browser.json` 检查，esbuild 从 `factory.ts` 打成 `dist/schedule-client.js`）：任务表单、操作审阅与恢复、请求只经 `molisWorkRequest` |
-| [src/client.ts](src/client.ts) | 读这个包，交给工作台的工厂 `SCHEDULE_CLIENT_FACTORY_SCRIPT` |
+| [src/browser/workbench.ts](src/browser/workbench.ts) | 列表、对话详情、详情区中的新建与编辑表单 |
+| [src/browser/](src/browser) | `tsconfig.browser.json` 检查页面代码，esbuild 从 `factory.ts` 打成 `dist/client.mjs`。操作与恢复走 `host.pluginRoute` 和 `molisWorkRequest` |
 | [locales/zh.json](locales/zh.json)、[locales/en.json](locales/en.json)、[locales/ja.json](locales/ja.json) | 页面文字的稳定键（中/英/日三语），`tests/plugin-client-bundles.test.ts` 钉住 |
 
-舞台的数据由打开舞台的视图声明（Manifest 的 `stage_data`，指向 `schedule.tasks.list`）：宿主按这个人、只带这个查询的权限调用，结果是 `StagePageModel.data`，[src/ui.ts](src/ui.ts) 的 `scheduleUiModel` 把它画成舞台（T-133）；运行时的装配见 [src/plugin.ts](src/plugin.ts)。
+Schedule 登记一个 `workbench.main` 页面，入口 `navigator` 打开它。任务列表和详情共用这个页面。工作台目录按下次执行时间列出已启用的任务。页面按最近改动排序，打开目录条目时按任务 ID 沿游标查找，直到找到或读完。翻页失败后，重试用最新列表的游标接着找当前任务。若刷新期间已翻到下一页，刷新要覆盖新增行，保留刚打开的详情。改选或点日程页签返回列表会取消原来的定位。重新打开上次的任务时，如果用户已在页面内按键或点按，后到的分页只补齐列表，保留用户当前的选择。取消定位后再点重试，也只按当前游标补齐列表。后续页的提醒与定时操作继续排在同一个折叠组里。Manifest 的 `stage_data` 指向 `schedule.tasks.list`。宿主打开页面时按当前身份授权查询，将首屏数据交给 `host.view.initial.data`。浏览器在 `host.root` 中绘制列表和详情，项目文件夹链接由 `host.route("/settings/workspaces")` 生成。运行时的装配见 [src/plugin.ts](src/plugin.ts)。
 
-列表按游标分页（[src/pagination.ts](src/pagination.ts)，每页默认 50 行，不是上限）：`schedule.tasks.list` 不带 `subject` 时按「对话任务 → 其他插件的提醒 → 定时操作」一个顺序读一页，三个数组放这一页各自的行，`next_cursor` 是最后一行的排序键（任务：是否启用、更新时间、id；提醒：是否启用、下一次时间、id；定时操作：时间、id），`alarm_total` 是提醒与定时操作的总数（折叠标题上的数）。带 `subject` 时一次给出这个对象的全部任务，不分页。`schedule.reminders.list` 同样按页返回 `{ reminders, next_cursor }`（与 `schedule.tasks.list` 一样保留按种类命名的数组）。视图的 `stage_data.input` 声明 `cursor` 与 `page_size`：舞台第一页由服务端画好，「显示更多」用 `host.view.readDocument({ input: { cursor } })` 读下一页，把行和详情接在已显示的后面；之后整页重读时带 `page_size`（已显示的行数），已读出的行不会缩回第一页。
+页面不用系统的日期、时间控件：新建或编辑任务的「每天」时间、已跳过提醒的新时间，都写在页面自己的时刻框里（`9`、`930`、`9:30` 都认，旁边三个常用时间点一下即可，[src/browser/clock.ts](src/browser/clock.ts)）；已跳过提醒的日子在页面日历上选，只能选今天到一年后的日子，日历只占一个 Tab 停留位，方向键逐日走（[src/browser/reschedule.ts](src/browser/reschedule.ts)）。页面刷新时，选到一半的日子和时间留在原处。状态字一律中性，环区分已启用、有更新、已暂停与已跳过；琥珀只留给结果待核对、等本人决定的定时操作。已暂停的任务和闹钟、已暂停或已完成的定时操作整行带 `data-dimmed` 退后，行内按钮不变。
+
+列表按游标分页（[src/pagination.ts](src/pagination.ts)，每页默认 50 行，不是上限）：`schedule.tasks.list` 不带 `subject` 时按「对话任务 → 其他插件的提醒 → 定时操作」一个顺序读一页，三个数组放这一页各自的行，`next_cursor` 是最后一行的排序键（任务：是否启用、更新时间、id；提醒：是否启用、下一次时间、id；定时操作：时间、id），`alarm_total` 是提醒与定时操作的总数（折叠标题上的数）。带 `subject` 时一次给出这个对象的全部任务，不分页。`schedule.reminders.list` 同样按页返回 `{ reminders, next_cursor }`（与 `schedule.tasks.list` 一样保留按种类命名的数组）。视图的 `stage_data.read_input` 声明 `cursor` 与 `page_size`：「显示更多」用 `host.view.readData({ input: { cursor } })` 读下一页，按任务或闹钟标识去重，追加行与详情。此后刷新时用 `page_size` 请求已显示的行数，保留滚动位置和仍然存在的选中项。[隔离页测试](../../../tests/schedule-isolated-page.e2e.test.ts) 用 52 个任务验证两页的内容和请求。
 
 ## 接入与边界
 
@@ -97,6 +99,6 @@ node --import tsx --test tests/schedule-plugin.test.ts tests/schedule-conversati
 
 对话任务的 runner 消费 Scheduler 执行控制，授权从本次唤醒的当前 lease 来，不能沿用创建动作的临时回调。等待前后复查任务是否存在与启用，暂停或删除后的迟到结果不追加助手回复或失败说明（C-09）；运行期间改标题、说明或时间不丢弃已付费的本轮结果（113-6 ③ C3）。Host 把同一检查传入 Prologue 派出前门禁并取消原运行。
 
-页面怎样知道变了：页面用 `host.onRefresh` 收通知，收到后以公共 `host.view.readDocument()` 重读自己的服务端投影（不把任务标为已读）；宿主在读取前后复核页面授权，只返回该贡献内容。表单、恢复或操作对话框开着、或正有写入时，通知先记下，空闲后再画一次；页面隐藏期间的通知由宿主在重新显示时送一次，所以视图不声明 `refresh`。通知的来源：命令成功后宿主按各动作的 `invalidates` 发（任务的新建、修改、暂停与恢复、删除为 `self`、`search`、`overview`，新建、修改、暂停与恢复还用 `result_subject` 指出是哪条任务；标为已读只改未读标记和检索版本，为 `self`、`search`；提醒与定时操作的命令、其他插件调用的 `reminders.*`、`schedules.*` 为 `self`、`overview`；查询不发）。唤醒成功由宿主在调度器收下回执后发；唤醒抛错时这一轮仍写下了没跑成的原因，由插件自己用 `services.ui.invalidate` 发同样的主题（任务唤醒带上那条任务），被取消或撤权的不发（C-09）。后台核对改了排期时发 `self`、`search`、`overview`。实际新建、编辑、暂停、重开、恢复与删除确认见 [schedule-isolated-page.e2e.test.ts](../../../tests/schedule-isolated-page.e2e.test.ts)。
+页面用 `host.onRefresh` 收通知，再用 `host.view.readData()` 读取最新任务。自动刷新保留未读标记。宿主在读取前后复核页面授权。请求失败时保留原列表，只有成功读到空列表时才显示空状态。表单、恢复或操作对话框开着、或正有写入时，通知先记下，空闲后再画一次；页面隐藏期间的通知由宿主在重新显示时送一次，所以视图不声明 `refresh`。通知的来源：命令成功后宿主按各动作的 `invalidates` 发（任务的新建、修改、暂停与恢复、删除为 `self`、`search`、`overview`，新建、修改、暂停与恢复还用 `result_subject` 指出是哪条任务；标为已读只改未读标记和检索版本，为 `self`、`search`；提醒与定时操作的命令、其他插件调用的 `reminders.*`、`schedules.*` 为 `self`、`overview`；查询不发）。唤醒成功由宿主在调度器收下回执后发；唤醒抛错时这一轮仍写下了没跑成的原因，由插件自己用 `services.ui.invalidate` 发同样的主题（任务唤醒带上那条任务），被取消或撤权的不发（C-09）。后台核对改了排期时发 `self`、`search`、`overview`。实际新建、编辑、暂停、重开、恢复与删除确认见 [schedule-isolated-page.e2e.test.ts](../../../tests/schedule-isolated-page.e2e.test.ts)。
 
 后台接入与关闭验证：`tests/schedule-runtime-lifecycle.test.ts`、`tests/schedule-runtime-delivery.test.ts`、`tests/schedule-resident-runtime.test.ts`。前两者检查真实 Runtime 启停、身份、通知和重启恢复；驻留测试用真实时钟入口证明不打开页面也会执行，以及服务关闭、项目关闭和删除均取消在途依赖，不留迟到结果。公共服务的跨安装、跨项目、撤权与通知隔离验证分别见 `tests/security-invariants-plugin-dependencies.test.ts`、`tests/security-invariants-plugin-notifications.test.ts`。

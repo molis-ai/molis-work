@@ -10,7 +10,7 @@ import { agentHostCapabilities, isTerminalAgentPhase, type AgentRunView } from "
 import { openTestHome } from "./fixtures/test-home.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { asideReply } from "./fixtures/ending-review.js";
+import { asideReply } from "./fixtures/background-calls.js";
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 
 const id = "6d47ad8f-c975-455a-82f8-b75ec5f5c264", grant = "agent:run";

@@ -17,7 +17,6 @@ export { SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./background-actions.js";
 
 export { SCHEDULE_PLUGIN_ID } from "./plugin-id.js";
 import { SCHEDULE_PLUGIN_ID } from "./plugin-id.js";
-const SCHEDULE_PAGE_INPUTS = ["cursor", "page_size"];
 
 export const scheduleManifest: PluginManifest = {
   prompts: schedulePrompts,
@@ -26,7 +25,7 @@ export const scheduleManifest: PluginManifest = {
   summary: "Schedule one-time or daily conversation tasks, reminders and plugin operations.", summary_text: { key: "schedule.directory.summary" },
   market: { category: "automate" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
     { permission: "storage:private", reason: "保存这个项目里的定时任务与提醒排期", reason_text: { key: "schedule.permission.storage-private.reason" } },
     { permission: "schedule:read", reason: "读取这个项目的定时任务与提醒", reason_text: { key: "schedule.permission.schedule-read.reason" } },
@@ -94,15 +93,13 @@ export const scheduleManifest: PluginManifest = {
         ],
       }],
     },
-    // The stage's own read of one page (`host.view.readDocument({ input })`), with the parameters its `stage_data` names.
-    page_routes: [{ route_id: "schedule-stage", path: `/api/stage/${SCHEDULE_PLUGIN_ID}`, query: SCHEDULE_PAGE_INPUTS }],
     style_features: ["detail-reading"],
     search_row: { selector: "[data-schedule-row][data-schedule-task-id]", id_dataset: "scheduleTaskId" },
     contributions: [SCHEDULE_UI_CONTRIBUTION_ID],
     views: [
       { view_id: "directory", slot: "navigator", title: "Schedule", contribution_id: SCHEDULE_UI_CONTRIBUTION_ID, icon: "timer", hue: "yellow", order: 35, group: "advance",
         // The page reads its next page by `cursor`, and as many rows as it shows by `page_size` when it refreshes.
-        stage_data: { action: scheduleActions.list.capability_id, input: SCHEDULE_PAGE_INPUTS } },
+        stage_data: { action: scheduleActions.list.capability_id, read_input: ["cursor", "page_size"] } },
     ],
   },
 };

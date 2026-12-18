@@ -1,5 +1,7 @@
-import { format, listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
+import { format, listArg, escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GoalProgressArtifactSource, GoalEventScope, GoalEventSystemPayload, GoalWorkEventRecord } from "./contract/goals.js";
+import type { GoalHistoryReadResult } from "./history-query.js";
 import type { GoalsDecisionEvent } from "./decision-view.js";
 import type { GoalsDocumentUiPrimitives } from "./document-ui-model.js";
 import { renderAcknowledgementBody, type AcknowledgementContext } from "./event-acknowledgement-body.js";
@@ -10,15 +12,24 @@ import { historyTypeLabel, isHistoryType } from "./event-history-keys.js";
 
 export function renderProgressSource(source: GoalProgressArtifactSource | undefined, escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"]): string {
   if (!source) return "";
-  return `<p>${escapeHtml(source.title)}</p><p><button type="button" class="mw-btn mw-btn--secondary" aria-label="${uiText("common.punctuation.label-value", { label: uiText.text("goals.event-history-body.open-fixed-artifact"), value: source.title })}" data-workbench-item-plugin="${escapeHtml(source.origin.plugin_id)}" data-workbench-item-id="${escapeHtml(source.origin.item_id)}" data-workbench-item-title="${escapeHtml(source.title)}">${uiText("goals.event-history-body.open-fixed-artifact")}</button></p>`;
+  const tabTitle = source.title.length <= UI_ITEM_TITLE_LIMIT ? source.title : uiText.text("common.artifact.deliverable");
+  return `<p>${escapeHtml(source.title)}</p><p><button type="button" class="mw-btn mw-btn--secondary" aria-label="${uiText("common.punctuation.label-value", { label: uiText.text("goals.event-history-body.open-fixed-artifact"), value: source.title })}" data-workbench-item-plugin="${escapeHtml(source.origin.plugin_id)}" data-workbench-item-id="${escapeHtml(source.origin.item_id)}" data-workbench-item-title="${escapeHtml(tabTitle)}">${uiText("goals.event-history-body.open-fixed-artifact")}</button></p>`;
 }
 
+type JournalDetail = Pick<GoalsDecisionEvent, "actor_id" | "at" | "object_id" | "reason" | "type" | "payload">;
 interface GoalHistoryBodyLookups {
   workEvent?: GoalWorkEventRecord | null;
-  journal?: GoalsDecisionEvent | null;
+  journal?: JournalDetail | null;
   requirementNames?: Readonly<Record<string, string>>;
   /** Who wrote the record an acknowledgement answers, so the card can say 「你的」 only for the person's own. */
-  acknowledgedActorKind?: AcknowledgementContext["acknowledgedActorKind"];
+  acknowledgement?: Omit<AcknowledgementContext, "actorId">;
+}
+
+export function renderGoalHistory(detail: GoalHistoryReadResult): string {
+  return renderHistoryItemBody(detail.item, {
+    workEvent: detail.work_event, journal: detail.journal, requirementNames: detail.requirement_names,
+    acknowledgement: { acknowledgedActorKind: detail.acknowledged_actor_kind, runtimeName: detail.acknowledgement_runtime_name },
+  }, { translate: uiText.text, escapeHtml });
 }
 
 export function renderHistoryItemBody(
@@ -27,7 +38,7 @@ export function renderHistoryItemBody(
   primitives: Pick<GoalsDocumentUiPrimitives, "translate" | "escapeHtml">,
 ): string {
   const { translate: readText, escapeHtml } = primitives;
-  if (item.source === "event_work" && lookups.workEvent) return renderWorkEventBody(lookups.workEvent, readText, escapeHtml, lookups.requirementNames, lookups.acknowledgedActorKind);
+  if (item.source === "event_work" && lookups.workEvent) return renderWorkEventBody(lookups.workEvent, readText, escapeHtml, lookups.requirementNames, lookups.acknowledgement);
   if (item.source === "journal" && lookups.journal) return renderJournal(lookups.journal, readText, escapeHtml, item.relation);
   const fallbackType = isHistoryType(item.type_key) ? historyTypeLabel(item.type_key, uiText.text) : item.type_label;
   return `<article class="event"><h2>${escapeHtml(item.title)}</h2><p class="event-meta">${escapeHtml(fallbackType)} · ${escapeHtml(item.actor_id)}</p><p>${uiText("goals.event-history-body.original-text-currently-unreadable-record-still-keeps-original")}</p></article>`;
@@ -38,7 +49,7 @@ export function renderWorkEventBody(
   readText: GoalsDocumentUiPrimitives["translate"],
   escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"],
   requirementNames: Readonly<Record<string, string>> = {},
-  acknowledgedActorKind: AcknowledgementContext["acknowledgedActorKind"] = null,
+  acknowledgement: Omit<AcknowledgementContext, "actorId"> = { acknowledgedActorKind: null, runtimeName: null },
 ): string {
   const typeName = event.kind === "report"
     ? (event.type?.name || uiText.text("goals.event-history-body.work-record"))
@@ -61,7 +72,7 @@ export function renderWorkEventBody(
       ${types ? `<h3>${uiText("goals.event-history-body.register-type")}</h3><ul>${types}</ul>` : ""}
     </article>`;
   }
-  return renderSystemPayload(shownTitle(event.title, workEventHeading(event)), meta, event.payload, readText, escapeHtml, requirementNames, { actorId: event.actor_id, acknowledgedActorKind });
+  return renderSystemPayload(shownTitle(event.title, workEventHeading(event)), meta, event.payload, readText, escapeHtml, requirementNames, { actorId: event.actor_id, ...acknowledgement });
 }
 
 function renderSystemPayload(
@@ -70,8 +81,8 @@ function renderSystemPayload(
   payload: GoalEventSystemPayload,
   readText: GoalsDocumentUiPrimitives["translate"],
   escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"],
-  requirementNames: Readonly<Record<string, string>> = {},
-  acknowledgement: AcknowledgementContext = { actorId: "", acknowledgedActorKind: null },
+  requirementNames: Readonly<Record<string, string>>,
+  acknowledgement: AcknowledgementContext,
 ): string {
   const heading = `<article class="event"><h2>${escapeHtml(title)}</h2><p class="event-meta">${escapeHtml(meta)}</p>`;
   switch (payload.operation) {
@@ -141,7 +152,7 @@ function renderScope(
   return parts.length ? `<p>${uiText("goals.event-history-body.scope")}${uiText.text("common.punctuation.label-separator")}${parts.join(" · ")}</p>` : "";
 }
 
-function renderJournal(event: GoalsDecisionEvent, _readText: GoalsDocumentUiPrimitives["translate"], escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"], relationInfo?: GoalHistoryIndexItem["relation"]): string {
+function renderJournal(event: JournalDetail, _readText: GoalsDocumentUiPrimitives["translate"], escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"], relationInfo?: GoalHistoryIndexItem["relation"]): string {
   if (relationInfo) {
     const relation = relationInfo;
     const status = relation.removed ? uiText.text("goals.event-history-body.removed") : uiText.text("goals.event-history-body.established");

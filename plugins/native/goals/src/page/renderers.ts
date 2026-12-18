@@ -6,48 +6,53 @@ import { sortGoalTreeItems } from "../tree-order.js";
 import { createFocusSections } from "./focus-sections.js";
 import type { GoalsPageView } from "./view.js";
 import type { GoalsPagePorts } from "./ports.js";
-import type { GoalsRendererFactories } from "./factories.js";
+import { createTreeRenderer } from "../tree-ui.js";
+import { createPolicyRenderer } from "../policy-ui.js";
+import { createProposalRenderer } from "../proposal-ui.js";
+import { createRelationRenderer } from "../relation-ui.js";
+import { createContextRenderer } from "../context-ui.js";
+import { createMomentumRenderer } from "../momentum-ui.js";
+import { createStatusRenderer } from "../status-ui.js";
 
-/** The Goals owners' renderers bound to this request's words: status, tree, momentum, relations, context, policy and proposals. */
+/** Build the renderers for the current frame and its locale. */
 export function createGoalsRenderers<TView extends GoalsPageView>(
-  ports: Pick<GoalsPagePorts<TView>, "readText" | "goalsL" | "currentLocale" | "renderList" | "renderReference">,
-  factories: GoalsRendererFactories,
+  ports: Pick<GoalsPagePorts<TView>, "readText" | "currentLocale" | "renderList" | "renderReference" | "proposalReviewVersion">,
 ) {
-  const { readText, goalsL, currentLocale, renderList } = ports;
-  const { sectionHeading, subsectionHeading, renderFocusSectionDeck } = createFocusSections({ readText, escapeHtml });
-  const { renderGoalTreeProposalDecision, renderGoalTreeProposalList } = factories.proposal({ translate: goalsL, escapeHtml, icon, renderList });
-  const { explainWorkState, explainParentCompletion } = createGoalStateExplainer(goalsL);
+  const { readText, currentLocale, renderList } = ports;
+  const { subsectionHeading, renderFocusSectionDeck } = createFocusSections({ readText, escapeHtml });
+  const { renderGoalTreeProposalDecision, renderGoalTreeProposalList } = createProposalRenderer({ proposalReviewVersion: ports.proposalReviewVersion, translate: readText, escapeHtml, icon, renderList });
+  const { explainWorkState, explainParentCompletion } = createGoalStateExplainer(readText);
   function renderReference(value: string, label = value): string {
     return ports.renderReference(value, label);
   }
 
-  const { renderStatus, renderActionStatus, renderVisibleGoalStatus, visibleGoalStatusIcon } = factories.status({ translate: goalsL, escapeHtml, icon });
+  const { renderStatus, renderActionStatus, renderVisibleGoalStatus, visibleGoalStatusIcon } = createStatusRenderer({ translate: readText, escapeHtml, icon });
 
   function sortGoals(items: WebGoalView[]): WebGoalView[] {
     return sortGoalTreeItems(items);
   }
 
-  const goalsTreeRenderer = factories.tree({
-    translate: goalsL, escapeHtml, icon, presentationLocale: currentLocale,
+  const goalsTreeRenderer = createTreeRenderer({
+    translate: readText, escapeHtml, icon, presentationLocale: currentLocale,
     renderStatus, renderActionStatus, renderVisibleGoalStatus, displayStatuses: GOAL_DISPLAY_STATUSES,
   });
-  const { renderGoalMomentum, renderMomentumPlaceholder, renderGoalKanban } = factories.momentum({
-    translate: goalsL, escapeHtml, currentLocale, icon, renderVisibleGoalStatus,
+  const { renderGoalMomentum, renderMomentumPlaceholder, renderGoalKanban } = createMomentumRenderer({
+    translate: readText, escapeHtml, currentLocale, icon, renderVisibleGoalStatus,
   });
-  const goalsRelationRenderer = factories.relation({ translate: goalsL, escapeHtml, icon });
+  const goalsRelationRenderer = createRelationRenderer({ translate: readText, escapeHtml, icon });
 
   function renderRelations(item: WebGoalView, view: TView, editable = true): string {
     return goalsRelationRenderer.renderRelations(item, view, editable);
   }
 
-  const { renderChildProgress, renderContractCoverage } = factories.context({
-    translate: goalsL, escapeHtml, icon, currentLocale,
+  const { renderChildProgress, renderContractCoverage } = createContextRenderer({
+    translate: readText, escapeHtml, icon, currentLocale,
     subsectionHeading, explainWorkState, explainParentCompletion,
   });
-  const { renderPolicyEditor } = factories.policy({ escapeHtml, icon });
+  const { renderPolicyEditor } = createPolicyRenderer({ escapeHtml, icon });
 
   return {
-    sectionHeading, renderFocusSectionDeck, renderGoalTreeProposalDecision, renderGoalTreeProposalList, explainWorkState, renderReference,
+    renderFocusSectionDeck, renderGoalTreeProposalDecision, renderGoalTreeProposalList, explainWorkState, renderReference,
     renderStatus, renderVisibleGoalStatus, visibleGoalStatusIcon, sortGoals, goalsTreeRenderer,
     renderGoalMomentum, renderMomentumPlaceholder, renderGoalKanban, renderRelations, renderChildProgress, renderContractCoverage,
     renderPolicyEditor,

@@ -40,14 +40,24 @@ for (const width of [1440, 390]) {
     assert.match(groups, /文档/);
 
     // The Goal page's card names the type as Pages declares it, and does not claim no plugin can read it.
-    const goal = await evaluate<string>(`fetch(${JSON.stringify(`/projects/${projectId}/api/goals/V1/document`)}).then(r => r.text())`);
-    const card = goal.slice(goal.indexOf("<h3>交付物</h3>"));
-    assert.match(card, /需求说明/);
-    assert.doesNotMatch(card.slice(0, 2000), /没有兼容插件/);
-    assert.match(card.slice(0, 2000), /<dd>文档<\/dd>/);
-    assert.doesNotMatch(card.slice(0, 2000), /io\.molis\.work\.pages\.document/);
-    // The Goal's overview says what it hands in, without opening 「完成要求」 (F6), and leads there.
-    assert.match(goal, /data-event-reader="requirements" data-goal-deliverables-entry><span>交付物<\/span><span>1 份<\/span>/);
+    await navigate(() => command("Page.navigate", { url: `${b.origin}/projects/${projectId}/goals/V1` }, sessionId));
+    const { goals } = b;
+    await b.openGoalWork();
+    if (await goals.evaluate("!document.querySelector('[data-goal-info]').open")) await goals.click("[data-goal-info] > summary");
+    await goals.waitFor("document.querySelector('[data-goal-deliverables-entry]')?.checkVisibility()");
+    assert.deepEqual(await goals.evaluate("[...document.querySelectorAll('[data-goal-deliverables-entry] span')].map(node => node.textContent)"), ["交付物", "1 份"]);
+    await goals.click("[data-goal-deliverables-entry]");
+    const card = "[data-event-reader-root] .artifact-embed";
+    await goals.waitFor(`document.querySelector('${card}')?.checkVisibility()`);
+    const content = await goals.evaluate<string>(`document.querySelector('${card}').innerText`);
+    assert.match(content, /需求说明/);
+    assert.doesNotMatch(content, /没有兼容插件/);
+    assert.equal(await goals.evaluate(`document.querySelector('${card} .artifact-facts dd').textContent`), "文档");
+    assert.doesNotMatch(content, /io\.molis\.work\.pages\.document/);
+    await goals.click(card + " h3 a[data-workbench-item-plugin=artifacts]");
+    const detail = "document.querySelector('[data-artifact-detail] [data-artifact-id]')";
+    await waitFor(`document.body.dataset.desktopSurface === 'artifacts' && ${detail}?.checkVisibility() && ${detail}.querySelector("h1")`, 15_000);
+    assert.equal(await evaluate(`JSON.parse(${detail}.querySelector(".artifact-reference-label input").value).version_uuid`), artifact.version_uuid);
 
     // Importing is the side panel's 资料 tab (specs/project-knowledge PMAT-14); its dialog has room around its content at every width.
     await evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'files' } }))");

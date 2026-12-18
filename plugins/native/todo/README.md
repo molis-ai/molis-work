@@ -16,6 +16,8 @@ Todo 把每件还要做的待办写成平台总览表的一行 `task`（`src/ove
 
 页面在自己的隔离框内绘制列表、详情与日期选择器。构建时 esbuild 从 `src/browser/factory.ts` 打成 `dist/client.mjs`，浏览器打开待办时按需加载。页面状态在一个 `TodoPage` 对象里（`page.ts`），列表、提醒、整理审阅、详情、快速输入各是一个部件，在启动时把自己的操作装到这个对象上；按钮是 `commands.ts` 里按顺序匹配的命令表；请求只经工作台的 `molisWorkRequest`（`request.ts`），不直接 `fetch`。Todo 与 Form 从公共 `platform/ui` 的 `UiPluginClientHost` 取实际字段，宿主同合同类型检查；`pluginId` 与 `pluginRoute` 来自 Manifest 和当前项目，`route` 只处理平台路径。esbuild 是包的直接开发依赖，版本与根相同；升级后的资源增长仍须按资源规则评审。
 
+列表是一个可多选的列表框（`role="listbox"` 加 `aria-multiselectable`，[select.ts](src/browser/select.ts)），整行是一个选项，平台的焦点程序管上下键和唯一的 Tab 停留位：Enter 或单击打开，Space 选中，Shift 加上下键或 Shift 点击选一段，⌘/Ctrl 点击加选（不开标签），⌘/Ctrl+A 全选，Esc 全部取消；→ 到这一行的完成按钮，在完成按钮上按上下键到相邻行的完成按钮。中键照旧在后面开标签。在行上勾完成（[complete.ts](src/browser/complete.ts)）先出勾，Todo 收下后，不再属于当前视图的行离开、相邻行补位、焦点到接替它的那一行，计数随之更新；Todo 拒绝时原行恢复为待办并说明，可以再勾一次。已完成、已取消和已归档的行加 `data-dimmed` 退后，行内按钮保持原样。从搜索、首页等外部打开一件待办，在它自己的标签里打开（视图声明 `accepts_objects`）。
+
 界面文字用 `todo.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)、[英文](locales/en.json)和[日文](locales/ja.json)词包，服务端和浏览器共用。
 
 - Contract: `@molis-ai/molis-work-contracts/platform/plugin`

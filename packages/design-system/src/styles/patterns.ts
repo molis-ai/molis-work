@@ -34,7 +34,7 @@ export const MARK_STYLES = `
  */
 export const COMPOSER_PATTERN_STYLES = `${MARK_STYLES}
   .mw-btn-group { display: inline-flex; gap: 1px; }
-  ${joined()} { border-radius: 0; }
+  ${joined()} { border-radius: var(--joined-radius, 0); }
   ${joined(":first-child")} { border-start-start-radius: ${RADIUS}; border-end-start-radius: ${RADIUS}; }
   ${joined(":last-child")} { border-start-end-radius: ${RADIUS}; border-end-end-radius: ${RADIUS}; }
   .mw-btn-group > :focus-visible, .mw-btn-group > * > :focus-visible { position: relative; z-index: 1; }

@@ -61,7 +61,7 @@ async function navHome(t: TestContext) {
 }
 
 const escaped = (pluginId: string) => pluginId.replaceAll(".", "\\.");
-/** The surface a project draws a package's stage under: its installation's build (`app-…`), never its plugin id (BL-586). */
+/** Resolve the surface from its live installation in the current project (BL-586). */
 const packageSurface = (html: string, pluginId: string) => stagesOf(html).find(stage => stage.plugin_id === pluginId)?.surface;
 /** The switcher's entry a project page draws for a package (its button in the tile), or none. */
 const entryOf = (html: string, pluginId: string) => {
@@ -73,7 +73,7 @@ const groupOf = (html: string, pluginId: string) => new RegExp(`data-plugin-tile
 const directoryEntry = (html: string, pluginId: string) => (JSON.parse(/<script type="application\/json" data-plugin-directory>(.*?)<\/script>/su.exec(html)?.[1] ?? "[]") as { id: string; icon: string }[])
   .find(entry => entry.id === pluginId);
 const surfaceOf = (entry: string) => /data-work-surface-open="([^"]+)"/u.exec(entry)?.[1];
-const stagesOf = (html: string) => [...html.matchAll(/<section class="desktop-work-surface plugin-stage-shell" data-work-surface="([^"]+)"[^>]* data-installed-plugin="([^"]+)" data-plugin-page-source="([^"]+)"[^>]* data-deferred-surface hidden><script type="application\/json" data-plugin-document>/gu)]
+const stagesOf = (html: string) => [...html.matchAll(/<section class="desktop-work-surface plugin-stage-shell" data-work-surface="([^"]+)"[^>]* data-installed-plugin="([^"]+)" data-plugin-page-source="([^"]+)"[^>]* data-deferred-surface hidden>/gu)]
   .map(match => ({ surface: match[1]!, plugin_id: match[2]!, source: match[3]!.replaceAll("&amp;", "&") }));
 /** A stage frames the page of the exact installation that drew it (SCS-11): the project's. */
 const assertStageSource = (source: string, page: string) => {
@@ -241,7 +241,7 @@ test("RAC-2621.3 the framed page carries the project page's policy and a project
   assert.match(framed.headers.get("content-security-policy") ?? "", /frame-ancestors 'self'/u, "only this origin frames it");
   assert.equal(framed.headers.get("x-frame-options"), "SAMEORIGIN");
   const stage = stagesOf((await h.page(h.projectPath)).text).find(item => item.plugin_id === PACKAGE_PLUGIN_ID);
-  assert.ok(stage, "the project carries the package stage as an inert document");
+  assert.ok(stage, "the project defers this installation until its stage opens");
   assertStageSource(stage.source, `${h.projectPath}plugins/${PACKAGE_PLUGIN_ID}`);
   const chrome = locateTestChrome();
   await t.test("the workbench mounts the signed package's real controls in an opaque document", { skip: !chrome }, async check => {

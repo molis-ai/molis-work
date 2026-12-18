@@ -117,12 +117,16 @@ export { ManagedProjectDeletion, type ProjectDeletionCleanupPorts } from "./mana
 export { ProjectDeletionService, type ProjectDeletionPorts } from "./project-deletion-service.js";
 export { ProjectDeletedHooks, WORK_RECORDS_PRIORITY, projectDeletedHooksFor, type ProjectDeletedOwner, type ProjectDeletedPort } from "./project-deleted-hooks.js";
 export { homeProjectOwners } from "./project-deleted-owners.js";
-export { closeHomeEvaluation, evaluationForHome } from "./evaluation-host.js";
+export { closeHomeEvaluation, evaluationForHome } from "./evaluation/host.js";
+export { answerInRoom, type RoomModel } from "./evaluation/room.js";
+export { evaluationBench } from "./evaluation/bench.js";
+export { evaluationJudge } from "./evaluation/judge.js";
 export { ownerLabel } from "./web-project-deletion.js";
 export {
   BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY, PLATFORM_PLUGIN_REGISTRATIONS,
   catalogProblems, projectRuntimeDeclarations, requiredCompanions, type ProjectRuntimeDeclaration,
 } from "./plugin-registry.js";
+export { preinstalledIcons } from "./preinstalled-packages.js";
 export { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
 export { exists } from "./file-reads.js";
 export type { CreateMolisWorkProjectInput } from "./project-catalog-contract.js";
@@ -171,7 +175,6 @@ export { readKeptPackage } from "./plugin-package.js";
 
 export { PluginPackageStore } from "./plugin-package-store.js";
 export { HomeConsentLedger } from "./home-plugin-store.js";
-export { installedStageSection } from "./workbench-renderer.js";
 export { createPluginConnectionsPort, mayUseInstallationSlot, pluginSlotScope, sourceAccountRequests, type SourceAccountCall } from "./connectors/access.js";
 export { sourceAccountClientFor } from "./connectors/access.js";
 export { createConnectorSourcePort } from "./plugin-source-pull-service.js";
@@ -231,6 +234,7 @@ export { buildMolisWorkWebView, cachedMolisWorkWebView, type MolisWorkWebViewCac
 export { declaredStageRequests } from "./project-stage-data.js";
 export { developerMode } from "./developer-mode.js";
 export { hostCompleteText, hostTextGeneration, textModelAvailability, type HostCompleteText, type HostTextGeneration, type HostTextOptions, type HostTextReceipt, type HostTextRequestOptions } from "./host-complete-text.js";
+export { hostJudgment } from "./host-judgment.js";
 // Context-driven interaction: the judgment service and the readers of what a page claims, for the tests that drive them (new tests import the entry).
 export { createContextualJudgmentService, type ContextualJudgmentPorts, type ContextualJudgmentService } from "./contextual/judgment-service.js";
 export { readJudgeRequest, readLanding } from "./contextual/contextual-request.js";
@@ -289,7 +293,7 @@ export { QUESTION_CARD_TYPES, hostReferenceKinds, pluginReferenceKinds, projectR
 export { referenceKindsPort } from "./agent-reference-kinds.js";
 export { agentReviewActions, agentReviewProvider, handleAgentReviewHttp, handleUnscopedAgentReviews, type AgentReviewHttpPorts } from "./agent-review-http.js";
 export { commandTierActions, type CommandTierState } from "./command-tier-entry.js";
-export { captureRuntimeStageOwner, renderProjectRuntimeStages, type ProjectPluginSurfacePorts } from "./project-plugin-stages.js";
+export { captureRuntimeStageOwner, renderProjectRuntimeStages } from "./project-plugin-stages.js";
 export { rereadSurfaceFallback } from "./surface-home-open.js";
 export { handleProjectPluginHttp, type ProjectPluginHttpPorts } from "./project-plugin-http.js";
 export { handlePluginTrustHttp } from "./plugin-trust-http.js";
@@ -494,7 +498,7 @@ export { residentHostAddress } from "./resident-host-request.js";
 export { webEntryDoor, webEntryProvider, type WebEntryDoor, type WebEntryCall } from "./web-entry-actions.js";
 export { createHostObservation, observationPluginDataCleared, runtimeObservationCoverage, type HostObservation } from "./observation-host.js";
 export { dueWakeupRecord, partitionLifecycleRecords, pluginStartNotices } from "./partition-observation.js";
-export { registerEvaluationReplayScenario, type HostEvaluationOwner } from "./evaluation-host.js";
+export { registerEvaluationReplayScenario, type HostEvaluationOwner } from "./evaluation/host.js";
 export type { GrantChangedBy } from "./observation-grants.js";
 export { observationShellDoor } from "./observation-shell-entry.js";
 export { contextOnboardingActions, contextOnboardingProvider } from "./context-onboarding-actions.js";
@@ -503,7 +507,7 @@ export { assertReadOnlyToolArgv, createHostSessionsPorts, type HostSessionsOptio
 export { createSourcePullPort, type SourcePullPortOptions } from "./plugin-source-pull-service.js";
 export { offerProjectAutomation } from "./automation-proactive.js";
 // A project's installed packages as pages and calls (47-1: the platform's).
-export { codeClientKey, codeClientRequest, handleInstalledPluginHttp, installedCodeClient, installedPluginStages, type InstalledPluginHttpOptions } from "./project-plugin-http.js";
+export { codeClientKey, codeClientRequest, handleInstalledPluginHttp, installedCodeClient, type InstalledPluginHttpOptions } from "./project-plugin-http.js";
 export { overviewReadProvider, type OverviewReadPorts } from "./overview-actions.js";
 export { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary } from "./partition-platform-services.js";
 export { assistantSettingActions, assistantSettingOwner } from "./assistant/assistant-settings-actions.js";
@@ -521,7 +525,7 @@ export { STUDIO_SANDBOX_DIRECTORY } from "./plugin-studio-sandbox-folder.js";
 export { EXTENSION_HOST_LOG_LINE_CHARS, extensionHostStderrLines } from "./extension-host/stderr-lines.js";
 export { readCodePackage, type CodePackage } from "./code-package.js";
 export { builtinCodeDefinition, codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
-export { assertCodeRoots, BUILTIN_PLUGINS_DIRECTORY, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, linuxIsolatedLaunch, protectedLocalRoots, seatbeltProfile, type ExtensionHostLaunch, type ExtensionHostLaunchOptions, type LinuxNetworkSandbox, type LocalAccessPolicy } from "./extension-host/launch.js";
+export { assertCodeRoots, PREINSTALLED_PLUGINS_DIRECTORY, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, linuxIsolatedLaunch, protectedLocalRoots, seatbeltProfile, type ExtensionHostLaunch, type ExtensionHostLaunchOptions, type LinuxNetworkSandbox, type LocalAccessPolicy } from "./extension-host/launch.js";
 export { runRefreshAction } from "./refresh-action.js";
 export { mcpToolEffect } from "./connectors/outbound-mcp.js";
 export {

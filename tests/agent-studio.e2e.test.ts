@@ -26,8 +26,10 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import test from "node:test";
 import {
+  bindActionClient,
   LOCAL_PERSON_ACTOR_ID,
   PERSONAL_SPACE_PROJECT_ID,
+  pinProvider,
   type ActionAudience,
   type ActionCallContext,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -43,6 +45,7 @@ import {
   PLUGIN_STUDIO_AGENT_OWNER,
   PLUGIN_STUDIO_STANDARDS_PROMPT_ID,
   PLUGIN_STUDIO_PROVIDER_ID,
+  pluginStudioActions,
   StudioDrafts,
   type StudioDraft,
   type StudioSandboxCall,
@@ -53,7 +56,7 @@ import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { packageManifest } from "./fixtures/code-package.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
-import { asideReply } from "./fixtures/ending-review.js";
+import { asideReply } from "./fixtures/background-calls.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { operate, operationsOf, person } from "./fixtures/home-sandbox.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -606,4 +609,43 @@ test("SLIM-17 3b Studio UI builds, runs live srcdoc sandbox_preview, resets (C-0
   assert.deepEqual(await studioCall<{ removed: boolean }>("plugin_builder.drafts.delete", { build_uuid: draft.build_uuid }), { removed: true });
   const stillRunning = await operate(projectActions, projectCaller, ops, "notes.list", {}) as string[];
   assert.deepEqual(stillRunning, ["from installed plugin"], "installed plugin keeps running after draft deletion");
+});
+
+test("Studio preview mounts only the default function exported by client.mjs", async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { localHost, homeDirectory, navigate, command, sessionId, origin, waitFor, evaluate } = browser;
+  assert.ok(localHost);
+  const actions = bindActionClient(localHost.homeActionClient(), homePersonCaller);
+  const studio = pinProvider(pluginStudioActions, PLUGIN_STUDIO_PROVIDER_ID);
+  const { draft } = await actions.invoke(studio.create, { title: "Preview entry" });
+  const drafts = new StudioDrafts(homeDirectory, () => partitionRoot(homeDirectory, PERSONAL_SPACE_PROJECT_ID));
+  const client = join(drafts.folders(draft.build_uuid).draft, "src/client.ts");
+  const frame = await pluginFrameBrowser(t, browser, "studio-sandbox", undefined, "[data-studio-sandbox-frame]");
+
+  async function preview(declaration: string) {
+    await writeFile(client, `function mount(host) { host.root.append("Called"); }\n${declaration}`);
+    const input = { build_uuid: draft.build_uuid };
+    const build = await actions.invoke(studio.build, input);
+    assert.ok(build.ok, JSON.stringify(build.errors));
+    const result = await actions.invoke(studio.sandboxPreview, input);
+    assert.ok(result.ok && result.has_client && result.preview_url, JSON.stringify(result.problems));
+    const url = origin + result.preview_url;
+    await navigate(() => command("Page.navigate", { url }, sessionId));
+    await waitFor("document.body.dataset.studioSandboxReady || document.body.dataset.studioSandboxError");
+    return {
+      ready: await evaluate("document.body.dataset.studioSandboxReady"),
+      text: await frame.evaluate("document.querySelector('[data-studio-sandbox-root]').textContent"),
+    };
+  }
+
+  assert.deepEqual({
+    defaultFunction: await preview("export default mount;"),
+    namedFunction: await preview("export { mount };"),
+    defaultObject: await preview("export default { mount };"),
+  }, {
+    defaultFunction: { ready: "mounted", text: "Called" },
+    namedFunction: { ready: "loaded", text: "" },
+    defaultObject: { ready: "loaded", text: "" },
+  });
 });

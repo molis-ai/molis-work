@@ -205,7 +205,8 @@ export const CODING_STYLES = `
 }
 [data-coding-goal-dialog] [data-coding-goal-list] .mw-dir-row.is-selected::before { content:none; }
 .coding-workspace svg { width:12px; height:12px; margin-right:4px; }
-.coding-turns { overflow-anchor:none; overscroll-behavior:contain; }
+/* Tab and return-to-opener must leave room for the floating jump button. */
+.coding-turns { overflow-anchor:none; overscroll-behavior:contain; scroll-padding-block-end:64px; }
 /* A long session keeps dozens of rounds in the page. Rounds out of view skip layout and paint, and remember their last
    size, so drawing earlier rounds while scrolling does not relayout every round already there. */
 .coding-turns > [data-run] { content-visibility:auto; contain-intrinsic-size:auto 480px; }
@@ -652,13 +653,13 @@ ${CODING_PLAN_PROGRESS_STYLES}
 .coding-children[data-layout=compare] .coding-child-result > .coding-turn { max-height:420px; overflow:auto; }
 .coding-child { padding:12px; border:1px solid var(--line); border-radius:12px; background:var(--paper); animation:craft-rise var(--dur-move) var(--ease-quint); }
 .coding-child[data-state=running] { border-color:color-mix(in srgb,var(--blue) 35%,var(--line)); }
-.coding-child-head { display:flex; align-items:center; gap:8px; min-width:0; }
+.coding-child-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; }
 .coding-child-mark { display:inline-flex; width:16px; justify-content:center; color:var(--faint); flex:none; }
 .coding-child-mark svg { width:14px; height:14px; }
 .coding-child[data-state=completed] .coding-child-mark { color:var(--green); }
 .coding-child[data-state=failed] .coding-child-mark { color:var(--red); }
 .coding-child-role { font-size:13px; font-weight:600; color:var(--ink); white-space:nowrap; }
-.coding-child-state { font-size:12px; color:var(--muted); white-space:nowrap; }
+.coding-child-state { font-size:12px; color:var(--muted); }
 .coding-child[data-state=running] .coding-child-state { color:var(--blue); }
 .coding-child-meta { margin-left:auto; font-size:11px; color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .coding-child-task { margin:4px 0 4px 24px; font-size:13px; color:var(--ink-soft,var(--ink)); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -671,7 +672,7 @@ ${CODING_PLAN_PROGRESS_STYLES}
 .coding-child-result > .coding-turn { max-width:none; margin:8px 0 0; padding:12px; border-left:2px solid var(--line); font-size:13px; }
 .coding-child-error { margin:8px 0 0 24px; font-size:12px; color:var(--red); }
 .coding-child-changed { margin:8px 0 0 24px; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
-.coding-child-foot { display:flex; gap:8px; margin:8px 0 0 24px; }
+.coding-child-foot { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 0 24px; }
 .coding-child-foot:empty { display:none; }
 .coding-child-foot .mw-btn { height:26px; min-height:26px; padding:0 12px; font-size:12px; border:1px solid var(--line); }
 .coding-child-result > summary { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; width:auto; max-width:100%; }

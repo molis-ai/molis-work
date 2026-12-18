@@ -305,19 +305,19 @@ test("SLIM-05 the observation block's steps run after every other step, also whe
   await withHome(async ({ home }) => {
     t.after(() => releaseHeldHomeSqlite(home));
     const blockSteps = HOME_DATABASE_TABLES.filter(tables => tables.block === "observation").map(tables => tables.forgetProject!.id);
-    assert.deepEqual(blockSteps, ["observation", "evaluation"]);
+    assert.deepEqual(blockSteps, ["observation-holds", "observation", "evaluation"]);
     const tail = () => projectDeletedHooksFor(home).owners().slice(-blockSteps.length);
     const late = projectDeletedHooksFor(home).register(recorder("test-registered-later").owner);
     try {
       assert.deepEqual(tail().map(owner => [owner.id, owner.priority]), blockSteps.map(id => [id, WORK_RECORDS_PRIORITY]));
       const observation = createHostObservation(home);
-      evaluationForHome(home, () => { throw new Error("no client in this test"); });
+      evaluationForHome(home, { clientFor: () => { throw new Error("no client in this test"); } });
       try {
         const owners = projectDeletedHooksFor(home).owners();
         assert.deepEqual(owners.slice(-blockSteps.length).map(owner => [owner.id, owner.priority]), blockSteps.map(id => [id, WORK_RECORDS_PRIORITY]),
           "the running services' steps keep the last place");
         assert.ok(owners.slice(0, -blockSteps.length).every(owner => (owner.priority ?? 0) < WORK_RECORDS_PRIORITY));
-      } finally { observation.close(); closeHomeEvaluation(home); }
+      } finally { observation.close(); await closeHomeEvaluation(home); }
     } finally { late(); }
   });
 });

@@ -16,7 +16,7 @@ import { MessageChannel, Worker, type MessagePort } from "node:worker_threads";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, isActionErrorKind, isActionRecovery, isPlatformTextKey, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { currentPluginInvocation, isPluginRaised, platformRefusal, pluginRaised, refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation, isPluginRaised, platformRefusal, pluginRaised } from "@molis-ai/molis-work-plugin-runtime";
 import type { FromRelay, RelayStart } from "./host-relay.js";
 import { releaseChannelHandles, resolveLiveHandle, sendDatabaseBridges } from "./host-adapters.js";
 import { Mailslot } from "./mailslot.js";
@@ -42,30 +42,46 @@ export const EXTENSION_HOST_SILENCE_MS = 30_000;
 /** The members of a definition the Host calls as the plugin's activation rather than as one call. */
 const ACTIVATION_MEMBERS = ["start", "stop", "health", "syncProjection"] as const;
 
-// A Host refusal a plugin was handed and throws on unchanged is the Host's own again: the platform's, or the owner whose door attributed it.
-// Held, not weakly referenced: once sent nothing else on the Host keeps it, and a collection before the plugin answers would lose its words.
-// The oldest give way past the bound; a ref that is gone reads as the kind's shared sentence, never as anything the plugin chose.
-const SENT_REFUSALS_KEPT = 4096;
-const sentRefusals = new Map<string, ActionError>();
-platformErrorsAs(error => {
-  // What arrived from a plugin's own code is not the Host's to vouch for, unless a door attributed it to its owner.
-  if (!(error instanceof ActionError) || isPluginRaised(error) && !refusingActivation(error)) return undefined;
+// A Host refusal a plugin was handed and throws on unchanged is the Host's own again. Each running worker holds its own
+// bounded refusal table (so one noisy plugin cannot evict another plugin's refs), refs are scoped to the call they were
+// issued in and cleared when that call or worker ends, and every restore consumes the ref once. A refusal that originated
+// in any plugin's code — even when another plugin's door attributed it — never receives a `platform_ref`.
+const SENT_REFUSALS_PER_PLUGIN = 512;
+const ANSWERED_FAILURE = Symbol.for("molis.work.answeredFailure");
+/** Direct `sendError`/`receiveError` calls outside a plugin channel (unit tests); isolated from every plugin channel. */
+const standaloneRefusals = new Map<string, ActionError>();
+
+function matchesRefusal(original: ActionError, sent: { readonly code?: unknown; readonly text_key?: unknown }): boolean {
+  return original.code === sent.code
+    && (original.text_key ?? undefined) === (typeof sent.text_key === "string" && sent.text_key || undefined);
+}
+
+platformErrorsAs((error, scope) => {
+  // What arrived from a plugin's own code — even when another plugin's door attributed it — is never the Host's to vouch for.
+  if (!(error instanceof ActionError) || isPluginRaised(error)) return undefined;
+  if (scope instanceof HostCall) return scope.owner.issueRefusal(error, scope);
   const ref = randomBytes(16).toString("base64url");
-  sentRefusals.set(ref, error);
-  if (sentRefusals.size > SENT_REFUSALS_KEPT) sentRefusals.delete(sentRefusals.keys().next().value!);
+  standaloneRefusals.set(ref, error);
+  if (standaloneRefusals.size > SENT_REFUSALS_PER_PLUGIN) standaloneRefusals.delete(standaloneRefusals.keys().next().value!);
   return ref;
-}, (ref, sent) => {
-  const original = sentRefusals.get(ref);
-  if (!original || original.code !== sent.code || (original.text_key ?? undefined) !== (sent.text_key || undefined)) return undefined;
-  return refusingActivation(original) ? original : platformRefusal(original);
+}, (ref, sent, scope) => {
+  if (scope instanceof HostCall) return scope.owner.consumeRefusal(ref, sent, scope);
+  const original = standaloneRefusals.get(ref);
+  if (!original || !matchesRefusal(original, sent)) return undefined;
+  standaloneRefusals.delete(ref);
+  return platformRefusal(original);
 });
 
-/** A route body a plugin answered with that names a Host refusal it was handed (`platform_ref`): that refusal, as the Host raised it. */
+/**
+ * Restore and consume a standalone `platform_ref` (outside a worker channel). Worker route answers are restored and
+ * consumed directly on the plugin's channel in `PluginChannel` before the call's scope ends (`ANSWERED_FAILURE`).
+ */
 export function restoredPlatformRefusal(body: unknown): ActionError | undefined {
   if (!isRecord(body) || typeof body.platform_ref !== "string") return undefined;
-  const original = sentRefusals.get(body.platform_ref);
-  return original && original.code === body.code && (original.text_key ?? undefined) === (typeof body.text_key === "string" && body.text_key || undefined)
-    ? original : undefined;
+  const original = standaloneRefusals.get(body.platform_ref);
+  if (!original || !matchesRefusal(original, body)) return undefined;
+  standaloneRefusals.delete(body.platform_ref);
+  return platformRefusal(original);
 }
 
 // A plugin's error with a code is an `ActionError` here, as it would be in process; its kind is the plugin's, as it would be too. No door
@@ -89,7 +105,7 @@ sendLifetimesAs(handleLifetime);
 
 const refused = (message: string) => new ActionError("extension_host.call_refused", message, { kind: "forbidden", text_key: "common.error.forbidden" });
 /** A call into a plugin instance that is not running, or that stopped while the call ran. */
-export const pluginStopped = (plugin_uuid: string) => new ActionError("extension_host.plugin_stopped", "The plugin stopped", { text_key: "common.error.plugin-unavailable", kind: "unavailable", details: { plugin_uuid } });
+export const pluginStopped = (plugin_uuid: string) => platformRefusal(new ActionError("extension_host.plugin_stopped", "The plugin stopped", { text_key: "common.error.plugin-unavailable", kind: "unavailable", details: { plugin_uuid } }));
 
 /** Which plugin an instance runs, for what the person and the logs are told about it. */
 export interface ExtensionHostPlugin {
@@ -142,9 +158,10 @@ const calling = new AsyncLocalStorage<HostCall>();
 class HostCall {
   readonly token = randomBytes(16).toString("base64url");
   readonly invocation = currentPluginInvocation();
+  readonly channel: string;
   readonly #parent = calling.getStore();
   #context = AsyncLocalStorage.snapshot();
-  constructor(readonly channel: string) {}
+  constructor(readonly owner: PluginChannel) { this.channel = owner.plugin; }
   /** The activation's context is the one of its latest lifecycle call. */
   renew(): void { this.#context = AsyncLocalStorage.snapshot(); }
   /** Run a call the plugin made back, in this call's Host context. */
@@ -169,10 +186,12 @@ interface PluginChannelHost {
 class PluginChannel {
   readonly calls = new Map<string, HostCall>();
   readonly kept = new Set<HostCall>();
+  readonly refusals = new Map<string, { readonly error: ActionError; readonly call: HostCall }>();
   readonly activation: HostCall;
   readonly peer: Peer<HostCall>;
   loading?: { resolve(definition: PluginDefinition): void; reject(error: unknown): void };
   idle?: { lastUsed: number; hasResults(): boolean; unload(): Promise<void> };
+  #activationCalls = 0;
   #syncWatches = 0;
   #syncTimer?: ReturnType<typeof setTimeout>;
 
@@ -183,6 +202,16 @@ class PluginChannel {
       send: message => this.host.send({ t: "to_worker", plugin, message }),
       next: () => this.host.next(plugin),
       scope: () => this.#call(),
+      defaultScope: () => this.activation,
+      receiveResult: (value, binding) => {
+        if (isRecord(value) && typeof value.status === "number" && value.status >= 400 && isRecord(value.body) && typeof value.body.platform_ref === "string") {
+          const original = binding ? this.consumeRefusal(value.body.platform_ref, value.body, binding) : undefined;
+          const { platform_ref: _ref, ...clean } = value.body;
+          value.body = clean;
+          if (original) Object.defineProperty(value, ANSWERED_FAILURE, { value: original });
+        }
+        return value;
+      },
       accept: (call, entry) => {
         const current = this.calls.get(call.token);
         if (!current) throw refused("The call this plugin made is not one of its live calls");
@@ -197,7 +226,7 @@ class PluginChannel {
       // The Host blocks only on what must stay synchronous: an `async` function's caller gets a promise anyway.
       waitsOnAsync: false,
       startSyncWatch: () => this.#startSyncWatch(),
-      syncRequired: () => new ActionError("actions.async_required", "Availability checks must be synchronous", { text_key: "common.error.internal" }),
+      syncRequired: () => platformRefusal(new ActionError("actions.async_required", "Availability checks must be synchronous", { text_key: "common.error.internal" })),
       adapt: () => { throw refused("A plugin cannot send a Host service"); },
       resolveHandle: token => resolveLiveHandle(this.plugin, token),
     });
@@ -210,12 +239,33 @@ class PluginChannel {
       // as it is encoded; dropped first, a function in that value would be held until the plugin stops.
       const end = () => setImmediate(() => {
         this.kept.delete(kept);
+        this.dropCallRefusals(kept);
         this.peer.table.drop(kept);
         if (this.idle) this.idle.lastUsed = Date.now();
       });
       Promise.resolve(until).then(end, end);
       return kept;
     };
+  }
+
+  issueRefusal(error: ActionError, call: HostCall): string {
+    const ref = randomBytes(16).toString("base64url");
+    this.refusals.set(ref, { error, call });
+    if (this.refusals.size > SENT_REFUSALS_PER_PLUGIN) this.refusals.delete(this.refusals.keys().next().value!);
+    return ref;
+  }
+
+  consumeRefusal(ref: string, sent: { readonly code?: unknown; readonly text_key?: unknown }, scope: HostCall): ActionError | undefined {
+    const entry = this.refusals.get(ref);
+    if (!entry) return undefined;
+    if (entry.call !== scope && !this.kept.has(entry.call)) return undefined;
+    if (!matchesRefusal(entry.error, sent)) return undefined;
+    this.refusals.delete(ref);
+    return platformRefusal(entry.error);
+  }
+
+  dropCallRefusals(call: HostCall): void {
+    for (const [ref, entry] of this.refusals) if (entry.call === call) this.refusals.delete(ref);
   }
 
   /** Reset the non-blocking silence timer when the worker sends a message while a `requireSynchronous` call is in flight. */
@@ -257,13 +307,14 @@ class PluginChannel {
   }
 
   /** A fresh call: its functions are dropped, and its token refused, once it is over. */
-  #hostCall(): HostCall { return new HostCall(this.plugin); }
+  #hostCall(): HostCall { return new HostCall(this); }
 
   #call(): CallScope<HostCall> {
     const call = this.#hostCall();
     this.calls.set(call.token, call);
     const end = () => {
       this.calls.delete(call.token);
+      this.dropCallRefusals(call);
       this.peer.table.drop(call);
       if (this.idle) this.idle.lastUsed = Date.now();
     };
@@ -272,7 +323,13 @@ class PluginChannel {
 
   activationScope = (): CallScope<HostCall> => {
     this.activation.renew();
+    this.#activationCalls += 1;
+    let ended = false;
     return { token: this.activation.token, binding: this.activation, end: () => {
+      if (ended) return;
+      ended = true;
+      this.#activationCalls = Math.max(0, this.#activationCalls - 1);
+      if (this.#activationCalls === 0) this.dropCallRefusals(this.activation);
       if (this.idle) this.idle.lastUsed = Date.now();
     } };
   };
@@ -600,6 +657,7 @@ export class ExtensionHost {
     channel.peer.fail(error);
     for (const call of channel.calls.values()) channel.peer.table.drop(call);
     channel.calls.clear();
+    channel.refusals.clear();
     releaseChannelHandles(channel.plugin);
   }
 }

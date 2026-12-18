@@ -34,6 +34,29 @@ test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved
   assert.equal(await side.evaluate(`document.querySelector('${create}').textContent.trim()`), pageText("en", "lingguang")("lingguang.action.capture"));
   await side.click("[data-lingguang-id]");
   await side.waitFor(`document.querySelector('[data-lingguang-body]').value === ${JSON.stringify(text)}`);
+  // The end of the action bar can be wider than a side pane. Scrolling it must not move the editor.
+  const bar = "[data-lingguang-stage-workspace] > .plugin-stage-detail-bar";
+  const editorLeft = "document.querySelector('[data-lingguang-body]').getBoundingClientRect().left";
+  const before = await side.evaluate<number>(editorLeft);
+  const point = await side.point("[data-lingguang-back]");
+  await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...point }, sessionId);
+  await command("Input.dispatchMouseEvent", { type: "mouseWheel", ...point, deltaX: 1200, deltaY: 0 }, sessionId);
+  await side.waitFor(`(() => {
+    const actions = document.querySelector('${bar}'), end = actions.querySelector('[data-lingguang-discard-current]');
+    const r = end.getBoundingClientRect();
+    return r.right <= innerWidth && r.left >= 0 && end.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  })()`);
+  assert.equal(await side.evaluate(editorLeft), before);
+  await side.evaluate("document.querySelector('[data-lingguang-back]').focus()", undefined, "person");
+  await side.waitFor("document.activeElement.matches('[data-lingguang-back]')");
+  for (let count = 0; count < 10 && !await side.evaluate("document.activeElement.matches('[data-lingguang-todo]')"); count++) {
+    for (const type of ["rawKeyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }, sessionId);
+  }
+  await side.waitFor(`(() => {
+    const el = document.activeElement, r = el.getBoundingClientRect();
+    return el.matches('[data-lingguang-todo]') && r.left >= 0 && r.right <= innerWidth;
+  })()`);
+  assert.equal(await side.evaluate(editorLeft), before);
   await side.click("[data-lingguang-back]");
   await side.waitFor("document.querySelector('[data-lingguang-id]').checkVisibility()");
 });

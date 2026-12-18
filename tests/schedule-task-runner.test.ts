@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import test, { type TestContext } from "node:test";
 import { homePrompts } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { createOwnScheduleJobs, scheduleActions, SCHEDULE_ACTION_PERMISSIONS, SCHEDULE_PLUGIN_ID, getScheduleConversationTask } from "@molis-ai/molis-work-plugin-schedule";
+import { createOwnScheduleJobs, scheduleActions, SCHEDULE_ACTION_PERMISSIONS, SCHEDULE_PLUGIN_ID, getScheduleConversationTask, scheduledTaskRunner } from "@molis-ai/molis-work-plugin-schedule";
 import { evaluationActions, type EvaluationRunView } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { observationActions, type ObservationQueryOutput } from "@molis-ai/molis-work-contracts/services/observation";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
@@ -17,7 +17,7 @@ import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 import { openTestHome } from "./fixtures/test-home.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { asideReply } from "./fixtures/ending-review.js";
+import { asideReply } from "./fixtures/background-calls.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { observed } from "./fixtures/observation-block.js";
 import { fireScheduleDue, openScheduleDatabase } from "./fixtures/schedule-runtime.js";
@@ -207,4 +207,17 @@ test("SYS-15-S7/A3: disabling Schedule during the actual model request cancels i
   assert.deepEqual(f.task().turns, before);
   assert.deepEqual(await taskRecords(f), []);
   assert.equal(createLocalFeedApplication(f.store.db).snapshot(f.project.project_id).feed_items.length, 0);
+});
+
+test("Schedule task runner reports actions.unavailable without reconnect recovery when background agent service is absent", async () => {
+  const runner = scheduledTaskRunner(undefined);
+  await assert.rejects(
+    () => runner.run({ task_id: "task-1", title: "Daily brief", instructions: "Summarize updates", history: [] }),
+    (error: unknown) => {
+      assert.equal((error as { code?: string }).code, "actions.unavailable");
+      assert.equal((error as { text_key?: string }).text_key, "common.error.unavailable");
+      assert.equal((error as { recovery?: string }).recovery, undefined, "missing local agent service must not offer reconnect");
+      return true;
+    },
+  );
 });

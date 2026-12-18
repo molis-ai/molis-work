@@ -26,6 +26,8 @@ export const TOUCH_TARGET_STYLES = `
     ${ASSIST} :is(.assistant-popover, .assistant-next-row, .assistant-context-strip, .assistant-panel) :is(button:not(.assistant-inline-object), summary, a[href]:not(.assistant-link), input:not([type=checkbox], [type=radio]), select, textarea) { min-width: 44px; min-height: 44px; }
     ${ASSIST} :is(.assistant-popover, .assistant-next-row, .assistant-context-strip, .assistant-panel) .mw-check-row { min-height: 44px; }
     ${ASSIST} .assistant-head { height: 52px; }
+    /* The 44px target grows 8px on either side of the 28px key. Take that space from its lower margin. */
+    ${ASSIST} .assistant-jump { margin-bottom: 4px; }
     /* At 44px the key is no longer a small part: it comes back without overshooting (POLISH-35). */
     ${ASSIST} .assistant-head .dock-window-action { width: 44px; height: 44px; transition-timing-function: var(--ease-quint); }
     ${ASSIST} .info-tab { height: 44px; }

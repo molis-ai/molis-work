@@ -1,5 +1,6 @@
 import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { stepRow } from "../run-parts.js";
 import { el } from "../dom.js";
 import { phaseRing, toInput } from "./helpers.js";
 import type { Page } from "./page.js";
@@ -9,7 +10,7 @@ const SVG = "http://www.w3.org/2000/svg";
 
 /** The next steps the Host offers after the latest round; the focused one keeps the focus when the row is redrawn. */
 export function renderNextSteps(page: Page, all: readonly RunView[]) {
-  const { q } = page, row = q("[data-coding-steps]"), next = all.at(-1)?.next_html || "";
+  const { q } = page, row = q("[data-coding-steps]"), next = stepRow(all.at(-1)?.next_steps);
   if (row.dataset.html === next) return;
   const at = document.activeElement as HTMLElement | null, had = Boolean(at && row.contains(at)), stepId = at?.dataset.ixStepId;
   row.innerHTML = next;

@@ -1,4 +1,5 @@
-import type { FailureFacts } from "../timeline-words.js";
+import type { FailureFacts } from "../failure-words.js";
+import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { listArg, format, renderTaskAttemptBudget, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AgentRunUsage, AgentSubagentBudgetView, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -25,7 +26,6 @@ export interface Child {
   readonly activity?: readonly Activity[];
   readonly usage?: ChildUsage;
   readonly result?: string;
-  readonly result_html?: string;
   readonly error?: string;
   readonly error_code?: string;
   readonly stop_category?: FailureFacts["stop_category"];
@@ -84,8 +84,7 @@ const failureLine = (panel: Panel, child: Child) => {
 const resultBox = (child: Child) => {
   const body = el("div");
   body.className = "coding-turn";
-  if (child.result_html) setContentHtml(body, child.result_html);
-  else body.textContent = child.result ?? "";
+  setContentHtml(body, renderRichText(child.result));
   return body;
 };
 

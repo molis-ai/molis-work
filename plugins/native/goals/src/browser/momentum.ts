@@ -1,14 +1,13 @@
-import type { UiPageFragmentResponse } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { ReadGoalView } from "./workbench.js";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { elementOf } from "./dom.js";
 import { type CanvasView, momentumViewport } from "./momentum-viewport.js";
-import type { GoalCollection, Route, SetWorkspaceMode } from "./types.js";
+import type { GoalCollection, SetWorkspaceMode } from "./types.js";
 
 export interface MomentumHost {
   readonly workspace: HTMLElement;
   readonly documentCollection: GoalCollection;
-  readonly route: Route;
-  readonly readPageFragment?: (path: string, options?: { readonly signal?: AbortSignal }) => Promise<UiPageFragmentResponse>;
+  readonly readGoalView: ReadGoalView;
   readonly getSelected: () => string;
   readonly queueSave: () => void;
   readonly setWorkspaceMode: SetWorkspaceMode;
@@ -21,11 +20,12 @@ export interface MomentumHost {
 
 /** The Goal graph (momentum), its canvas and board views. */
 export function momentumClient(host: MomentumHost) {
-  const { workspace, documentCollection, route, readPageFragment, getSelected, queueSave, setWorkspaceMode, selectGoal } = host;
+  const { workspace, documentCollection, readGoalView, getSelected, queueSave, setWorkspaceMode, selectGoal } = host;
   const shell = workspace.querySelector<HTMLElement>("[data-goal-canvas-shell]");
   const frame = workspace.querySelector<HTMLElement>("[data-goal-node-workspace]");
   const graphElement = () => workspace.querySelector<HTMLElement>("[data-goal-momentum]");
   const kanbanElement = () => workspace.querySelector<HTMLElement>("[data-goal-kanban]");
+  const listElement = () => workspace.querySelector<HTMLElement>("[data-goal-stage-list]");
   let lastWidth = 0;
   const readWidth = () => (lastWidth = shell?.clientWidth || lastWidth);
   const openColumns = () => {
@@ -74,6 +74,8 @@ export function momentumClient(host: MomentumHost) {
       graph.hidden = false;
       graph.toggleAttribute("inert", expanded || kanbanActive || listActive);
     }
+    // An open Goal covers the whole board; the list under it keeps its place but takes no keys.
+    listElement()?.toggleAttribute("inert", expanded || !listActive);
     if (kanban) kanban.toggleAttribute("inert", expanded || !kanbanActive);
     if (kanbanActive) openColumns();
     if (boardView === "canvas" && graph?.dataset.loaded === "true") {
@@ -188,15 +190,7 @@ export function momentumClient(host: MomentumHost) {
       let staleSelection = false;
       try {
         const selected = getSelected();
-        const path = route("/api/board/momentum?view=" + documentCollection + (selected ? "&goal_id=" + encodeURIComponent(selected) : ""));
-        let html: string;
-        if (readPageFragment) {
-          const res = await readPageFragment(path, { signal });
-          if (!res.ok) throw Object.assign(new Error(globalThis.t.text("goals.momentum-client.could-not-load-goal-relationships-please-retry")), { status: res.status });
-          html = res.text;
-        } else {
-          html = await molisWorkRequest<string>(path, { signal, as: "text", fallback: globalThis.t.text("goals.momentum-client.could-not-load-goal-relationships-please-retry") });
-        }
+        const html = await readGoalView({ route_kind: "momentum", view: documentCollection, ...(selected ? { goal_id: selected } : {}) }, signal);
         if (signal?.aborted) return false;
         if (selected !== getSelected()) {
           staleSelection = true;
@@ -251,17 +245,16 @@ export function momentumClient(host: MomentumHost) {
     setWorkspaceMode("graph");
     // Let removal of inert and the expanded-node visibility reach a paint before focus.
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      const kanban = kanbanElement();
-      const card = kanban?.querySelector<HTMLElement>('[data-goal-id="' + CSS.escape(getSelected()) + '"]');
-      if (kanban && shell?.dataset.boardView === "kanban" && card) {
-        card.focus({ preventScroll: true });
+      const view = shell?.dataset.boardView;
+      // The archive and trash pages are their list.
+      if (view === "list" || !shell) {
+        workspace.querySelector<HTMLElement>('[data-goal-stage-list] [data-select-goal][aria-pressed="true"]')?.focus();
         return;
       }
-      const node = graphElement()?.querySelector<HTMLElement>('[data-goal-id="' + CSS.escape(getSelected()) + '"]');
-      node?.focus({ preventScroll: true });
+      const board = view === "kanban" ? kanbanElement() : graphElement();
+      board?.querySelector<HTMLElement>('[data-goal-id="' + CSS.escape(getSelected()) + '"]')?.focus({ preventScroll: true });
     }));
   };
-  frame?.querySelector("[data-goal-collapse]")?.addEventListener("click", collapse);
   shell?.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     const target = elementOf(event);
@@ -272,6 +265,8 @@ export function momentumClient(host: MomentumHost) {
   });
   if (shell) new ResizeObserver(() => { if (shell.dataset.goalActive === "true") view.layout(); }).observe(shell);
   return {
+    /** Back from the open Goal to the view it covers, the keyboard on the Goal it showed last. */
+    collapse,
     graphElement, loadGoalGraph, syncGoalWorkspace,
     updateGraphVisibility: () => {
       view.drawGoalGraph();

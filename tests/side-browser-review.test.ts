@@ -15,7 +15,7 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
     reference: { owner: { kind: "agent-review", project_id: "p", plugin_id: "plugin", install_id: "i" }, id: "r", version: "1" },
     review_id: "r", project_id: "p", plugin_id: "plugin", run: { session_id: "s", run_id: "run" },
     requested_at: new Date().toISOString(), kind: "tool-operation",
-    document: { kind: "tool-operation", tool: "surface-act", summary: "Original step", fields: [{ key: "site", label: "Site", value: "https://example.org" }] },
+    document: { kind: "tool-operation", tool: "surface-act", summary_text: ["Original step"], fields: [{ key: "site", label_text: [{ owner: "workbench", key: "workbench.assistant-review.field.site" }], value: "https://example.org" }] },
   });
   queue.registerDecisionHandler("r", async () => assert.fail("a read cannot decide"), { available: async () => () => live });
 

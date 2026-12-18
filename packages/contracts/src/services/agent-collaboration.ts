@@ -29,6 +29,8 @@ export interface AgentCollaborationWait {
   by: "agent" | "app";
   /** What it waits for, in the words of whoever registered it. */
   reason: string;
+  /** The runtime armed this wait for a delegated task to finish or ask a question. Its reason contains internal references. */
+  background_subtasks?: true;
   mode: "all" | "any";
   until: "success" | "settled";
   on_failure: "block" | "continue";
@@ -102,8 +104,8 @@ export interface AgentContinuationStartRequest {
  */
 export type AgentContinuationStartAnswer =
   | { run: AgentRunRef }
-  | { refused: { code: string; note?: string } }
-  | { later: { code: string; note?: string } };
+  | { refused: { code: string } }
+  | { later: { code: string } };
 
 export type AgentContinuationStarter = (request: AgentContinuationStartRequest) => Promise<AgentContinuationStartAnswer>;
 

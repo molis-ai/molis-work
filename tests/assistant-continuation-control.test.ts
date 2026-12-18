@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter, AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore, assistantServiceFor, closeAssistantService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentBoardCell, AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 
 import { setTimeout as delay } from "node:timers/promises";
@@ -19,7 +19,7 @@ import { capability } from "@molis-ai/molis-work-contracts/platform/permissions"
 import { OVERVIEW_PROVIDER_ID, overviewReadAction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { openTestHome } from "./fixtures/test-home.js";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { cogniaScriptedResponse as respond } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -177,6 +177,9 @@ test("ASC-34: a failed latest Send keeps a durable pause and draft", async () =>
     try {
       assert.equal(restarted.continuations.pending(), false, "restart must not launch the old eligible wait");
       assert.equal(await restarted.continuations.state(saved, "completed"), "paused");
+      for (const state of ["failed", "needs-check"] as const) {
+        assert.equal(await restarted.continuations.state(saved, state), state, "a hold does not hide a failed or uncertain run");
+      }
     } finally { restarted.continuations.close(); }
   } finally { service.continuations.close(); db.close(); }
 });
@@ -236,6 +239,8 @@ test("ASC-34: late Send acceptance preserves a delegated work stopped directly b
     input.accept(); input.end();
     assert.deepEqual(store.get("user", work.work_id), stopped, "acceptance cannot erase a stop written after Send began");
     assert.equal(await service.continuations.state(stopped, "completed"), "stopped");
+    assert.equal(await service.continuations.state(stopped, "needs-check"), "needs-check", "a stop hold alone cannot resolve a missing receipt");
+    assert.equal(await service.continuations.state(stopped, "failed"), "failed", "a failed run without an outstanding effect stays visible");
     assert.equal(service.continuations.pending(), false);
   } finally { service.continuations.close(); db.close(); }
 });
@@ -281,7 +286,7 @@ test("ASC-18 ASC-25: closing the Assistant withdraws its continuation starter an
   const serving = t.mock.method(adapter.collaboration!, "serveStarts", (served: AgentContinuationStarter) => { starter = served; return () => {}; });
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async () => { throw new Error("No round should start"); } }, "user");
-  const ask = () => starter!({ runtime_id: "prologue", project_id: PERSONAL_SPACE_PROJECT_ID, session_id: "owned-session", owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: "assistant" },
+  const ask = () => starter!({ runtime_id: "prologue", project_id: PERSONAL_SPACE_PROJECT_ID, session_id: "owned-session", owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID },
     request_key: "k", wait_id: "w", taskboard_id: "g", node_id: "n" });
   try {
     const work = store.create({ actor_id: "user", title: "Pending work", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
@@ -289,13 +294,13 @@ test("ASC-18 ASC-25: closing the Assistant withdraws its continuation starter an
     service.continuations.attach();
     for (let i = 0; i < 100 && !starter; i++) await new Promise(resolve => setTimeout(resolve, 10));
     assert.ok(starter, "the Assistant serves the Home's starter");
-    assert.notDeepEqual(await ask(), { later: { code: "assistant.not_attached" } }, "the Assistant answers while attached");
+    assert.notDeepEqual(await ask(), { later: { code: "agent.continuation_owner_not_running" } }, "the Assistant answers while attached");
     service.continuations.close();
-    assert.deepEqual(await ask(), { later: { code: "assistant.not_attached" } }, "closed, it answers no start");
+    assert.deepEqual(await ask(), { later: { code: "agent.continuation_owner_not_running" } }, "closed, it answers no start");
     store.update("user", work.work_id, null, { title: "A later change" });
     service.continuations.attach();
     await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(await ask(), { later: { code: "assistant.not_attached" } }, "the closed owner does not serve again");
+    assert.deepEqual(await ask(), { later: { code: "agent.continuation_owner_not_running" } }, "the closed owner does not serve again");
     assert.equal(serving.mock.callCount(), 1, "the runtime was served one starter");
   } finally { service.continuations.close(); await adapter.close(); db.close(); await rm(directory, { recursive: true, force: true }); }
 });
@@ -310,7 +315,11 @@ for (const change of ["close", "latest-input"] as const) test(`ASC-18 ASC-34: a 
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async () => { throw new Error("No round should start"); } }, "user");
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const observer = Promise.withResolvers<Parameters<typeof adapter.observe>[1]>();
-  t.mock.method(adapter, "observe", (_run: Parameters<typeof adapter.observe>[0], callback: Parameters<typeof adapter.observe>[1]) => { observer.resolve(callback); return () => {}; });
+  let detached = 0;
+  t.mock.method(adapter, "observe", (_run: Parameters<typeof adapter.observe>[0], callback: Parameters<typeof adapter.observe>[1]) => {
+    observer.resolve(callback);
+    return () => { detached++; };
+  });
   t.mock.method(service.continuations, "state", async () => { entered.resolve(); await release.promise; return "completed" as const; });
   try {
     const session = await adapter.createSession({ project_id: "assistant-personal", plugin_id: "system.assistant", actor_id: "user", install_id: "assistant",
@@ -320,8 +329,9 @@ for (const change of ["close", "latest-input"] as const) test(`ASC-18 ASC-34: a 
     store.observed.set("user", work.work_id, "running");
     service.continuations.watch(saved, { session_id: session.session_id, run_id: "finished-round" });
     // Freeze the read after the terminal notification; the production callback still owns the eventual write.
-    (await observer.promise)({ phase: "completed" } as never);
+    (await observer.promise)({ phase: "completed", activity: [] } as never);
     await entered.promise;
+    assert.equal(detached, 1, "a terminal run with no live children releases its observer");
     if (change === "close") service.continuations.close();
     else store.update("user", work.work_id, null, { continuation_hold: "paused", draft: "Newest intent" });
     release.resolve(); await new Promise(resolve => setImmediate(resolve));
@@ -389,7 +399,7 @@ test("101-2: concurrent startFor reuses settled same-key run and re-evaluates af
     runtime_id: "prologue",
     project_id: PERSONAL_SPACE_PROJECT_ID,
     session_id: "sess-concurrent",
-    owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: "assistant" },
+    owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID },
     request_key: "req-k1",
     wait_id: "wait-1",
     taskboard_id: "graph-1",
@@ -474,7 +484,7 @@ test("D-13 / AST-29: revoking a space from Personal Space cross-space switch gov
   const wire: string[][] = [[], [], []];
   const toolResults: string[] = [];
   const asked = [false, false, false];
-  const reply = answeringEndingReviews(text => respond(undefined, text), async () => {
+  const reply = answeringTitles(text => respond(undefined, text), async () => {
     if (asked[round]) return respond();
     asked[round] = true;
     return respond({ name: "read-capability", input: { capability_id: overviewReadAction.capability_id, 

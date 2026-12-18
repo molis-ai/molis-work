@@ -1,4 +1,8 @@
-import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
+import { safeExternalHref, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { feedSourceUiKind } from "./source-presentation.js";
+import { feedDisplayTitle } from "./display-title.js";
+import { feedItemBody } from "./item-hydration.js";
+import { OWNED_TEXT_REF_SCHEMA, type UiFrameReading, type UiStageProjection } from "@molis-ai/molis-work-contracts/platform/ui";
 import { earlierRunsInput, feedPageInput, routePage } from "./page-input.js";
 import { feedPageSchema, linkedContextInput, stageInput, stagePageFields, type FeedPageRequest, type LinkedContextInput } from "./action-schema.js";
 import { cursorSchema } from "./pagination.js";
@@ -6,7 +10,7 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext, type ActionHandlerBinding, type InferActionInput, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
-import { INBOX_PLUGIN_ID, GOALS_PLUGIN_ID } from "./identity.js";
+import { FEED_PLUGIN_ID, INBOX_PLUGIN_ID, GOALS_PLUGIN_ID } from "./identity.js";
 import type { ConnectorAuthStatus } from "./connector-auth-status.js";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { FeedRuleJudgmentSelection } from "./rule-actions.js";
@@ -28,7 +32,7 @@ const define = <O>() => <const S extends ActionSchema>(id: string, title: string
 export type FeedDirectorySnapshot = Pick<FeedSnapshot, "sources" | "runs" | "out_rules"> & Page<FeedItemRecord> & { facets: { source_id: string; label: string; count: number }[];
   run_cursors: Record<string, string | null> };
 /** Data for Feed's own stage; Inbox's attention facts arrive through its public read. */
-export interface FeedStageData {
+export interface FeedStageData extends UiStageProjection {
   readonly snapshot: FeedDirectorySnapshot;
   readonly source_messages: Readonly<Record<string, readonly string[]>>;
   readonly source_catalog: readonly FeedSourceCatalogView[];
@@ -39,6 +43,7 @@ export interface FeedStageData {
   readonly rule_authoring_here: boolean;
 }
 export interface FeedReaderData {
+  readonly frame_reading: UiFrameReading;
   readonly materials: Page<FeedItemRecord["materials"][number]>;
   readonly item: Omit<FeedItemRecord, "materials">;
   readonly inbox_active: boolean;
@@ -62,7 +67,7 @@ const linkedContext = define<{ source_context: string } | null>()("feed.goals.co
 
 export const feedQueryActions = {
   stage: define<FeedStageData>()("feed.stage.read", "读取 Feed 舞台", "分页读取本实例的来源目录、消息、捕捉建议、连接与 Inbox 活跃事实", stageInput,
-    { type: "object", properties: { snapshot: snapshotSchema, source_catalog: rows(["id", "name"]),
+    { type: "object", properties: { frame_assets: { type: "object" }, connection_slots: rows(["slot_id", "record_key"]), snapshot: snapshotSchema, source_catalog: rows(["id", "name"]),
       source_messages: { type: "object", additionalProperties: { type: "array", items: { type: "string" } } }, connector_auth: connectionsSchema, attention_entries: rows(["entry_id", "subject_type", "subject_id", "status"]), source_presentations: { type: "object" },
       rule_authoring_here: { type: "boolean" } },
       required: ["snapshot", "source_messages", "source_catalog", "connector_auth", "attention_entries", "source_presentations", "rule_authoring_here"] },
@@ -71,9 +76,9 @@ export const feedQueryActions = {
     ["feed:read", "inbox:read", "evidence:read"]),
   reader: define<FeedReaderData>()("feed.items.reader", "读取 Feed 阅读器", "读取一条消息的正文、材料页、有效捕捉建议及当前可用的处置",
     { ...empty, properties: { ...stagePageFields, object_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["object_id"] },
-    { type: "object", properties: { materials: { type: "object", properties: { items: rows(["material_id"]), next_cursor: cursorSchema }, required: ["items", "next_cursor"] },
+    { type: "object", properties: { frame_reading: { type: "object", required: ["body", "source", "time", "empty"] }, materials: { type: "object", properties: { items: rows(["material_id"]), next_cursor: cursorSchema }, required: ["items", "next_cursor"] },
       item: { type: "object", required: ["item_id", "revision", "title"] }, inbox_active: { type: "boolean" }, promote_available: { type: "boolean" } },
-      required: ["item", "inbox_active", "promote_available", "materials"] }, ["feed:read", "inbox:read", "evidence:read"]),
+      required: ["item", "inbox_active", "promote_available", "materials", "frame_reading"] }, ["feed:read", "inbox:read", "evidence:read"]),
   linkedContext: { ...linkedContext, action: { ...linkedContext.action, permissions: ["feed:read", "goals:read"],
     required_actions: [{ capability_id: "goals.contract.read", provider_id: GOALS_PLUGIN_ID }] } },
   snapshot: define<FeedDirectorySnapshot>()("feed.snapshot", "读取 Feed 面板",
@@ -119,7 +124,20 @@ export function createFeedQueryHandlers(feed: FeedApplication, projectId: string
       const source_messages = ports.stage.sourceMessages
         ? ports.stage.sourceMessages(current.sources.map(source => source.source_id))
         : Object.fromEntries(current.sources.map(source => [source.source_id, feed.reads.page(projectId, { source_id: source.source_id, limit: 3, offset: 0, sort: "newest" }).map(item => item.title)]));
-      return { snapshot: { ...current, items: current.items.map(entry => ({ ...entry, suggested_behavior_ids: suggested.get(entry.item_id) ?? [] })) },
+      const connection_slots = current.sources.flatMap(source => {
+        const kind = feedSourceUiKind(source);
+        return kind === "github" || kind === "gmail" || kind === "connector"
+          ? [{ slot_id: kind === "connector" ? source.kind : kind, record_key: source.source_id }] : [];
+      });
+      const frame_assets = {
+        items: current.items.map(item => ({
+          kind: "feed", id: item.item_id, title: feedDisplayTitle(item), caption: item.summary || "",
+          readingSurface: FEED_PLUGIN_ID, readingObject: item.item_id, reference: { kind: "feed_item", id: item.item_id },
+          reading: { reason: "", relation: "", next: "", status: "" },
+        })),
+        ...(current.next_cursor ? { next_input: { cursor: current.next_cursor, filter: JSON.stringify({ status: "all" }) } } : {}),
+      };
+      return { connection_slots, frame_assets, snapshot: { ...current, items: current.items.map(entry => ({ ...entry, suggested_behavior_ids: suggested.get(entry.item_id) ?? [] })) },
         source_messages,
         source_catalog, connector_auth, attention_entries, source_presentations, rule_authoring_here: projectId === PERSONAL_SPACE_PROJECT_ID };
     }),
@@ -130,7 +148,13 @@ export function createFeedQueryHandlers(feed: FeedApplication, projectId: string
       ]);
       await caller.beforeEffect();
       const { materials, ...item } = hydrated;
-      return { materials: { items: materials, next_cursor: detail.next_cursor }, item: { ...item, suggested_behavior_ids: recommendations.find(row => row.item_id === item.item_id)?.suggested_behavior_ids ?? [] },
+      const href = safeExternalHref(item.url);
+      const frame_reading: UiFrameReading = {
+        body: feedItemBody(hydrated), source: item.source_label || item.source_kind, time: item.source_updated_at ?? item.source_created_at ?? "",
+        empty: uiText.text("feed.ui.message-has-no-displayable-body"),
+        ...(href ? { original: { href, label: uiText.text("feed.ui.open-original") } } : {}),
+      };
+      return { frame_reading, materials: { items: materials, next_cursor: detail.next_cursor }, item: { ...item, suggested_behavior_ids: recommendations.find(row => row.item_id === item.item_id)?.suggested_behavior_ids ?? [] },
         inbox_active: entries.some(entry => entry.subject_type === "feed_item" && entry.subject_id === item.item_id && (entry.status === "open" || entry.status === "in_progress")), promote_available };
     }),
     bindActionHandler(feedQueryActions.linkedContext, (input, caller) => ports.linkedContext(input, caller)),

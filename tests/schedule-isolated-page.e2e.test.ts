@@ -1,7 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { watchSelfRefresh } from "./fixtures/home-runtime.js";
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -11,6 +11,8 @@ import { SCHEDULE_ACTION_PERMISSIONS, handleScheduleTaskWakeup, scheduleActions 
 import { molisWorkHostProjectReference, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
 import { openScheduleDatabase } from "./fixtures/schedule-runtime.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
+
+const scheduleStage = (projectId: string) => `/projects/${projectId}/api/stage/${builtinPluginUuid("schedule")}`;
 
 test("SYS-15 12-06 §5.1 Schedule isolated page creates, edits, pauses, reopens, resumes, and irreversibly deletes with danger confirmation", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
@@ -131,14 +133,13 @@ test("SCC-01 96-2: an open task's detail shows the round that just failed and wh
   const off = browser.on("Fetch.requestPaused", (event, session) => {
     if (session !== browser.sessionId) return;
     const paused = event as { requestId: string; request: { url: string } };
-    if (!held && !new URL(paused.request.url).pathname.includes("/api/")) held = paused;
+    if (!held && new URL(paused.request.url).pathname === scheduleStage(browser.projectId!)) held = paused;
     // The page also reads on its own now (every change through Schedule's actions tells it): a request paused as interception is
     // switched off below is let go by the switch itself, and continuing it then is refused.
     else browser.command("Fetch.continueRequest", { requestId: paused.requestId }, browser.sessionId).catch(() => undefined);
   });
   t.after(off);
-  // The shell reads the page document again for the frame (readDocument): that fetch of the workbench page is held, not the
-  // revision checks the page makes on its own.
+  // Hold only the authorized Schedule read. The project guard checks continue normally.
   await browser.command("Fetch.enable", { patterns: [{ urlPattern: `*/projects/${browser.projectId}/*`, resourceType: "Fetch", requestStage: "Request" }] }, browser.sessionId);
   await round(second);
   const deadline = Date.now() + 30_000;
@@ -204,6 +205,62 @@ test("BL-schedule-one-off-detail editing a real one-off task says the day and ti
   assert.equal(await child.evaluate<string>("document.querySelector('[data-schedule-create-form]').elements.time.value"), "10:30");
 });
 
+test("91B-2 Schedule asks the daily time in its own box, says its statuses quietly and steps paused rows back", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
+  await browser.setViewport(1440, 900);
+  await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("schedule"));
+  const ref = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
+  const caller: ActionCallContext = { actor_id: "browser-test", project_id: browser.projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS };
+  const actions = typedActionClient(browser.localHost!.actionClient(ref));
+  const daily = async (title: string, time: string) => (await actions.invoke(caller, scheduleActions.createTask, { title, instructions: "Read the project", time, notify_important: true })).task;
+  const running = await daily("Running task", "06:00"), paused = await daily("Paused task", "07:00"), updated = await daily("Updated task", "08:00");
+  await actions.invoke(caller, scheduleActions.setTaskEnabled, { task_id: paused.task_id, enabled: false });
+  // An important round the person has not opened: the row says 有更新, in quiet words (amber is for what waits on the person).
+  const scheduleStorage = openScheduleDatabase(browser.homeDirectory, browser.projectId!);
+  try {
+    await handleScheduleTaskWakeup(scheduleStorage.db, updated.task_id, { run: async () => ({ text: "Two risks got worse this week.", important: true }) });
+  } finally { scheduleStorage.close(); }
+  const row = (id: string) => `[data-schedule-row][data-schedule-task-id="${id}"]`;
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("schedule")}` }, browser.sessionId));
+  await browser.surfaceReady(builtinPluginUuid("schedule"));
+  await child.waitFor(`document.querySelector('${row(updated.task_id)}')?.getClientRects().length > 0`, 20_000);
+  const rows = await child.evaluate<Record<string, { dimmed: boolean; state: string; color: string }>>(`Object.fromEntries([${[running, paused, updated].map(task => JSON.stringify(task.task_id)).join(",")}].map(id => {
+    const r = document.querySelector('[data-schedule-row][data-schedule-task-id="' + id + '"]');
+    return [id, { dimmed: r.hasAttribute('data-dimmed'), state: r.querySelector('[data-schedule-row-status]').dataset.mwState, color: getComputedStyle(r.querySelector('strong')).color }];
+  }))`);
+  assert.deepEqual([rows[running.task_id]!.dimmed, rows[paused.task_id]!.dimmed, rows[updated.task_id]!.dimmed], [false, true, false], "only the paused row steps back");
+  assert.deepEqual([rows[running.task_id]!.state, rows[paused.task_id]!.state, rows[updated.task_id]!.state], ["ready", "paused", "unread"], "the rings still tell them apart");
+  assert.notEqual(rows[paused.task_id]!.color, rows[running.task_id]!.color, "the paused row's title is quieter");
+  assert.equal(await child.evaluate<number>("document.querySelectorAll('[data-schedule-list] .mw-status--attention, [data-schedule-list] .mw-status--progress').length"), 0,
+    "no amber and no coloured word for a task at rest or an update to read");
+
+  // The daily time is the page's own box: no system time field, three times a press away, and what is typed read as a time of day.
+  await child.click("[data-schedule-new]");
+  await child.waitFor("!document.querySelector('[data-schedule-create-pane]').hidden");
+  const box = "document.querySelector('[data-schedule-create-form]').elements.time";
+  const pressed = `[...document.querySelectorAll('[data-schedule-create-form] [data-schedule-time-choice]')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.scheduleTimeChoice)`;
+  assert.deepEqual(await child.evaluate(`({ native: Boolean(document.querySelector('[data-schedule-create-form] input[type=time]')), value: ${box}.value, pressed: ${pressed} })`),
+    { native: false, value: "09:00", pressed: ["09:00"] });
+  await child.click('[data-schedule-create-form] [data-schedule-time-choice="18:00"]');
+  assert.deepEqual(await child.evaluate(`({ value: ${box}.value, pressed: ${pressed} })`), { value: "18:00", pressed: ["18:00"] });
+  await child.evaluate(`(() => { const form = document.querySelector('[data-schedule-create-form]'); form.elements.title.value = 'Typed time'; form.elements.instructions.value = 'Read';
+    ${box}.value = '25:00'; ${box}.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await child.click("[data-schedule-create-form] button[type=submit]");
+  await child.waitFor(`${box}.validationMessage.includes('9:30')`);
+  assert.equal(await child.evaluate<boolean>("!document.querySelector('[data-schedule-create-pane]').hidden"), true, "a time that is not one keeps the form open");
+  assert.equal((await actions.invoke(caller, scheduleActions.list, {})).tasks.length, 3, "and creates nothing");
+  await child.evaluate(`(() => { ${box}.value = '730'; ${box}.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  assert.equal(await child.evaluate<string>(`${box}.validationMessage`), "", "typing again clears what was said");
+  await child.click("[data-schedule-create-form] button[type=submit]");
+  await child.waitFor("document.querySelector('[data-schedule-create-pane]').hidden");
+  const made = (await actions.invoke(caller, scheduleActions.list, {})).tasks.find(task => task.title === "Typed time");
+  assert.equal(made?.clock_label, "07:30", "730 is half past seven");
+  // The page opens the task it made: its detail says the time as the box wrote it.
+  await child.waitFor(`document.querySelector('[data-schedule-detail="${made!.task_id}"]')?.hidden === false`);
+  assert.equal(await child.evaluate<string>(`document.querySelector('[data-schedule-detail="${made!.task_id}"] [data-schedule-task-time]').value`), "07:30");
+});
+
 test("BL-schedule-view-refresh-followups the open page follows changes made through actions and one made before its first check; a read that answers late draws nothing; reads of its own leave an unread task unread", { timeout: 150_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   await browser.setViewport(1440, 900);
@@ -248,16 +305,15 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
   await release(first);
   await child.waitFor(titled(alpha.task_id, "Alpha renamed"), 20_000);
 
-  // From here the page document the shell reads for the frame (readDocument) is held after the Host answered it, before it reaches
-  // the page: the answer is the page as it was when the Host drew it.
+  // Keep a real list answer in flight while the person changes a task.
   await browser.command("Fetch.enable", { patterns: [{ urlPattern: `*/projects/${browser.projectId}/*`, resourceType: "Fetch", requestStage: "Response" }] }, browser.sessionId);
-  const pageDocument = (url: URL) => !url.pathname.includes("/api/");
+  const stageRead = (url: URL) => url.pathname === scheduleStage(browser.projectId!);
 
   // ③ A read of its own starts (Beta renamed through an action, ①) and its answer, with Alpha still on, is held. Meanwhile the
   // person pauses Alpha and the page reads again for it. The held answer then arrives late and must not draw Alpha on again.
   await child.click(row(alpha.task_id));
   await child.waitFor(`!document.querySelector('${detail(alpha.task_id)}').hidden`);
-  const background = holding(pageDocument);
+  const background = holding(stageRead);
   await rename(beta, "Beta v1");
   const late = await within(background, "a change made through an action did not read the open page again");
   await child.click(`${detail(alpha.task_id)} [data-schedule-task-enabled-action=false]`);
@@ -317,8 +373,8 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
   await child.evaluate("document.querySelector('[data-schedule-operation-dialog]').close()");
   await child.waitFor(titled(beta.task_id, "Beta while dialog open"), 10_000);
 
-  // Observe the actual stream handshake and document reads when reopening unchanged server-rendered content.
-  let redundantPageReads = 0;
+  // Reopening reads the first page once. The stream handshake must not cause a second read.
+  let stageReads = 0;
   const connected = Promise.withResolvers<void>();
   const stopStream = browser.on("Network.responseReceived", (event, session) => {
     const url = (event as { response?: { url?: string } }).response?.url;
@@ -329,7 +385,7 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
   const stopCounting = browser.on("Fetch.requestPaused", (event, session) => {
     if (session !== browser.sessionId) return;
     const url = new URL((event as { request: { url: string } }).request.url);
-    if (pageDocument(url)) redundantPageReads += 1;
+    if (stageRead(url)) stageReads += 1;
   });
   try {
     await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("schedule")}` }, browser.sessionId));
@@ -337,8 +393,234 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
     // Reload may restore Alpha's selected detail (collapsing the directory list), or show its row in the list.
     await child.waitFor(`document.querySelector('${row(alpha.task_id)}')?.getClientRects().length > 0 || document.querySelector('${detail(alpha.task_id)}:not([hidden])')?.getClientRects().length > 0`, 20_000);
     await within(connected.promise.then(() => "open"), "the shell did not reconnect");
-    assert.equal(redundantPageReads, 0, "unchanged server-rendered Schedule opens without rereading its document");
+    assert.equal(stageReads, 1, "the first authorized list read also supplies the initial rows");
   } finally {
     stopStream(); stopCounting();
+  }
+});
+
+// Use the real default page of fifty rows. An extra task must survive a refresh even when another task moves to the front.
+async function scheduledTasks(t: TestContext, count: number) {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
+  await browser.setViewport(1440, 900);
+  await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
+  const plugin = builtinPluginUuid("schedule"), projectId = browser.projectId!;
+  const child = await pluginFrameBrowser(t, browser, plugin);
+  const reference = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId });
+  const caller: ActionCallContext = { actor_id: "browser-test", project_id: projectId, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS };
+  const actions = typedActionClient(browser.localHost!.actionClient(reference));
+  const time = String((new Date().getHours() + 4) % 24).padStart(2, "0") + ":30";
+  for (let n = 1; n <= count; n++) {
+    await actions.invoke(caller, scheduleActions.createTask, { title: "Digest " + n, instructions: "Read the project", time });
+  }
+  return { browser, child, plugin, projectId, actions, caller, time };
+}
+
+test("Schedule returns to the list when the plugin tab is clicked during a pending record jump", { timeout: 120_000 },
+  t => interruptJump(t, "reset"));
+
+test("Schedule lets a key in the page cancel an unfinished quiet restore", { timeout: 120_000 },
+  t => interruptJump(t, "key"));
+
+test("Schedule retries a failed quiet page without opening the old task", { timeout: 120_000 },
+  t => interruptJump(t, "retry"));
+
+async function interruptJump(t: TestContext, action: "key" | "reset" | "retry") {
+  const quiet = action !== "reset";
+  const page = await scheduledTasks(t, 51); if (!page) return;
+  const { browser, child, plugin, projectId, actions, caller } = page;
+  const first = await actions.invoke(caller, scheduleActions.list, {});
+  assert.ok(first.next_cursor);
+  const [target] = (await actions.invoke(caller, scheduleActions.list, { cursor: first.next_cursor })).tasks;
+  assert.ok(target);
+  const detail = `[data-schedule-detail="${target.task_id}"]`;
+  const held = Promise.withResolvers<string>();
+  let reads = 0;
+  const stop = browser.on("Fetch.requestPaused", (event, session) => {
+    if (session !== browser.sessionId) return;
+    if (++reads === 1) held.resolve(String(event.requestId));
+    else void browser.command("Fetch.continueRequest", { requestId: event.requestId }, session);
+  });
+  await browser.command("Fetch.enable", { patterns: [{ urlPattern: `*${scheduleStage(projectId)}?*cursor=*`, requestStage: "Response" }] }, browser.sessionId);
+  try {
+    await browser.navigate(() => browser.command("Page.navigate", {
+      url: `${browser.origin}/projects/${projectId}/?openPlugin=${plugin}` + (quiet ? "" : `&openRecord=${target.task_id}`),
+    }, browser.sessionId));
+    if (quiet) {
+      await browser.surfaceReady(plugin);
+      await child.waitFor("document.querySelector('[data-schedule-new]')?.checkVisibility()");
+      await browser.command("Page.bringToFront", {}, browser.sessionId);
+      await child.evaluate("document.querySelector('[data-schedule-new]').focus()", undefined, "person");
+      await child.waitFor("document.hasFocus() && document.activeElement.matches('[data-schedule-new]')");
+      assert.equal(await browser.evaluate(`!document.dispatchEvent(new CustomEvent("molis-work:open-record", {
+        cancelable: true, detail: { surface: "${plugin}", request: { id: "${target.task_id}", reason: "restore" },
+          reply: shown => { window.restoredTask = shown; } }
+      }))`), true);
+    }
+    await child.waitFor("document.querySelector('[data-schedule-more]')?.disabled", 20_000);
+    const requestId = await held.promise;
+    if (action === "retry") {
+      const body = { code: "actions.unavailable", error: "Busy", call_id: "schedule-restore", recovery: "retry" };
+      await browser.command("Fetch.fulfillRequest", {
+        requestId, responseCode: 503, responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+        body: Buffer.from(JSON.stringify(body)).toString("base64"),
+      }, browser.sessionId);
+      await child.waitFor("document.querySelector('[data-failure-toast] [data-molis-call-id]')?.dataset.molisCallId === 'schedule-restore'");
+      await child.click("[data-failure-toast] [data-molis-failure-step=retry]");
+      await browser.waitFor("window.restoredTask === false");
+    } else if (action === "key") {
+      await child.evaluate(`document.addEventListener("keydown", e => { if (e.isTrusted) window.pressed = e.key; }, { once: true })`);
+      for (const type of ["keyDown", "keyUp"]) {
+        await browser.command("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }, browser.sessionId);
+      }
+      await child.waitFor("window.pressed === 'Tab'");
+      await browser.waitFor("window.restoredTask === false");
+    } else {
+      await child.evaluate(`document.addEventListener("molis-work:select-item", event => {
+        if (event.detail.intent === "reset") window.returnedToList = true;
+      }, true)`);
+      await browser.click(`[data-tab-kind="plugin"][data-plugin="${plugin}"] .tab-item-trigger`);
+      await child.waitFor("window.returnedToList");
+    }
+    if (action !== "retry") await browser.command("Fetch.continueRequest", { requestId }, browser.sessionId);
+    await browser.surfaceReady(plugin);
+    await child.waitFor(`document.querySelector('${detail}') && !document.querySelector('[data-schedule-more]')`);
+    assert.equal(reads, action === "retry" ? 2 : 1);
+    assert.equal(await child.evaluate("document.querySelector('[data-schedule-detail]:not([hidden])') === null"), true);
+    assert.equal(await child.evaluate("document.querySelector('[data-schedule-row][aria-selected=true]') === null"), true);
+  } finally {
+    stop();
+    await browser.command("Fetch.disable", {}, browser.sessionId);
+  }
+}
+
+test("129-2 Schedule follows the list cursor and refreshes the expanded list without losing the open task", { timeout: 120_000 }, async t => {
+  const page = await scheduledTasks(t, 52); if (!page) return;
+  const { browser, child, plugin, projectId, actions, caller, time } = page;
+  const first = await actions.invoke(caller, scheduleActions.list, {});
+  assert.equal(first.tasks.length, 50);
+  assert.ok(first.next_cursor);
+  const last = await actions.invoke(caller, scheduleActions.list, { cursor: first.next_cursor });
+  assert.equal(last.tasks.length, 2);
+  const [opened, moved] = last.tasks;
+  assert.ok(opened && moved);
+
+  const reads: URLSearchParams[] = [];
+  await browser.command("Network.enable", {}, browser.sessionId);
+  t.after(browser.on("Network.requestWillBeSent", (event, session) => {
+    if (session !== browser.sessionId) return;
+    const url = new URL((event as { request: { url: string } }).request.url);
+    if (url.pathname === scheduleStage(projectId)) reads.push(url.searchParams);
+  }));
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${plugin}` }, browser.sessionId));
+  await browser.surfaceReady(plugin);
+  await child.waitFor("document.querySelectorAll('[data-schedule-row]').length === 50", 20_000);
+  assert.equal(await browser.evaluate("document.querySelector('[data-schedule-workbench]') === null"), true);
+  assert.equal(await child.evaluate("document.querySelector('[data-schedule-workbench]') === document.querySelector('[data-ui-client-root]')"), true);
+  assert.equal(await child.evaluate("document.querySelector('[data-schedule-hint=workspace] a').getAttribute('href')"), `/projects/${projectId}/settings/workspaces`);
+  assert.equal(await child.evaluate("document.querySelector('[data-schedule-more]').dataset.scheduleMore"), first.next_cursor);
+  const ids = () => child.evaluate<string[]>("[...document.querySelectorAll('[data-schedule-row]')].map(row => row.dataset.scheduleTaskId)");
+  assert.deepEqual(await ids(), first.tasks.map(item => item.task_id));
+  // Fail one continuation at a time. The diagnostic and retry belong to this frame.
+  const failNextPage = () => browser.evaluate(`{ const request = window.fetch;
+    window.fetch = (input, init) => {
+      const url = new URL(input, location.href);
+      if (url.pathname !== ${JSON.stringify(scheduleStage(projectId))} || !url.searchParams.has("cursor")) return request(input, init);
+      window.fetch = request;
+      return Promise.resolve(Response.json({ code: "actions.unavailable", error: "Busy", call_id: "schedule-more-52", recovery: "retry" }, { status: 503 }));
+    };
+  }`);
+  await failNextPage();
+  await child.click("[data-schedule-more]");
+  await child.waitFor("document.querySelector('[data-failure-toast] [data-molis-call-id]')?.dataset.molisCallId === 'schedule-more-52'");
+  assert.deepEqual(await ids(), first.tasks.map(item => item.task_id));
+  assert.equal(await child.evaluate("document.querySelector('[data-schedule-more]').dataset.scheduleMore"), first.next_cursor);
+  const retry = "[data-failure-toast] [data-molis-failure-step=retry]";
+  assert.equal(await child.evaluate(`document.querySelectorAll('${retry}').length`), 1);
+  await child.click(retry);
+  await child.waitFor("document.querySelectorAll('[data-schedule-row]').length === 52 && !document.querySelector('[data-schedule-more]')", 20_000);
+  assert.equal(reads.filter(params => params.get("cursor") === first.next_cursor).length, 1);
+  assert.deepEqual(await ids(), [...first.tasks, ...last.tasks].map(item => item.task_id));
+  const detail = `[data-schedule-detail="${opened.task_id}"]`;
+  // The retry keeps its diagnostic toast focused over the middle of the last rows. Click the task title.
+  await child.click(`[data-schedule-row][data-schedule-task-id="${opened.task_id}"] strong`, 1, "start");
+  await child.waitFor(`!document.querySelector('${detail}').hidden`);
+  // Opening marks this task read and advances updated_at. Wait for that write before changing the other task.
+  const deadline = Date.now() + 20_000;
+  let seen = false;
+  while (!seen && Date.now() < deadline) {
+    seen = (await actions.invoke(caller, scheduleActions.list, { page_size: 1 })).tasks[0]?.task_id === opened.task_id;
+    if (!seen) await new Promise(resolve => setTimeout(resolve, 40));
+  }
+  assert.ok(seen, "the open request reached the project");
+  const prior = reads.length;
+  await actions.invoke(caller, scheduleActions.updateTask, { task_id: moved.task_id, title: "Priority digest", instructions: "Read the project", time });
+  await child.waitFor(`document.querySelector('[data-schedule-task-id="${moved.task_id}"] strong')?.textContent === 'Priority digest'`, 20_000);
+  assert.ok(reads.slice(prior).some(params => params.get("page_size") === "52" && !params.has("cursor")));
+  const updated = await actions.invoke(caller, scheduleActions.list, { page_size: "52" });
+  assert.equal(updated.tasks[0]?.task_id, moved.task_id);
+  assert.equal(updated.tasks.length, 52);
+  assert.deepEqual(await ids(), updated.tasks.map(item => item.task_id));
+  assert.equal(await child.evaluate(`document.querySelector('${detail} h1')?.textContent`), opened.title);
+  assert.equal(await child.evaluate(`document.querySelector('${detail}')?.hidden`), false);
+
+  // On a fresh visit the directory can point beyond the page's first 50 rows.
+  await browser.reloadPage();
+  await browser.surfaceReady(plugin);
+  await child.waitFor("document.querySelectorAll('[data-schedule-row]').length === 50");
+  const target = updated.tasks[51]!;
+  assert.ok(!(await ids()).includes(target.task_id));
+  const row = `[data-directory-list] [data-directory-plugin="${plugin}"][data-directory-row="${target.task_id}"]`;
+  await browser.click("[data-directory-toggle]");
+  await browser.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+  await browser.evaluate(`document.querySelector('${row}').scrollIntoView({ block: 'center' })`);
+  await failNextPage();
+  await browser.click(row);
+  await child.waitFor("document.querySelector('[data-failure-toast] [data-molis-call-id]')?.dataset.molisCallId === 'schedule-more-52'");
+  // An edit moves the last row of the first page to the front, replacing both the button and its cursor.
+  const cursor = () => child.evaluate<string>("document.querySelector('[data-schedule-more]').dataset.scheduleMore");
+  const failedCursor = await cursor();
+  const edited = updated.tasks[49]!;
+  await actions.invoke(caller, scheduleActions.updateTask, { task_id: edited.task_id, title: "Edited while waiting", instructions: "Read the project", time });
+  await child.waitFor(`document.querySelector('[data-schedule-task-id="${edited.task_id}"] strong')?.textContent === 'Edited while waiting'`, 20_000);
+  const currentCursor = await cursor();
+  assert.notEqual(currentCursor, failedCursor);
+
+  // Hold the next fifty-row answer until the retry has opened the last task. Its mark-read write
+  // waits too, so that a second change notice cannot mask a lost selection.
+  const held = Promise.withResolvers<string>();
+  const stop = browser.on("Fetch.requestPaused", (event, session) => {
+    if (session !== browser.sessionId) return;
+    const { requestId, request } = event as { requestId: string; request: { url: string } };
+    const url = new URL(request.url);
+    if (url.pathname !== scheduleStage(projectId)) return;
+    if (!url.searchParams.has("cursor") && !url.searchParams.has("page_size")) held.resolve(requestId);
+    else void browser.command("Fetch.continueRequest", { requestId }, browser.sessionId);
+  });
+  await browser.command("Fetch.enable", { patterns: [
+    { urlPattern: `*${scheduleStage(projectId)}*`, requestStage: "Response" },
+    { urlPattern: `*/tasks/${target.task_id}/open*`, requestStage: "Request" },
+  ] }, browser.sessionId);
+  try {
+    await actions.invoke(caller, scheduleActions.updateTask, { task_id: edited.task_id, title: "Latest title", instructions: "Read the project", time });
+    const late = await held.promise;
+    const beforeRetry = reads.length;
+    await child.click(retry);
+    const selected = `[data-schedule-detail="${target.task_id}"]:not([hidden])`;
+    await child.waitFor(`document.querySelector('${selected} h1')?.checkVisibility()`);
+    assert.deepEqual(reads.slice(beforeRetry).filter(params => params.has("cursor")).map(params => params.get("cursor")), [currentCursor]);
+    await browser.command("Fetch.continueRequest", { requestId: late }, browser.sessionId);
+    await child.waitFor(`document.querySelector('[data-schedule-task-id="${edited.task_id}"] strong')?.textContent === 'Latest title'`, 20_000);
+    assert.ok(reads.slice(beforeRetry).some(params => params.get("page_size") === "52"));
+    assert.equal((await ids()).length, 52);
+    assert.equal(await child.evaluate(`document.querySelector('${selected} h1').textContent`), target.title);
+    assert.equal(await browser.evaluate("document.querySelector('[data-workspace]').dataset.directory"), "open");
+    await browser.click("[data-directory-toggle]");
+    await browser.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
+    assert.equal(await child.evaluate(`document.querySelector('${selected} h1').checkVisibility()`), true);
+  } finally {
+    stop();
+    await browser.command("Fetch.disable", {}, browser.sessionId);
   }
 });

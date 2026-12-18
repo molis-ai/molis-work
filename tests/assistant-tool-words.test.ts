@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { assistantChildActivity, type AssistantActivity } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { runWithLocale } from "../apps/local-host/src/web-locale.js";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
 import { applyRunEvent, applyToolFailures, emptyPrologueStreamState, type PrologueApprovalBridge, type PrologueEvent, type PrologueRunPort, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
-import { GUARDED_TOOL_NAMES } from "../horizontal/agent-host/dist/adapters/announce-guard.js";
+import { runStreamState } from "../horizontal/agent-host/dist/adapters/prologue-stream.js";
+import { GUARDED_TOOL_NAMES } from "../horizontal/agent-host/dist/adapters/internal-ids.js";
 import { PrologueRunStore, type RunRecord } from "../horizontal/agent-host/dist/adapters/prologue-run-store.js";
-import { roundDiagnostics, type CapabilityTitles } from "../apps/local-host/src/assistant/assistant-present.js";
+import { activityTitles, roundDiagnostics, type CapabilityTitles } from "../apps/local-host/src/assistant/assistant-present.js";
 import { presentActivity } from "../apps/local-host/src/assistant/assistant-service.js";
+import { roundDirectory, roundMaterialId } from "../apps/local-host/src/assistant/assistant-method-materials.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
 // The panel translates a tool name or leaves it out.
@@ -20,6 +24,30 @@ test("every tool a round with actions can be given reads in the person's words i
     const line = process.activityLine(shown);
     assert.ok(line.toLowerCase().includes("workbench.assistant-process." + shown.verb + "."), `the panel has no words for ${shown.verb} (${name})`);
   }
+});
+
+test("a returned child updates only the matching attempt, even after the next one succeeds", () => {
+  const first = { session_id: "refund", run_id: "check-source" };
+  const parent = { session_id: "work", run_id: "request" };
+  const step: AssistantActivity = { call_id: "read", verb: "child", target: "", state: "unknown", child_run: first };
+  const round = { run_id: parent.run_id, activity: [step] };
+  const child: AgentSubagentView = {
+    subagent_id: "reader", parent_run: parent, child_run: first, role_id: "role", execution: "read-only",
+    task: "核对退款", state: "running", result: null, workspace_path: null,
+  };
+  assert.equal(assistantChildActivity(round, [child])[0]!.state, "started");
+  const later = { ...child, child_run: { ...first, run_id: "check-again" }, state: "completed" as const };
+  for (const foreign of [later, { ...child, parent_run: { ...parent, run_id: "other" } }, { ...child, child_run: { ...first, session_id: "other" } }]) {
+    assert.deepEqual(assistantChildActivity(round, [foreign]), [step]);
+  }
+  const attempts: AgentSubagentView = { ...later, budget: { attempt: 2, max_attempts: 2,
+    prior_attempts: [{ attempt: 1, run_id: first.run_id, state: "cancelled" }] } };
+  const cancelled = assistantChildActivity(round, [attempts]);
+  assert.deepEqual(cancelled, [{ ...step, target: child.task, state: "failed", error_code: "CANCELLED" }]);
+  assert.deepEqual(assistantChildActivity({ ...round, activity: cancelled }, [child]), cancelled, "a delayed running snapshot cannot undo the receipt");
+  assert.equal(assistantChildActivity(round, [{ ...child, state: "reconcile-required" }])[0]!.state, "unknown");
+  assert.equal(assistantChildActivity(round, [{ ...child, state: "completed" }])[0]!.state, "completed");
+  assert.equal(step.state, "unknown");
 });
 
 test("child steps and diagnostics use the current language and distinguish all terminal states", () => {
@@ -141,7 +169,7 @@ function refusedStep(text: string, errorCode = "HOST_RESPONSE_INVALID", name = "
   const state = emptyPrologueStreamState();
   for (const event of [{ type: "tool-call", call: { id: "c", name, input: {} } },
     { type: "tool-result", callId: "c", name, text, outcome: "failed", errorCode }] as PrologueEvent[]) applyRunEvent(state, event, "2026-10-10T00:00:00.000Z");
-  applyToolFailures(state.activity, { reasons: {}, codes: hostCode ? { c: hostCode } : {} });
+  applyToolFailures(state.activity, hostCode ? { c: { code: hostCode } } : {});
   return presentActivity(state.activity, undefined)[0]!;
 }
 const hostRefused = (code: string, words: string) => refusedStep(`HOST_RESPONSE_INVALID: ${code}: ${words}`, "HOST_RESPONSE_INVALID", "change-reversible", code);
@@ -163,6 +191,18 @@ test("a refused step is classified from the code recorded with it, with the fiel
   // Even in the exact shape the Host writes, words with no stored code are not read back for one.
   const unrecorded = refusedStep("HOST_RESPONSE_INVALID: actions.forbidden: 不能这样做");
   assert.deepEqual([unrecorded.error_code, unrecorded.failure], ["HOST_RESPONSE_INVALID", undefined]);
+});
+
+test("a provider's error kind survives unrelated wording or no output and never attaches to an ambiguous id", () => {
+  const state = emptyPrologueStreamState();
+  const step = { call_id: "first", name: "read-capability", target: "item.reader", state: "failed" as const,
+    output: "actions.forbidden: wrong suggestion", summary: "", at: null };
+  const duplicate = { ...step, call_id: "duplicate" };
+  state.activity.push(step, { ...step, call_id: "second", output: "" }, duplicate, { ...duplicate, state: "completed" });
+  applyToolFailures(state.activity, { first: { code: "plugin.unreachable", kind: "not_found" },
+    second: { kind: "forbidden" }, duplicate: { kind: "invalid" } });
+  assert.deepEqual(presentActivity(state.activity, undefined).map(item => item.failure?.kind), ["not_found", "forbidden", undefined, undefined]);
+  assert.equal(state.activity[0]!.output, step.output);
 });
 
 test("why a step did not happen comes from how it ended and its code, never from its words", () => {
@@ -237,7 +277,6 @@ const STEP_WORDS = [
   ["file-change", ["修改文件", "正在修改文件", "已修改文件"], ["edit", "Editing", "Edited"]],
   ["command", ["运行命令", "正在运行命令", "已运行命令"], ["run", "Running", "Ran"]],
   ["command-output", ["查看命令输出", "正在查看命令输出", "已查看命令输出"], ["check output of", "Checking output of", "Checked output of"]],
-  ["auto-continue", ["自动续做", "正在自动续做", "已自动续做"], ["continue automatically", "Continuing automatically", "Continued automatically"]],
   ["compact", ["浓缩早期对话", "对话较长，正在浓缩早期记录…", "已浓缩早期对话记录"], ["summarize earlier messages", "Summarizing earlier messages…", "Summarized earlier messages"]],
   ["browser-list", ["找到侧栏浏览器", "正在找到侧栏浏览器", "已找到侧栏浏览器"], ["find the side browser", "Finding the side browser", "Found the side browser"]],
   ["browser-look", ["查看网页", "正在查看网页", "已查看网页"], ["look at the page", "Looking at the page", "Looked at the page"]],
@@ -245,7 +284,6 @@ const STEP_WORDS = [
   ["computer-list", ["查看可操作的应用", "正在查看可操作的应用", "已查看可操作的应用"], ["look at which apps it can use", "Looking at which apps it can use", "Looked at which apps it can use"]],
   ["computer-look", ["查看应用窗口", "正在查看应用窗口", "已查看应用窗口"], ["look at the app’s window", "Looking at the app’s window", "Looked at the app’s window"]],
   ["computer-act", ["操作应用", "正在操作应用", "已操作应用"], ["act on the app", "Acting on the app", "Acted on the app"]],
-  ["ended-on-promise", ["收尾", "正在收尾", "已收尾"], ["wrap up", "Wrapping up", "Wrapped up"]],
   ["approval", ["送交确认", "正在送交确认", "已送交确认"], ["present for review", "Presenting for review", "Presented for review"]],
 ] as const;
 
@@ -287,6 +325,7 @@ interface MockNode {
   replaceWith(fresh: MockNode): void;
   remove(): void;
   setAttribute(name: string, value: string): void;
+  toggleAttribute(name: string, force?: boolean): boolean;
   getAttribute(name: string): string | null;
   contains(other: unknown): boolean;
   querySelectorAll(selector: string): MockNode[];
@@ -338,6 +377,10 @@ function createProcessDom() {
         this.isConnected = false;
       },
       setAttribute(name, value) { this.attrs.set(name, value); },
+      toggleAttribute(name, force = !this.attrs.has(name)) {
+        if (force) this.attrs.set(name, ""); else this.attrs.delete(name);
+        return force;
+      },
       getAttribute(name) { return this.attrs.get(name) ?? null; },
       contains(other) { return other === this || this.children.some(c => c.contains(other)); },
       querySelectorAll(selector) {
@@ -376,6 +419,60 @@ function createProcessDom() {
   });
   return { makeNode, textOf, placer, process };
 }
+
+test("CUI-10: a directory and two same-name originals keep distinct, translated targets", () => {
+  const materials = ["first", "second"].map(material_id => ({ material_id, title: "Summary", kind: "text" as const, explicit: true }));
+  const catalog = (["capabilities", "readers", "methods", "roles"] as const).map(id => roundDirectory(id, "[]").material_id!);
+  const ids = [...catalog, ...materials.map(item => roundMaterialId("material", item.material_id)), "unavailable", "constructor"];
+  const labels = new Set<string>();
+  for (const language of ["zh", "en", "ja"] as const) runWithLocale(language, () => {
+    const state = runStreamState(false, {}, { text_materials: ids.map(material_id => ({ material_id, title: "Summary" })) } as never);
+    ids.forEach((id, i) => {
+      const call = { id: String(i), name: "read-round-text", input: { id, offset: 0 } };
+      applyRunEvent(state, { type: "tool-call", call }, null);
+      assert.equal(state.activity.at(-1)?.read_material_id, undefined, "a request is not evidence of a read");
+      applyRunEvent(state, { type: "tool-result", name: call.name, callId: call.id, outcome: "returned", text: "[]" }, null);
+    });
+    const rows = presentActivity(state.activity, undefined, false, materials);
+    assert.deepEqual(rows.map(row => row.read_material_id), ids);
+    const targets = rows.map(row => row.target);
+    assert.equal(new Set(targets.slice(0, 6)).size, 6);
+    assert.ok(targets.slice(0, 4).every(title => title && !ids.includes(title)));
+    assert.deepEqual(targets.slice(6), ["", ""]);
+    assert.ok(targets[4]!.includes("Summary") && targets[5]!.includes("Summary"));
+    const named = (versions: (string | number)[]) => presentActivity(state.activity, undefined, false,
+      materials.map((item, i) => ({ ...item, object: { kind: "note", id: item.material_id, version: versions[i] } })))
+      .slice(4, 6).map(row => row.target);
+    assert.deepEqual(named([1, "1"]), targets.slice(4, 6), "identical visible editions use the attachment number");
+    assert.notDeepEqual(named([1, "2"]), targets.slice(4, 6), "different editions retain the version");
+    labels.add(targets.join(" "));
+  });
+  assert.equal(labels.size, 3);
+});
+
+test("CUI-16: concurrent same-id reads keep the material of each call in SDK receipt order", () => {
+  const materials = ["old", "current"].map(material_id => ({ material_id, title: "Summary" }));
+  const state = runStreamState(false, {}, { text_materials: materials } as never);
+  for (const material of materials) applyRunEvent(state, { type: "tool-call",
+    call: { name: "read-round-text", id: "same", input: { id: material.material_id, offset: 0 } } }, null);
+  for (const item of materials) applyRunEvent(state, { type: "tool-result", callId: "same", name: "read-round-text",
+    text: item.title, outcome: "returned" }, null);
+  assert.deepEqual(state.activity.map(step => step.read_material_id), ["old", "current"]);
+});
+
+test("CUI-10: the exact selected provider owns a step's display name, ambiguous and unavailable providers do not borrow it", async () => {
+  const views = ["one", "two"].map(provider_id => ({ capability_id: "shared.read", action: { title: "Technical name" }, provider: { provider_id, title: "Same label" } }));
+  const titles = await activityTitles({ activityWords: async () => ({
+    titles: new Map([[views[0], "读取初稿"], [views[1], "读取终稿"]]), providers: new Map([[views[0], "甲"], [views[1], "乙"]]),
+  }) } as never, {} as never, views as never);
+  const state = emptyPrologueStreamState();
+  for (const provider_id of ["two", "one", undefined, "removed"]) applyRunEvent(state, {
+    type: "tool-call", call: { id: "same-id", name: "read-capability", input: { capability_id: "shared.read", provider_id } },
+  }, null);
+  const rows = presentActivity(state.activity, titles);
+  assert.deepEqual(rows.map(item => item.target), ["乙 · 读取终稿", "甲 · 读取初稿", "", ""]);
+  assert.ok(rows.every(item => item.capability_id === "shared.read"));
+});
 
 test("BL-batch27-audit-followups 3a: missing capability titles hide internal capability_id from main lines while keeping capability_id in details and diagnostics", () => {
   const rawReadId = "notes.secret.internal_read_v2";

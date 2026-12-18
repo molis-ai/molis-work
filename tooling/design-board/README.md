@@ -34,6 +34,7 @@ node scripts/run-tests.mjs tests/catalog-studio.e2e.test.ts tests/catalog-galler
 - 不变量：
   - 本包绝不加入根包、`apps/workbench` 或 `apps/local-host` 的 `dependencies`，从而从桌面载荷、Home 安装包与 npm 发行归档中彻底剥离（`BLIND-27`）。
   - 标本复用 `packages/design-system` 与 `packages/plugin-sdk` 的真实生产原语、样式与浏览器辅助函数（`@molis-ai/molis-work-design-system/browser`），不在展板里维护第二套生产样式或颜色值（FSS-67）。
+  - 插件行视图由 [浏览器脚本](src/browser/plugin-rows.ts) 调用固定样例的绘制函数。宿主只按[组件板声明](src/plugin-specimens.ts)提供标识、名称、样式和词包。打开其他章节不会在宿主加载样例模块。
   - 展板浏览器演示脚本由 `src/browser/catalog.ts` 编译为 `dist/catalog-client.js` 并由 `src/board-clients.ts` 读取。
 - 改动后必跑：`node scripts/run-tests.mjs tests/design-system-giants.test.ts tests/primitives.test.ts tests/design-language.test.ts tests/appearance-parts.test.ts tests/work-records-board.test.ts tests/capability-pack-board.test.ts`
 - 相关手册：[通用开发要求](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。

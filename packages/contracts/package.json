@@ -222,6 +222,10 @@
       "types": "./dist/services/agent-host.d.ts",
       "import": "./dist/services/agent-host.js"
     },
+    "./services/agent-conversations": {
+      "types": "./dist/services/agent-conversations.d.ts",
+      "import": "./dist/services/agent-conversations.js"
+    },
     "./services/agent-inputs": {
       "types": "./dist/services/agent-inputs.d.ts",
       "import": "./dist/services/agent-inputs.js"
@@ -350,6 +354,10 @@
       "types": "./dist/services/kit.d.ts",
       "import": "./dist/services/kit.js"
     },
+    "./services/work-line": {
+      "types": "./dist/services/work-line.d.ts",
+      "import": "./dist/services/work-line.js"
+    },
     "./services/mainline": {
       "types": "./dist/services/mainline.d.ts",
       "import": "./dist/services/mainline.js"
@@ -369,6 +377,14 @@
     "./platform/plugin-builder": {
       "types": "./dist/platform/plugin-builder.d.ts",
       "import": "./dist/platform/plugin-builder.js"
+    },
+    "./services/material-formats": {
+      "types": "./dist/services/material-formats.d.ts",
+      "import": "./dist/services/material-formats.js"
+    },
+    "./services/conversation-attachments": {
+      "types": "./dist/services/conversation-attachments.d.ts",
+      "import": "./dist/services/conversation-attachments.js"
     },
     "./services/materials": {
       "types": "./dist/services/materials.d.ts",

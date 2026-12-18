@@ -127,6 +127,25 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
   else if(typeof document.addEventListener==="function")document.addEventListener("DOMContentLoaded",watchShelfSurface);
   const nativeWindow=globalThis.__TAURI__?.window?.getCurrentWindow();
   if(nativeWindow?.label==="main" && window.top===window){
+    const setNativeFocus=(focused)=>{
+      if(typeof focused!=="boolean")return;
+      globalThis.molisWorkNativeWindowFocused=focused;
+      if(typeof globalThis.molisWorkWindowFocusChanged==="function"){
+        globalThis.molisWorkWindowFocusChanged(focused);
+      }else{
+        root.dataset.windowActive=String(document.visibilityState!=="hidden"&&focused);
+      }
+    };
+    if(globalThis.__TAURI__?.event?.listen){
+      globalThis.molisWorkNativeFocusBridged=true;
+      globalThis.__TAURI__.event.listen("molis:window-focus",(event)=>{
+        const payload=event?.payload;
+        setNativeFocus(typeof payload==="boolean"?payload:payload?.focused);
+      })?.catch?.(()=>{});
+    }
+    nativeWindow.isFocused?.()?.then?.((focused)=>{
+      if(typeof globalThis.molisWorkNativeWindowFocused!=="boolean")setNativeFocus(Boolean(focused));
+    })?.catch?.(()=>{});
     const startShelfPreferences=()=>{
       const invoke=settings=>globalThis.__TAURI__.core.invoke("shelf_sync_device_preferences",{settings});
       if(document.body.hasAttribute("data-account-entry")){void invoke(null).catch(()=>{});return;}

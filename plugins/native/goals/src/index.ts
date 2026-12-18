@@ -3,7 +3,6 @@ export * from "./actions.js";
 export type { InitializeBoardOutput } from "./library-actions.js";
 export * from "./decision-groups.js";
 export * from "./proposal-styles.js";
-export * from "./proposal-ui.js";
 export * from "./proposal-ui-model.js";
 export { hostEventDecisionAuthority } from "./goal-event-application.js";
 export { createGoalsPlugin } from "./plugin.js";
@@ -14,10 +13,8 @@ export * from "./goal-entry-contract.js";
 export * from "./proposal-normalizer.js";
 export * from "./goal-tree-materialization-order.js";
 export * from "./goal-tree-contract.js";
-export * from "./policy-ui.js";
 export * from "./policy-ui-model.js";
 export * from "./tree-order.js";
-export * from "./relation-ui.js";
 export * from "./relation-ui-model.js";
 export * from "./relation-presentation.js";
 export * from "./tree-ui-model.js";
@@ -26,35 +23,21 @@ export * from "./tree-presentation.js";
 export * from "./momentum-model.js";
 export { buildGoalMomentumView } from "./momentum-view.js";
 export * from "./momentum-ui-model.js";
-export * from "./momentum-ui.js";
-export * from "./kanban-ui.js";
 export * from "./document-ui-model.js";
-export * from "./document-ui.js";
 export { GOALS_EVENT_DOCUMENT_STYLES } from "./event-document-styles.js";
 export { createGoalEventDocumentView, eventDirectoryPresentation, listGoalDocumentHistory, findHistoryIndexItem } from "./event-document-model.js";
 export { mergeGoalHistoryItems, pageHistoryItems, mapJournalHistoryItems, isNewWorkJournalType, mixedPageIsStable } from "./event-history-map.js";
-export { renderHistoryItemBody, renderWorkEventBody, formatEventTime } from "./event-history-body.js";
 export * from "./context-ui-model.js";
-export * from "./context-ui.js";
 export { GOALS_PAGE_ROUTES } from "./page-routes.js";
 export * from "./goal-state-copy.js";
 export * from "./goal-state-explanation.js";
 export * from "./action-presentation.js";
-export * from "./status-ui.js";
-export * from "./factors-ui.js";
-export * from "./dialogs-ui.js";
 export * from "./document-routes.js";
 export * from "./navigation-model.js";
 
-export { createGoalsDecisionPresentation, type GoalsDecisionPresentationPrimitives, type DecisionEventKind } from "./decision-common-ui.js";
-
-
 export { readMolisWorkSnapshot, type MolisWorkSnapshotPorts } from "./snapshot-query.js";
 
-
-
 export { GOALS_DOCUMENT_STYLES } from "./document-styles.js";
-export { TRASH_GOAL_STYLES } from "./trash-document-styles.js";
 
 export { GOALS_PRESENTATION_STATES, type GoalsDocumentView, type GoalsInputBinding } from "./document-view.js";
 

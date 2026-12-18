@@ -1,3 +1,6 @@
+import { renderGoalHistory } from "@molis-ai/molis-work-plugin-goals/page";
+import { withGoalLocale } from "./goals-page-mount.js";
+import { readGoalDocument, readGoalsStage, goalParts } from "./fixtures/goals-stage.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { copyFileSync, rmSync } from "node:fs";
@@ -8,6 +11,9 @@ import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work
 import { openTestHome } from "./fixtures/test-home.js";
 import { materializeGoalEventHistory, populateGoalsPartitionFromDb } from "./goal-event-history-fixture.js";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
+
+type HistoryDetail = Parameters<typeof renderGoalHistory>[0];
+const detailHtml = (detail: HistoryDetail) => withGoalLocale("zh", () => renderGoalHistory(detail));
 
 // The immutable v35 dump predates the current demo project ID and names the project it was made under.
 const LEGACY_PROJECT_ID = "goalboard-v1-demo";
@@ -64,7 +70,7 @@ test("public document timeline is bounded and keeps the journal", async t => {
     const coreHistory = await page("CORE", { limit: "100" });
     assert.ok(coreHistory.items.every((item) => item.source === "event_work" || item.source === "journal"));
 
-    const fragment = await (await fetchProject(origin + "/api/goals/V1/document")).text();
+    const fragment = await readGoalDocument(projectOrigin, DEMO_PROJECT_ID, "V1");
     const renderedIds = [...fragment.matchAll(/data-timeline-item="([^"]+)"/g)].map((match) => match[1]);
     const v1History = await page("V1", { limit: "100" });
     assert.ok(renderedIds.length > 0);
@@ -74,11 +80,18 @@ test("public document timeline is bounded and keeps the journal", async t => {
     assert.equal(relationEntry.relation.from_title, snapshot.goals.find(goal => goal.goal_id === relationEntry.relation!.from_id)?.title);
     assert.equal(relationEntry.relation.to_title, snapshot.goals.find(goal => goal.goal_id === relationEntry.relation!.to_id)?.title);
     assert.equal(relationEntry.status_label, "已建立");
-    const relationBody = await (await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/history/${encodeURIComponent(relationEntry.item_id)}`)).json() as { html: string };
-    assert.match(relationBody.html, /history-relation-flow/);
-    assert.ok(relationBody.html.includes(`data-select-goal="${relationEntry.relation.from_id}"`));
-    assert.ok(relationBody.html.includes(`data-select-goal="${relationEntry.relation.to_id}"`));
-    assert.match(relationBody.html, /变更原因/);
+    const relationBody = await (await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/history/${encodeURIComponent(relationEntry.item_id)}`)).json() as HistoryDetail;
+    assert.equal("html" in relationBody, false);
+    assert.ok(relationBody.journal?.payload);
+    assert.deepEqual(Object.keys(relationBody.journal).sort(), ["actor_id", "at", "object_id", "payload", "reason", "type"]);
+    assert.deepEqual(Object.keys(relationBody.journal.payload).sort(), ["from_goal_id", "to_goal_id", "type"]);
+    assert.equal(relationBody.work_event, null);
+    assert.deepEqual(relationBody.requirement_names, {});
+    const relationHtml = detailHtml(relationBody);
+    assert.match(relationHtml, /history-relation-flow/);
+    assert.ok(relationHtml.includes(`data-select-goal="${relationEntry.relation.from_id}"`));
+    assert.ok(relationHtml.includes(`data-select-goal="${relationEntry.relation.to_id}"`));
+    assert.match(relationHtml, /变更原因/);
     assert.doesNotMatch(fragment, /<em[^>]*>relation<\/em>/);
 
     app.goalEvents.resumeWork({
@@ -107,20 +120,20 @@ test("public document timeline is bounded and keeps the journal", async t => {
     assert.ok(record, "the Goal's journal records stay in its history");
     const body = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/CORE/history/${encodeURIComponent(record.item_id)}`);
     assert.equal(body.status, 200);
-    const payload = await body.json() as { html: string; item: { original_id: string; source: string; actor_id: string } };
+    const payload = await body.json() as HistoryDetail;
     assert.equal(payload.item.source, "journal");
     assert.equal(payload.item.original_id, record.original_id);
-    assert.match(payload.html, new RegExp(record.actor_id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.match(detailHtml(payload), new RegExp(record.actor_id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     const byOriginal = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/CORE/history/${encodeURIComponent(record.original_id)}`);
     assert.equal(byOriginal.status, 200);
-    const originalPayload = await byOriginal.json() as { html: string; item: { original_id: string; source: string } };
+    const originalPayload = await byOriginal.json() as HistoryDetail;
     assert.equal(originalPayload.item.original_id, record.original_id);
     assert.equal(originalPayload.item.source, "journal");
-    assert.equal(originalPayload.html, payload.html);
+    assert.deepEqual(originalPayload, payload);
+    assert.equal(detailHtml(originalPayload), detailHtml(payload));
 
-    const refresh = await fetchProject(`${origin}/api/board/refresh?view=current&goal_id=CORE`);
-    assert.equal(refresh.status, 200);
-    const refreshHtml = await refresh.text();
+    const refresh = await readGoalsStage(projectOrigin, { route_kind: "refresh", view: "current", goal_id: "CORE" });
+    const refreshHtml = goalParts(refresh, DEMO_PROJECT_ID, DEMO_PROJECT_ID).refresh();
     assert.match(refreshHtml, /data-current-summary/);
     assert.match(refreshHtml, /data-timeline-item/);
     assert.doesNotMatch(refreshHtml, /正在读取当前事实|载入中/);

@@ -2,6 +2,7 @@ import type { KnowledgeCard, KnowledgeCardsResponse, KnowledgeGlobResponse, Know
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { button, el, request } from "./common.js";
+import type { UiTransferVisualSnapshot } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 
 const uiText = globalThis.t;
 
@@ -115,6 +116,14 @@ function chosenItem(item: Picked, drop: () => void): HTMLLIElement {
   return row;
 }
 
+let lastPicked: UiTransferVisualSnapshot | null = null;
+/** Where the pieces of the last confirmed pick were in the picker, once; null when nothing was chosen or it was already taken. */
+export function takePicked(): UiTransferVisualSnapshot | null {
+  const picked = lastPicked;
+  lastPicked = null;
+  return picked;
+}
+
 /**
  * The one picker of project materials (specs/project-knowledge §8.2, PMAT-17; materials-ui-contract §3). An input that brings pieces
  * into a round asks for it with `molis-work:knowledge-pick` and hears `molis-work:knowledge-picked` once: `confirmed` with the
@@ -141,7 +150,13 @@ export function bindKnowledgePicker(): void {
   };
 
   const build = () => buildDialog({
-    confirm: () => answer("confirmed", [...chosen.values()]),
+    confirm: () => {
+      // Where the chosen pieces were, measured while the dialog still shows them: the input that takes them flies them from here
+      // (spatial transfer, T-19; knowledge/entry.ts for the Assistant).
+      const first = dialog?.querySelector<HTMLElement>("[data-knowledge-picker-chosen] li"), box = first?.getBoundingClientRect(), picked = [...chosen.values()];
+      lastPicked = box && picked.length ? { rect: { x: box.left, y: box.top, width: box.width, height: box.height }, layout: "chip", title: picked[0]!.title, icon: "file" } : null;
+      answer("confirmed", picked);
+    },
     // Closed without 「添加」: the asking input keeps what it had.
     closed: () => { answer("cancelled"); seq++; hidePreview(); },
     typed: () => { clearTimeout(timer); timer = window.setTimeout(() => void load(), 250); },

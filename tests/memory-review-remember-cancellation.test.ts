@@ -74,7 +74,7 @@ for (const { boundary, action } of scenarios) {
       return hasSupplement && turn === 1
       ? { name: "list-memories", input: {} } : turn === (hasSupplement ? 2 : 1)
         ? { name: "remember", input: { text, said: text, scope: "personal" } } : "已处理。";
-    }, undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+    }, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
     const sent = await home.web.post<AssistantSendResult>("/api/assistant/send", { text: hasSupplement ? "整理本周安排" : text, request_id: randomUUID() });
     let inputId: string | undefined, unrelatedId: string | undefined;
     if (hasSupplement) {
@@ -116,12 +116,24 @@ for (const { boundary, action } of scenarios) {
       assert.equal(controlled.work.state, action === "stop" ? "stopped" : "paused");
       assert.equal(current.store.get(LOCAL_PERSON_ACTOR_ID, sent.work.work_id).continuation_hold, action === "stop" ? "stopped" : "paused");
       if (action === "stop") {
+        assert.equal((await current.service.list()).find(work => work.work_id === sent.work.work_id)?.state, "stopped",
+          "a stopped conversation also stays stopped in the list while the memory owner checks the write");
         assert.equal(lifecycleAtStop, "ending", "the delegation is ending before the original Run processes Stop");
         await untilSetup(async () => (await workDelegation())?.lifecycle === "ended" || undefined, "the delegation ends on the Run receipt while the memory owner is still held");
         const receipt = await adapter.read({ session_id: sent.work.session_id!, run_id: sent.run_id! });
         assert.equal(receipt.phase, "reconcile-required", "the dispatched write has no owner result at Stop");
         assert.ok(receipt.ended_at, "the original Run has ended");
         assert.equal(captured?.[0].signal?.aborted, true, "the held owner can no longer commit");
+        const owner = system.agentHost.workDelegations("prologue")!;
+        const unavailable = t.mock.method(owner, "read", async () => { throw new Error("Stop receipt unavailable"); });
+        try {
+          const checking = await home.web.get<AssistantWorkView>(`/api/assistant/works/${sent.work.work_id}`);
+          assert.equal(checking.work.state, "needs-check", "a missing stop receipt proves no final outcome");
+          const original = checking.rounds.find(row => row.run_id === sent.run_id);
+          assert.equal(original?.phase, "reconcile-required");
+          assert.equal(original.text, text, "history remains readable while the owner receipt is missing");
+        } finally { unavailable.mock.restore(); }
+        assert.equal((await current.service.read(sent.work.work_id)).work.state, "stopped");
       }
     } else if (action === "withdraw" || action === "withdraw-unrelated") {
       const withdrawnId = action === "withdraw" ? inputId! : unrelatedId!;
@@ -199,7 +211,7 @@ test("MEM-35: a fresh explicit original in the same work can be remembered after
     return write.apply(this, args);
   });
   await connectorAssistantModel(t, home.home, (_body, turn) => turn === 1 || turn === 3
-    ? { name: "remember", input: { text, said: text, scope: "personal" } } : "已处理。", undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+    ? { name: "remember", input: { text, said: text, scope: "personal" } } : "已处理。", home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
   const send = (workId?: string) => home.web.post<AssistantSendResult>("/api/assistant/send", { text, request_id: randomUUID(), ...(workId ? { work_id: workId } : {}) });
   const settle = async (sent: AssistantSendResult) => untilSetup(async () => {
     const run = await adapter.read({ session_id: sent.work.session_id!, run_id: sent.run_id! });

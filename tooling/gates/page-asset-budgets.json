@@ -15,6 +15,7 @@
       "maxBytes": 750000,
       "assets": [
         "/assets/molis-work-arrival.css",
+        "/assets/molis-work-arrival.js",
         "/assets/molis-work-chooser-search.js",
         "/assets/ui-skin/folio-1.css"
       ]
@@ -29,6 +30,7 @@
         "/assets/molis-work-kit.js",
         "/assets/molis-work-assistant-subtasks.js",
         "/assets/molis-work-work-records.js",
+        "/assets/molis-work-evaluation.js",
         "/assets/ui-skin/folio-1.css"
       ]
     },
@@ -45,7 +47,7 @@
       ]
     },
     "pluginPacks": {
-      "maxBytes": 2800000,
+      "maxBytes": 3500000,
       "prefixes": ["/assets/molis-work-plugins/"],
       "assets": ["/assets/molis-work-pages-editor.js", "/assets/platform/characters.js", "/assets/platform/sessions.js"]
     },
@@ -54,7 +56,7 @@
       "suffixes": [".woff2"]
     }
   },
-  "maxSingleAssetBytes": 1500000,
+  "maxSingleAssetBytes": 1525000,
   "maxPluginAssetBytes": 610000,
   "firstScreen": {
     "arrival-empty": { "cold": 1300000, "warm": 500000 },

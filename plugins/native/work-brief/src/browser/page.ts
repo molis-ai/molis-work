@@ -1,5 +1,6 @@
 import type { UiFailureSteps, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
-import { renderToast } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { codeOf, createFailureToast, isAbort, statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { loadingLine } from "./parts.js";
 import type { BriefPage, BriefPageState, WorkBriefHost } from "./types.js";
 
 const uiText = globalThis.t;
@@ -19,11 +20,8 @@ const VERSIONS: Readonly<Record<string, number>> = {
   "work-brief.next.set": 1,
 };
 
-export const failureOf = (error: unknown) => error as Partial<UiRequestFailure> & { details?: Record<string, unknown> };
-export const isAbort = (error: unknown) => error instanceof Error && error.name === "AbortError";
-
 function initialState(): BriefPageState {
-  return { loading: true, briefId: null, error: "", head: null, headRead: 0, history: null, historyRead: 0, historyLoading: false,
+  return { loading: true, briefId: null, error: null, head: null, headRead: 0, history: null, historyRead: 0, historyLoading: false,
     old: null, thenNow: "then", pop: "", editing: "", picks: {}, delta: null, busy: "" };
 }
 
@@ -36,17 +34,13 @@ export function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void
   root.dataset.workBriefStageShell = "";
   root.dataset.expanded = "false";
   root.dataset.workSurfaceLabel = uiText.text("work-brief.view.brief");
-  root.innerHTML = `<div class="wb mw-layout-primitives" data-work-brief-body aria-live="polite"><p class="wb-muted" aria-busy="true">${uiText("work-brief.page.loading")}</p></div>`;
+  root.innerHTML = `<div class="wb mw-layout-primitives" data-work-brief-body aria-live="polite">${loadingLine()}</div>`;
   const body = root.querySelector<HTMLElement>("[data-work-brief-body]")!;
   const style = document.createElement("style");
   style.textContent = WORK_BRIEF_CSS;
   root.appendChild(style);
-  const toasts = document.createElement("div");
-  toasts.className = "wb-toasts";
-  toasts.setAttribute("aria-live", "polite");
-  root.appendChild(toasts);
-  scope.own(() => { style.remove(); toasts.remove(); });
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  scope.own(() => style.remove());
+  const showFailureToast = createFailureToast(root, scope);
   let resumeRefresh: (() => void) | undefined;
   const page: BriefPage = {
     host, scope, root, body, state: initialState(),
@@ -68,31 +62,24 @@ export function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void
       if (version === undefined) throw new Error(`unknown action ${capability}`);
       try { return await host.invokeAction<O>({ capability_id: capability }, input); }
       catch (error) {
-        const failure = failureOf(error);
-        const answer = failure.body as { details?: Record<string, unknown> } | undefined;
-        if (answer?.details) Object.assign(failure, { details: answer.details });
-        // A refusal for who-may-read reasons is said as the platform says it; a missing answer is said plainly.
-        const refusal = host.readRefusal(failure.status ?? 0, failure.code);
-        if (refusal) failure.message = refusal;
-        else if (failure.status === 0) failure.message = uiText.text("work-brief.error.no-answer");
+        if (error && typeof error === "object" && !isAbort(error)) {
+          const failure = error as Partial<UiRequestFailure> & { details?: Record<string, unknown> };
+          const answer = failure.body as { details?: Record<string, unknown> } | undefined;
+          if (answer?.details) Object.assign(failure, { details: answer.details });
+          // A refusal for who-may-read reasons is said as the platform says it; an unreachable service is said plainly without hiding an unknown write outcome.
+          const status = statusOf(error), code = codeOf(error);
+          const refusal = host.readRefusal(status ?? 0, code);
+          if (refusal) failure.message = refusal;
+          else if (status === 0 && code !== "ui_host.outcome_unknown" && stepOf(error) !== "check_result") {
+            failure.message = uiText.text("work-brief.error.no-answer");
+          }
+        }
         throw error;
       }
     },
-    toast(message: string, failed = false) {
-      toasts.innerHTML = renderToast({ message, tone: failed ? "danger" : "success" });
-      clearTimeout(timer);
-      timer = setTimeout(() => { toasts.innerHTML = ""; }, failed ? 6000 : 2600);
-    },
-    failure(error: unknown, steps?: UiFailureSteps) {
-      toasts.innerHTML = renderToast({ message: "", tone: "danger" });
-      const words = toasts.querySelector<HTMLElement>("[data-slot=toast] > span");
-      if (words) molisWorkRequest.show(words, error, uiText.text("work-brief.error.failed"), steps);
-      // Held while pointed at or focused, as the platform's toast is, so its step never leaves from under the pointer.
-      const toast = toasts.firstElementChild;
-      const later = () => { timer = setTimeout(() => { if (toast?.matches(":hover, :focus-within")) later(); else toasts.innerHTML = ""; }, 8000); };
-      clearTimeout(timer);
-      later();
-    },
+    // The workbench's one toast queue (UXP-02): its timing, its place clear of the input, and a failure kept as an alert.
+    toast(message: string, failed = false) { host.showToast(message, { tone: failed ? "error" : "success" }); },
+    failure(error: unknown, steps?: UiFailureSteps) { showFailureToast(error, uiText.text("work-brief.error.failed"), steps); },
     run(work: () => Promise<unknown>) {
       void Promise.resolve().then(work).catch((error: unknown) => {
         if (scope.signal.aborted || isAbort(error)) return;
@@ -104,6 +91,5 @@ export function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void
       });
     },
   };
-  scope.own(() => clearTimeout(timer));
   return page;
 }

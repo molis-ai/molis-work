@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
-import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { CODING_OPEN, codingAdd } from "./fixtures/coding-composer.js";
 import { addProjectFolder, setProjectFolderAccess } from "./fixtures/project-directories-http.js";
 
@@ -18,9 +18,7 @@ test("SYS-15-U9 S-47 Coding links a folder and makes a read-only one read-write 
   const prefix = `/projects/${browser.projectId}`;
   const first = join(browser.homeDirectory, "first-workspace"), second = join(browser.homeDirectory, "cancelled-workspace");
   await mkdir(first); await mkdir(second);
-  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {
-    set(target,key,value){target[key]=key==='${builtinPluginUuid("coding")}'?host=>{window.workspaceHost=host;return value(host)}:value;return true}
-  });`);
+  browser.observePageClient(builtinPluginUuid("coding"), "window.workspaceHost = host;");
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + `/?openPlugin=${builtinPluginUuid("coding")}` }, browser.sessionId));
   await browser.surfaceReady(builtinPluginUuid("coding")); await child.click("[data-coding-new]");
   // The session on show takes the workbench bar's one input and finishes its first read.
@@ -118,9 +116,7 @@ test("BL-set-read-write-revision SYS-15-U9 a read-write switch confirmed in one 
   await other.click("[data-directory-panel=project-settings] [data-settings-section=workspaces]");
   await other.wait("!!document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'");
   // Window A: Coding, whose page asks for a folder to be read-write.
-  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {
-    set(target,key,value){target[key]=key==='${builtinPluginUuid("coding")}'?host=>{window.workspaceHost=host;return value(host)}:value;return true}
-  });`);
+  browser.observePageClient(builtinPluginUuid("coding"), "window.workspaceHost = host;");
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + `/?openPlugin=${builtinPluginUuid("coding")}` }, browser.sessionId));
   await browser.surfaceReady(builtinPluginUuid("coding")); await child.click("[data-coding-new]");
   await browser.waitFor(CODING_OPEN, 20_000);

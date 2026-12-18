@@ -21,6 +21,7 @@ import { mountProjectReferences } from "../publishing/references.js";
 import { mountPluginPanel } from "./plugin-panel.js";
 import { trackWindowActive } from "./window-active.js";
 import { createBarTools } from "./bar-tools.js";
+import { installSpatialTransfer } from "./spatial-transfer.js";
 import { mountDirectory } from "./directory-entry.js";
 import { mount as mountContext } from "../contextual/entry.js";
 import { sideFrameFrom } from "./pane-messages.js";
@@ -284,6 +285,7 @@ export function mountShell(ui: ShellUi) {
   globalThis.molisWorkHomeView?.mountJotPanel(barMenus);
   createBarTools();
   trackWindowActive();
+  installSpatialTransfer();
   let references: DirectoryPublishing | null = null;
   const directory = mountDirectory(page, () => page.publishing?.directory ?? references);
   // An object named by reference (an address written by objectLink, a result named on a card): its owner's reader says where it opens (the object-open action).
@@ -421,21 +423,6 @@ export function mountShell(ui: ShellUi) {
     projectPositions?.invalidate();
     document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
   };
-  globalThis.molisWorkbenchPositionFrom = (frame) => {
-    const owns = () =>
-      frame?.ownerDocument === document && frame.isConnected && frame.tagName === "IFRAME" && frame.parentElement?.dataset.installedPlugin;
-    if (!owns()) return null;
-    const shown = () => owns() && !frame.closest<HTMLElement>("[hidden]");
-    return {
-      navigationFrom() {
-        const navigate = page.tabWorkspace?.positionNavigationFrom!(frame as HTMLElement);
-        return (result) => Boolean(shown() && navigate?.(result));
-      },
-      changed() {
-        if (shown()) positionChanged();
-      },
-    };
-  };
   {
     projectPositions = globalThis.molisWorkHomeView?.createPositionViews({
       shown: () => pageLifetime.visible,
@@ -521,6 +508,7 @@ export function mountShell(ui: ShellUi) {
     lineCard: workLine ? (slot, card) => workLine.card(slot, card as Parameters<typeof workLine.card>[1]) : undefined,
     lineConversation: (now) => workLine?.conversation(now),
     lineAttention: () => workLine?.conversation({ unread: false }),
+    openBeside: (plugin, id, title) => page.tabWorkspace?.openBeside(plugin, id, title),
     openItem: (plugin, id, title) => page.tabWorkspace?.openItem(plugin, id, title),
     pluginTitle: (plugin) => page.tabWorkspace?.pluginTitle(plugin)!,
     project: { id: project.project_id, title: project.display_name },

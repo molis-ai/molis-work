@@ -1,4 +1,3 @@
-import { reviewAnswer } from "./fixtures/ending-review.js";
 import { compactionAnswer } from "./fixtures/compaction.js";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
@@ -39,7 +38,7 @@ async function conversation(t: TestContext, reply: (turn: number, plan: string, 
   const endpoint = await loopbackModel(t, async (_url, init) => {
     const body = JSON.parse(init.body);
     const snapshot = compactionAnswer(body);
-    if (snapshot !== undefined || !body.tools?.length) return response(snapshot ?? reviewAnswer([]));
+    if (snapshot !== undefined) return response(snapshot);
     return reply(++turn, (await adapter.read(await run.promise)).step_board!.plan, adapter);
   });
   const adapter = await createPrologueNodeAdapter({

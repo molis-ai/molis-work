@@ -1,4 +1,4 @@
-import { documentExtensions } from "@molis-ai/molis-work-contracts/services/materials";
+import { documentExtensions } from "@molis-ai/molis-work-contracts/services/material-formats";
 import { escapeHtml, icon, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { TEMPLATE_CARDS } from "../template-cards.js";
 

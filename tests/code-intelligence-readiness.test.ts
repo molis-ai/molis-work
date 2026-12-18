@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { codeIntelligenceReadiness, createCodeIntelligence, type LanguageServerSpec } from "@molis-ai/molis-work-service-agent-host";
-import { buildCodeIntelligenceHtml } from "@molis-ai/molis-work-plugin-coding";
+import { buildCodeIntelligenceHtml } from "../plugins/native/coding/dist/page/code-intelligence-parts.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack } from "./fixtures/page-text.js";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";

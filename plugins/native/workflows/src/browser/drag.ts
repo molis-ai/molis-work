@@ -5,7 +5,8 @@ import { insertAt, moveTo } from "./save.js";
 
 /** Dragging a plugin from the palette into the chain, or a station along it. */
 export function wireDrag(page: WorkflowsPage) {
-  const { root, view, pop } = page;
+  const { root, view, pop, host } = page;
+  const { signal } = host.scope;
   const dropAt = (gap: number | null) => {
     if (page.dropGap === gap) return;
     for (const node of view.querySelectorAll("[data-wf-chain] .is-drop")) node.classList.remove("is-drop");
@@ -43,8 +44,8 @@ export function wireDrag(page: WorkflowsPage) {
     event.dataTransfer!.effectAllowed = "move";
     event.dataTransfer!.setData("text/plain", chip ? chip.dataset.wfPlugin! : "station");
     requestAnimationFrame(() => { page.dragFrom?.classList.add("is-drag-source"); view.querySelector("[data-wf-chain]")?.classList.add("is-dragging"); });
-  });
-  root.addEventListener("dragend", endDrag);
+  }, { signal });
+  root.addEventListener("dragend", endDrag, { signal });
   root.addEventListener("dragover", (event) => {
     const drag = page.dragging;
     if (!drag) return;
@@ -54,11 +55,11 @@ export function wireDrag(page: WorkflowsPage) {
     if (gap !== null && "from" in drag && (gap === drag.from || gap === drag.from + 1)) gap = null;
     event.dataTransfer!.dropEffect = gap === null ? "none" : "move";
     dropAt(gap);
-  });
+  }, { signal });
   root.addEventListener("dragleave", (event) => {
     const chain = view.querySelector("[data-wf-chain]");
     if (chain && !chain.contains(event.relatedTarget as Node | null)) dropAt(null);
-  });
+  }, { signal });
   root.addEventListener("drop", (event) => {
     const drag = page.dragging;
     if (!drag) return;
@@ -68,5 +69,5 @@ export function wireDrag(page: WorkflowsPage) {
     if (gap === null) return;
     if ("plugin" in drag) insertAt(page, gap, drag.plugin);
     else moveTo(page, drag.from, gap);
-  });
+  }, { signal });
 }

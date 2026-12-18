@@ -383,9 +383,9 @@ test("SCAF-02 SCAF-03 an interrupted adoption leaves an undo receipt which a fre
     };
     try {
       // The refusal keeps the fault's code; its words are the Workbench dictionary's, since the skill write could not be restored while the fault lasted.
-      await sample.run().catch(error => {
-        assert.equal((error as { code?: string }).code, code);
-        assert.equal((error as Error).message, pageTextForPacks("zh", [shippedPagePack("workbench", "zh")])("workbench.automation-adoption.reconcile-skills"));
+      await assert.rejects(sample.run(), {
+        code,
+        message: pageTextForPacks("zh", [shippedPagePack("workbench", "zh")])("workbench.automation-adoption.reconcile-skills"),
       });
     } finally { fault = undefined; }
     assert.ok(reached, "the skill owner committed before the fault");

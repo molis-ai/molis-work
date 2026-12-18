@@ -20,7 +20,7 @@ const ELLIPSIS = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
 const PHONE = "(max-width:760px)";
 
 const SHEET = `
-${PAGE}{--frame-gap:10px;--desktop-titlebar-height:52px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:var(--desktop-titlebar-height);--strip-safe:14px;--strip-keys:105px;--stage-start:var(--frame-gap);--stage-end:var(--frame-gap);--side-bottom:var(--bar-h);--tab-strip-h:0px;--foot-fade:20px;background:var(--page)}
+${PAGE}{--frame-gap:10px;--desktop-titlebar-height:52px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:var(--desktop-titlebar-height);--strip-safe:14px;--strip-keys:105px;--stage-start:var(--frame-gap);--stage-end:var(--frame-gap);--side-bottom:var(--bar-h);--tab-strip-h:0px;--foot-fade:8px;background:var(--page)}
 @media ${PHONE}{${PAGE}{--desktop-titlebar-height:48px;--bar-h:124px;--foot:var(--dock-h);--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
 
 html[data-native-desktop="true"] body.immersive-workbench:not(.arrival-page){--strip-safe:var(--desktop-window-safe-inline-start,88px)}
@@ -100,17 +100,19 @@ ${STAGE} .tab-workspace[data-split] .tab-sash.is-dragging>.tab-sash-handle{backg
 .tab-menu-hint{margin:0;padding:6px 12px 8px;color:var(--muted);font-size:12px}
 
 /* The directory: words in the margin, no ground and no edge of their own. */
-${PAGE} .workbench-directory{grid-column:1;grid-row:2;z-index:5;display:none;flex-direction:column;box-sizing:border-box;width:var(--tree-width,228px);min-width:0;min-height:0;margin-bottom:calc(var(--bar-h) - 20px);background:none}
+${PAGE} .workbench-directory{grid-column:1;grid-row:2;z-index:5;display:none;flex-direction:column;box-sizing:border-box;width:var(--tree-width,228px);min-width:0;min-height:0;margin-bottom:var(--foot);background:none}
 ${PAGE} .workbench-directory>*{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:none}
 ${PAGE} .workbench-directory>[hidden]{display:none}
 ${PAGE} [data-directory="open"]>.workbench-directory{display:flex}
 ${PAGE} [data-directory="open"]>.immersive-plugin-stage{margin-left:0}
-${PAGE} .tree-resizer{grid-column:1;grid-row:2;justify-self:end;display:none;width:10px;margin:0 -5px calc(var(--bar-h) - 20px) 0;z-index:6;background:none;cursor:col-resize}
+${PAGE} .tree-resizer{grid-column:1;grid-row:2;justify-self:end;display:none;width:10px;margin:0 -5px var(--foot) 0;z-index:6;background:none;cursor:col-resize}
 ${PAGE} [data-directory="open"]>.tree-resizer{display:block}
 ${PAGE} .tree-resizer::after{content:"";position:absolute;top:calc(50% - 14px);left:4px;width:3px;height:28px;border-radius:4px;background:var(--line-strong);opacity:0;transition:opacity ${HOVER}}
 ${PAGE} .tree-resizer:is(:hover,:focus-visible,.is-dragging)::after{opacity:1}
 /* Settings have their own list in the same place, in the same quiet words. */
 ${PAGE} .settings-directory{display:flex;flex-direction:column;box-sizing:border-box;padding:8px 12px 24px 26px;font-size:13px}
+/* The list is as long as its rows and the column scrolls it: the panel's own clip would cut the last rows off a short window. */
+${PAGE} .settings-directory>.desktop-directory-panel{flex:none;overflow:visible}
 ${PAGE} .settings-directory .settings-scope-switch{margin:0 0 8px -8px;width:calc(100% + 8px)}
 ${PAGE} .settings-directory .settings-nav-filter{margin-left:-8px;padding:0 0 6px}
 ${PAGE} .settings-directory .settings-directory-nav{display:flex;flex-direction:column;align-items:flex-start;gap:0;padding:0;margin:0;overflow:visible}
@@ -139,7 +141,7 @@ ${BAR} :is(.mw-bar-circles,.mw-bar-tools,.work-line-slot,.bar-panel){pointer-eve
 ${BAR} .work-line-row{display:grid;grid-template-columns:minmax(0,1fr) min(680px,calc(100% - 432px)) minmax(0,1fr);align-items:end;gap:0;min-height:0;padding:12px 0 20px}
 ${BAR} .mw-bar-circles{grid-column:1;grid-row:1;justify-self:end;margin:0 13px 9px 10px}
 /* What waits to be published stands before the others, so none of them moves when it comes or goes. */
-${BAR} [data-bar-menu="publish"]{order:-1;animation:publish-circle .22s var(--ease-quint)}
+${BAR} [data-bar-menu="publish"]{order:-1;animation:publish-circle var(--dur-move) var(--ease-quint)}
 @keyframes publish-circle{from{opacity:0;transform:scale(.6)}}
 @media (prefers-reduced-motion:reduce){${BAR} [data-bar-menu="publish"]{animation:none}}
 /* A newer version of something published here waits to be looked at, behind the closed directory. */
@@ -152,13 +154,15 @@ ${BAR} .mw-bar-tools{grid-column:3;grid-row:1;box-sizing:border-box;justify-cont
 .side-tools-menu [aria-checked="true"]{background:var(--nav-active)}
 /* The one input: the circle that says how things stand at its start, the words, what to bring, send. */
 ${BAR} .work-line-slot{grid-column:2;grid-row:1;position:relative;min-width:0}
-${BAR} :is(.work-line-slot,[data-assistant-island]){--capsule-state:var(--capsule-h);--capsule-key:32px}
-/* The conversation's key stands in the place the box keeps for it, just before what there is to bring. */
-${BAR} .work-keys{position:absolute;z-index:2;right:112px;bottom:var(--capsule-pad);height:var(--capsule-h)}
-@supports (anchor-name:--x){${BAR} .work-keys{position-anchor:--composer-add;right:anchor(left,112px)}}
-${BAR} .work-expand{position:relative;display:grid;place-items:center;width:var(--capsule-key);min-width:0;height:var(--capsule-h);margin:0;padding:0;border:0;border-radius:10px;background:none;color:var(--muted);cursor:pointer;transition:color ${HOVER}}
-${BAR} .work-expand:hover{color:var(--ink)}
-${BAR} .work-expand>svg{width:16px;height:16px;transition:rotate var(--dur-move) var(--ease-quint)}
+/* With no anchor positioning, keep the conversation key beside the state circle. A fixed offset
+   from the right would put it on top of Stop when the delivery menu appears. */
+${BAR} [data-assistant-island]{--capsule-state:calc(2 * var(--capsule-h) + var(--capsule-gap));--capsule-key:var(--capsule-h)}
+${BAR} .work-keys{position:absolute;z-index:2;left:calc(var(--capsule-pad) + var(--capsule-h) + var(--capsule-gap));bottom:var(--capsule-pad);height:var(--capsule-h)}
+@supports (anchor-name:--x){
+  ${BAR} [data-assistant-island]{--capsule-state:var(--capsule-h);--capsule-before-add:calc(var(--capsule-key) + 2 * var(--capsule-gap))}
+  ${BAR} .work-keys{position-anchor:--composer-add;left:auto;right:calc(anchor(left) + var(--capsule-gap))}
+}
+${BAR} .work-expand>svg{transition:rotate var(--dur-move) var(--ease-quint)}
 ${BAR} .work-expand[aria-expanded="true"]>svg{rotate:180deg}
 /* While the line is read again the circle's mark is faint; its name and the list it opens say since when. */
 ${BAR} [data-checking] .mw-capsule__state>svg{opacity:.45}
@@ -266,13 +270,6 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${BAR} .mw-bar-tool[data-side-more]{width:44px;height:44px;border-radius:50%;background:var(--paper);color:var(--ink-soft);box-shadow:var(--lift-1)}
   .bar-panel{width:calc(100vw - 22px)}
   .bar-panel :is(.mw-menu__item,button,input){min-height:44px}
-}
-@media (max-width:600px),(pointer:coarse){${BAR} :is(.work-line-slot,[data-assistant-island]){--capsule-key:44px}}
-/* A phone, words being written to a work: its tag opens the conversation, so the key that does the same and the state circle
-   step aside while the person writes, and come back when the input is at rest. */
-@media (max-width:440px){
-  ${BAR} .work-line-slot:has(.mw-composer:not([data-rest]) .mw-composer__to .mw-tag) :is([data-assistant-island],.mw-composer__box){--capsule-key:0px;--capsule-state:0px}
-  ${BAR} .work-line-slot:has(.mw-composer:not([data-rest]) .mw-composer__to .mw-tag)>:is(.work-keys,.mw-capsule__state){display:none}
 }
 @media (pointer:coarse){
   ${TOP} .mw-btn,${PAGE} .tab-strip .tab-item,${PAGE} .tab-strip .tab-add-button{min-height:44px}

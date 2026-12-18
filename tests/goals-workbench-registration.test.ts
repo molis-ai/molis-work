@@ -3,6 +3,7 @@ import { compactClientScript } from "../scripts/client-literals.mjs";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { registration, workbench } from "@molis-ai/molis-work-plugin-goals/registration";
 import { workbenchClientSource, pluginOnDemandStylesheet,
   renderMolisWorkCapabilitiesClientScript } from "@molis-ai/molis-work-app-workbench";
@@ -20,12 +21,12 @@ test("RAC-2090 PEQ-08 Goals' page rules are served on demand from its registrati
   assert.equal(Object.hasOwn(goals, "stylesheetPrefixes"), false, "113-B1: Goals has no compile-time stylesheetPrefixes hook");
   assert.deepEqual(registration.manifest.ui.record_row, { selector: "[data-tree-item][data-goal-id]", id_dataset: "goalId" });
   assert.deepEqual(registration.manifest.ui.style_features, ["artifact-embed", "document-dialogs", "focus-sections", "tree-document"]);
-  assert.equal(count(sheet, ".goal-canvas-shell .goal-event-document {"), 0, "Goals' own rules are not bundled into shared workbench.css");
-  assert.ok(own.includes(".goal-event-document .filters") && own.includes(".goal-canvas-shell .goal-event-document {"),
+  assert.equal(count(sheet, ".goal-node-workspace :is(.goal-event-document, .trash-goal-document) {"), 0, "Goals' own rules are not bundled into shared workbench.css");
+  assert.ok(own.includes(".goal-event-document .filters") && own.includes(".goal-node-workspace :is(.goal-event-document, .trash-goal-document) {"),
     "Goals' own rules are served on demand through the shared plugin channel");
-  // The canvas restyles the Goal document inside Goals' own sheet, so its rules come after the Goal document rules.
-  assert.ok(own.indexOf(".goal-event-document .filters") < own.indexOf(".goal-canvas-shell .goal-event-document {"));
-  assert.ok(rules.includes(".goal-canvas-shell .goal-event-document {"));
+  // The open Goal's page restyles the Goal document inside Goals' own sheet (91B-2), so its rules come after the Goal document rules.
+  assert.ok(own.indexOf(".goal-event-document .filters") < own.indexOf(".goal-node-workspace :is(.goal-event-document, .trash-goal-document) {"));
+  assert.ok(rules.includes(".goal-node-workspace :is(.goal-event-document, .trash-goal-document) {"));
   for (const other of [renderMolisWorkSettingsStylesheet(), renderMolisWorkArrivalStylesheet()]) {
     assert.doesNotMatch(other, /\.goal-event-document \.filters\b/u, "the settings and arrival pages draw no Goal document");
   }
@@ -45,11 +46,19 @@ test("RAC-2092 PCL-01 SLIM-06 Goals runs in an opaque srcdoc frame via clientFac
     assert.deepEqual(registration.manifest.ui?.views?.find(view => view.view_id === id)?.refresh, { revalidate_on_visible: true });
   }
   const script = workbenchClientSource(), client = goals.clientFactory!;
-  assert.equal(typeof client, "string");
-  assert.equal(goals.clientMounts, "surfaces");
+  assert.ok(client instanceof URL);
+  const [entry] = goals.contributions!;
+  assert.deepEqual(goals.contributions?.map(row => row.descriptor.contribution_id), registration.manifest.ui.contributions);
+  assert.deepEqual(registration.manifest.ui.views?.map(view => view.contribution_id), [entry!.descriptor.contribution_id, entry!.descriptor.contribution_id]);
+  assert.deepEqual(entry!.descriptor.surfaces?.map(surface => [surface.surface_id, surface.target_slot_id]), [
+    ["workbench", "workbench.main"], ["create-dialog", "workbench.overlay"],
+  ]);
+  assert.equal(Object.hasOwn(entry!, "render"), false);
+  const source = readFileSync(client, "utf8");
+  assert.ok(source.length > 0);
   assert.equal(Object.hasOwn(goals, "pageClient"), false, "SLIM-06: Goals no longer registers a shell pageClient");
   assert.equal(Object.hasOwn(goals, "pageClients"), false, "the factories-by-name field is gone (no old field kept)");
-  assert.equal(count(script, client), 0, "the framed Goals client is served on demand, never embedded into the shell script");
+  assert.equal(count(script, source), 0, "the framed Goals client is served on demand, never embedded into the shell script");
   // The shell no longer holds the Goals page's `state`; the project comes from `project` (bootstrap). Code merged in from
   // elsewhere that still reads `state.project` or `state.snapshot` throws when it runs (a split pane, the work line's place name).
   assert.doesNotMatch(script, /(?<![\w.$])state\.(?:project|snapshot)\b/u);

@@ -17,8 +17,7 @@ import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { CODING_OPENED, CODING_UNAVAILABLE, codingView } from "./fixtures/coding-view.js";
 
 /**
- * 目录面板由**运行中的 Coding 插件**渲染，而不是壳自己画。
- * 这是从构建期组合走向运行期托管的那一步的实证。
+ * 运行中的 Coding 插件读取本人的目录，页面模块在浏览器里绘制首屏。
  */
 
 const escapeHtml = (value: unknown) => String(value)
@@ -67,7 +66,7 @@ test("W5-01-CODING-20 面板来自运行中的插件，会话来自它自己的�
     assert.match(panel, CODING_OPENED, "面板是 Coding 自己的页");
     assert.match(panel, /data-coding-directory/);
     assert.match(panel, /修好 runtime 连接提示/);
-    // 目录当场渲染、等不了一次动作：第一次绘制时 Goal 标题还没读过，目录给出的是 Goal 的 id（预期变化：此前由宿主同步注入）。
+    // 第一次读取目录时还没有 Goal 标题，先显示 Goal 的 id。
     assert.doesNotMatch(panel, /让首次使用不再卡住/);
     assert.match(panel, /g1/);
 

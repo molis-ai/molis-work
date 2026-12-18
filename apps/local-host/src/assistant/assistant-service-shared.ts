@@ -1,4 +1,6 @@
-import { findSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { SubjectReader } from "./assistant-external-sessions.js";
+import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, findSubjectReaders, type SubjectReaderOwnerFilter } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CharacterRoleCatalog, CharacterRoleResolution } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AgentMemoryExecutionControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
@@ -62,13 +64,16 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   /** The person's own client in the work's partition, to drive the plugin that carries it as its page would; a dispatch's (a Send, a follow-up's round) is its own. */
   personActions?(work: Pick<StoredWork, "project_ref">, use?: "dispatch", handed?: ExecutorHanded, executorPluginId?: string): Promise<BoundActionClient>;
   /** The person's own actions in a work's scope. An effect carries the current workbench decision. */
-  scopeActions?(work: Pick<StoredWork, "project_ref"> & Partial<Pick<StoredWork, "work_id">>, decision?: AssistantPersonDecision): Promise<PersonActions>;
+  activityWords?(work: StoredWork, views: readonly ActionView[]): Promise<{
+    titles: ReadonlyMap<ActionView, string>; providers: ReadonlyMap<ActionView, string>;
+  }>;
+  scopeActions?(work: Pick<StoredWork, "project_ref"> & Partial<Pick<StoredWork, "work_id">>, decision?: AssistantPersonDecision, signal?: AbortSignal): Promise<PersonActions>;
   prepareConnectionAnswer?(work: StoredWork, questions: readonly AgentQuestion[], answers: readonly AgentQuestionAnswer[] | undefined): Promise<() => void>;
   /**
    * A file of the project's folders, or a version the platform's materials service fixed, read back as the person through
    * `materials.read` in the work's project (Files retirement S5): only for a reference the person handed in, with the folder read it asks.
    */
-  readMaterial?(project: LocalHostProjectReference, ref: MaterialRef): Promise<MaterialsReadResult>;
+  readMaterial?(project: LocalHostProjectReference, ref: MaterialRef, signal?: AbortSignal): Promise<MaterialsReadResult>;
   /** The person's own actions in their Home, for reading the reminders they set in Plugins. */
   homeActions?(): Promise<PersonActions>;
   /** The person's originals, the partition's members and defaults, and the role for a new task there. */
@@ -142,23 +147,28 @@ export interface RoundMaterials {
 
 /** Read exactly one matching owner's snapshot. An ambiguous result is unavailable. A moved
  * object returns only the state, even when this person may read both projects. */
-export async function readWorkSubject(projectId: string, actions: PersonActions, views: readonly ActionView[], kind: string, id: string, owner?: { plugin_id?: string; provider_id?: string }): Promise<ActionSubjectContext | "moved" | "missing" | null> {
-  const lookup = findSubjectReader(views, kind, owner);
-  if (lookup.found !== "one" && lookup.found !== "ambiguous") return null;
-  const candidates = lookup.found === "one" ? [lookup.view] : lookup.views;
-  const found: ActionSubjectContext[] = [];
-  let allMissing = true;
-  for (const reader of candidates) {
+export async function readWorkSubject(projectId: string, actions: PersonActions, views: readonly ActionView[], kind: string, id: string,
+  owner?: SubjectReaderOwnerFilter | SubjectReader) {
+  const exact = owner && "capability_id" in owner ? owner : undefined;
+  const candidates = findSubjectReaders(views, kind, owner).filter(view => view.availability.available && (!exact ||
+    view.capability_id === exact.capability_id && view.provider.kind === exact.kind && view.provider.plugin_id === exact.plugin_id
+    && view.provider.plugin_install_id === exact.plugin_install_id));
+  const found: Array<{ context: ActionSubjectContext; reader: SubjectReader }> = [];
+  let allMissing = candidates.length > 0;
+  for (const { capability_id, provider } of candidates) {
+    const { provider_id, kind: providerKind, plugin_id, plugin_install_id } = provider;
     try {
-      const context = await actions.invoke({ capability_id: reader.capability_id, provider_id: reader.provider.provider_id }, { subject_id: id }) as ActionSubjectContext;
-      if (context.subject.kind === kind && context.subject.id === id) found.push(context);
+      const context = await actions.invoke({ capability_id, provider_id }, { subject_id: id }) as ActionSubjectContext;
+      if (context.subject.kind !== kind || context.subject.id !== id) { allMissing = false; continue; }
+      found.push({ context, reader: { capability_id, provider_id, kind: providerKind, plugin_id, plugin_install_id } });
     } catch (error) {
-      // Structured provider codes only. An unknown failure is unavailable, never evidence of deletion.
-      if (!/not_found|missing|deleted/.test((error as { code?: string }).code ?? "")) allMissing = false;
+      if (exact) throw error;
+      // Only a structured not_found kind or an owner's exact <owner>.not_found reason proves absence.
+      if (actionErrorKind(error) !== "not_found" && !(error instanceof ActionError && !error.kind && error.code.endsWith(".not_found"))) allMissing = false;
     }
   }
-  if (found.length === 1) return belongsElsewhere(projectId, found[0]!) ? "moved" : found[0]!;
-  return found.length === 0 && allMissing ? "missing" : null;
+  if (found.length === 1) return belongsElsewhere(projectId, found[0]!.context) ? "moved" as const : found[0]!;
+  return found.length === 0 && allMissing ? "missing" as const : null;
 }
 
 /**

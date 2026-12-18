@@ -517,6 +517,10 @@
     "todo.skill.todo-find-work.description": "メール・議事録・ファイル・メッセージのどこが本人への依頼・本人の約束・他人待ち・背景にすぎないかを見分け、記載された日付を読み取ります。",
     "todo.skill.todo-find-work.when-to-use": "資料からタスク・約束・待ち事項・期限を見つけるとき。漏れの確認も含みます。",
     "todo.skill.todo-find-work.when-not-to-use": "既存のToDoを一つ進めるとき（「ToDoを進める」を使う）。ToDoの一覧や編集だけのとき。",
-    "todo.permission.skills-read.reason": "ToDo整理役が組み込んだ整理方法を必要なときに読みます"
+    "todo.permission.skills-read.reason": "ToDo整理役が組み込んだ整理方法を必要なときに読みます",
+    "todo.list.label": "ToDo一覧",
+    "todo.chrome.search-clear": "検索をクリア",
+    "todo.error.complete": "「{title}」はまだ完了になっていません。ToDoに残っているので、もう一度チェックできます。",
+    "todo.error.reopen": "「{title}」はまだ再開されていません。もう一度お試しください。"
   }
 }

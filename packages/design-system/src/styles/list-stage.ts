@@ -1,8 +1,9 @@
 /**
  * The list–detail stage and what goes with it: the container a plugin's list and its open item share, the bar that appears
- * while several rows are selected and the one-line bar at the head of an open item. The detail bar is in every plugin frame's
- * base sheet along with dimmed rows. The stage and the selection bar come with the `list-stage` style feature.
- * The `resting-state` feature only affects inactive windows.
+ * while several rows are selected and the one-line bar at the head of an open item. The detail bar, dimmed rows and
+ * inactive-window resting-state rules (decision 63 ①) are in every plugin frame's base sheet by default. The stage and the
+ * selection bar come with the `list-stage` style feature, and standalone pages (such as the catalog) may also link
+ * `resting-state` directly.
  */
 
 /** The one-line bar at the head of an open item: the way back, the title, at most one primary and one secondary action, and "more". */
@@ -62,10 +63,12 @@ export const LIST_STAGE_STYLES = `
     --stage-list-w: var(--master-w);
     &[data-list-width="wide"] { --stage-list-w: var(--master-w-wide); }
   }
+  /* Areas part by space and depth, never by a line or a grey ground (decision 101 ⑥, DESIGN「Where an edge earns its place」):
+     in light the list stands on the page's one ground (--page is --paper), in dark on the darker ground beside the sheet. */
   .mw-stage-list-detail__list {
     position: relative; flex: none; inline-size: var(--stage-list-w); min-width: 0; min-height: 0;
     display: flex; flex-direction: column; overflow: hidden auto;
-    background: var(--surface-soft); border-inline-end: 1px solid var(--line);
+    background: var(--page);
   }
   .mw-stage-list-detail__detail {
     flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; background: var(--paper);
@@ -75,7 +78,7 @@ export const LIST_STAGE_STYLES = `
   .mw-stage-list-detail[data-detail-mode="focus"][data-stage-view="detail"]:not([data-list-open]) > .mw-stage-list-detail__list,
   .mw-stage-list-detail[data-detail-mode="split"][data-list-collapsed] > .mw-stage-list-detail__list { display: none; }
   .mw-stage-list-detail[data-detail-mode="focus"][data-stage-view="list"] > .mw-stage-list-detail__list {
-    flex: 1; inline-size: auto; border: 0; background: var(--paper);
+    flex: 1; inline-size: auto; background: var(--paper);
     > * { inline-size: min(100%, var(--measure-stage)); margin-inline: auto; }
   }
   /* The way back is drawn only when the list is not beside the item. */
@@ -91,7 +94,7 @@ export const LIST_STAGE_STYLES = `
   @container list-stage (max-width: 679px) {
     .mw-stage-list-detail[data-stage-view="list"] > .mw-stage-list-detail__detail,
     .mw-stage-list-detail[data-stage-view="detail"] > .mw-stage-list-detail__list { display: none; }
-    .mw-stage-list-detail[data-stage-view="list"] > .mw-stage-list-detail__list { flex: 1; inline-size: auto; border: 0; }
+    .mw-stage-list-detail[data-stage-view="list"] > .mw-stage-list-detail__list { flex: 1; inline-size: auto; background: var(--paper); }
     .mw-stage-list-detail [data-stage-back] { display: grid; }
     .mw-stage-list-detail [data-stage-list-toggle] { display: none; }
   }

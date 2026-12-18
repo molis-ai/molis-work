@@ -1,3 +1,4 @@
+import { integrationView } from "./fixtures/coding-change.js";
 import { requestData } from "./coding-request-data.js";
 import { fakeWriterActions, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
@@ -172,7 +173,7 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
     // dialog: the source is the session's latest round there, with no writers' child; whether that round ran there is the Host's to prove
     // from its frozen record (tests/writer-integration-host.test.ts).
     const read = await integration(tree.worktree_id);
-    assert.equal(read.status, 200, JSON.stringify(read.body)); assert.equal(typeof read.body.files[0].diff_html, "string", "drawn like a writer's result");
+    assert.equal(read.status, 200, JSON.stringify(read.body)); assert.match(integrationView(read.body.files[0])!, /data-phase="ready"/);
     const choice = { operation_id: "bring-back-1", files: [{ path: ["note.txt"], revision: "1" }] };
     assert.equal((await integration(tree.worktree_id, choice)).status, 200);
     assert.deepEqual(integrations, [[gitActions.integrationRead.capability_id, { session_id: "sdk", run_id: "run-2" }],

@@ -40,5 +40,5 @@ export default function mountLingguang(host: LingguangHost): void {
     }
   }));
   life.whenVisible(() => () => { if (life.alive && !document.hidden) void page.leaveBlank().catch(() => {}); });
-  void page.loadList().catch((error: unknown) => { page.listFailed(error); throw error; }).then(page.openWanted).catch((error: unknown) => page.showFailure(error));
+  void page.loadList().then(() => page.openWanted(), (error: unknown) => { page.listFailed(error); }).catch((error: unknown) => page.showFailure(error));
 }

@@ -1,14 +1,14 @@
 import { createFailureToast } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { required } from "./dom.js";
 import { workflowsRequest } from "./request.js";
 import type { Edit, PendingEdit, Ui, Undo, WorkflowsHost, WorkflowsRequest } from "./types.js";
 import type { RefreshWant } from "./refresh.js";
 
-export interface ToastAction { readonly label: string; readonly run: () => void }
 export type Dragging = { readonly plugin: string } | { readonly from: number };
 
 /**
- * One Workflows page: its host, the nodes the server drew and what it remembers between events. Every part of the client
+ * One Workflows page: its host, the mounted elements and what it remembers between events. Every part of the client
  * (src/browser/*) takes this one object; nothing else holds page state.
  */
 export interface WorkflowsPage {
@@ -22,21 +22,19 @@ export interface WorkflowsPage {
   readonly dlg: HTMLDialogElement;
   readonly formEl: HTMLFormElement;
   readonly failure: ReturnType<typeof createFailureToast>;
-  readonly toastEl: HTMLElement;
   readonly ui: Ui;
   /** What each open workflow has not saved yet, and the changes waiting out their delay. */
   readonly edits: Map<string, Edit>;
   readonly pendingEdits: Map<string, PendingEdit>;
   readonly undos: Undo[];
-  toastId: ReturnType<typeof setTimeout> | undefined;
-  toastAct: ToastAction | null;
   /** Counts navigations: an answer that arrives for an older one is dropped. */
   navId: number;
   /** The station to focus once the chain is drawn again. */
   focusNext: string | null;
   /** Saves run one after the other. */
   queue: Promise<void>;
-  saveId: ReturnType<typeof setTimeout> | undefined;
+  /** The open editor's save line: the platform's five states (`window.molisAutosave`), for the workflow it was drawn for. */
+  autosave: { readonly id: string; readonly controller: AutosaveController } | null;
   /** Where the open popover hangs; null while it is closed. */
   popAt: (() => Element | null) | null;
   dialogId: number;
@@ -64,13 +62,12 @@ export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPag
     dlg: required<HTMLDialogElement>(root, "[data-wf-dialog]"),
     formEl: required<HTMLFormElement>(root, "[data-wf-dialog-form]"),
     failure: createFailureToast(root, host.scope),
-    toastEl: required(root, "[data-wf-toast]"),
     ui: {
       workflows: [], listCursor: null, stations: [], ai: false, loaded: false, judgments: null, actionSteps: null, stepDraft: null, stepQuery: "", stepIndex: null,
       workflow: null, instances: [], runsCursor: null, runsTotal: 0, instance: null, instanceWorkflowTitle: "", step: 0, handoff: null, busy: null, openLink: null, openGap: null, returnTo: null,
     },
     edits: new Map(), pendingEdits: new Map(), undos: [],
-    toastId: undefined, toastAct: null, navId: 0, focusNext: null, queue: Promise.resolve(), saveId: undefined, popAt: null, dialogId: 0, submitForm: null,
+    navId: 0, focusNext: null, queue: Promise.resolve(), autosave: null, popAt: null, dialogId: 0, submitForm: null,
     lastRun: { id: null, steps: null, links: null }, started: false, listReady: null, pickedItem: undefined, pickedQuiet: false,
     dragging: null, dropGap: null, dragFrom: null, refreshWant: null,
   };

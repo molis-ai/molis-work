@@ -1,3 +1,4 @@
+import { textRefProblems } from "./ui/text-ref.js";
 import { isRecord } from "./json-value.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, type UiIconDeclaration, type UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -95,6 +96,17 @@ export function viewPlacementProblems(view: UiViewDeclaration, readables: Readon
   }
   if (view.rail !== undefined && !RAILS.has(String(view.rail))) problems.push(`视图 ${id} 的 rail ${String(view.rail)} 不是 ${UI_VIEW_RAILS.join(" 或 ")}`);
   if (view.pinned_default !== undefined && view.pinned_default !== true) problems.push(`视图 ${id} 的 pinned_default 只能是 true`);
+  if (view.settings_overview !== undefined) {
+    const overview = view.settings_overview;
+    const word = (value: unknown) => textRefProblems(value).length === 0;
+    if (view.slot !== "settings" || !isRecord(overview) || !word(overview.description)
+      || !Array.isArray(overview.sections) || !overview.sections.every(section =>
+        isRecord(section) && word(section.title) && (section.label === undefined || word(section.label))
+        && (section.note === undefined || word(section.note)) && Array.isArray(section.rows)
+        && section.rows.every((row: unknown) => isRecord(row) && word(row.name) && word(row.hint)))
+      || overview.projects !== undefined && (!isRecord(overview.projects) || !word(overview.projects.title) || !word(overview.projects.hint)))
+      problems.push(`视图 ${id} 的 settings_overview 只可为设置页声明只读分组和项目选择文字`);
+  }
   if (view.settings_runtimes !== undefined) {
     if (view.slot !== "settings") problems.push(`视图 ${id} 的 settings_runtimes 只用于 settings 视图`);
     if (view.settings_runtimes !== true) problems.push(`视图 ${id} 的 settings_runtimes 只能是 true`);

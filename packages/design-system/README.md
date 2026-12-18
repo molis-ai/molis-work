@@ -1,6 +1,6 @@
 # 共享视觉与控件原语
 
-产品 UI 的色、字、图标、控件和外壳都从这里出。插件返回 HTML 字符串，不迁 React。视觉意图见 [DESIGN.md](../../docs/design/DESIGN.md)；这里只写怎么用、文件在哪、别另起一套。
+产品 UI 的色、字、图标、控件和外壳都从这里出。插件在自己的隔离框里用公开 SDK 的 `/ui` 生成界面，宿主只传页面数据。视觉意图见 [DESIGN.md](../../docs/design/DESIGN.md)；这里只写怎么用、文件在哪、别另起一套。
 
 包名：`@molis-ai/molis-work-design-system`。工作区内部包，页面由 Workbench 装配。
 
@@ -26,7 +26,7 @@ icon("copy"); // 页面已注入 sprite 时也可以 <svg><use href="#icon-copy"
 
 状态徽标 `InteractionBadge.state` 可传入精确的环刻状态，例如结果未知用 `verify`、失效用 `stale`；不传时只按已有 `tone` 使用通用表现。业务文案由调用方保留，颜色不作为成功或执行中的证据。
 
-AI 交互部件（`renderInteractionQuestion`、`renderInteractionOperation`、`renderInteractionOptions`、`renderInteractionNextSteps`、`renderInteractionComposerTarget`）只做呈现：调用方把自己的记录（Agent 的等待问题、操作卡、插件的「需要补充」结果）转换成展示参数，读人的文字都由调用方给。页面要用它们时自己加载 `INTERACTION_STYLES`；它故意不在 `PRIMITIVE_STYLES` 里，因为那里每加 1 字节，冻结的页面资源里要付约 6 字节。产品采用时，在同一个改动里删掉被替换的旧渲染（跨插件 AI 交互需求书的 P2）。
+AI 交互部件（`renderInteractionQuestion`、`renderInteractionOperation`、`renderInteractionOptions`、`renderInteractionNextSteps`、`renderInteractionComposerTarget`）只做呈现：调用方把自己的记录（Agent 的等待问题、操作卡、插件的「需要补充」结果）转换成展示参数，读人的文字都由调用方给。插件从 SDK 的 `/ui` 引用部件，在 Manifest 中声明 `ui.style_features: ["interaction"]`，用 `host.interaction` 接入交互。平台按需加载样式。产品采用时，在同一个改动里删掉被替换的旧渲染（跨插件 AI 交互需求书的 P2）。
 
 共享控件的选择和组合见[设计指南](../../docs/design/DESIGN.md#components)。改动时在开发模式的 `/__ui/catalog` 对照实际部件，达标的共享变体和交互补到 [tooling/design-board](../../tooling/design-board/README.md)。产品专用排版留在所属页面。
 
@@ -55,8 +55,8 @@ AI 交互部件（`renderInteractionQuestion`、`renderInteractionOperation`、`
 | [src/styles/task-board.ts](src/styles/task-board.ts) | 对话任务板、会话标签、路径和过程页的样式（91-2T），渲染函数在 [Plugin SDK 的 `/ui`](../plugin-sdk/src/ui/task-board.ts)。插件页面在 Manifest 声明 `style_features: ["task-board"]` 才加载 |
 | [src/styles/touch-targets.ts](src/styles/touch-targets.ts) | 助理对话与它打开的内容的触控尺寸，跟在 craft-finish 后面：手机宽度或 `pointer: coarse` 的窗口里是 44px 目标。底栏的圆和工具、输入框各在自己的样式里定触控尺寸 |
 | [src/monogram.ts](src/monogram.ts) | 项目徽标：首字母 + 由项目 id 决定的色相 |
-| [src/interaction.ts](src/interaction.ts)、[src/styles/interaction.ts](src/styles/interaction.ts) | AI 交互部件：问卷（混合字段、推荐理由、逐字段错误）、选项组、操作卡（作用对象与版本、参数预览、状态、结果）、输入框旁的下一步。只收展示参数（`Interaction*View`），用 `data-ix-*` 钩子接行为；样式 `INTERACTION_STYLES` 单独导出，不在共享页面样式表里 |
-| [src/interaction-client.ts](src/interaction-client.ts) | 上面这些部件的浏览器端行为：`createInteractionClient(root, host)`（读写字段值、选项与对象切换、单选的箭头键与单一 Tab 停靠、步进器上下界、日历弹层、回车跳项与 ⌘/Ctrl+回车提交、中文输入法组合中不报变化、逐字段错误；对象引用题的搜索框：人停止打字 250 ms 后才调调用方给的 `host.references(source, query)`，只认最后一次的结果，结果是可用箭头键、回车、Esc 操作的列表，选中的对象成为可去掉的标签，多选到上限就停）。由三个不依赖 import 的函数组成，`INTERACTION_CLIENT_SCRIPT` 是它们拼成的脚本表达式，供不能 import 的插件客户端工厂内嵌；浏览器侧目前只能用这个字符串导出，不能从包根 import `createInteractionClient`，因为包根会带进只给 node 用的模块；不存任何值，值归调用方，写入从不夺走正在输入的字段 |
+| [src/interaction.ts](src/interaction.ts)、[src/styles/interaction.ts](src/styles/interaction.ts) | AI 交互部件：问卷（混合字段、推荐理由、逐字段错误）、选项组、操作卡（作用对象与版本、参数预览、状态、结果）、输入框旁的下一步。只收展示参数（`Interaction*View`），用 `data-ix-*` 钩子接行为。插件声明 `interaction` 后，隔离框加载专用样式 |
+| [src/interaction-client.ts](src/interaction-client.ts) | 上面这些部件的浏览器端行为：`createInteractionClient(root, host)`（读写字段值、选项与对象切换、单选的箭头键与单一 Tab 停靠、步进器上下界、日历弹层、回车跳项与 ⌘/Ctrl+回车提交、中文输入法组合中不报变化、逐字段错误；对象引用题的搜索框：人停止打字 250 ms 后才调调用方给的 `host.references(source, query)`，只认最后一次的结果，结果是可用箭头键、回车、Esc 操作的列表，选中的对象成为可去掉的标签，多选到上限就停）。平台在框内装配脚本，插件通过 `host.interaction` 使用。值归调用方，写入时保留正在输入的字段 |
 | [src/unsaved-inputs.ts](src/unsaved-inputs.ts) | 切语言前要不要问一次（总规范第 93 条）：`watchTypedInputs()` 记下人敲过字的框，`editedInputs(root)` 看有没有敲过、`value !== defaultValue`、不在 `[data-draft-kept]` 里的文本框，`declaredUnsaved(root)` 读 `unsaved` 声明。叶子文件，经子路径 `@molis-ai/molis-work-design-system/unsaved-inputs` 给工作台、插件框与 `/im` 页取同一份 |
 | [tooling/design-board/src/catalog-examples.ts](../../tooling/design-board/src/catalog-examples.ts)、[tooling/design-board/src/interaction-example.ts](../../tooling/design-board/src/interaction-example.ts) | 组件板的示例区块（插件页面组合、AI 交互），位于开发专用包 `tooling/design-board` |
 | [Plugin SDK 的 browser.ts](../plugin-sdk/src/browser.ts) | 浮层放在哪：`placeFloating`（上、下、旁，留边距；上下那一半是 `placeStacked`，页面程序带的是它）、`placeOverlay`（在给定舞台里放，不超过自己的 CSS 上限）、`pinAt`（窗格成了 fixed 参照盒时按差值校正）、`followScroll`、`scrollShouldFollow`。叶子文件：没有 import，不碰 Node；经子路径 `@molis-ai/molis-work-plugin-sdk/browser` 给页面包（Pages 编辑器）单独取用，设计系统的包根入口带 Node 模块，不能进浏览器包 |

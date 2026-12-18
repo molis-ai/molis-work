@@ -6,6 +6,9 @@ import { poolClientLiterals } from "./client-literals.mjs";
 const minify = { target: "es2022", charset: "utf8", minify: true, legalComments: "inline" };
 const { outputFiles: [script] } = await build({
   ...minify, entryPoints: ["apps/workbench/src/terminal-client.ts"], platform: "browser",
+  // The renderer and fit addon share this bundle. No Terminal instance crosses its public view/connection interface.
+  // Shorten private fields together, preserving public names, event payloads and double-underscore platform keys.
+  mangleProps: /^_[a-zA-Z]/,
   bundle: true, format: "iife", loader: { ".css": "text" }, write: false,
 });
 const { code } = await transform(poolClientLiterals(script.text, { byBytes: true }), minify);

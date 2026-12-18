@@ -243,6 +243,6 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
       if (!ports.recoverOperation) throw new ActionError("actions.unredeemed", "Scheduled operation recovery is unavailable", { text_key: "common.error.unavailable" });
       return { operation: ports.recoverOperation(input) };
     }),
-    ...createScheduleSearchHandlers(projectId, () => ports.listTasks()),
+    ...createScheduleSearchHandlers(projectId, { tasks: () => ports.listTasks(), task: id => ports.getTask(id) }),
   ];
 }

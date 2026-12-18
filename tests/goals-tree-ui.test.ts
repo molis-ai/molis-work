@@ -44,9 +44,11 @@ test("collection selection preserves requested/active precedence without default
   assert.equal(select("requested").selected, requested);
   assert.equal(select("missing").selected, active);
   assert.equal(select().selected, active);
-  assert.equal(select(undefined, true).selected, requested, "Archive does not use the current active Goal");
+  // 91B-2: the archive and trash pages open on their whole list; only an asked-for Goal of theirs is selected, never the current active one.
+  assert.equal(select(undefined, true).selected, undefined, "Archive does not use the current active Goal");
   assert.equal(select("active", true).selected, active);
-  assert.equal(select("active", false, true).selected, first);
+  assert.equal(select("first", false, true).selected, first);
+  assert.equal(select("active", false, true).selected, undefined, "Trash does not fall back to its first Goal");
   const noActive = { ...model, active_goal_id: null };
   const noDefault = buildGoalCollectionModel(noActive, undefined, false, false, t.text);
   assert.equal(noDefault.selected, undefined, "Current list does not open the first Goal by default");
@@ -61,11 +63,11 @@ test("collection selection preserves requested/active precedence without default
   const compact = renderer.renderGoalRefreshDirectory(model, current);
   const stage = renderer.renderGoalStageList(model, current);
   const chrome = renderer.renderTreeChrome(model);
-  assert.doesNotMatch(stage, /data-directory-panel/);
   assert.match(compact, /共 3 个目标/);
   assert.match(chrome, /tree-create[^>]*>[\s\S]*新建目标/);
   assert.match(chrome, /class="[^"]*tree-filter-trigger"[^>]*data-tree-filter-trigger/);
   assert.match(stage, /data-goal-stage-list/);
+  assert.doesNotMatch(stage, /data-directory-panel/);
   assert.match(stage, /data-goal-list-view/);
   assert.match(stage, /data-goal-collection-fold="current"[^>]*\sopen/);
   assert.match(stage, /class="mw-collection-mark"/);
@@ -87,11 +89,11 @@ test("collection selection preserves requested/active precedence without default
       refresh: renderer.renderGoalRefreshDirectory(model, collection),
     };
   });
-  assert.doesNotMatch(archive.stage, /data-directory-panel/);
   assert.match(archive.refresh, /Can be restored any time/);
   assert.doesNotMatch(archive.refresh, /data-global-search|tree-search|data-archive-link|data-trash-link|data-directory-panel/);
   assert.match(archive.stage, /data-goal-collection-fold="archive"[^>]*\sopen/);
   assert.match(archive.stage, /data-collection-open/);
+  assert.doesNotMatch(archive.stage, /data-directory-panel/);
   assert.match(archive.stage, /data-tree-root/);
   const empty = buildGoalCollectionModel({ ...model, goals: [] }, undefined, false, false, t.text);
   assert.equal(empty.selected, undefined);

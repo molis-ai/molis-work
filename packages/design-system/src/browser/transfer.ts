@@ -23,12 +23,20 @@ export interface TransferOptions {
   /** Transfers with the same key within `coalesceMs` fly as one. Defaults to the same source element and the same place. */
   readonly coalesceKey?: string;
   readonly tone?: UiTransferTone;
+  /**
+   * How the place answers, for a place that is not an element of this document (a point in a plugin's frame, which catches it
+   * itself): called where the place would otherwise catch it, flown or not.
+   */
+  readonly arrive?: () => void;
 }
+
+/** A place that is only a box of this document's viewport (the shell's picture of a point inside a frame). */
+export interface TransferPlace { getBoundingClientRect(): DOMRect }
 
 /** A source that is not an element here: what the shell was told it looks like, in this document's viewport. */
 export type TransferBox = Omit<TransferSource, "thumbnail"> & { readonly thumbnail?: CanvasImageSource };
 
-export type Transfer = (from: Element | TransferBox | null, to: Element | null, options?: TransferOptions) => void;
+export type Transfer = (from: Element | TransferBox | null, to: Element | TransferPlace | null, options?: TransferOptions) => void;
 
 const RECOMMENDED = { arc: .2, token: 32 };
 const SAMPLES = 24;
@@ -89,13 +97,14 @@ export function createTransfer(reduced: () => boolean, settle: (to: Element, ton
 
   return (from, to, options = {}) => {
     if (!to) return;
+    const answer = () => options.arrive ? options.arrive() : settle(to as Element, options.tone);
     const target = to.getBoundingClientRect();
-    if (!from || reduced() || document.visibilityState !== "visible" || (!target.width && !target.height)) return settle(to, options.tone);
+    if (!from || reduced() || document.visibilityState !== "visible" || (!target.width && !target.height)) return answer();
     /* A source that has gone (removed, hidden) or a box that is not one has nothing to fly from: the place still answers. */
     const element = elementOf(from), held = element ? element.closest("[data-mw-transfer-source]") ?? element : null;
     const source = element ? readTransferSource(element, options.point, options.snapshot) : { ...from as TransferBox, ...options.snapshot, ...(options.point ? { clickPoint: options.point } : {}) };
     const { rect } = source;
-    if (!rect || ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) || (!rect.width && !rect.height)) return settle(to, options.tone);
+    if (!rect || ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) || (!rect.width && !rect.height)) return answer();
     const many = Number.isFinite(options.count) ? Math.max(1, Math.floor(options.count!)) : 1;
     const key = options.coalesceKey ?? `${idOf(to)}|${held ? idOf(held) : `${Math.round(rect.x)},${Math.round(rect.y)}`}`;
     const now = performance.now();
@@ -105,7 +114,7 @@ export function createTransfer(reduced: () => boolean, settle: (to: Element, ton
       badge(joined);
       return;
     }
-    if (active.size >= maxFlights) return settle(to, options.tone);
+    if (active.size >= maxFlights) return answer();
 
     const tokens = getComputedStyle(element ?? document.documentElement);
     const read = (name: string, fallback: number) => {
@@ -128,7 +137,7 @@ export function createTransfer(reduced: () => boolean, settle: (to: Element, ton
     /* A place wider than a token is caught near its start (an open list's first row), a small one at its middle. */
     const x1 = target.left + Math.min(target.width, 120) / 2, y1 = target.top + Math.min(target.height, 44) / 2;
     const distance = Math.hypot(x1 - x0, y1 - y0);
-    if (![x0, y0, x1, y1, distance].every(Number.isFinite) || distance < 8) return settle(to, options.tone);
+    if (![x0, y0, x1, y1, distance].every(Number.isFinite) || distance < 8) return answer();
     const duration = Math.min(longest, base * (1 + Math.min(.35, distance / 2600)));
     const lift = duration * .16, travel = duration - lift;
 
@@ -164,7 +173,15 @@ export function createTransfer(reduced: () => boolean, settle: (to: Element, ton
     badge(flight);
     flights.set(key, flight);
     active.add(flight);
-    document.body.append(ghost);
+    /* Above everything, in the shell's stage when the page has one (aria-hidden, takes no pointer). Only when a dialog is about (one
+       open, or the source in one that may still be closing) is the stage, a manual popover, lifted into the top layer above it, and
+       it leaves with its last flight: an open popover is what the shell reads as a layer in use (plugin-frame/parent.ts and others). */
+    const stage = document.querySelector<HTMLElement>("body > .mw-transfer-stage");
+    if (stage?.hasAttribute("popover") && typeof stage.showPopover === "function" && (document.querySelector("dialog[open]") || element?.closest("dialog"))) {
+      if (stage.matches(":popover-open")) stage.hidePopover();
+      stage.showPopover();
+    }
+    (stage ?? document.body).append(ghost);
 
     /* ② Thrown: across on the quint curve, while up and down is a parabola in time (rising above both ends by a share of the
        distance), so it comes down into the place at the end rather than drifting into it. */
@@ -193,12 +210,13 @@ export function createTransfer(reduced: () => boolean, settle: (to: Element, ton
     ];
     /* The source breathes once while its picture leaves. */
     held?.animate?.([{ opacity: 1 }, { opacity: .6, offset: .3 }, { opacity: 1 }], { duration, easing: ease });
-    setTimeout(() => settle(to, options.tone), duration * .9);
+    setTimeout(answer, duration * .9);
     let fallback = 0;
     const done = () => {
       clearTimeout(fallback);
       flying.forEach((animation) => animation.cancel());
       ghost.remove();
+      if (stage && !stage.childElementCount && stage.matches(":popover-open")) stage.hidePopover();
       active.delete(flight);
       if (flights.get(key) === flight) flights.delete(key);
     };

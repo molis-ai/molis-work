@@ -3,11 +3,9 @@ import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  SCHEDULE_CLIENT_FACTORY_SCRIPT,
-} from "@molis-ai/molis-work-plugin-schedule";
+import { scheduleActions, scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
+import { stageDataAction } from "@molis-ai/molis-work-app-workbench";
 import { browserBundle, browserModule } from "./fixtures/workbench-browser-module.js";
-import { workbench as feedWorkbench } from "@molis-ai/molis-work-plugin-feed/registration";
 import { workbench as inboxWorkbench } from "@molis-ai/molis-work-plugin-inbox/registration";
 import { renderMolisWorkWorkbenchClientScript } from "./workbench-renderer-fixture.js";
 
@@ -63,22 +61,13 @@ test("Feed / Inbox 成功路径由当前 owner 刷新，宿主只投递失效通
   await click({ target });
   assert.equal(opened, "feed");
   assert.equal(reloads, 0);
-  // A failed stage refresh keeps the page and says so; it never falls back to a full reload.
-  for (const factory of [feedWorkbench.clientFactory!, inboxWorkbench.clientFactory!]) {
-    assert.doesNotMatch(factory, /location\.reload\(/);
-    assert.match(factory, /readDocument/);
-    // The toast is the shared request helper's error (with its 诊断编号 when the call left a row, W3-10), marked as a failure
-    // (it carries the failure glyph, DESIGN.md → Toasts); the request names what could not be refreshed.
-    assert.match(factory, /showToast/);
-  }
 });
 
-test("Inbox fragment and Schedule isolated view refresh retain their presentation boundaries", () => {
-  // The owner now reads its declared HTML through the Host view port; action routes still answer JSON.
+test("Inbox and Schedule isolated view refresh retain their presentation boundaries", () => {
   assert.ok(!(inboxManifest.routes ?? []).some((route) => route.route_id === "inbox.workbench"));
   assert.ok((inboxManifest.routes ?? []).every((route) => route.path.startsWith("/")));
-  assert.equal(inboxWorkbench.clientMounts, "surfaces");
+  assert.ok(inboxWorkbench.contributions.some(({ descriptor }) => descriptor.surfaces?.some(item => item.target_slot_id === "workbench.main")));
   assert.ok(!SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.workbench"));
   assert.ok(SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.task.delete"));
-  assert.ok(SCHEDULE_CLIENT_FACTORY_SCRIPT.includes("readDocument"), "Schedule refreshes through the Host view port");
+  assert.equal(stageDataAction(scheduleManifest)?.capability_id, scheduleActions.list.capability_id);
 });

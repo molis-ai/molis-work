@@ -69,6 +69,39 @@ export interface UiFailureViewPorts {
 }
 
 /**
+ * Parse a non-2xx HTTP `Response` into the same structured `UiRequestFailure` that `createUiRequest` throws,
+ * preserving the server's localized copy, `code`, `callId` and `recovery` while falling back cleanly on non-JSON bodies.
+ */
+export async function readRefusedResponse(
+  response: Pick<Response, "status" | "text">,
+  fallback: string,
+): Promise<UiRequestFailure> {
+  let raw = "";
+  try {
+    raw = await response.text();
+  } catch (error) {
+    if ((error as { name?: string } | null)?.name === "AbortError") throw error;
+  }
+  let body: unknown = null;
+  if (raw !== "") {
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      body = raw;
+    }
+  }
+  const fields = body !== null && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  const field = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
+  return Object.assign(new Error(field(fields.error) ?? fallback), {
+    code: field(fields.code) ?? UI_HOST_CLIENT_CODES.uncoded,
+    status: response.status,
+    callId: field(fields.call_id),
+    body,
+    recovery: field(fields.recovery) as UiRequestFailure["recovery"],
+  });
+}
+
+/**
  * Requests to the Host. The page-session proof (the cookie-bound `x-molis-work-page-session` value, not the Host's
  * control credential) and one-time key go on every change and only to this page's origin; a request is sent once (a person
  * decides to try again); an answer is a value or a plain Error with `code`, `status`, `callId`, `body`. The address that is
@@ -85,9 +118,20 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
   const failure = (message: string, code: string, status: number, callId: string | null, body: unknown, recovery: string | null = null): UiRequestFailure =>
     Object.assign(new Error(message), { code, status, callId, body, recovery: recovery as UiRequestFailure["recovery"] });
   const text = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
-  const refused = (body: unknown, status: number, fallback: string): UiRequestFailure => {
+  const unknownMessage = () => ports.readText("common.request-client.we-can-t-tell-whether-finished-refresh-page");
+  const defaultMessage = () => ports.readText("common.request-client.can-t-do-that-right-now-try-again");
+  // A damaged reply does not prove a write was refused. Keep the caller's instructions for checking that operation.
+  const invalidResponse = (status: number, write: boolean, fallback?: string, body: string | null = null) =>
+    failure(fallback ?? (write ? unknownMessage() : defaultMessage()), codes.invalidResponse, status, null, body, write ? "check_result" : null);
+  const noAnswer = (status: number, write: boolean) => write
+    ? failure(unknownMessage(), codes.outcomeUnknown, status, null, null, "check_result")
+    : failure(ports.readText("common.request-client.can-t-reach-molis-work-service-try-again"), codes.unreachable, status, null, null, "retry");
+  const refused = (body: unknown, status: number, fallback: string | undefined, write: boolean): UiRequestFailure => {
     const fields = body !== null && typeof body === "object" ? body as Record<string, unknown> : {};
-    return failure(text(fields.error) ?? fallback, text(fields.code) ?? codes.uncoded, status, text(fields.call_id), body, text(fields.recovery));
+    // A write may be accepted before the Host reports a subsequent failure. Without a code or step the reply cannot prove refusal.
+    const code = text(fields.code), recovery = text(fields.recovery) ?? (write && !code ? "check_result" : null);
+    const message = text(fields.error) ?? fallback ?? (recovery === "check_result" ? unknownMessage() : defaultMessage());
+    return failure(message, code ?? codes.uncoded, status, text(fields.call_id), body, recovery);
   };
   const writeHeaders = (key?: string): Record<string, string> => ({
     "content-type": "application/json",
@@ -99,10 +143,10 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
     const as = init.as ?? "json";
     const method = init.method ?? (init.body === undefined && init.file === undefined ? "GET" : "POST");
     const read = method === "GET";
-    const fallback = (): string => init.fallback ?? ports.readText("common.request-client.can-t-do-that-right-now-try-again");
+    const write = !read && !init.readOnly;
     let target: URL | null = null;
     try { target = new URL(url, ports.origin); } catch { target = null; }
-    if (!target || target.origin !== ports.origin) throw failure(fallback(), codes.crossOrigin, 0, null, null);
+    if (!target || target.origin !== ports.origin) throw failure(init.fallback ?? defaultMessage(), codes.crossOrigin, 0, null, null);
     const headers: Record<string, string> = {};
     for (const [name, value] of Object.entries(init.headers ?? {})) if (!controlHeaders.includes(name.toLowerCase())) headers[name] = value;
     const language = ports.language?.();
@@ -126,28 +170,28 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
       if (as !== "response") answer = await response.text();
     } catch (error) {
       if ((error as { name?: string } | null)?.name === "AbortError") throw error;
-      throw read || init.readOnly
-        ? failure(ports.readText("common.request-client.can-t-reach-molis-work-service-try-again"), codes.unreachable, 0, null, null, "retry")
-        : failure(ports.readText("common.request-client.we-can-t-tell-whether-finished-refresh-page"), codes.outcomeUnknown, 0, null, null, "check_result");
+      throw noAnswer(0, write);
     }
     init.scope?.assertCurrent(init.signal);
     if (as === "response") return response;
     if (response.ok || init.accept?.includes(response.status)) {
       if (as === "text") return answer;
-      try { return answer === "" ? null : JSON.parse(answer); } catch { throw failure(fallback(), codes.invalidResponse, response.status, null, answer); }
+      try { return answer === "" ? null : JSON.parse(answer); } catch {
+        throw invalidResponse(response.status, write, init.fallback, answer);
+      }
     }
     let body: unknown = null;
     if (answer !== "") {
       try { body = JSON.parse(answer); } catch { body = answer; }
     }
-    throw refused(body, response.status, fallback());
+    throw refused(body, response.status, init.fallback, write);
   }
 
   async function stream(url: string, init: UiStreamRequestInit = {}): Promise<unknown> {
     const response = await call(url, { ...init, method: "POST", as: "response" }) as Response;
-    const fallback = init.fallback ?? ports.readText("common.request-client.can-t-do-that-right-now-try-again");
-    const invalid = () => failure(fallback, codes.invalidResponse, response.status, null, null);
-    const interrupted = () => failure(ports.readText("common.request-client.we-can-t-tell-whether-finished-refresh-page"), codes.outcomeUnknown, response.status, null, null, "check_result");
+    const write = !init.readOnly;
+    const invalid = () => invalidResponse(response.status, write, init.fallback);
+    const interrupted = () => noAnswer(response.status, write);
     const current = () => { init.signal?.throwIfAborted(); init.scope?.assertCurrent(init.signal); };
     current();
     if (!response.ok) {
@@ -158,7 +202,7 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
       current();
       let body: unknown = null;
       if (raw) { try { body = JSON.parse(raw); } catch { body = raw; } }
-      throw refused(body, response.status, fallback);
+      throw refused(body, response.status, init.fallback, write);
     }
     if (!response.body) throw interrupted();
     const reader = response.body.getReader(), decoder = new TextDecoder();
@@ -192,7 +236,7 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
       buffer += decoder.decode(); consume(buffer); current();
       const last = terminal as Record<string, unknown> | null;
       if (!last) throw interrupted();
-      if (last.type === "error") throw refused(last, last.status as number, fallback);
+      if (last.type === "error") throw refused(last, last.status as number, init.fallback, write);
       return last.result;
     } finally {
       await reader.cancel().catch(() => undefined);

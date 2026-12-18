@@ -27,7 +27,7 @@ test("APR-08: close after SDK acceptance preserves the decision but cannot creat
   const f = fixture(), accepted = gate(), returnAnswer = gate(); let appGrants = 0;
   const pending = { ref: { kind: "pending" as const, id: "desktop", revision: 1 }, kind: "effect-approval", state: "open" as const, preparedAtMs: Date.now(),
     origin: { session: "session", run: "run" }, why: "Click" };
-  const document = { kind: "tool-operation" as const, tool: "surface-act", summary: "Click", round_allow: { app: "test.application", label: "Test" }, fields: [] };
+  const document = { kind: "tool-operation" as const, tool: "surface-act", summary_text: ["Click"], round_allow: { app: "test.application", label: "Test" }, fields: [] };
   const reference = { ...request("prologue:desktop").reference, version: reviewProposalVersion(document) };
   const approval = { beforeEffect: async () => {}, assertCurrent() {}, permission: surfacePermission({ surface: "desktop", action: "pointer", scope: "test.application" }, true) };
   const bridge = new PrologueApprovalBridge({ queue: f.queue, pendings: { read: async () => pending, document: async () => document,

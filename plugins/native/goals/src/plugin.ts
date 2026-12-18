@@ -16,7 +16,7 @@ import { confirmedGoalDeliverables } from "./deliverable-actions.js";
 import { readMolisWorkSnapshot } from "./snapshot-query.js";
 import { goalsRoutes } from "./http/index.js";
 import { GOALS_CATCH_UP_JOB, goalsManifest } from "./manifest.js";
-import { goalsStageUiContribution } from "./page/workbench-stage.js";
+import { goalsStageUiContribution } from "./ui.js";
 import { GoalsModule, GoalInputBindings } from "./module/index.js";
 import { requestHash } from "./module/command-support.js";
 import { bindLibraryPartition } from "./module/library-partition.js";

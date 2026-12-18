@@ -1,22 +1,18 @@
 import assert from "node:assert/strict";
-import { createWorkbenchUiHost } from "@molis-ai/molis-work-app-workbench";
 import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page-mount.js";
 import {
-  GOALS_DOCUMENT_UI_CONTRIBUTION_ID,
   mapJournalHistoryItems,
   mergeGoalHistoryItems,
-  renderHistoryItemBody,
-  renderWorkEventBody,
   type GoalsDocumentContext,
   type GoalsDocumentItem,
 } from "@molis-ai/molis-work-plugin-goals";
+import { renderHistoryItemBody, renderWorkEventBody } from "@molis-ai/molis-work-plugin-goals/page";
 import type { GoalEventTimelineItem, GoalWorkEventRecord } from "@molis-ai/molis-work-plugin-goals/contract";
 import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const escapeHtml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-const renderer = goalsRenderers.document({ translate: t.text, escapeHtml, icon,
-  formatDate: value => value ?? "", renderStatus: status => status, renderVisibleGoalStatus: item => item.display_status,
-  sectionHeading: (_icon, title, description = "") => "<header>" + escapeHtml(t.text(title)) + escapeHtml(t.text(description)) + "</header>" });
+const renderer = goalsRenderers.document({ eventReviewVersion: id => `review-${id}`, translate: t.text, escapeHtml, icon,
+  formatDate: value => value ?? "", renderStatus: status => status, renderVisibleGoalStatus: item => item.display_status });
 const context: GoalsDocumentContext = { activeGoalId: null, decisionCount: 0,
   relatedWorkHtml: "", artifactHtml: "", coverageHtml: "" };
 const item = (): GoalsDocumentItem => ({
@@ -45,8 +41,7 @@ test("collection placeholders preserve full versus refresh behavior", () => {
   assert.doesNotMatch(archive, /Trash is empty/);
 });
 
-test("document contribution keeps Goal facts in the timeline layout and escapes titles", () => {
-  assert.ok(createWorkbenchUiHost().list().some(entry => entry.contribution_id === GOALS_DOCUMENT_UI_CONTRIBUTION_ID));
+test("document keeps Goal facts in the timeline layout and escapes titles", () => {
   const value = item(), html = render(value);
   assert.match(html, /保留用户标题 &quot;&lt;title&gt;/);
   assert.match(html, /Result &quot;&lt;safe&gt;/);

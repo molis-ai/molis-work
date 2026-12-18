@@ -1,6 +1,6 @@
 import type { PrologueEvent } from "./prologue-stream.js";
 import type { ExactRef, ModelEvent, SessionOpeningReader } from "@prologue/sdk";
-import type { ChildOpeningFact, SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
+import { sameSessionOwner, type ChildOpeningFact, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
 
 /** The Host has already rendered the full submitted task. Its SDK slot may instead contain the registered
  * range-reader instruction. Suppress that one caller slot in the opening prefix, keeping injections, steering,
@@ -48,13 +48,32 @@ export function childGeneration(facts: unknown, parentRun: string, session: Exac
   return matching.length === 1 && matching[0]!.format === "caller-only-v2";
 }
 
+/**
+ * The session whose start record a round of this one has: its own, or for a round carried over when the conversation branched off,
+ * the conversation it came from (and so on up), only while they have the same owner.
+ */
+async function startedIn(saved: SessionIndex, store: SessionIndexStore, runId: string): Promise<SessionIndex | undefined> {
+  const seen = new Set<string>();
+  let at: SessionIndex | undefined = saved;
+  while (at && !at.attempts.some(attempt => attempt.run_id === runId)) {
+    const from: SessionIndex["forked_from"] = at.forked_from;
+    if (!from?.inherited.includes(runId) || seen.has(from.session)) return undefined;
+    seen.add(at.ref.id);
+    const parent = await store.read(from.session);
+    at = parent && sameSessionOwner(parent.owner, saved.owner) ? parent : undefined;
+  }
+  return at;
+}
+
 /** Freeze this Session's accepted caller intents. Raw reading remains independent from model-history attribution. */
 export function sessionOpeningReader(index: SessionIndex, store: SessionIndexStore,
   bindTask: (attempt: SessionIndex["attempts"][number]) => boolean): SessionOpeningReader {
   const saved = structuredClone(index);
   return async ({ sessionRef, runRef }) => {
     if (!sameRef(sessionRef, saved.ref) || runRef.kind !== "run" || runRef.revision !== 1) return { status: "unavailable" };
-    const matches = saved.attempts.filter(attempt => attempt.run_id === runRef.id);
+    const started = await startedIn(saved, store, runRef.id);
+    if (!started) return { status: "unavailable" };
+    const matches = started.attempts.filter(attempt => attempt.run_id === runRef.id);
     if (matches.length !== 1) return { status: "unavailable" };
     const attempt = matches[0]!;
     if (attempt.refused || typeof attempt.task !== "string" || !attempt.task.trim()) return { status: "unavailable" };

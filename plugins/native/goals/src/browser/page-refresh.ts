@@ -1,5 +1,6 @@
 import type { InvalidateTopic, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { UiClientScope, UiPageFragmentResponse } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiClientScope } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { ReadGoalView } from "./workbench.js";
 import type { GoalRefresh } from "./refresh.js";
 import type { GoalCollection, GoalListItem, GoalsPageData, Route, ShowToast } from "./types.js";
 
@@ -18,7 +19,7 @@ export interface PageRefreshHost {
   readonly route: Route;
   readonly showToast: ShowToast;
   readonly scope: Pick<UiClientScope, "visible" | "signal" | "assertCurrent">;
-  readonly readPageFragment: (path: string, options?: { readonly signal?: AbortSignal }) => Promise<UiPageFragmentResponse>;
+  readonly readGoalView: ReadGoalView;
   readonly replaceLocation: (path: string) => void;
   readonly saveUiState: () => void;
   readonly readUiState: () => SavedGoalUi;
@@ -66,7 +67,7 @@ const EDITING = 'input, textarea, select, [contenteditable="true"]';
 /** The refresh of the Goals frame. */
 export function pageRefresh(context: RefreshContext) {
   const { host, page, goalData, documentPane, treeScroll, dialog, trashView, archiveView, documentCollection, goalMoveReceiptKey, parts } = context;
-  const { route, showToast, scope, readPageFragment, replaceLocation, saveUiState, readUiState, applyUiState, restoreDisclosures, workspace } = host;
+  const { route, showToast, scope, readGoalView, replaceLocation, saveUiState, readUiState, applyUiState, restoreDisclosures, workspace } = host;
 
   const liveUiInteractionActive = (collectionOnly = false) => {
     const active = document.activeElement;
@@ -102,7 +103,9 @@ export function pageRefresh(context: RefreshContext) {
   const paneInteractionActive = (): boolean => {
     const active = document.activeElement;
     if (active && documentPane.contains(active) && active.closest("[data-live-form], [data-event-form]")) return true;
-    if (documentPane.querySelector("[data-record-menu][open], .goal-more[open], [aria-busy=true]:is([data-live-form], [data-event-form])")) return true;
+    // The open Goal's 「···」 sits in its bar, outside the document it belongs to.
+    if (documentPane.querySelector("[data-record-menu][open], .goal-more[open], [aria-busy=true]:is([data-live-form], [data-event-form])")
+      || workspace.querySelector("[data-goal-bar-end] .goal-more[open]")) return true;
     return [...documentPane.querySelectorAll<HTMLElement>('[data-live-form][data-live-dirty="true"], [data-event-form][data-live-dirty="true"]')]
       .some((form) => form.getClientRects().length > 0 || form.closest<HTMLElement>("[data-goal-node-workspace]")?.hidden);
   };
@@ -114,11 +117,9 @@ export function pageRefresh(context: RefreshContext) {
     const generation = page.documentReplaceGeneration;
     if (!id || !primaryDocumentVisible()) return;
     if (!force && paneInteractionActive()) { missed.documents = true; return; }
-    const path = route("/api/goals/" + encodeURIComponent(id) + "/document?view=" + documentCollection);
-    const res = await readPageFragment(path, { signal });
+    const html = await readGoalView({ route_kind: "document", view: documentCollection, goal_id: id }, signal);
     scope.assertCurrent(signal);
-    if (!res.ok) return;
-    const next = new DOMParser().parseFromString(res.text, "text/html").querySelector("[data-goal-view]") ?? undefined;
+    const next = new DOMParser().parseFromString(html, "text/html").querySelector("[data-goal-view]") ?? undefined;
     if (!next || next.getAttribute("data-goal-view") !== id) return;
     const surface = goalSurface();
     if (!surface || generation !== page.documentReplaceGeneration || !primaryDocumentVisible() || shownGoalId() !== id || (!force && paneInteractionActive())) {
@@ -129,18 +130,11 @@ export function pageRefresh(context: RefreshContext) {
     parts().bindGoalEventDocument();
   };
 
-  const goalPageBase = () => route(trashView ? "/trash/goals/" : archiveView ? "/archive/goals/" : "/goals/");
   const readPage = async (refreshGoalId: string, collectionOnly: boolean, signal?: AbortSignal) => {
     const collectionPath = trashView ? "/trash" : archiveView ? "/archive" : "/";
-    const pagePath = refreshGoalId ? goalPageBase() + encodeURIComponent(refreshGoalId) : route(collectionPath);
-    const compactRefreshPath = route("/api/board/refresh?view=" + documentCollection +
-      (collectionOnly ? "&projection=collection" : refreshGoalId ? "&goal_id=" + encodeURIComponent(refreshGoalId) : ""));
-    let text: string | null = null;
-    for (const path of collectionOnly ? [compactRefreshPath] : [compactRefreshPath, pagePath, route(collectionPath)]) {
-      const res = await readPageFragment(path, { signal });
-      if (res.ok) { text = res.text; break; }
-    }
-    if (text === null) throw new Error(globalThis.t.text("goals.page-refresh.update-failed"));
+    const text = await readGoalView({ route_kind: "refresh", view: documentCollection,
+      ...(collectionOnly ? { projection: "collection" } : refreshGoalId ? { goal_id: refreshGoalId } : {}),
+    }, signal);
     const parsed = new DOMParser().parseFromString(text, "text/html");
     return { parsed, collectionPath };
   };

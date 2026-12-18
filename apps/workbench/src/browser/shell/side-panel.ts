@@ -7,6 +7,7 @@ import { bindSideContext } from "./side-panel-context.js";
 import { foldForRoom, sideMax, sideWidth, SIDE_GAP, SIDE_MIN } from "./side-fit.js";
 import { bindSideMessages } from "./side-messages.js";
 import { createSideViews } from "./side-views.js";
+import { requestTransfer } from "./spatial-transfer.js";
 
 /** A block coming into the column rises in from the right, as in the prototype. */
 const RISE: Keyframe[] = [{ opacity: 0, transform: "translateX(18px)" }, { opacity: 1, transform: "none" }];
@@ -74,7 +75,12 @@ export const createSidePane = ({
   divider.setAttribute("aria-label", text("workbench.side-panel.resize-side-panel"));
   divider.setAttribute("aria-controls", panel.id);
   panel.after(divider);
-  const paintWidth = () => {
+  const cancelGiveWay = (stage = document.querySelector<HTMLElement>("[data-plugin-stage]")) => {
+    if (!stage || typeof stage.getAnimations !== "function") return;
+    for (const motion of stage.getAnimations()) if (motion.id === GIVE_WAY) motion.cancel();
+  };
+  const paintWidth = (keepGiveWay = false) => {
+    if (!keepGiveWay) cancelGiveWay();
     const width = sideWidth(innerWidth, side().width);
     document.body.style.setProperty("--side-panel-width", width + "px");
     divider.setAttribute("aria-valuenow", String(width));
@@ -137,22 +143,22 @@ export const createSidePane = ({
      layout property that moves). Only the column coming or going moves it: a width drag or a window resize follows at once. */
   // A change of mind halfway goes on from where the sheet is seen, toward where it now belongs.
   const giveWay = (stage: HTMLElement, from: string) => {
-    for (const motion of stage.getAnimations()) if (motion.id === GIVE_WAY) motion.cancel();
+    cancelGiveWay(stage);
     const to = getComputedStyle(stage).marginRight;
     if (from === to || matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.hasAttribute("data-craft-still")) return;
     stage.animate([{ marginRight: from }, { marginRight: to }], { duration: motionDuration(), easing: motionCurve(), id: GIVE_WAY });
   };
-  const say = (key: string, open: boolean, target: unknown = null) =>
-    document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: key, target, open } }));
+  const say = (key: string, open: boolean, target: unknown = null, restore?: () => void) =>
+    document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: key, target, open, restore } }));
 
   /** Make the page say what the state says. `asked` is the view just asked for, with what to show in it. */
-  const draw = (asked?: { key: string; target?: unknown }, moved = false) => {
+  const draw = (asked?: { key: string; target?: unknown; restore?: () => void }, moved = false) => {
     const blocks = inSight();
     const stage = document.querySelector<HTMLElement>("[data-plugin-stage]"), wasOpen = document.body.dataset.sideOpen === "true";
     const from = stage && !phone.matches && wasOpen !== blocks.length > 0 ? getComputedStyle(stage).marginRight : "";
     panel.hidden = !blocks.length;
     document.body.dataset.sideOpen = String(blocks.length > 0);
-    paintWidth();
+    paintWidth(moved);
     // Only the person opening or closing the column moves the sheet; one restored with the page or a space stands in place.
     if (stage && from && moved) giveWay(stage, from);
     folds = phone.matches ? new Set() : foldForRoom(blocks, side().recent, panel.clientHeight || innerHeight);
@@ -162,7 +168,11 @@ export const createSidePane = ({
       for (const tab of blocks) {
         const node: HTMLElement = views.block(tab.itemId!) ?? madeBlock(tab);
         const next: Element | null = after ? after.nextElementSibling : panel.firstElementChild;
-        if (next !== node) (panel as HTMLElement & { moveBefore(node: Node, before: Node | null): void }).moveBefore(node, next);
+        if (next !== node) {
+          const mover = panel as HTMLElement & { moveBefore?: (node: Node, before: Node | null) => void };
+          if (typeof mover.moveBefore === "function") mover.moveBefore(node, next);
+          else panel.insertBefore(node, next);
+        }
         after = node;
         const fold = folded(tab),
           mark = tab.kind === "pane" && gone(tab) ? "record-gone" : (tab.kind === "pane" ? removed(tab.plugin!) : !views.tool(tab.itemId!)) ? "removed" : "";
@@ -198,7 +208,7 @@ export const createSidePane = ({
       if (key === asked?.key) {
         const frame = asked.target ? frameOf(key) : null;
         if (frame) whenLoaded(frame, () => frame.contentWindow?.postMessage({ type: "molis:side-target", target: asked.target }, location.origin));
-        say(key, true, asked.target);
+        say(key, true, asked.target, asked.restore);
       } else if (!before.has(key)) say(key, true);
     }
   };
@@ -231,11 +241,30 @@ export const createSidePane = ({
   });
   const open = (key: string, target?: unknown, focus: boolean | "content" = false) => {
     if (blockOf(key)?.kind !== "pane" && !offered(key)) return false;
+    givenBack = null;
     if (!panel.contains(document.activeElement)) trigger = document.activeElement as HTMLElement | null;
-    ops.openSide(getState(), key, offeredViews());
-    draw({ key, target }, true);
+    const before = blockOf(key), folded = before?.folded, visible = side().open, front = ops.sideFront(getState());
+    const opened = ops.openSide(getState(), key, offeredViews());
+    // A target with a Back action can undo its own opening. A newer block or
+    // a deliberate change of focus stays put. Don't add temporary views to Recently closed.
+    const restore = () => {
+      if (!opened || blockOf(key) !== opened || !shows(key)) return;
+      const stillFront = ops.sideFront(getState()) === opened;
+      if (!before) ops.closeSide(getState(), opened.id);
+      else if (folded) ops.foldSide(getState(), key, true);
+      if (stillFront) {
+        if (front?.itemId) ops.touchSide(getState(), front.itemId);
+        if (!visible) ops.setSideOpen(getState(), false);
+      }
+      draw(undefined, true);
+      save();
+    };
+    draw({ key, target, restore: target ? restore : undefined }, true);
     if (focus) focusBlock(key, focus === "content");
     save();
+    // Something to read in the column (an attachment, a result, a quoted source, another plugin's item) flies there from where it
+    // was pressed (spatial transfer, T-06/T-08); opening a block by its tool shows no flight.
+    if (target !== undefined && target !== null) requestTransfer({ to: { kind: "side-panel", tab: key } });
     return true;
   };
   const close = (key: string) => {
@@ -253,6 +282,7 @@ export const createSidePane = ({
   };
   const reopen = (record: ClosedTab) => {
     if (!ops.reopenSide(getState(), record)) return false;
+    givenBack = null;
     draw(undefined, true);
     save();
     return true;
@@ -262,8 +292,11 @@ export const createSidePane = ({
       front = ops.sideFront(getState())?.itemId;
     ops.setSideOpen(getState(), !side().open);
     draw(undefined, true);
-    if (side().open) focusBlock(front!);
-    else if (held) giveFocusBack(front!);
+    if (side().open) {
+      givenBack = null;
+      focusBlock(front!);
+    } else if (held) giveFocusBack(front!);
+    else givenBack = document.activeElement && !panel.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
     save();
   };
   const request = ({ tab, view, target, focus, close: shut }: SideRequest) => {
@@ -295,8 +328,11 @@ export const createSidePane = ({
     else if (target.closest("[data-side-to-main]")) toMain?.(blockOf(key)!.id);
     else if (target.closest("[data-side-fold]")) {
       if (shows(key) && !phone.matches) {
+        givenBack = null;
         ops.foldSide(getState(), key, true);
         draw();
+        givenBack = views.block(key)?.querySelector<HTMLElement>("[data-side-fold]") ?? null;
+        givenBack?.focus({ preventScroll: true });
         save();
       } else open(key);
     }

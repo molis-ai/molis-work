@@ -44,7 +44,7 @@ const row = (records: Node_[]) => {
     thread: node({}, records),
     L: (text: string) => text, el: () => ({}),
     drawn: (_row: unknown, _html: string, handlers: { onStep: typeof onStep }) => { onStep = handlers.onStep; },
-    jumpTo: (record: Node_) => { jumped.push(record); }, bindText: (record: Node_) => { bound.push(record); },
+    settled: (draw: () => void) => draw(), jumpTo: (record: Node_) => { jumped.push(record); }, bindText: (record: Node_) => { bound.push(record); },
     view: () => ({ work: { work_id: "w1" }, next_html: "<steps>", next_all_html: "<steps>" }), open: () => true,
     take: () => {}, other: (id: string) => { other.push(id); },
   });

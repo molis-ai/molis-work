@@ -1,3 +1,4 @@
+import { skillBodyPath } from "@molis-ai/molis-work-plugin-sdk";
 import { codingPrompts } from "./prompts.js";
 import { codingMethods } from "./skills.js";
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
@@ -25,7 +26,7 @@ import {
   CODING_REPORT_TYPE,
 } from "./artifacts.js";
 import { CODING_RUN_UPDATED_EVENT, CODING_FILE_CHANGED_EVENT, CODING_PREFERENCE_EVENT, CODING_WORKSPACE_INVALIDATED_EVENT } from "./events.js";
-import { codingAgentManifest } from "./roles.js";
+import { codingAgentManifest, type CodingRoleId } from "./roles.js";
 import { CODING_SETTINGS_UI_CONTRIBUTION_ID, CODING_UI_CONTRIBUTION_ID } from "./ui.js";
 import { CODING_ACTIONS, codingOnboardingTake } from "./route-actions.js";
 import { codingExecutorActions } from "./executor-actions.js";
@@ -37,7 +38,7 @@ import { codingWorkEventsAction } from "./work-events.js";
 import { CODING_PLUGIN_ID, codingResultDocument } from "./contract.js";
 import { CODING_DATABASE } from "./database.js";
 
-import { codingPresentation, codingPresentationActions } from "./presentation.js";
+import { codingPresentation, codingPresentationActions, codingStage } from "./presentation.js";
 export { CODING_PLUGIN_ID };
 
 /**
@@ -54,6 +55,25 @@ export { CODING_PLUGIN_ID };
  * Files, Git, Shelf and Goal supply optional fixed source material.
  * Their absence never blocks an ordinary task.
  */
+const ROLE_WORD = {
+  reader: "coding.role.reader",
+  planner: "coding.role.planner",
+  reviewer: "coding.role.reviewer",
+  writer: "coding.role.writer",
+  builder: "coding.role.builder",
+  coordinator: "coding.role.coordinator",
+  writers: "coding.role.writers",
+} as const;
+
+const settingsRoles = codingAgentManifest.roles.map(role => {
+  const name = ROLE_WORD[role.role_id as CodingRoleId];
+  const hint = role.role_id === "writers" ? "coding.settings.role.writers"
+    : role.role_id === "coordinator" ? "coding.settings.role.coordinator"
+    : role.execution === "operate" ? "coding.settings.execution.command"
+    : role.execution === "text-edit" ? "coding.settings.execution.text-edit" : "coding.settings.execution.read-only";
+  return { name: { key: name }, hint: { key: hint } };
+});
+
 export const codingManifest: PluginManifest = {
   prompts: codingPrompts,
   plugin_uuid: CODING_PLUGIN_ID,
@@ -63,7 +83,7 @@ export const codingManifest: PluginManifest = {
   market: { category: "develop" },
   memory_scene: "coding",
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   // Parallel writers' worktrees and their integration are Git's (batch 109-2): enabling Coding enables Git with it, and without Git a
   // round writes in the main workspace one step after another.
   dependencies: [{ plugin_uuid: GIT_PLUGIN_ID, enable_with: true, optional: true, reason: "子任务的独立工作树与成果整合由 Git 提供；没有 Git 时各轮在主工作区依次写入",
@@ -129,7 +149,7 @@ export const codingManifest: PluginManifest = {
     subscribes: [{ event_type_id: HOST_AGENT_CONTINUATION_READY_EVENT, type_version: 1 }],
   },
   agent: codingAgentManifest,
-  methods: codingMethods.map(({ body: _body, ...declared }) => ({ ...declared, tools: [...declared.tools] })),
+  methods: codingMethods.map(({ body: _body, ...declared }) => ({ ...declared, tools: [...declared.tools], body: skillBodyPath(declared.skill_id) })),
   databases: { partition: CODING_DATABASE },
   // Its sessions in the list of background work, as rows of the overview table in its own library (`overviewRows`, store.ts).
   overview_projection: { kinds: ["background_task"] },
@@ -241,12 +261,13 @@ export const codingManifest: PluginManifest = {
         ],
       }],
     },
-    style_features: ["composer", "command-and-review", "companion-panels", "settings-document", "input-receipts", "interaction"],
+    style_features: ["composer", "subtask-conversation", "command-and-review", "companion-panels", "settings-document", "input-receipts", "interaction"],
     contributions: [CODING_UI_CONTRIBUTION_ID, CODING_SETTINGS_UI_CONTRIBUTION_ID],
     views: [
       // Session changes arrive as notices (the store tells them, plugin.ts). The page reads again itself each time it is shown; on focus
       // it also takes models, directories and tools changed elsewhere, which send Coding no notice.
-      { view_id: "conversation", slot: "stage", title: "Coding", contribution_id: CODING_UI_CONTRIBUTION_ID, accepts_objects: true, refresh: { revalidate_on_focus: true } },
+      { view_id: "conversation", slot: "stage", title: "Coding", contribution_id: CODING_UI_CONTRIBUTION_ID, accepts_objects: true,
+        stage_data: { action: codingStage.capability_id }, refresh: { revalidate_on_focus: true } },
       {
         view_id: "directory",
         slot: "navigator",
@@ -263,6 +284,11 @@ export const codingManifest: PluginManifest = {
         slot: "settings",
         title: "Coding",
         contribution_id: CODING_SETTINGS_UI_CONTRIBUTION_ID,
+        settings_overview: {
+          description: { key: "coding.settings.lede" },
+          sections: [{ title: { key: "coding.settings.roles" }, label: { key: "coding.attach.character" }, rows: settingsRoles }],
+          projects: { title: { key: "coding.settings.mcp.title" }, hint: { key: "coding.settings.choose-project" } },
+        },
         settings_runtimes: true,
         settings_mcp_connections: true,
         icon: "code",

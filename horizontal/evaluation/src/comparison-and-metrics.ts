@@ -1,6 +1,7 @@
 import {
   EVALUATION_STAGES,
   EVALUATION_WORK_MODES,
+  type EvaluationJudgeCalibration,
   type EvaluationMetricsSummarizeInput,
   type EvaluationMetricsSummary,
   type EvaluationRunComparison,
@@ -11,6 +12,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import type { ObservationOutcome, ObservationSummaryTotals } from "@molis-ai/molis-work-contracts/services/observation";
 import { funnelOf } from "./unknown-and-funnel.js";
+import { addUsage } from "./usage.js";
 import type { StoredRunWithOutcomes } from "./store.js";
 
 function stageVerdictOf(run: EvaluationRunView, stage: EvaluationStage): EvaluationVerdict {
@@ -143,6 +145,7 @@ export function compareEvaluationRuns(baseline: EvaluationRunView, candidate: Ev
       from: baseline.effective_verdict,
       to: candidate.effective_verdict,
     },
+    usage: { baseline: baseline.usage, candidate: candidate.usage },
     stage_diffs: stageDiffs,
   };
 }
@@ -217,5 +220,22 @@ export function summarizeEvaluationMetrics(
     work_outcome_counts: workOutcomeCounts,
     funnel_totals: totals,
     by_work_mode: byWorkMode,
+    usage_totals: addUsage(stored.map(({ view }) => view.usage)),
+    judge_calibration: calibrationOf(stored.map(({ view }) => view)),
   };
+}
+
+/** Each judge beside the person who reviewed its marks: only a review of that very expectation says anything about it. */
+function calibrationOf(runs: readonly EvaluationRunView[]): readonly EvaluationJudgeCalibration[] {
+  const judges = new Map<string, { -readonly [Key in keyof EvaluationJudgeCalibration]: EvaluationJudgeCalibration[Key] }>();
+  for (const result of runs.flatMap(run => run.expectation_results)) {
+    const { judge, automated_verdict: marked, effective_verdict: reviewed } = result;
+    if (!judge || result.verdict_source !== "human_review" || marked === "unknown" || reviewed === "unknown") continue;
+    const key = JSON.stringify([judge.prompt_hash, judge.model?.provider ?? null, judge.model?.model_id ?? null]);
+    const line = judges.get(key) ?? { prompt_hash: judge.prompt_hash, ...(judge.model ? { model: judge.model } : {}), reviewed: 0, agreed: 0, passed_wrongly: 0, failed_wrongly: 0 };
+    line.reviewed++;
+    if (marked === reviewed) line.agreed++; else if (marked === "passed") line.passed_wrongly++; else line.failed_wrongly++;
+    judges.set(key, line);
+  }
+  return [...judges.values()];
 }

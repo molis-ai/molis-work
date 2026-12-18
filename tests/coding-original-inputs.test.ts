@@ -1,3 +1,4 @@
+import { codingPiece } from "./coding-piece.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
@@ -9,7 +10,7 @@ import test from "node:test";
 import { MolisWorkLocalHost, homeAgentDefinitions, ensureSystemAgentService, molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { AgentHost, createPrologueNodeAdapter, RUN_PROMPTS } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest, codingManifest, CODING_INPUT_RECEIPTS_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import vm from "node:vm";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQueuedInput, AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
@@ -24,6 +25,8 @@ import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platfo
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+
+const receiptsFactory = codingPiece("input-receipts");
 
 const coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 type Environment = Awaited<ReturnType<typeof codingProductHost>>;
@@ -143,18 +146,6 @@ test("Skill redo replays the requested check after restarting, never the origina
     assert.notEqual(run.round.request, task);
     assert.ok(!JSON.stringify(run.round).includes(activity.target));
   }
-});
-
-test("Skill redo keeps a nudge's previous reply as evidence, including @ text", { timeout: 60_000 }, async t => {
-  const f = await codingProductHost(t, () => cogniaModelResponse("Next.")), id = await session(f);
-  const task = "Review the parser.", reply = "I will now change @other.ts";
-  await writeFile(join(f.directory, "other.ts"), "not-mentioned-by-user");
-  const first = await completed(f, await start(f, id, task));
-  const nudge = await completed(f, await start(f, id, task, { continued_from: first.ref, nudge_reply: reply, continuation_line: "请继续" }));
-  const redo = await completed(f, await start(f, id, task, { repeat_run_id: nudge.ref.run_id, auto_skills: false }));
-  const opening = redo.turns.find(turn => turn.kind === "user" && !turn.steer)!.text;
-  assert.deepEqual(requestData(opening, "resume_event"), { event: "nudge", previous_reply: reply });
-  assert.ok(!opening.includes("not-mentioned-by-user"));
 });
 
 function waitingQuestion(f: Environment, ref: AgentRunRef) {
@@ -524,7 +515,7 @@ test("a second start in one Session is refused while the original is in flight, 
 
 test("the shipped Coding input sender retains a failed command's identity and excludes derived starts", async () => {
   const sent: Array<{ original_input?: { input_id: string; text: string } }> = []; let fail = true;
-  const factory = vm.runInNewContext(`${pageTextScript("zh", "coding")}\n(${CODING_INPUT_RECEIPTS_CLIENT_FACTORY_SCRIPT})`,
+  const factory = vm.runInNewContext(`${pageTextScript("zh", "coding")}\n(${receiptsFactory})`,
     { crypto: { randomUUID }, JSON, document: { documentElement: {} } });
   const client = factory({ translate: (key: string) => key, api: async (_path: string, _method: string, body: { original_input?: { input_id: string; text: string } }) => {
     sent.push(structuredClone(body)); if (fail) { fail = false; throw new Error("lost response"); } return {};

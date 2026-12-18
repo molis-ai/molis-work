@@ -252,7 +252,7 @@ test("Workbench registers Native Plugin surfaces against stable slots", () => {
   assert.ok(feed);
   assert.deepEqual(
     new Set(feed.surfaces?.map((surface) => surface.target_slot_id)),
-    new Set(["workbench.main", "workbench.overlay"]),
+    new Set(["workbench.main"]),
   );
   const shelf = descriptors.find((item) => item.contribution_id === "io.molis.work.native.shelf.ui.v1");
   assert.ok(shelf);

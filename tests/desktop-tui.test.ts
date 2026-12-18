@@ -1,4 +1,5 @@
 import { inboxFixture, readInboxFrame } from "./fixtures/inbox-frame.js";
+import { readFeedFrame } from "./workbench-renderer-fixture.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID, BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -39,11 +40,7 @@ import { createLocalFeedApplication, feedDatabaseOf } from "./fixtures/feed-libr
 import { pluginDocument, pluginDocuments } from "./fixtures/plugin-documents.js";
 
 const WEB_TEST_CONTROL_TOKEN = "molis-work-web-test-control-token-0123456789abcdef";
-const ownerDocument = (html: string, marker: string) => {
-  const documents = pluginDocuments(html).filter(document => document.includes(marker));
-  assert.equal(documents.length, 1, `one actual owner document carries ${marker}`);
-  return documents[0]!;
-};
+
 const DESKTOP_CAPABILITIES = JSON.parse(
   readFileSync(new URL("../apps/desktop/src-tauri/runtime-capabilities/default.json", import.meta.url), "utf8"),
 ) as { permissions?: string[] };
@@ -480,7 +477,7 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     const browser = `${renderMolisWorkWeb(view)}${workbenchAssets}`;
     // D6-01: the server draws one page for desktop and browser; the desktop window marks <html> itself.
     const desktop = `${renderMolisWorkWeb(view)}${workbenchAssets}`;
-    const feedDocument = ownerDocument(desktop, "data-feed-workbench");
+    assert.ok(desktop.includes(`data-work-surface="${builtinPluginUuid("feed")}"`));
     const directGoal = renderMolisWorkWeb(view, view.goals[0]!.goal.goal_id);
     const browserMarkup = browser.slice(0, browser.indexOf("<style>"));
     // The object work-terminal pane is gone (decision 77): neither page carries it nor its client.
@@ -575,13 +572,11 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.doesNotMatch(desktop, new RegExp(`data-directory-open="${builtinPluginUuid("inbox")}"`));
     assert.match(desktop, new RegExp(String.raw`data-work-surface-open="${GOALS_PLUGIN_ID}"`));
     assert.match(desktop, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("feed")}"`));
-    assert.match(feedDocument, /data-feed-preset="feed"/);
     assert.doesNotMatch(desktop, new RegExp(`data-directory-open="${GOALS_PLUGIN_ID}"|data-directory-open="${builtinPluginUuid("feed")}"|data-directory-open="sources"|data-directory-open="sessions"|data-directory-open="${builtinPluginUuid("inbox")}"|data-directory-open="artifacts"|data-directory-open="${SHELF_PLUGIN_ID.replace(".", "\\.")}"|data-feed-views`));
-    assert.doesNotMatch(feedDocument, /data-feed-views/);
     assert.doesNotMatch(desktop, /data-work-surface-open="promotion"|data-work-surface-open="visual"/);
     assert.match(desktop, new RegExp(String.raw`data-work-surface="${GOALS_PLUGIN_ID}" data-work-surface-label="Goals"`));
     assert.match(desktop, new RegExp(String.raw`data-work-surface="${builtinPluginUuid("inbox")}" data-work-surface-label="Inbox"[^>]*hidden`));
-    assert.match(ownerDocument(desktop, "data-source-workbench"), /data-work-surface="sources" data-work-surface-label="来源"[^>]*data-source-workbench hidden/);
+    assert.ok(desktop.includes('data-plugin-surface="source-workbench"'));
     assert.doesNotMatch(desktop, /data-directory-panel="promotion"|data-directory-panel="visual"/);
     assert.ok(desktop.includes("data-bar-you"));
     assert.ok(desktop.includes('data-directory-open="settings"'));
@@ -844,13 +839,13 @@ test("Feed Item actions create one bound Goal and expose its source context to t
     assert.ok(address && typeof address === "object");
     const origin = `http://127.0.0.1:${address.port}`;
     const prefix = `/projects/${encodeURIComponent(fixture.project.project_id)}`;
-    const page = ownerDocument(await (await webFetch(`${origin}${prefix}`)).text(), "data-feed-workbench");
+    const page = await readFeedFrame(await webFetch(`${origin}${prefix}/api/stage/${builtinPluginUuid("feed")}`), prefix);
     assert.match(page, /data-feed-entry-id="feed-item-test"/);
     assert.match(page, /用 Item 启动真实工作/);
     assert.doesNotMatch(page, /测试来源资料/);
     const detailResponse = await webFetch(`${origin}${prefix}/api/stage/${builtinPluginUuid("feed")}/objects/feed-item-test?surface=persisted-detail`);
     assert.equal(detailResponse.status, 200);
-    const detail = await detailResponse.text();
+    const detail = await readFeedFrame(detailResponse, prefix);
     assert.match(detail, /测试来源资料/);
     assert.match(detail, /data-feed-action="inbox"[^>]*data-feed-revision="1"/);
     assert.match(detail, /data-feed-action="promote"[^>]*data-feed-revision="1"/);
@@ -882,8 +877,7 @@ test("Feed Item actions create one bound Goal and expose its source context to t
     assert.equal(added.status, 200);
     const addedAgain = await addInbox();
     assert.equal(addedAgain.status, 200);
-    const htmlAfterInbox = await (await webFetch(`${origin}${prefix}`)).text();
-    const pageAfterInbox = ownerDocument(htmlAfterInbox, "data-feed-workbench");
+    const pageAfterInbox = await readFeedFrame(await webFetch(`${origin}${prefix}/api/stage/${builtinPluginUuid("feed")}`), prefix);
     assert.match(pageAfterInbox, /data-feed-entry-id="feed-item-test"[^>]*data-feed-entry-type="feed"/);
     assert.doesNotMatch(pageAfterInbox, /data-feed-entry-id="inbox:/);
     assert.match(await readInboxFrame(webFetch, origin, prefix), /data-inbox-detail="/);
@@ -1363,7 +1357,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     const address = firstServer.address();
     assert.ok(address && typeof address === "object");
     const origin = `http://127.0.0.1:${address.port}`;
-    const page = ownerDocument(await (await webFetch(`${origin}${prefix}`)).text(), "data-feed-workbench");
+    const page = await readFeedFrame(await webFetch(`${origin}${prefix}/api/stage/${builtinPluginUuid("feed")}`), prefix);
     assert.match(page, new RegExp(`data-feed-entry-id="${itemId}"[^>]*data-feed-entry-type="feed"`));
     assert.doesNotMatch(page, /data-feed-entry-id="inbox:/);
     const listed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`);

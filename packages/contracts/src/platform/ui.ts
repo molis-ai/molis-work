@@ -198,8 +198,8 @@ export interface UiClientMount {
 
 /**
  * Public object reference on an owner's `data-frame-asset` row (`data-frame-subject-kind` and `data-frame-asset-id`).
- * The Host takes only the original finite Frame display fields from authorized owner HTML. A reference or row box
- * grants no Frame write; adding requires the person's Host picker or native Host drop.
+ * The shell gets display fields from the provider's authorized `UiStageProjection.frame_assets` query result.
+ * A reference or row box grants no write access. Adding an item requires the person's picker selection or native drop.
  */
 export interface UiFrameAssetReference {
   readonly kind: string;

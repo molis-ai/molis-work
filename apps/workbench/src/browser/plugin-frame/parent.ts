@@ -1,6 +1,6 @@
 import { toastFailure } from "../failure-toast.js";
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
-import { PLUGIN_ROUTE_OWNER_HEADER, UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
+import { PLUGIN_ROUTE_OWNER_HEADER, UI_ITEM_TITLE_LIMIT, type UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageDialogs } from "./dialogs.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTaskFloat, type TaskFrame, type TaskFrameContext } from "./task-parent.js";
@@ -645,7 +645,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (own) setSurfaceState(root, "failed");
     readyReject(error);
   };
-  const connectionSlot = pageConnectionSlot(port, scope, frame, root, grant.page_id, route, uiText.text);
+  const connectionSlot = pageConnectionSlot(port, scope, frame, grant.page_id, route);
   const pickFile = pageFilePicker(port, scope, frame, grant.page_id, route, uiText.text, interactionGate.consume);
   const pickMaterials = pageMaterialsPicker(port, scope, grant.page_id, route, text => host.showToast?.(text, true), interactionGate.consume);
   const pickSkill = pageSkillPicks(port, scope, frame, grant.page_id, interactionGate.consume);
@@ -653,6 +653,10 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const composer = task ? () => {} : pageComposer(port, scope, root, frame, pack, visible, () => ownItemTab(root, pack)?.tabId ?? null);
   const openRecord = pageOpenRecords(port, scope, root, pack, visible, ready);
   const assets = pageFrameAssets(port, scope, root, frame);
+  const project = (page: UiPageData) => {
+    assets.project(page);
+    return connectionSlot.project(page);
+  };
   const frameAssetsConsumer = pageFrameAssetsConsumer(port, scope, grant.page_id, route, visible);
   const projectReview = pageProjectReview(port, scope, root, frame, pack.plugin_id, grant.page_id, route, visible, interactionGate.consume);
   const tasks = taskMessages(root, frame, host, pack, scope, port,
@@ -888,7 +892,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (message.type === "read-document") {
       if (!Number.isSafeInteger(message.id) || message.id <= 0 || documentReads.has(message.id)) return;
       const controller = new AbortController(); documentReads.set(message.id, controller);
-      void readPageDocument(port, message.id, root, route, grant.page_id, scope, assets.project, message.object, controller.signal, message.input)
+      void readPageDocument(port, message.id, root, route, grant.page_id, scope, project, message.object, controller.signal, message.input)
         .finally(() => { if (documentReads.get(message.id) === controller) documentReads.delete(message.id); });
       return;
     }
@@ -1003,7 +1007,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   }), root, { attributes: true, attributeFilter: ["data-expanded"] });
   scope.listen(document, "molis-work:model-ready", () => { state(); port.postMessage({ type: "model-ready" }); });
   bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, clientModule, content), channel.port2, async () => ({
-    initial: content?.query ? assets.project(await readFrameData(root, route, grant.page_id, businessScope, { input: content.request })) : undefined,
+    initial: content?.query ? project(await readFrameData(root, route, grant.page_id, businessScope, { input: content.request })) : undefined,
     ...(staticFrame ? { static: true } : {}),
     interactionClaimSecret: interactionGate.claimSecret,
     teamDrafts: grant.team_drafts, realtime: grant.realtime, mount: clientMount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(),

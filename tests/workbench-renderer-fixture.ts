@@ -1,7 +1,9 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createLocalHostWorkbenchRenderer, currentLocale, installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText, type buildMolisWorkWebView } from "@molis-ai/molis-work-app-local-host";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
-import { buildFeedReaderUiModel, feedManifest, feedUiContribution, feedSourcePresentationId, FEED_UI_CONTRIBUTION_ID, type FeedItemRecord, type FeedSnapshot, type FeedStageData } from "@molis-ai/molis-work-plugin-feed";
+import { buildFeedReaderUiModel, buildFeedStageUiModel } from "../plugins/native/feed/dist/browser/stage-ui.js";
+import { renderFeedWorkbench, renderSourceWorkbench, renderPersistedFeedItemDetail as drawItem } from "../plugins/native/feed/dist/browser/workbench.js";
+import { feedManifest, feedSourcePresentationId, type FeedReaderData, type FeedItemRecord, type FeedSnapshot, type FeedStageData } from "@molis-ai/molis-work-plugin-feed";
 import { gmailIntegrationManifest, gmailSourcePresentation, rssSourcePresentation } from "@molis-ai/molis-work-integration-catalog";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 export { countGoalDecisions } from "@molis-ai/molis-work-plugin-goals";
@@ -50,15 +52,26 @@ export function ownerStageFacts(view: MolisWorkWebView & Partial<{ goals: readon
 
 export function renderPersistedFeedItemDetail(item: FeedItemRecord, routePrefix = "") {
   return runWithLocale(currentLocale(), () => runWithRegisteredText(registeredBuiltinText(feedManifest)!, () => {
-    const stage = renderer.stageFragmentModel(feedManifest.plugin_uuid, { route_prefix: routePrefix, shown_plugins: [builtinPluginUuid("feed")], project: null, demo: false },
-      { item, materials: { items: item.materials, next_cursor: null }, inbox_active: false, promote_available: true }, { id: item.item_id, surface: "persisted-detail" });
-    return feedUiContribution.render({ contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "persisted-detail", model: buildFeedReaderUiModel(stage as Parameters<typeof buildFeedReaderUiModel>[0]) });
+    return drawItem(buildFeedReaderUiModel({ data: { item, materials: { items: item.materials, next_cursor: null }, inbox_active: false, promote_available: true },
+      object: { id: item.item_id, surface: "persisted-detail" } }, routePrefix));
   }));
 }
-export const renderFeedWorkbenchFragment = (view: MolisWorkWebView) => {
-  const ready = ownerStageFacts(view);
-  return renderer.declaredPageSurface(feedManifest.plugin_uuid, "workbench-fragment", ready, ready.stage_data![feedManifest.plugin_uuid]);
-};
+
+function drawFeedStage(data: FeedStageData, prefix: string, draw: typeof renderFeedWorkbench) {
+  return runWithLocale(currentLocale(), () => runWithRegisteredText(registeredBuiltinText(feedManifest)!, () =>
+    draw(buildFeedStageUiModel({ data }, prefix))));
+}
+
+export function feedFixture(view: MolisWorkWebView) {
+  return drawFeedStage(ownerStageFacts(view).stage_data?.[feedManifest.plugin_uuid] as FeedStageData, view.route_prefix ?? "", renderFeedWorkbench);
+}
+
+export async function readFeedFrame(reply: Response, prefix: string, draw = renderFeedWorkbench) {
+  if (!reply.ok) throw new Error(`Feed request failed (${reply.status})`);
+  const { page } = await reply.json() as { page: { data: FeedStageData } | { data: FeedReaderData; object: { id: string; surface: string } } };
+  return "object" in page ? runWithLocale(currentLocale(), () => runWithRegisteredText(registeredBuiltinText(feedManifest)!, () =>
+    drawItem(buildFeedReaderUiModel(page, prefix)))) : drawFeedStage(page.data, prefix, draw);
+}
 
 /** The workbench sheet and the sheets the plugins bring themselves (PG-070): the rules a page with every plugin frame loaded has. */
 export const renderMolisWorkWorkbenchWithPluginStylesheets = (): string => renderMolisWorkWorkbenchStylesheet()

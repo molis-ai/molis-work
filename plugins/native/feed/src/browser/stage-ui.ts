@@ -1,36 +1,36 @@
-import { feedItemBody } from "./item-hydration.js";
-import { feedDisplayTitle } from "./display-title.js";
-import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { StagePageModel } from "@molis-ai/molis-work-contracts/platform/ui";
+import { feedItemBody } from "../item-hydration.js";
+import { feedDisplayTitle } from "../display-title.js";
+import { escapeHtml, format, icon, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderRichText, richPlainText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
-import type { FeedItemRecord, FeedItemType, FeedSourceRecord } from "./projection.js";
-import type { FeedStageData, FeedReaderData } from "./query-actions.js";
-import type { FeedUiEntry, FeedUiItem, FeedUiModel, FeedUiPrimitives, FeedUiSource, PersistedFeedDetailModel } from "./ui.js";
-import { feedSourceUiKind } from "./source-presentation.js";
-import { feedRunHttpStatus } from "./run-failure.js";
+import type { FeedItemRecord, FeedItemType, FeedSourceRecord } from "../projection.js";
+import type { FeedStageData, FeedReaderData } from "../query-actions.js";
+import type { FeedUiEntry, FeedUiItem, FeedUiModel, FeedUiPrimitives, FeedUiSource, PersistedFeedDetailModel } from "../ui.js";
+import { feedSourceUiKind } from "../source-presentation.js";
+import { feedRunHttpStatus } from "../run-failure.js";
 
 type FeedText = { readText: FeedUiPrimitives["text"] };
 type FeedStageView = { route_prefix: string; data: FeedStageData };
 
 /** The owner converts its stage read into the same source, message and reader UI models. */
-export function buildFeedStageUiModel(model: StagePageModel<FeedStageData>): FeedUiModel {
-  if (!model.data) throw new ActionError("actions.plugin_unavailable", "Feed stage data is missing", { text_key: "feed.stage-ui.stage-data-unavailable" });
-  return buildFeedModel({ readText: model.primitives.text }, feedStagePrimitives(model), { route_prefix: model.route_prefix, data: model.data }, "feed");
+export function buildFeedStageUiModel(model: UiPageData<FeedStageData>, routePrefix: string): FeedUiModel {
+  if (!model.data) throw new Error(uiText.text("feed.stage-ui.stage-data-unavailable"));
+  return buildFeedModel({ readText: uiText.text }, primitives, { route_prefix: routePrefix, data: model.data }, "feed");
 }
-export function buildFeedReaderUiModel(model: StagePageModel<FeedReaderData>): PersistedFeedDetailModel {
-  if (!model.data || !model.object) throw new ActionError("actions.plugin_unavailable", "Feed reader data or object is missing", { text_key: "feed.stage-ui.item-data-unavailable" });
-  return { route_prefix: model.route_prefix, entry_id: model.object.id, item: itemModel({ ...model.data.item, materials: [...model.data.materials.items] }), inbox_entry: null,
+export function buildFeedReaderUiModel(model: UiPageData<Omit<FeedReaderData, "frame_reading">>, routePrefix: string): PersistedFeedDetailModel {
+  if (!model.data || !model.object) throw new Error(uiText.text("feed.stage-ui.item-data-unavailable"));
+  return { route_prefix: routePrefix, entry_id: model.object.id, item: itemModel({ ...model.data.item, materials: [...model.data.materials.items] }), inbox_entry: null,
     material_next_cursor: model.data.materials.next_cursor,
-    inbox_active: model.data.inbox_active, promote_available: model.data.promote_available, primitives: feedStagePrimitives(model) };
+    inbox_active: model.data.inbox_active, promote_available: model.data.promote_available, primitives };
 }
-function feedStagePrimitives(model: Pick<StagePageModel, "primitives">): FeedUiPrimitives {
-  return { ...model.primitives, richText: renderRichText, plainText: richPlainText,
-    safeExternalHref(value) {
-      if (!value) return null;
-      try { return ["http:", "https:"].includes(new URL(value).protocol) ? value : null; } catch { return null; }
-    } };
-}
+const primitives: FeedUiPrimitives = {
+  escape: escapeHtml, icon, text: uiText.text, formatDate: at => format.date(at, "datetime-numeric"),
+  richText: renderRichText, plainText: richPlainText,
+  safeExternalHref(value) {
+    if (!value) return null;
+    try { return ["http:", "https:"].includes(new URL(value).protocol) ? value : null; } catch { return null; }
+  },
+};
 
 function buildFeedModel(
   text: FeedText,
@@ -136,7 +136,7 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: Fe
   const uiKind = feedSourceUiKind(source);
   const presentation = view.data.source_presentations[source.source_id];
   const entry = view.data.source_catalog?.find(item => item.id === source.definition_id);
-  if ((entry?.presentation || uiKind === "gmail") && !presentation) throw new ActionError("actions.plugin_unavailable", "Source presentation is missing", { text_key: "feed.stage-ui.source-presentation-unavailable" });
+  if ((entry?.presentation || uiKind === "gmail") && !presentation) throw new Error(uiText.text("feed.stage-ui.source-presentation-unavailable"));
   const running = runs.some((run) => run.phase === "running");
   const attention = source.status === "error" || source.status === "disconnected";
   const statusKind = running ? "syncing" : attention ? "attention" : source.status === "paused" ? "paused" : "active";

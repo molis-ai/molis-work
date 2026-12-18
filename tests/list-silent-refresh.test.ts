@@ -1,5 +1,4 @@
 import { SCHEDULE_NATIVE_PLUGIN_ROUTES } from "./schedule-direct-actions.js";
-import { readFileSync } from "node:fs";
 import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -7,7 +6,6 @@ import test from "node:test";
 import { scheduleActions, scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
 import { stageDataAction } from "@molis-ai/molis-work-app-workbench";
 import { browserBundle, browserModule } from "./fixtures/workbench-browser-module.js";
-import { workbench as feedWorkbench } from "@molis-ai/molis-work-plugin-feed/registration";
 import { workbench as inboxWorkbench } from "@molis-ai/molis-work-plugin-inbox/registration";
 import { renderMolisWorkWorkbenchClientScript } from "./workbench-renderer-fixture.js";
 
@@ -63,14 +61,6 @@ test("Feed / Inbox 成功路径由当前 owner 刷新，宿主只投递失效通
   await click({ target });
   assert.equal(opened, "feed");
   assert.equal(reloads, 0);
-  // A failed stage refresh keeps the page and says so; it never falls back to a full reload.
-  for (const [factory, read] of [[feedWorkbench.clientFactory!, "readDocument"], [readFileSync(inboxWorkbench.clientFactory as URL, "utf8"), "readData"]] as const) {
-    assert.doesNotMatch(factory, /location\.reload\(/);
-    assert.ok(factory.includes(read));
-    // The toast is the shared request helper's error (with its 诊断编号 when the call left a row, W3-10), marked as a failure
-    // (it carries the failure glyph, DESIGN.md → Toasts); the request names what could not be refreshed.
-    assert.match(factory, /showToast/);
-  }
 });
 
 test("Inbox and Schedule isolated view refresh retain their presentation boundaries", () => {

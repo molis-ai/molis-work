@@ -8,7 +8,7 @@ import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui"
 import type { FeedItemRecord, FeedSnapshot } from "@molis-ai/molis-work-plugin-feed";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import { inboxFixture } from "./fixtures/inbox-frame.js";
-import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
+import { feedFixture, renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
 
 /** The page as the Host draws it: the plugins it shows and the marked directory are the Host's (W5-02 B1). */
@@ -145,7 +145,7 @@ test("W5-06 PRR-12 every shown plugin's stage comes from the view that opens it,
   }
   const html = draw({ ...emptyView(), enabled_plugins: [...BUILTIN_PLUGIN_IDS] } as MolisWorkWebView);
   for (const plugin of plugins) assert.equal(stages(html, plugin), 1, `${plugin} has one stage`);
-  assert.equal(stages(html, "sources"), 1, "Feed's source page is still drawn beside its stage");
+  assert.equal(stages(html, builtinPluginUuid("feed") + ":source-workbench"), 1, "Feed's source page is still drawn beside its stage");
 });
 
 test("W5-06 a plugin the project does not show has no stage, and one a host path drew is not drawn again", () => {
@@ -161,7 +161,7 @@ test("W5-06 a plugin the project does not show has no stage, and one a host path
   assert.equal(stages(owner, builtinPluginUuid("ppt")), 0, "a hidden plugin has no stage");
   assert.equal(stages(owner, builtinPluginUuid("schedule")), 0, "a project plugin the project has not added has no stage");
   assert.equal(stages(owner, builtinPluginUuid("inbox")), 0, "a project plugin the project has not added has no stage");
-  assert.equal(stages(owner, "sources"), 0, "RAC-2508 an unshown Feed owner does not draw its Sources stage");
+  assert.equal(stages(owner, builtinPluginUuid("feed") + ":source-workbench"), 0, "RAC-2508 an unshown Feed owner does not draw its Sources stage");
   assert.equal(stages(owner, builtinPluginUuid("pages")), 1, "a shown plugin keeps its stage");
   assert.equal(stages(owner, builtinPluginUuid("todo")), 1, "the host's stage is the only one");
   assert.match(owner + pluginDocuments(owner).join("\n"), /data-stage="host"/);
@@ -184,7 +184,7 @@ test("W5-06 Feed and Inbox draw their stage from this page's view, not the share
     stage_data: { [builtinPluginUuid("inbox")]: { entries: [], subjects: [], judgments: [], judgment: { name: "Pinned judgment", enabled: true, available: true, reason: null } } },
   } as MolisWorkWebView;
   const html = draw(pinned);
-  assert.match(stage(html, builtinPluginUuid("feed")), /data-feed-item-id="stage-pin-item"/, "Feed's stage lists the view's feed items");
+  assert.match(feedFixture(pinned), /data-feed-item-id="stage-pin-item"/, "Feed's stage lists the view's feed items");
   assert.doesNotMatch(html, /Pinned judgment/);
   const inbox = inboxFixture(pinned);
   assert.match(inbox, /data-inbox-functions/, "Inbox's stage reads the view's judgment");

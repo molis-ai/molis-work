@@ -63,10 +63,16 @@ test("Feed reads and warm Web projections use each owner's current authority, re
       assert.equal(response.status, 200);
       return (await response.json()).page.data.entries as InboxStageData["entries"];
     };
+    const feedPage = async () => {
+      const response = await fetch(`${base}/api/stage/${builtinPluginUuid("feed")}`);
+      assert.equal(response.status, 200);
+      return (await response.json()).page.data as import("@molis-ai/molis-work-plugin-feed").FeedStageData;
+    };
     const first = await view();
     assert.equal(first.stage_data[INBOX_PLUGIN_ID], undefined);
     assert.equal(first.stage_data[builtinPluginUuid("schedule")], undefined);
-    assert.equal(first.stage_data[builtinPluginUuid("feed")].snapshot.items.find((row: { item_id: string }) => row.item_id === item.item_id)?.body, null);
+    assert.equal(first.stage_data[builtinPluginUuid("feed")], undefined, "cold Feed data stays out of the board response");
+    assert.equal((await feedPage()).snapshot.items.find((row: { item_id: string }) => row.item_id === item.item_id)?.body, null);
     assert.equal((await inboxEntries()).length, 1); assert.equal(await scheduleTasks(), 1);
     const read = await actions.invoke(feedQueryActions.item, { item_id: item.item_id });
     assert.deepEqual(read.item, feed.getFeedItem(projectId, item.item_id));
@@ -99,6 +105,7 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     const revoked = await view();
     assert.deepEqual(revoked.stage_data[builtinPluginUuid("goals")], first.stage_data[builtinPluginUuid("goals")], "Goals retains its own authority");
     assert.equal(revoked.stage_data[builtinPluginUuid("feed")], undefined);
+    assert.equal((await fetch(`${base}/api/stage/${builtinPluginUuid("feed")}`)).status, 403);
     assert.equal("feed_connector_auth" in revoked, false); assert.equal((await schedulePage()).status, 403);
     assert.equal((await inboxEntries()).length, 1, "Inbox retains its own authority");
     for (const route of ["/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot", `/api/stage/${builtinPluginUuid("feed")}/objects/${encodeURIComponent(item.item_id)}?surface=persisted-detail`]) {
@@ -110,11 +117,11 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     disabled.clear();
     const recovered = await view();
     assert.deepEqual(recovered.stage_data[builtinPluginUuid("goals")], first.stage_data[builtinPluginUuid("goals")]);
-    assert.equal(recovered.stage_data[builtinPluginUuid("feed")].snapshot.items.length, 1);
+    assert.equal((await feedPage()).snapshot.items.length, 1);
     feed.ingestItem({ source, externalId: "two", title: "没有 Goals 事件的新材料", summary: "摘要", occurredAt: new Date().toISOString(), attention: false });
     const restored = await view();
     assert.deepEqual(restored.stage_data[builtinPluginUuid("goals")], first.stage_data[builtinPluginUuid("goals")]);
-    assert.equal(restored.stage_data[builtinPluginUuid("feed")].snapshot.items.length, 2); assert.equal((await inboxEntries()).length, 1);
+    assert.equal((await feedPage()).snapshot.items.length, 2); assert.equal((await inboxEntries()).length, 1);
     assert.equal(await scheduleTasks(), 1);
     assert.equal((await fetch(`${base}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot`)).status, 200);
     const promoted = await actions.invoke(feedItemActions.promote, { item_id: item.item_id });
@@ -269,12 +276,17 @@ test("RAC-2507 RAC-2509 a single-database fixture also reads the actual owners a
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   try {
     const address = server.address(); assert.ok(address && typeof address === "object"); const origin = `http://127.0.0.1:${address.port}`;
-    const page = await fetch(origin); assert.equal(page.status, 200); assert.match(await page.text(), /Fixture owner title/);
-    const board = await fetch(origin + "/api/board"); assert.equal(board.status, 200);
-    assert.equal(((await board.json()) as { stage_data: Record<string, { snapshot: { items: Array<{ item_id: string }> } }> }).stage_data[builtinPluginUuid("feed")]!.snapshot.items.some(row => row.item_id === item.item_id), true);
+    const page = await fetch(origin); assert.equal(page.status, 200); assert.doesNotMatch(await page.text(), /Fixture owner title/);
+    const feedPage = await fetch(origin + "/api/stage/" + builtinPluginUuid("feed"));
+    assert.equal(feedPage.status, 200);
+    const items = (await feedPage.json()).page.data.snapshot.items as Array<{ item_id: string; title: string }>;
+    assert.equal(items.find(row => row.item_id === item.item_id)?.title, "Fixture owner title");
     for (const surface of ["persisted-detail", "frame-block"]) {
       const response = await fetch(`${origin}/api/stage/${builtinPluginUuid("feed")}/objects/${encodeURIComponent(item.item_id)}?surface=${surface}`);
-      assert.equal(response.status, 200); assert.match(await response.text(), /Fixture owner body/);
+      assert.equal(response.status, 200);
+      const { page } = await response.json();
+      assert.equal(page.object.surface, surface);
+      assert.equal(page.data.frame_reading.body, "Fixture owner body");
     }
   } finally { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await host.close(); await rm(home, { recursive: true, force: true }); }
 });

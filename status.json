@@ -1,6 +1,6 @@
 {
   "revision": "a8957f80c0876c269012623efcffb89bfb57e061",
-  "generatedAt": "2026-12-18T05:11:07Z",
+  "generatedAt": "2026-12-18T05:14:50Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10267,6 +10267,10 @@
     {
       "number": 3388,
       "title": "91B-2 · Todo 打磨（样板）"
+    },
+    {
+      "number": 3389,
+      "title": "fix(local-host,workbench,docs): clear remaining 2026-12-16 daily review leftovers"
     }
   ]
 }

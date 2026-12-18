@@ -15,9 +15,9 @@ interface Landing extends Pick<AssistantLanding, "plugin_id" | "position" | "obj
   targets?: { text: string }[]; surroundings?: { heading_path?: string[]; before?: string };
 }
 
-export const createContextStrip = (input: { signal: AbortSignal; field: HTMLTextAreaElement; onReading(): void; strip: HTMLElement; el: typeof el; readText: ReadText; items(): StripItem[]; open(): boolean; focused(): boolean; go(work: AssistantRelatedWork): void; add(item: StripItem): void; drop(item: StripItem): void }) => {
+export const createContextStrip = (input: { signal: AbortSignal; settled(draw: () => void): void; field: HTMLTextAreaElement; onReading(): void; strip: HTMLElement; el: typeof el; readText: ReadText; items(): StripItem[]; open(): boolean; focused(): boolean; go(work: AssistantRelatedWork): void; add(item: StripItem): void; drop(item: StripItem): void }) => {
   const { strip, readText, el } = input;
-  const visible = dockRow(strip);
+  const visible = dockRow(strip, input.settled);
   let signature = "";
   const row = el("div", "assistant-strip-row");
   row.dataset.overflowFade = "";
@@ -115,7 +115,7 @@ export const createContextStrip = (input: { signal: AbortSignal; field: HTMLText
     const at = kept(input.items()), part = at && (at.targets || [])[0];
     return at ? { landing: { plugin_id: at.plugin_id, object: at.object, position: at.position, ...at.surroundings, ...(at.position === "selection" && part ? { selected: part.text } : {}) } } : {};
   };
-  const paint = () => {
+  const draw = () => {
     const items = input.items(), there = landingItem(items);
     if (there) items.push(there);
     const held = strip.contains(document.activeElement);
@@ -156,6 +156,7 @@ export const createContextStrip = (input: { signal: AbortSignal; field: HTMLText
       (focus || (next?.matches("button") ? next : next?.querySelector<HTMLElement>("button:not(:disabled)")) || input.field).focus({ preventScroll: true });
     }
   };
+  const paint = () => input.settled(draw);
   strip.setAttribute("aria-label", readText("workbench.assistant-context-strip.going-send"));
   const resetPage = () => {
     landing = null; from = null; left = "";

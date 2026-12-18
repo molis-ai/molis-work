@@ -39,7 +39,7 @@ export const diffManifest: PluginManifest = {
   summary: "Read pinned comparisons and compare supplied texts line by line without changing files.", summary_text: { key: "diff.directory.summary" },
   market: { category: "develop" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   // Git's working-tree changes are read here; without Git, Diff still compares fixed versions (batch 109-2).
   dependencies: [{ plugin_uuid: "920e5488-c8d1-41dc-a336-5bcfd3581a69", optional: true, reason: "Git 的工作区改动在这里逐项比较；没有 Git 时仍可比较固定版本",
     reason_text: { key: "diff.dependency.git.reason" } }],

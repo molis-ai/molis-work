@@ -546,8 +546,9 @@ test("Feed stage list is one timeline and the source menu keeps each source's co
   // RING-05: the menu keeps each source's distinct state in the shared presentation.
   assert.match(github, /<svg[^>]*data-mw-state="connected"/);
   assert.match(sourceMenuRow(workbench, "source-empty"), /<em>0<\/em>/);
+  // 91B-2: amber is the person's turn. A paused source is not, so its mark stays quiet; one that needs the person keeps amber.
   const paused = sourceMenuRow(workbench, "source-paused");
-  assert.match(paused, /class="is-attention"/);
+  assert.match(paused, /class="is-quiet"/);
   assert.match(paused, /<svg[^>]*data-mw-state="paused"/);
   assert.match(sourceMenuRow(workbench, "other"), /<strong>其他<\/strong>/);
   assert.ok(
@@ -575,7 +576,10 @@ test("Feed draws only what its model holds: an inbox-bound entry keeps the stage
   assert.match(detail, /data-feed-entry-persisted="true"/);
   assert.match(detail, /class="mw-stage-entry directory-list-row"/);
   assert.match(detail, /class="mw-stage-leading"/);
-  assert.match(detail, /mw-status mw-status--attention mw-status--plain mw-entry-status/);
+  // 91B-2: an item handed to Inbox waits there, not here, so its mark in Feed is quiet, and the row rests dimmed.
+  assert.match(detail, /mw-status mw-status--quiet mw-status--plain mw-entry-status/);
+  assert.doesNotMatch(detail, /mw-status--attention/);
+  assert.match(detail, /data-dimmed[^>]*data-feed-entry-id="entry-inbox"/);
   assert.match(detail, /已加入 Inbox/);
   assert.doesNotMatch(detail, /feed-entry-chevron|feed-entry-origin|feed-stage-entry-copy/);
   assert.doesNotMatch(detail, /class="feed-list-item/);
@@ -634,12 +638,53 @@ test("The Feed stylesheet keeps every rule whole: no selector list runs into the
     assert.doesNotMatch(prelude, /,\s*$/, `a selector list ends in a comma and swallowed the next rule: ${prelude.slice(-80)}`);
     if (!prelude.startsWith("@")) assert.doesNotMatch(prelude, /@\w/, `a selector swallowed an at-rule: ${prelude.slice(-80)}`);
   }
-  const reading = rules.filter(({ prelude }) => /\.feed-stage-item-detail \.mw-detail$/.test(prelude));
-  assert.equal(reading.length, 1, "the reader's own .mw-detail block");
-  assert.match(reading[0].body, /max-width:\s*700px/);
+  // 91B-2: the article is Feed's own page on the platform's reading measure, not the shared `.mw-detail` card.
+  const reading = rules.filter(({ prelude }) => /\.feed-stage-item-detail \.feed-reader$/.test(prelude));
+  assert.equal(reading.length, 1, "the reader's own .feed-reader block");
+  assert.match(reading[0].body, /max-width:\s*var\(--measure-reading\)/);
+  assert.doesNotMatch(reading[0].body, /box-shadow|border-radius|background/);
+  assert.ok(!rules.some(({ prelude }) => /\.mw-detail\b/.test(prelude)), "no rule of Feed's styles the shared detail card");
   // The reader rises once with the product's shared arrival (DESIGN「Motion」); the Workbench does not animate its frame too.
   assert.match(reading[0].body, /animation:\s*craft-rise var\(--dur-arrive\)/);
   assert.ok(!rules.some(({ prelude }) => prelude.startsWith("@keyframes")), "Feed writes no keyframes of its own");
+});
+
+test("91B-2 a closed Feed row is its source line and title: no summary, a read ring, handled rows dimmed and no amber", () => {
+  const unread = itemEntry({ entry_id: "entry-unread", source_id: "source-a", title: "Unread item" });
+  const read = { ...itemEntry({ entry_id: "entry-read", source_id: "source-a", title: "Read item" }), read: true, summary: "A summary of the read item" };
+  const ignored = { ...itemEntry({ entry_id: "entry-ignored", source_id: "source-a", title: "Ignored item" }), disposition: "archived" };
+  const html = drawFeed({ surface: "workbench", model: model({ sources: [source({ source_id: "source-a" })], entries: [unread, read, ignored] }) });
+  const row = (id: string) => { const start = html.lastIndexOf("<button", html.indexOf(`data-feed-entry-id="${id}"`)); return html.slice(start, html.indexOf("</button>", start)); };
+  for (const id of ["entry-unread", "entry-read", "entry-ignored"]) {
+    assert.doesNotMatch(row(id), /feed-entry-preview|feed-entry-foot/, `${id}: the summary is the reader's, not the closed row's`);
+    assert.match(row(id), /<span class="feed-entry-meta">[\s\S]*class="mw-entry-source"[\s\S]*<time /, `${id}: the state sits on the source line`);
+  }
+  assert.doesNotMatch(html, /没有附加摘要|A summary of the read item<\/span>/);
+  assert.match(row("entry-unread"), /class="mw-status mw-status--quiet mw-status--plain mw-entry-status feed-entry-read"[\s\S]*data-mw-state="unread"/);
+  assert.match(row("entry-read"), /data-mw-state="read"/);
+  assert.doesNotMatch(row("entry-unread") + row("entry-read"), /data-dimmed/);
+  assert.match(row("entry-ignored"), /^<button[^>]*data-dimmed/);
+  assert.doesNotMatch(html, /mw-status--attention/, "nothing in a list of messages is the person's turn");
+  // The tab names the page: the column opens on its source menu, and the list keeps clear of the platform's stage-list rules.
+  assert.doesNotMatch(html, /<h1>Feed<\/h1>/);
+  assert.doesNotMatch(html, /plugin-stage-list|plugin-stage-chrome/);
+});
+
+test("91B-2 the Feed reader is one page on the reading measure, and every visible choice is the platform's select", () => {
+  const reader = drawFeed({ surface: "persisted-detail", model: persistedDetail({ summary: "The lead" }) });
+  assert.match(reader, /^<article class="feed-reader" data-feed-detail="item-1"/);
+  assert.doesNotMatch(reader, /mw-detail|mw-detail-kicker/, "no shared detail card and no kicker repeating the bar and the footer");
+  assert.match(reader, /<header class="feed-reader-head"><h1>[^<]+<\/h1><p>The lead<\/p>/);
+  assert.match(reader, /data-destination-state="feed"/);
+  const pages = drawFeed({ surface: "workbench", model: model({ sources: [source({ source_id: "source-a" })] }) })
+    + drawFeed({ surface: "source-workbench", model: model({ sources: [source({ source_id: "source-a" })] }) });
+  const selects = [...pages.matchAll(/<select\b[^>]*>/g)].map(match => match[0]);
+  assert.ok(selects.length > 0);
+  for (const select of selects) {
+    if (/\bhidden\b/.test(select)) assert.match(select, /aria-hidden="true"/, "a hidden select only holds a value for its menu");
+    else assert.match(select, /class="mw-select"/);
+  }
+  assert.doesNotMatch(pages, /\d+ min<\/option>/, "a frequency is said in the person's language");
 });
 
 test("Feed with nothing to show says so: no sources, or a source with no messages, never fabricated rows", () => {

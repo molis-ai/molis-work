@@ -41,6 +41,7 @@ export function pageMessages(port: MessagePort, scope: FrameScope, pluginId: str
       if (controller.signal.aborted || !scope.alive) return;
       if (scope.visible) frame?.focus({ preventScroll: true });
       port.postMessage({ type: "side-reading-back", reading: number as number } satisfies FrameDown);
+      controller.abort(); // Come back once: the reading is over.
     };
     return { ...(target as object), preview: { ...plain, origin: { signal: controller.signal, back } } };
   };

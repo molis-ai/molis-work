@@ -1,6 +1,6 @@
 {
   "revision": "5dcdb20d9eb614b5dd2aed36a1552b8ba5aea33c",
-  "generatedAt": "2026-12-18T01:53:58Z",
+  "generatedAt": "2026-12-18T01:57:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10292,6 +10292,10 @@
     {
       "number": 3383,
       "title": "fix(workbench): 项目主页在旁边打开后刷新，标签和分屏不再丢"
+    },
+    {
+      "number": 3384,
+      "title": "docs(roadmap): 评测可以自己出题，样稿补画并收窄渐隐"
     }
   ]
 }

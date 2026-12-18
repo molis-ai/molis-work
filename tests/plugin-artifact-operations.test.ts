@@ -305,7 +305,7 @@ test("W5-01-D1-04: projected direct inputs use the Kernel validator and refusals
   } finally { rig.close(); }
 });
 
-test("W5-01-D1-04: a publish or record whose original caller is no longer current writes nothing; reads still answer", async () => {
+test("W5-01-D1-04: a record whose original caller is no longer current writes nothing; reads still answer", async () => {
   const rig = harness();
   try {
     const ops = rig.operations();

@@ -8428,6 +8428,7 @@
     "workbench.settings-assistant.still-tell-me-when-i-need-decide": "Still tell me when I need to decide",
     "workbench.settings-assistant.still-tell-me-when-reminder-i-set-comes": "Still tell me when a reminder I set comes due",
     "workbench.settings-assistant.still-tell-me-when-service-connection-needs-me": "Still tell me when a service connection needs me",
+    "workbench.settings-assistant.still-tell-me-when-plugin-no-longer-included": "Still tell me when a plugin is no longer included with the app",
     "workbench.settings-assistant.switched-off": "switched off",
     "workbench.settings-assistant.turned-off-assistant-s-use-personal-memories": "you turned off the Assistant’s use of personal memories",
     "workbench.settings-assistant.until": "{rule} until {until}",

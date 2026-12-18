@@ -7810,6 +7810,7 @@
     "workbench.settings-assistant.still-tell-me-when-i-need-decide": "自分の判断が必要なときは引き続き通知する",
     "workbench.settings-assistant.still-tell-me-when-reminder-i-set-comes": "自分で設定したリマインダーの時刻になったら引き続き通知する",
     "workbench.settings-assistant.still-tell-me-when-service-connection-needs-me": "サービス連携の対応が必要なときは引き続き通知する",
+    "workbench.settings-assistant.still-tell-me-when-plugin-no-longer-included": "プラグインがアプリに含まれなくなったときは引き続き通知する",
     "workbench.settings-assistant.switched-off": "オフ",
     "workbench.settings-assistant.turned-off-assistant-s-use-personal-memories": "アシスタントによる個人メモリの利用がオフになっています",
     "workbench.settings-assistant.until": "{until}まで：{rule}",

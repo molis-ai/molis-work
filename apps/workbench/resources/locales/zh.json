@@ -7955,6 +7955,7 @@
     "workbench.settings-assistant.still-tell-me-when-i-need-decide": "需要我决定时仍然提醒",
     "workbench.settings-assistant.still-tell-me-when-reminder-i-set-comes": "我自己设的提醒到时间仍然提醒",
     "workbench.settings-assistant.still-tell-me-when-service-connection-needs-me": "服务连接要处理仍然提醒",
+    "workbench.settings-assistant.still-tell-me-when-plugin-no-longer-included": "插件不再随应用提供仍然提醒",
     "workbench.settings-assistant.switched-off": "已关闭",
     "workbench.settings-assistant.turned-off-assistant-s-use-personal-memories": "你关掉了助理使用个人记忆",
     "workbench.settings-assistant.until": "{rule}，到{until}为止",

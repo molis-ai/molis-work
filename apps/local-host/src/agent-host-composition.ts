@@ -20,6 +20,7 @@ import {
   createPrologueNodeAdapter,
   registerAgentHostCapabilities,
   type AgentHostWorktree,
+  type AgentMaterialReaders,
   type AgentStartAuthority,
   type PrologueNodeAdapterOptions,
   type AgentPromptResolver,
@@ -31,7 +32,9 @@ import type { ProjectDirectories, ProjectWorkspaceRef } from "@molis-ai/molis-wo
 import type { PrepareProjectDirectory } from "./project-capabilities.js";
 import { projectPrompts } from "./project-guidance-actions.js";
 import { capability, type CallPrincipal, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { ActionError, actionErrorFromAvailability, LOCAL_PERSON_ACTOR_ID, exactActionView, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, bindActionClient, LOCAL_PERSON_ACTOR_ID, exactActionView, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type BoundActionClient, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 
 import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
 import { readDerivedDirectories } from "./plugin-vcs-derived.js";
@@ -452,6 +455,11 @@ async function startAuthority(
   // The round's number: the call that starts it (agent.run.start), else a new one. The Runtime calls its tools later, in its own loop,
   // outside that call, so the number goes into every tool call's context instead of being read from the scope.
   const callId = currentCallId() ?? newCallId();
+  // The installation's own call with its own grants: how a round reads as the plugin that starts it, never as the round or the person.
+  const asPlugin: ActionCallContext | undefined = caller && record ? { actor_id: caller.actor_id, project_id: runtime.project_id, audience: "plugin", principal: roundPrincipal,
+    // What the installation holds now, as the permission service answers it in its space (perm-11b).
+    permissions: carriedPermissions(record.grants, permission => servicePermission(() => localHost.permissions?.service, projectRecord ? runtime.project_id : null)(record, permission)),
+    host_plugin: caller, plugin_install_id: caller.install_id, call_id: callId, locale } : undefined;
   return {
     call_id: callId,
     ...(handed?.scheduled ? { round_instructions: [handed.scheduled] } : {}),
@@ -480,14 +488,12 @@ async function startAuthority(
     skills: declared?.skills ?? [],
     // A round reads the shared catalog as the plugin that starts it, with its own grants (§3.1); only the Skills the Host's own delegation
     // named are read as the person who named them. The named list is the one the Host bound to this call, never anything in its input.
-    ...(caller && record ? { skill_source: ownSkillSource(record), ...roundSkills({ client: localHost.actionClient(reference),
-      plugin: { actor_id: caller.actor_id, project_id: runtime.project_id, audience: "plugin", principal: roundPrincipal,
-        // What the installation holds now, as the permission service answers it in its space (perm-11b).
-        permissions: carriedPermissions(record.grants, permission => servicePermission(() => localHost.permissions?.service, projectRecord ? runtime.project_id : null)(record, permission)),
-        host_plugin: caller, plugin_install_id: caller.install_id, call_id: callId, locale },
+    ...(caller && record && asPlugin ? { skill_source: ownSkillSource(record), ...roundSkills({ client: localHost.actionClient(reference), plugin: asPlugin,
       ...(named?.named.from === "host" ? { delegated: { refs: named.named.refs, person: { actor_id: named.person.actor_id,
         project_id: runtime.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [SKILLS_READ_PERMISSION], call_id: callId, locale } } } : {}),
       named: named?.named.refs ?? [], consumer: skillConsumerOf(pluginId, runtime.project_id, homeDirectory) }) } : {}),
+    // The person's picks for a round are read as the plugin itself would read them: the same two actions, with its own call and grants.
+    ...(caller && asPlugin ? { materialReaders: pluginMaterialReaders(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, ...(caller.signal ? { signal: caller.signal } : {}) }))) } : {}),
     mcp_owner: { project_id: runtime.project_id, plugin_id: pluginId },
     actions: async (runtimeId, validate, session, skillRound, memory) => {
       const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, class_restrictions: structuredClone(memory.class_restrictions) } : undefined;
@@ -671,6 +677,14 @@ async function holdCommandWorkspace(host: MolisWorkLocalHost, project: string, i
   await beforeEffect();
   const identity = createHash("sha256").update(JSON.stringify([original.created, id, worktree, directory])).digest("hex");
   return { assertCurrent, beforeEffect, identity };
+}
+
+/**
+ * The reads of a round's picks (`AgentStartAuthority.materialReaders`), with the starting plugin's own call: the actions and inputs the
+ * plugin would use itself, so a pick it could not read itself is not read for it.
+ */
+function pluginMaterialReaders(actions: BoundActionClient): AgentMaterialReaders {
+  return { materials: input => actions.invoke(materialsActions.read, input), knowledge: input => actions.invoke(knowledgeActions.read, input) };
 }
 
 /** One round's reads of the shared catalog: what it may freeze, and the Skills its role works with. */

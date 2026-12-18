@@ -47,57 +47,29 @@ export interface ProjectRuntimeStageOptions {
   homeDirectory?: string;
 }
 
-/**
- * Draws the selected partition stages from their already-prepared views.
- */
-export function renderPartitionPluginStages(
-  entries: readonly StageEntry[],
-  options: Pick<ProjectRuntimeStageOptions, "page_owner" | "stage_request" | "stage_data" | "views"> & { directory?: PluginDirectory },
-) {
-  const html: string[] = [];
-  const surfaces: Array<Pick<UiRenderRequest, "contribution_id" | "surface">> = [], unavailable: UnavailablePluginStage[] = [];
-  let page: RenderedStagePage | undefined;
-  for (const entry of entries) {
-    const view = options.views?.[`project:${entry.manifest.plugin_uuid}`];
-    if (!view) continue;
-    try {
-      const result = renderStagePage(entry.manifest, view, {
-        page_owner: options.page_owner, stage_request: options.stage_request, stage_data: options.stage_data,
-        producer: view.producer, projection: view.projection, hasClient: entry.workbench?.hasClient,
-        title: options.directory?.find(item => item.plugin_id === entry.manifest.plugin_uuid)?.name,
-      });
-      if (result.page) page = result.page;
-      if (result.html) html.push(result.html);
-      surfaces.push(...result.surfaces);
-    } catch (error) {
-      hostLog.warn("plugins", "partition_stage_render_failed", error, { plugin_id: entry.manifest.plugin_uuid });
-    }
-  }
-  return { html, surfaces, unavailable, ...(page ? { page } : {}) };
-}
-
-/**
- * W5-06 (PG-060): the stage of a built-in plugin this project's Runtime runs is drawn by its running instance, not from the build
- * catalog, so a stopped, failed or refused instance does not come back on the page from the catalog; it gets the unavailable
- * shell in its stage instead. Each stage drawn here is reported by its contribution id, so the shell's declared stages do not draw
- * it again. Partition-scoped plugin stages are rendered by `renderPartitionPluginStages`.
- */
+/** Keep a place for an expected stage even if its partition could not start (W5-06). */
 export function renderProjectRuntimeStages(state: ProjectPluginState, store: LocalProjectDatabase,
   options: ProjectRuntimeStageOptions) {
-  const runs = new Set(state.plugins ?? []), shown = new Set(options.shown);
+  const runs = new Set(state.plugins), shown = new Set(options.shown);
+  const entries: StageEntry[] = [];
+  for (const { manifest, source } of installedProjectPlugins(options.homeDirectory)) {
+    if (!manifest || source !== "builtin" || !runs.has(manifest.plugin_uuid) || !shown.has(manifest.plugin_uuid)) continue;
+    const entry = buildRegistration(manifest);
+    if (entry && stageContributionId(manifest)) entries.push(entry);
+  }
+  return renderPartitionPluginStages(state, store, entries, options);
+}
+
+type StagePlacementOptions = Omit<ProjectRuntimeStageOptions, "shown"> & { directory?: PluginDirectory };
+
+/** A running owner supplies its declared surfaces. Missing or invalid surfaces get the same unavailable page in every installation. */
+export function renderPartitionPluginStages(state: ProjectPluginState, store: LocalProjectDatabase, entries: readonly StageEntry[], options: StagePlacementOptions) {
   const html: string[] = [];
   const surfaces: Array<Pick<UiRenderRequest, "contribution_id" | "surface">> = [];
   let page: RenderedStagePage | undefined;
   const unavailable: UnavailablePluginStage[] = [];
-  const catalog = installedProjectPlugins(options.homeDirectory);
-  for (const { manifest, source } of catalog) {
-    if (!manifest || !shown.has(manifest.plugin_uuid) || source !== "builtin") continue;
-    const entry = buildRegistration(manifest);
-    const contributionId = stageContributionId(manifest);
-    if (!entry) continue;
-    const pluginId = manifest.plugin_uuid;
-    if (!runs.has(pluginId) || !contributionId) continue;
-    const key = `project:${pluginId}`;
+  for (const entry of entries) {
+    const key = `project:${entry.manifest.plugin_uuid}`;
     const prepared = options.views ? options.views[key] : undefined;
     const stage = runtimeStage(state, store, entry, options, prepared);
     if ("html" in stage) {
@@ -110,7 +82,7 @@ export function renderProjectRuntimeStages(state: ProjectPluginState, store: Loc
 }
 
 function runtimeStage(state: ProjectPluginState, store: LocalProjectDatabase, entry: StageEntry,
-  options: ProjectRuntimeStageOptions, prepared: PreparedStageView | null | undefined): ReturnType<typeof renderStagePage> | UnavailablePluginStage {
+  options: StagePlacementOptions, prepared: PreparedStageView | null | undefined): ReturnType<typeof renderStagePage> | UnavailablePluginStage {
   const { homeDirectory, drawn } = options;
   const pluginId = entry.manifest.plugin_uuid;
   const platform = projectPluginPlatform(state, pluginId), contribution = platform?.supervisor.contribution(pluginId);
@@ -137,6 +109,7 @@ function runtimeStage(state: ProjectPluginState, store: LocalProjectDatabase, en
     return renderStagePage(owner?.entry.manifest ?? entry.manifest, view, {
       rendered: drawn, page_owner: options.page_owner, stage_request: options.stage_request, stage_data: options.stage_data,
       hasClient: entry.workbench?.hasClient, producer: view.producer, projection: view.projection,
+      title: options.directory?.find(item => item.plugin_id === pluginId)?.name,
     });
   } catch (error) {
     hostLog.warn("plugins", "project_stage_failed", error, { plugin_id: pluginId });
@@ -306,13 +279,15 @@ function preparedStageView(owner: RuntimeStageOwner, prefix = ""): PreparedStage
 export async function readRuntimeStageData(state: ProjectPluginState, shown: readonly string[],
   bind: (action: ActionDefinition, owner: RuntimeStageOwner) => BoundActionClient, requests: Readonly<Record<string, Readonly<Record<string, string>>>> = {}, pageOwner?: RuntimeStageOwner, prefix = "") {
   const showing = new Set(shown), data: Record<string, unknown> = {}, views: Record<string, PreparedStageView | null> = {}, errors: Record<string, ActionError> = {};
-  const entries = shownStageEntries(state, showing);
-  for (const entry of entries) {
+  const entries: StageEntry[] = [];
+  for (const entry of shownStageEntries(state, showing)) {
     if (!stageContributionId(entry.manifest)) continue;
     const selected = pageOwner?.entry.manifest.plugin_uuid === entry.manifest.plugin_uuid ? { scope: pageOwner.scope, owner: pageOwner } : runtimeStageOwner(state, entry);
     const key = `${selected.scope}:${entry.manifest.plugin_uuid}`, owner = selected.owner;
     views[key] = null;
     if (!owner) continue;
+    // Only live pages need placement. A stopped installation may already have a recovery card.
+    if (!entry.workbench) entries.push(entry);
     try { stageSurfaceDescriptors(owner.entry.manifest, owner.view); }
     catch (error) { hostLog.warn("plugins", "stage_surface_invalid", error, { plugin_id: entry.manifest.plugin_uuid }); continue; }
     if (owner === pageOwner) {

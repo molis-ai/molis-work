@@ -432,7 +432,7 @@ The person’s project page can collect a full `source_context` from each visibl
 
 插件用同一份 `…_PLUGIN_ID` 常量填写 `manifest.plugin_uuid`、指向自己的 `open.surface`、搜索和文件来源、工作事件与同步位置。打开另一个插件时，从声明或目标对象取其 UUID。插件样式用自己的类或数据属性选择元素。
 
-打开舞台用首个 `stage` 视图，没有时用首个 `navigator`。可在该视图的 `stage_data.action` 指定本 Manifest 中面向 `user`、只有一个版本的只读查询。工作台在框打开时以当前用户的身份发起查询，按动作声明核对权限。主区和目录从 `host.view.initial.data` 取得结果。未声明查询时没有 `data`，拒绝或失败会报错。右栏用 `host.invokeAction` 按需读取，设置页用 `settings_data`。
+打开舞台用首个 `stage` 视图，没有时用首个 `navigator`。可在该视图的 `stage_data.action` 指定本 Manifest 中面向 `user`、只有一个版本的只读查询。工作台在框打开时以当前用户的身份发起查询，按动作声明核对权限。主区从 `host.view.initial.data` 取得结果。未声明查询时没有 `data`，拒绝或失败会报错。工作台左侧的目录单独调用插件声明的目录查询。右栏用 `host.invokeAction` 按需读取，设置页用 `settings_data`。
 
 列表与工作区可以用公开的 `@molis-ai/molis-work-plugin-sdk/ui` 中的 `mountPluginStage(host.root, { label, dataset, body })` 在现有根节点上初始化。模板由插件在框内生成，数据用 `textContent` 写入，插入模板前用 `escapeHtml` 转义。需要同步右栏时，通过 `host.messages` 向同一插件的另一视图传递展示消息。
 

@@ -1,7 +1,7 @@
 import { PLUGIN_ROUTE_OWNER_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import { hostLog } from "./host-log.js";
 import { projectSettingForms } from "./web-catalog-settings.js";
-import { installedPluginStages } from "./project-plugin-http.js";
+import { installedPluginEntries } from "./project-plugin-http.js";
 import { directoryEntryEnabled } from "@molis-ai/molis-work-ui-host";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { partitionUiDirectory, type ProjectPageRoute } from "./page-routes.js";
@@ -20,7 +20,7 @@ import { molisWorkOnboardingStatus } from "./onboarding.js";
 import { withContextJourneys } from "./context-onboarding-store.js";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 
-const noInstalledStages = (error: unknown): [] => { hostLog.warn("plugins", "installed_stages_unavailable", error); return []; };
+const noInstalledEntries = (error: unknown): [] => { hostLog.warn("plugins", "installed_stages_unavailable", error); return []; };
 
 interface StageRouteError {
   readonly status: number;
@@ -81,16 +81,15 @@ async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
   view = { ...view, plugin_stages: [...(view.plugin_stages ?? []), ...stages.html], plugin_stage_surfaces: [...(view.plugin_stage_surfaces ?? []), ...stages.surfaces],
     ...(stages.page ? { page_stage: stages.page } : {}),
     unavailable_plugin_stages: [...(view.unavailable_plugin_stages ?? []), ...stages.unavailable] };
-  const installed = await installedPluginStages({ store, projectId: input.projectId, homeDirectory, routePrefix: view.route_prefix,
+  const installed = await installedPluginEntries({ store, projectId: input.projectId, homeDirectory, routePrefix: view.route_prefix,
     actorId: LOCAL_PERSON_ACTOR_ID, actions: pluginServices.actions,
-    ...(pluginServices.dependencyCheck ? { dependencyCheck: pluginServices.dependencyCheck } : {}) }).catch(noInstalledStages);
+    ...(pluginServices.dependencyCheck ? { dependencyCheck: pluginServices.dependencyCheck } : {}) }).catch(noInstalledEntries);
   const owner = input.match?.owner;
-  const pageItem = owner?.packaged && installed.find(item => item.pluginId === owner.entry.manifest.plugin_uuid && item.stage);
-  if (owner?.packaged && !pageItem) throw new ActionError("actions.provider_changed", "Original plugin stage replaced", { text_key: "workbench.installed.error.reopen" });
-  const hasFrame = (id: string) => view.plugin_stage_views?.[`project:${id}`]?.projection;
+  if (owner?.packaged && !installed.some(item => !item.unavailable && item.directory.plugin_id === owner.entry.manifest.plugin_uuid)) {
+    throw new ActionError("actions.provider_changed", "Original plugin stage replaced", { text_key: "workbench.installed.error.reopen" });
+  }
   const forms = await projectSettingForms(store, input.projectId, view.shown_plugins ?? input.configuration.plugins);
   return { ...view, ...(forms.length ? { dynamic_plugin_settings: forms } : {}),
-    plugin_stages: [...(view.plugin_stages ?? []), ...installed.flatMap(item => item !== pageItem && item.stage && !hasFrame(item.pluginId) ? [item.stage] : [])],
     unavailable_plugin_stages: [...(view.unavailable_plugin_stages ?? []), ...installed.flatMap(item => item.unavailable ? [item.unavailable] : [])],
     plugin_directory: mergePluginDirectories(installed.map(item => item.directory), stages.directory, view.plugin_directory ?? [], builtinMarketDirectory(homeDirectory)) };
 }

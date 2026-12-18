@@ -213,11 +213,11 @@ async function discoverDynamicSettingsPlugins(
   try {
     await bindLocalWebActions(localHost, projectRef, LOCAL_OWNER_PERMISSIONS).discover();
     return await localHost.withProject(projectRef, runtime =>
-      runningSettingsPlugins(runtime.store, runtime.project_id, shownInProject, "all"));
+      runningSettingsPlugins(runtime.store, runtime.project_id, shownInProject));
   } catch { return []; /* Project plugin runtime unavailable */ }
 }
 
-/** The shell already has an open project. Show its declared settings entries and external settings views without starting a plugin or reading any settings. */
+/** The shell already has an open project. Show its declared settings entries and settings views without starting a plugin or reading any settings. */
 export async function projectSettingForms(store: LocalProjectDatabase, projectId: string, shown: readonly string[]) {
   const visible = new Set(shown);
   const installedHost = currentInstalledPluginHost(store, projectId);
@@ -225,13 +225,12 @@ export async function projectSettingForms(store: LocalProjectDatabase, projectId
     store,
     projectId,
     (id, scope) => scope === "home" ? !installedHost?.switchedOffHere(id) : visible.has(id),
-    "all",
   );
   return entries.map(toDynamicSettingsNavItem);
 }
 
 async function runningSettingsPlugins(store: LocalProjectDatabase, projectId: string,
-  shownInProject: (id: string, scope: "home" | "project") => boolean, selection: "entries" | "all"): Promise<DiscoveredDynamicSettingsPlugin[]> {
+  shownInProject: (id: string, scope: "home" | "project") => boolean): Promise<DiscoveredDynamicSettingsPlugin[]> {
   const found: DiscoveredDynamicSettingsPlugin[] = [];
   const locale = activeLocale() ?? currentLocale();
   const register = (
@@ -306,7 +305,6 @@ async function runningSettingsPlugins(store: LocalProjectDatabase, projectId: st
       const manifest = source.manifest;
       const scope: "home" | "project" = manifest.runtime?.scope === "home" ? "home" : "project";
       if (!shownInProject(record.plugin_id, scope)) continue;
-      if (selection === "entries" && !manifest.settings_entries?.entries.length) continue;
       registered.add(record.install_id);
       const release = hasStoredPackage(record) ? installedHost?.releaseFor(record.plugin_id) : undefined;
       const localePacks = hasStoredPackage(record)

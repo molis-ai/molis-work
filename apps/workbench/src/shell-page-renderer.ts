@@ -32,18 +32,14 @@ function projectSideTabs(enabled: readonly string[], routePrefix: string, direct
     .map(side => pluginSideTab(side, `${routePrefix}/side/${encodeURIComponent(side.plugin_id)}/${encodeURIComponent(side.view_id)}`))];
 }
 
-function projectedPageText(view: WorkbenchShellPageView, packsFor: ProjectSettingsPagePorts["catalogTextPacks"]): string {
-  const pages = Object.entries(view.plugin_stage_views ?? {}).flatMap(([slot, source]) =>
-    source?.producer && source.textPacks ? [{ slot, producer: source.producer, packs: source.textPacks() }] : []);
+function receiveStationText(packsFor: ProjectSettingsPagePorts["catalogTextPacks"]): string {
   const station = HOST_FRAMED_SURFACES.find(entry => entry.manifest.plugin_uuid === PLATFORM_RECEIVE_STATION)?.manifest;
   const title = station?.name_text;
   const key = title && "key" in title ? title.key : undefined;
-  if (station && key) {
-    const packs = packsFor(station).flatMap(pack => Object.hasOwn(pack.messages, key)
-      ? [{ ...pack, messages: { [key]: pack.messages[key]! } }] : []);
-    pages.push({ slot: "mainline:receive", producer: station.plugin_uuid, packs });
-  }
-  return renderInlinePageText(pages);
+  if (!station || !key) return "";
+  const packs = packsFor(station).flatMap(pack => Object.hasOwn(pack.messages, key)
+    ? [{ ...pack, messages: { [key]: pack.messages[key]! } }] : []);
+  return renderInlinePageText([{ slot: "mainline:receive", producer: station.plugin_uuid, packs }]);
 }
 
 function describeSurfaces(directory: PluginDirectory) {
@@ -275,7 +271,7 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
       preamble_html: SHELL_DOCUMENT_PREAMBLE,
       lang: htmlLang(),
       title,
-      head_before_title_html: controlTokenMeta(controlToken) + (eventCursor ? `<meta name="molis-work-event-cursor" content="${escapeHtml(eventCursor)}">` : "") + projectedPageText(view, owners.catalogTextPacks),
+      head_before_title_html: controlTokenMeta(controlToken) + (eventCursor ? `<meta name="molis-work-event-cursor" content="${escapeHtml(eventCursor)}">` : "") + receiveStationText(owners.catalogTextPacks),
       head_html: `<script>${themeBootstrapScript};${widthPreference}</script>
   <link rel="stylesheet" href="__WORKBENCH_CSS__">${appearanceHead(appearance)}`,
       body_attributes: {

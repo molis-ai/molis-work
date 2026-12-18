@@ -30,7 +30,7 @@ import type { InstalledRelease } from "./installed-release.js";
 import { installedRepairStage } from "./installed-stage-section.js";
 import { assertStageInstallation, FRAME_PARAM, FRAME_VALUE, installedStageIdentity, installedStageReleaseMatches, requestedStageInstallation } from "./installed-stage-identity.js";
 import { pluginFrameDeclarations, stageDataAction } from "@molis-ai/molis-work-app-workbench";
-import { INSTALLED_PLUGIN_PAGE_CLASS, installedStageSection, renderPluginDocumentShell,
+import { INSTALLED_PLUGIN_PAGE_CLASS, renderPluginDocumentShell,
   type PluginDirectoryEntry, type UnavailablePluginStage } from "./workbench-renderer.js";
 
 /**
@@ -123,10 +123,10 @@ export interface InstalledPluginHttpOptions extends Omit<InstalledPluginHostOpti
   pageCsp?: string;
 }
 
-/** A stored package's stage in the workbench, the name it was published under, and what its Manifest declares. */
-export interface InstalledPluginStage {
-  pluginId: string; surface: string; label: string; directory: PluginDirectoryEntry;
-  stage?: string; unavailable?: UnavailablePluginStage;
+/** The directory and recovery information for installed packages. Pages come from the declared stage contributions. */
+interface InstalledPluginEntry {
+  directory: PluginDirectoryEntry;
+  unavailable?: UnavailablePluginStage;
 }
 
 /** This Host's secret for the addresses of page code: drawn once per Host process, never written down or sent anywhere. */
@@ -193,19 +193,15 @@ function installedPluginPage(input: {
   return { authorization, page };
 }
 
-/**
- * The project's stored packages as workbench stages beside the shipped ones. Each stage frames the plugin's page
- * and loads only when opened.
- */
-export async function installedPluginStages(options: InstalledPluginHttpOptions): Promise<InstalledPluginStage[]> {
+export async function installedPluginEntries(options: InstalledPluginHttpOptions): Promise<InstalledPluginEntry[]> {
   if (!options.homeDirectory) return [];
   const home = options.homeDirectory;
   const installed = await ensureProjectInstalledPlugins({ ...options, homeDirectory: home }), prefix = options.routePrefix ?? "";
   const catalog = projectPluginCatalog(home);
-  return installed.records().flatMap((item): InstalledPluginStage[] => {
+  return installed.records().flatMap((item): InstalledPluginEntry[] => {
     const damaged = installed.recovery.damaged(item);
     const repair = damaged && installedRepairStage(damaged, "project", prefix);
-    if (repair) return [{ pluginId: item.plugin_id, surface: repair.unavailable.surface, label: repair.directory.name, ...repair }];
+    if (repair) return [repair];
     const release = installed.releaseFor(item.plugin_id);
     if (!release) return [];
     const surface = release.pluginId, words = installedPluginWords(release), label = words.name;
@@ -216,7 +212,7 @@ export async function installedPluginStages(options: InstalledPluginHttpOptions)
       const failure = installed.recoveryErrors.get(item.plugin_id);
       const code = item.last_error_code;
       const upgrade = describePluginTablesRefusal(home, item.plugin_id, options.store.path, { code });
-      if (upgrade) return [{ pluginId: item.plugin_id, surface, label, directory, unavailable: {
+      if (upgrade) return [{ directory, unavailable: {
         surface, label, scope: "project", reason: failure ?? "", plugin_id: item.plugin_id, code,
         upgrade: { title: label, reason: upgrade.reason, diagnostic_id: upgrade.diagnostic_id, reload_href: null },
       } }];
@@ -225,11 +221,11 @@ export async function installedPluginStages(options: InstalledPluginHttpOptions)
     const code = installed.recoveryErrors.code(item.plugin_id) ?? null;
     if (reason !== undefined && item.state !== "disabled" && item.state !== "quarantined"
         && words.ui.views.some(view => view.slot === "stage")) {
-      return [{ pluginId: item.plugin_id, surface, label, directory, unavailable: { surface, label, scope: "project", reason, plugin_id: item.plugin_id, code, restart: null } }];
+      return [{ directory, unavailable: { surface, label, scope: "project", reason, plugin_id: item.plugin_id, code, restart: null } }];
     }
     if (item.state !== "running" || installed.recoveryErrors.has(item.plugin_id)
         || !installedStageReleaseMatches(item, release, installed.platformFor(item.plugin_id).supervisor.manifest(item.plugin_id))) return [];
-    return [{ pluginId: item.plugin_id, surface, label, directory, stage: installedStageSection({ pluginId: item.plugin_id, label, prefix, installation: installedStageIdentity("project", item) }) }];
+    return [{ directory }];
   });
 }
 

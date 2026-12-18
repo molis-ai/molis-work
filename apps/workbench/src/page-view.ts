@@ -1,4 +1,4 @@
-import type { UiPageContribution, UiLocalePack, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageContribution, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { WebProjectNavigation } from "./settings-navigation.js";
 import type { UnavailablePluginStage } from "./unavailable-plugin-stage.js";
 import type { PluginDirectory } from "./plugin-directory.js";
@@ -6,7 +6,6 @@ import type { PluginDirectory } from "./plugin-directory.js";
 export interface PreparedStageView extends UiPageContribution {
   readonly producer?: string;
   readonly projection?: string;
-  readonly textPacks?: () => readonly UiLocalePack[];
 }
 
 export interface MolisWorkWebView {

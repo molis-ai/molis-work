@@ -22,7 +22,7 @@ export default function mount(host) {
 }
 ```
 
-On the main surface and its directory, reuse the first result. Refresh with `host.view.readData({ signal })`. Add `input: { cursor }` for a later page if `stage_data.read_input` lists `cursor`. Declare route parameters in `stage_data.input`. For an object, declare `stage_data.object_action` and pass `object: { id, surface }`. Each read returns `UiPageData`. Check `host.scope.assertCurrent(signal)` and the current selection before applying results. See the [notes client](../../examples/plugin-sample/client.mjs) for pagination, errors and focus recovery.
+On the main surface, reuse the first result. The workbench reads its directory separately through the declared directory query. Refresh with `host.view.readData({ signal })`. Add `input: { cursor }` for a later page if `stage_data.read_input` lists `cursor`. Declare route parameters in `stage_data.input`. For an object, declare `stage_data.object_action` and pass `object: { id, surface }`. Each read returns `UiPageData`. Check `host.scope.assertCurrent(signal)` and the current selection before applying results. See the [notes client](../../examples/plugin-sample/client.mjs) for pagination, errors and focus recovery.
 
 A side view uses `host.invokeAction` for its own authorized reads, as in the notes checklist. Settings receive their own initial data. Keep the frame's installation, project and permissions under host control.
 

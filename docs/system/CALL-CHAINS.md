@@ -65,7 +65,7 @@
 
 ### 插件页面
 
-1. [项目运行时](../../apps/local-host/src/project-plugin-stages.ts)按 Manifest 选取当前安装的贡献、视图和表面。工作台调用 [`renderPluginFrameSurface`](../../apps/workbench/src/plugin-frame.ts)放置挂载点，记录页面数据来源。Local Host 不导入页面模块，也不生成插件正文。
+1. [项目运行时](../../apps/local-host/src/project-plugin-stages.ts)按 Manifest 选取当前安装的贡献、视图和表面。预装与手动安装的主区都由 `renderPartitionPluginStages` 放置。正在运行的插件没有提供声明的主区时，工作台显示页面不可用的原因，不启动页面客户端。工作台调用 [`renderPluginFrameSurface`](../../apps/workbench/src/plugin-frame.ts)按声明放置挂载点，记录页面数据来源。安装清单只补充目录和故障信息。只提供动作的插件没有页面挂载点。Local Host 不导入页面模块，也不生成插件正文。
 2. 框可见时，[父页](../../apps/workbench/src/browser/plugin-frame/parent.ts)按位置申请授权，建立隔离的 `srcdoc` 和专属端口。[子页](../../apps/workbench/src/browser/plugin-frame/child.ts)加载样式及浏览器客户端。客户端读取 `host.view.initial`，只在自己的根内绘制。布局和加载提示由外壳管理。
 3. 声明查询的舞台首屏和 `host.view.readData` 共用[舞台数据读取](../../apps/local-host/src/plugin-stage-data-http.ts)。查询按声明接收输入，读取前后核验当前安装和权限。结果只回到发起的挂载。隐藏暂停可见期间的工作，销毁时关闭端口、释放授权和监听。停用或撤权后，在途结果也不能交回页面。
 4. [设置目录](../../apps/local-host/src/web-catalog-settings.ts)按声明列出独立设置页。选择有效项目并启用后按设置声明提供初始数据。静态概览及[通用表单](../../apps/workbench/src/settings-editor.ts)使用平台内置的框内程序。

@@ -1,9 +1,7 @@
 import { localEnvironmentName } from "./active-release-profile.js";
 import { installHostUiText, projectTextPacks, registeredBuiltinText } from "./ui-text-provider.js";
-import { INSTALLED_PLUGIN_PAGE_CLASS, createWorkbenchRenderer, renderPluginDocumentShell, hostSettingsSectionLabel, renderOwnerUnavailablePage, renderPluginFrameSurface,
+import { INSTALLED_PLUGIN_PAGE_CLASS, createWorkbenchRenderer, renderPluginDocumentShell, hostSettingsSectionLabel, renderOwnerUnavailablePage,
   type OwnerUnavailableCard, type PluginDirectoryEntry, type UnavailablePluginStage, type WorkbenchRenderer, type WorkbenchRendererPorts } from "@molis-ai/molis-work-app-workbench";
-import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { installedStagePath } from "./installed-stage-identity.js";
 import { readText, currentLocale, htmlLang, dateTimeLocale, localeSwitchHref } from "./web-locale.js";
 
 export const catalogTextPacks: WorkbenchRendererPorts["catalogTextPacks"] = manifest => {
@@ -18,17 +16,6 @@ export function createLocalHostWorkbenchRenderer(desktop: WorkbenchRendererPorts
     locale: { readText, currentLocale, htmlLang, dateTimeLocale, localeSwitchHref },
     desktop, accountRegistration, appearance, projectDeletionLabels, environmentName: localEnvironmentName,
     catalogTextPacks,
-  });
-}
-
-/**
- * The workbench loads the page data for this exact installation when the stage opens.
- * Its module mounts in the same opaque frame as every other plugin.
- */
-export function installedStageSection(input: { pluginId: string; label: string; prefix: string; installation: SurfaceInstallationRef }): string {
-  return renderPluginFrameSurface({
-    id: input.pluginId, title: input.label,
-    installed: { owner: input.pluginId, page: installedStagePath(input.prefix, input.pluginId, input.installation) },
   });
 }
 

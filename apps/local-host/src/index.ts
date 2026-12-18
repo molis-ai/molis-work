@@ -173,7 +173,6 @@ export { readKeptPackage } from "./plugin-package.js";
 
 export { PluginPackageStore } from "./plugin-package-store.js";
 export { HomeConsentLedger } from "./home-plugin-store.js";
-export { installedStageSection } from "./workbench-renderer.js";
 export { createPluginConnectionsPort, mayUseInstallationSlot, pluginSlotScope, sourceAccountRequests, type SourceAccountCall } from "./connectors/access.js";
 export { sourceAccountClientFor } from "./connectors/access.js";
 export { createConnectorSourcePort } from "./plugin-source-pull-service.js";
@@ -505,7 +504,7 @@ export { assertReadOnlyToolArgv, createHostSessionsPorts, type HostSessionsOptio
 export { createSourcePullPort, type SourcePullPortOptions } from "./plugin-source-pull-service.js";
 export { offerProjectAutomation } from "./automation-proactive.js";
 // A project's installed packages as pages and calls (47-1: the platform's).
-export { codeClientKey, codeClientRequest, handleInstalledPluginHttp, installedCodeClient, installedPluginStages, type InstalledPluginHttpOptions } from "./project-plugin-http.js";
+export { codeClientKey, codeClientRequest, handleInstalledPluginHttp, installedCodeClient, type InstalledPluginHttpOptions } from "./project-plugin-http.js";
 export { overviewReadProvider, type OverviewReadPorts } from "./overview-actions.js";
 export { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary } from "./partition-platform-services.js";
 export { assistantSettingActions, assistantSettingOwner } from "./assistant/assistant-settings-actions.js";

@@ -3,12 +3,53 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
-import { codeBundle, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
+import { codeBundle, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, withStage } from "./fixtures/code-package.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { settingsOnlyPlugin } from "./fixtures/plugin-settings-frame.js";
 import { serveTestHost } from "./fixtures/test-home.js";
+
+test("an action-only installation serves its actions without mounting a workbench page", sandboxTimeout, async t => {
+  const h = await installedPackageHost({ catalog: true });
+  t.after(() => h.close());
+  const server = await serveTestHost(t, { home: h.home, host: h.host });
+  await h.install(codeBundle());
+  const add = await h.operation("notes.add"), list = await h.operation("notes.list");
+  assert.ok(add && list);
+  assert.equal(await h.client.invoke(h.person, add, { text: "Action only" }), true);
+  const browser = await ChromeHarness.start(h.home, { executable: requiredHeadlessTestBrowser() });
+  try {
+    const page = await browser.page();
+    await page.command("Page.navigate", { url: server.origin + "/projects/" + h.reference.project_id + "/" });
+    await page.wait("document.querySelector('[data-plugin-strip]') && window.molisShellStreams?.size");
+    assert.deepEqual(await h.client.invoke(h.person, list, {}), [{ id: "1", text: "Action only" }]);
+    assert.equal(await page.evaluate(`document.querySelectorAll('[data-work-surface="${PACKAGE_PLUGIN_ID}"]').length`), 0);
+  } finally { await browser.close(); }
+});
+
+test("an installed page missing a declared main surface explains why the page cannot open", sandboxTimeout, async t => {
+  const h = await installedPackageHost({ catalog: true });
+  t.after(() => h.close());
+  const server = await serveTestHost(t, { home: h.home, host: h.host });
+  await h.install(codeBundle(undefined, (files, manifest) => {
+    withStage(files, manifest);
+    manifest.ui.views = [{ ...manifest.ui.views![0]!, stage_surfaces: ["workbench", "reader"] }];
+    files[PLUGIN_PACKAGE_FILES.client] = "export default host => { host.root.textContent = 'Incomplete page'; }";
+  }));
+  assert.ok(await h.operation("notes.list"), "the installation is running");
+  const browser = await ChromeHarness.start(h.home, { executable: requiredHeadlessTestBrowser() });
+  try {
+    const page = await browser.page();
+    await page.command("Page.navigate", { url: server.origin + "/projects/" + h.reference.project_id + "/?openPlugin=" + PACKAGE_PLUGIN_ID });
+    await page.wait("document.querySelector('[data-plugin-strip]') && window.molisShellStreams?.size");
+    const target = `[data-work-surface="${PACKAGE_PLUGIN_ID}"]`;
+    assert.equal(await page.evaluate(`document.querySelectorAll('${target}').length`), 1);
+    await page.wait(`document.querySelector('${target}[data-project-plugin-unavailable] [role=alert]')?.checkVisibility()`);
+    assert.ok(await page.evaluate(`document.querySelector('${target} p').innerText.trim()`));
+    assert.equal(await page.evaluate(`document.querySelector('${target} iframe, ${target} [data-project-plugin-restart]')`), null);
+  } finally { await browser.close(); }
+});
 
 test("an open workbench follows a non-bundled plugin's navigation, links, rows and frame styles", sandboxTimeout, async t => {
   const h = await installedPackageHost({ catalog: true });

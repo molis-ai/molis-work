@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { MolisWorkLocalHost, builtinMarketDirectory, installHostUiText, installedStageSection, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
-import { clientPluginDirectory, pluginDirectoryFor, railEntries, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
+import { MolisWorkLocalHost, builtinMarketDirectory, installHostUiText, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
+import { clientPluginDirectory, pluginDirectoryFor, railEntries, renderStagePage, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
 import type { UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
+import { installedStagePath } from "../apps/local-host/dist/installed-stage-identity.js";
 import { packageManifest } from "./fixtures/code-package.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { platformDocuments } from "./fixtures/frame-documents.js";
@@ -25,14 +26,19 @@ test("RAC-2620.1 SCS-11 installed stages defer the exact installation, and only 
   const installation = { scope: "project", install_id: "install", installation_generation: "generation", version: "1.0.0", manifest_digest: "digest" } as const;
   // The stage's words come from the Host's text context, as a page the Host serves has it.
   installHostUiText();
-  const stage = installedStageSection({ pluginId, label: "Notes & <Tasks>", prefix: "/projects/p", installation });
+  const title = "Notes & <Tasks>", contribution_id = pluginId + ".notes";
+  const manifest = packageManifest("notes-publisher", { pluginId, name: title });
+  manifest.ui = { contributions: [contribution_id], views: [{ slot: "stage", view_id: "notes", title, contribution_id }] };
+  const stage = renderStagePage(manifest, { descriptor: { contribution_id, kind: "primary-page", label: title, slots: [],
+    surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] } },
+  { title, projection: installedStagePath("/projects/p", pluginId, installation) }).html;
   assert.match(stage, new RegExp(`data-work-surface="${pluginId}" data-work-surface-label="Notes &amp; &lt;Tasks&gt;"`, "u"));
   assert.ok(stage.includes(`data-installed-plugin="${pluginId}" data-plugin-page-source="/projects/p/plugins/${pluginId}?frame=workbench&amp;installation=${encodeURIComponent(JSON.stringify(installation))}" data-deferred-surface hidden`));
   assert.doesNotMatch(stage, /<iframe\b/u, "the package is loaded when its surface opens");
   assert.deepEqual(platformDocuments(stage), []);
   const source = /data-plugin-initial>(.*?)<\/script>/su.exec(stage);
   assert.ok(source);
-  assert.deepEqual(JSON.parse(source[1]!), { styles: [pluginId] });
+  assert.deepEqual(JSON.parse(source[1]!), { query: false, styles: [pluginId] });
   // Two packages installed in the Home and a third supplied by the project.
   const pkg = (id: string, name: string, marks: Partial<PluginDirectoryEntry>, glyph?: string): PluginDirectoryEntry => ({ plugin_id: id, name, ...marks,
     ui: { views: [{ view_id: "app", slot: "stage", title: name, ...glyph ? { icon: glyph } : {} }] } } as PluginDirectoryEntry);

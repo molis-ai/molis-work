@@ -1,6 +1,6 @@
 {
   "revision": "6dbe7192e18593d6e4292c0fb6525df11aec341b",
-  "generatedAt": "2026-12-18T19:00:08Z",
+  "generatedAt": "2026-12-18T19:06:02Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10189,6 +10189,18 @@
     {
       "number": 3442,
       "title": "62-4B-1e · 项目指导单点注入"
+    },
+    {
+      "number": 3443,
+      "title": "fix(inbox): emit item-unreadable for stale selection, use isAbort, escape & localize detail"
+    },
+    {
+      "number": 3444,
+      "title": "fix(cognia): URL-encode revision query parameter and localize assistant surface title"
+    },
+    {
+      "number": 3445,
+      "title": "62-4B-1d · 校验失败改存结构化字段"
     }
   ]
 }

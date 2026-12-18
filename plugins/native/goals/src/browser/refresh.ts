@@ -24,8 +24,9 @@ export function refreshClient(host: RefreshHost) {
     collectionPath: string, collectionOnly = false, followSelection = true): GoalRefresh => {
     const renderedGoalId = parsed.querySelector<HTMLElement>("[data-goal-view]")?.dataset.goalView || "";
     const goalStillExists = currentGoals.some((item) => item.goal.goal_id === goalId);
+    // The archive and trash pages open on their list: the project's current Goal is never theirs to select.
     const nextSelected = renderedGoalId ||
-      (goalStillExists ? goalId : navigation.active_goal_id || "");
+      (goalStillExists ? goalId : collectionPath === "/" ? navigation.active_goal_id || "" : "");
     const nextTree = parsed.querySelector("[data-tree-scroll]");
     const nextDocument = parsed.querySelector("[data-document-pane]");
     const nextFooter = parsed.querySelector("[data-tree-footer]");

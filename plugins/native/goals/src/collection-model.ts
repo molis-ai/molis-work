@@ -18,8 +18,9 @@ export interface GoalCollectionView<T extends GoalCollectionItem> {
 type Translate = (text: string, values?: Record<string, string | number>) => string;
 
 export function goalPageTitle(selected: GoalCollectionItem | undefined, archiveView: boolean, trashView: boolean): string {
-  return selected ? selected.goal.title + " · Molis Work" :
-    trashView ? uiText.text("goals.collection-model.trash-molis-work") : archiveView ? uiText.text("goals.collection-model.archived-goals-molis-work") : "Molis Work";
+  return selected ? uiText.text("goals.collection-model.goal-molis-work", { title: selected.goal.title }) :
+    trashView ? uiText.text("goals.collection-model.trash-molis-work") : archiveView ? uiText.text("goals.collection-model.archived-goals-molis-work")
+      : uiText.text("goals.collection-model.molis-work");
 }
 
 export function goalStagePresentation(item: GoalCollectionItem | undefined, selection: GoalDocumentCollection, goalId?: string) {
@@ -38,15 +39,13 @@ export function buildGoalCollectionModel<T extends GoalCollectionItem>(
 ) {
   const visibleGoals = trashView ? view.trashed_goals : archiveView ? view.archived_goals : view.goals;
   const collectionView = archiveView || trashView;
-  const collectionTitle = trashView ? uiText.text("goals.collection-model.trash") : archiveView ? uiText.text("goals.collection-model.archived") : "Goal Tree";
+  const collectionTitle = trashView ? uiText.text("goals.collection-model.trash") : archiveView ? uiText.text("goals.collection-model.archived") : uiText.text("goals.collection-model.current");
   const collectionSuffix = trashView ? uiText.text("goals.collection-model.trash") : archiveView ? uiText.text("goals.collection-model.archive") : "";
-  // Current Goals stay unselected until the user opens one or the Board has a real active Goal.
-  // Archive and trash still land on the first item in that collection when none was requested.
+  // Current Goals stay unselected until the user opens one or the Board has a real active Goal. Archive and trash open on their
+  // whole list too: a Goal there is selected only when one is asked for.
   const selected =
     visibleGoals.find(item => item.goal.goal_id === requestedGoalId) ??
-    (collectionView
-      ? visibleGoals[0]
-      : visibleGoals.find(item => item.goal.goal_id === view.active_goal_id));
+    (collectionView ? undefined : visibleGoals.find(item => item.goal.goal_id === view.active_goal_id));
   const selectedId = selected?.goal.goal_id ?? "";
   const title = goalPageTitle(selected, archiveView, trashView);
   const phaseSummary = [

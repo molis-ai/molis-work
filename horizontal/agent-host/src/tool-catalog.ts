@@ -1,5 +1,6 @@
 import { CONVERSATION_HOST_TOOLS, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { KitToolOrigin } from "@molis-ai/molis-work-contracts/platform/kit-report";
+import type { AgentActivityKind } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "./gateway-prompts.js";
 import { STEP_PROGRESS_TOOL, STEP_TOOLS } from "./execution-plan.js";
 import { FIND_SYMBOL_TOOL } from "./code-intelligence/symbol-tools.js";
@@ -14,6 +15,8 @@ export interface AgentToolEntry {
   origin: KitToolOrigin;
   /** The runtime's own name, for a tool the runtime runs (must be in the SDK's `SYSTEM_TOOL_NAMES`). */
   runtime_name?: string;
+  /** What sort of thing a call of it does: written on its step as `activity_kind` (`agentToolActivityKind`). */
+  activity: AgentActivityKind;
   /** May change files, data or the outside world. */
   writes: boolean;
   /** A runtime tool the Host lets run without asking the person each time (prologue-execution-rules.ts says why). */
@@ -35,70 +38,74 @@ export const AGENT_RUNTIME = { package: "@prologue/sdk", version: "0.1.0-rc.4" }
 type Marks = { unasked?: true; board?: true; folder?: true; needs?: "text-edit" | "command" };
 const marks = (more: Marks): Marks => ({ ...(more.unasked ? { unasked: true } : {}), ...(more.board ? { board: true } : {}),
   ...(more.folder ? { folder: true } : {}), ...(more.needs ? { needs: more.needs } : {}) });
-const runtime = (name: string, writes: boolean, description: string, more: { runtime_name?: string; origin?: KitToolOrigin } & Marks = {}): AgentToolEntry =>
-  ({ name, origin: more.origin ?? "runtime", runtime_name: more.runtime_name ?? name, writes, description, ...marks(more) });
-const host = (name: string, origin: KitToolOrigin, writes: boolean, description: string, more: Marks = {}): AgentToolEntry => ({ name, origin, writes, description, ...marks(more) });
+const runtime = (name: string, activity: AgentActivityKind, writes: boolean, description: string, more: { runtime_name?: string; origin?: KitToolOrigin } & Marks = {}): AgentToolEntry =>
+  ({ name, origin: more.origin ?? "runtime", runtime_name: more.runtime_name ?? name, activity, writes, description, ...marks(more) });
+const host = (name: string, origin: KitToolOrigin, activity: AgentActivityKind, writes: boolean, description: string, more: Marks = {}): AgentToolEntry =>
+  ({ name, origin, activity, writes, description, ...marks(more) });
 
-const CONVERSATION: Record<(typeof CONVERSATION_HOST_TOOLS)[number], { writes: boolean; description: string } & Marks> = {
-  "ask-user": { writes: false, description: "Ask the person a question and wait for the answer." },
-  "update-todo": { writes: false, description: "Keep this round's own todo list." },
-  "find-tools": { writes: false, description: "Look up the full schema of a tool offered by name only." },
-  "context-remaining": { writes: false, description: "See how much context room this round has left." },
+type Listed = { activity: AgentActivityKind; writes: boolean; description: string } & Marks;
+const CONVERSATION: Record<(typeof CONVERSATION_HOST_TOOLS)[number], Listed> = {
+  "ask-user": { activity: "ask", writes: false, description: "Ask the person a question and wait for the answer." },
+  "update-todo": { activity: "todo", writes: false, description: "Keep this round's own todo list." },
+  "find-tools": { activity: "tool-lookup", writes: false, description: "Look up the full schema of a tool offered by name only." },
+  "context-remaining": { activity: "context", writes: false, description: "See how much context room this round has left." },
   // The conversation's own board is the AI's to keep (the user's 12-01 plan): it opens, adds and revises cells itself.
-  "board-open": { writes: true, description: "Take up a ready cell of the conversation's board.", unasked: true, board: true },
-  "board-plan": { writes: true, description: "Add cells to the conversation's board, or hand one to another conversation's board.", unasked: true, board: true },
-  "board-revise": { writes: true, description: "Cancel or replace cells of the conversation's board.", unasked: true, board: true },
-  "board-wait": { writes: false, description: "Say what this round's step waits for, and end the run.", unasked: true, board: true },
+  "board-open": { activity: "board", writes: true, description: "Take up a ready cell of the conversation's board.", unasked: true, board: true },
+  "board-plan": { activity: "board", writes: true, description: "Add cells to the conversation's board, or hand one to another conversation's board.", unasked: true, board: true },
+  "board-revise": { activity: "board", writes: true, description: "Cancel or replace cells of the conversation's board.", unasked: true, board: true },
+  "board-wait": { activity: "board", writes: false, description: "Say what this round's step waits for, and end the run.", unasked: true, board: true },
 };
 
-const SUBAGENT: Record<string, { writes: boolean; description: string } & Marks> = {
-  "dispatch-subagent": { writes: true, description: "Hand a sub-task to a child role of this round.", board: true },
-  "await-subagents": { writes: false, description: "Wait for this round's sub-tasks to finish.", board: true },
-  "steer-subagent": { writes: false, description: "Tell a running sub-task something more.", board: true },
-  "session-send": { writes: true, description: "Send a message to another session of this project.", unasked: true },
+const SUBAGENT: Record<string, Listed> = {
+  "dispatch-subagent": { activity: "subagent", writes: true, description: "Hand a sub-task to a child role of this round.", board: true },
+  "await-subagents": { activity: "subagent", writes: false, description: "Wait for this round's sub-tasks to finish.", board: true },
+  "steer-subagent": { activity: "subagent", writes: false, description: "Tell a running sub-task something more.", board: true },
+  "session-send": { activity: "message", writes: true, description: "Send a message to another session of this project.", unasked: true },
 };
 
 export const AGENT_TOOLS: readonly AgentToolEntry[] = [
-  runtime("read-file", false, "Read a file in the round's directory.", { runtime_name: "read", folder: true }),
-  runtime("list", false, "List a directory in the round's directory.", { folder: true }),
-  runtime("search", false, "Search the files of the round's directory.", { folder: true }),
-  runtime("write", true, "Write a file in the round's directory.", { folder: true, needs: "text-edit" }),
-  runtime("edit-file", true, "Edit part of a file in the round's directory.", { runtime_name: "edit", folder: true, needs: "text-edit" }),
-  runtime("run-command", true, "Run a command in the round's directory and wait for it.", { folder: true, needs: "command" }),
-  runtime("start-command", true, "Start a command in the background.", { folder: true, needs: "command" }),
-  runtime("command-output", false, "Read a background command's output.", { unasked: true, folder: true }),
-  runtime("command-stop", true, "Stop a background command.", { folder: true, needs: "command" }),
-  runtime("await-commands", false, "Wait for background commands to finish.", { unasked: true, folder: true }),
-  runtime("list-mcp-resources", false, "List the resources the round's MCP servers offer."),
-  runtime("read-mcp-resource", false, "Read one resource of the round's MCP servers."),
+  runtime("read-file", "file-read", false, "Read a file in the round's directory.", { runtime_name: "read", folder: true }),
+  runtime("list", "file-read", false, "List a directory in the round's directory.", { folder: true }),
+  runtime("search", "file-read", false, "Search the files of the round's directory.", { folder: true }),
+  runtime("write", "file-change", true, "Write a file in the round's directory.", { folder: true, needs: "text-edit" }),
+  runtime("edit-file", "file-change", true, "Edit part of a file in the round's directory.", { runtime_name: "edit", folder: true, needs: "text-edit" }),
+  runtime("run-command", "command", true, "Run a command in the round's directory and wait for it.", { folder: true, needs: "command" }),
+  runtime("start-command", "command", true, "Start a command in the background.", { folder: true, needs: "command" }),
+  runtime("command-output", "command-output", false, "Read a background command's output.", { unasked: true, folder: true }),
+  runtime("command-stop", "command-stop", true, "Stop a background command.", { folder: true, needs: "command" }),
+  runtime("await-commands", "command-output", false, "Wait for background commands to finish.", { unasked: true, folder: true }),
+  runtime("list-mcp-resources", "file-read", false, "List the resources the round's MCP servers offer."),
+  runtime("read-mcp-resource", "file-read", false, "Read one resource of the round's MCP servers."),
   // 代码理解：官方编码包声明的工具，执行器由宿主按人配置的语言服务器提供（code-intelligence）。
-  runtime("find-symbol", false, "Find a symbol's definition and references, or list a file's top-level definitions.", { runtime_name: FIND_SYMBOL_TOOL, folder: true }),
-  ...Object.entries(CONVERSATION).map(([name, { writes, description, ...more }]) => runtime(name, writes, description, { origin: "conversation", ...more })),
-  ...Object.entries(SUBAGENT).map(([name, { writes, description, ...more }]) => runtime(name, writes, description, { origin: "subagent", ...more })),
+  runtime("find-symbol", "file-read", false, "Find a symbol's definition and references, or list a file's top-level definitions.", { runtime_name: FIND_SYMBOL_TOOL, folder: true }),
+  ...Object.entries(CONVERSATION).map(([name, { activity, writes, description, ...more }]) => runtime(name, activity, writes, description, { origin: "conversation", ...more })),
+  ...Object.entries(SUBAGENT).map(([name, { activity, writes, description, ...more }]) => runtime(name, activity, writes, description, { origin: "subagent", ...more })),
   // board-open is already in the conversation set (any round may take up a cell); a plan round needs it too, so it is listed once.
-  ...STEP_TOOLS.filter(name => !(name in CONVERSATION)).map(name => runtime(name, name !== "board-read", name === "board-read" ? "Read the conversation's task board, or another board the round may read." : "Report progress on the cells the round holds.",
+  ...STEP_TOOLS.filter(name => !(name in CONVERSATION)).map(name => runtime(name, "plan-step", name !== "board-read", name === "board-read" ? "Read the conversation's task board, or another board the round may read." : "Report progress on the cells the round holds.",
     { origin: "plan-step", board: true, ...(name === "board-read" ? {} : { unasked: true as const }) })),
-  host(STEP_PROGRESS_TOOL, "plan-step", true, "Record intermediate progress on the confirmed plan step this round holds.", { board: true }),
-  host(SUBMIT_RESULT_TOOL, "role-result", false, "Submit this round's result using its role's schema."),
-  host(GATEWAY_TOOLS.find, "gateway", false, "Search the business capabilities in this work's scope."),
-  host(GATEWAY_TOOLS.read, "gateway", false, "Run a capability that only reads."),
-  host(GATEWAY_TOOLS.change, "gateway", true, "Request a data change. Current permissions determine whether it needs confirmation."),
-  host(GATEWAY_TOOLS.direct, "gateway", true, "Make a reversible change within the current permissions."),
-  host(GATEWAY_TOOLS.suggest, "gateway", false, "Offer the person a ready-to-run action as a button; nothing runs until they click it."),
-  host(DELEGATION_TOOLS.start, "gateway", true, "Hand a sub-task to a separate work.", { board: true }),
-  host(DELEGATION_TOOLS.check, "gateway", false, "Check a delegated work.", { board: true }),
-  host(DELEGATION_TOOLS.follow, "gateway", true, "Tell a delegated work something more.", { board: true }),
-  host(DELEGATION_TOOLS.stop, "gateway", true, "Stop a delegated work.", { board: true }),
-  host(DELIVERY_TOOLS.report, "gateway", true, "Report what a delegated work delivers against its requirements."),
-  host(MEMORY_TOOLS.remember, "gateway", true, "Keep a memory for the person."),
-  host(MEMORY_TOOLS.list, "gateway", false, "List the person's memories."),
-  host(MEMORY_TOOLS.forget, "gateway", true, "Forget one of the person's memories."),
-  host(MEMORY_TOOLS.erase, "gateway", true, "Erase a passage from one of the person's memories."),
-  host(MEMORY_TOOLS.propose, "gateway", false, "Suggest a memory for the person to keep."),
+  host(STEP_PROGRESS_TOOL, "plan-step", "plan-step", true, "Record intermediate progress on the confirmed plan step this round holds.", { board: true }),
+  host(SUBMIT_RESULT_TOOL, "role-result", "result", false, "Submit this round's result using its role's schema."),
+  host(GATEWAY_TOOLS.find, "gateway", "capability-lookup", false, "Search the business capabilities in this work's scope."),
+  host(GATEWAY_TOOLS.read, "gateway", "capability-read", false, "Run a capability that only reads."),
+  host(GATEWAY_TOOLS.change, "gateway", "capability-change", true, "Request a data change. Current permissions determine whether it needs confirmation."),
+  host(GATEWAY_TOOLS.direct, "gateway", "capability-change", true, "Make a reversible change within the current permissions."),
+  host(GATEWAY_TOOLS.suggest, "gateway", "suggest", false, "Offer the person a ready-to-run action as a button; nothing runs until they click it."),
+  host(DELEGATION_TOOLS.start, "gateway", "delegate", true, "Hand a sub-task to a separate work.", { board: true }),
+  host(DELEGATION_TOOLS.check, "gateway", "delegate", false, "Check a delegated work.", { board: true }),
+  host(DELEGATION_TOOLS.follow, "gateway", "delegate", true, "Tell a delegated work something more.", { board: true }),
+  host(DELEGATION_TOOLS.stop, "gateway", "delegate", true, "Stop a delegated work.", { board: true }),
+  host(DELIVERY_TOOLS.report, "gateway", "delegate", true, "Report what a delegated work delivers against its requirements."),
+  host(MEMORY_TOOLS.remember, "gateway", "memory", true, "Keep a memory for the person."),
+  host(MEMORY_TOOLS.list, "gateway", "memory", false, "List the person's memories."),
+  host(MEMORY_TOOLS.forget, "gateway", "memory", true, "Forget one of the person's memories."),
+  host(MEMORY_TOOLS.erase, "gateway", "memory", true, "Erase a passage from one of the person's memories."),
+  host(MEMORY_TOOLS.propose, "gateway", "memory", false, "Suggest a memory for the person to keep."),
 ];
 
 /** The side panel's interface tools: attached by the surface the person opened (prologue-surfaces.ts), never by a role. */
 export const SURFACE_TOOLS = ["surface-list", "surface-observe", "surface-act"] as const;
+/** What a call of an interface tool does: each works in the side panel's browser. */
+const SURFACE_ACTIVITY: AgentActivityKind = "browser";
 
 /** SDK tools the Host does not offer as a role's tool, each with why. */
 export const RUNTIME_TOOLS_NOT_OFFERED: ReadonlyArray<{ runtime_name: string; why: string }> = [
@@ -121,6 +128,17 @@ export const RUNTIME_TOOLS_NOT_OFFERED: ReadonlyArray<{ runtime_name: string; wh
 ];
 
 const BY_NAME = new Map(AGENT_TOOLS.map(entry => [entry.name, entry]));
+
+/** Each catalog tool's kind under the name roles use and the runtime's own name for it, and the interface tools'. */
+const KIND_BY_NAME: ReadonlyMap<string, AgentActivityKind> = new Map([
+  ...AGENT_TOOLS.flatMap(entry => [entry.name, entry.runtime_name ?? entry.name].map((name): [string, AgentActivityKind] => [name, entry.activity])),
+  ...SURFACE_TOOLS.map((name): [string, AgentActivityKind] => [name, SURFACE_ACTIVITY]),
+]);
+
+/** What sort of thing a call of this tool does, by the name its step carries; none for a tool the catalog does not list. */
+export function agentToolActivityKind(name: string): AgentActivityKind | undefined {
+  return KIND_BY_NAME.get(name);
+}
 
 export function isAgentTool(name: string): boolean {
   return BY_NAME.has(name);

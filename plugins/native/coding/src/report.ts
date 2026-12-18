@@ -119,12 +119,12 @@ export function createCodingExecutionReport(input: {
     : `${item.name} · ${item.target} · ${
     codingText(item.state === "completed" ? "coding.report.doc.activity-returned" : item.state === "failed" ? "coding.report.doc.activity-failed" : "coding.report.doc.activity-unknown")
   }`).join("\n");
-  const changedFiles = [...new Set(run.activity.filter(item => ["edit", "write"].includes(item.name) && item.state === "completed" && item.target).map(item => item.target))];
+  const changedFiles = [...new Set(run.activity.filter(item => item.activity_kind === "file-change" && item.state === "completed" && item.target).map(item => item.target))];
   let lastEditAt = -1, lastPassAt = -1;
   const cmdMap = new Map(input.commands.map(entry => [entry.call_id, entry.output]));
   run.activity.forEach((item, idx) => {
-    if (["edit", "write"].includes(item.name) && item.state === "completed") lastEditAt = idx;
-    if (item.name === "run-command" || item.name === "start-command") {
+    if (item.activity_kind === "file-change" && item.state === "completed") lastEditAt = idx;
+    if (item.activity_kind === "command") {
       const out = cmdMap.get(item.call_id);
       if (out && !out.timed_out && !out.cancelled && out.exit_code === 0) lastPassAt = idx;
     }

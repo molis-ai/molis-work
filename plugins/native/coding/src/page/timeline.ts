@@ -47,6 +47,7 @@ const dataOf = (node: TimelineElement): Record<string, string | undefined> => no
 export interface TimelineActivity {
   call_id: string;
   name: string;
+  activity_kind?: AgentToolActivity["activity_kind"];
   target: string;
   state: string;
   output?: string;
@@ -122,14 +123,14 @@ function endedRoundExtras(
   left: number,
   stoppedAtLabel: string,
 ) {
-  const unknownCmds = run.activity.filter(item => (item.name === "run-command" || item.name === "start-command")
+  const unknownCmds = run.activity.filter(item => item.activity_kind === "command"
     && (item.state === "unknown" || item.state === "started" || (item.state === "completed" && (commandEnd(item) === "unknown" || commandEnd(item) === "signal")))).length;
   const passed = lastSuccessfulCheck(run.activity);
   let firstEditAt = -1, lastEditAt = -1, failBeforeEdit = false;
   run.activity.forEach((item, idx) => {
-    if (["edit", "write"].includes(item.name) && item.state === "completed") { if (firstEditAt < 0) firstEditAt = idx; lastEditAt = idx; }
+    if (item.activity_kind === "file-change" && item.state === "completed") { if (firstEditAt < 0) firstEditAt = idx; lastEditAt = idx; }
     const end = commandEnd(item);
-    if ((typeof end === "number" && end !== 0 || end === "timed-out" || item.state === "failed" && (item.name === "run-command" || item.name === "start-command")) && firstEditAt < 0) failBeforeEdit = true;
+    if ((typeof end === "number" && end !== 0 || end === "timed-out" || item.state === "failed" && item.activity_kind === "command") && firstEditAt < 0) failBeforeEdit = true;
   });
   const staleCheck = passed !== undefined && lastEditAt > passed.index;
   const tone = run.phase === "completed" ? left || unknownCmds > 0 ? "partial" : "done" : run.phase === "failed" || run.phase === "reconcile-required" ? "failed" : "stopped";
@@ -275,7 +276,7 @@ export function showRoundDetails(footer: TimelineElement, open: boolean): void {
 /** A round's added and removed lines, once the page has read its changes; null until then. */
 /** The files a round wrote, each once, in the order they were first written. */
 export function editedPaths(run: Pick<TimelineRun, "activity">): string[] {
-  return [...new Set(run.activity.flatMap(item => ["edit", "write"].includes(item.name) && item.state === "completed" && item.target ? [item.target] : []))];
+  return [...new Set(run.activity.flatMap(item => item.activity_kind === "file-change" && item.state === "completed" && item.target ? [item.target] : []))];
 }
 
 export type CodingChangeTally = (runId: string) => { readonly added: number; readonly removed: number } | null;
@@ -330,9 +331,8 @@ export function createCodingTimeline(
    * A finished write says what the person's check of it came to, from the check's receipt alone: the checker and its exit
    * code as they are (never "passed" or "failed"), or that no check ran. Nothing is said when the reader did not look.
    */
-  const WRITES = new Set(["edit", "write"]);
   const checkOf = (item: TimelineActivity, checks?: TimelineWriteCheck[]) => {
-    if (!checks || !WRITES.has(item.name) || item.state !== "completed") return "";
+    if (!checks || item.activity_kind !== "file-change" || item.state !== "completed") return "";
     const check = checks.find(entry => entry.call_id === item.call_id);
     if (!check) return uiText.text("coding.timeline.check.none");
     if (check.unreadable) return uiText.text("coding.timeline.check.unreadable");

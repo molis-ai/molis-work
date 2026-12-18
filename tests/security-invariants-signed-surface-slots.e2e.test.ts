@@ -133,12 +133,14 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
     assert.equal(activations(), sent + 1, "two presses while the first waits send one request");
     assert.equal(await b.evaluate(`(${pick("更多操作")})?.getAttribute('aria-busy')`), "true", "the control is still busy");
   } finally { await b.command("Fetch.disable", {}, b.sessionId); }
-  await choose("做完了");
+  await choose("标记已处理");
   assert.equal(feed.getInboxEntry(projectId, entry.entry_id).revision, entry.revision);
   await press(one(area + ' [data-framed-control="confirm"]'));
   try {
-    // The file's slow-runner wait: on a loaded CI Mac the page had already shown 已完成 when a 5 s wait ran out.
-    await b.waitFor(`${one(area)}?.textContent.includes('已完成') && !${one(content)} && !${one(area + ' [data-framed-control="confirm"]')}`, 15_000);
+    // The file's slow-runner wait: on a loaded CI Mac the page had already shown 已处理 when a 5 s wait ran out. The status is read
+    // outside the controls, whose 「标记已处理」 would match before the answer is shown.
+    const settled = `(() => { const box = ${one(area)}?.cloneNode(true); box?.querySelectorAll('button, [data-presentation-action]').forEach(node => node.remove()); return !!box?.textContent.includes('已处理'); })()`;
+    await b.waitFor(`${settled} && !${one(content)} && !${one(area + ' [data-framed-control="confirm"]')}`, 15_000);
   } catch (cause) {
     const confirmation = [...requests].findLast(([, event]) => event.mode === "confirm");
     const answer = confirmation && await b.command<{ body: string }>("Network.getResponseBody", { requestId: confirmation[0] }, b.sessionId).catch(() => null);

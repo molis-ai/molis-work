@@ -20,7 +20,7 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
     if (aside) return cogniaModelResponse(aside);
     const coordinator = request.tools?.some(tool => tool.name === "dispatch-subagent");
     if (!coordinator) return cogniaModelResponse(childAnswer);
-    if (dispatched) return cogniaModelResponse("The checklist was reviewed.\n\n```ts\n" + snippet + "\n```");
+    if (dispatched) return cogniaModelResponse("Build, test and publish.\n\n".repeat(55) + "The checklist was reviewed.\n\n```ts\n" + snippet + "\n```");
     const character = JSON.stringify(request.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
     assert.ok(character);
     dispatched = true;
@@ -52,7 +52,7 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
       evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
     const frame = await pluginFrameBrowser(t, host, CODING_PLUGIN_ID);
     const next = "/projects/" + project + "/?openPlugin=" + CODING_PLUGIN_ID;
-    await page.command("Page.navigate", { url: home.origin + next });
+    await page.command("Page.navigate", { url: home.origin + "/locale?lang=en&next=" + encodeURIComponent(next) });
     const link = '[data-coding-session="' + session.session_id + '"]';
     await frame.waitFor(`(window.firstSession = document.querySelector(${JSON.stringify(link)}))?.checkVisibility()`, 30_000);
     assert.equal(await frame.evaluate("window.firstSession.querySelector('.coding-session-title').textContent"), title);
@@ -76,6 +76,25 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
     const block = ".coding-turn pre[data-enriched] code.language-ts";
     await frame.waitFor(`document.querySelector('${block} [class^=tok-]')?.checkVisibility()`);
     assert.equal(await frame.evaluate(`document.querySelector('${block}').textContent`), snippet);
+    const role = await frame.evaluate<string>("document.querySelector('.coding-child-role').textContent");
+    assert.ok(role);
+    await page.viewport(390, 900);
+    await frame.waitFor("innerWidth <= 390");
+    const buttonVisible = `(() => {
+      const button = document.activeElement, r = button.getBoundingClientRect();
+      return button.matches('${open}') && [r.left + 5, r.left + r.width / 2, r.right - 5]
+        .every(x => button.contains(document.elementFromPoint(x, r.top + r.height / 2)));
+    })()`;
+    // Tab to the child's button above a long reply. A late refresh must not follow the end past the focused control.
+    await frame.waitFor(`(() => {
+      const turns = document.querySelector('[data-coding-turns]');
+      return turns.dataset.follow === 'following' && turns.scrollTop > turns.clientHeight;
+    })()`);
+    await frame.evaluate("document.querySelector('.coding-child-result summary').focus({ preventScroll: true })", undefined, "person");
+    for (const type of ["rawKeyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    await frame.waitFor(`document.activeElement.matches('${open}:focus-visible')`);
+    assert.equal(await frame.evaluate("document.querySelector('[data-coding-turns]').dataset.follow"), "detached");
+    await frame.waitFor(buttonVisible);
     // Capture the shell's final write without touching the system clipboard.
     await page.evaluate('Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => { window.copied = text; } } }); true');
     await frame.click(block + " + .coding-code-copy");
@@ -92,11 +111,13 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
       await frame.click(open, 1, "center", 30_000);
       await page.wait(`document.querySelector('${projection}')?.checkVisibility()`, { timeoutMs: 30_000 });
       await childFrame.waitFor(`document.querySelector('[data-subtask-live=ready] [data-subtask-messages]')?.textContent.includes(${JSON.stringify(childAnswer)})`, 30_000);
+      assert.equal(await childFrame.evaluate("document.querySelector('[data-subtask-head] > strong').textContent"), role);
       assert.equal(await childFrame.evaluate("!!document.querySelector('[data-coding-workbench], [data-coding-directory]')"), false);
       assert.equal(await frame.evaluate("!!document.querySelector('[data-subtask-thread]')"), false);
       await childFrame.click(close, 1, "center", 30_000);
       await page.wait("!document.querySelector('[data-work-task-float]')", { timeoutMs: 30_000 });
       await frame.waitFor(`document.activeElement?.dataset.codingChildConversation === ${JSON.stringify(id)}`, 30_000);
+      await frame.waitFor(buttonVisible);
       assert.equal(await page.evaluate(input), draft);
     }
   } finally { await browser.close(); }

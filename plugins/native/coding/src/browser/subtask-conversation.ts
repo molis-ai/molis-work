@@ -7,7 +7,7 @@ import { codingComposerLabels } from "../composer-labels.js";
 import { hostRequest } from "./main/request.js";
 import type { CodingWorkbenchHost } from "./workbench.js";
 
-import { subtaskWord as say } from "./subtask-words.js";
+import { roleNames, subtaskWord as say } from "./subtask-words.js";
 const labels = (): MwSubtaskConversationLabels => ({ back: say("back"), close: say("close"), loading: say("loading"), readFailed: say("read-failed"), retry: say("retry"), latest: say("latest"), messages: say("messages"), children: say("children"), unread: say("unread"), working: say("working"), actionFailed: say("action-failed"), unknown: say("unknown"), check: say("check") });
 const targetOf = (input: Readonly<Record<string, string>>) => {
   if (!input.session || !input.run || !input.child) throw new Error(say("unavailable"));
@@ -29,8 +29,12 @@ export function mountCodingSubtask(host: CodingWorkbenchHost): void {
     drafts: host.drafts, interaction: host.interaction, text: say,
     render: (question: AgentPendingQuestion & { view?: InteractionQuestionView }) => question.view && renderInteractionQuestion(question.view),
   });
+  const names = roleNames();
   const present = (target: string, conversation: AgentSubagentConversation) => ({
-    conversation, parent: { target: "", title: say("parent") },
+    conversation: Object.hasOwn(names, conversation.child.role_id)
+      ? { ...conversation, child: { ...conversation.child, role_name: names[conversation.child.role_id] } }
+      : conversation,
+    parent: { target: "", title: say("parent") },
     get details() { return [...questions.remember(target, JSON.stringify(conversation.child.child_run), conversation.questions), ...(conversation.approvals.length ? [{ id: "approvals:" + JSON.stringify(conversation.approvals), title: say("approvals"), content: { text: "" }, expanded: true }] : [])]; },
   });
   const composerLabels = codingComposerLabels(t.text, /Mac/i.test(navigator.platform));

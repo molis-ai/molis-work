@@ -222,7 +222,7 @@ host.openItem(host.pluginId, article.id, article.title)
 
 这些是公开 Contract，不向作者开放 Store、SQL 或其他模块内部路径。缺权限、停用的旧上下文和未声明的类型/界面贡献都会被实际 owner 拒绝。本样例不请求网络、不自动 Team 分享；分享仍是用户明确选择的业务操作。
 
-子任务浮窗使用 [SDK 对话适配](../../packages/plugin-sdk/README.md#子任务浮窗对话)。如果等待入口已经返回完整对话，适配器可直接用该投影绘制首屏和更新。尝试额度由 Agent Host 投影是否可增加，页面沿原命令和精确执行引用提交。
+子任务浮窗使用 [SDK 对话适配](../../packages/plugin-sdk/README.md#子任务浮窗对话)。在 `ui.style_features` 声明 `subtask-conversation`，需要输入栏时再声明 `composer`。浮窗由原页面用 `host.view.openTask(input)` 打开，在自己的框里读取 `host.view.task.input`。如果等待入口已经返回完整对话，适配器可直接用该投影绘制首屏和更新。尝试额度由 Agent Host 投影是否可增加，页面沿原命令和精确执行引用提交。
 
 **物理隔离单测默认入口（决定 85）**：仓库内新增插件与模块单元测试，默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness`（与 `IsolatedHostBoundaryError` / `ISOLATED_HOST_CROSS_PLUGIN_DENIED`），`<5 ms` 在内存中启动、**挂载零个无关内置插件**，支持显式 `stubs` 模拟单个跨边界调用，防「改 A 崩 B」；改到存量插件时按童子军法则顺手将其重型整机单测迁移至 `createIsolatedPluginHarness` 并清重复（详见 [`skills/molis-plugin-dev/authoring.md`](../../skills/molis-plugin-dev/authoring.md) 与 [`packages/test-kit/README.md`](../../packages/test-kit/README.md)）。不要在单插件单测里启动整机 `local-host` + 20 个无关内置插件。
 

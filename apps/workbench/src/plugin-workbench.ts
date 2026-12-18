@@ -27,6 +27,7 @@ import {
   RESTING_STATE_STYLES,
   SETTINGS_DOCUMENT_STYLES,
   SOURCE_LADDER_STYLES,
+  SUBTASK_CONVERSATION_STYLES,
 } from "@molis-ai/molis-work-design-system";
 import { ARTIFACT_EMBED_STYLES } from "./artifact-ui.js";
 import { TREE_DOCUMENT_STYLES } from "./styles/base.js";
@@ -98,6 +99,7 @@ const FRAME_STYLE_FEATURES: Readonly<Record<PluginFrameStyleFeature, string>> = 
   "resting-state": RESTING_STATE_STYLES,
   "settings-document": SETTINGS_DOCUMENT_STYLES,
   "source-ladder": SOURCE_LADDER_STYLES,
+  "subtask-conversation": SUBTASK_CONVERSATION_STYLES,
   "task-board": TASK_BOARD_STYLES,
   "tree-document": TREE_DOCUMENT_STYLES,
 };

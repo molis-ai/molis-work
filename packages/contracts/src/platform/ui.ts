@@ -54,6 +54,7 @@ export const PLUGIN_FRAME_STYLE_FEATURES = [
   "resting-state",
   "settings-document",
   "source-ladder",
+  "subtask-conversation",
   "task-board",
   "tree-document",
 ] as const;

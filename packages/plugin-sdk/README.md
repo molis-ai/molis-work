@@ -97,6 +97,8 @@
 
 ### 子任务浮窗对话
 
+在 Manifest 的 `ui.style_features` 声明 `subtask-conversation`。使用输入栏时也声明 `composer`。浮窗有独立的页面框，正文在标题和输入栏之间滚动。关闭浮窗会把焦点还给原页面中打开它的控件。
+
 在自己的框内用 `/ui` 的 `renderInteractionQuestion`、`renderInteractionOperation`、`renderInteractionNextSteps` 展示问题、操作和下一步。传递字段、选项、状态和动作标识。组件按文本展示标签与原文，选择组用 `aria-checked` 表示单选、`aria-pressed` 表示多选。操作的页面链接只接受站内路径。
 
 `/ui` 的 `renderSubtaskConversation` 与 `/subtask-conversation` 的 `createSubtaskConversation(root, options)` 提供统一的子任务浮窗读取、父子导航、具名动作与统一输入接驳；未确认命令沿 `source.check(target, requestId, signal)` 查持久回执，不凭取消或当前运行态猜测成功。

@@ -2,6 +2,7 @@ import { renderCodingContent } from "../../page/page-content.js";
 import type { CodingSessionEntry } from "../../projection.js";
 import { escapeHtml, format, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CODING_SESSION_MARKS } from "../../session-marks.js";
+import { roleNames } from "../subtask-words.js";
 import { codingTranscript } from "../transcript.js";
 import { changeTally } from "./change-tally.js";
 import type { CodingHost } from "./host.js";
@@ -20,19 +21,10 @@ function phaseWords(_L: Page["readText"]): Record<string, string> {
   };
 }
 
-/** What each role is called where the page names a round's or a subtask's role. */
-function roleNames(_L: Page["readText"]): Record<string, string> {
-  return {
-    planner: uiText.text("coding.role.planner"), reader: uiText.text("coding.role.reader"), reviewer: uiText.text("coding.role.reviewer"), coordinator: uiText.text("coding.role.coordinator"), writers: uiText.text("coding.role.writers"),
-    builder: uiText.text("coding.role.builder"), writer: uiText.text("coding.role.writer"), "coding-reader": uiText.text("coding.role.coding-reader"), "coding-reviewer": uiText.text("coding.role.coding-reviewer"),
-    "coding-builder": uiText.text("coding.role.coding-builder"),
-  };
-}
-
 /** Everything the page remembers, empty: no session is chosen and nothing is read. `ports`, `follow` and `earlierWatch` are made by the caller. */
 function emptyState(readText: Page["readText"]): Omit<State, "ports" | "follow" | "earlierWatch"> {
   return {
-    ROLE_NAMES: roleNames(readText), SECTION_SHORT: {}, SESSION_STATE: sessionStateWords(readText),
+    ROLE_NAMES: roleNames(), SECTION_SHORT: {}, SESSION_STATE: sessionStateWords(readText),
     actionSelections: new Map(), adoptedConfigurations: new Map(), allRuns: [], answeredQuestions: new Set(), artifactRows: [], artifactTicket: 0,
     boardAll: { key: "", id: "", value: null }, changeItem: "", characterSelections: new Map(), characterSkills: new Map(), characterTitles: new Map(),
     checkpointBusy: false, checkpointKey: "", checkpointLoading: false,
@@ -58,6 +50,12 @@ function followConversation(page: Page) {
   const { lifetime, q, s, turns } = page;
   if (!window.molisFollow) throw new Error("The page has no scroll follower");
   s.follow = window.molisFollow(turns, { onChange: now => { q("[data-coding-latest]").hidden = Boolean(s.reportRun) || now === "following"; } });
+  // Tab can reveal an earlier control before a pending refresh lands. Keep the place the browser chose.
+  lifetime.listen(turns, "focusin", event => {
+    if (s.follow.state === "following" && event.target instanceof HTMLElement && event.target.matches(":focus-visible")) {
+      s.follow.restore(turns.scrollTop);
+    }
+  });
   lifetime.own(() => s.follow.dispose());
 }
 

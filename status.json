@@ -1,6 +1,6 @@
 {
   "revision": "f6985cc5db5d3407e1c93cce45a11e154bfe116a",
-  "generatedAt": "2026-12-18T13:12:46Z",
+  "generatedAt": "2026-12-18T13:45:16Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10191,6 +10191,10 @@
     {
       "number": 3383,
       "title": "fix(workbench): 项目主页在旁边打开后刷新，标签和分屏不再丢"
+    },
+    {
+      "number": 3415,
+      "title": "docs(roadmap): 62-4B-1 校准范围并分六片，下游按分片接续"
     }
   ]
 }

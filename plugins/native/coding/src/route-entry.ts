@@ -3,7 +3,6 @@ import type { PluginActionClient, PluginJobControl, PluginRouteBinding, PluginRo
 import { pageCaller, bindOwnerPluginAction } from "@molis-ai/molis-work-plugin-sdk";
 import { displayCatalog } from "./skill-choices.js";
 import { codingInteractionHtml } from "./interaction-html.js";
-import { codingChangeHtml } from "./change-html.js";
 import { codingRouteActions } from "./route-actions.js";
 import type { CodingExecution } from "./routes.js";
 
@@ -59,8 +58,7 @@ export function codingRouteEntry(context: PluginStartContext, execution: CodingE
     beforeWrite.assert_current();
     return { api: codingActions(context, beforeWrite), execution: { ...execution, locale } };
   };
-  const page = (body: unknown, request: PluginRouteRequest, route_id: string, locale: ActionLocale | undefined) => {
-    codingChangeHtml(body, { route_id, query: request.query });
+  const page = (body: unknown, request: PluginRouteRequest, locale: ActionLocale | undefined) => {
     return codingInteractionHtml(body, context.services?.interaction, locale, () => displayCatalog(context.services?.actions, request.execution));
   };
   const routeReader = JSON.stringify([context.project_id, context.actor_id, context.install_id]);
@@ -82,10 +80,10 @@ export function codingRouteEntry(context: PluginStartContext, execution: CodingE
         if (action) {
           if (!context.services?.actions) throw new ActionError("actions.unredeemed", "Action service is missing", { text_key: "common.error.unavailable" });
           // A route answers Coding's own page: what it shows travels drawn, which a call of the action alone does not get.
-          return { status: 200, body: await page(await context.services.actions.invoke(action.definition, action.toInput(request), request.execution), request, route_id, request.execution?.locale) };
+          return { status: 200, body: await page(await context.services.actions.invoke(action.definition, action.toInput(request), request.execution), request, request.execution?.locale) };
         }
         const beforeWrite = check(request.execution), { api, execution } = await execute(request, beforeWrite, request.execution?.locale);
-        return { status: 200, body: await page(await handle(request, api, execution, beforeWrite, { reader: routeReader }), request, route_id, execution.locale) };
+        return { status: 200, body: await page(await handle(request, api, execution, beforeWrite, { reader: routeReader }), request, execution.locale) };
       } catch (error) { return failure(error); }
     } };
   };

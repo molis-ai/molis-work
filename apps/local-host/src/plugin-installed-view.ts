@@ -5,7 +5,7 @@ import { systemOutputSource } from '@molis-ai/molis-work-contracts/platform/proj
 import { consentSubject, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
 import { hasStoredPackage, isPendingUninstall } from './installed-release.js';
 import type { PluginTextReader } from '@molis-ai/molis-work-ui-host';
-import { builtinPluginByManifestId } from './plugin-registry.js';
+import { isPreinstalledRecord } from './preinstalled-packages.js';
 import { pluginTextOwner, resolveManifestText, type ManifestTextResolver } from '@molis-ai/molis-work-plugin-sdk/ui';
 
 /** One installation of a project or of the Home, the Manifest it was installed with (undefined when that cannot be read), and why it is not running when its plugin host knows. */
@@ -46,11 +46,12 @@ export const jobViews = (manifest: PluginManifest): PluginJobView[] =>
   (manifest.background?.jobs ?? []).map(job => ({ job_id: job.job_id, reason: job.reason, permissions: [...job.permissions] }));
 
 /**
- * The platform defaults a bundled plugin declares and the person has not agreed to now: only for code the Host runs itself (the person's
- * agreement through the settings door takes only a bundled plugin's own declaration), each named by its complete current subject.
+ * The platform defaults a preinstalled plugin declares and the person has not agreed to now: only for an installation running the release's
+ * own package (the person's agreement through the settings door takes only that package's own declaration), each named by its complete
+ * current subject.
  */
 export function pendingDefaultSources(record: PluginInstanceRecord, manifest: PluginManifest | undefined, consents: readonly PluginConsentRecord[]): PluginPendingDefaultSource[] {
-  if (!manifest || hasStoredPackage(record) || !builtinPluginByManifestId(record.plugin_id)) return [];
+  if (!manifest || !isPreinstalledRecord(record)) return [];
   return (manifest.ports?.inputs ?? []).flatMap(input => {
     const source = input.default_source, system = source ? systemOutputSource(source.plugin_id) : undefined;
     if (!source || !system) return [];

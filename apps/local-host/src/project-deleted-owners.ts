@@ -1,5 +1,5 @@
 import { forgetAutomationOffers, forgetAutomationPreferences } from "./automation-recommender/index.js";
-import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
+import { installedPluginDeclarations, shippedDeclaration } from "./effective-plugin-manifests.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { forgetPartitionPlatformRecords } from "./partition-platform-services.js";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
@@ -112,7 +112,7 @@ export function declaredProjectOwners(home: string): ProjectDeletedOwner[] {
       // A partition's own library (U2): its file and journals live inside the project directory, so deletion removes them (and lists the
       // plugin in confirmation), while a demo rebuild replaces the project directory atomically from staging (`resetDemoProject`) and must
       // not wipe the newly seeded libraries just promoted into place.
-      const text = entry.source === "builtin"
+      const text = shippedDeclaration(entry)
         ? registeredBuiltinText(manifest)
         : entry.record ? packages.installedDeclaration(entry.record)?.localePacks ?? null : null;
       return [{ id: manifest.plugin_uuid, order: partition.deletion?.order, survivesRebuild: true,

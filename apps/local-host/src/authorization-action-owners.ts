@@ -69,7 +69,7 @@ export async function authorizationOwnerTitles(host: MolisWorkLocalHost, project
     names.set(manifest.plugin_uuid, drawRegisteredText(manifest, resolve => pluginNameWords(manifest, resolve).name));
   }
   for (const installed of installedProjectPlugins(home)) {
-    if (installed.source === "builtin" || !installed.manifest) continue;
+    if (installed.preinstalled || !installed.manifest) continue;
     const reader = installed.record ? registeredInstallationText(installed.record, home) : null;
     const title = pluginNameWords(installed.manifest, directoryWordResolver(reader)).name;
     names.set(installed.plugin_id, title);

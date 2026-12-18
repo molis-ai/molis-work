@@ -1,5 +1,5 @@
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { partitionReachesPlugin, pluginReachDirectory, type PluginDeclaration } from "./effective-plugin-manifests.js";
+import { partitionReachesPlugin, pluginReachDirectory, shippedDeclaration, type PluginDeclaration } from "./effective-plugin-manifests.js";
 import { fixtureDeclarationsFor } from "./home-side.js";
 import { hasStoredPackage, isAvailableInstallState } from "./installed-release.js";
 import type { ActionAvailability, ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -67,7 +67,7 @@ export function projectReachState(catalog: ReachCatalog, projectId: string, home
     if (disabled.has(pluginId)) return "outside";
     if (!entry.manifest || entry.record && !isAvailableInstallState(entry.record)) return "unavailable";
     // R8, C-10: only Host-injected test fixtures outside the build catalog run without a catalog membership.
-    const member = partitionReachesPlugin(pluginId, entry.manifest, reachable, disabled, fixtures.has(pluginId) && entry.source !== "builtin" && !hasStoredPackage(entry.record));
+    const member = partitionReachesPlugin(pluginId, entry.manifest, reachable, disabled, fixtures.has(pluginId) && !shippedDeclaration(entry) && !hasStoredPackage(entry.record));
     return member ? "reachable" : "outside";
   };
 }

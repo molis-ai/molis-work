@@ -11,7 +11,7 @@ import type { UiPageContribution, UiRenderRequest } from "@molis-ai/molis-work-c
 import type { PluginSupervisorState } from "@molis-ai/molis-work-plugin-runtime";
 import { installedProjectPlugins } from "./effective-plugin-manifests.js";
 import { hasStoredPackage } from "./installed-release.js";
-import { preinstalledHasClient } from "./preinstalled-packages.js";
+import { isPreinstalledRecord, preinstalledHasClient } from "./preinstalled-packages.js";
 import { hostLog } from "./host-log.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { PluginPlatform } from "./plugin-platform.js";
@@ -56,8 +56,8 @@ export function renderProjectRuntimeStages(state: ProjectPluginState, store: Loc
   options: ProjectRuntimeStageOptions) {
   const runs = new Set(state.plugins), shown = new Set(options.shown);
   const entries: StageEntry[] = [];
-  for (const { manifest, source } of installedProjectPlugins(options.homeDirectory)) {
-    if (!manifest || source !== "builtin" || !runs.has(manifest.plugin_uuid) || !shown.has(manifest.plugin_uuid)) continue;
+  for (const { manifest, preinstalled } of installedProjectPlugins(options.homeDirectory)) {
+    if (!manifest || !preinstalled || !runs.has(manifest.plugin_uuid) || !shown.has(manifest.plugin_uuid)) continue;
     const build = buildRegistration(manifest);
     if (build && stageContributionId(manifest)) entries.push(buildStage(build, build.manifest));
   }
@@ -256,7 +256,7 @@ export function stageEntryFor(state: ProjectPluginState, pluginId: string): Stag
   const manifest = platform?.supervisor.manifest(pluginId);
   if (!platform || !manifest || manifest.plugin_uuid !== pluginId) return undefined;
   const active = platform.supervisor.state(pluginId);
-  const build = active?.install_id && !hasStoredPackage(platform.runtime.get(active.install_id)) && buildRegistration(manifest);
+  const build = active?.install_id && isPreinstalledRecord(platform.runtime.get(active.install_id)) && buildRegistration(manifest);
   return build ? buildStage(build, manifest) : { manifest };
 }
 

@@ -1,6 +1,6 @@
 {
   "revision": "3b579113c12a6e85c3439b0679924ef4b5395ebc",
-  "generatedAt": "2026-12-18T05:22:05Z",
+  "generatedAt": "2026-12-18T05:26:02Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10267,6 +10267,14 @@
     {
       "number": 3389,
       "title": "fix(local-host,workbench,docs): clear remaining 2026-12-16 daily review leftovers"
+    },
+    {
+      "number": 3390,
+      "title": "91-3 · 校验 macOS 原生回车与分段文字"
+    },
+    {
+      "number": 3391,
+      "title": "91-3 · 减少工作台与插件框加载量，校准首屏实测"
     }
   ]
 }

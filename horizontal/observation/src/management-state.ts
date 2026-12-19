@@ -186,6 +186,7 @@ export function recordingStateOf(
 export function settingsViewOf(
   db: DatabaseSync,
   stored: StoredObservationSettings,
+  readable: ReadonlySet<string> | undefined,
   evaluationHolds: ObservationSettingsView["evaluation_holds"] = {
     count: 0,
     bytes: 0,
@@ -196,6 +197,7 @@ export function settingsViewOf(
   return {
     recording: recordingStateOf(db, stored),
     uses: usesViewOf(stored),
+    statistics_projects: stored.uses.statistics && readable ? [...readable].sort() : [],
     retention: {
       mode: stored.retention_mode,
       requirements,

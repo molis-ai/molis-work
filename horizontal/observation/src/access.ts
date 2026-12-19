@@ -57,10 +57,10 @@ export type AuthorizedProjectScope =
   | { readonly kind: "projects_and_home"; readonly project_ids: readonly string[] }
   | { readonly kind: "unrestricted_all" };
 
-export async function resolveLiveReadableProjects(env: ObservationEnvironment): Promise<ReadonlySet<string> | undefined> {
-  if (!env.readableProjects) return undefined;
-  const ids = await env.readableProjects();
-  return ids ? new Set(ids) : undefined;
+export async function resolveLiveReadableProjects(env: ObservationEnvironment, use?: ObservationUse): Promise<ReadonlySet<string> | undefined> {
+  const ids = await env.readableProjects?.();
+  // Statistics must reconcile with the live picker. Without a project list, only Home records are in scope.
+  return ids || use === "statistics" ? new Set(ids) : undefined;
 }
 
 /**
@@ -72,10 +72,10 @@ export async function resolveLiveReadableProjects(env: ObservationEnvironment): 
 export async function authorizeObservationScope(
   env: ObservationEnvironment,
   caller: ActionCallContext,
-  input: { readonly project_id?: string | null; readonly all_projects?: boolean },
+  input: { readonly project_id?: string | null; readonly all_projects?: boolean; readonly use?: ObservationUse },
 ): Promise<AuthorizedProjectScope> {
   const isPerson = isPersonCaller(caller);
-  const readable = await resolveLiveReadableProjects(env);
+  const readable = await resolveLiveReadableProjects(env, input.use);
 
   if (!isPerson) {
     if (input.all_projects === true) {
@@ -119,9 +119,10 @@ export async function authorizeRecordProject(
   env: ObservationEnvironment,
   caller: ActionCallContext,
   recordProjectId: string | null,
+  use?: ObservationUse,
 ): Promise<void> {
   const isPerson = isPersonCaller(caller);
-  const readable = await resolveLiveReadableProjects(env);
+  const readable = await resolveLiveReadableProjects(env, use);
   if (!isPerson) {
     if (caller.project_id === null || recordProjectId === null || recordProjectId !== caller.project_id) {
       throw observationErrors.forbidden("Evidence requested outside caller project", { key: "workbench.observation.error.outside-project" });

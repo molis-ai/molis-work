@@ -207,7 +207,7 @@ function countBy(db: DatabaseSync, readable: Sql, scoped: Sql, grouping: Sql, by
   for (const row of read<{ billing: ObservationModelBilling["kind"]; currency: string | null; amount: number | null; n: number }>(`${request}, billed AS (
       SELECT grp, observation_billing(model) AS billing, observation_saving_currency(model) AS currency, observation_saving(model, cache_read, cache_write) AS amount
       FROM request WHERE outcome <> 'no_action' AND (COALESCE(cache_read, 0) > 0 OR COALESCE(cache_write, 0) > 0))
-    SELECT grp, billing, currency, SUM(amount) AS amount, COUNT(*) AS n FROM billed GROUP BY grp, billing, currency, amount IS NULL ORDER BY currency`)) {
+    SELECT grp, billing, currency, SUM(amount) AS amount, COUNT(*) AS n FROM billed GROUP BY grp, billing, currency, billed.amount IS NULL ORDER BY currency`)) {
     const { model } = of(row.grp);
     if (row.billing === "priced" && row.currency !== null && row.amount !== null) model.saving.push({ currency: row.currency, amount: row.amount, requests: row.n });
     else if (row.billing !== "local") model.saving_unpriced += row.n;

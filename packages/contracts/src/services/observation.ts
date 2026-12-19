@@ -434,6 +434,8 @@ export interface ObservationCoverageGetOutput {
 export interface ObservationSettingsView {
   readonly recording: ObservationRecordingState;
   readonly uses: ObservationUses;
+  /** Live partitions for invalidating a displayed summary. Empty while statistics are off. */
+  readonly statistics_projects: readonly string[];
   readonly retention: {
     readonly mode: ObservationRetentionMode;
     readonly requirements: readonly ObservationRetentionRequirement[];
@@ -527,6 +529,7 @@ const CLEANUP_SCOPE_SCHEMA = { ...objectSchema({
 }, ["time_range"]), additionalProperties: false } as const;
 const SETTINGS_VIEW_SCHEMA = objectSchema({
   recording: RECORDING_STATE_SCHEMA,
+  statistics_projects: { type: "array", items: token },
   uses: objectSchema({
     lookback: { const: true },
     assistant: { type: "boolean" },

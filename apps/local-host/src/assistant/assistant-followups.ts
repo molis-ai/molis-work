@@ -354,7 +354,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
    * point calls `addRule`, and only the tests and `addRule` itself call this.
    */
   saveRule(input: AssistantRuleInput, ruleId?: string): AssistantRule[] {
-    const kinds: readonly AssistantNoticeKind[] = ["failed", "needs-decision", "completed", "result", "material", "reminder", "connection"];
+    const kinds: readonly AssistantNoticeKind[] = ["failed", "needs-decision", "completed", "result", "material", "reminder", "connection", "plugin"];
     if (!input || !["quiet", "pause"].includes(input.kind)) throw assistantErrors.invalid("Unknown reminder rule", { key: "workbench.assistant.error.rule-kind" });
     const surfaces = Array.isArray(input.surfaces) ? [...new Set(input.surfaces.filter(value => typeof value === "string" && /^(?:[a-z0-9][a-z0-9-]{0,80}|system\.[a-z][a-z0-9-]{0,73})$/.test(value)))] : [];
     const except = Array.isArray(input.except) ? [...new Set(input.except.filter(kind => kinds.includes(kind)))] : [];

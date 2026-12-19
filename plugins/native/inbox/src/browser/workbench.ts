@@ -187,7 +187,7 @@ export function renderInboxStageRow(entry: InboxUiEntry, p: InboxUiPrimitives): 
   const decision = active && entry.subject_type === "goal_decision";
   const tags = [
     decision ? `<span class="mw-status mw-status--attention">${uiText("inbox.work-event.waiting-decision")}</span>` : "",
-    entry.status === "in_progress" ? `<span class="mw-status mw-status--progress" data-mw-state="doing">${p.escape(entry.status_label)}</span>` : "",
+    entry.status === "in_progress" ? `<span class="mw-status mw-status--progress" data-mw-state="running">${p.escape(entry.status_label)}</span>` : "",
     active ? "" : `<span class="mw-status mw-status--quiet inbox-closed-tag">${p.escape(entry.status_label)}</span>`,
   ].join("");
   const mark = active ? "circle" : entry.status === "done" ? "check" : "x";
@@ -215,7 +215,7 @@ export function renderInboxDetail(entry: InboxUiEntry, p: InboxUiPrimitives): st
     `<span>${p.escape(entry.reason_label)}</span>`, `<span>${p.escape(entry.relation_label)}</span>`,
     `<time datetime="${p.escape(entry.updated_at)}">${p.escape(p.formatDate(entry.updated_at))}</time>`,
     active && entry.subject_type === "goal_decision" ? `<span class="mw-status mw-status--attention">${uiText("inbox.work-event.waiting-decision")}</span>` : "",
-    entry.status === "in_progress" ? `<span class="mw-status mw-status--progress" data-mw-state="doing">${p.escape(entry.status_label)}</span>` : "",
+    entry.status === "in_progress" ? `<span class="mw-status mw-status--progress" data-mw-state="running">${p.escape(entry.status_label)}</span>` : "",
     active ? "" : `<span class="mw-status mw-status--quiet">${p.escape(entry.status_label)}</span>`,
   ].join("");
   return `<article class="inbox-reading" data-inbox-detail="${key}" data-inbox-subject-type="${p.escape(entry.subject_type)}" aria-labelledby="${p.escape(rowId("heading", entry))}" hidden>

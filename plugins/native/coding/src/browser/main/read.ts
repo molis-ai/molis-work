@@ -142,9 +142,9 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean) 
   showSavedHistory(page.turns, data.saved_history, loadHistory);
   if (data.saved_history?.total && !s.allRuns.length) s.follow.release();
   s.reviewsOf = "";
+  s.lastData = data;
   renderRuns(page, data.runs, s.allRuns);
   renderEarlier(page);
-  s.lastData = data;
   usageMeter.render(data, s.lastRun);
   void cooperationUi.refresh();
   if (s.lastRun && !isTerminalOrReconcilingAgentPhase(s.lastRun.phase)) followLive(page, data.session, s.lastRun);
@@ -217,7 +217,10 @@ async function readOpen(page: Page, fresh: boolean): Promise<ReadEnd> {
     adoptSelections(page, id, data);
     claimDraft(page, id, data, fresh);
     drawSession(page, id, data, fresh);
-    end = "read";
+    // The session came, its rounds could not be read: that is a read to try again, never a session without them.
+    end = data.unreadable ? "failed" : "read";
+    // Back on a conversation left with words in doubt: this read is the check.
+    if (fresh && end === "read") page.refs.inputReceipts.settled(id, Boolean(data.session.submitting));
   } catch (error) {
     if (!lifetime.alive) return end;
     if (s.current === id && ticket === s.generation) end = failRead(page, id, error);

@@ -11,8 +11,7 @@ import {
   type PluginContribution, type PluginDefinition, type PluginEventDeliveryContext, type PluginEventDeliveryFailure, type PluginEventRecord,
   type PluginEventSubscribeDeclaration, type PluginHostServices, type PluginManifest, type PluginPermissionDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import {
-  createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, observeReviewSettlements, reviewSettlementForwarder, seedDemoBoard, servicePermission, type AgentWritePlaces, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, observeReviewSettlements, reviewSettlementForwarder, seedDemoBoard, servicePermission, type AgentWritePlaces } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { currentPluginAction, PluginHostEvents, type PluginHostEventsLifecycle, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -22,6 +21,7 @@ import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // S-54: a host event (X-6) goes only to the installation it is addressed to — for `host.review.settled@1`, the one that asked for
 // the review — or, for a broadcast such as `host.workspace.changed@1`, to each installation of the project that holds the type's
@@ -108,7 +108,7 @@ async function platform(t: TestContext, extra: ReturnType<typeof probe>[] = [], 
     } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
   });
   const asker = probe(A, [SETTLED]), bystander = probe(B, [SETTLED]), deaf = probe(C, []), all = [asker, bystander, deaf, ...extra];
-  const report = await running.start(all.map(item => ({ definition: registerHostCode(item.definition) })));
+  const report = await running.start(all.map(item => (preinstalledEntry(running, item.definition))));
   assert.deepEqual(report.running.toSorted(), all.map(item => item.definition.manifest.plugin_uuid).toSorted(), JSON.stringify(report));
   const installOf = (pluginId: string) => running.runtime.list().find(install => install.plugin_id === pluginId)!;
   let counter = 0;
@@ -211,7 +211,7 @@ test("X6-05 S-54 a reinstalled, disabled, stopped or restarted installation gets
   const beforeReinstall = await ask(asker);
   await running.runtime.stop(install());
   await running.runtime.uninstall(install());
-  running.runtime.install({ definition: registerHostCode(asker.definition), deployment: "local", grants: [] });
+  running.runtime.install({ definition: preinstalled(asker.definition), deployment: "local", grants: [] });
   await running.runtime.start(install());
   queue.settle(beforeReinstall, { ok: true });
   await settled();
@@ -428,7 +428,7 @@ test("X6-05 S-54 a workspace change is not kept for a stopped, disabled or reins
   watching.state.handle = undefined;
   await running.runtime.stop(install());
   await running.runtime.uninstall(install());
-  running.runtime.install({ definition: registerHostCode(watching.definition), deployment: "local", grants: [] });
+  running.runtime.install({ definition: preinstalled(watching.definition), deployment: "local", grants: [] });
   await running.runtime.start(install());
   release.resolve();
   await settled();

@@ -240,8 +240,12 @@ export class PluginInstallService {
     if (hasIntegrationDeclarations(manifest)) assertConnectorText(manifest, { reader: pkg.localePacks });
     await this.assertIntegrationsFree(manifest);
     // The same refusals the Runtime makes at install (S-75.2, S-reserved-host-prefix), here before anything is confirmed (S-84): an id, a
-    // default-rule key or a word prefix that has an owner is not this package's to take.
+    // default-rule key or a word prefix that has an owner is not this package's to take. A UUID the release preinstalls is the release's,
+    // whatever the file's digest: its own package is already in the application, and a file is never installed over it.
     assertIdUnowned(manifest.plugin_uuid, HOST_CODE_OWNERS);
+    if (HOST_CODE_OWNERS.preinstalled.has(manifest.plugin_uuid)) {
+      throw pluginErrors.id_namespace_conflict(`Plugin UUID ${manifest.plugin_uuid} is preinstalled with the app`, { key: "workbench.plugin-runtime.error.already-included" });
+    }
     assertOwnedNames(manifest, HOST_CODE_OWNERS);
     const rows = await this.ports.installed(who.project_id, manifest.plugin_uuid);
     const here = rows.find(({ record }) => record.plugin_id === manifest.plugin_uuid && record.state !== 'uninstalled');
@@ -484,8 +488,9 @@ export class PluginInstallService {
   }
 
   /**
-   * An installed code package's saved package is read again for each listing, so one that can no longer be read (`plugin.package_invalid`) is
-   * shown with that recovery code instead of its permissions.
+   * An installed code package's package is read again for each listing, the one way (`installedPackage`), so one that can no longer be read
+   * (`plugin.package_invalid`, `plugin.package_missing`) or that the release no longer ships (`plugin.package_withdrawn`) is shown with that
+   * recovery code instead of its permissions.
    */
   private views(entries: InstalledPluginEntry[], locale?: string): PluginInstalledView[] {
     const targetLocale = locale ?? activeLocale();
@@ -496,7 +501,7 @@ export class PluginInstallService {
         return { ...entry, localePacks: registeredInstallationText(record), iconDataUris: build ? preinstalledIcons(build) : undefined };
       }
       try {
-        const { localePacks, iconDataUris } = this.ports.packages.load(record.plugin_id, record.package_digest).packaged;
+        const { localePacks, iconDataUris } = this.ports.packages.installed(record).packaged;
         return { ...entry, localePacks, iconDataUris };
       } catch (error) {
         if (!manifest || declaresOnly(manifest)) return entry;

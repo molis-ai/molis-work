@@ -73,6 +73,8 @@ test("WLN-37 (as specs/work-line §16 rewrote it), POLISH-16: the work state ope
   const html = main(frame("zh"));
   const lines = part(html, "wl-line").split('<div class="work-line" data-work-line').slice(1);
   assert.equal(lines.length, 3);
+  // A page in front takes the words: its one choice stands beside its name and wears the lock of a send that changes nothing.
+  assert.match(part(html, "wl-line"), /data-receiver="page"[^]*data-notice="readonly"[^]*data-composer-control="way"/u);
   for (const line of lines) {
     assert.match(line, /^ role="region" aria-label="底栏"/u);
     const state = tags(line, /<button[^>]*data-work-state[^>]*>/gu);

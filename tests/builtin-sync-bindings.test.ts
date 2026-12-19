@@ -197,7 +197,7 @@ test('closed partition discovery isolates a preparation failure, continues with 
  const prepared:string[]=[];
  let revokeOnPrepare=false, revoked=false;
  let failure:Error=new ActionError('extension_host.plugin_stopped','private worker diagnostic');
- directory.declare([{definition:first,async preparePartitionSync(){
+ directory.declareFixtures([{definition:first,async preparePartitionSync(){
    prepared.push(first.manifest.plugin_uuid);revoked=revokeOnPrepare;
    throw failure;
  }},{definition:second,async preparePartitionSync(){prepared.push(second.manifest.plugin_uuid);}}]);

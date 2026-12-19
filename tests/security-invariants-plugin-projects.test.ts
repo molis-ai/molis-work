@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { captureHostLog, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, servicePermission, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, servicePermission, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { PLUGIN_PACKAGE_FILES, PLUGIN_PROJECTS_EXIST_PERMISSION, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -25,6 +25,7 @@ import { projectsProbe } from "./fixtures/plugin-projects.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 /** An offered action by the last part of its id (`notes.list` for `<plugin>.notes.list`): a code package's actions carry no `local_id`. */
 const operate = (client: ActionClient, caller: ActionCallContext, views: readonly ActionView[], name: string, input: unknown) => {
@@ -321,7 +322,7 @@ test("S-96 RAC-1067 a project instance is given the service by the same rule, an
     let context: PluginStartContext | undefined;
     const definition: PluginDefinition = { manifest: { ...manifestWithout(declare), plugin_uuid: testPluginUuid(`com.example.${name}`), name, publisher: { publisher_id: "example" } },
       async start(value) { context = value; return { actions: [] }; } };
-    const report = await platform.start([{ definition: registerHostCode(definition) }]);
+    const report = await platform.start([preinstalledEntry(platform, definition)]);
     assert.deepEqual(report.failed, []);
     return { platform, services: () => context!.services!, install: () => platform.runtime.list().find(record => record.plugin_id === definition.manifest.plugin_uuid)! };
   };

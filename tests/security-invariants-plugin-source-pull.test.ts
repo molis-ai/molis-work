@@ -5,7 +5,7 @@ import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
 
 import test, { type TestContext } from "node:test";
-import { createPluginPlatform, IntegrationRegistry, registerHostCode, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, IntegrationRegistry, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
@@ -19,6 +19,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { libraryGit, publishLibrary, repositoryDns, RESEARCH_REVISION as REVISION } from "./fixtures/research-library.js";
 
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // FI-4 step 4c (S-97 provisional, specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §10): a plugin's `services.sourcePull` pulls public
 // feeds through the platform's own transports, tells the plugin each evidence body's reference before the body is written, reads bodies back
@@ -87,7 +88,7 @@ async function fixture(t: TestContext, integrations?: IntegrationRegistry, optio
       contexts.push({ services: value.services });
       return { actions: [run, serial, plain, query].map(item => ({ ...item, handle: (caller: ActionExecutionContext) => work(value.services!, caller) })) };
     } };
-    const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);
+    const report = await platform.start([preinstalledEntry(platform, definition)]); assert.deepEqual(report.failed, []);
     await test.withCatalog({ homeDirectory: test.home }, catalog =>
       catalog.addProjectPlugin({ project_id: reference.project_id, plugin_id: id, actor_id: "owner" }));
     const user = (held: string[], extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: held, ...extra });

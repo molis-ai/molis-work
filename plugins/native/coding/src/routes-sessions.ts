@@ -3,7 +3,7 @@ import { codingSessionEntry, codingSessionSubject } from "./session-source.js";
 import { readCodingSessions } from "./session-observation.js";
 import { sessionTitleFor } from "./session-title.js";
 import { characterSelection, characterSkillSelection, saveCharacter } from "./characters.js";
-import { checkMaterials, materialSelection, resolveSupplementMaterials, savedMaterials } from "./materials.js";
+import { checkPicks, materialSelection, savedMaterials } from "./materials.js";
 import { planForExecution } from "./plans.js";
 import { type Capabilities, type CodingActivation, runCoalescedRead, selected } from "./route-activation.js";
 import { codingActions, codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
@@ -369,7 +369,7 @@ const ROUTES: RouteMaker[] = [
           // A wait is already a business write. Refuse unreadable selections before creating its Session or queue item;
           // the queued round reads these same references again with its authority when it can actually start.
           const materials = materialSelection(body.materials ?? savedMaterials(context, record.session_id));
-          await checkMaterials(context, materials, codingActionControl(beforeWrite));
+          await checkPicks(context, materials, codingActionControl(beforeWrite));
           const session = record.runtime_session_id ? { runtime_id: record.runtime_id, session_id: record.runtime_session_id }
             : await codingActions(context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { title: record.title }]);
           if (!record.runtime_session_id) await execution.sessions.setRuntimeSession(beforeWrite, projectId, record.session_id, session.session_id, new Date().toISOString());
@@ -458,7 +458,7 @@ const ROUTES: RouteMaker[] = [
       if (!run) throw codingRunErrors.run_not_found("Session run not found", { key: "coding.server.run-not-found" });
       const control = await runControl(body, async () => execution.models.list());
       if (control.kind === "steer") {
-        const materials = await resolveSupplementMaterials(context, control.materials, codingActionControl(beforeWrite));
+        const materials = await checkPicks(context, control.materials, codingActionControl(beforeWrite), 0);
         return { accepted: true, receipt: await context.services!.actions!.invoke(agentInputActions.send,
           { ...session, run_id: run.run_id, ...control.send, ...(materials.length ? { materials } : {}) }, codingActionControl(beforeWrite)) };
       }

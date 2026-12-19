@@ -88,7 +88,7 @@ test("WLN-11 objects.open@1 asks the owner's reader as the caller: its place is 
   const other = clientOf([reader("note")], () => ({ ...note, subject: { kind: "note", id: "n2" }, open: { surface: builtinPluginUuid("pages"), id: "n2" } }));
   await assert.rejects(openObject(CALLER, other.client, { subject: note.subject }), (error: unknown) => error instanceof ActionError && error.code === "actions.subject_mismatch");
   const first = reader("note"), second = { provider_id: testPluginUuid("io.example.other"), title: "other", kind: "plugin" as const };
-  const two = clientOf([{ ...first, provider: { ...first.provider, official: true } }, { ...first, provider: second }], () => note);
+  const two = clientOf([first, { ...first, provider: second }], () => note);
   await assert.rejects(openObject(CALLER, two.client, { subject: note.subject }), (error: unknown) => {
     assert.ok(error instanceof ActionError && error.code === "actions.subject_ambiguous");
     const details = error.details as { candidates: Array<{ provider_id: string }> };

@@ -54,10 +54,10 @@ export function createNotices({
   // Plugin notifications waiting for a decision in the market: counted by the attention read, and by the market's list,
   // which is newer than a read that started before it.
   let pluginWaiting = 0, pluginHeldSince = -1;
-  const URGENT = new Set(["needs-decision", "failed", "reminder", "connection"]);
-  // A connection's notice opens its settings: only a path of this origin under /settings/, handed to the settings' own listener, which
-  // checks the address again and keeps only what that page reads (settings-address-params.ts, S-47). Any other value offers no way to open it.
-  const settingsPathOf = (notice: AssistantNotice) => notice.kind === "connection" && typeof notice.settings_path === "string" && /^\/settings\/[a-z]/.test(notice.settings_path) ? notice.settings_path : "";
+  const URGENT = new Set(["needs-decision", "failed", "reminder", "connection", "plugin"]);
+  // A connection's or a plugin's notice opens its settings: only a path of this origin under /settings/, handed to the settings' own listener,
+  // which checks the address again and keeps only what that page reads (settings-address-params.ts, S-47). Any other value offers no way to open it.
+  const settingsPathOf = (notice: AssistantNotice) => (notice.kind === "connection" || notice.kind === "plugin") && typeof notice.settings_path === "string" && /^\/settings\/[a-z]/.test(notice.settings_path) ? notice.settings_path : "";
   const paintNotices = (force?: boolean) => {
     if (!noticePop) return;
     // Polling repaints only what changed, and keeps focus on the same button: a list rebuilt under the person's
@@ -113,7 +113,7 @@ export function createNotices({
         await switchTo(notice.work_id!); setPanel(true); void settleNotice({ work_id: notice.work_id }, "seen");
       });
       // Nothing to open: no conversation, no object and no settings page (a reminder, a report told only by notice whose task has no page).
-      if ((notice.kind === "reminder" || notice.kind === "directory-read") && !notice.open || notice.kind === "connection" && !settingsPathOf(notice)
+      if ((notice.kind === "reminder" || notice.kind === "directory-read") && !notice.open || (notice.kind === "connection" || notice.kind === "plugin") && !settingsPathOf(notice)
         || !notice.work_id && !notice.open && !settingsPathOf(notice)) go.hidden = true;
       const done = el("button", "mw-btn mw-btn--ghost", globalThis.t.text("workbench.assistant-notice.dismiss")); done.type = "button";
       done.dataset.noticeId = notice.notice_id; done.dataset.noticeAction = "dismiss";

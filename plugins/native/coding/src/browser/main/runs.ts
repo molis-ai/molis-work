@@ -10,10 +10,22 @@ import { renderNextSteps, renderOutcomes, renderPill } from "./run-summary.js";
 import type { Page } from "./page.js";
 import type { RunView } from "./shapes.js";
 
-/** An empty session shows the welcome with its suggestions and current workspace readiness; the first round takes it away. */
-function welcome(page: Page, all: readonly RunView[]) {
-  const { input, q, root, turns } = page;
-  const showWelcome = !all.length && !turns.querySelector("[data-coding-saved-history]");
+/** The words of a round asked for stand last in the conversation, in a block like the round's own, until the round has them. */
+function placeOpening(page: Page, all: readonly RunView[]): boolean {
+  const { refs, s, turns } = page, words = refs.inputReceipts.opening(s.current, all, Boolean(s.lastData?.session.queued));
+  let block = turns.querySelector<HTMLElement>(":scope > [data-coding-opening]");
+  if (!words) { block?.remove(); return false; }
+  if (!block) { block = document.createElement("section"); block.dataset.codingOpening = ""; }
+  if (block.firstElementChild !== words) block.replaceChildren(words);
+  if (turns.lastElementChild !== block) turns.append(block);
+  return true;
+}
+
+/** An empty session shows the welcome with its suggestions and current workspace readiness; the first words sent take it away. */
+function welcome(page: Page, all: readonly RunView[], opening: boolean) {
+  const { input, q, root, s, turns } = page;
+  // One whose rounds could not be read is not an empty one.
+  const showWelcome = !all.length && !opening && !s.lastData?.unreadable && !turns.querySelector("[data-coding-saved-history]");
   turns.toggleAttribute("data-coding-welcoming", showWelcome);
   if (!showWelcome) {
     root.querySelector("[data-coding-welcome]")?.remove();
@@ -49,7 +61,7 @@ function blockOf(page: Page, run: RunView, all: readonly RunView[]): HTMLElement
 export function renderRuns(page: Page, runs: readonly RunView[], all: readonly RunView[] = runs) {
   const { q, s } = page;
   holdPlace(page, () => {
-    welcome(page, all);
+    welcome(page, all, placeOpening(page, all));
     for (const run of runs) drawRun(page, blockOf(page, run, all), run, all);
     renderCommandRows(page, all);
     renderNextSteps(page, all);

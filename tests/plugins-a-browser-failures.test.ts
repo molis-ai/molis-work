@@ -868,6 +868,7 @@ test("coding: composer-mount includes recovery: stepOf(error) when submit fails 
           throw nextError.current;
         },
         settled: () => "not-sent",
+        inDoubt: () => false,
       },
       commandsUi: { run: async () => {} },
       mentions: async () => [],

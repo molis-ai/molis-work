@@ -423,6 +423,8 @@ export function mount(root: HTMLElement) {
             error: readText(
               plugin.recovery_error === "plugin.package_missing"
                 ? "workbench.unavailable-plugin-stage.package-damaged"
+                : plugin.recovery_error === "plugin.package_withdrawn"
+                  ? "workbench.plugin-package.error.withdrawn"
                 : Object.hasOwn(START_REFUSAL, plugin.recovery_error)
                   ? START_REFUSAL[plugin.recovery_error]
                   : "workbench.settings-plugins.retry-start",

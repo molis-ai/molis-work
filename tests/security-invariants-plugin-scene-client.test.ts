@@ -5,11 +5,12 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionReference, type ActionSceneBinding, type ActionSceneClient, type ActionSceneDefinition, type ActionSceneUsage, type ActionSceneView, type ExactActionReference, type StageSceneMetadataAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // S-89 (PG-032 P1): a plugin reaches the kernel's scene client only through `services.scenes`, for the scenes its own Manifest declares,
 // from inside its own running action, as that action's original caller. The scenes of anyone else are refused and do not show up; a
@@ -112,7 +113,7 @@ async function platform(t: TestContext, wrap?: (scenes: HostScenes) => HostScene
   });
   const main = probe("scenemain"), other = probe("sceneother"), ungranted = probe("sceneungranted", { grants: [] }), sceneless = probe("scenesceneless", { scene: false });
   const all = [main, other, ungranted, sceneless];
-  const started = await running.start(all.map(item => ({ definition: registerHostCode(item.definition) })));
+  const started = await running.start(all.map(item => (preinstalledEntry(running, item.definition))));
   assert.deepEqual(started.running.toSorted(), all.map(item => item.id).toSorted(), JSON.stringify(started));
   const evaluated: unknown[] = [], registration = { provider: { provider_id: "system-judgments", title: "判断", kind: "system" as const }, definitions: [judgment],
     handlers: [{ ...judgment, handle: (_caller: ActionCallContext, input: unknown) => { evaluated.push(input); return { follow_up: (input as { text: string }).text.includes("hello") }; } }] };
@@ -248,7 +249,7 @@ test("RAC-836 S-89 runScene waits for a judgment, so only a concurrent action ma
 test("RAC-838 S-89 same-named scenes of different plugins coexist and each plugin reaches only its own", async t => {
   const env = await platform(t);
   const twin = probe("scenetwin", { sceneId: env.main.scene.scene_id });
-  const started = await env.running.start([{ definition: registerHostCode(twin.definition) }]);
+  const started = await env.running.start([preinstalledEntry(env.running, twin.definition)]);
   assert.ok(started.running.includes(twin.id), JSON.stringify(started));
   assert.equal((await inAction(env, env.main, { step: "bind", binding: "main-binding" })).error, undefined);
   assert.equal((await inAction(env, twin, { step: "bind", binding: "twin-binding" })).error, undefined);
@@ -297,7 +298,7 @@ test("RAC-838 S-89 a plugin cannot register a platform scene's id and version", 
     scene_handlers: [{ scene_id: system.scene_id, version: 1, bindings: () => [], bind: () => {}, consume: () => ({}) }] });
   const squat = probe("scenesquat", { sceneId: system.scene_id });
   const registrations = t.mock.method(env.registry, "registerProvider");
-  const squatted = await env.running.start([{ definition: registerHostCode(squat.definition) }]);
+  const squatted = await env.running.start([preinstalledEntry(env.running, squat.definition)]);
   assert.equal(squatted.running.includes(squat.id), false, JSON.stringify(squatted));
   const refusal = registrations.mock.calls.find(call => call.error instanceof ActionError)?.error;
   assert.ok(refusal instanceof ActionError);

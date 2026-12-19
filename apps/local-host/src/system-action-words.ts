@@ -691,6 +691,7 @@ export const SYSTEM_LIBRARY_WORDS: Readonly<Record<string, { readonly title: Tex
   "platform/agent.draft-text": { title: { key: "workbench.capability-library.platform--agent-draft-text.title" } },
   "platform/agent.inputs.send": { title: { key: "workbench.capability-library.platform--agent-inputs-send.title" } },
   "platform/agent.inputs.withdraw": { title: { key: "workbench.capability-library.platform--agent-inputs-withdraw.title" } },
+  "platform/agent.materials.check": { title: { key: "workbench.capability-library.platform--agent-materials-check.title" } },
   "platform/agent.mcp.control": { title: { key: "workbench.capability-library.platform--agent-mcp-control.title" } },
   "platform/agent.mcp.list": { title: { key: "workbench.capability-library.platform--agent-mcp-list.title" } },
   "platform/agent.mcp.save": { title: { key: "workbench.capability-library.platform--agent-mcp-save.title" } },

@@ -1,6 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
 import { roundMaterialText } from "./fixtures/round-parts.js";
+import { pickEnvelope } from "./coding-request-data.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -157,9 +158,12 @@ test("an object picked with “@” is checked with its owner and read by it bef
     const beforeQuote = requests.length;
     await service.send({ text: "按这段改", request_id: "mention-quote-1", work_id: sent.work.work_id, materials: [quote] }, {});
     await until(async () => requests.length > beforeQuote && (await service.read(sent.work.work_id)).work.state === "completed", "round with a quote");
-    const [header, original] = roundMaterialText(requests.at(-1)!, "material-mat-1")!.split("\n\n");
-    assert.deepEqual(JSON.parse(header!).reading, { source: "materials", pin: "snapshot", selection: true, excerpt: false });
-    assert.equal(original, "要引用的那一段");
+    // 62-4B-1a: a pick goes in the platform's one envelope for picks, read as the snapshot it is, whole, with where the answer cites its lines.
+    const quoteData = pickEnvelope(roundMaterialText(requests.at(-1)!, "material-mat-1")!, "materials.read");
+    assert.deepEqual([quoteData.ref.pin.mode, quoteData.clipped, Boolean(quoteData.selection), quoteData.text], ["snapshot", false, true, "要引用的那一段"]);
+    assert.match(quoteData.cite.first_line, /^#ref-[0-9a-f]+-\d+-L1$/u); assert.equal(quoteData.cite.lines, 1);
+    assert.equal(quoteData.text.split("\n").length, quoteData.cite.lines, "the cited lines are the entries the model counts");
+    const original = quoteData.text as string;
     const quoted = (await service.read(sent.work.work_id)).rounds.at(-1)!.materials[0]!;
     assert.deepEqual([quoted.title, quoted.object?.id, String(quoted.object?.version), (quoted as Record<string, unknown>).reference], ["plan.md · 第 2 行", "ws-1:plan.md", "b".repeat(64), undefined]);
     assert.equal((await readOriginal((await service.read(sent.work.work_id)).rounds.at(-1)!.run_id, quote.material_id)).text, original);

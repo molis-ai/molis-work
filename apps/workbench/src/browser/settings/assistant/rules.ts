@@ -25,6 +25,7 @@ export function bindRules(root: HTMLElement) {
     material: "workbench.settings-assistant.related-new-material",
     reminder: "workbench.settings-assistant.reminders",
     connection: "workbench.settings-assistant.service-connections-that-need",
+    plugin: "workbench.settings-assistant.plugins-no-longer-included",
   };
   const rulesList = root.querySelector<HTMLElement>("[data-assistant-rules-list]")!;
   const rulesError = root.querySelector<HTMLElement>("[data-assistant-rules-error]")!;

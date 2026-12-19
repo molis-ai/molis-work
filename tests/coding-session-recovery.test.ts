@@ -59,6 +59,7 @@ test("one unreadable runtime history does not hide other sessions or lose its dr
     assert.equal(read.status, 200);
     assert.equal((read.body as {draft:string}).draft, draft);
     assert.equal((read.body as {recovery_required:boolean}).recovery_required, true);
+    assert.equal((read.body as {unreadable?:boolean}).unreadable, true, "a session whose rounds cannot be read is never shown as one without them");
     assert.equal(sessions.get("board", "broken").runtime_session_id, "sdk-broken");
     assert.equal(sessions.get("board", "broken").updated_at, at);
   } finally { db.close(); }

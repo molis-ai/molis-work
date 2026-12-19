@@ -1,4 +1,4 @@
-import { registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import test from "node:test";
@@ -14,6 +14,7 @@ import {
   pluginManifestDigest,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { servicePlugin } from "./fixtures/integration-plugins.js";
+import { listedPackage, ownersOf } from "./fixtures/isolated-host.js";
 
 /**
  * Lifecycle states are facts of Plugin Runtime: a switched-off install can be replaced by other content and stays switched off (also
@@ -492,15 +493,17 @@ test("after an uninstall, other content under the same UUID installs as that UUI
   assert.equal(runtime.get(id).manifest_digest, pluginManifestDigest(changed.manifest));
 });
 
-test("a Host start follows a bundled upgrade and holds every permission its Manifest declares", async () => {
+test("129-6 an update moves a preinstalled plugin onto the release's new package with every permission it declares, and each start replays the row", async () => {
   const original = servicePlugin("github");
-  const v1: PluginDefinition = { ...original, manifest: { ...original.manifest} };
-  const v2: PluginDefinition = { ...original, manifest: { ...original.manifest, summary: "Updated GitHub integration" } };
+  const v1 = listedPackage<PluginDefinition>({ ...original, manifest: { ...original.manifest } }, "a".repeat(64));
+  const v2 = listedPackage<PluginDefinition>({ ...original, manifest: { ...original.manifest, summary: "Updated GitHub integration" } }, "b".repeat(64));
   assert.notEqual(pluginManifestDigest(v1.manifest), pluginManifestDigest(v2.manifest));
   const repository = new MemoryPluginRuntimeRepository();
+  // Each launch: the Home is reconciled with the release's list (`ensurePreinstalled`), then the partition starts the row's package.
   const boot = async (definition: PluginDefinition) => {
-    const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS, actions: { registry: new ActionService() } });
-    const report = await new PluginSupervisor(runtime).start([{ definition: registerHostCode(definition) }]);
+    const runtime = new PluginRuntime(repository, undefined, { owners: ownersOf([definition]), actions: { registry: new ActionService() } });
+    const { install } = runtime.installPreinstalled(definition);
+    const report = await new PluginSupervisor(runtime).start([{ definition, grants: install.grants }]);
     for (const record of runtime.list()) if (record.state === "running") await runtime.stop(record.install_id, { preserve_enabled: true });
     return { report, runtime };
   };
@@ -509,12 +512,13 @@ test("a Host start follows a bundled upgrade and holds every permission its Mani
   const initial = first.runtime.list()[0]!;
   assert.equal(initial.manifest_digest, pluginManifestDigest(v1.manifest));
   const second = await boot(v2);
-  assert.deepEqual(second.report.running, [v2.manifest.plugin_uuid], "the Host moves the install up with itself");
+  assert.deepEqual(second.report.running, [v2.manifest.plugin_uuid], "the update moves the install onto the new package");
   assert.equal(second.runtime.list()[0]!.install_id, initial.install_id);
+  assert.equal(second.runtime.list()[0]!.package_digest, v2.package_digest);
   assert.equal(second.runtime.list()[0]!.manifest_digest, pluginManifestDigest(v2.manifest));
-  assert.deepEqual(second.runtime.list()[0]!.grants, v1.manifest.permissions.map(permission => permission.permission).sort(), "the Host build holds every declared permission");
+  assert.deepEqual(second.runtime.list()[0]!.grants, v2.manifest.permissions.map(permission => permission.permission).sort(), "the new package holds every permission it declares");
   const third = await boot(v2);
-  assert.deepEqual(third.report.failed, [], "the next start of the same Host version is not a silent grant change");
+  assert.deepEqual(third.report.failed, [], "the next launch of the same release changes nothing");
   assert.deepEqual(third.report.running, [v2.manifest.plugin_uuid]);
   assert.equal(third.runtime.list()[0]!.manifest_digest, pluginManifestDigest(v2.manifest));
 });

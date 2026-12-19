@@ -1,12 +1,10 @@
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginConsentGrant, PluginConsentGranter, PluginConsentKind, PluginConsentRecord, PluginDeclarationNeedingConsent } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { PluginConsentGrant, PluginConsentKind, PluginConsentRecord, PluginDeclarationNeedingConsent } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
 
 // The declarations of a Manifest that need consent (ac-trust T1, specs/archive/repository-anti-corruption/slices/ac-trust-install.md §2–§3).
 // Pure rules: the install, the supervisor, the install preview and the tests read the same ones.
-
-/** Who a consent is recorded as given by: the Host, for code its build owns; a person, for everything else. */
-export const consentGranter = (owner: boolean): PluginConsentGranter => owner ? "host_build" : "user";
 
 /** Whether one of a plugin's ledger rows is a standing agreement to this declaration of the plugin: an active row records consent. */
 export const consentStands = (rows: readonly PluginConsentRecord[], kind: PluginConsentKind, subject: string): boolean =>
@@ -43,9 +41,14 @@ export function declarationsNeedingConsent(manifest: PluginManifest): PluginDecl
   return declaredConsents(manifest).map(({ kind, subject, summary }) => ({ kind, subject, summary }));
 }
 
-/** What the Host agrees to for code its build owns: every declaration of the Manifest it ships, so such a plugin works without being asked. */
-export const ownerBuildConsents = (manifest: PluginManifest, ownsSource: (id: string) => boolean): PluginConsentGrant[] =>
-  declaredConsents(manifest).filter(row => !row.source || ownsSource(row.source)).map(({ kind, subject }) => ({ kind, subject }));
+/**
+ * What installing the application agrees to for a package it preinstalls (129-6 ②, recorded as `host_build`): every declaration of its
+ * Manifest whose default source is the platform's own producer or another package the release preinstalls (`isListed`), so it works
+ * without being asked. A default wiring to anything else waits for the person, as an installed package's does.
+ */
+export const preinstallConsents = (manifest: PluginManifest, isListed: (pluginId: string) => boolean): PluginConsentGrant[] =>
+  declaredConsents(manifest).filter(row => !row.source || systemOutputSource(row.source) !== undefined || isListed(row.source))
+    .map(({ kind, subject }) => ({ kind, subject }));
 
 /** A consent must be to something the Manifest declares: a grant for another plugin's declaration, or a made-up one, is refused. */
 export function assertConsentsDeclared(manifest: PluginManifest, grants: readonly PluginConsentGrant[]): void {

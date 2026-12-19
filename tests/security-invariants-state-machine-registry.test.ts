@@ -18,10 +18,11 @@ import {
   lifecycleGuarded, pluginManifestDigest, projectStateMachines, stateMachineActionProvider, type PluginStartNotice,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
-import { installedPluginDeclarations, openHomePluginStore, MolisWorkLocalHost, molisWorkHostProjectReference, PluginPackageStore, readCodePackage, readKeptPackage, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { installedPluginDeclarations, openHomePluginStore, MolisWorkLocalHost, molisWorkHostProjectReference, PluginPackageStore, readCodePackage, readKeptPackage, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { codeBundle, PACKAGE_PLUGIN_ID, packageFiles, payloadOf } from "./fixtures/code-package.js";
+import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
 /**
  * The three state machine boundaries of the Runtime (specs/state-machine-platform §4.3, §4.4, §5.2): a lifecycle step the platform
@@ -99,8 +100,8 @@ test("SMP-06 S-state-machine-redemption a built-in plugin whose code runs other 
   for (const [label, delivered] of wrong) {
     const starts: string[] = [];
     const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
-    const broken = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(id, [declared]), delivered, starts)), deployment: "local" }).install.install_id;
-    const sound = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(other, [machineOf(other)]), () => [machineOf(other)], starts)), deployment: "local" }).install.install_id;
+    const broken = runtime.install({ definition: preinstalled(definitionOf(manifestOf(id, [declared]), delivered, starts)), deployment: "local" }).install.install_id;
+    const sound = runtime.install({ definition: preinstalled(definitionOf(manifestOf(other, [machineOf(other)]), () => [machineOf(other)], starts)), deployment: "local" }).install.install_id;
     await assert.rejects(runtime.start(broken), error => error instanceof Error && (!Array.isArray(delivered()) || error.message.includes(id + ".")), label);
     assert.notEqual(runtime.get(broken).state, "running", label);
     assert.equal(runtime.contribution(broken), null, label);
@@ -109,12 +110,12 @@ test("SMP-06 S-state-machine-redemption a built-in plugin whose code runs other 
   }
   const notices: PluginStartNotice[] = [];
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS, notice: notice => notices.push(notice) });
-  const matching = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(id, [declared]), () => [declared])), deployment: "local" }).install.install_id;
+  const matching = runtime.install({ definition: preinstalled(definitionOf(manifestOf(id, [declared]), () => [declared])), deployment: "local" }).install.install_id;
   await runtime.start(matching);
   assert.equal(runtime.get(matching).state, "running");
   assert.deepEqual(notices, [], "code that gives its machines leaves nothing to note");
   // Decision 70 (D-07): machines are declared by choice, so code that gives none owes none, whoever wrote it; the start is only noted.
-  const silent = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(other, [machineOf(other)]), undefined)), deployment: "local" }).install.install_id;
+  const silent = runtime.install({ definition: preinstalled(definitionOf(manifestOf(other, [machineOf(other)]), undefined)), deployment: "local" }).install.install_id;
   await runtime.start(silent);
   assert.equal(runtime.get(silent).state, "running", "the Host's own code that gives no machines is not checked against code");
   assert.deepEqual(notices, [{ code: "plugin.state_machines_undelivered", plugin_id: other, install_id: silent, machines: 1 }],

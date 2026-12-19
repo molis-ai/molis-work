@@ -9,6 +9,7 @@ import { isCodePackage, isContentPackage, readKeptPackage, type KeptPackage } fr
 import type { InstalledRelease } from './installed-release.js';
 import { pluginInstallRecords } from './plugin-install-records.js';
 import { withReadOnlyHomePluginStore } from './home-plugin-store.js';
+import { preinstalledEntryOf, preinstalledFile, preinstalledPackageOf, preinstalledRelease } from './preinstalled-packages.js';
 
 export const BUNDLE_FILE = 'bundle.json';
 type StoredPackageIdentity = Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest'>;
@@ -58,6 +59,25 @@ function frozen<T>(value: T): T {
   return value;
 }
 
+const listedRefusal = () => pluginErrors.package_invalid('A preinstalled package is part of the application', { key: 'workbench.plugin-package.error.built-in' });
+
+/**
+ * The package an installation runs, found the one way (129-6): a row running a package the release lists is read from the application's
+ * folder (`preinstalledRelease`); any other from the Home's store. A row whose package is in neither fails its plugin alone: a row the
+ * release's list installed (`package_source: "release"`) whose package this release no longer lists is withdrawn
+ * (`plugin.package_withdrawn`), and its data stays until the person uninstalls it; a Home package that is gone is missing
+ * (`plugin.package_missing`). Without a Home (a standalone library) only the application's folder is read.
+ */
+export function installedPackage(record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest' | 'package_source'>, options: { readonly home?: string } = {}): InstalledRelease {
+  const entry = preinstalledEntryOf(record);
+  if (entry) return preinstalledRelease(entry);
+  if (record.package_digest && record.package_source === 'release') {
+    throw pluginErrors.package_withdrawn('The release no longer ships this package', { key: 'workbench.plugin-package.error.withdrawn' });
+  }
+  if (!record.package_digest || options.home === undefined) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
+  return new PluginPackageStore(options.home).load(record.plugin_id, record.package_digest);
+}
+
 /** One UUID owns a directory. Its installation row selects the approved bytes.
  * The previous bytes stay readable until the replacement has finished or rolled back. */
 const pending = new Map<string, Promise<void>>();
@@ -89,9 +109,12 @@ export class PluginPackageStore {
     return directory;
   }
 
+  /** Never a listed package: the application's folder is not written, and nothing of it is copied into a Home. */
   save(bundle: PluginPackageBundle, pkg: KeptPackage): InstalledRelease {
+    const digest = pluginPackageDigest(bundle.payload), id = pkg.manifest.plugin_uuid;
+    if (preinstalledPackageOf(id, digest)) throw listedRefusal();
     mkdirSync(this.home, { recursive: true, mode: 0o700 });
-    const digest = pluginPackageDigest(bundle.payload), id = pkg.manifest.plugin_uuid, directory = this.directory(id, digest);
+    const directory = this.directory(id, digest);
     const fresh = !lstatSync(directory, { throwIfNoEntry: false });
     try {
       mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -105,6 +128,7 @@ export class PluginPackageStore {
   }
 
   discard(id: string, digest: string): void {
+    if (preinstalledPackageOf(id, digest)) throw listedRefusal();
     const directory = this.directory(id, digest);
     checkedPackages.delete(join(directory, BUNDLE_FILE));
     rmSync(directory, { recursive: true, force: true });
@@ -150,24 +174,42 @@ export class PluginPackageStore {
     return { pkg, bundle, directory, publishedAt: stats.mtime.toISOString() };
   }
 
-  load(id: string, digest = this.record(id)?.package_digest): InstalledRelease {
-    if (!digest) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
-    const { pkg, directory, publishedAt } = this.read(id, digest);
-    return packagedRelease(pkg, directory, publishedAt, digest);
+  /**
+   * The package of a UUID: the one with `digest`, or the one its installation row names. A row's package is the release's listed one only when
+   * the row's UUID, package digest and Manifest digest are the list's (`preinstalledEntryOf`). Package bytes asked for by digest are the
+   * listed package when their (UUID, package digest) are, since a package digest is taken over the package's own Manifest too; the third
+   * check is for a row or a definition, which hold their Manifest apart from the bytes.
+   */
+  load(id: string, digest?: string): InstalledRelease {
+    const record = digest === undefined ? this.record(id) : undefined, bytes = digest ?? record?.package_digest;
+    if (!bytes) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
+    const entry = record ? preinstalledEntryOf(record) : preinstalledPackageOf(id, bytes);
+    if (entry) return preinstalledRelease(entry);
+    const { pkg, directory, publishedAt } = this.read(id, bytes);
+    return packagedRelease(pkg, directory, publishedAt, bytes);
   }
 
   releasesOf(id: string): NonNullable<InstalledRelease['packaged']>[] {
-    const digest = this.record(id)?.package_digest;
-    return digest ? [this.load(id, digest).packaged] : [];
+    return this.record(id)?.package_digest ? [this.load(id).packaged] : [];
   }
 
   packageForControl(record: PluginInstanceRecord | undefined): InstalledRelease | undefined {
-    return record?.package_digest ? this.load(record.plugin_id, record.package_digest) : undefined;
+    return record?.package_digest ? this.installed(record) : undefined;
+  }
+
+  /** The package an installation of this Home runs, found the one way (`installedPackage`). */
+  installed(record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest' | 'package_source'>): InstalledRelease {
+    return installedPackage(record, { home: this.home });
   }
 
   /** Public declarations and words come from the same verified package, even before its activation exists. */
   installedDeclaration(record: StoredPackageIdentity): Pick<KeptPackage, 'manifest' | 'localePacks'> | undefined {
     if (!record.package_digest) return;
+    const entry = preinstalledEntryOf(record);
+    if (entry) {
+      const { manifest, localePacks } = preinstalledRelease(entry).packaged;
+      return pluginManifestDigest(manifest) === record.manifest_digest ? { manifest, localePacks: localePacks ?? null } : undefined;
+    }
     try {
       const { pkg } = this.read(record.plugin_id, record.package_digest, false);
       if (pluginManifestDigest(pkg.manifest) === record.manifest_digest) return { manifest: pkg.manifest, localePacks: pkg.localePacks };
@@ -182,18 +224,30 @@ export class PluginPackageStore {
   repair(record: PluginInstanceRecord, replacement?: unknown): void {
     const { plugin_id: id, package_digest: digest } = record;
     if (!digest) throw pluginErrors.package_invalid('Installation has no stored package', { key: 'workbench.plugin-package.error.missing' });
+    if (preinstalledEntryOf(record)) throw listedRefusal();
     const source = replacement === undefined ? this.read(id, digest, false) : this.envelope(replacement, id, digest);
     this.save(source.bundle, source.pkg);
   }
 
   keptText(id: string, digest: string | undefined): string {
     if (!digest) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
+    if (preinstalledPackageOf(id, digest)) throw listedRefusal();
     return JSON.stringify(this.read(id, digest).bundle);
   }
 
   skillResource(pluginId: string, skillId: string, resourcePath: string): Uint8Array {
-    const digest = this.record(pluginId)?.package_digest;
+    const record = this.record(pluginId), digest = record?.package_digest;
     if (!digest) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
+    // The row's package is the listed one only when all three of its identity are the list's.
+    const entry = preinstalledEntryOf(record);
+    if (entry) {
+      if (!entry.manifest.methods?.some(skill => skill.skill_id === skillId && skill.resources?.some(resource => resource.path === resourcePath))) {
+        throw pluginErrors.package_invalid("Skill resource is not declared", { key: "common.error.invalid" });
+      }
+      const bytes = preinstalledFile(entry, resourcePath);
+      if (!bytes) throw pluginErrors.package_invalid("Declared skill resource is missing from the package", { key: "common.error.invalid" });
+      return bytes;
+    }
     const { pkg, bundle } = this.read(pluginId, digest);
     const declaration = pkg.manifest.methods?.find(skill => skill.skill_id === skillId)?.resources?.find(resource => resource.path === resourcePath);
     if (!declaration) throw pluginErrors.package_invalid("Skill resource is not declared", { key: "common.error.invalid" });

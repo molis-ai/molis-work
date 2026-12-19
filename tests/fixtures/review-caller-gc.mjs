@@ -13,7 +13,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { runsOutsideSupervisors } from "./outside-supervisors.ts";
 
 /** Same as `ISOLATED_OWNERS` in isolated-host.ts: a direct Runtime fixture whose Host owns no plugin. */
-const ISOLATED_OWNERS = Object.freeze({ ids: new Set(), owns: () => false, ruleKeyOwners: () => new Map(), textPrefixOwners: () => new Map() });
+const ISOLATED_OWNERS = Object.freeze({ ids: new Set(), preinstalled: Object.freeze({ has: () => false, matches: () => false }), ruleKeyOwners: () => new Map(), textPrefixOwners: () => new Map() });
 
 // BL-359 / S-50: a real Host-issued caller, reached through a plugin SDK, not an object forged to resemble one. Since batch 109-2 the plugin
 // asks for its own declared kind through `services.reviews` from inside one of its commands (the Host's worktree action is gone).

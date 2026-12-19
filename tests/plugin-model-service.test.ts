@@ -18,12 +18,13 @@ import { type PluginDefinition, type PluginHostServices, type PluginManifest, ty
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, installHostUiText, molisWorkHostProjectReference, runWithLocale, seedDemoBoard, type HostCompleteText, type HostTextRequestOptions, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, installHostUiText, molisWorkHostProjectReference, runWithLocale, seedDemoBoard, type HostCompleteText, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { backgroundProbe } from "./fixtures/plugin-background.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // W3-06 E: a plugin the Host runs itself can call the Host's text model through `services.model`, and only from inside one of its
 // own actions that declares model:invoke and is scheduled "concurrent". The Host decides which action is running (the plugin
@@ -558,7 +559,7 @@ test("RAC-194 an owner the platform registers itself is refused instructions fro
     // A built-in plugin is no exception: Todo's instructions come with its definition, and nothing else registers them (PG-051).
     const todo = platformIn(directory, { current: standIn().complete }), own = probe({ pluginId: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" });
     try {
-      assert.deepEqual((await todo.platform.start([{ definition: registerHostCode(own.definition), ...GRANTED }])).running, ["e09bb1cc-e709-492a-a1f8-b27ed89514c8"]);
+      assert.deepEqual((await todo.platform.start([preinstalledEntry(todo.platform, own.definition)])).running, ["e09bb1cc-e709-492a-a1f8-b27ed89514c8"]);
       assert.deepEqual(await todo.invoke(own.ask), { text: "摘要结果" });
     } finally { todo.store.close(); }
   }));

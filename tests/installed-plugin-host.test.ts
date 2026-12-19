@@ -1685,7 +1685,7 @@ test('readInstalledManifest returns a deeply frozen manifest and PluginSuperviso
 
   const noOwners: PluginOwners = {
     ids: new Set(),
-    owns: () => false,
+    preinstalled: { has: () => false, matches: () => false },
     ruleKeyOwners: () => new Map(),
     textPrefixOwners: () => new Map(),
   };

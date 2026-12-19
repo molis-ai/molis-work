@@ -14,12 +14,10 @@ import type {
   PluginInstanceRecord,
   PluginRuntimeApi,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { platformDefinition } from "./platform-definitions.js";
 import { buildEventContract, type PluginEventContract } from "./event-contract.js";
 import { pluginManifestDigest } from "./identity.js";
 import { defaultGrants } from "./install-rules.js";
-import { ownerBuildConsents } from "./consent-rules.js";
 import { pluginActivationOpen } from "./action-scope.js";
 import { definitionKey, safeErrorCode, safeVersionDetails, startRefusal } from "./runtime-rules.js";
 import type { PluginActiveInstance, PluginContributionSource, PluginHostLifecycle } from "./lifecycle.js";
@@ -29,21 +27,9 @@ import {
   type PluginResolutionDiagnostic,
 } from "./resolution.js";
 
-function startInstallInput(
-  entry: PluginSupervisorEntry,
-  runtime: PluginRuntimeApi,
-  sources: (pluginId: string) => { readonly definition: PluginDefinition } | undefined,
-  owns: (definition: PluginDefinition) => boolean,
-) {
-  const manifest = entry.definition.manifest;
-  const input = { definition: entry.definition, deployment: entry.deployment ?? "local" as const };
-  if (!owns(entry.definition)) return { ...input, grants: entry.grants ?? defaultGrants(manifest, runtime.list()) };
-  const ownedSource = (pluginId: string): boolean => {
-    if (systemOutputSource(pluginId)) return true;
-    const source = sources(pluginId);
-    return !!source && owns(source.definition);
-  };
-  return { ...input, consents: ownerBuildConsents(manifest, ownedSource) };
+/** What a start installs with when nothing installed the plugin yet: its entry's grants, else what an earlier installation held (`defaultGrants`). */
+function startInstallInput(entry: PluginSupervisorEntry, runtime: PluginRuntimeApi) {
+  return { definition: entry.definition, deployment: entry.deployment ?? "local" as const, grants: entry.grants ?? defaultGrants(entry.definition.manifest, runtime.list()) };
 }
 
 /**
@@ -60,7 +46,7 @@ export interface PluginSupervisorEntry {
   /** Latest Host-provided definition; kept as the manual replacement candidate. */
   definition: PluginDefinition;
   deployment?: PluginDeployment;
-  /** Defaults to every permission the Manifest declares (install means grant). Code the Host's build owns does not use it: it holds every declared permission (`hostBuildGrants`). */
+  /** Defaults to every permission the Manifest declares (install means grant). An entry for an existing installation names what it holds, so its start replays it. */
   grants?: string[];
   /** Host-persisted initial enablement. False registers the entry without activating it. */
   enabled?: boolean;
@@ -137,17 +123,10 @@ const revoked = { code: "plugin.revoked", text_key: "workbench.home-plugin-page.
 
 type SupervisorRuntime = PluginRuntimeApi & {
   contribution(installId: string, source?: (source: PluginContributionSource) => void): PluginContribution | null;
-  /**
-   * Whether the Host's build owns a definition (`PluginOwners.owns`). Owned code's install record is moved onto this build on start
-   * whatever it holds, no stored release is restored for it and the Host agrees to its consents; every other entry needs the person's
-   * confirmation of other content (decision 70: no version numbers).
-   */
-  owns(definition: PluginDefinition): boolean;
 };
 
 export class PluginSupervisor implements PluginHostLifecycle {
   readonly #runtime: SupervisorRuntime;
-  readonly #owns = (definition: PluginDefinition): boolean => this.#runtime.owns(definition);
   readonly #hostCapabilities: readonly PluginCapabilityProvider[];
   /** Candidate definitions remain available for manual upgrade. */
   readonly #entries = new Map<string, PluginSupervisorEntry>();
@@ -177,7 +156,6 @@ export class PluginSupervisor implements PluginHostLifecycle {
   readonly #activationListeners = new Set<(pluginId: string) => void>();
   /** Per Plugin, who is told when its instance may have stopped being active (`PluginActiveInstance.watch`). */
   readonly #changeListeners = new Map<string, Set<() => void>>();
-  readonly #peerSources?: (pluginId: string) => { readonly definition: PluginDefinition } | undefined;
   #generation = 0;
 
   constructor(
@@ -185,16 +163,10 @@ export class PluginSupervisor implements PluginHostLifecycle {
     options: {
       changed?: () => void;
       hostCapabilities?: readonly PluginCapabilityProvider[];
-      /**
-       * The definitions the partition's other instances may run (a plugin with a library in each partition runs as its own): a default
-       * wiring's source among them is named, for the Host's consent on its build's behalf, as one of this start list's would be.
-       */
-      peerSources?: (pluginId: string) => { readonly definition: PluginDefinition } | undefined;
     } = {},
   ) {
     this.#directoryChanged = options.changed;
     this.#runtime = runtime;
-    this.#peerSources = options.peerSources;
     this.#hostCapabilities = options.hostCapabilities ?? [];
   }
 
@@ -473,7 +445,6 @@ export class PluginSupervisor implements PluginHostLifecycle {
     const records = this.#runtime.list();
     const candidates: PluginUpgradeCandidate[] = [];
     for (const [pluginId, entry] of this.#entries) {
-      if (this.#runtime.owns(entry.definition)) continue; // it follows the Host's build at start: the market has nothing to confirm for it
       const current = records.find(record => record.plugin_id === pluginId
         && record.state !== "uninstalled");
       // Decision 70: other content is a replacement to confirm, in either direction.
@@ -621,9 +592,9 @@ export class PluginSupervisor implements PluginHostLifecycle {
     } : assertCurrent;
     try {
       if (installId === null) {
-        if (entry.definition.execution === "sandbox" && !this.#owns(entry.definition) && entry.grants === undefined) throw pluginErrors.consent_required("Sandbox installation requires explicit grants", { key: "workbench.plugin-runtime.error.confirm-permissions" });
+        if (entry.definition.execution === "sandbox" && entry.grants === undefined) throw pluginErrors.consent_required("Sandbox installation requires explicit grants", { key: "workbench.plugin-runtime.error.confirm-permissions" });
         assertCurrent?.();
-        const installed = this.#runtime.install(startInstallInput(entry, this.#runtime, pluginId => this.#entries.get(pluginId) ?? this.#peerSources?.(pluginId), this.#owns));
+        const installed = this.#runtime.install(startInstallInput(entry, this.#runtime));
         installId = installed.install.install_id;
         if (this.#revoked.has(pluginId) || (this.#epochs.get(pluginId) ?? 0) !== epoch) {
           return this.#revokedState(pluginId, installId);

@@ -20,8 +20,9 @@ import {
 } from "../apps/local-host/dist/connectors/oauth.js";
 import { HomeServices } from "../apps/local-host/dist/connectors/service-records.js";
 import { withConnectorRequest } from "../apps/local-host/dist/connectors/store.js";
-import { connectorProtocolSecrets, homeIntegrationRegistry, installHostUiText, IntegrationRegistry, registeredBuiltinText, registerHostCode, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
+import { connectorProtocolSecrets, homeIntegrationRegistry, installHostUiText, IntegrationRegistry, registeredBuiltinText, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, homeSqlitePath, peekSealedEntry, readSecretsFileMeta, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
 const probeToken = (n: number) => `fixture-declarer-token-${String(n).padStart(4, "0")}`;
 
@@ -69,7 +70,7 @@ test("a failed replacement leaves the current installation's sources available",
   const db = new DatabaseSync(homeSqlitePath(directory, "home"));
   try { db.exec("CREATE TRIGGER refuse_service BEFORE INSERT ON connector_services BEGIN SELECT RAISE(ABORT, 'registration refused'); END"); }
   finally { db.close(); }
-  const definition = registerHostCode(servicePlugin("github"));
+  const definition = preinstalled(servicePlugin("github"));
   const replacement = { ...serviceInstance(definition.manifest, "replacement"), definition };
   assert.throws(() => registry.attach(replacement, registeredBuiltinText(definition.manifest)), /registration refused/);
   assert.ok(original.live());

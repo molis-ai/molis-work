@@ -8,6 +8,7 @@ import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/u
 import { connectorMarkFallback as connectorMark } from "./connector-mark.js";
 import { retainedWords } from "./retained.js";
 import { pluginPage } from "./page.js";
+import { restoreChoices } from "./restore.js";
 import { bindInstall } from "./install.js";
 import type { Plugin, PluginList, Preview } from "./types.js";
 interface Outcome {
@@ -110,7 +111,7 @@ export function mount(root: HTMLElement) {
     }
     target.replaceChildren(...(rows.length ? rows : [el("li", "settings-muted", empty)]));
   };
-  // A bundled plugin's default that now reads the platform's materials is the person's to agree to; the Host never does it on an upgrade (BSH-06).
+  // An installed plugin's default that now reads the platform's materials is the person's to agree to; the Host never does it on an upgrade (BSH-06).
   const pending = (plugin: Plugin, wait: PluginPendingDefaultSource) => {
     const what = {
       plugin: plugin.name,
@@ -131,7 +132,7 @@ export function mount(root: HTMLElement) {
       agree.disabled = true;
       try {
         await molisWorkRequest("/api/settings/plugin-consents/grant-default-source", {
-          body: { plugin_id: plugin.plugin_id, port: wait.port },
+          body: { plugin_id: plugin.plugin_id, port: wait.port, target: plugin.uninstall_target },
         });
         toast(readText("workbench.settings-plugins.source-agreed"));
         load();
@@ -596,6 +597,7 @@ export function mount(root: HTMLElement) {
       const data = await (home ? homeApi("list") : api<PluginList>("/overview"));
       if (revision !== loading[name]) return;
       plugins = data.plugins;
+      if (!home) showRestorable(data.restorable);
       let installedRow: HTMLElement | undefined;
       draw(
         target,
@@ -615,6 +617,7 @@ export function mount(root: HTMLElement) {
       if (home) homeIds = new Set(plugins.filter((plugin) => !serviceOnly(plugin)).map((plugin) => plugin.plugin_id));
     } catch (failure) {
       if (revision !== loading[name]) return;
+      if (!home) showRestorable();
       const item = el("li"),
         message = el("p", "settings-form-error"),
         retry = button(readText("common.control.retry"), "mw-btn--secondary");
@@ -637,6 +640,7 @@ export function mount(root: HTMLElement) {
       target.querySelector<HTMLElement>("summary, [data-plugin-trust-retry]")?.focus({ preventScroll: true });
     return plugins;
   };
+  const showRestorable = restoreChoices(page, readList);
   const load = (added?: Preview) => {
     void readList("home", added?.runtime_scope === "home" ? added.preview.plugin_id : undefined);
     void readList("list", added?.runtime_scope === "project" ? added.preview.plugin_id : undefined);

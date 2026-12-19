@@ -12,7 +12,7 @@ import { declaresOnly, pluginErrors, type PluginInstanceRecord, type PluginManif
 import { hostLog } from "./host-log.js";
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import type { SkillInstallPreview, SkillSceneChoice } from '@molis-ai/molis-work-contracts/services/skills';
-import type { PluginInstallConfirmInput, PluginInstallPreviewInput } from './plugin-install-action-schema.js';
+import type { PluginInstallConfirmInput, PluginInstallPreviewInput, PluginRestoreInput } from './plugin-install-action-schema.js';
 import type { PluginInstalledView, PluginInstallPreview, PluginUninstallTarget, ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, inspectPluginHomeSchema, pluginPackageDigest, parsePluginPackage, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
 import { describeSqliteSchema, listSqliteObjects, openHomeSqliteFile } from '@molis-ai/molis-work-storage';
@@ -27,6 +27,8 @@ import { installedPluginViews, artifactReadViews, jobViews, permissionViews, typ
 import { assertConnectorText, connectorWords, hasIntegrationDeclarations } from './integration-declarations.js';
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertSurfacePresentation, withSurfacePresentationCheck, type SurfaceInstallCatalog } from './surface-installation.js';
+import { restorablePlugins, restoreRelease } from "./plugin-restore.js";
+import { pluginPermissionSettingsDoor } from "./settings-entry-doors.js";
 import { readBundledPackages } from './bundled-packages.js';
 import type { PackageControlOutcome } from './uninstall-retained.js';
 
@@ -55,7 +57,7 @@ export interface PluginInstallPorts {
   /** Copies intersected lasting grants from `manifest.supersedes` when the person opted in on confirm (S14, C-11). */
   inheritPredecessorGrants?(manifest: PluginManifest, projectId: string, caller: ActionExecutionContext): Promise<number>;
   /** Installs a release in the current project. The owner runs `complete` synchronously after refresh and authority checks, inside its compensation window. */
-  installInProject(projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void): Promise<void>;
+  installInProject(projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, beforeInstall?: () => void): Promise<void>;
   /** Reloads a newly installed `supersedes` plugin instance right after install consent is recorded so its live activation receives `services.predecessor`. */
   reloadInstalled?(projectId: string, pluginId: string): Promise<void>;
   runHomeInstallation?<Result>(operation: (assertOpen: () => void) => Promise<Result>): Promise<Result>;
@@ -473,6 +475,32 @@ export class PluginInstallService {
       return result;
     };
     return catalog ? withSurfacePresentationCheck(held.pkg.manifest, catalog, keep) : keep();
+  }
+
+  restorable(locale?: string) {
+    return restorablePlugins(this.ports.packages.records(), locale ?? activeLocale() ?? undefined);
+  }
+
+  /** Rejoin this partition through the ordinary installation and compensation path. No new personal grants. */
+  async restore(input: PluginRestoreInput, projectId: string, caller: ActionExecutionContext): Promise<PluginInstallConfirmResult> {
+    const { plugin_id } = input;
+    const assertCurrent = () => {
+      pluginPermissionSettingsDoor.entryOf(caller);
+      assertInstallAuthority(caller);
+    };
+    return this.ports.packages.withInstallation(plugin_id, async () => {
+      assertCurrent();
+      const selected = () => restoreRelease(input, this.ports.packages.record(plugin_id));
+      const release = selected(), { manifest } = release.packaged;
+      const catalog = manifest.presentation === undefined ? undefined : await this.presentationCatalog(projectId);
+      await caller.beforeEffect();
+      assertCurrent();
+      const install = async () => {
+        await this.ports.installInProject(projectId, release, assertCurrent, undefined, () => { assertCurrent(); selected(); });
+        return { plugin_id };
+      };
+      return catalog ? withSurfacePresentationCheck(manifest, catalog, install) : install();
+    });
   }
 
   /** Switches a package installation of the project off or on, or takes it off (BL-623); a plugin that did not come from a package is not touched here. */

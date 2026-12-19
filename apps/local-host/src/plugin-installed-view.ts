@@ -5,7 +5,8 @@ import { systemOutputSource } from '@molis-ai/molis-work-contracts/platform/proj
 import { consentSubject, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
 import { hasPackage, isPendingUninstall } from './installed-release.js';
 import type { PluginTextReader } from '@molis-ai/molis-work-ui-host';
-import { isPreinstalledRecord } from './preinstalled-packages.js';
+import { installedManifestMatches } from './installed-stage-identity.js';
+import { isWithdrawnRecord } from './preinstalled-packages.js';
 import { pluginTextOwner, resolveManifestText, type ManifestTextResolver } from '@molis-ai/molis-work-plugin-sdk/ui';
 
 /** One installation of a project or of the Home, the Manifest it was installed with (undefined when that cannot be read), and why it is not running when its plugin host knows. */
@@ -48,13 +49,10 @@ export const artifactReadViews = (manifest: PluginManifest): PluginArtifactReadV
 export const jobViews = (manifest: PluginManifest): PluginJobView[] =>
   (manifest.background?.jobs ?? []).map(job => ({ job_id: job.job_id, reason: job.reason, permissions: [...job.permissions] }));
 
-/**
- * The platform defaults a preinstalled plugin declares and the person has not agreed to now: only for an installation running the release's
- * own package (the person's agreement through the settings door takes only that package's own declaration), each named by its complete
- * current subject.
- */
+/** Only the installation's own current platform defaults can be offered for the person's agreement. */
 export function pendingDefaultSources(record: PluginInstanceRecord, manifest: PluginManifest | undefined, consents: readonly PluginConsentRecord[]): PluginPendingDefaultSource[] {
-  if (!manifest || !isPreinstalledRecord(record)) return [];
+  if (!hasPackage(record) || record.state === "uninstalled" || record.state === "quarantined"
+    || isWithdrawnRecord(record) || !installedManifestMatches(record, manifest)) return [];
   return (manifest.ports?.inputs ?? []).flatMap(input => {
     const source = input.default_source, system = source ? systemOutputSource(source.plugin_id) : undefined;
     if (!source || !system) return [];

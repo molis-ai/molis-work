@@ -1,10 +1,10 @@
 import { ActionError, bindActionHandler, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { PLUGIN_RETAINED_KINDS, PLUGIN_RETAINED_REASONS, type PluginInstalledView, type PluginUninstallResult, type ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { PLUGIN_RETAINED_KINDS, PLUGIN_RETAINED_REASONS, type RestorablePlugin, type PluginInstalledView, type PluginUninstallResult, type ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE } from "./local-provider-permissions.js";
 export { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE };
 import { SKILL_INSTALL_PREVIEW_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, skillAuthoringActions, skillImportActions, type SkillFieldsProposal } from "@molis-ai/molis-work-contracts/services/skills";
-import { confirmInput, disableInput, enableInput, noInput, previewInput, repairInput, uninstallInput, uninstallTarget } from "./plugin-install-action-schema.js";
+import { confirmInput, disableInput, enableInput, noInput, previewInput, repairInput, restoreInput, uninstallInput, uninstallTarget } from "./plugin-install-action-schema.js";
 import { pluginPermissionSettingsDoor } from "./settings-entry-doors.js";
 import type { BundledPluginList, PluginInstallConfirmResult, PluginInstallPreviewResult, PluginInstallService } from "./plugin-install-service.js";
 import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -93,7 +93,10 @@ export const pluginInstallActions = {
     output_schema: { type: "object", required: ["plugins"], properties: { plugins: { type: "array", items: {
       ...installedView, required: [...installedView.required, "installation_generation", "manifest_digest"],
       properties: { ...installedView.properties, installation_generation: text, manifest_digest: text },
-    } } } } } } as ActionDefinition<InferActionInput<typeof noInput>, { plugins: ProjectPluginInstalledView[] }>,
+    } }, restorable: { type: "array", items: { type: "object",
+      required: ["plugin_id", "target", "package_digest", "name", "runtime_scope", "data_kept", "damaged"],
+      properties: { plugin_id: text, target: uninstallTarget, package_digest: text, name: text, runtime_scope: { enum: ["home", "project"] },
+        data_kept: { type: "boolean" }, damaged: { type: "boolean" } } } } } } } } as ActionDefinition<InferActionInput<typeof noInput>, { plugins: ProjectPluginInstalledView[]; restorable?: RestorablePlugin[] }>,
 };
 
 const controlOutput = { type: "object", required: ["plugin_id", "state"], properties: { plugin_id: text, state: text } };
@@ -111,6 +114,9 @@ const controlled = (title: string, description: string) => ({ ...metadata, scope
  */
 
 export const pluginControlActions = {
+  restore: { capability_id: "plugins.installed.restore", operation: "command",
+    action: { ...controlled("装回已卸载的插件", "本人从设置装回当前应用提供的插件，核对卸载记录和应用包摘要，沿用保留的数据。"),
+      input_schema: restoreInput, output_schema: { type: "object", required: ["plugin_id"], properties: { plugin_id: text } } } } as ActionDefinition<InferActionInput<typeof restoreInput>, { plugin_id: string }>,
   repair: { capability_id: "plugins.installed.repair", operation: "command",
     action: { ...controlled("装回插件的已安装版本", "本人在宿主设置入口装回损坏的插件包。核对安装记录与完整包摘要，沿用已授予的权限和现有数据。"),
       input_schema: repairInput, output_schema: { type: "object", required: ["plugin_id"], properties: { plugin_id: text } } } } as ActionDefinition<InferActionInput<typeof repairInput>, { plugin_id: string }>,
@@ -185,6 +191,10 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
       const who = pluginInstallPerson(caller); await caller.beforeEffect();
       return { plugin_id: input.plugin_id, ...await service.control({ ...input, action: "uninstall" }, who, caller) };
     }),
+    bindActionHandler(pluginControlActions.restore, (input, caller) => {
+      pluginPermissionSettingsDoor.entryOf(caller);
+      return service.restore(input, pluginInstallPerson(caller).project_id, caller);
+    }),
     bindActionHandler(pluginControlActions.repair, async ({ plugin_id, target, bundle }, caller) => {
       pluginPermissionSettingsDoor.entryOf(caller);
       return service.repair({ plugin_id, expected_installation: { scope: "project", ...target }, bundle }, caller);
@@ -196,7 +206,9 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
     bindActionHandler(pluginInstallActions.homeInstalled, async (_input, caller) => ({ plugins: await service.homeInstalled(caller.locale) })),
     bindActionHandler(pluginInstallActions.installed, async (_input, caller) => {
       if (!caller.project_id) throw new ActionError("actions.project_required", "Action requires a project", { text_key: "workbench.project-navigation.choose-molis-work-project-first" });
-      return { plugins: await service.installed(caller.project_id, caller.locale) };
+      const plugins = await service.installed(caller.project_id, caller.locale);
+      const restorable = service.restorable(caller.locale);
+      return { plugins, ...(restorable.length ? { restorable } : {}) };
     }),
     // The person's own, as installing is: a Skill imported here is a package installed here.
     ...imports ? [

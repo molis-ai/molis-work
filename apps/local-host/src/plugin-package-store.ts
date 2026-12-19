@@ -118,6 +118,10 @@ export class PluginPackageStore {
   private readonly home: string;
   constructor(home: string) { this.home = resolveHomeDirectory(home); }
 
+  records(): readonly PluginInstanceRecord[] {
+    return withReadOnlyHomePluginStore(this.home, db => pluginInstallRecords(db).list()) ?? [];
+  }
+
   record(id: string): PluginInstanceRecord | null {
     return withReadOnlyHomePluginStore(this.home, db => pluginInstallRecords(db).get(id)) ?? null;
   }

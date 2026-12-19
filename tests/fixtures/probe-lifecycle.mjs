@@ -394,7 +394,25 @@ async function walk() {
   const taken = await request(trust + "/installed/uninstall", "POST", { plugin_id: id, keep_data: true, target: offered?.uninstall_target });
   assert.equal(taken.status, 200, JSON.stringify(taken.body));
   out.uninstalled = { ...await visible(), state: (await records())[0]?.state };
-  await install("updated.json");
+  const choices = async () => (await request(trust + "/overview")).body.restorable ?? [];
+  if (mode === "shipped") {
+    const item = (await choices()).find(row => row.plugin_id === id);
+    assert.ok(item && item.data_kept && !item.damaged);
+    assert.deepEqual(item.target, offered.uninstall_target);
+    const restore = (target, package_digest) => request(trust + "/installed/restore", "POST", { plugin_id: id, target, package_digest });
+    for (const refused of [await restore(item.target, "0".repeat(64)), await restore({ ...item.target, installation_generation: "other" }, item.package_digest)]) {
+      assert.equal(refused.body.code, "actions.provider_changed");
+    }
+    assert.equal((await records())[0]?.state, "uninstalled");
+    const restored = await restore(item.target, item.package_digest);
+    assert.equal(restored.status, 200, JSON.stringify(restored.body));
+    assert.notEqual((await overview())[0].uninstall_target.installation_generation, item.target.installation_generation);
+    assert.equal((await restore(item.target, item.package_digest)).body.code, "actions.provider_changed");
+  } else {
+    assert.ok(!(await choices()).some(row => row.plugin_id === id));
+    await install("updated.json");
+  }
+  assert.ok(!(await choices()).some(row => row.plugin_id === id));
   const back = await request(notes);
   out.reinstalled = { status: back.status, code: back.body.code, notes: back.body.notes && titles(back.body), state: (await installation()).state };
   out.export = await exported();

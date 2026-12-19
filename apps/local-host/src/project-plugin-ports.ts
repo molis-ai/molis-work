@@ -218,7 +218,7 @@ async function resolveProjectInstallReference(source: ProjectPluginHost, project
 }
 
 /** Installs a release read from a package in the project the person is in; the project's installed plugins are the ones that run it. */
-export async function installPackageInProject(source: ProjectPluginHost, projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void): Promise<void> {
+export async function installPackageInProject(source: ProjectPluginHost, projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, beforeInstall?: () => void): Promise<void> {
   const reference = await resolveProjectInstallReference(source, projectId);
   if (!reference || !source.options.homeDirectory) throw new ActionError("actions.scope_mismatch", "Installation requires an open project", { text_key: "workbench.project.error.open-first" });
   const access = await readCatalogAccess(source.options.homeDirectory);
@@ -233,6 +233,7 @@ export async function installPackageInProject(source: ProjectPluginHost, project
     const scopeOpen = () => projectScopeOpen(source, projectId);
     let companions = false;
     const enableHere = enableInPartition(source, projectId, () => { companions = true; }), onlyHere = leaveOtherPartitions(source, projectId);
+    beforeInstall?.();
     await installed.installPackage(release, { consent: true, assertCurrent: assertInstallCurrent, scopeOpen, complete, ...enableHere ? { enableHere } : {}, ...onlyHere ? { onlyHere } : {} });
     // A companion it enabled with it starts now; one that does not start yet starts on the project's next request, the install stands.
     if (companions) await refreshRunningProjectPlugins(runtime.store, projectId)

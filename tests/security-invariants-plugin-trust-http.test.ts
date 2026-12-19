@@ -32,7 +32,7 @@ async function setup(t: Parameters<typeof residentManagement>[0]) {
 test("RAC-407 the plugin routes need the control token, take only the steps they name, and drop a body that says who the person is", { timeout: 240_000 }, async t => {
   const env = await setup(t);
   const bundle = codeBundle(packageAuthor());
-  const control = ["installed/disable", "installed/enable", "installed/uninstall"];
+  const control = ["installed/disable", "installed/enable", "installed/uninstall", "installed/restore"];
   for (const step of ["install/preview", "install/confirm", ...control]) {
     assert.equal((await env.send(`/api/plugin-trust/${step}`, { body: { bundle }, headers: { "x-molis-work-control-token": undefined } })).status >= 400, true, `${step} without the control token`);
     assert.equal((await env.send(`/api/plugin-trust/${step}`, { body: { bundle }, headers: { origin: "http://127.0.0.1:1" } })).status >= 400, true, `${step} from another origin`);

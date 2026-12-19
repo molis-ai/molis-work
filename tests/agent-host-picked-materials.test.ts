@@ -236,7 +236,7 @@ test("62-4B-1a a pick says its own changed policy, over the caller's, and keeps 
   // The action inputs keep it: an undeclared field would be dropped before the Host saw it.
   const check = { materials: [latest], changed: "refuse", inline: 1 };
   assert.deepEqual(assertActionInput(agentHostCapabilities.checkMaterials.action.input_schema, check), check);
-  assert.throws(() => assertActionInput(agentHostCapabilities.checkMaterials.action.input_schema, { ...check, materials: [{ ...latest, changed: "sometimes" }] }));
+  assert.throws(() => assertActionInput(agentHostCapabilities.checkMaterials.action.input_schema, { ...check, materials: [{ ...latest, changed: "sometimes" }] }), { code: "actions.input_invalid" });
 });
 
 const STREAK = Array.from({ length: 30 }, (_, index) => `line ${index + 1}`).join("\n");

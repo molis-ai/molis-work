@@ -28,6 +28,7 @@ import { requireLocalPlanningRun } from "./plan-execution.js";
 import { limitsCharacters } from "./runtime-choice.js";
 import type { Capabilities, CodingActivation } from "./route-activation.js";
 import { codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite } from "./route-entry.js";
+import { checkMaterials } from "./materials.js";
 import { skillSelection, mcpSelection, mcpSources, savedActions } from "./route-selections.js";
 import type { CodingExecution } from "./routes.js";
 import { startDelegation } from "./delegation-dispatch.js";
@@ -236,6 +237,9 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const workspaces = await projectFolders(api!);
   const workspace = workspaces.find(entry => entry.workspace_id === body.workspace_id);
   if (!workspace?.realpath_verified) throw codingErrors.invalid("No authorized project directory selected", { key: "coding.server.authorize-workspace" });
+  // The person's picks are checked before anything is opened, created or paid for here (a worktree, a session, a history digest);
+  // the start reads them again under the round's own authority.
+  if (selectedMaterials.length) await checkMaterials(context, selectedMaterials, codingActionControl(beforeWrite));
   const tree = await chosenWorktree(a, body, workspace.workspace_id, role === "writers", beforeWrite);
   const directory = { canonical_path: tree?.canonical_path ?? workspace.canonical_path, realpath_verified: true };
   if (plan) await requireLocalPlanningRun(api, record, plan, directory.canonical_path);

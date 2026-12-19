@@ -395,6 +395,7 @@ for (const declared of [true, false]) {
       else delete view.settings_address;
       const parsed = parsePluginManifest(manifest);
       registration.manifest = parsed;
+      const { installHostUiText } = await import("@molis-ai/molis-work-app-local-host");
       installHostUiText();
       const { HOST_FRAMED_SURFACES, listPluginSettingsNavItems } = await import("@molis-ai/molis-work-app-workbench");
       const entry = HOST_FRAMED_SURFACES.find(item => item.manifest.plugin_uuid === SHELF_PLUGIN_ID);

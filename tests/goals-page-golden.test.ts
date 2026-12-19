@@ -466,7 +466,7 @@ const pages: Record<string, Draw> = {
 // Batch 113 X-T (decision 77, the object work terminal removed): the Goal's work tab no longer draws the platform terminal pane, its
 // `terminal_read_only` client data, the runtime menu or the Goal view switch, and the Goals words for them (goal view, goal info and
 // timeline, the not-yet-connected conversation, open workspace, the terminal's parent-Goal notes) left the locale packs. Those four keys
-// left stable-keys.json and moved-words.json at the same index; the browser owner check now reads the retained `goals.chrome.back-goal-canvas`.
+// left stable-keys.json and moved-words.json at the same index; the browser owner check now reads the retained `goals.chrome.back-to` (91B-2 named the way back after the view it returns to).
 // The 16 page-* records were re-recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset: the four current pages per language
 // lose the pane (-9154 to -9202 bytes in English, -8649 to -8683 in Chinese), the four archive and trash pages 3 bytes each; view.json,
 // view-words-en.json and the 36 refresh, momentum, document and settings records did not change.
@@ -704,15 +704,15 @@ test("FSS-36 RAC-2686 moved words retain the actual Goals reader on the Host and
     const actual = await page.evaluate<{ words: string[]; wrong: string }>(`(() => {
       ${script}
       return { words:${JSON.stringify(cases)}.map(({key,args})=>t.text(key,args)),
-        wrong:say.text({owner:"workbench",key:"goals.chrome.back-goal-canvas"}) };
+        wrong:say.text({owner:"workbench",key:"goals.chrome.back-to"}) };
     })()`);
     assert.deepEqual(actual.words, expected, locale + " exact browser owners");
     const missing = locale === "en" ? "This text cannot be shown right now" : "这句话暂时显示不了";
     assert.equal(actual.wrong, missing, "the platform owner cannot borrow a Goals word");
-    const wrong = runWithLocale(locale, () => say.text({ owner: "workbench", key: "goals.chrome.back-goal-canvas" }));
+    const wrong = runWithLocale(locale, () => say.text({ owner: "workbench", key: "goals.chrome.back-to" }));
     assert.equal(wrong, missing);
-    assert.deepEqual(hostTextProblems().at(-1), { code: "ui.text_missing", owner: "workbench", key: "goals.chrome.back-goal-canvas", locale });
+    assert.deepEqual(hostTextProblems().at(-1), { code: "ui.text_missing", owner: "workbench", key: "goals.chrome.back-to", locale });
   }
   const drawnEnglish = stages["page-current.en"] ?? goalsFirstPaint(frozenGoalsStage(viewFor("en"), "current", "V1"), PROJECT.project_id, PROJECT.display_name, "en").html;
-  assert.ok(drawnEnglish.includes('aria-label="Back to Goal canvas"'), "the actual Goals contribution draws its English label inside its framed document");
+  assert.ok(drawnEnglish.includes('aria-label="Back to List"'), "the actual Goals contribution draws its English label inside its framed document");
 });

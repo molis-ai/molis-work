@@ -25,6 +25,7 @@ export function momentumClient(host: MomentumHost) {
   const frame = workspace.querySelector<HTMLElement>("[data-goal-node-workspace]");
   const graphElement = () => workspace.querySelector<HTMLElement>("[data-goal-momentum]");
   const kanbanElement = () => workspace.querySelector<HTMLElement>("[data-goal-kanban]");
+  const listElement = () => workspace.querySelector<HTMLElement>("[data-goal-stage-list]");
   let lastWidth = 0;
   const readWidth = () => (lastWidth = shell?.clientWidth || lastWidth);
   const openColumns = () => {
@@ -73,6 +74,8 @@ export function momentumClient(host: MomentumHost) {
       graph.hidden = false;
       graph.toggleAttribute("inert", expanded || kanbanActive || listActive);
     }
+    // An open Goal covers the whole board; the list under it keeps its place but takes no keys.
+    listElement()?.toggleAttribute("inert", expanded || !listActive);
     if (kanban) kanban.toggleAttribute("inert", expanded || !kanbanActive);
     if (kanbanActive) openColumns();
     if (boardView === "canvas" && graph?.dataset.loaded === "true") {
@@ -243,7 +246,8 @@ export function momentumClient(host: MomentumHost) {
     // Let removal of inert and the expanded-node visibility reach a paint before focus.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       const view = shell?.dataset.boardView;
-      if (view === "list") {
+      // The archive and trash pages are their list.
+      if (view === "list" || !shell) {
         workspace.querySelector<HTMLElement>('[data-goal-stage-list] [data-select-goal][aria-pressed="true"]')?.focus();
         return;
       }
@@ -251,7 +255,6 @@ export function momentumClient(host: MomentumHost) {
       board?.querySelector<HTMLElement>('[data-goal-id="' + CSS.escape(getSelected()) + '"]')?.focus({ preventScroll: true });
     }));
   };
-  frame?.querySelector("[data-goal-collapse]")?.addEventListener("click", collapse);
   shell?.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     const target = elementOf(event);
@@ -262,6 +265,8 @@ export function momentumClient(host: MomentumHost) {
   });
   if (shell) new ResizeObserver(() => { if (shell.dataset.goalActive === "true") view.layout(); }).observe(shell);
   return {
+    /** Back from the open Goal to the view it covers, the keyboard on the Goal it showed last. */
+    collapse,
     graphElement, loadGoalGraph, syncGoalWorkspace,
     updateGraphVisibility: () => {
       view.drawGoalGraph();

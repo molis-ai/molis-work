@@ -176,8 +176,10 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   };
   // The plugins this host has listed as its own: the close stops those even when a record went missing since, and never the platform's parts beside them.
   const owned = new Set<string>();
-  // Taken out of this partition by a membership change (not uninstalled, not switched off): the only revoked ones a rejoin starts again.
-  const takenOut = new Set<string>();
+  // Taken out of this partition by a membership change (not uninstalled, not switched off): the only revoked ones a rejoin starts again. The value
+  // says whether the take-out itself stopped its running record here, the one stop a rejoin undoes: a record that was already off when it left
+  // (its Home row off or quarantined, P8) comes back as it was, and a rejoin never enables it.
+  const takenOut = new Map<string, boolean>();
   // An installation one refresh is starting here: another refresh that reaches it meanwhile (a membership `set`, beside a read that prepared
   // this partition first) waits for that start instead of passing it by, so no refresh returns while one it would have started is still coming
   // up (P1-10). `startingFrom` holds the starts the current call is itself inside: a refresh reached from within a start waits on none, its own
@@ -325,14 +327,16 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         // Its record here stops as a 「停用」 stops it (this partition's lifecycle, the Home row untouched), so nothing reading this partition's
         // records (its roles, its Skills) still finds it running; one never started or already off here is off all the same.
         const row = here.installRecords.get(pluginId);
+        let stoppedHere = false;
         if (row?.plugin_id === pluginId && hasPackage(row) && row.state === 'running') {
-          await here.runtime.stop(row.install_id).catch((error: unknown) => {
+          stoppedHere = await here.runtime.stop(row.install_id).then(() => true, (error: unknown) => {
             if (!(error instanceof ActionError && error.code === 'plugin.state_invalid')) throw error;
+            return false;
           });
         }
         await partitionHost()?.stopPlugin(pluginId, projectId);
         owned.delete(pluginId);
-        takenOut.add(pluginId);
+        takenOut.set(pluginId, stoppedHere);
       }
       await startNewlyHere();
     };
@@ -360,9 +364,11 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         const release = releaseFor(pluginId);
         if (!release) continue;
         // Taken out of this partition and a member again: its record here was stopped as a 「停用」 stops one, so it comes back as 「启用」 brings
-        // one back. A person's own 「停用」 here (`switchedOff`) stays off.
+        // one back. Only that stop is undone: a record already off when it left (its Home row off or quarantined) is restored as it is, and a
+        // person's own 「停用」 here (`switchedOff`) stays off.
+        const stoppedByTakeOut = takenOut.get(pluginId) === true;
         takenOut.delete(pluginId);
-        const rejoined = back && record.state === 'disabled' && !switchedOff.has(pluginId);
+        const rejoined = back && stoppedByTakeOut && record.state === 'disabled' && !switchedOff.has(pluginId);
         // Joining this partition, it answers here from its own instance from now on: the partition's 「此处已停用」 stand-in for it (a preinstalled
         // package that was not a member is refused by reference there) goes first, as an install or an enable takes it (`holdInstall`, 129-6 ⑤a).
         const releaseHold = switchedOff.has(pluginId) ? undefined : partitionHost()?.holdInstall(pluginId, projectId);

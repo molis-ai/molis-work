@@ -1244,6 +1244,48 @@ test('RAC-1150 RAC-1195 disabling a crashed installation withdraws it, records i
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
+// 129-6 ⑤a P8: a preinstalled plugin whose Home row is off or quarantined has no partition entry, as a person's package has none. Where it is
+// a member, the installed-package host brings it back off; taken out and added back it comes back as it was (a rejoin undoes only the stop the
+// take-out itself made, never an off the Home row holds); the person's door brings one that is off back on and it answers. A partition never writes
+// these states to a Home row (`pluginInstallRecords` keeps only installed and uninstalled there), so they come from the row itself.
+test('129-6 P8 a preinstalled plugin off or quarantined in the Home comes back off and stays so across a rejoin; one off is brought back by the person', sandboxTimeout, async () => {
+  const home = await mkdtemp(join(tmpdir(), 'installed-preinstalled-held-'));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  const GOALS = '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891', TODO = 'e09bb1cc-e709-492a-a1f8-b27ed89514c8';
+  withInstalls(home, rows => {
+    rows.save({ ...rows.get(GOALS)!, state: 'disabled' });
+    rows.save({ ...rows.get(TODO)!, state: 'quarantined' });
+  });
+  const fixture = await cataloguedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: 'user' as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: fixture.projectId,
+    permissions: PLUGIN_INSTALL_PERMISSIONS, user_action: { source: 'management' as const, conversation_ref: 'installed:p8', message_ref: 'installed:p8' } };
+  const call = async (pluginId: string, capability_id: string) => rig.host.actionClient(fixture.ref).invoke(await rig.host.localPersonContext(fixture.ref), { capability_id, provider_id: pluginId }, {});
+  try {
+    await rig.member(true, GOALS); await rig.member(true, TODO);
+    const installed = await rig.control();
+    await installed.refreshPublicActions();
+    const stateOf = (pluginId: string) => installed.installations().find(row => row.pluginId === pluginId)?.state;
+    assert.deepEqual([stateOf(GOALS), stateOf(TODO)], ['disabled', 'quarantined'], 'each comes back off where it is a member');
+    assert.deepEqual(existingPartitionPluginHost(home)!.plugins().filter(id => id === GOALS || id === TODO), [], 'neither has a partition entry');
+    await assert.rejects(call(GOALS, 'goals.resume.summary'), { code: 'actions.missing' }, 'off, it answers no call');
+    await assert.rejects(call(TODO, 'todo.items.list'), { code: 'actions.missing' }, 'quarantined, it answers no call');
+
+    // Taken out of the project and added back: it was off when it left, so it comes back off.
+    await rig.member(false, GOALS); await installed.refreshPublicActions();
+    await rig.member(true, GOALS); await installed.refreshPublicActions();
+    assert.equal(stateOf(GOALS), 'disabled', 'a rejoin does not undo the off its Home row holds');
+    await assert.rejects(call(GOALS, 'goals.resume.summary'), { code: 'actions.missing' });
+
+    // The person's door: enable the row the settings page shows, release the quarantine as the page's restart does.
+    const rows = (await rig.host.actionClient(fixture.ref).invoke(person, pluginInstallActions.installed, {}) as { plugins: ProjectPluginInstalledView[] }).plugins;
+    const goalsRow = rows.find(item => item.plugin_id === GOALS);
+    assert.ok(goalsRow?.uninstall_target, 'the settings page lists it with its installation');
+    assert.deepEqual(await rig.host.actionClient(fixture.ref).invoke(person, pluginControlActions.enable, { plugin_id: GOALS, expected_installation: projectInstallation(goalsRow) }),
+      { plugin_id: GOALS, state: 'running' });
+    assert.ok(await call(GOALS, 'goals.resume.summary'), 'switched on, it answers');
+  } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
+});
+
 // RAC-1150 T-032: the same for an installation the Runtime already quarantined after repeated crashes.
 test('RAC-1150 disabling a quarantined installation withdraws it and keeps the quarantine on the record', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-quarantined-'));

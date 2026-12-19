@@ -76,15 +76,19 @@ test("RAC-192 a built-in definition whose Manifest declares no Agent ships no Ag
   }
 });
 
+/** A row as a damaged or forged table could hold it, with no Manifest digest at all (the type requires one). */
+const withoutManifestDigest = (row: { plugin_id: string; package_digest?: string }) => row as Parameters<typeof isPreinstalledRecord>[0];
+
 test("129-6 an installation's package is found one way: a listed (UUID, digest) from the application folder, any other from the Home", () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-preinstalled-resolver-"));
   try {
     for (const entry of projectRuntimeDeclarations()) {
       const record = { plugin_id: entry.plugin_uuid, package_digest: entry.package_digest, manifest_digest: entry.manifest_digest, package_source: "release" as const };
       const release = installedPackage(record, { home }), id = entry.plugin_uuid;
-      // The list's Manifest digest is the one the Runtime computes; a row naming the package but not its Manifest is not the listed package.
-      assert.equal(entry.manifest_digest, pluginManifestDigest(entry.manifest), id);
-      assert.equal(isPreinstalledRecord({ plugin_id: id, package_digest: entry.package_digest }), false, `${id}: no Manifest digest`);
+      // The list's Manifest digest is the one the Runtime computes (on a copy: the list's own object keeps the build's digest); a row naming the
+      // package but not its Manifest is not the listed package.
+      assert.equal(entry.manifest_digest, pluginManifestDigest(structuredClone(entry.manifest)), id);
+      assert.equal(isPreinstalledRecord(withoutManifestDigest({ plugin_id: id, package_digest: entry.package_digest })), false, `${id}: no Manifest digest`);
       assert.equal(release.packaged.manifest, entry.manifest, id);
       assert.equal(release.digest, entry.package_digest, id);
       assert.deepEqual(packageAgentBodies(release), packageAgentBodies(preinstalledRelease(entry)), `${id}: bodies`);
@@ -98,9 +102,9 @@ test("129-6 an installation's package is found one way: a listed (UUID, digest) 
       assert.equal(PREINSTALLED_PACKAGES.matches(id, entry.package_digest, "0".repeat(64)), false, `${id}: the listed bytes with another Manifest`);
     }
     const [entry] = projectRuntimeDeclarations();
-    const other = { plugin_id: entry!.plugin_uuid, package_digest: "f".repeat(64), package_source: "release" as const };
+    const other = { plugin_id: entry!.plugin_uuid, package_digest: "f".repeat(64), manifest_digest: entry!.manifest_digest, package_source: "release" as const };
     assert.equal(isPreinstalledRecord(other), false);
-    assert.equal(isPreinstalledRecord({ plugin_id: entry!.plugin_uuid }), false, "a row with no package is not the listed package");
+    assert.equal(isPreinstalledRecord({ plugin_id: entry!.plugin_uuid, manifest_digest: entry!.manifest_digest }), false, "a row with no package is not the listed package");
     assert.equal(isPreinstalledDefinition({ manifest: entry!.manifest, package_digest: entry!.package_digest }), false, "only in the extension process");
     assert.equal(isPreinstalledDefinition({ manifest: entry!.manifest, package_digest: entry!.package_digest, execution: "sandbox" }), true);
     // A row the release's list installed whose package this release no longer lists: withdrawn, and only that plugin fails.

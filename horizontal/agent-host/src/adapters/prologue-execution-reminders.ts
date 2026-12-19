@@ -124,18 +124,22 @@ interface SessionQueue {
   withdrawQueuedInput(inputId: string): Promise<void>;
 }
 
+/** Why a queued input could not be taken back that still leaves the queue as it should be read: it is gone, or the session takes no change. */
+const LEFT_AS_IS: ReadonlySet<string> = new Set(["SESSION_INPUT_NOT_QUEUED", "SESSION_NOT_ACTIVE"]);
+
 /**
  * The session's queue without the platform's reminders. A reminder a round put in a model call it never got the answer to goes back
  * to the queue when that round ends (stopped, failed, or closed after the Home stopped under it); it is the platform's note to that
  * round, not the person's input, so it is taken back wherever the queue is listed or carried into a new round. It is known by the
  * Host's record of the input (`SupplementContext.reminder`, joined by its key and exact text), never by its wording (decision 90).
+ * A session that takes no change (an archived conversation) keeps it, but it is still left out of what is listed or carried.
  */
 export async function withoutQueuedReminders(index: Pick<SessionIndex, "supplements">, session: SessionQueue): Promise<QueuedInput[]> {
   const kept: QueuedInput[] = [];
   for (const input of (await session.inputQueue()).queued) {
     if (input.source !== "app" || !input.key || !index.supplements?.[supplementIdentity(input.key, input.text)]?.reminder) { kept.push(input); continue; }
     await session.withdrawQueuedInput(input.inputId).catch((error: unknown) => {
-      if ((error as { code?: string }).code !== "SESSION_INPUT_NOT_QUEUED") throw error;
+      if (!LEFT_AS_IS.has((error as { code?: string }).code ?? "")) throw error;
     });
   }
   return kept;

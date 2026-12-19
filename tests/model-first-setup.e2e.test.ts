@@ -256,6 +256,33 @@ test("分组选择支持免密钥接入、保留草稿、手动配置、管理�
   assert.equal(restored.provider_id, local.provider_id);
   assert.equal(restored.auth_mode, "none");
   assert.deepEqual(restored.models, local.models);
+
+  // Manual TypeSafe connections can use the service default without adding a model.
+  await click("[data-model-back]");
+  await visible("[data-model-choose]");
+  await click("[data-model-choose]");
+  await click("[data-model-add-provider]");
+  await visible("[data-model-name]");
+  const manualId = await evaluate<string>("document.querySelector('[data-model-detail]').dataset.modelDetail");
+  await evaluate(`(() => {
+    for (const [name, value] of Object.entries({name:"判定服务", "base-url":"https://judge.example.test/v1",
+      "api-format":"typesafe", "api-key":"stand-in-judge-key"})) {
+      const field = document.querySelector('[data-model-' + name + ']');
+      field.value = value;
+      field.dispatchEvent(new Event('input', { bubbles:true }));
+      field.dispatchEvent(new Event('change', { bubbles:true }));
+    }
+  })()`);
+  await click("[data-model-save]");
+  await visible(`[data-model-provider="${manualId}"]`);
+  const manual = (await saved()).find((entry: { provider_id: string }) => entry.provider_id === manualId);
+  assert.equal(manual.api_format, "typesafe");
+  assert.deepEqual(manual.models, [], "the Host can resolve its default without a fabricated ID");
+  await click(`[data-model-provider="${manualId}"]`);
+  await visible("[data-model-add]");
+  assert.equal(await evaluate("document.querySelector('[data-model-api-format]').value"), "typesafe");
+  assert.equal(await evaluate("document.querySelector('[data-model-rows] [data-model-id]')"), null);
+  assert.equal(await evaluate("document.documentElement.outerHTML.includes('stand-in-judge-key')"), false);
 });
 
 test("the templates fit a phone: they wrap, nothing scrolls sideways, and a chosen template fills the form", { timeout: 60_000 }, async t => {

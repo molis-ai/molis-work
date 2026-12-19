@@ -1,4 +1,4 @@
-import { listArg, t as uiText, renderButton, renderCard, renderChoice, renderSettingRow, renderSettingsSection, renderStatusMark, renderSwitch, type MwStatusTone, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, listArg, t as uiText, renderButton, renderCard, renderChoice, renderSettingRow, renderSettingsSection, renderStatusMark, renderSwitch, type MwStatusTone, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   ModelApiFormat,
   ModelProviderCheck,
@@ -234,7 +234,7 @@ function renderProviderList(model: ModelSettingsModel): string {
     const enabled = provider.models.filter(row => row.enabled).map(row => row.display_name ?? row.model_id);
     return `<button type="button" class="model-provider-row" data-model-provider="${p.escape(provider.provider_id)}">
       ${providerMark(model.provider_template_ids?.[provider.provider_id], p.icon("package"))}
-      <span class="model-provider-name">${p.escape(provider.display_name)}<small>${enabled.length ? p.escape(enabled.join(" · ")) : uiText("workbench.settings-models.no-model-turned")}</small></span>
+      <span class="model-provider-name">${p.escape(provider.display_name)}<small>${enabled.length ? p.escape(format.list(enabled)) : uiText("workbench.settings-models.no-model-turned")}</small></span>
       ${renderListStatus(health)}
       ${p.icon("chevron-right")}
     </button>`;
@@ -516,8 +516,8 @@ function renderCredentialField(provider: ModelProviderRecord, hasCredential: boo
 
 function renderModelList(provider: ModelProviderRecord, p: ModelSettingsPrimitives, draft: boolean): string {
   const empty = { model_id: "", enabled: true };
-  const models = draft && !provider.models.length ? [empty] : provider.models;
-  const rows = models.map((model) => renderModelRow(provider.provider_id, model, p, draft)).join("");
+  // The Host supplies a blank row for templates that need an ID. Manual setup can legitimately save no models.
+  const rows = provider.models.map((model) => renderModelRow(provider.provider_id, model, p, draft)).join("");
   return `<section class="model-list" aria-label="${uiText("workbench.settings-models.models-2")}">
     <h3>${draft ? uiText("workbench.settings-models.model-id") : uiText("workbench.settings-models.models-2")}</h3>
     <div class="model-list-body">

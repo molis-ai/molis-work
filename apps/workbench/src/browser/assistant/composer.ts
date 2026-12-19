@@ -120,12 +120,9 @@ export function createComposer({
     if (detail.showUnreadDot) host.lineConversation?.({ unread: true });
     refreshDiscussion();
   }, { signal: session.signal });
-  // A draft carried into a fresh conversation no longer belongs to the work we left.
+  // Switching editors flushes and restores each draft by its own key, even when their words match.
   function startNew() {
-    const from = session.curId, carried = input.value;
-    void Promise.resolve(heading.startNew()).then(() => {
-      if (from && carried.trim() && input.value === carried) void drafts.draftFor(from).write("").catch(() => undefined);
-    });
+    void heading.startNew();
     input.focus();
   }
   /** Only name a destination the person cannot infer from this page. Conversation titles live in the panel header. */
@@ -152,8 +149,9 @@ export function createComposer({
     if (!work) return { open, icon: "sparkles" as const, label: place + (targeting.nextExec !== "assistant" ? choices.executorOffer(targeting.nextExec)?.title || choices.executorIssue() : targeting.nextChar ? targeting.nextChar.title : readText("workbench.common.assistant")),
     };
     const where = work.scope?.project_id !== session.project?.id ? scopeLabel(work.scope, work.scope_title) : "";
-    // With a page in front that takes words, say plainly that this Send goes to the Assistant, not to that page.
-    const to = globalThis.molisBarReceivers?.front() ? readText("workbench.common.assistant") : "";
+    // The next round may have a different Character from the previous round.
+    const to = work.executor.kind === "plugin" ? work.executor.title : choices.chosenCharacter()?.title
+      || (globalThis.molisBarReceivers?.front() ? readText("workbench.common.assistant") : "");
     const destination = work.reply_target ? readText("workbench.assistant-composer.original-comment-title", { title: work.reply_target.title }) : where;
     const label = [to, destination].filter(Boolean).join(" · ");
     return label ? { open, icon: "sparkles" as const, label, reset: startNew, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") } : null;

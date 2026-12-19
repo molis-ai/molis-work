@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ArtifactReference, ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { PluginWiringError, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, PluginWiringError, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MATERIALS_PROVIDER_ID, SYSTEM_MATERIALS_SOURCE, SYSTEM_OUTPUT_SOURCES } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { MemoryPluginConsentLedger, MemoryPluginWiringRepository, PluginInputGraph, consentSubject, type PluginHostLifecycle } from "@molis-ai/molis-work-plugin-runtime";
@@ -159,9 +159,16 @@ test("129-6 a manually installed reader can reapprove only the platform default 
   const { HomeConsentLedger } = await import("@molis-ai/molis-work-app-local-host");
   const f = await openTestHome(t);
   const project = await createPackageProject(f, "Reader");
-  const bundle = codeBundle(undefined, (_files, manifest) => {
-    const reader = consumerManifest();
-    return { ...manifest, ports: reader.ports, process_items: reader.process_items, permissions: [...manifest.permissions, ...reader.permissions] };
+  const bundle = codeBundle(undefined, (files, { plugin_uuid, publisher, entrypoints }) => {
+    // An input port needs a receiver, including when the person has not yet accepted its default wiring.
+    files[PLUGIN_PACKAGE_FILES.entry] = `export default {
+      start() {
+        return { views: [], onUpstreamReady(inputs) {
+          if (!inputs.before?.version_uuid) throw new Error("Expected the before snapshot");
+        } };
+      }
+    };`;
+    return { ...consumerManifest(), plugin_uuid, publisher, entrypoints };
   });
   const id = bundle.payload.manifest.plugin_uuid;
   await project.install(bundle);

@@ -22,7 +22,7 @@ export const pluginCaller = (plugin_id: string, project_id = "p1", install_id = 
  * A Home's observation layer behind its real actions and the kernel's real exit, with the projects a test names. `host` adds what the Host
  * would give the layer beside them (the person's model prices, 75-A).
  */
-export function observationHome(t: TestContext, projects: readonly string[] = ["p1", "p2"], start = "2026-12-01T08:00:00.000Z", host: Pick<ObservationEnvironment, "modelBilling"> = {}) {
+export function observationHome(t: TestContext, projects: readonly string[] = ["p1", "p2"], start = "2026-12-01T08:00:00.000Z", host: Pick<ObservationEnvironment, "modelBilling" | "readableProjects"> = {}) {
   const home = mkdtempSync(join(tmpdir(), "observation-home-")), secrets = new Map<string, string>();
   let clock = Date.parse(start);
   const env: ObservationEnvironment = { platformVersion: "0.test", now: () => new Date(clock), projectClass: id => projects.includes(id) ? "user" : undefined, readableProjects: async () => [...projects], ...host };

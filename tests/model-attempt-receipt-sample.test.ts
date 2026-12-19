@@ -114,6 +114,6 @@ for (const backupFormat of ["openai-chat-completions", "anthropic-messages"] as 
   // 75-A: the same summary says what it cost and what the cache saved, at that price: 8 read at 4 − 0.5, 2 written at 5 instead of 4.
   assert.deepEqual(by.get("a-model")!.cost, { by_currency: [], unknown: 2, local: 0 });
   assert.deepEqual(by.get("b-model")!.cost, anthropic
-    ? { by_currency: [{ currency: "USD", amount: 0.000182, requests: 1, estimated: 1 }], unknown: 0, local: 0 } : { by_currency: [], unknown: 1, local: 0 });
+    ? { by_currency: [{ currency: "USD", amount: 0.000182, requests: 1, estimated: 1, estimated_amount: 0.000182 }], unknown: 0, local: 0 } : { by_currency: [], unknown: 1, local: 0 });
   assert.deepEqual(by.get("b-model")!.cache_saving, anthropic ? { by_currency: [{ currency: "USD", amount: (8 * 3.5 - 2) / 1_000_000, requests: 1 }], unpriced: 0 } : { by_currency: [], unpriced: 0 });
 });

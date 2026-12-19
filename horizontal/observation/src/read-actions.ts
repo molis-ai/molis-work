@@ -147,10 +147,7 @@ export async function handleRecordsQuery(
   input: ObservationQueryInput,
 ): Promise<ObservationQueryOutput> {
   // Read the settings and check the use in one borrow, wait for the scope outside it, then borrow again to read the page.
-  const { stored, effectiveUse } = deps.writer.withDatabaseForAction(db => {
-    const stored = readStoredSettings(db);
-    return { stored, effectiveUse: authorizeObservationUse(caller, input.use, stored) };
-  });
+  const effectiveUse = deps.writer.withDatabaseForAction(db => authorizeObservationUse(caller, input.use, readStoredSettings(db)));
   const scope = await authorizeObservationScope(deps.env, caller, input);
   const projFilter = recordsProjectFilter(scope);
 
@@ -162,6 +159,8 @@ export async function handleRecordsQuery(
 
   const flowOwners = resolveFlowOwners(deps.flowOwners);
   const { collected, recording } = deps.writer.withDatabaseForAction(db => {
+    const stored = readStoredSettings(db);
+    authorizeObservationUse(caller, effectiveUse, stored);
     let maxSeenOccurredAt: string | null = null;
     if (input.after_seq !== undefined && input.after_seq > 0) {
       const prevWhere = projFilter.sql ? `WHERE seq <= ? AND ${projFilter.sql}` : "WHERE seq <= ?";
@@ -230,6 +229,7 @@ export async function handleRecordsQuery(
     });
   }
 
+  if (input.resolve_subjects) deps.writer.withDatabaseForAction(db => authorizeObservationUse(caller, effectiveUse, readStoredSettings(db)));
   return {
     records,
     next_seq,
@@ -299,31 +299,34 @@ async function readEvidence(
     }
   }
 
-  return deps.writer.withDatabaseForAction((db, keys) => records.map(({ row, evidence }) => ({
-    record_id: row.record_id,
-    items: evidence.map((item): ObservationEvidenceItemView => {
-      if (item.ref.kind === "missing") return { role: item.role, status: "missing", reason: item.ref.reason, ref: item.ref };
-      if (item.ref.kind === "owner") return { role: item.role, status: "owner_ref", ref: item.ref, owner_resolvable: owners.get(item)! };
-      // `snapshot`:
-      const hasBlob = db.prepare("SELECT 1 FROM evidence_blobs WHERE digest = ?").get(item.ref.digest) !== undefined;
-      if (!hasBlob) return { role: item.role, status: "missing", reason: "expired", ref: item.ref };
-      try {
-        const text = snapshotText(db, keys, item.ref.digest);
-        if (text === undefined) return { role: item.role, status: "missing", reason: "expired", ref: item.ref };
-        return {
-          role: item.role,
-          status: "available",
-          ref: item.ref,
-          text,
-          media_type: item.ref.media_type,
-          bytes: item.ref.bytes,
-          ...(item.ref.redacted ? { redacted: true as const } : {}),
-        };
-      } catch {
-        return { role: item.role, status: "missing", reason: "not_obtained", ref: item.ref };
-      }
-    }),
-  })), { flushPending: false });
+  return deps.writer.withDatabaseForAction((db, keys) => {
+    authorizeObservationUse(caller, effectiveUse, readStoredSettings(db));
+    return records.map(({ row, evidence }) => ({
+      record_id: row.record_id,
+      items: evidence.map((item): ObservationEvidenceItemView => {
+        if (item.ref.kind === "missing") return { role: item.role, status: "missing", reason: item.ref.reason, ref: item.ref };
+        if (item.ref.kind === "owner") return { role: item.role, status: "owner_ref", ref: item.ref, owner_resolvable: owners.get(item)! };
+        // `snapshot`:
+        const hasBlob = db.prepare("SELECT 1 FROM evidence_blobs WHERE digest = ?").get(item.ref.digest) !== undefined;
+        if (!hasBlob) return { role: item.role, status: "missing", reason: "expired", ref: item.ref };
+        try {
+          const text = snapshotText(db, keys, item.ref.digest);
+          if (text === undefined) return { role: item.role, status: "missing", reason: "expired", ref: item.ref };
+          return {
+            role: item.role,
+            status: "available",
+            ref: item.ref,
+            text,
+            media_type: item.ref.media_type,
+            bytes: item.ref.bytes,
+            ...(item.ref.redacted ? { redacted: true as const } : {}),
+          };
+        } catch {
+          return { role: item.role, status: "missing", reason: "not_obtained", ref: item.ref };
+        }
+      }),
+    }));
+  }, { flushPending: false });
 }
 
 function mergeCoverageEntries(
@@ -390,15 +393,13 @@ export async function handleCoverageGet(
   caller: ActionCallContext,
   input: ObservationCoverageGetInput,
 ): Promise<ObservationCoverageGetOutput> {
-  const stored = deps.writer.withDatabaseForAction(db => {
-    const stored = readStoredSettings(db);
-    authorizeObservationUse(caller, input.use, stored);
-    return stored;
-  });
+  deps.writer.withDatabaseForAction(db => authorizeObservationUse(caller, input.use, readStoredSettings(db)));
   const scope = await authorizeObservationScope(deps.env, caller, input);
   const extraCoverage = resolveExtraCoverage(deps.extraCoverage);
   const flowOwners = resolveFlowOwners(deps.flowOwners);
   return deps.writer.withDatabaseForAction(db => {
+    const stored = readStoredSettings(db);
+    authorizeObservationUse(caller, input.use, stored);
     const covFilter = coverageProjectFilter(scope);
     const recFilter = recordsProjectFilter(scope);
 

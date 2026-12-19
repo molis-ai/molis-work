@@ -1,4 +1,5 @@
 import { TEXT_MODEL_API_FORMATS, isModelPrice, type ModelPrice, type ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { ObservationModelBilling } from "@molis-ai/molis-work-contracts/services/observation";
 import { prologueProtocolFor } from "@molis-ai/molis-work-service-agent-host";
 import { openConfiguredModels } from "./configured-models.js";
@@ -22,7 +23,7 @@ export function modelBillingIn(providers: readonly ModelProviderRecord[], target
     if (target.origin !== undefined && originOf(provider.base_url) !== target.origin) return [];
     const model = provider.models.find(entry => entry.model_id === target.model);
     if (!model) return [];
-    if (provider.auth_mode === "none") return [{ kind: "local" }];
+    if (provider.auth_mode === "none" && onThisMachine(provider.base_url)) return [{ kind: "local" }];
     return [isModelPrice(model.price) ? { kind: "priced", price: model.price } : { kind: "unpriced" }];
   });
   const [first] = answers;
@@ -50,6 +51,10 @@ function readProviders(home: string): readonly ModelProviderRecord[] {
   try { opened = openConfiguredModels(home); } catch { return []; }
   if (!opened) return [];
   try { return opened.store.list(); } catch { return []; } finally { opened.storage.close(); }
+}
+
+function onThisMachine(address: string): boolean {
+  try { return isLoopbackHostname(new URL(address).hostname); } catch { return false; }
 }
 
 function originOf(address: string): string | undefined {

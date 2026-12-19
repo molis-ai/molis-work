@@ -128,9 +128,9 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
   const projects = new Map<string, "user">();
   let seenAnyProject = false;
   const defaultReadableProjects: NonNullable<ObservationEnvironment["readableProjects"]> = async () => {
+    const catalogIds = await ports.catalogProjects?.();
     const open = ports.openProjects?.() ?? [];
     const closing = new Set(open.filter(project => project.state === "closing").map(project => project.project_id));
-    const catalogIds = await ports.catalogProjects?.();
     if (catalogIds !== undefined) {
       return catalogIds.filter(id => !closing.has(id));
     }

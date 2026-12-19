@@ -44,7 +44,7 @@ export const OBSERVATION_BUSINESS_SERVICES: Readonly<Partial<Record<ObservationS
  * What a summary may be split by. `day` follows `time_zone`; `plugin` is the plugin that answered a call or wrote the fact, across its
  * installations, and `provider` the exact installation or system provider; `record_set` is the caller's own sets of records.
  */
-export const OBSERVATION_SUMMARY_GROUPS = ["project", "day", "entry", "run", "role", "prompt", "plugin", "provider", "action", "model", "skill", "record_set"] as const;
+export const OBSERVATION_SUMMARY_GROUPS = ["project", "day", "entry", "run", "role", "prompt", "plugin", "provider", "action", "model", "skill", "mcp", "record_set"] as const;
 export type ObservationSummaryGroupBy = (typeof OBSERVATION_SUMMARY_GROUPS)[number];
 /** At most this many groups come back, the largest (for days, the latest) first; `groups_omitted` says how many more there were. A caller's own sets all come back. */
 export const OBSERVATION_SUMMARY_MAX_GROUPS = 500;
@@ -120,12 +120,18 @@ export interface ObservationModelSummary {
   readonly kinds: Readonly<Record<"first" | "retry" | "fallback" | "unknown", number>>;
   /** Prepared, and never sent: no usage is expected of it. */
   readonly not_sent: number;
+  /** Requests of single-call AI. The rest belong to Agent runs, including compaction. */
+  readonly inference: number;
   /** Requests whose model is not on record; their usage is in the totals and under no model's name. */
   readonly model_unknown: number;
   readonly tokens: {
     /** Input as each provider reports it: some count the cache in it and some beside it, so it is not comparable across providers. */
     readonly input: ObservationKnownSum;
     readonly prompt: ObservationKnownSum;
+    /** Input outside the cache. The hit rate uses only requests with BOTH an input total and a known cache read. */
+    readonly ordinary: ObservationKnownSum;
+    readonly matched_prompt: ObservationKnownSum;
+    readonly matched_read: ObservationKnownSum;
     readonly output: ObservationKnownSum;
     readonly cache_read: ObservationKnownSum;
     readonly cache_write: ObservationKnownSum;
@@ -134,7 +140,7 @@ export interface ObservationModelSummary {
    * What the requests cost: the provider's own amount, else the Runtime's estimate at the person's price when it was sent. `local` requests
    * went to a model on this machine and cost nothing; `unknown` is every other request with no amount.
    */
-  readonly cost: { readonly by_currency: readonly { readonly currency: string; readonly amount: number; readonly requests: number; readonly estimated: number }[]; readonly unknown: number; readonly local: number };
+  readonly cost: { readonly by_currency: readonly { readonly currency: string; readonly amount: number; readonly requests: number; readonly estimated: number; readonly estimated_amount: number }[]; readonly unknown: number; readonly local: number };
   /**
    * What the prompt cache saved, at each model's price in the settings now: cache reads at the input price less the cache-read price, less
    * what cache writes cost above the input price (75-A). Only tokens a provider reported or the Runtime estimated count. `unpriced` is the
@@ -171,6 +177,8 @@ export interface ObservationSummaryTotals {
 
 export interface ObservationSummaryGroup extends ObservationSummaryTotals {
   readonly key: string;
+  /** Distinct rounds that started with this role or prompt, including a single-call prompt only once across retries. */
+  readonly starts?: number;
   /** Which installation's or provider's action this group is; only with `group_by: "action"`. */
   readonly provider_id?: string;
 }

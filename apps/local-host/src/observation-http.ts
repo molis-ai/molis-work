@@ -67,6 +67,11 @@ export async function handleObservationHttp(
         if (pluginPageRequest(request)) {
           throw new ActionError("actions.forbidden", "Plugin pages cannot manage personal observations", { text_key: "common.error.forbidden" });
         }
+        // The panel can never use the person's always-on lookback or the evaluation switch.
+        if (pathname === "/api/observation/summary" &&
+          (!body || body.use !== "statistics" || !body.since || !body.until || body.include_simulated || body.source_classes || body.replay_id)) {
+          throw new ActionError("actions.input_invalid", "Usage requires its own consent, a window and real records", { text_key: "common.error.invalid" });
+        }
         const actions = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, {
           signal: controller.signal,
           user_action: () => ({

@@ -6943,7 +6943,7 @@
     "workbench.model-provider-setup.service-denied-model-permission-status": "服务拒绝了这次请求（{status}），这个 Key 可能没有这个模型的权限。换一个模型，或到服务商那里开通后再试。",
     "workbench.model-provider-setup.service-says-quota-used-up-status": "服务说账户额度用完了（{status}）。到服务商那里充值或提高额度后再试。",
     "workbench.model-provider-setup.error.model-fields": "每个模型都要有名称，且不能重名。窗口和输出上限请填正整数，压缩比例请填 {minimum} 到 {maximum} 之间的整数。",
-    "workbench.model-price.changed": "模型或单价已经变了。请在模型设置里核对后再填。",
+    "workbench.model-price.changed": "模型设置已更改。请刷新页面，核对后重试。",
     "workbench.model-price.per-million": "每百万 token 的单价",
     "workbench.model-price.currency": "币种",
     "workbench.model-price.input": "输入",

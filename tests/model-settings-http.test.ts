@@ -39,7 +39,7 @@ test("模型设置经正式 HTTP 保存、验证、重开与隔离，凭据不�
     const mutate = (body: unknown, method = "POST", authorized = true) => fetch(origin + "/api/settings/models/minimax", {
       method, headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(),
         ...(authorized ? { "x-molis-work-control-token": controlToken } : {}) },
-      ...(method === "DELETE" ? {} : { body: JSON.stringify(body) }),
+      ...(body === null ? {} : { body: JSON.stringify(body) }),
     });
     assert.equal((await mutate(record, "POST", false)).status, 403);
     assert.equal((await mutate({ ...record, base_url: "https://username:password@example.com" })).status, 400);
@@ -84,6 +84,8 @@ test("模型设置经正式 HTTP 保存、验证、重开与隔离，凭据不�
     assert.equal((await fill({ ...blank, updated_at: "old" }, price)).status, 400);
     assert.equal((await fill(blank, price)).status, 200);
     assert.equal((await mutate({ ...record, expected_updated_at: first.updated_at })).status, 400, "an older form cannot silently erase the price");
+    assert.equal((await mutate({ expected_updated_at: blank.updated_at }, "DELETE")).status, 400, "an older form cannot remove a newly priced provider");
+    assert.equal((await mutate({ expected_updated_at: null }, "DELETE")).status, 400);
     assert.deepEqual((await choices())[0].price, price);
     const beforeRestart = await (await fetch(origin + "/api/settings/models")).json();
     assert.equal(beforeRestart.health[0].status, "ready");
@@ -113,6 +115,16 @@ test("模型设置经正式 HTTP 保存、验证、重开与隔离，凭据不�
     assert.deepEqual(reopened.providers[0].models[0].price, price);
     const otherOrigin = await start("b");
     assert.deepEqual((await (await fetch(otherOrigin + "/api/settings/models")).json()).providers, []);
+    assert.equal((await mutate({ expected_updated_at: reopened.providers[0].updated_at }, "DELETE")).status, 200);
+    const undo = { ...priced, expected_updated_at: null };
+    assert.equal((await mutate(undo)).status, 200);
+    assert.deepEqual((await choices())[0].price, price);
+    assert.equal((await mutate(null, "DELETE")).status, 200);
+    assert.equal((await mutate({ ...record, display_name: "重建的服务商" })).status, 200);
+    assert.equal((await mutate(undo)).status, 400, "undo cannot replace another provider created under the same ID");
+    const replacement = (await (await fetch(origin + "/api/settings/models")).json()).providers[0];
+    assert.equal(replacement.display_name, "重建的服务商");
+    assert.equal(replacement.models[0].price, undefined);
     assert.equal((await mutate(null, "DELETE")).status, 200);
     assert.deepEqual((await (await fetch(origin + "/api/settings/models")).json()).providers, []);
   } finally {

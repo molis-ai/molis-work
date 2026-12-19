@@ -226,8 +226,9 @@ export class ModelProviderStore {
     if (input.models?.some(model => model.price !== undefined && !isModelPrice(model.price))) {
       throw modelProviderErrors.invalid("Invalid model price", { key: "workbench.model-provider-setup.error.model-price" });
     }
-    const at = this.#now().toISOString();
     const existing = this.get(input.provider_id);
+    // Usage and the model form compare this version even when the two writes fall in the same millisecond.
+    const at = new Date(Math.max(this.#now().getTime(), existing ? Date.parse(existing.updated_at) + 1 : 0)).toISOString();
     const promptCache = input.prompt_cache ?? existing?.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE;
     if (!PROMPT_CACHE_MODES.includes(promptCache)) {
       throw modelProviderErrors.invalid("Invalid prompt cache mode", { key: "common.error.invalid" });

@@ -37,6 +37,23 @@ async function fixture() {
   return { directory, db, secrets, store: new ModelProviderStore({ db, secrets }) };
 }
 
+test("补单价与打开的模型表单相隔不到一毫秒也会改变版本", async () => {
+  const item = await fixture();
+  try {
+    const store = new ModelProviderStore({ db: item.db, secrets: item.secrets, now: () => new Date("2026-12-19T10:00:00Z") });
+    const model = { model_id: "example", enabled: true };
+    const initial = store.upsert({ provider_id: "fast", display_name: "Fast", base_url: "https://example.com",
+      api_format: "anthropic-messages", models: [model] });
+    const priced = store.upsert({ ...initial, models: [{ ...model, price: { currency: "USD", input: 1, output: 2 } }] });
+    assert.equal(priced.created_at, initial.created_at);
+    assert.ok(priced.updated_at > initial.updated_at);
+    assert.equal(store.get("fast")?.updated_at, priced.updated_at);
+  } finally {
+    item.db.close();
+    await rm(item.directory, { recursive: true, force: true });
+  }
+});
+
 test("密钥从不进表：行里只有一个指向密钥库的引用", async () => {
   const item = await fixture();
   try {

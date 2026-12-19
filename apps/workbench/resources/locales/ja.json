@@ -6803,7 +6803,7 @@
     "workbench.model-provider-setup.service-denied-model-permission-status": "サービスがこのリクエストを拒否しました（{status}）。このキーにこのモデルの権限がない可能性があります。別のモデルを選ぶか、提供元で利用を有効にしてからお試しください。",
     "workbench.model-provider-setup.service-says-quota-used-up-status": "アカウントの利用枠を使い切ったとサービスが応答しました（{status}）。提供元で利用枠を追加してからお試しください。",
     "workbench.model-provider-setup.error.model-fields": "モデル名は空欄や重複がないようにしてください。コンテキストと出力の上限は正の整数、圧縮率は {minimum} から {maximum} までの整数で入力してください。",
-    "workbench.model-price.changed": "モデルまたは単価が変わりました。モデル設定を確認してから入力してください。",
+    "workbench.model-price.changed": "モデル設定が変更されました。ページを更新して内容を確認してから、もう一度お試しください。",
     "workbench.model-price.per-million": "100万トークンあたりの単価",
     "workbench.model-price.currency": "通貨",
     "workbench.model-price.input": "入力",

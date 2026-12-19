@@ -89,7 +89,7 @@ export async function handleModelSettingsHttp(
       if (typeof body.display_name !== "string" || typeof body.base_url !== "string"
         || !ALL_MODEL_API_FORMATS.includes(String(body.api_format) as ModelApiFormat)
         || typeof body.enabled !== "boolean" || !Array.isArray(body.models)
-        || (body.expected_updated_at !== undefined && typeof body.expected_updated_at !== "string")
+        || (body.expected_updated_at !== undefined && body.expected_updated_at !== null && typeof body.expected_updated_at !== "string")
         || (body.prompt_cache !== undefined && !["off", "best-effort", "required"].includes(String(body.prompt_cache)))
         || (body.auth_mode !== undefined && !["key", "none"].includes(String(body.auth_mode)))
         || (body.thinking !== undefined && !isModelThinkingMode(body.thinking))
@@ -121,7 +121,7 @@ export async function handleModelSettingsHttp(
         provider_id: providerId, api_key: typeof body.api_key === "string" ? body.api_key.trim() : "",
         connection_id: typeof body.connection_id === "string" ? body.connection_id.trim() : "",
         check_connection: body.check_connection === true,
-        ...(typeof body.expected_updated_at === "string" ? { expected_updated_at: body.expected_updated_at } : {}),
+        ...(body.expected_updated_at === undefined ? {} : { expected_updated_at: body.expected_updated_at }),
         input: {
           provider_id: providerId, display_name: body.display_name as string, base_url: body.base_url as string,
           api_format: body.api_format as ModelApiFormat, enabled: body.enabled as boolean,
@@ -147,7 +147,11 @@ export async function handleModelSettingsHttp(
       const [health] = result.health ? withModelChecks(homeDirectory, [result.provider], [result.health]) : [];
       sendLocalWebJson(response, 200, { ...result, ...(health ? { health } : {}), checked: selection !== null });
     } else if (request.method === "DELETE" && providerId && !match[2]) {
-      sendLocalWebJson(response, 200, await withCatalog({ homeDirectory }, (catalog) => removeModelProvider(catalog, homeDirectory, providerId)));
+      const { expected_updated_at } = await readLocalWebBody(request);
+      if (expected_updated_at !== undefined && typeof expected_updated_at !== "string") {
+        throw modelSettingsErrors.settings_invalid("Invalid provider version", { key: "workbench.model-settings-http.provider-form-invalid" });
+      }
+      sendLocalWebJson(response, 200, await withCatalog({ homeDirectory }, (catalog) => removeModelProvider(catalog, homeDirectory, providerId, expected_updated_at)));
     } else {
       writeLocalJson(response, 405, { error: "Method not allowed" });
     }

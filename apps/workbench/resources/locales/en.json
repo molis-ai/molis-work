@@ -7373,7 +7373,7 @@
     "workbench.model-provider-setup.service-denied-model-permission-status": "The service refused this request ({status}); this key may not have access to this model. Pick another model, or enable access with the provider, then try again.",
     "workbench.model-provider-setup.service-says-quota-used-up-status": "The service says the account's quota is used up ({status}). Top up or raise the limit with the provider, then try again.",
     "workbench.model-provider-setup.error.model-fields": "Give each model a unique name. Use positive whole numbers for the context and output limits, and a whole number from {minimum} to {maximum} for the compression percentage.",
-    "workbench.model-price.changed": "The model or its price changed. Check the model settings before entering a price.",
+    "workbench.model-price.changed": "The model settings changed. Refresh and review them before trying again.",
     "workbench.model-price.per-million": "Price per million tokens",
     "workbench.model-price.currency": "Currency",
     "workbench.model-price.input": "Input",

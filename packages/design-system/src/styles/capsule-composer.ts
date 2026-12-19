@@ -24,14 +24,11 @@ const LONE = `[data-receiver="page"] ${IN}:has(.mw-composer__controls > .mw-sele
 
 export const CAPSULE_COMPOSER_STYLES = `
   :is(${DOCK}, .work-line-slot) { --capsule-pad: 9px; --capsule-h: 38px; --capsule-gap: 8px; --bar-circle-size: var(--capsule-h); --capsule-radius: calc(var(--capsule-h) / 2); }
-  ${DOCK} { --capsule-state: 0px; --capsule-key: 0px; --capsule-shadow: var(--lift-2); position: relative; min-width: 0; border-radius: 22px; }
-  /* The workbench can move the paper's edge without stretching the text or any of the keys. */
-  ${DOCK}:not(:has(> .mw-capsule__paper)), ${DOCK} > .mw-capsule__paper { background: var(--paper); box-shadow: var(--capsule-shadow); transition: box-shadow var(--dur-hover) var(--ease-quint); }
-  ${DOCK} > .mw-capsule__paper { position: absolute; inset: 0; z-index: -1; border-radius: inherit; transform-origin: right center; pointer-events: none; }
+  ${DOCK} { --capsule-state: 0px; --capsule-key: 0px; position: relative; min-width: 0; border-radius: 22px; background: var(--paper); box-shadow: var(--lift-2); transition: box-shadow var(--dur-hover) var(--ease-quint); }
   ${DOCK}:not([data-child-record]):has(> .assistant-composer > .mw-composer[data-rest]):not(:has(> ${ROWS}:not([hidden]))) { border-radius: calc(var(--capsule-radius) + var(--capsule-pad)); }
-  ${DOCK}:has(${BOX}:focus-within) { --capsule-shadow: 0 0 0 1.35px color-mix(in srgb, var(--accent) 50%, transparent), 0 5px 24px -7px color-mix(in srgb, var(--accent) 18%, transparent); }
-  ${DOCK}:has(${BOX}[data-dropping]) { --capsule-shadow: 0 0 0 2px var(--accent), var(--lift-2); }
-  ${DOCK}:has(${IN}[data-state="failed"]) { --capsule-shadow: 0 0 0 1.35px color-mix(in srgb, var(--red) 55%, transparent), var(--lift-2); }
+  ${DOCK}:has(${BOX}:focus-within) { box-shadow: 0 0 0 1.35px color-mix(in srgb, var(--accent) 50%, transparent), 0 5px 24px -7px color-mix(in srgb, var(--accent) 18%, transparent); }
+  ${DOCK}:has(${BOX}[data-dropping]) { box-shadow: 0 0 0 2px var(--accent), var(--lift-2); }
+  ${DOCK}:has(${IN}[data-state="failed"]) { box-shadow: 0 0 0 1.35px color-mix(in srgb, var(--red) 55%, transparent), var(--lift-2); }
   /* What the next Send carries, and the next steps: rows over the words that give way as soon as there is none. */
   ${DOCK} > ${ROWS} { padding: 10px 12px 0; overflow: hidden; }
   ${DOCK} > ${ROWS}[hidden] { display: none; }

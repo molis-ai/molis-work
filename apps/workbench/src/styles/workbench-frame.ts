@@ -158,6 +158,7 @@ ${BAR} .mw-bar-tools{grid-column:3;grid-row:1;box-sizing:border-box;justify-cont
 /* The one input: the circle that says how things stand at its start, the words, what to bring, send. */
 ${BAR} .work-line-slot{grid-column:2;grid-row:1;position:relative;min-width:0;display:flex;align-items:end;container:work-input / inline-size}
 ${BAR} .work-line-input{position:relative;flex:1;min-width:0}
+${BAR} .work-line-paper{position:absolute;inset:0;z-index:-1;border-radius:inherit;transform-origin:right center;pointer-events:none}
 /* Both controls share the original grid track. The send key stays put as the left edge of the input moves. */
 ${BAR} .mw-return-bar{
   flex:none;margin:0 10px 8px 0;
@@ -172,21 +173,28 @@ ${BAR} .mw-return-bar{
   ${BAR} .mw-return-bar [data-return-bar-back]{padding-inline:10px 8px;gap:4px}
   ${BAR} .mw-return-bar [data-slot=button-label]{display:none}
 }
-@container work-input (355px <= width <= 520px){
+@container work-input (366px <= width <= 520px){
   ${BAR} .mw-return-bar [data-return-bar-back]::after{content:attr(data-return-short)}
 }
 @container work-input (max-width:420px){
   ${BAR} .mw-return-bar{margin-right:6px}
 }
-@container work-input (width < 355px){
+@container work-input (width < 366px){
   ${BAR} .mw-return-bar [data-return-bar-back]{width:44px;padding:0}
 }
-/* With less than a phone's full line left, put the words and More above the four fixed keys.
-   A receiver or split send already has its own multi-row layout in capsule-composer. */
+/* Keep the full row of touch targets even when the split send leaves no room for the words. */
+@container work-input (width < 345px){
+  ${BAR} .mw-return-bar{margin-bottom:6px}
+  ${BAR} .mw-return-bar__actions{flex-direction:column}
+  ${BAR} .mw-return-bar__actions > .mw-btn{border-radius:22px}
+  ${BAR} .mw-return-bar [data-return-bar-stay]{padding:0}
+  ${BAR} .mw-return-bar [data-return-bar-stay]::before{left:15px;top:0;width:14px;height:1px}
+}
 @container mw-composer (width < 298px){
-  ${BAR} .work-line-input .mw-composer__box:not(:has(.mw-composer__to,.mw-btn-group,.work-item-pill:not([hidden]))){
-    > .mw-composer__text{grid-area:5 / 1 / 6 / 8;padding:0 8px}
-    .mw-composer__more{grid-area:5 / 8;justify-self:end}
+  ${BAR} .mw-return-bar:not([inert]) + .work-line-input .assistant-composer .mw-composer__box:not(:has(.mw-composer__to,.work-item-pill:not([hidden]))){
+    > .mw-composer__text{grid-area:5 / 1 / 6 / -1;padding:0 8px}
+    &:has(.mw-composer__more) > .mw-composer__text{grid-column-end:-2}
+    .mw-composer__more{grid-area:5 / -2;justify-self:end}
   }
 }
 @media (max-width:600px),(pointer:coarse){${BAR} .mw-return-bar{margin-bottom:6px}}

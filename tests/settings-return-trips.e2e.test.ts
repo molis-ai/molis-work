@@ -279,7 +279,7 @@ test("DRT-20 the return slides in and out within the original line, keeping Send
     const slot = document.querySelector('[data-work-line-slot]'), bar = slot.querySelector('[data-return-bar]');
     const rect = selector => slot.querySelector(selector).getBoundingClientRect();
     window.readLine = () => {
-      const input = rect('.mw-capsule__paper'), chip = rect('.mw-return-bar__paper');
+      const input = rect('.work-line-paper'), chip = rect('.mw-return-bar__paper');
       return { left: chip.left, right: input.right, input: input.left, width: chip.width, state: rect('[data-work-state]').left, send: rect('[data-composer-send]').left };
     };
     window.samples = [];
@@ -334,11 +334,13 @@ async function checkInputWidths(browser: Browser, language: "zh" | "en") {
     const box = s => root.querySelector(s).getBoundingClientRect();
     const holder = root.getBoundingClientRect(), bar = box('[data-settings-return-bar]'), composer = box('[data-assistant-island]');
     const back = box('[data-return-bar-back]'), stay = box('[data-return-bar-stay]');
-    const misses = ['[data-return-bar-back]', '[data-return-bar-stay]', '[data-work-state]', '.work-expand', '[data-composer-more]', '[data-composer-add]', '[data-composer-send]'].filter(s => {
+    const targets = ['[data-return-bar-back]', '[data-return-bar-stay]', '[data-work-state]', '.work-expand', '[data-composer-add]', '[data-composer-send]'];
+    for (const s of ['[data-composer-more]', '[data-compose-menu-toggle]', '[data-composer-stop]']) if (root.querySelector(s)) targets.push(s);
+    const misses = targets.filter(s => {
       const b = box(s);
       return b.left < holder.left-1 || b.right > holder.right+1 || !root.querySelector(s).contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
     });
-    return { aligned: Math.abs(holder.left-bar.left)<1 && Math.abs(holder.right-composer.right)<1 && back.right<=stay.left+1 && stay.right<=bar.right+1 && bar.right<composer.left,
+    return { aligned: Math.abs(holder.left-bar.left)<1 && Math.abs(holder.right-composer.right)<1 && (back.right<=stay.left+1 || back.bottom<=stay.top+1) && stay.right<=bar.right+1 && bar.right<composer.left,
       back: back.width, stay: stay.width, input: box('.assistant-composer .mw-composer__input').width, misses };
   })()`);
   for (const theme of ["light", "dark"] as const) {
@@ -366,7 +368,16 @@ test("DRT-20 the return and dismissal share the input width, with no banner in t
   assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-back]').getAttribute('aria-label')"), "返回 Schedule");
   assert.match(await browser.evaluate<string>("document.querySelector('[data-return-bar-back]').getAttribute('aria-description')"), /配好模型后自动回去。你写的都还在/u);
   await checkInputWidths(browser, "zh");
+  const input = "[data-assistant-composer] .mw-composer__input";
+  const add = "[data-assistant-composer] [data-composer-add]";
+  await browser.click(input);
+  await browser.command("Input.insertText", { text: "你好" }, browser.sessionId);
+  await browser.click(add);
+  await browser.waitFor("document.querySelector('[data-composer-add][aria-expanded=true] + [data-compose-menu]')?.checkVisibility()");
+  for (const type of ["keyDown", "keyUp"]) await browser.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape" }, browser.sessionId);
+  await browser.waitFor("document.querySelector('[data-assistant-composer] [data-composer-add]')?.getAttribute('aria-expanded') === 'false'");
   await browser.click(staySelector);
+  assert.equal(await browser.evaluate(`document.querySelector('${input}').value`), "你好");
   await source.waitFor("window.went !== undefined", 15_000);
   assert.deepEqual(await went(source), { status: "not_ready", carry: CARRY });
   assert.equal(await trips(), "");

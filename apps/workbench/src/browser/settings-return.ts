@@ -137,9 +137,10 @@ function paintReturnBar(bar: HTMLElement, trip: ReturnTrip | null, name: string 
 /** Lay out the row once. Only the two backgrounds stretch; the text, caret and keys keep their own shape. */
 function slideReturn(bar: HTMLElement, change: () => void) {
   const slot = bar.parentElement;
-  const input = slot?.querySelector<HTMLElement>(".mw-capsule__paper");
+  const dock = slot?.querySelector<HTMLElement>("[data-assistant-island]");
+  const input = dock?.querySelector<HTMLElement>(".work-line-paper");
   const chip = bar.querySelector<HTMLElement>(".mw-return-bar__paper");
-  if (!slot || !input || !chip || document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if (!slot || !dock || !input || !chip || document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches) {
     change();
     return;
   }
@@ -149,15 +150,18 @@ function slideReturn(bar: HTMLElement, change: () => void) {
   const timing = { id: "settings-return", duration: motionDuration(), easing: motionCurve() };
   change();
   // Reversing partway through a slide starts from the visible edges, including after a fast dismissal.
-  for (const node of [bar, chip, input, ...moving]) {
+  for (const node of [bar, chip, dock, input, ...moving]) {
     for (const animation of node.getAnimations()) if (animation.id === timing.id) animation.cancel();
   }
   const to = input.getBoundingClientRect().width, width = bar.getBoundingClientRect().width;
   if (!from || !to || !width) return;
   const shift = Array.from(moving, (node, i) => left[i] - node.getBoundingClientRect().left);
+  // Lend the real capsule's current colour and focus ring to the moving layer for this slide only.
+  const { backgroundColor, boxShadow } = getComputedStyle(dock);
   if (bar.inert) bar.animate([{ visibility: "visible" }, { visibility: "visible" }], timing);
   chip.animate([{ transform: `scaleX(${shown / width})` }, { transform: `scaleX(${bar.inert ? 0 : 1})` }], timing);
-  input.animate([{ transform: `scaleX(${from / to})` }, { transform: "none" }], timing);
+  dock.animate({ backgroundColor: ["transparent", "transparent"], boxShadow: ["none", "none"] }, timing);
+  input.animate([{ backgroundColor, boxShadow, transform: `scaleX(${from / to})` }, { backgroundColor, boxShadow, transform: "none" }], timing);
   moving.forEach((node, i) => {
     const x = shift[i];
     if (Math.abs(x) < .5) return;

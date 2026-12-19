@@ -1,6 +1,6 @@
 {
   "revision": "350be47f706b2519c240bcee637e7b701b8d83b1",
-  "generatedAt": "2026-12-19T09:30:41Z",
+  "generatedAt": "2026-12-19T09:32:11Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -9967,6 +9967,10 @@
     {
       "number": 3485,
       "title": "精简助理输入栏，移除重复的会话标题并合并右侧操作"
+    },
+    {
+      "number": 3487,
+      "title": "fix(desktop): 让 macOS 红黄绿按钮与工作台顶栏对齐"
     }
   ]
 }

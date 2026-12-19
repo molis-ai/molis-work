@@ -643,10 +643,15 @@ test("G1 an installed OAuth code method without PKCE is refused and holds nothin
   const bare = manifestOf("d18e1e0a-c270-474b-867d-7b3895deae40", [service("oauth-bare", { auth: { methods: [{ kind: "oauth" } as never] } })], [{ integration_id: "oauth-bare", kind: "source", service_id: "oauth-bare" }]);
   assert.throws(() => parsePluginManifest(bare), declarationRefusal(/要把授权流程写成数据/u));
   assert.equal(registry.oauthOwner("oauth-bare"), undefined);
-  // The Host's own build may carry the flow: it is enabled, and is the owner with its install and declared method.
-  await startFixture(registry, fixturePlugin("6b2b9268-7a31-459a-9d93-0f721e4c96d6", [service("asana", { origins: ["https://app.asana.com"], auth: { methods: [flow] } })], []));
+  // Keep the same method for both installations. Only the test release's listed package is confirmed.
+  const packageWithFlow = (id: string) => fixturePlugin(id, [service("asana", { origins: ["https://app.asana.com"], auth: { methods: [flow] } })], []);
+  await assert.rejects(startFixture(registry, packageWithFlow("6b2b9268-7a31-459a-9d93-0f721e4c96d6")), restriction);
+  assert.equal(registry.oauthOwner("asana"), undefined);
+  const listed = PREINSTALLED_LIST.find(item => item.manifest.connection_services?.some(service => service.service_id === "asana"));
+  assert.ok(listed);
+  await startFixture(registry, packageWithFlow(listed.plugin_uuid));
   const owner = registry.oauthOwner("asana");
-  assert.equal(owner?.plugin_id, "6b2b9268-7a31-459a-9d93-0f721e4c96d6");
+  assert.equal(owner?.plugin_id, listed.plugin_uuid);
   assert.ok(owner?.install_id);
   assert.deepEqual(owner?.method, flow);
 });

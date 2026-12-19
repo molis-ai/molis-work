@@ -1514,7 +1514,7 @@ test("UPP-21 sweep does not stop an instance with pending start waiters, and sto
 // UPP-05, G3 (decisions 66 and 88 D13): a plugin's library is one partition's, so no shipped plugin keeps a `project_id` in a table of its own.
 // Read from the tables its declaration really makes; a query that still narrowed by that column could not be prepared over them.
 test("UPP-05 S-partition-isolation no shipped plugin's partition library has a project_id column", () => {
-  const libraries = PLATFORM_PLUGIN_REGISTRATIONS.flatMap(({ package_name, manifest }) => manifest.databases?.partition ? [{ package_name, declared: manifest.databases.partition }] : []);
+  const libraries = PLATFORM_PLUGIN_REGISTRATIONS.flatMap(({ plugin_uuid, manifest }) => manifest.databases?.partition ? [{ package_name: `${manifest.name} (${plugin_uuid})`, declared: manifest.databases.partition }] : []);
   assert.ok(libraries.length > 0, "the shipped plugins declare partition libraries");
   for (const { package_name, declared } of libraries) {
     const db = new DatabaseSync(":memory:");

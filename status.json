@@ -1,6 +1,6 @@
 {
   "revision": "c5f24e6f590bfe3c72105ecb62cba5f796935df8",
-  "generatedAt": "2026-12-19T17:53:33Z",
+  "generatedAt": "2026-12-19T18:05:37Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -9958,6 +9958,10 @@
     {
       "number": 3510,
       "title": "fix(workbench): 缺模型提示移到输入框上方，修复再次发送留白并统一设置按钮间距"
+    },
+    {
+      "number": 3513,
+      "title": "docs(roadmap): 62-4B-2 校准范围并分六片，117-2、124-2 按分片接续"
     }
   ]
 }

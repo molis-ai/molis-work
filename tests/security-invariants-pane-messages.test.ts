@@ -120,6 +120,68 @@ function bridge(name: "messages" | "context", globals: Record<string, unknown>) 
   return vm.runInNewContext(script + "\nbridge", { ...globals, crypto, CustomEvent });
 }
 
+/** A main page's message side (`pageMessages`) as a framed page's port and the workbench document see it (CUI-11 readings). */
+function readingParent(side: boolean) {
+  const opened: Array<{ target?: { preview?: Record<string, unknown> & { origin?: { signal: AbortSignal; back: () => void } } } }> = [];
+  const posted: string[] = [], forwarded: string[] = [], focused: string[] = [];
+  const scope = { visible: true, alive: true, listen: () => () => {} };
+  const { pageMessages } = bridge("messages", { AbortController, location: { origin: ORIGIN }, window: {},
+    parent: { postMessage: (message: unknown) => forwarded.push(JSON.stringify(message)) },
+    document: { dispatchEvent: (event: { type: string; detail: (typeof opened)[number] }) => (event.type === "molis:side-open" && opened.push(event.detail), true) } });
+  const page = pageMessages({ postMessage: (message: unknown) => posted.push(JSON.stringify(message)) }, scope, "pages", side, {}, { focus: () => focused.push("frame") }) as
+    ((message: unknown) => void) & { endReading(reading: unknown): void; endAll(): void };
+  const open = (reading: unknown) => page({ type: "molis:side-open", tab: "files", target: { preview: { title: "原件", text: "一\n二", reading } } });
+  return { page, open, opened, posted, forwarded, focused, scope };
+}
+
+test("S-30 CUI-11 a framed page's reading comes back once and only to its own port; a page or a frame ends only its own readings", () => {
+  const { page, open, opened, posted, focused, scope } = readingParent(false);
+  open(1);
+  const first = opened[0]!.target!.preview!;
+  assert.equal("reading" in first, false, "the number never reaches the panel as a field");
+  first.origin!.back();
+  assert.deepEqual(posted, [JSON.stringify({ type: "side-reading-back", reading: 1 })]);
+  assert.deepEqual(focused, ["frame"]);
+  first.origin!.back();
+  assert.equal(posted.length, 1, "a reading comes back once");
+  open(2); open(2);
+  assert.equal(opened[2]!.target!.preview!.origin, undefined, "a number already reading names nothing new");
+  const second = opened[1]!.target!.preview!.origin!;
+  page.endReading("2"); page.endReading(3);
+  assert.equal(second.signal.aborted, false, "only the page's own whole number ends a reading");
+  page.endReading(2);
+  assert.equal(second.signal.aborted, true);
+  second.back();
+  assert.equal(posted.length, 1, "an ended reading sends nothing");
+  open(4);
+  const fourth = opened[3]!.target!.preview!.origin!;
+  page.endAll();
+  assert.equal(fourth.signal.aborted, true, "the frame went away: its readings end");
+  open(5);
+  (scope as { alive: boolean }).alive = false;
+  opened[4]!.target!.preview!.origin!.back();
+  assert.equal(posted.length, 1, "a frame no longer alive is not written to");
+  // Another mount's parent keeps its own readings: this frame cannot end them.
+  const other = readingParent(false);
+  other.open(1);
+  page.endReading(1);
+  assert.equal(other.opened[0]!.target!.preview!.origin!.signal.aborted, false);
+});
+
+test("S-30 CUI-11 a reading number that is not a whole number, or from a side tool, gets no way back", () => {
+  const main = readingParent(false);
+  for (const reading of ["1", 1.5, -0.5, null, { back: 1 }]) main.open(reading);
+  for (const shown of main.opened) {
+    assert.equal(shown.target!.preview!.origin, undefined);
+    assert.equal("reading" in shown.target!.preview!, false);
+  }
+  const side = readingParent(true);
+  side.open(1);
+  assert.equal(side.opened.length, 0, "a side tool's request goes to the page around it");
+  assert.equal(side.forwarded[0]!.includes("reading"), false);
+  assert.equal(side.forwarded[0]!.includes("origin"), false);
+});
+
 test("S-30 a side command returns once to the requesting tool, never across copies or a move before the next paint", () => {
   const entries = ["notes", "review"].map(sideTool => ({
     dataset: { sideTool, sideContextOwner: "pages", sideContextSurface: "pages" },

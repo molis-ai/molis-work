@@ -90,7 +90,7 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
   library: ({ capabilities }) => capabilities?.library() ?? "",
   "judgment-rules": ({ primitives: { readText, escapeHtml } }) => renderFunctionsWorkbench({ primitives: { escape: escapeHtml, text: readText } }),
   // 服务连接, with 网页搜索 as one of its sections.
-  connectors: ({ view, primitives: { readText, escapeHtml, icon, currentLocale } }) => renderConnectorsSettings(view, { readText, escapeHtml, icon,
+  connectors: ({ view, primitives: { readText, escapeHtml, icon } }) => renderConnectorsSettings(view, { readText, escapeHtml, icon,
     networkDocHref: NETWORK_DOC_HREF, webSearch: renderWebSearchSection(view.web_search) }),
   authorizations: ({ view, contextProject }) => renderAuthorizationSettings(view.projects, contextProject?.project_id ?? null, view.show_project_approval_rules),
   history: ({ capabilities }) => capabilities?.history() ?? "",

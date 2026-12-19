@@ -8,9 +8,15 @@ use objc2_app_kit::{NSView, NSWindow, NSWindowButton};
 use objc2_foundation::NSPoint;
 use tauri::{Manager, WebviewWindow};
 
-/// Same leading inset as the initial window in tauri.conf.json.
-const INSET_X: f64 = 16.0;
 const DEFAULT_BUTTON_GAP: f64 = 20.0;
+
+#[cfg(target_os = "macos")]
+pub fn install(window: &WebviewWindow) {
+    use tauri::Listener;
+    pin_macos(window, None);
+    let handle = window.app_handle().clone();
+    window.listen("molis:titlebar-resized", move |_| pin_from_handle(&handle));
+}
 
 pub fn pin_from_handle(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -38,14 +44,14 @@ pub fn pin_main_traffic_lights(window: &WebviewWindow, zoom: Option<f64>) {
                     return;
                 };
                 let window = main.clone();
-                let _ = main.run_on_main_thread(move || pin_macos(&window, center));
+                let _ = main.run_on_main_thread(move || pin_macos(&window, Some(center)));
             },
         );
     }
 }
 
 #[cfg(target_os = "macos")]
-fn pin_macos(window: &WebviewWindow, center: f64) {
+fn pin_macos(window: &WebviewWindow, center: Option<f64>) {
     if window.is_fullscreen().unwrap_or(true) {
         return;
     }
@@ -55,8 +61,18 @@ fn pin_macos(window: &WebviewWindow, center: f64) {
     if ptr.is_null() {
         return;
     }
+    let Some(inset) = window
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|config| config.label == window.label())
+        .and_then(|config| config.traffic_light_position.as_ref())
+    else {
+        return;
+    };
     let ns_window = unsafe { &*(ptr as *const NSWindow) };
-    pin_inset(ns_window, center);
+    pin_inset(ns_window, inset, center);
 }
 
 // Only accept a visible, single-row header from the page. AppKit uses logical
@@ -69,7 +85,11 @@ fn titlebar_center(height: f64, zoom: f64) -> Option<f64> {
 }
 
 #[cfg(target_os = "macos")]
-fn pin_inset(ns_window: &NSWindow, center: f64) {
+fn pin_inset(
+    ns_window: &NSWindow,
+    inset: &tauri::utils::config::LogicalPosition,
+    center: Option<f64>,
+) {
     let Some(close) = ns_window.standardWindowButton(NSWindowButton::CloseButton) else {
         return;
     };
@@ -91,7 +111,10 @@ fn pin_inset(ns_window: &NSWindow, center: f64) {
     );
     // AppKit measures button origins from the container's bottom. The
     // button sits at y=0, so that edge is half a button below the center.
-    let title_bar_height = center + close_rect.size.height / 2.0;
+    let title_bar_height = match center {
+        Some(y) => y + close_rect.size.height / 2.0,
+        None => inset.y + close_rect.size.height,
+    };
     let mut title_bar_rect = NSView::frame(title_bar.as_ref());
     title_bar_rect.size.height = title_bar_height;
     title_bar_rect.origin.y = ns_window.frame().size.height - title_bar_height;
@@ -103,7 +126,7 @@ fn pin_inset(ns_window: &NSWindow, center: f64) {
     {
         NSView::setFrameOrigin(
             button.as_ref(),
-            NSPoint::new(INSET_X + index as f64 * gap, 0.0),
+            NSPoint::new(inset.x + index as f64 * gap, 0.0),
         );
     }
 }

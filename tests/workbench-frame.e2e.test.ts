@@ -456,6 +456,34 @@ test("the directory switch clears the native window buttons even in a narrow win
   }
 });
 
+test("zoom across the compact breakpoint remeasures the buttons after the header changes height", sandboxTimeout, async t => {
+  const b = await open(t, 896, 660);
+  if (!b) return;
+  await b.command("Page.addScriptToEvaluateOnNewDocument", { source: `
+    globalThis.molisWorkNativeDesktop = true;
+    globalThis.__TAURI__ = { window: { getCurrentWindow: () => ({
+      label: "main", isFullscreen: async () => false, onResized: async () => () => {},
+      emitTo: async (target, event) => {
+        if (target === "main" && event === "molis:titlebar-resized") {
+          globalThis.remeasured = globalThis.molisWorkMeasureTitlebar();
+        }
+      },
+    }) } };` }, b.sessionId);
+  await b.reloadPage();
+  await b.waitFor("document.querySelector('[data-titlebar-tabs] .tab-home')");
+  // WebKit can apply the new page zoom before laying out the new CSS viewport.
+  for (const [zoom, width] of [[1.5, 747], [1.25, 896]]) {
+    await b.evaluate(`globalThis.remeasured = null; globalThis.molisWorkMeasureTitlebar(${zoom})`);
+    await b.setViewport(width, 660);
+    await b.settle();
+    const button = await b.box("[data-directory-toggle]");
+    const measurement = await b.evaluate<[number, number] | null>("globalThis.remeasured");
+    assert.ok(measurement, "the completed layout asks the native window to measure again");
+    const [height, scale] = measurement;
+    assert.ok(Math.abs(height * scale / 2 - (button.top + button.bottom) * zoom / 2) <= 1);
+  }
+});
+
 test("at every width the bar's parts keep clear of each other", sandboxTimeout, async t => {
   const b = await open(t);
   if (!b) return;

@@ -181,13 +181,28 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
   }
   if(nativeWindow){
     // The buttons stay the same size in screen points while WebKit scales CSS pixels.
-    let pageZoom=1;
+    let pageZoom=1, measuredHeight, observedBar, barObserver;
     const syncWindowInset=()=>root.style.setProperty("--desktop-window-safe-inline-start",
       root.dataset.nativeFullscreen==="true"?"2px":88/pageZoom+"px");
     globalThis.molisWorkMeasureTitlebar=(zoom=pageZoom)=>{
       if(zoom!==pageZoom){pageZoom=zoom;syncWindowInset();}
       const bar=document.querySelector("header[data-tauri-drag-region]");
-      return bar && [bar.getBoundingClientRect().height,pageZoom];
+      if(!bar)return null;
+      measuredHeight=bar.getBoundingClientRect().height;
+      // WebKit may cross a CSS breakpoint after set_zoom returns, without a native resize.
+      if(nativeWindow.label==="main"&&observedBar!==bar){
+        barObserver?.disconnect();
+        observedBar=bar;
+        barObserver=new ResizeObserver(()=>{
+          if(bar.getBoundingClientRect().height!==measuredHeight){
+            nativeWindow.emitTo("main","molis:titlebar-resized").catch((error)=>{
+              console.warn("Molis Work could not notify the window of a new titlebar height",error);
+            });
+          }
+        });
+        barObserver.observe(bar);
+      }
+      return [measuredHeight,pageZoom];
     };
     const syncFullscreen=async()=>{
       try{

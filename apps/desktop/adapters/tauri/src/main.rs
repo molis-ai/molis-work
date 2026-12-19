@@ -1467,7 +1467,11 @@ fn build_main_window(app: &tauri::App) -> tauri::Result<()> {
     else {
         return Ok(());
     };
-    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
+    // Tao reapplies a configured inset on every draw, overwriting the live
+    // header measurement. Only the initial layout uses that inset.
+    let mut runtime_config = config.clone();
+    runtime_config.traffic_light_position = None;
+    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &runtime_config)?
         .initialization_script(NATIVE_WINDOW_MARK)
         .on_new_window(|url, _features| {
             external_links::handle_new_window_request(&url);
@@ -1487,6 +1491,8 @@ fn build_main_window(app: &tauri::App) -> tauri::Result<()> {
             .maximized(placement.maximized);
     }
     let window = builder.build()?;
+    #[cfg(target_os = "macos")]
+    traffic_lights::install(&window);
     let _ = window.set_zoom(desktop_config::zoom(&home));
     Ok(())
 }

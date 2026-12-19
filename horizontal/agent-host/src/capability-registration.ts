@@ -15,6 +15,7 @@ import { agentHostCapabilities, isTerminalAgentPhase, type AgentMcpLibrary, type
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 
 import { type AgentHost, type AgentStartAuthority } from "./index.js";
+import { checkPickedMaterials } from "./start-materials.js";
 
 /**
  * Registers the Agent Host's actions with a Host registry: every one is offered to plugins only (R8).
@@ -231,6 +232,11 @@ export function registerAgentHostCapabilities<Context>(
       const authority = await ports.authority(context);
       await readScopedSession(context, input.session);
       return ports.agentHost(context).start(runtimeId, { ...input, ...owner }, authority);
+    }),
+    // Picks a plugin carries for a later round, read now as that plugin reads them (the readers its start would get, never wider).
+    register(agentHostCapabilities.checkMaterials, async (context, input) => {
+      const authority = await ports.authority(context);
+      return checkPickedMaterials(input, authority.materialReaders, authority.revocationSignal);
     }),
 
     ...registerConversationActions(register, calls),

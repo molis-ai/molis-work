@@ -19,14 +19,17 @@ function digestNote(page: Page, started: StartedRound | null) {
   status(page, digest.truncated ? `${note} ${uiText.text("coding.timeline.truncated")}` : note, digest.truncated || digest.source !== "model");
 }
 
+/**
+ * One pick that could not be read, as the Host names it (`agent.material_unreadable`, `AgentUnreadableMaterial`) when a round starts or
+ * when it checks picks for a queued round, a delegation, a delivery or a supplement.
+ */
 interface FailedMaterialItem {
   readonly index?: number;
   readonly key?: string;
   readonly version_uuid?: string;
   readonly version?: number;
   readonly title?: string;
-  readonly reason: string;
-  readonly failure_kind?: "not_found" | "forbidden" | "unavailable";
+  readonly failure_kind?: "not_found" | "forbidden" | "changed" | "unavailable";
 }
 
 export function selectionMaterialKey(entry: unknown): string {
@@ -48,7 +51,15 @@ export function failedMaterialsOf(error: unknown): readonly FailedMaterialItem[]
       ? error.details as Record<string, unknown>
       : null;
   const list = details && Array.isArray(details.failed_materials) ? details.failed_materials as FailedMaterialItem[] : null;
-  return code === "coding.material_unreadable" && list?.length ? list : null;
+  return code === "agent.material_unreadable" && list?.length ? list : null;
+}
+
+/** Why one pick could not be read, in the page's words, by its kind. */
+export function failedMaterialWhy(item: FailedMaterialItem): string {
+  return item.failure_kind === "not_found" ? uiText.text("coding.material.reason.deleted")
+    : item.failure_kind === "forbidden" ? uiText.text("coding.material.reason.forbidden")
+    : item.failure_kind === "changed" ? uiText.text("coding.error.material-changed")
+    : uiText.text("coding.error.material-service");
 }
 
 function showMaterialRecovery(page: Page, id: string, failures: readonly FailedMaterialItem[] | null, submitted: readonly unknown[] = []) {
@@ -69,20 +80,13 @@ function showMaterialRecovery(page: Page, id: string, failures: readonly FailedM
   }
   const badKeys = new Set(failed.flatMap(item => item.key ? [item.key] : []));
   const keptSelection = allChosen.filter(entry => !badKeys.has(selectionMaterialKey(entry)));
-  const items: MwCodingRoundMaterialItem[] = failed.map(item => {
-    const why = item.failure_kind === "not_found"
-      ? uiText.text("coding.material.reason.deleted")
-      : item.failure_kind === "forbidden"
-        ? uiText.text("coding.material.reason.forbidden")
-        : item.reason;
-    return {
-      state: "failed",
-      name: item.title || uiText.text("coding.turn.material"),
-      how: why,
-      statusLabel: uiText.text("coding.material.status.unreadable"),
-      statusTone: "blocked",
-    };
-  });
+  const items: MwCodingRoundMaterialItem[] = failed.map(item => ({
+    state: "failed",
+    name: item.title || uiText.text("coding.turn.material"),
+    how: failedMaterialWhy(item),
+    statusLabel: uiText.text("coding.material.status.unreadable"),
+    statusTone: "blocked",
+  }));
   // Local UI renders and escapes every value; content sanitization would remove its action bindings.
   bar.innerHTML = renderCodingRoundMaterials({
     title: uiText.text("coding.material.round-title"),

@@ -2,7 +2,7 @@ import { readCodingChangeSet } from "./changeset.js";
 import { DELEGATION_ENDED, DELEGATION_STATE_KEY, type DelegationState } from "./cooperation.js";
 import { dispatchCodingDelegation } from "./delegation-dispatch.js";
 import { asAttachment, isDelegation } from "./delegation-view.js";
-import { CODING_MATERIALS_MAX, artifactMaterial, materialArtifact, materialSelection, resolveMaterials, savedMaterials, type CodingMaterial } from "./materials.js";
+import { artifactMaterial, checkPicks, materialArtifact, materialSelection, savedMaterials, type CodingMaterial } from "./materials.js";
 import { codingActions, codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
 import { sessionOutputs } from "./outputs.js";
 import { type Capabilities, type CodingActivation, selected, delegationView } from "./route-activation.js";
@@ -14,7 +14,7 @@ import { requireSessionLetters } from "./runtime-choice.js";
 import type { CodingSessionRecord } from "./store.js";
 import { projectFolders } from "./project-folders.js";
 import type { PluginActionClient, PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent, type AgentMessageAttachment, type AgentPeopleMessageAction, type AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_PICKED_MATERIALS_MAX, agentHostCapabilities as agent, type AgentMessageAttachment, type AgentPeopleMessageAction, type AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingErrors, codingText } from "./words.js";
 
 /** Coding routes for sessions working together: delegating, answering a delegation, delivering and deciding on what was delivered. */
@@ -107,7 +107,7 @@ const ROUTES: RouteMaker[] = [
       const untitled = body.title == null;
       const title = untitled ? "" : filled(body.title, "coding.field.delegation-title");
       const materials = materialSelection(body.materials ?? []);
-      await resolveMaterials(context, materials, codingActionControl(beforeWrite));
+      await checkPicks(context, materials, codingActionControl(beforeWrite));
       await requireSessionLetters(actions, record.runtime_id);
       const mine = await runtimeSessionOf(a, record, api, execution, beforeWrite);
       // How far the work has been passed on: one more than the delegation this session was created for.
@@ -202,14 +202,14 @@ const ROUTES: RouteMaker[] = [
         if (!delivery.artifact) throw codingErrors.invalid("Delivery has no fixed result", { key: "coding.server.delivery-empty" });
         // The delivered fixed version, read the way every material is, by its exact reference.
         const delivered: CodingMaterial = artifactMaterial(delivery.artifact, delivery.title || "交付的成果");
-        await resolveMaterials(context, [delivered], codingActionControl(beforeWrite));
+        await checkPicks(context, [delivered], codingActionControl(beforeWrite));
         await beforeWrite(); beforeWrite.assert_current();
         if (busy.has(record.session_id)) throw codingErrors.invalid("Session is submitting or accepting a delivery", { key: "coding.server.busy-delivery" });
         busy.add(record.session_id);
         try {
         const saved = savedMaterials(context, record.session_id);
         const included = saved.some(material => "ref" in material && JSON.stringify(material.ref) === JSON.stringify(delivered.ref));
-        if (!included && saved.length >= CODING_MATERIALS_MAX) throw codingErrors.invalid("Material limit reached", { key: "coding.server.materials-full", args: { max: CODING_MATERIALS_MAX } });
+        if (!included && saved.length >= AGENT_PICKED_MATERIALS_MAX) throw codingErrors.invalid("Material limit reached", { key: "coding.server.materials-full", args: { max: AGENT_PICKED_MATERIALS_MAX } });
         await on(reply.message_id, "accept"); await on(reply.message_id, "complete");
         await on(letter.message_id, "complete", { event: "delivery-accepted", attachments: handed });
         await beforeWrite(); beforeWrite.assert_current();

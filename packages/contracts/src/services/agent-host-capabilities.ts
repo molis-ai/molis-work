@@ -109,6 +109,7 @@ const activityOutput = shape(["call_id", "name", "target", "state", "summary", "
     id: string, revision: number, name: string, mode: { enum: ["inline", "fork"] },
     source: { enum: ["model", "person", "derived"] }, status: { enum: ["succeeded", "failed"] } }),
   provider_id: string, read_material_id: string, error_code: string, error_kind: { enum: ACTION_ERROR_KIND_NAMES },
+  error_fields: list(shape(["path", "rule"], { path: string, rule: string })),
   failure_reason: { enum: ["declined", "not-authorized", "interrupted", "unavailable"] }, command_end: { anyOf: [{ type: "integer" }, { enum: ["signal", "cancelled", "timed-out"] }] },
   summary: string, answers: list(strings), output: string, output_truncated: { type: "boolean" }, output_hidden_lines: number, at: { type: ["string", "null"] }, sequence: number });
 const usageOutput = shape(["tokens"], { tokens: shape(["input", "output"], { input: number, output: number, cached_input: number, cache_creation: number, reasoning: number }),

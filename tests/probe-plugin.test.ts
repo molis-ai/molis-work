@@ -27,16 +27,10 @@ const unavailable = (reason: string) => ({ code: "plugin.export_unavailable", re
 
 // Each entry names the step that removes it. A changed, new or resolved difference fails the same comparison.
 const KNOWN_DIFFERENCES = {
-  // 129-6 ② — before this project adds it, both probes are refused here alike (403 `actions.plugin_disabled`); the installed one, already
-  // installed in another project, is a running owner there, so the Agent register's test view (`homeAgentDefinitions().methods()`, unused in
-  // production; reads go through the skill catalog, which checks the installation) lists its method. Removed by ⑤a (one package host).
-  before: { shipped: { route: 403, code: "actions.plugin_disabled", actions: [], methods: [] },
-    installed: { route: 403, code: "actions.plugin_disabled", actions: [], methods: ["probe-notes"] } },
   // 129-6 owns the different locations of built assets and installation-pinned packages.
   frame: { shipped: null, installed: [page + "?frame=workbench&installation=project", 200, 200] },
   client: { shipped: [assets + id + ".js", 200], installed: [page + "/client.mjs?v=digest&k=key", 200] },
-  // Re-enabling a shipped registration after uninstall leaves it uninstalled. Only content packages can be exported.
-  export_enabled: { shipped: unavailable("host_build"), installed: unavailable("not_content_package") }, // 4.x
+  // Turning a shipped plugin on again after the settings door took it off leaves it uninstalled: one-click reinstall is 129-6 ⑤b.
   reinstalled: { shipped: { status: 404, code: "actions.missing", state: "uninstalled" },
     installed: { status: 200, notes: kept, state: "running" } }, // 4.x
   export: { shipped: unavailable("package_missing"), installed: unavailable("not_content_package") }, // 4.x
@@ -75,6 +69,7 @@ function checkLifecycle(walk: Walk, manifest: PluginManifest) {
     readOnly: { route: 200, notes: kept, write: 400, code: "plugin.grant_denied" },
     writable: { route: 200, notes: [...kept, "allowed again"] },
     revoked: { start: "plugin.grant_denied", route: 503, actions: [] }, restored: 200,
+    before: { route: 403, code: "actions.plugin_disabled", actions: [], methods }, export_enabled: unavailable("not_content_package"), uninstall_offered: true,
     uninstalled: { state: "uninstalled", route: 404, code: "actions.missing", actions: [], methods: [] },
   };
   for (const [step, value] of Object.entries(expected)) assert.deepEqual(walk[step], value, step);

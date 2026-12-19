@@ -91,7 +91,7 @@ test("BL910-03 S-103 the person's install preview lists an installed package's t
   assert.equal(existsSync(join(env.home, "plugin-packages")), false, "no kept package");
 });
 
-test("BL623-08 S-84 the project's 插件 page switches a signed plugin off and on and takes it off, as the person: each step is read back in the overview", sandboxTimeout, async t => {
+test("BL623-08 S-84 the project's 插件 page switches a signed plugin off and on and takes it off, as the person, and a preinstalled one the same way: each step is read back in the overview", sandboxTimeout, async t => {
   const env = await setup(t);
   const bundle = codeBundle(packageAuthor());
   const preview = await env.send<{ preview_id: string }>("/api/plugin-trust/install/preview", { body: { bundle } });
@@ -110,7 +110,19 @@ test("BL623-08 S-84 the project's 插件 page switches a signed plugin off and o
   assert.equal((await step("uninstall", { keep_data: true })).body.code, "actions.input_invalid", "taking it off names the row's installation");
   assert.deepEqual((await step("uninstall", { keep_data: true, target })).body, { plugin_id: PACKAGE_PLUGIN_ID, state: "uninstalled" });
   assert.equal(await row(), undefined, "it is gone from the overview");
-  assert.equal((await step("disable", { plugin_id: GOALS_PLUGIN_ID })).body.code, "plugin.state_invalid", "a plugin that did not come from a signed package is not touched");
+  assert.equal((await step("disable")).body.code, "plugin.state_invalid", "a plugin that is not installed here is not touched");
+  // 129-6 ⑤a (user 2026-12-18, R3 and F1): a preinstalled plugin is switched off, on and taken off through the same door, read back the same way.
+  const goals = async () => (await env.overview()).plugins.find(item => item.plugin_id === GOALS_PLUGIN_ID);
+  const shipped = (name: string, body: Record<string, unknown> = {}) => step(name, { plugin_id: GOALS_PLUGIN_ID, ...body });
+  assert.deepEqual((await shipped("disable")).body, { plugin_id: GOALS_PLUGIN_ID, state: "disabled" });
+  const off = await goals(); assert.equal(off?.state, "disabled");
+  assert.equal((await shipped("enable")).body.code, "actions.input_invalid", "a project enable cannot skip the release seen by settings");
+  assert.deepEqual((await shipped("enable", { expected_installation: projectInstallation(off!) })).body, { plugin_id: GOALS_PLUGIN_ID, state: "running" });
+  const listed = (await goals())?.uninstall_target;
+  assert.ok(listed, "its row names the installation an uninstall takes off, as any plugin's does");
+  assert.equal((await shipped("uninstall", { keep_data: true })).body.code, "actions.input_invalid", "taking it off names the row's installation");
+  assert.deepEqual((await shipped("uninstall", { keep_data: true, target: listed })).body, { plugin_id: GOALS_PLUGIN_ID, state: "uninstalled" });
+  assert.equal(await goals(), undefined, "it is gone from the overview");
 });
 
 test("RAC-409 taking an agreement back through the settings door writes revoked_at, and the overview shows it as revoked", sandboxTimeout, async t => {

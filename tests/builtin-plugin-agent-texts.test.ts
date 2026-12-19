@@ -133,7 +133,7 @@ test("129-6 an installation's package is found one way: a listed (UUID, digest) 
       }
     }
     assert.throws(() => new PluginPackageStore(home).keptText(entry!.plugin_uuid, entry!.package_digest), (error: { code?: string; text_key?: string }) =>
-      error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-package.error.built-in");
+      error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-package.error.preinstalled");
     assert.throws(() => new PluginPackageStore(home).discard(entry!.plugin_uuid, entry!.package_digest), (error: { code?: string }) => error.code === "plugin.package_invalid");
   } finally {
     rmSync(home, { recursive: true, force: true });

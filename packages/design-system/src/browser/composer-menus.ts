@@ -58,13 +58,18 @@ export function composerMenus(c: Composer): ComposerMenus {
     if (c.open !== menu) c.close();
     // Drawn again while the person is in it (the sources arrive): the focus stays in the menu instead of falling to the page, where Esc no longer reaches the composer.
     const kept = menu.contains(document.activeElement);
+    const active = kept && document.activeElement instanceof HTMLElement ? document.activeElement.dataset : null;
     menu.innerHTML = html;
     menu.hidden = false; c.open = menu;
     // A menu rises from the composer: it is no taller than the room above it, so in a short window it scrolls instead of leaving the screen.
     menu.style.setProperty("--mw-composer-menu-room", `${Math.max(96, Math.floor(shell.getBoundingClientRect().top - 14))}px`);
     menu.parentElement?.querySelector("[aria-expanded]")?.setAttribute("aria-expanded", "true");
     if (typedMenu()) activate(rows()[0]);
-    else if (focus || kept) menu.querySelector<HTMLElement>("[data-composer-query], [role^=menuitem]:not(:disabled)")?.focus({ preventScroll: true });
+    else if (focus || kept) {
+      const same = active?.composerControl && [...menu.querySelectorAll<HTMLElement>("[data-composer-control]:not(:disabled)")]
+        .find(row => row.dataset.composerControl === active.composerControl && row.dataset.composerOption === active.composerOption);
+      (same || menu.querySelector<HTMLElement>("[data-composer-query], [role^=menuitem]:not(:disabled)"))?.focus({ preventScroll: true });
+    }
   }
   let pickerAbort: AbortController | null = null;
   const cancelPicker = () => { pickerAbort?.abort(); pickerAbort = null; };
@@ -125,7 +130,7 @@ export function composerMenus(c: Composer): ComposerMenus {
       : parentPicker() ? ("parent" as const)
       : c.sources === undefined ? undefined : c.sources;
     show(menu, renderComposerAddMenu(labels, { files: Boolean(options.attachments), ...(sourcesPart === undefined ? {} : { sources: sourcesPart }),
-      commands: options.commands ?? [] }), focus);
+      ...(c.toolsInAdd ? { controls: options.controls ?? [] } : {}), commands: options.commands ?? [] }), focus);
   }
   function redrawPick(source: Source) {
     const list = c.open?.querySelector(".mw-menu__group"), fresh = document.createElement("template");
@@ -144,7 +149,7 @@ export function composerMenus(c: Composer): ComposerMenus {
   return {
     openAdd(focus, toggle = false, opener) {
       if (toggle && c.open === addMenu()) return c.close(true);
-      const hasOtherAddItems = Boolean(options.attachments) || Boolean(options.commands?.some((cmd) => cmd.add !== false));
+      const hasOtherAddItems = Boolean(options.attachments || (c.toolsInAdd && options.controls?.length) || options.commands?.some((cmd) => cmd.add !== false));
       if (c.offersSources && !c.typed && parentPicker() && !hasOtherAddItems) {
         c.close();
         openParentPicker("sources", opener);

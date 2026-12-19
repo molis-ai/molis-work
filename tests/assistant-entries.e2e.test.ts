@@ -42,6 +42,17 @@ test("workbench, chooser and component board open one Assistant with the page's 
     assert.equal(await evaluate("document.activeElement.value"), "", path);
     if (board) {
       assert.equal(await evaluate("document.querySelector('[data-strip-key=object] .assistant-strip-label')?.textContent"), board.label, path);
+      const add = "[data-assistant-composer] [data-composer-add]", reference = "[data-assistant-composer] [data-composer-control^='page:']";
+      await waitFor("document.querySelector('[data-strip-key=object].is-optional')");
+      await browser.click(add);
+      await browser.click(reference);
+      await waitFor("document.querySelector('[data-strip-key=object]:not(.is-optional)')");
+      assert.equal(await evaluate("document.querySelectorAll('[data-strip-key=object]').length"), 1);
+      await browser.click(add);
+      assert.equal(await evaluate(`Boolean(document.querySelector(${JSON.stringify(reference)}))`), false);
+      await browser.click(add);
+      await browser.click("[data-strip-key=object] .assistant-strip-act");
+      await waitFor("!document.querySelector('[data-strip-key=object]:not(.is-optional)')");
       await browser.click("[data-assistant-more]");
       await browser.click("[data-assistant-works-toggle]");
       await waitFor("document.querySelector('[data-assistant-works]:not([hidden]) [data-work-id=board-plan]')");

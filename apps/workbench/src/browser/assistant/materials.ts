@@ -161,6 +161,16 @@ export function createMaterials({
     return { object, context:ctx, related: belongsToWork(object), included: holds(object), externalSession: false };
   };
 
+  // Both ＋ and the strip offer the same page, once. The menu looks up its action again by key on click.
+  const pageToAdd = (page = pageObject()) => {
+    if (!page || page.included) return null;
+    const key = objectKey(page.object);
+    if (tray.files.some(file => file.object && objectKey(file.object) === key)) return null;
+    const disabled = page.externalSession && Boolean(runningRoundNow());
+    return { key, disabled, title: disabled ? readText("workbench.assistant-context-strip.external-session-running-wait") : page.object.title || page.object.id,
+      add: () => { if (!disabled) { tray.joined.add(key); paintMats(); } } };
+  };
+
   /** The materials this Send would carry, each named and removable; page items are marked as coming from the page. */
   const materialsNow = () => {
     const ctx = pageCtx();
@@ -176,8 +186,10 @@ export function createMaterials({
     const name = page && (page.object.title || page.object.id), label = page ? readText("workbench.assistant-materials.viewing-title", { title: name! }) : "";
     if (page && page.included) items.push({ key: "object", label, source: ctx?.surface_title, object: page.object, auto: !tray.joined.has(objectKey(page.object)), put: page.externalSession,
       inlineNote: page.externalSession ? (live ? runningWhy : untrustedOnce) : "", note: page.externalSession ? (live ? runningWhy : untrustedOnce) : page.related ? readText("workbench.assistant-materials.objects-work") : "" });
-    else if (page && !tray.files.some((file) => file.object && objectKey(file.object) === objectKey(page.object))) items.push({ key: "object", label, optional: true,
-      ...(page.externalSession && live ? { addDisabled: true, disabledReason: runningWhy } : {}) });
+    else {
+      const offer = pageToAdd(page);
+      if (offer) items.push({ key: "object", label, optional: true, ...(offer.disabled ? { addDisabled: true, disabledReason: runningWhy } : {}) });
+    }
     if (page && page.included && !page.externalSession && ctx?.unsaved && ctx.draft_text && !tray.removed.has("draft")) items.push({ key: "draft", excerpt: ctx.draft_text, source: ctx.surface_title, label: readText("workbench.assistant-materials.unsaved-edits"), auto: true });
     if (page && !page.externalSession) {
       const related = relatedWorks(page.object);
@@ -246,7 +258,11 @@ export function createMaterials({
     current: () => (session.view && session.view.work.work_id === session.curId ? session.view : null),
   });
   contextStrip = stripNode && createContextStrip({ signal: session.signal, settled, field: input, onReading: () => conversation.scrollOwner()?.release(), strip: stripNode, readText, el, items: materialsNow, open: () => Boolean(panel && !panel.hidden), focused: () => document.activeElement === input,
-    add: (item) => { if (item && item.addDisabled) return; if (item && item.key === "selection") tray.joined.add("selection"); else { const page = pageObject(); if (page) tray.joined.add(objectKey(page.object)); } paintMats(); },
+    add: (item) => {
+      if (item.addDisabled) return;
+      if (item.key === "selection") { tray.joined.add("selection"); paintMats(); }
+      else pageToAdd()?.add();
+    },
     drop: (item) => { dropMaterial(item); paintMats(); },
     go: (work) => { openRelated(work.work_id); input.focus({ preventScroll: true }); } });
   function paintMats() { sideContext.paint(); heading.paintEmpty(); contextStrip?.paint(); }
@@ -295,5 +311,5 @@ export function createMaterials({
     paintMats();
   };
 
-  return { pickable, executorSession, surroundings, sideContext, usagePane, pageCtx, paintMats, takeMaterials, pageContext, includedSelection, sendMaterials, pageObject, visible, forgetRelated, belongsToWork, changeMaterialProject, bindDraft };
+  return { pickable, executorSession, surroundings, sideContext, usagePane, pageCtx, paintMats, takeMaterials, pageContext, includedSelection, sendMaterials, pageObject, pageToAdd, visible, forgetRelated, belongsToWork, changeMaterialProject, bindDraft };
 }

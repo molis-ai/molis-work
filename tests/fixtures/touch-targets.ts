@@ -14,19 +14,19 @@ import { agentQuestionHtml } from "@molis-ai/molis-work-app-local-host";
 // tablet) or the window is a phone's width, and the desktop window's chrome (the title bar's tab strip and the bottom bar) keeps
 // one written, scoped exception for fine-pointer windows. This measures both sides on the real shell. Touch windows, 390×844,
 // 852×393 and 1024×768: every control of the strip and of the bar is 44px on its short side, the bar and the strip lay out
-// cleanly with them. The Assistant's input is the platform's unified composer (unified-input K3): its receiver row (「发给：…」,
-// with the mark that starts a new work instead), its bottom row (＋, the scene controls, send) and the bell stay 44px targets and
+// cleanly with them. The Assistant's input is the platform's unified composer (unified-input K3): the status circle, conversation
+// key, ＋ menu, send and the bell stay 44px targets and
 // inside the composer in the states the seeded project does not start in (a current work, with a notice; a new work a plugin
 // carries, with who does it and its mode) at the widths where it is tight: 320, 360 and 390px phones and the 640, 667, 740 and
-// 852px sideways phones. A narrow composer folds its scene controls behind 更多 (its own sheet); nothing is taken off the line
-// otherwise, and a tap into the input and away leaves it as it was. What the next Send carries is the strip above the composer
+// 852px sideways phones. The ＋ menu holds the scene controls at every width. A tap into the input and away leaves the same
+// actions in place. What the next Send carries is the strip above the composer
 // (context-program §21.2 point 1), measured with what the bar opens.
 // A fine-pointer window of 1280px keeps the sizes the exception names and does not sink below its floor, also in a short window
 // and at 700px and 620px.
 
 type Control = { kind: string; area: "strip" | "bar"; label: string; w: number; h: number };
 type Part = { name: string; left: number; right: number };
-type LineFit = { overflow: number; left: number; right: number; vw: number; folded: boolean; input: number; touchRules: boolean; parts: Part[] };
+type LineFit = { overflow: number; left: number; right: number; vw: number; toolsInAdd: boolean; input: number; touchRules: boolean; parts: Part[] };
 
 const KINDS: Record<string, string> = {
   "[data-assistant-composer] .mw-composer__input": "assistant input",
@@ -96,8 +96,7 @@ const SHELL_CONTROLS = `(() => {
   return out;
 })()`;
 
-/** Where the parts of the Assistant's composer sit against its box and the window: nothing may run past either. Folded is whether its
- * scene controls are behind 更多 (the composer's own sheet, on a box narrower than 480px). */
+/** Where the parts of the Assistant's composer sit against its box and the window: nothing may run past either. The ＋ key opens the actions on every width. */
 const LINE_FIT = `(() => {
   const composer = document.querySelector("[data-assistant-composer]"), box = composer.querySelector(".mw-composer__box"), pill = box.getBoundingClientRect();
   const parts = [];
@@ -107,9 +106,9 @@ const LINE_FIT = `(() => {
     if (b.width < 2 || b.height < 2) continue;
     parts.push({ name: el.getAttribute("data-composer-control") || el.closest(".mw-select-picker")?.querySelector("select")?.dataset.composerControl || String(el.className).split(" ")[0] || el.tagName.toLowerCase(), left: Math.round(b.left * 10) / 10, right: Math.round(b.right * 10) / 10 });
   }
-  const more = composer.querySelector("[data-composer-more]");
+  const add = composer.querySelector("[data-composer-add]");
   return { overflow: Math.max(box.scrollWidth - box.clientWidth, composer.scrollWidth - composer.clientWidth), left: Math.round(pill.left * 10) / 10, right: Math.round(pill.right * 10) / 10, vw: document.documentElement.clientWidth,
-    folded: Boolean(more && more.checkVisibility()), touchRules: matchMedia("(max-width: 600px), (pointer: coarse)").matches,
+    toolsInAdd: Boolean(add?.checkVisibility() && !composer.querySelector("[data-composer-more]")), touchRules: matchMedia("(max-width: 600px), (pointer: coarse)").matches,
     input: Math.round(composer.querySelector(".mw-composer__input").getBoundingClientRect().width * 10) / 10, parts };
 })()`;
 
@@ -154,19 +153,6 @@ const findOwnedPlugin = `(() => {
   const input = panel.querySelector("[data-plugin-find]");
   input.value = tile.querySelector(".plugin-rail-item > span").textContent.trim();
   input.dispatchEvent(new Event("input", { bubbles: true }));
-})()`;
-/** A new work a plugin carries, chosen the way a person chooses it: in the opened panel's 「谁来做」 (a new work's who and mode are
- * chosen there), Coding. The composer then shows who does it and the mode beside ＋; the panel is closed again, so the bar is what
- * is measured. */
-const CARRIED_BY_CODING = `(async () => {
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true } }));
-  let group = null;
-  for (let i = 0; i < 50 && !group; i++) { await wait(100); group = document.querySelector('[data-assistant-panel] .assistant-segmented[aria-label="由谁来做"]'); }
-  [...(group?.querySelectorAll(".assistant-segment") || [])].find((one) => /Coding/.test(one.textContent))?.click();
-  await wait(300);
-  const close = document.querySelector("[data-assistant-panel-close]"); if (close && close.checkVisibility()) close.click();
-  await wait(300);
 })()`;
 const popoversScript = (floor: number) => `(async () => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -228,11 +214,11 @@ const EXPIRED_STATUS = `(() => {
   const channel = new BroadcastChannel("molis-work-account"); channel.postMessage("changed"); channel.close();
 })()`;
 
-/** The composer as a person sees it around typing: where it ends, and whether its controls are folded. */
+/** The composer as a person sees it around typing: where it ends, and whether ＋ is the only tool opener. */
 const TYPING = `(() => {
   const composer = document.querySelector("[data-assistant-composer]"), pill = composer.querySelector(".mw-composer__box").getBoundingClientRect(), send = composer.querySelector("[data-composer-send]").getBoundingClientRect();
-  const more = composer.querySelector("[data-composer-more]");
-  return { folded: Boolean(more && more.checkVisibility()), overflow: composer.scrollWidth - composer.clientWidth, sendRight: Math.round(send.right), pillRight: Math.round(pill.right),
+  const add = composer.querySelector("[data-composer-add]");
+  return { toolsInAdd: Boolean(add?.checkVisibility() && !composer.querySelector("[data-composer-more]")), overflow: composer.scrollWidth - composer.clientWidth, sendRight: Math.round(send.right), pillRight: Math.round(pill.right),
     focused: document.activeElement?.matches("[data-assistant-composer] .mw-composer__input") === true };
 })()`;
 
@@ -517,25 +503,23 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
   // whatever the control sizes are; it is not what is measured here.
   const shellFindings = async () => (await layoutFindings(evaluate)).filter(finding => IN_SHELL.test(`${finding.a ?? ""} ${finding.b ?? ""}`) && !/tree-resizer/.test(`${finding.a ?? ""} ${finding.b ?? ""}`));
 
-  /** The Assistant's composer in each work state: what must be on the bar is `present`, except that a narrow composer folds its
-   * scene controls behind 更多 (then 更多 is there instead, and what it opens is measured too). Nothing runs past the composer's box or the window. */
-  const line = async (name: string, present: string[], floor: number, chipWidthFree = false, insidePill = true) => {
-    if (present.includes("work chip clear")) await waitFor("Boolean(document.querySelector('[data-assistant-composer] .mw-composer__to [data-tag-remove]'))", 10_000);
-    if (present.includes("composer control")) await waitFor("Boolean(document.querySelector('[data-assistant-composer] [data-composer-control]'))", 10_000);
+  /** Inspect the bar and the actual choices reached through ＋ on every width. */
+  const line = async (name: string, actions: string[], floor: number, chipWidthFree = false, insidePill = true) => {
+    if (actions.includes("new")) await waitFor("document.querySelector('[data-assistant-head]')?.dataset.about !== 'new' && document.querySelector('[data-assistant-head-title]')?.textContent", 10_000);
+    await waitFor("document.querySelector('[data-assistant-composer] [data-composer-add]')?.checkVisibility()", 10_000);
     await evaluate(lookAtPage(false));
     let bar: Control[] = [];
     let kinds = new Set<string>();
     let fit = await evaluate<LineFit>(LINE_FIT);
-    let expected = present;
+    const expected = ["assistant attach", "assistant input", "assistant send"];
     for (let attempt = 0; attempt < 5; attempt++) {
       await settle();
       bar = (await evaluate<Control[]>(SHELL_CONTROLS)).filter(control => control.area === "bar");
       kinds = new Set(bar.map(control => control.kind));
       fit = await evaluate<LineFit>(LINE_FIT);
-      expected = fit.folded ? [...present.filter(kind => kind !== "composer control"), ...(present.includes("composer control") ? ["composer more"] : [])] : present;
       if (expected.every(kind => kinds.has(kind))) break;
     }
-    assert.deepEqual(expected.filter(kind => !kinds.has(kind)), [], `${name}: every part of the state is there to measure (folded: ${fit.folded})`);
+    assert.deepEqual(expected.filter(kind => !kinds.has(kind)), [], `${name}: every part of the state is there to measure (toolsInAdd: ${fit.toolsInAdd})`);
     const small = (control: Control) => (chipWidthFree && LINE_KINDS.includes(control.kind) ? control.h : short(control)) < floor;
     assert.deepEqual(bar.filter(small).map(control => `${control.kind} 「${control.label}」 ${control.w}×${control.h}`), [], `${name}: no control of the bar is under ${floor}px`);
     assert.deepEqual(bar.filter(control => control.kind.startsWith("unlisted")).map(control => control.kind), [], `${name}: every control is a known one`);
@@ -545,28 +529,29 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
         `${name}: every part of the composer is inside its box (${fit.left}–${fit.right}) and the window (${fit.vw})`);
     }
     assert.ok(fit.input >= (floor >= 44 ? 44 : 28), `${name}: the input keeps its box (${fit.input}px)`);
-    // Folded controls are not lost: 更多 opens them, each as tall as a target, inside the window.
-    if (fit.folded && present.includes("composer control")) {
-      const opened = await evaluate<{ shown: boolean; small: string[]; outside: string[] }>(`(async () => {
-        const more = document.querySelector("[data-assistant-composer] [data-composer-more]"); more.click(); await new Promise((resolve) => setTimeout(resolve, 150));
-        const controls = [...document.querySelectorAll("[data-assistant-composer] .mw-composer__controls :is([data-composer-control], .mw-select-picker__trigger)")].filter((el) => el.checkVisibility());
-        const name = (el) => el.dataset.composerControl || el.closest(".mw-select-picker")?.querySelector("select")?.dataset.composerControl || "?";
-        const out = { shown: controls.length > 0, small: controls.filter((el) => Math.min(el.getBoundingClientRect().width, el.getBoundingClientRect().height) < ${floor}).map(name),
-          outside: controls.filter((el) => { const b = el.getBoundingClientRect(); return b.left < 0 || b.right > document.documentElement.clientWidth + 1 || b.top < 0; }).map(name) };
-        more.click(); await new Promise((resolve) => setTimeout(resolve, 100));
-        return out;
-      })()`);
-      assert.equal(opened.shown, true, `${name}: 更多 opens the folded controls`);
-      assert.deepEqual(opened.small, [], `${name}: and they are ${floor}px targets`);
-      assert.deepEqual(opened.outside, [], `${name}: inside the window`);
-    }
+    assert.equal(fit.toolsInAdd, true, `${name}: ＋ is the only tools button`);
+    if (actions.includes("new")) assert.equal(kinds.has("work chip clear") || kinds.has("assistant receiver"), false, `${name}: no conversation chip`);
+    await browser.click("[data-assistant-composer] [data-composer-add]");
+    await waitFor("document.querySelector('[data-assistant-composer] [data-composer-control=conversations]')?.checkVisibility()");
+    await settle();
+    const opened = await evaluate<{ ids: string[]; small: string[]; outside: string[] }>(`(() => {
+      const controls = [...document.querySelectorAll("[data-assistant-composer] [data-compose-menu] [data-composer-control]")].filter(el => el.checkVisibility());
+      const name = el => el.dataset.composerControl;
+      return { ids: controls.map(name), small: controls.filter(el => Math.min(el.getBoundingClientRect().width, el.getBoundingClientRect().height) < ${floor}).map(name),
+        outside: controls.filter(el => { const b = el.getBoundingClientRect(); return b.left < 0 || b.right > document.documentElement.clientWidth + 1 || b.top < 0; }).map(name) };
+    })()`);
+    await browser.click("[data-assistant-composer] [data-composer-add]");
+    await settle();
+    assert.deepEqual(actions.filter(id => !opened.ids.includes(id)), [], `${name}: expected controls in ＋ (${opened.ids})`);
+    assert.deepEqual(opened.small, [], `${name}: actions keep ${floor}px targets`);
+    assert.deepEqual(opened.outside, [], `${name}: inside the window`);
     return { fit, expected };
   };
 
   /** A tap into the input and away again, as a person does to type and dismiss the keyboard: the composer comes back as it was,
-   * folded or not as before and inside its box. */
+   * with the same tools and inside its box. */
   const typeAndLeave = async (name: string, before: LineFit) => {
-    type Typing = { folded: boolean; overflow: number; sendRight: number; pillRight: number; focused: boolean };
+    type Typing = { toolsInAdd: boolean; overflow: number; sendRight: number; pillRight: number; focused: boolean };
     await evaluate(`document.querySelector("[data-assistant-composer] .mw-composer__input").focus()`);
     await settle();
     const typing = await evaluate<Typing>(TYPING);
@@ -574,14 +559,26 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
     await settle();
     const after = await evaluate<Typing>(TYPING);
     assert.equal(typing.focused, true, `${name}: the input has focus while typing`);
-    assert.deepEqual([typing.folded, after.folded], [before.folded, before.folded], `${name}: the fold does not depend on the input's focus (typing: ${JSON.stringify(typing)})`);
+    assert.deepEqual([typing.toolsInAdd, after.toolsInAdd], [before.toolsInAdd, before.toolsInAdd], `${name}: the tools do not change with focus (typing: ${JSON.stringify(typing)})`);
     assert.ok(after.overflow <= 1, `${name}: and it does not overflow (by ${after.overflow}px)`);
     assert.ok(after.sendRight <= after.pillRight + 1, `${name}: send ends inside the box (${after.sendRight} of ${after.pillRight})`);
   };
 
-  const carriedByCoding = () => evaluate(CARRIED_BY_CODING);
+  const carriedByCoding = async () => {
+    await evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true } }))`);
+    await waitFor("document.querySelector('[data-assistant-panel-close]')?.checkVisibility()");
+    await browser.click("[data-assistant-more]");
+    await browser.click("[data-info-details-open]");
+    // The default executor renders first. Wait for the actual plugin offer before choosing it.
+    const coding = `[...document.querySelectorAll('[data-assistant-panel] .assistant-segmented[aria-label="由谁来做"] .assistant-segment:enabled')].find(one => one.textContent.includes("Coding"))`;
+    await waitFor(`${coding}?.checkVisibility()`, 15_000);
+    await evaluate(`${coding}.click()`);
+    await waitFor("document.querySelector('[data-assistant-composer] [data-composer-receiver]')?.textContent.includes('Coding')");
+    await browser.click("[data-assistant-panel-close]");
+    await waitFor("document.querySelector('[data-assistant-panel]').hidden");
+  };
 
-  /** A send without a model keeps the work, which is all the chip needs; the island remembers it as this viewer's current work. */
+  /** A send without a model keeps the work, which the island remembers as this viewer's current work. */
   const makeCurrentWork = () => evaluate(`(async () => {
     const api = ${JSON.stringify(`/projects/${projectId}/api/assistant`)};
     await fetch(api + "/send", { method: "POST", headers: { ...(globalThis.molisWorkControlHeaders?.() || {}), "content-type": "application/json" },
@@ -682,8 +679,8 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
 }
 
 /** A new work a plugin carries: who does it and its mode are the composer's controls (K3, UIV-12). */
-const NEW_WORK_KINDS = ["composer control"];
-const CURRENT_WORK_KINDS = ["work chip clear", "composer control"];
+const NEW_WORK_KINDS = ["executor", "mode"];
+const CURRENT_WORK_KINDS = ["new", "character"];
 /** The windows where a phone's Assistant composer is tight: 320 and 360 are the narrow phones, 390 the common one, and 640, 667 and
  * 740 are phones held sideways (the Dock and residents trays leave the composer 214, 241 and 314px), 852 the one that has room. */
 const LINE_WINDOWS = [[320, 568], [360, 740], [390, 844], [640, 360], [667, 375], [740, 360], [852, 393]] as const;
@@ -795,9 +792,7 @@ export function testTouchTargets(scheme: "light" | "dark") {
       assert.deepEqual(describedRows.filter(row => !row.descriptionFits), [], `descriptions fit their touch targets at ${width}`);
     }
 
-    // The Assistant's composer in the states the seeded project does not start in, measured on the real bar: first a new work a plugin
-    // carries (who does it and its mode beside ＋, folded behind 更多 where the composer is narrow), then a current work, whose receiver
-    // row has a mark to start a new work instead.
+    // A new work carried by Coding and an existing conversation have different actions under ＋.
     for (const [width, height] of [[390, 844], [852, 393]] as const) {
       await w.open(width, height, "", "true");
       await w.carriedByCoding();
@@ -840,10 +835,6 @@ export function testTouchTargets(scheme: "light" | "dark") {
       await w.open(width, height, "", "true");
       for (const [name, kinds] of LINE_STATES) {
         const { fit } = await w.line(`${name} · ${width}`, [...kinds], 44);
-        // B36F-04: the current work's role picker is the control measured by line(), also when it folds into More.
-        assert.equal(await w.evaluate("!!document.querySelector('[data-assistant-composer] [data-composer-control=character]')"), true);
-        // The one-line input (decisions 101, 104) keeps the scene's choices behind 更多 at every width; line() opens it and measures them.
-        assert.equal(fit.folded, true, `${name} · ${width}: the role picker waits behind 更多`);
         await w.typeAndLeave(`${name} · ${width}`, fit);
         assert.deepEqual(await w.shellFindings(), [], `${name} · ${width}: the bar lays out cleanly with 44px targets`);
         assert.ok(fit.input >= (width <= 600 ? 64 : 44), `${name} · ${width}: the input keeps its floor (${fit.input}px)`);
@@ -937,7 +928,7 @@ export function testFinePointerTargets(scheme: "light" | "dark") {
     await w.line("a new work Coding carries · 1280", NEW_WORK_KINDS, floors.bar);
     await w.makeCurrentWork();
     await w.open(1280, 800, "", "true");
-    await w.line("a current work · 1280", ["work chip clear"], floors.bar);
+    await w.line("a current work · 1280", CURRENT_WORK_KINDS, floors.bar);
     // The opened panel's body is where the touch rules end: with a fine pointer its details and conversation controls keep the denser
     // sizes they have on a desktop, and what is long or wide enough to read is not stretched. Those sizes are on the compact floor,
     // 28px (BL-127, closed with 36A-3); the copy keys keep their 22px look and take the rest of the 28px around it (their ::after).
@@ -951,7 +942,7 @@ export function testFinePointerTargets(scheme: "light" | "dark") {
     await w.line("a current work · short window 1280×500", CURRENT_WORK_KINDS, floors.bar);
 
     // A narrow desktop window (700px, where the Assistant's column is 302px): the composer stays inside its box and keeps its input,
-    // ＋ and send at their sizes; its scene controls fold behind 更多 by its own sheet, as everywhere.
+    // ＋ and send at their sizes, with the scene controls in the ＋ menu.
     await w.open(700, 800, "", "true");
     for (const [name, kinds] of LINE_STATES) {
       const { fit } = await w.line(`${name} · 700`, [...kinds], floors.bar, true);

@@ -69,12 +69,12 @@ export function listStageSection(say: CatalogSay): string {
 export function selectionBarSection(say: CatalogSay): string {
   const option = (row: (typeof ROWS)[number], selected: boolean) => renderDirectoryRow({
     title: say(ROW_TITLES[row.id]), caption: say(ROW_CAPTIONS[row.id]), icon: row.mark, density: "meta", selected,
-    attrs: { role: "option", "aria-selected": selected ? "true" : "false" },
+    attrs: { role: "option", "data-select-key": row.id, "aria-selected": selected ? "true" : "false" },
   });
   const tools = (wide: boolean) => ([["archive", say("workbench.catalog-board.st.select-archive")], ["tag", say("workbench.catalog-board.st.select-tag")], ["trash", say("workbench.catalog-board.st.select-delete")]] as const).map(([mark, label]) =>
     renderButton({ label, icon: mark, iconOnly: !wide, variant: "ghost", size: "sm", attrs: wide ? {} : { title: label } })).join("");
-  const list = (wide: boolean) => `<div class="mw-stage-demo__select${wide ? " mw-stage-demo__select--wide" : ""}" data-select-demo data-select-demo-count="${escapeHtml(say("workbench.catalog-board.st.select-count"))}">
-      <div class="mw-stage-demo__rows" role="listbox" aria-multiselectable="true" aria-label="${escapeHtml(say("workbench.catalog-board.st.list-label"))}" tabindex="0">${ROWS.map((row, at) => option(row, at < 2)).join("")}</div>
+  const list = (wide: boolean) => `<div class="mw-stage-demo__select${wide ? " mw-stage-demo__select--wide" : ""}" data-select-demo>
+      <div class="mw-stage-demo__rows" role="listbox" aria-multiselectable="true" aria-label="${escapeHtml(say("workbench.catalog-board.st.list-label"))}">${ROWS.map((row, at) => option(row, at < 2)).join("")}</div>
       ${renderSelectionBar({ count: say("workbench.catalog-board.st.select-count", { n: 2 }), actions: tools(wide), clearLabel: say("workbench.catalog-board.st.select-clear"), label: say("workbench.catalog-board.st.select-bar-label") })}
     </div>`;
   const keys = `<dl class="mw-stage-keys">${([["⇧", say("workbench.catalog-board.st.select-key-range")], ["⌘ A", say("workbench.catalog-board.st.select-key-all")], ["Esc", say("workbench.catalog-board.st.select-key-clear")]] as const).map(([key, text]) => `<div><dt>${renderKbd(key)}</dt><dd>${escapeHtml(text)}</dd></div>`).join("")}</dl>`;
@@ -179,7 +179,6 @@ export const STAGE_BOARD_STYLES = `
   .mw-stage-demo__body p { margin: 0 0 12px; }
   .mw-stage-demo__select { position: relative; display: flex; flex-direction: column; inline-size: 240px; block-size: 300px; border: 1px solid var(--line); border-radius: var(--r-card, 12px); background: var(--surface-soft); overflow: hidden auto; }
   .mw-stage-demo__select--wide { inline-size: min(100%, 520px); background: var(--paper); }
-  .mw-stage-demo__select [role="listbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-card, 12px); }
   .mw-stage-demo__bar { inline-size: min(100%, 720px); border: 1px solid var(--line); border-radius: var(--r-card, 12px); background: var(--paper); }
   .mw-stage-demo__bar--narrow { inline-size: min(100%, 420px); }
   .mw-stage-demo__bar [data-stage-back] { display: grid; }

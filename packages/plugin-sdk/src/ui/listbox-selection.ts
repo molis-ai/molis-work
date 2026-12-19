@@ -2,7 +2,8 @@
 import { composing } from "../browser.js";
 
 export interface ListboxSelectionOptions {
-  signal: AbortSignal;
+  /** Pass host.scope.signal for a plugin page. A standalone document can own its handlers until unload. */
+  signal?: AbortSignal;
   /** Keep the same set across redraws. The page can clear it when switching views. */
   selected: Set<string>;
   keyOf(row: HTMLElement): string;

@@ -607,10 +607,9 @@ function applyModelSwitched(state: PrologueStreamState, event: PrologueEvent, at
 function applyRunRecovered(state: PrologueStreamState, event: PrologueEvent, at: string | null, readCall?: ApprovalCallReader): boolean {
   const recovered = event as Extract<PrologueEvent, { type: "run-recovered" }>;
   closeInterruptedPrologueStream(state, readCall);
-  const labels = { completed: "已执行", failed: "执行失败（可能部分生效）", "not-dispatched": "未执行", unknown: "结果未知" };
-  state.turns.push({ turn_id: `recovery-${state.turns.length + 1}`, kind: "notice", at,
-    sequence: state.next_sequence++, text: ["中断轮次已结束，已保存的正文、工具过程和核实结果已保留，没有重复执行操作。未记录的末尾过程和完整用量仍未知；继续时需重新核对当前文件。",
-      ...recovered.operations.map(operation => `${labels[operation.outcome]}：${operation.summary}`)].join("\n") });
+  // The page says it from `common.agent.recovered.*` (decision 97); the run view keeps the runtime's facts, not words.
+  state.turns.push({ turn_id: `recovery-${state.turns.length + 1}`, kind: "notice", text: "", notice: "recovered", at, sequence: state.next_sequence++,
+    recovered: { operations: recovered.operations.map(({ summary, outcome }) => ({ summary, outcome })) } });
   for (const question of recovered.questions ?? []) {
     if (!state.awaiting_input.some(held => held.pending_id === question.ref.id && held.pending_revision === question.ref.revision)) {
       state.awaiting_input.push({ pending_id: question.ref.id, pending_revision: question.ref.revision,
@@ -874,8 +873,9 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   "run-recovered": applyRunRecovered,
   "history-projected": (state, event, at) => {
     const fact = event as Extract<PrologueEvent, { type: "history-projected" }>;
-    state.turns.push({ turn_id: `history-${fact.sourceRun.id}`, kind: "notice", at, sequence: state.next_sequence++,
-      text: `继续时只带入已确认的原任务；有 ${fact.omitted} 段旧背景无法确认来源，未发给模型。原记录仍可查看，需要时请重新补充背景。` });
+    // The page says it from `common.agent.history.omitted`, the count in its slot (decision 97).
+    state.turns.push({ turn_id: `history-${fact.sourceRun.id}`, kind: "notice", text: "", notice: "history-omitted", at, sequence: state.next_sequence++,
+      history: { omitted: fact.omitted } });
     return true;
   },
   // Facts about supplements: applyRunEvent projects them into the receipts; the stream itself has nothing to show.

@@ -1,4 +1,4 @@
-import { isAgentPeerNotice, type AgentPeerNotice, type AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostNoticeText, isAgentPeerNotice, type AgentPeerNotice, type AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderRichText, type RichTextOptions } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { renderCodingReport } from "./cards.js";
@@ -61,9 +61,10 @@ export function writtenHtml(options: RichTextOptions = {}): (text: string) => st
  * A turn's rich text. A digest opening has its own round record: it is left as text. `write` draws a reply still being written
  * (`writtenHtml`); without it the turn is drawn whole.
  */
-export function turnHtml(turn: { kind: string; text: string; notice?: AgentTurnView["notice"] }, opening: boolean, write: (text: string) => string = renderRichText) {
+export function turnHtml(turn: { kind: string; text: string } & Pick<AgentTurnView, "notice" | "recovered" | "history">, opening: boolean, write: (text: string) => string = renderRichText) {
   if (opening) return "";
-  const text = turn.kind === "notice" && !turn.text && isAgentPeerNotice(turn.notice) ? codingText(NOTICE_KEYS[turn.notice]) : turn.text;
+  const text = turn.kind !== "notice" || turn.text ? turn.text
+    : isAgentPeerNotice(turn.notice) ? codingText(NOTICE_KEYS[turn.notice]) : agentHostNoticeText(turn, codingText) ?? turn.text;
   return write(turn.kind === "assistant" ? text.replace(COMPACTION_LABELS, "") : text);
 }
 

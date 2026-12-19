@@ -1,4 +1,4 @@
-import { isAgentPeerNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isAgentHostNotice, isAgentPeerNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ActivityView, ChangeView, PendingQuestion, RunView, TurnView } from "./shapes.js";
 
 /**
@@ -13,8 +13,8 @@ export type Group =
 
 const THINKING = "reasoning";
 
-/** A turn this page shows: not the system part, nor the platform's own notices (62-4B-1f), which carry facts this page does not word yet. */
-const shown = (turn: TurnView) => turn.kind !== "system" && (turn.notice === undefined || isAgentPeerNotice(turn.notice));
+/** A turn this page shows: not the system part, nor the platform's repeat and reminder notices (62-4B-1f), which carry facts this page does not word yet. */
+const shown = (turn: TurnView) => turn.kind !== "system" && (turn.notice === undefined || isAgentPeerNotice(turn.notice) || isAgentHostNotice(turn.notice));
 
 export function groupEntries(run: RunView): Group[] {
   const { turns, activity } = run, asked = turns.length + activity.length;

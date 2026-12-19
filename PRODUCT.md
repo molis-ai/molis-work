@@ -27,7 +27,7 @@ Molis Work 是本地优先的 **Agent OS**、**人机与团队协作工作台**�
 <!-- 2026-10-07 按代码现状改写（用户更正：产品是插件基座加多插件，Goals 是其中一个内置插件）；2026-11-19 第 44 批收口插件同等地位。只写已从代码核实的事实。 -->
 
 - **一个 Home，一个常驻宿主。** `~/.molis-work` 下只有一个执行进程，管项目数据库、插件、动作目录和 AI 运行时。浏览器和 macOS App 打开同一个 loopback 工作台；CLI 与 MCP 入口不自己执行，转发给常驻宿主。
-- **项目按插件组织。** 当前随产品交付的插件由各包登记并生成[内置插件目录](apps/local-host/src/plugin-registry.generated.ts)。安装范围和数据归属见[事实归属表](docs/SSOT-MATRIX.md)。
+- **项目按插件组织。** 当前随产品交付的插件由各包声明，[构建脚本](scripts/build-builtin-plugins.mjs)生成标准包和预装清单。安装范围和数据归属见[事实归属表](docs/SSOT-MATRIX.md)。
   - 每个分区从同一目录按需启用插件（当前基线初始启用 Schedule；按决定 79 `A4`，`118-2` 起新建项目默认常用预设卡统一为 `Pages + Todo + Jelly`，并支持自选或空白）。插件移除后保留数据，重新启用后恢复。协作类插件包括 Goals（拥有 Goal 的事实；新项目不默认装，与其余项目插件同等地位）、Inbox、Feed、Schedule、风险，以及 Coding 一族（Coding、Git、Diff）。原来的参考插件 Text stats 已退役删除，插件作者的样板是 `examples/plugin-sample`，平台端口连线的测试用 `tests/fixtures/` 下的夹具。项目文件夹的浏览、阅读和固定快照、选区是平台的资料服务（侧栏与主区的「资料」），不是插件；原来的 Files 插件第 06 批退役。
   - 个人空间和项目可以分别启用这些插件，各自保存内容：Cognia、图片、Jelly、灵光、待办、Issue、Pages、Forms、Dataset、PPT、工作流程与 Work Brief。Work Brief 将本分区的简报摘要提供给平台总览。成果库、插件创作台与置物架 Shelf 是平台能力（Shelf 第 44B 批起是平台部件，入口在右栏）；角色（Character）是设置里的一节。个人空间的内容要给项目用时，
   - 个人空间里的东西可以发布给项目：项目只读引用固定的一版，有新版时自己决定换不换，要改就另存一份。本人可以撤回发布。

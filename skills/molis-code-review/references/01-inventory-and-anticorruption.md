@@ -22,7 +22,7 @@
    - 会改变运行行为的 Manifest、工作流、模型提示词、Skill（`skills/`、`packages/system-skills/`）、多语言目录、皮肤/字体令牌（`packages/design-system/resources/`）、Biome/Grit 规则（`tooling/gates/lint/`）及门禁配置（`tooling/gates/*.json`）一并通读。
    - **特别检查冷门分支**：只有安装后、只有某个平台（如仅 macOS 或仅 Linux）、只有失败回滚或进程退出时才运行的代码。
 4. **生成物与受控外部依赖边界**：
-   - 对生成代码（如 `plugin-registry.generated.ts`、`bundled-drafts`）核对生成器、输入、产物及实际消费者。
+   - 对构建产物（如 `preinstalled.json`、`bundled-drafts`）核对生成器、输入、产物及实际消费者。
    - 对外部依赖（含 `vendor/prologue-sdk/`、`search-evidence-layer`）核对锁定版本、来源、`.sha256`、`.provenance.json`（确认 `source.dirty === false` 且为完整 40 位 commit）、`patch-history.json`、本仓修改及接入边界——**特别核查上游 Prologue 内建工具参数、结构化输出协议、会话压缩/交接或长度上限是否与本仓决定漂移**。
    - 纯二进制、媒体和历史归档材料可按类别说明去向；有手写补丁、被运行时加载或仍参与构建的内容按实际作用审查。文件名含 `generated`、`legacy`、`compat`、`backfill`、`fixture` 或位于 `examples/` 的文件，都要先核实真实用途。
 5. **分批销账与续审锚点**：
@@ -33,7 +33,7 @@
 
 - **包定义、分层边界与公开承诺**：
   - 打开 `package.json`、公开导出（检查是否滥用宽泛 `export *`）和实际实现，用几句话写清它拥有的业务事实或技术资源、对外承诺和允许依赖，对照 `docs/SSOT-MATRIX.md`、`docs/system/PACKAGE-BOUNDARIES.md`、`docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md`、`docs/system/DEVELOPMENT-REQUIREMENTS.md` 与包 `README.md`。
-  - **核查分层「谁可以知道什么」（`hardcoding-remediation` §4）**：`packages/contracts` 只含协议词、Manifest 字段、`L5` 数值与回环地址唯一来源（禁含具体插件名、插件命名枚举或非 `C-02` 厂商名）；`packages/plugin-sdk` 不碰宿主内部实现与具体插件；`packages/kernel` 核心严禁反向导入情境排序（contextual ranking 须保持纯函数）；`tooling/*`（如 `tooling/design-board`）绝不打入生产载荷；`apps/workbench` 的 `BUILTIN_PLUGIN_CATALOG` 仅可作首屏占位，绝不能当运行时事实。
+  - **核查分层「谁可以知道什么」（`hardcoding-remediation` §4）**：`packages/contracts` 只含协议词、Manifest 字段、`L5` 数值与回环地址唯一来源（禁含具体插件名、插件命名枚举或非 `C-02` 厂商名）；`packages/plugin-sdk` 不碰宿主内部实现与具体插件；`packages/kernel` 核心严禁反向导入情境排序（contextual ranking 须保持纯函数）；`tooling/*`（如 `tooling/design-board`）绝不打入生产载荷；`apps/workbench` 使用宿主给出的安装目录，不能自建插件登记表。
   - 特别标出实际**写数据、作业务判定、调模型、注册工具/动作、执行外部操作、管理资源生命周期**的符号。区分类型引用（`import type`）与运行时依赖，并抓出通过 DOM/宿主事件名（**页面级 `CustomEvent` 必须在 `packages/contracts/src/platform/dom-events.ts` 同 PR 登记**）、共享表、缓存键、全局 `Map`/`WeakMap`、注册表、提示词与环境变量形成的隐式依赖。
 - **逐分支推导失效反例**：
   - 对有分支的决定写清输入、允许的前置状态、分支结果、错误和可见副作用；**简单的声明、转发和适配可按其职责合并说明**。
@@ -65,7 +65,7 @@
 ### 门禁 1：无硬编码 - 谁说了算就由谁定（R1 / R2 / R5 / R6 / R7 / R8 + A7）
 
 - **R1 平台不分插件出身与种类（决定 95）**：
-  - 严查平台直接读 `shippedParts()`、`PLATFORM_PLUGIN_REGISTRATIONS`、`BUILTIN_PLUGIN_*`、`builtinPluginBy*` 决定行为（须统一走 `effectivePluginManifests(partition)` / 实时生效 Manifest 读取并监听 `plugin.changed` 失效缓存，严禁首次读后缓存到重启、或只给内置插件做多语译名而让外装降级显示原名）。
+  - 严查平台直接读 `shippedParts()`、`PREINSTALLED_LIST` 决定行为（须统一走 `effectivePluginManifests(partition)` / 实时生效 Manifest 读取并监听 `plugin.changed` 失效缓存，严禁首次读后缓存到重启、或只给内置插件做多语译名而让外装降级显示原名）。
   - 严查按插件的 `kind`、来源或是否内置区别对待的判断、从目录名推算插件身份或另设短名路由键（目录、页面、深链、侧栏、设置、看板与资源地址只认 `manifest.plugin_uuid`，界面按当前语言显示名称）、在提示词/预设/正则/合同枚举里点名具体插件或 UUID，以及向模型透传 `official` 字段。
   - **服务归平台、账号归用户、插件只声明**：卸载插件不删用户账号，仍有账号在用时保留服务；新项目默认插件预设放发行/蓝图配置而非平台源码写死 UUID。
 - **R2 零无依据业务上限、零静默截断、零死墙钟（对齐 `A7` 唯一登记表）**：

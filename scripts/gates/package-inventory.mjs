@@ -9,7 +9,7 @@ import { measureGiantUnits } from "./giant-units.mjs";
 // adds a file would have to touch the table):
 //   - exactly the workspace packages of scripts/workspace-packages.mjs, once each (no stale or missing row);
 //   - the layer column is the registry's `kind`;
-//   - the status column is what the code says (see `statusOf`);
+//   - the status column is what the code says (see `measurePackages`);
 //   - depth and review cells use the vocabulary; numeric cells are numbers.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -75,7 +75,7 @@ export function measurePackages(snapshot, registry) {
     fact.deps = Object.keys(manifest.dependencies ?? {}).filter((name) => byName.has(name)).map((name) => byName.get(name).path);
     for (const dependency of fact.deps) facts.get(dependency).dependedBy.push(fact.path);
   }
-  // Reachability from the product entry along imports (package code, launchers included, no tests; type-only imports count).
+  // Reachability from the product and package build entries along imports (package code, launchers included, no tests; type-only imports count).
   // Each workspace plugin enters the release through the packer, independently of application imports.
   const reachable = new Set([PRODUCT_ENTRY, ...registry.filter(item => item.kind === "plugin").map(item => item.path)]);
   const queue = [...reachable];

@@ -79,7 +79,7 @@ A hub is an aggregate file touched by multiple lines of work. **Decision 85 Hub 
 | --- | --- |
 | Workbench aggregation (`apps/workbench/src/`) | `renderer.ts`, `immersive-shell.ts`, `page-assets.ts`, `ui-composition.ts`, `shell-page-renderer.ts`, `document-shell.ts`, `browser/shell/initialization.ts`, `browser/shell/plugin-workbench.ts` |
 | Host aggregation (`apps/local-host/src/`) | `web-request.ts` (route dispatch), `web-catalog.ts`, `project-host.ts`, `project-plugins.ts` (project plugin supervisor; not edited for new plugins, but a change affects every project plugin) |
-| Generated registries | `apps/workbench/src/builtin-plugins.ts`, `apps/local-host/src/plugin-registry.generated.ts` and the built-in plugin dependencies in the three `package.json` files: regenerate with `node scripts/generate-plugin-registry.mjs`, never hand-merge |
+| Preinstalled packages | Each workspace plugin owns its build inputs. `scripts/build-builtin-plugins.mjs` packs them and writes the release list. Keep the apps independent of plugin source packages. |
 | Public contracts (`packages/contracts/src/`) | `platform/plugin.ts` and its neighbours, `platform/actions.ts`, `platform/dom-events.ts`, `services/agent-host.ts`, `services/assistant.ts` |
 | Registration and CI | `scripts/workspace-packages.mjs`, `scripts/package-owners.mjs`, the root `package.json` and `pnpm-lock.yaml`, `.github/workflows/`, `tests/ci-product-subset.txt`, `tests/quarantine.json` |
 | Docs and Skills | `AGENTS.md`, `DESIGN.md`, `docs/SSOT-MATRIX.md`, `skills/*/SKILL.md`, `specs/README.md`, `specs/BACKLOG.md` |
@@ -101,7 +101,7 @@ Rules when a Contract / Foundation PR must edit a hub:
 ### 2.1 Conflicts in generated files and JSON dictionaries
 
 - `locales/**/*.json`: keep both sides' keys; verify with `pnpm health:check` (8 guardrails in `scripts/check-health-gates.mjs`).
-- Built-in plugin registries (`apps/workbench/src/builtin-plugins.ts`, `apps/local-host/src/plugin-registry.generated.ts`, and built-in plugin dependencies in the three `package.json` files): run `node scripts/generate-plugin-registry.mjs`, never hand-merge.
+- Resolve changes in the plugin’s own build declaration. The build recreates its standard package and the preinstall list.
 - `package.json` and `pnpm-lock.yaml`: let `pnpm` manage them.
 
 ## 3. Merging

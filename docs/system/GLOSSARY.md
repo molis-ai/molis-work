@@ -427,7 +427,7 @@ This glossary answers "what is the same thing called in this repository". It res
 
 - When talking about the product, use the UI display name. In code, use `manifest.plugin_uuid` to refer to a plugin exactly; the directory and package name only locate the source.
 - A plugin's name in each language lives in the key that `name_text` points to; `manifest.name` is the original name, used when there are no words for that language. The UI display name should match it in the same language.
-- Each package's `src/registration.ts` is the source of truth for the built-in plugin list; `BUILTIN_PLUGIN_CATALOG` in `apps/workbench/src/builtin-plugins.ts` is generated from them.
+- The build reads each package's `src/registration.ts` and writes the release's plugin list to `preinstalled-plugins/preinstalled.json`. The Host uses installation records for the current state.
 
 ### 3.3 Built-in plugin names
 

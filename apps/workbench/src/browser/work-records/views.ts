@@ -83,6 +83,7 @@ export function renderScopeTab(S: WorkRecordsState): string {
   const useRows = [
     settingHtml("wr-use-lookback", readText("workbench.settings-work-records.use-lookback"), readText("workbench.settings-work-records.use-lookback-note"), switchHtml(true, 'aria-labelledby="wr-use-lookback"', true)),
     settingHtml("wr-use-assistant", readText("workbench.settings-work-records.use-assistant"), readText("workbench.settings-work-records.use-assistant-note"), switchHtml(uses.assistant, 'data-wr-use="assistant" aria-labelledby="wr-use-assistant"', S.busy)),
+    settingHtml("wr-use-statistics", readText("workbench.settings-usage.title"), readText("workbench.settings-usage.local"), switchHtml(uses.statistics, 'data-wr-use="statistics" aria-labelledby="wr-use-statistics"', S.busy)),
     settingHtml("wr-use-evaluation", readText("workbench.settings-work-records.use-evaluation"), uses.evaluation ? "" : readText("workbench.settings-work-records.use-evaluation-off"), switchHtml(uses.evaluation, 'data-wr-use="evaluation" aria-labelledby="wr-use-evaluation"', S.busy)),
     settingHtml("wr-use-export", readText("workbench.settings-work-records.use-export"), readText("workbench.settings-work-records.use-export-note"), switchHtml(uses.export, 'data-wr-use="export" aria-labelledby="wr-use-export"', S.busy)),
     settingHtml("wr-use-upload", readText("workbench.settings-work-records.use-upload"), readText("workbench.settings-work-records.use-upload-note"), switchHtml(false, 'aria-labelledby="wr-use-upload"', true)),

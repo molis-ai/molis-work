@@ -6,6 +6,7 @@
 
 | 编号 | 处置 | 依据 / 替代 |
 | --- | --- | --- |
+| BL-listbox-multiselect-sdk | 已实现并删除 | 2026-12-19，[UXP-18 列表多选与动效完成](../specs/product-experience-polish/spec.md#listbox-selection)。Todo、Inbox 和组件板复用 SDK 的 `bindListboxSelection`，Todo、Inbox 和 Feed 用 `waitForMotion` 等列表补位。 |
 | BL-partition-library-old-open | 已修复并删除 | 2026-12-14，[本轮集成](../specs/bl-next-1214/spec.md)（Lane A）：`plugin-home-database-client.ts`、`passive-partition-sync.ts` 与全部 17 处测试／夹具统一迁至 `@molis-ai/molis-work-storage` 的 `openPartitionLibrary` / `createLibraryPool`（随 `releaseHeldHomeSqlite` 按 Home 统一释放），并彻底删除 `openPartitionPluginLibrary` 与其导出，全仓只剩一条分区库打开链。 |
 | BL-mr21-personal-purge-finalize | 已修复并删除 | 2026-12-14，[本轮集成](../specs/bl-next-1214/spec.md)（Lane B）：个人同步服务端 `/v1/changes` 与 `/v1/round` 透出已校验的 `server_purged_at` 凭据，本机个人同步拉取路径识别 30 天清理墓碑后经受保护入口调用 `finalizeExpiredPersonalProject`，保持幂等、未结清拒绝与重试、零 `project.restored` 误发、#2200 顺序保护与 `assertAccountCurrent` 账号围栏；`PCSYNC-OPT-16` 同步收口。 |
 | BL-skill-import-followups | 已修复并删除 | 2026-12-14，[本轮集成](../specs/bl-next-1214/spec.md)（Lane C）：`skills.import.{selectDirectory,preview,confirm}` 按合同支持无 `project_id` 落入个人空间（`home`）并保留本人直操与撤权复核；预览与工作台技能导入面板展示新建／更新、文件数与体积，并在重导时随勾选实时列出确认后将被移除的旧技能。 |

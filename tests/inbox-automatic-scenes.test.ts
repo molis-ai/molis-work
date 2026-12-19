@@ -8,7 +8,6 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { pageClientScript } from "./fixtures/page-client-script.js";
-import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -463,6 +462,10 @@ class InboxDomNode {
     this.parentNode = null;
   }
   matches(selector: string): boolean { return inboxMatchSelector(this, selector); }
+  contains(node: InboxDomNode | null): boolean {
+    for (let cur = node; cur; cur = cur.parentNode) if (cur === this) return true;
+    return false;
+  }
   closest(selector: string): InboxDomNode | null {
     for (let cur: InboxDomNode | null = this; cur; cur = cur.parentElement) if (cur.matches(selector)) return cur;
     return null;
@@ -480,14 +483,14 @@ class InboxDomNode {
   removeEventListener(type: string, listener: (e: Record<string, unknown>) => void) {
     this.listeners.set(type, (this.listeners.get(type) ?? []).filter(l => l !== listener));
   }
-  dispatchEvent(event: { type: string; target?: InboxDomNode; preventDefault?: () => void }) {
+  dispatchEvent(event: { type: string; button?: number; target?: InboxDomNode; preventDefault?: () => void }) {
     const target = event.target ?? this;
     for (let cur: InboxDomNode | null = this; cur; cur = cur.parentElement) {
       for (const l of [...cur.listeners.get(event.type) ?? []]) l({ preventDefault() {}, ...event, target, currentTarget: cur });
     }
     return true;
   }
-  click() { if (!this.disabled) this.dispatchEvent({ type: "click", target: this }); }
+  click() { if (!this.disabled) this.dispatchEvent({ type: "click", button: 0, target: this }); }
   /** Taking the keyboard has nothing to show in this harness. */
   focus() {}
 }
@@ -549,11 +552,14 @@ test("Inbox keeps a press on an unchanged history row through a full stage read"
       surfaceSlot: () => ({ ready: Promise.resolve(), dispose() {} }) },
   });
 
+  // A history row can only be pressed after leaving the default open view.
+  root.querySelector('[data-inbox-view="done"]')!.click();
   const updating = refresh();
   await reading.promise;
   const row = `[data-inbox-row][data-inbox-entry-key="${entryKey("one")}"]`;
   const down = root.querySelector(row)!;
   assert.equal(down.dataset.inboxStatus, "done");
+  assert.equal(down.hidden, false);
   // Blink's MouseEventManager::HandleRemoveSubtree clears the mousedown target even on a temporary removal.
   const removals = [];
   for (let node: InboxDomNode | null = down; node; node = node.parentElement) removals.push(t.mock.method(node, "remove"));

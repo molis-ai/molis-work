@@ -1,4 +1,4 @@
-import { isAbort, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, motionDuration, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { iconSvg } from "./dom.js";
 import { undoOf } from "./page.js";
 import type { ItemPayload, TodoPage } from "./types.js";
@@ -7,12 +7,6 @@ const uiText = globalThis.t;
 
 const still = () => document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches;
 const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
-
-/** The animations under `box` have run (or were cut short); a stuck one does not hold the list. */
-async function settled(box: Element): Promise<void> {
-  const motions = box.getAnimations({ subtree: true }).map(motion => motion.finished.then(() => undefined, () => undefined));
-  if (motions.length) await Promise.race([Promise.all(motions), pause(motionDuration() * 3)]);
-}
 
 /**
  * Ticking a todo done (or back open) from its row (UXP-21, the checklist rhythm in batches/91b.md「各表面要借鉴的微交互」):
@@ -65,7 +59,8 @@ export function installComplete(page: TodoPage): void {
     if (state.counts[state.view]) state.counts[state.view] = state.counts[state.view]! - 1;
     if (state.listTotal) state.listTotal -= 1;
     page.paintListChrome();
-    await settled(box);
+    if (state.picked.has(id)) page.paintPicks();
+    await waitForMotion(box);
   };
 
   page.completeRow = async (id) => {

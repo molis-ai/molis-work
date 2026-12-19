@@ -134,6 +134,25 @@ function renderReader(label: string, list: string, detail: string, reading: bool
 
 用到列表容器或多选条时，在 Manifest 的 `ui` 中加 `style_features: ["list-stage"]`，页面框才会加载这两个组件的样式。这个页面不需要声明目录。组件根据窗格宽度和 `view` 显示内容，打开和返回由页面接现有导航。连续分拣可用 `mode: "split"`，窄窗仍要传入当前 `view`。只有选用单独的 `renderStageDetailBar` 才会生成它的返回钮。支持多选时，复用页面已有的选中项计算数量，批量条和列表不各存一份。
 
+### 列表多选
+
+给列表写 `role="listbox" aria-multiselectable="true"`，每行写 `role="option"` 和稳定的记录键。页面挂载时绑定一次。替换行、排序或筛选后调用 `refreshSelection()`，它会从同一个选中集合里去掉已隐藏、已禁用或被移除的记录，并更新行和批量操作条。
+
+```ts
+import { bindListboxSelection } from "@molis-ai/molis-work-plugin-sdk/ui"
+
+const selected = new Set<string>()
+const refreshSelection = bindListboxSelection(list, {
+  signal: host.scope.signal, selected,
+  keyOf: row => row.dataset.recordId!,
+  open: id => openRecord(id),
+  onChange: rows => updateBatchActions(rows),
+})
+refreshSelection()
+```
+
+空格切换选中，Shift 连选，⌘/Ctrl 加选，Esc 清选。单击和回车调用 `open`，纯选择器省略它即可切换选中。行内操作按钮的选择器传给 `action`，左右键进出按钮，按钮点击仍由页面处理。勾选框的选择器传给 `checkbox`。移走一行后，若要等邻行补位再重绘，可调用 SDK `/browser` 的 `await waitForMotion(list)`。动效取消不会改变写入结果。
+
 ### 按需提供导航
 
 工作台左边只有一份目录，只列眼前页面所属的插件，分屏时几个插件各一组。插件不画目录，只声明一个只读动作说「有哪些条目」，工作台画成统一的一列文字，内置和外装一样。没有合适的条目就不声明，目录里只会有插件的名字，点它打开主页面。

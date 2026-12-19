@@ -8,6 +8,10 @@ Start with one real record and the task it supports. A reader can open an articl
 
 Take related behaviors from `@molis-ai/molis-work-plugin-sdk/ui`. For example, `renderListDetailStage` provides a list and detail layout in `focus` or `split` mode. The caller owns opening, selection, back and scroll restoration. Set `view` to the current side even in `split` mode, since only one side fits in a narrow pane. Declare `ui.style_features: ["list-stage"]` to load the rules for the stage and `renderSelectionBar`. A detail bar with a back button is a separate helper. For actual settings, `renderSettingRow` supports inline controls and disclosure. A domain-specific canvas can own its own layout. These choices are optional.
 
+For a multi-select listbox, bind `bindListboxSelection` from `/ui` once with `host.scope.signal`, a stable key for each option and a single `Set<string>` for the page. Call the returned function after changing or filtering the rows. Use `onChange` to update the selection bar and `open` to save edits before showing another record. The frame handles ordinary arrow keys. Keep tree grids and editors in charge of their own keys.
+
+After rows move, `await waitForMotion(list)` from `/browser` lets the current animations finish or stop before a redraw. The page chooses where focus goes and how to undo the action. Use the write result to decide what succeeded.
+
 ## Mount the page
 
 List the contribution ID in `ui.contributions` and reference it from `ui.views`. Return each `UiPageContribution` once in the `views` array from `start`. Its only field is `descriptor`. The host supplies `plugin_id`. This path needs no `ui:register` grant. For the main page use `kind: "primary-page"` and a `workbench` surface targeting `workbench.main`. The surface format `"declarative-html"` describes the mount. Keep page markup and event handlers in the browser module.

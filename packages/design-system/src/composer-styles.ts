@@ -107,6 +107,8 @@ export const COMPOSER_STYLES = `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_ST
   .mw-composer__status > .mw-status { flex: none; }
   .mw-composer__status > span:not(.mw-status) { flex: 1; min-width: 0; }
   .mw-composer__status .mw-btn--link { flex: none; min-height: 0; padding: 0; }
+  .mw-composer__status:has(> .mw-btn--primary) { align-items: center; column-gap: 12px; }
+  .mw-composer__status > .mw-btn--primary { flex: none; max-width: 100%; white-space: normal; }
   /* The foot is no wider than its box: what does not fit is shortened inside it (the longest setting first), never pushed out. */
   .mw-composer__foot { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 44px; padding: 6px 8px 8px; }
   .mw-composer__start, .mw-composer__end, .mw-composer__controls { display: flex; align-items: center; gap: 4px; min-width: 0; }
@@ -170,6 +172,7 @@ export const COMPOSER_STYLES = `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_ST
     .mw-composer__status { display: block; }
     .mw-composer__status > .mw-status { margin-right: 8px; vertical-align: 1px; }
     .mw-composer__status .mw-btn--link { margin-left: 8px; vertical-align: baseline; }
+    .mw-composer__status > .mw-btn--primary { display: flex; width: fit-content; margin-block-start: 10px; }
 ${composerFoldRules("")}
     .mw-composer__notice { flex-wrap: wrap; }
     .mw-composer__notice-text { flex-basis: calc(100% - 22px); }
@@ -181,7 +184,7 @@ ${composerFoldRules("")}
     .mw-composer__text > .mw-composer__input:not(#mw-composer) { font-size: 16px; line-height: 22px; }
     .mw-composer__foot .mw-btn--sm, .mw-composer__foot .mw-btn--icon { min-height: 44px; }
     .mw-composer__foot .mw-btn--icon-only { width: 44px; min-width: 44px; }
-    .mw-composer__status .mw-btn--link, .mw-composer__restore .mw-btn--link, .mw-composer__notice > .mw-btn { min-height: 44px; min-width: 44px; }
+    .mw-composer__status > .mw-btn, .mw-composer__restore .mw-btn--link, .mw-composer__notice > .mw-btn { min-height: 44px; min-width: 44px; }
     .mw-composer__to { gap: 12px; }
     .mw-composer__to .mw-tag:has([data-composer-receiver]) { height: 44px; padding: 0; gap: 0; }
     .mw-composer__to [data-composer-receiver] { min-height: 44px; min-width: 44px; padding-inline: 8px; }

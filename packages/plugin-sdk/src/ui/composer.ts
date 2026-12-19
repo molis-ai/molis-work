@@ -22,7 +22,7 @@ import type { StateRingState } from "./state-ring-states.js";
 export interface MwComposerStatus {
   caption: string;
   text: string;
-  /** A link-style button after the words ("重试", "查看"). */
+  /** A compact action after the words ("重试", "查看"). A settings link can unblock the send. */
   action?: string;
   /** Its hook (`data-composer-status-action="<actionId>"`), so the page or the client knows which action was pressed. */
   actionId?: string;
@@ -176,7 +176,7 @@ function statusRow(status: MwComposerStatus | undefined, state: ShellState | und
   const look = state ? STATE_LOOK[state] : undefined;
   const ring = status.ring ?? look?.ring;
   return `<div class="mw-composer__status" role="status">${renderStatusMark({ label: status.caption, tone: status.tone ?? look?.tone ?? "quiet", ...(ring ? { state: ring } : {}) })}<span>${escapeHtml(status.text)}</span>${
-    status.action ? renderButton({ label: status.action, variant: "link", ...(status.href ? { href: status.href } : {}),
+    status.action ? renderButton({ label: status.action, variant: status.actionId === "settings" && status.href ? "primary" : "link", ...(status.href ? { href: status.href } : {}),
       attrs: { "data-composer-status-action": status.actionId ?? "" } }) : ""}</div>`;
 }
 

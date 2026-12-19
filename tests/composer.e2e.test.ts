@@ -256,6 +256,14 @@ test("104-2 a failed send offers the step its failure names and keeps the draft 
   // The model settings are the fix: a link to them, not another send.
   await fail({ state: "failed", message: "no model", recovery: "open_model_settings" });
   assert.deepEqual(await c.page.evaluate(action), ["settings", "/settings/models"]);
+  await c.page.viewport(390, 844, true);
+  const placement = await c.page.evaluate<{ gap: number; height: number; width: number }>(`(() => {
+    const link = document.querySelector('#composer-probe [data-composer-status-action=settings]');
+    const text = link.previousElementSibling.getBoundingClientRect(), button = link.getBoundingClientRect();
+    return { gap: button.top - text.bottom, height: button.height, width: button.width };
+  })()`);
+  assert.ok(placement.gap >= 8 && placement.height >= 44 && placement.width >= 44, JSON.stringify(placement));
+  await c.page.viewport(1440, 900);
   // Whether it was done is not known: nothing that sends again.
   await fail({ state: "failed", message: "not confirmed", recovery: "check_result" });
   assert.equal(await c.page.evaluate(action), null);

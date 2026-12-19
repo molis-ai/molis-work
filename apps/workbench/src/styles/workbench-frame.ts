@@ -143,9 +143,10 @@ ${PAGE} .immersive-sidebar-scrim{position:absolute;z-index:32;grid-area:2/1/3/-1
 ${PAGE} .immersive-sidebar-scrim[hidden]{display:none}
 
 /* The bottom bar stands on the same ground as the sheet's foot; only its parts take a press. */
+${PAGE}{--work-line-width:min(680px,100vw - var(--work-line-sides,432px));--phone-input-inset:11px}
 ${BAR}{position:fixed;z-index:40;inset:auto 0 0;display:block;width:auto;height:auto;min-height:0;margin:0;padding:0;border:0;background:none;box-shadow:none;pointer-events:none}
 ${BAR} :is(.mw-bar-circles,.mw-bar-tools,.work-line-slot,.bar-panel){pointer-events:auto}
-${BAR} .work-line-row{display:grid;grid-template-columns:minmax(0,1fr) min(680px,calc(100% - 432px)) minmax(0,1fr);align-items:end;gap:0;min-height:0;padding:12px 0 20px}
+${BAR} .work-line-row{display:grid;grid-template-columns:minmax(0,1fr) var(--work-line-width) minmax(0,1fr);align-items:end;gap:0;min-height:0;padding:12px 0 20px}
 ${BAR} .mw-bar-circles{grid-column:1;grid-row:1;justify-self:end;margin:0 13px var(--capsule-pad) 10px}
 /* What waits to be published stands before the others, so none of them moves when it comes or goes. */
 ${BAR} [data-bar-menu="publish"]{order:-1;animation:publish-circle var(--dur-move) var(--ease-quint)}
@@ -302,7 +303,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 /* Narrower: the circles and the tools give the input their room; under 900 the tools take two lines. A finger's 44px circles
    keep the wider sides. */
 @media (min-width:761px) and (max-width:899px) and (pointer:fine){
-  ${BAR} .work-line-row{grid-template-columns:minmax(0,1fr) min(680px,calc(100% - 316px)) minmax(0,1fr)}
+  ${PAGE}{--work-line-sides:316px}
 }
 /* A phone: the circles and one tool over the input, the block beneath the sheet, one page in front. */
 @media ${PHONE}{
@@ -315,7 +316,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   html body[data-side-open=true].immersive-workbench:not(.arrival-page) .immersive-workspace[data-workspace]>.immersive-plugin-stage{margin-bottom:calc(var(--bar-h) + var(--side-sheet-h) + 8px)}
   html body[data-side-open=true] .immersive-plugin-stage ${SHEET_BODY}>*{bottom:0!important;border-radius:18px!important;mask-image:none!important}
   html body[data-side-open=true] .immersive-plugin-stage ${SHEET_BODY}::before{border-radius:18px!important;mask-image:none!important}
-  ${BAR} .work-line-row{grid-template-columns:auto minmax(0,1fr);padding:6px 11px 12px}
+  ${BAR} .work-line-row{grid-template-columns:auto minmax(0,1fr);padding:6px var(--phone-input-inset) 12px}
   ${BAR} .mw-bar-circles{justify-self:start;margin:0 0 8px 4px}
   ${BAR} [data-bar-menu="publish"]{order:0}
   ${BAR} .mw-bar-tools{grid-column:2;padding:0 4px 8px}

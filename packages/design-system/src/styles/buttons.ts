@@ -1,6 +1,20 @@
 /** Shared button presentation, used by the workbench and embedded conversations. */
 export const CONTAINED_FOCUS = "outline: var(--focus-stroke, 2px solid var(--accent)); outline-offset: var(--focus-stroke-inset, 1px); box-shadow: none";
 export const BUTTON_STYLES = `
+  .mw-failure-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    margin-block-start: 10px;
+    white-space: normal;
+  }
+  .mw-failure-actions > .mw-btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  /* A diagnostic in this row has its own space. Its inline hit area must not reach into a wrapped action. */
+  .mw-failure-actions > [data-molis-call-id] { --reach: 0px; min-height: 28px; }
+  @media (max-width: 600px), (pointer: coarse) {
+    .mw-failure-actions > .mw-btn { min-height: 44px; }
+  }
   .mw-btn {
     position: relative;
     display: inline-flex;

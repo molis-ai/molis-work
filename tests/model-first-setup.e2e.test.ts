@@ -42,12 +42,28 @@ test("sending again after leaving model settings unconfigured keeps the failure 
   const input = "[data-assistant-composer] .mw-composer__input";
   const send = "[data-assistant-composer] [data-composer-send]";
   const settings = "[data-assistant-thread] .assistant-problem a[href]";
+  const checkRecovery = async () => {
+    const layout = await evaluate<{ space: number; gap: number; visible: boolean; contained: boolean }>(`(() => {
+      const message = document.querySelector('.assistant-problem p'), text = document.createRange();
+      text.selectNodeContents(message.firstChild);
+      const action = message.querySelector('a[href]'), copy = message.querySelector('[data-molis-call-id]');
+      const a = action.getBoundingClientRect(), c = copy.getBoundingClientRect();
+      return { space: a.top - text.getBoundingClientRect().bottom,
+        gap: Math.max(c.left - a.right, c.top - a.bottom),
+        visible: [action, copy].every(el => {
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        }), contained: message.scrollWidth <= message.clientWidth };
+    })()`);
+    assert.ok(layout.space >= 8 && layout.gap >= 8 && layout.visible && layout.contained, JSON.stringify(layout));
+  };
   await waitFor(`document.querySelector('${input}')?.checkVisibility()`);
   await click(input);
   await command("Input.insertText", { text: "你好" }, sessionId);
   await click(send);
   await waitFor(`document.querySelector('${settings}')?.checkVisibility()`, 15_000);
   const work = await evaluate<string>("document.querySelector('[data-assistant-head]').dataset.about");
+  await checkRecovery();
   await saveShot(browser, "retry-first.png");
   await click(settings);
   await waitFor("document.querySelector('[data-model-template]') && document.querySelector('[data-settings-return-bar] [data-return-bar-back]')", 15_000);
@@ -85,6 +101,7 @@ test("sending again after leaving model settings unconfigured keeps the failure 
   assert.equal(await evaluate("document.querySelector('[data-assistant-head]').dataset.about"), work);
   assert.equal(await evaluate(`document.querySelector('${input}').value`), "你好");
   assert.equal(await evaluate(`document.querySelectorAll('${settings}').length`), 1, "one settings link after the second refusal");
+  await checkRecovery();
   assert.match(await evaluate<string>("document.querySelector('[data-assistant-thread] [role=alert]').innerText"), /模型/u);
   assert.ok(await evaluate(`(() => {
     const row = document.querySelector('.assistant-problem .assistant-card-kicker');

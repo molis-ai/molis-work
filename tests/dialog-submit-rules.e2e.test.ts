@@ -6,14 +6,15 @@ import test, { type TestContext } from "node:test";
 import { releasePage } from "./fixtures/release-pages.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { walkLayers } from "./fixtures/layer-walk.js";
+import { EDITOR_POPOVER, walkLayers } from "./fixtures/layer-walk.js";
 import { OVERLAY_BEFORE, OVERLAY_OPEN } from "./fixtures/overlay-audit.js";
 import { TITLES, seedLongChinese, writeLongChinese } from "./fixtures/chinese-walk.js";
 
 // specs/visual-ui-experience §adaptive-focus (VUX-29), the part that is about dialogs. Every dialog the project page and the
 // plugins open is reached the way a person reaches it (tests/fixtures/layer-walk: a create, rename or delete button, a menu's
 // item, a row's context menu) and read while it is open:
-//  - it is modal, so Tab and Shift+Tab go round inside it (the page behind it takes no focus);
+//  - a modal keeps Tab and Shift+Tab inside it (the page behind it takes no focus);
+//  - a non-modal editor popover takes focus and gives it back on Escape, checked separately from the modal count;
 //  - what is typed in it and sent twice at once goes out once;
 //  - when the Host refuses, it stays open with what was typed and says why next to its buttons.
 // Chrome holds every request that changes something and answers it with an error (Fetch.fulfillRequest), so the walk changes
@@ -347,7 +348,19 @@ test("VUX-29: Tab and Shift+Tab go round inside every modal dialog of the projec
   const requests = await refusingChanges(browser);
   const read = focusLoop(browser, seen, leaks);
   try {
-    await walkLayers(browser, screens, names, new Set(), read, (line) => t.diagnostic(line), MORE_VERBS);
+    let linkEditor = false;
+    await walkLayers(browser, screens, names, new Set(), async (where, inspect, point) => {
+      if (await inspect(`document.querySelector('${EDITOR_POPOVER}') !== null`)) {
+        assert.ok(await inspect(`document.querySelector('${EDITOR_POPOVER}').contains(document.activeElement)`), where + ": focus entered the editor");
+        if (await inspect("!!document.querySelector('[data-ov-active][data-wf-action=link]')")) {
+          assert.ok(await inspect("document.activeElement.matches('[role=radio][aria-checked=true]')"), where + ": the selected link kind received focus");
+          linkEditor = true;
+        }
+        return;
+      }
+      await read(where, inspect, point);
+    }, (line) => t.diagnostic(line), MORE_VERBS);
+    assert.ok(linkEditor, "the workflow's non-modal link editor was opened by its own trigger");
     for (const one of direct) await readDirect(browser, viewFor(one[1]), one, read);
     // Audit keyboard traversal through the import picker without choosing a file or starting an import.
     const pages = `/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("pages")}`;

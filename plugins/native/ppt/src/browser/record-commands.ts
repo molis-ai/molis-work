@@ -14,11 +14,12 @@ export async function reload(page: PptPage): Promise<void> {
   clearTimeout(s.saveTimer);
   if (s.saveRun) await s.saveRun.catch(() => {});
   if (seq !== s.editorSeq) return;
-  if ((s.saveError || s.editRev > s.savedRev) && !await page.ask(uiText.text("ppt.dialog.reload-confirm"), uiText.text("ppt.action.reload"))) return;
+  if (page.unsaved() && !await page.ask(uiText.text("ppt.dialog.reload-confirm"), uiText.text("ppt.action.reload"))) return;
   if (seq !== s.editorSeq || !s.selected) return;
-  const id = s.selected.id;
+  const id = s.selected.id, edits = s.editRev;
   const payload = await page.request<Reply>("GET", urlOf(page, id));
-  if (seq !== s.editorSeq || s.selected?.id !== id) return;
+  // Typed on, or moved to another deck, while it was being read: that stays.
+  if (seq !== s.editorSeq || s.selected?.id !== id || s.editRev !== edits) return;
   page.fillEditor(payload.presentation);
   await page.loadList();
 }
@@ -32,7 +33,7 @@ async function leaveDeck(page: PptPage): Promise<boolean> {
     catch { saveFailed = true; }
   }
   if (!saveFailed) return true;
-  return page.ask(uiText.text("ppt.dialog.leave-confirm"), uiText.text("ppt.dialog.continue"));
+  return page.ask(uiText.text("ppt.dialog.leave-confirm"), uiText.text("ppt.dialog.discard"));
 }
 
 export async function createDeck(page: PptPage): Promise<void> {
@@ -45,14 +46,13 @@ export async function createDeck(page: PptPage): Promise<void> {
 }
 
 export async function openDeck(page: PptPage, id: string, signal = page.host.scope.signal): Promise<void> {
-  if (!await leaveDeck(page)) return;
-  if (signal.aborted) return;
   const payload = await page.request<Reply>("GET", urlOf(page, id), undefined, signal).catch((error: unknown) => {
     if (!signal.aborted && (statusOf(error) === 403 || statusOf(error) === 404))
       page.el.bench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
     throw error;
   });
-  if (signal.aborted) return;
+  // The deck now open stays editable while the other one is read, so it is stored and left only once that one is here.
+  if (signal.aborted || !await leaveDeck(page) || signal.aborted) return;
   page.fillEditor(payload.presentation);
 }
 
@@ -65,11 +65,9 @@ export async function backToList(page: PptPage): Promise<void> {
 }
 
 /** A pin leaves the editor’s read version and any changes made while it ran untouched. */
-export async function pinFixed(page: PptPage, wanted: string): Promise<void> {
-  const { s } = page;
-  const id = wanted || s.selected?.id;
-  if (!id) return;
-  if (s.selected && s.selected.id === id) await page.save();
+export async function pinFixed(page: PptPage): Promise<void> {
+  const { id } = page.open();
+  await page.save();
   if (page.host.scope.signal.aborted) return;
   const payload = await page.request<Reply & { artifact: ArtifactReference; ordinal: number }>("POST", urlOf(page, id, "/promote"), {});
   if (page.host.scope.signal.aborted) return;
@@ -82,7 +80,6 @@ export async function pinFixed(page: PptPage, wanted: string): Promise<void> {
 export async function exportDeck(page: PptPage, button: HTMLElement): Promise<void> {
   const { s } = page;
   const seq = s.editorSeq;
-  button.closest("details")?.removeAttribute("open");
   await page.save();
   if (seq !== s.editorSeq || !s.selected) return;
   const format = button.dataset.pptExport || "pptx";
@@ -106,7 +103,7 @@ export async function deleteDeck(page: PptPage): Promise<void> {
   const { s } = page, seq = s.editorSeq, id = s.selected?.id;
   if (!id) return;
   const same = () => seq === s.editorSeq && s.selected?.id === id;
-  const deleted = await page.ask(uiText.text("ppt.dialog.delete-confirm"), uiText.text("ppt.action.delete"), async () => {
+  const deleted = await page.ask(uiText.text("ppt.dialog.delete-confirm", { title: page.el.titleInput.value || uiText.text("ppt.deck.untitled") }), uiText.text("ppt.action.delete"), async () => {
     if (!same()) return;
     clearTimeout(s.saveTimer);
     if (s.saveRun) await s.saveRun.catch(() => {});

@@ -26,6 +26,8 @@ export function installList(page: PptPage): void {
   const paintList = () => {
     el.empty.hidden = s.directory.records.length > 0;
     el.bench.querySelector<HTMLButtonElement>("[data-ppt-more]")!.hidden = s.directory.next === null;
+    if (s.directory.records.some(record => record.fixed_ordinal)) el.rowsEl.dataset.hasFixed = "";
+    else delete el.rowsEl.dataset.hasFixed;
     el.rowsEl.replaceChildren();
     s.directory.records.forEach((record) => {
       const item = document.createElement("article");
@@ -43,8 +45,9 @@ export function installList(page: PptPage): void {
       leading.append(title);
       row.append(
         leading,
+        textCell("plugin-stage-meta", firstLine(record.description)),
         textCell("plugin-stage-fact", uiText.text("ppt.slides.count", { count: (record.slides || []).length })),
-        textCell("plugin-stage-meta", firstLine(record.description, formatDirectoryDate(record.updated_at, uiText))),
+        textCell("plugin-stage-meta", formatDirectoryDate(record.updated_at, uiText)),
         fixedCell(record),
       );
       item.append(row);
@@ -136,13 +139,14 @@ export function installList(page: PptPage): void {
         s.directory.applyChanges(new Map([[opened.id, null]]));
         page.renderList();
       }
-      if (s.editorSeq === editor && s.savedRev === s.editRev && !s.saveError) page.closeEditor();
-    } else if (s.read === opened && s.editRev === s.savedRev && !s.saveError && !s.saveRun && !s.outline && fresh.version !== opened.version) {
+      if (s.editorSeq === editor && !page.unsaved()) page.closeEditor();
+    } else if (s.read === opened && !page.unsaved() && !s.saveRun && !s.outline && fresh.version !== opened.version) {
       const scroll = el.workspace.scrollTop;
-      const slideScroll = el.slideList.scrollTop;
+      const slideScroll = el.slideList.scrollTop, previewScroll = el.previewEl.scrollTop;
       page.fillEditor(fresh);
       el.workspace.scrollTop = scroll;
       el.slideList.scrollTop = slideScroll;
+      el.previewEl.scrollTop = previewScroll;
     }
   });
 

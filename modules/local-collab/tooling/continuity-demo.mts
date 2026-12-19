@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { randomUUID } from "node:crypto";
 import { openServerDatabase, Identity, ServerEvents, ContinuityService, CONTINUITY_BASE_ACTIONS, startServer, memberClientId, createImDomain, type ActionFactory } from "@molis-ai/molis-work-module-local-collab";
 import { documentGenerationRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 
 const { values, positionals } = parseArgs({ options: { port: { type: "string", default: "4189" } }, allowPositionals: true });
 if (positionals.length !== 1) throw Error("Pass one explicit isolated QA directory and optionally --port 0");
@@ -104,7 +105,16 @@ const factory: ActionFactory = ({ memberId, validate, signal }) => {
 };
 const storage = openServerDatabase(join(directory, "server")), identity = new Identity(storage.db), events = new ServerEvents(storage.db);
 const continuity = new ContinuityService(storage.db, identity, events, factory);
-const owner = continuity.projectOwner(sharedProjectId) ?? identity.createMember("一骏 · 隔离实操");
+const existingOwner = continuity.projectOwner(sharedProjectId);
+const owner = existingOwner ?? identity.createMember("一骏 · 隔离实操");
+if (!existingOwner) {
+  // Only the initial QA member may use this isolated project. Reopening must never undo a later revocation.
+  await host.permissions!.service.patchToggle(ownerCaller, {
+    scope: { kind: "partition", partitionId: projectId },
+    subjectKey: subjectKeyOf({ kind: "mcp_client", clientId: memberClientId(owner.id) }),
+    capability: capability.clientUse, enabled: true,
+  });
+}
 continuity.registerProject({ id: sharedProjectId, title: projectTitle, item_ids: [], artifacts: [guide] }, owner.id);
 await writeFile(join(directory, "connect.json"), JSON.stringify(identity.code("bootstrap", owner.id)), { mode: 0o600 });
 let running: Awaited<ReturnType<typeof startServer>> | undefined;

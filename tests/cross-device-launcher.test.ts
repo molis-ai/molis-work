@@ -128,7 +128,12 @@ test('W2-18-CONTINUITY-QA-01 BL-1032: the documented QA command starts, restores
     const connected=await fetch(origin+'/continuity/api/connect',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({code,display_name:'QA owner',device_label:'isolated fixture'})});
     assert.equal(connected.status,200);
     const cookie=connected.headers.get('set-cookie')!.split(';')[0]!;
-    const get=async(suffix="")=>{const response=await fetch(origin+'/continuity/api/projects/continuity-qa'+suffix,{headers:{cookie}});assert.equal(response.status,200);return response.json();};
+    const get=async(suffix="")=>{
+      const response=await fetch(origin+'/continuity/api/projects/continuity-qa'+suffix,{headers:{cookie}});
+      const result=await response.json();
+      assert.equal(response.status,200,JSON.stringify({code:result.code,text_key:result.text_key}));
+      return result;
+    };
     const before=await get();
     assert.deepEqual(before.items,[]);
     assert.equal(before.artifacts.length,1);assert.equal(before.artifacts[0].version,2);
@@ -146,6 +151,16 @@ test('W2-18-CONTINUITY-QA-01 BL-1032: the documented QA command starts, restores
       binding_signature: pagesManifest.plugin_uuid,
     });
     assert.equal(document.origin.subject.kind, PAGES_SUBJECT_KIND);
+    const invite=await fetch(origin+'/continuity/api/projects/continuity-qa/invite',{
+      method:'POST',headers:{origin,cookie,'content-type':'application/json'},body:JSON.stringify({role:'viewer'}),
+    });
+    assert.equal(invite.status,200);
+    const joined=await fetch(origin+'/continuity/api/connect',{method:'POST',headers:{origin,'content-type':'application/json'},
+      body:JSON.stringify({code:(await invite.json()).code,display_name:'QA viewer',device_label:'Viewer phone'})});
+    assert.equal(joined.status,200);
+    const viewer=joined.headers.get('set-cookie')!.split(';')[0]!;
+    const view=await fetch(origin+'/continuity/api/projects/continuity-qa',{headers:{cookie:viewer}});
+    assert.equal(view.status,403,"pairing does not grant another device the owner's project client permission");
     server.child.kill('SIGTERM');assert.equal(await server.exited,0,server.errors());server=undefined;
     server=launch([directory,'--port','0'],entry,['--import','tsx']);origin=await listening(server);
     const restarted=await get();

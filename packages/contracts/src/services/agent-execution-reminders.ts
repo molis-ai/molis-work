@@ -5,7 +5,7 @@
  * and nothing is computed or written for a round once it is stopping. Each one can be switched off on its own.
  *
  * - `scope`: a turn wrote in a package or module outside those the current step has written in so far.
- * - `macro`: a turn changed the project's structure: a new package or module, or the dependencies a manifest lists.
+ * - `macro`: a turn changed the project's structure: a new package or module, or the dependency names a `package.json` lists.
  * - `repeat_notice`: the runtime's own note on repeated failures or text (`config.agent.repeatNotice`). The platform adds no second
  *   one; this switch is the runtime's setting, fixed when the Home starts its runtime, so a change takes effect at the next start.
  * - `living_document`: a file the round keeps growing only by appending (its earlier bytes unchanged) for `appends` writes in a row,
@@ -67,13 +67,13 @@ export type AgentExecutionReminderFacts =
   | { readonly kind: "macro"; readonly changes: readonly AgentStructureChange[] };
 
 /**
- * One change to the project's structure a turn made, read from a manifest it wrote: a manifest that did not exist before (a new
- * package or module); a `package.json` whose dependency lists gained or lost names, with those added that name another package of
- * the same workspace; any other edit of another kind of manifest.
+ * One change to the project's structure a turn made, read from a manifest it wrote, each manifest parsed by its own format only: a
+ * manifest of any listed kind that did not exist before (a new package or module), or a `package.json` whose dependency lists gained
+ * or lost names, with those added whose version points inside the workspace or at a local folder (`workspace:`, `file:`, `link:`).
+ * The dependencies of other kinds of manifest are not parsed.
  */
 export type AgentStructureChange =
   | { readonly path: string; readonly change: "new-module" }
-  | { readonly path: string; readonly change: "dependencies"; readonly added: readonly string[]; readonly removed: readonly string[]; readonly workspace: readonly string[] }
-  | { readonly path: string; readonly change: "manifest-edited" };
+  | { readonly path: string; readonly change: "dependencies"; readonly added: readonly string[]; readonly removed: readonly string[]; readonly local: readonly string[] };
 
 export type AgentExecutionReminderKind = AgentExecutionReminderFacts["kind"];

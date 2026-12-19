@@ -38,7 +38,7 @@ export interface ReminderPorts {
   checkpointPaths(ids: readonly string[]): Promise<readonly string[]>;
   /**
    * What rewinding to a checkpoint would restore, as the Host previews it: each file's digest now and before and, asked for `contents`,
-   * both texts (refused when they are over `MANIFEST_BYTES`).
+   * both texts whole. The runtime refuses a preview with contents whose texts are over `MANIFEST_BYTES` together; it never cuts them.
    */
   previewRewind(checkpointId: string, contents: boolean): Promise<RewindPreview>;
   /** The Host's note at the tail of the round's conversation; answers the id the round took it under. */
@@ -58,17 +58,26 @@ type Change = TurnChanges["changes"][number];
 
 /** How much of a file is read at once to hash its earlier bytes. */
 const READ_CHUNK = 1024 * 1024;
-/** How long a manifest the Host reads whole may be; a longer one is only known as edited. */
+/**
+ * A protective read bound of the `L5-16` kind (whole-buffer parse, `docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md` §4): the runtime
+ * builds the JSON of both sides' texts of a previewed manifest in memory, and refuses the preview (`WORKSPACE_TOO_LARGE`) when that
+ * JSON is over this many bytes. Nothing is ever cut: such a manifest is judged only on whether it existed before, and its
+ * dependencies are not compared, so no reminder claims a comparison it did not make.
+ */
 export const MANIFEST_BYTES = 1024 * 1024;
 /**
  * The files whose presence makes a directory a package or module. A list of file formats, not of words (decision 90 counts file
  * names as format), as `automation-recommender/scan.ts` keeps its own; the nearest directory holding one is a written path's module.
+ * Only `package.json` is parsed (as JSON); the others count only by whether they exist.
  */
 const MANIFESTS: ReadonlySet<string> = new Set(["package.json", "Cargo.toml", "pyproject.toml", "go.mod"]);
 /** The dependency lists of a `package.json`, by the keys npm, pnpm and Yarn read. */
 const DEPENDENCY_LISTS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] as const;
-/** How deep below the folder's root sibling packages are looked for (`packages/a`, `plugins/native/b`), and at most how many folders. */
-const WORKSPACE_DEPTH = 3, WORKSPACE_FOLDERS = 2_000;
+/**
+ * Version protocols that point inside this workspace or at a local folder rather than at a registry: a format of the version
+ * string the package managers define, read from the dependency's own entry.
+ */
+const LOCAL_PROTOCOLS = ["workspace:", "file:", "link:"] as const;
 
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const parentOf = (path: string) => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
@@ -78,8 +87,27 @@ const json = (text: string | undefined): Record<string, unknown> | undefined => 
   if (text === undefined) return undefined;
   try { const value: unknown = JSON.parse(text); return record(value) ? value : undefined; } catch { return undefined; }
 };
-const dependencyNames = (manifest: Record<string, unknown>) =>
-  new Set(DEPENDENCY_LISTS.flatMap(list => record(manifest[list]) ? Object.keys(manifest[list] as Record<string, unknown>) : []));
+/** Each dependency a `package.json` lists, by name, with the version string it gives (the first list naming it). */
+const dependenciesOf = (manifest: Record<string, unknown>) => {
+  const named = new Map<string, unknown>();
+  for (const list of DEPENDENCY_LISTS) {
+    const entries = manifest[list];
+    if (record(entries)) for (const [name, version] of Object.entries(entries)) if (!named.has(name)) named.set(name, version);
+  }
+  return named;
+};
+const pointsLocal = (version: unknown) => typeof version === "string" && LOCAL_PROTOCOLS.some(protocol => version.startsWith(protocol));
+
+type TurnFile = { readonly path: string; readonly first: Change; readonly last: Change };
+/** A turn's writes by file: one applied patch is one change, so a file written twice in a turn has a first and a last one. */
+const filesOf = (changes: readonly Change[]): TurnFile[] => {
+  const files = new Map<string, TurnFile>();
+  for (const change of changes) {
+    const held = files.get(change.path);
+    files.set(change.path, { path: change.path, first: held?.first ?? change, last: change });
+  }
+  return [...files.values()];
+};
 
 /** Whether any reminder of the round is on: one switched off is never computed. */
 export function remindersOn(switches: AgentExecutionReminders): boolean {
@@ -93,6 +121,12 @@ export function executionReminders(ports: ReminderPorts) {
   const current = () => {
     if (disposed) throw new Error("The round's reminders have ended");
     ports.assertCurrent();
+  };
+  const stopping = () => { try { current(); return false; } catch { return true; } };
+  /** One reminder's failure (a read the Host could not answer) leaves the others to go on; a round that is stopping stops them all. */
+  const apart = async (work: () => Promise<void>) => {
+    try { await work(); }
+    catch (error) { if (stopping()) throw error; }
   };
 
   /**
@@ -131,22 +165,30 @@ export function executionReminders(ports: ReminderPorts) {
     sent.push(await ports.steer(hostNote(LIVING_DOCUMENT, { source: "living-document", path: facts.path, bytes: facts.bytes, appends: facts.appends }), LIVING_DOCUMENT, facts));
   };
 
-  /** Which manifests each directory holds, read once per round; a directory a turn wrote a manifest in is read again. */
-  const listings = new Map<string, Promise<ReadonlySet<string>>>();
+  /**
+   * Which manifests each directory holds, read once per round; a directory a turn wrote a manifest in is read again. A listing that
+   * failed is not kept, and the next turn asks again.
+   */
+  const listings = new Map<string, Promise<ReadonlySet<string> | undefined>>();
   const manifestsIn = (dir: string) => {
     let held = listings.get(dir);
     if (!held) {
       held = ports.listDir(dir).then(entries => new Set(entries.filter(entry => entry.kind === "file").map(entry => nameOf(entry.path)).filter(name => MANIFESTS.has(name))),
-        () => new Set<string>());
+        () => { listings.delete(dir); return undefined; });
       listings.set(dir, held);
     }
     return held;
   };
-  /** A path's module: the nearest directory, its own first, that holds a manifest; none when no directory up to the root does. */
+  /**
+   * A path's module: the nearest directory, its own first, that holds a manifest; none when no directory up to the root does, or when
+   * a directory on the way could not be listed (the path is not put in a module further up than its own).
+   */
   const moduleOf = async (path: string): Promise<string | undefined> => {
     for (let dir = parentOf(path); ; dir = parentOf(dir)) {
       current();
-      if ((await manifestsIn(dir)).size) return dir;
+      const held = await manifestsIn(dir);
+      if (!held) return undefined;
+      if (held.size) return dir;
       if (dir === ".") return undefined;
     }
   };
@@ -156,22 +198,25 @@ export function executionReminders(ports: ReminderPorts) {
     return modules;
   };
 
-  /** The modules the current step has written in so far: begun from its earlier writes when the round takes a step up. */
+  /**
+   * The modules the current step has written in so far: begun from its earlier writes when the round takes a step up. When the Host
+   * cannot say which paths those were, the step begins with this turn's writes, so nothing is reported against an unknown scope.
+   */
   let step: { key: string; modules: Set<string> } | undefined;
   const stepScope = async (turn: ReadonlySet<string>) => {
     const now = ports.step();
     if (step?.key === now.key) return step;
     const earlier = now.checkpoints.filter(id => !turn.has(id));
     current();
-    const modules = earlier.length ? await modulesOf(await ports.checkpointPaths(earlier)) : new Set<string>();
-    step = { key: now.key, modules };
+    const paths = earlier.length ? await ports.checkpointPaths(earlier).catch((error: unknown) => { if (stopping()) throw error; return []; }) : [];
+    step = { key: now.key, modules: await modulesOf(paths) };
     return step;
   };
 
   /** A turn that wrote outside the modules its step had kept to so far is told once; each new module joins the step's scope. */
-  const scope = async (changes: readonly Change[]) => {
-    const at = await stepScope(new Set(changes.map(change => change.checkpointId)));
-    const wrote = await modulesOf(changes.map(change => change.path));
+  const scope = async (files: readonly TurnFile[]) => {
+    const at = await stepScope(new Set(files.flatMap(file => [file.first.checkpointId, file.last.checkpointId])));
+    const wrote = await modulesOf(files.map(file => file.path));
     const kept = sorted(at.modules), outside = sorted([...wrote].filter(module => !at.modules.has(module)));
     for (const module of wrote) at.modules.add(module);
     if (!kept.length || !outside.length) return;
@@ -180,59 +225,39 @@ export function executionReminders(ports: ReminderPorts) {
     sent.push(await ports.steer(hostNote(SCOPE_REMINDER, { source: "step-scope", step_modules: kept, new_modules: outside }), SCOPE_REMINDER, facts));
   };
 
-  /** The `name` of every package within a few folders of the root: enough to tell a dependency on a sibling from one on a registry. */
-  let workspace: Promise<ReadonlySet<string>> | undefined;
-  const workspaceNames = () => workspace ??= (async () => {
-    const names = new Set<string>();
-    let folders = [{ path: ".", depth: 0 }], seen = 0;
-    while (folders.length && seen < WORKSPACE_FOLDERS) {
-      const next: typeof folders = [];
-      for (const folder of folders) {
-        if (++seen > WORKSPACE_FOLDERS) break;
-        current();
-        const entries = await ports.listDir(folder.path).catch(() => []);
-        for (const entry of entries) {
-          const name = nameOf(entry.path);
-          // Installed dependencies and hidden folders hold no package of this workspace.
-          if (entry.kind === "dir" && folder.depth < WORKSPACE_DEPTH && name !== "node_modules" && !name.startsWith(".")) next.push({ path: entry.path, depth: folder.depth + 1 });
-          if (entry.kind !== "file" || name !== "package.json") continue;
-          current();
-          const read = await ports.readBytes(entry.path, 0, MANIFEST_BYTES).catch(() => undefined);
-          const named = read && read.totalBytes <= MANIFEST_BYTES ? json(new TextDecoder().decode(read.bytes))?.name : undefined;
-          if (typeof named === "string" && named) names.add(named);
-        }
-      }
-      folders = next;
-    }
-    return names;
-  })();
-
-  /** What a written manifest changed in the project's structure, from the Host's preview of what rewinding it would restore. */
-  const structureOf = async (change: Change): Promise<AgentStructureChange | undefined> => {
+  /**
+   * What a manifest the turn wrote changed in the project's structure: the Host's preview of rewinding to the turn's first write of it
+   * gives the file as it was before the turn; the disk must still hold what the turn's last write left. A manifest that did not exist
+   * is a new package or module; a `package.json`, parsed as JSON on both sides, says which dependency names it gained or lost. Any
+   * other edit, a manifest of another kind, or a `package.json` too long to read whole or not valid JSON, says nothing.
+   */
+  const structureOf = async (file: TurnFile): Promise<AgentStructureChange | undefined> => {
     current();
-    // Texts too long to read whole leave only whether the manifest existed before.
-    const preview = await ports.previewRewind(change.checkpointId, true).catch(() => { current(); return ports.previewRewind(change.checkpointId, false); }).catch(() => undefined);
-    const file = preview?.files.find(one => one.path === change.path);
-    // A file the disk no longer holds as this write left it is not judged.
-    if (!file || file.current !== change.digest) return undefined;
-    const existed = file.contents ? file.contents.restored.exists : file.restored !== undefined;
-    if (!existed) return { path: change.path, change: "new-module" };
-    if (nameOf(change.path) !== "package.json") return { path: change.path, change: "manifest-edited" };
-    const before = json(file.contents?.restored.text), after = json(file.contents?.current.text);
-    if (!before || !after) return { path: change.path, change: "manifest-edited" };
-    const had = dependencyNames(before), has = dependencyNames(after);
-    const added = sorted([...has].filter(name => !had.has(name))), removed = sorted([...had].filter(name => !has.has(name)));
+    const parsed = nameOf(file.path) === "package.json";
+    // Only a package.json is compared, so only its preview needs both texts; when they are too long, whether it existed still counts.
+    const first = file.first.checkpointId;
+    const preview = parsed ? await ports.previewRewind(first, true).catch(() => { current(); return ports.previewRewind(first, false); })
+      : await ports.previewRewind(first, false);
+    const seen = preview.files.find(one => one.path === file.path);
+    if (!seen || seen.current !== file.last.digest) return undefined;
+    const existed = seen.contents ? seen.contents.restored.exists : seen.restored !== undefined;
+    if (!existed) return { path: file.path, change: "new-module" };
+    if (!parsed) return undefined;
+    const before = json(seen.contents?.restored.text), after = json(seen.contents?.current.text);
+    if (!before || !after) return undefined;
+    const had = dependenciesOf(before), has = dependenciesOf(after);
+    const added = sorted([...has.keys()].filter(name => !had.has(name))), removed = sorted([...had.keys()].filter(name => !has.has(name)));
     if (!added.length && !removed.length) return undefined;
-    const siblings = added.length ? await workspaceNames() : new Set<string>();
-    return { path: change.path, change: "dependencies", added, removed, workspace: added.filter(name => siblings.has(name)) };
+    return { path: file.path, change: "dependencies", added, removed, local: added.filter(name => pointsLocal(has.get(name))) };
   };
 
   /** A turn that changed the project's structure is told once, with every such change it made. */
-  const macro = async (changes: readonly Change[]) => {
+  const macro = async (files: readonly TurnFile[]) => {
     const found: AgentStructureChange[] = [];
-    for (const change of changes) {
-      if (!MANIFESTS.has(nameOf(change.path))) continue;
-      const one = await structureOf(change);
+    for (const file of files) {
+      if (!MANIFESTS.has(nameOf(file.path))) continue;
+      // One manifest the Host cannot preview leaves the others to be read.
+      const one = await structureOf(file).catch((error: unknown) => { if (stopping()) throw error; return undefined; });
       if (one) found.push(one);
     }
     if (!found.length) return;
@@ -241,11 +266,13 @@ export function executionReminders(ports: ReminderPorts) {
   };
 
   const turn = async (event: TurnChanges) => {
+    const files = filesOf(event.changes);
     // A manifest written this turn may have made or unmade a module: its directory is read again.
-    for (const change of event.changes) if (MANIFESTS.has(nameOf(change.path))) listings.delete(parentOf(change.path));
-    if (ports.switches.living_document.enabled) for (const change of event.changes) await livingDocument(change);
-    if (ports.switches.scope) await scope(event.changes);
-    if (ports.switches.macro) await macro(event.changes);
+    for (const file of files) if (MANIFESTS.has(nameOf(file.path))) listings.delete(parentOf(file.path));
+    // Each file once, on what the turn left in it; each reminder apart from the others.
+    if (ports.switches.living_document.enabled) for (const file of files) await apart(() => livingDocument(file.last));
+    if (ports.switches.scope) await apart(() => scope(files));
+    if (ports.switches.macro) await apart(() => macro(files));
   };
 
   return {

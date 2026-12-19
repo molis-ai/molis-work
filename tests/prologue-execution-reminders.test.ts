@@ -24,6 +24,8 @@ function harness(switches: AgentExecutionReminders) {
   const steers: Array<{ text: string; prompt: OwnedPrompt; reminder: AgentExecutionReminderFacts }> = [], withdrawn: string[] = [];
   let current = true, turn = 0, written = 0;
   const at = { step: { key: "run:1", checkpoints: [] as string[] } };
+  /** A Host read that fails, to see the other reminders go on. */
+  const failing = { listDir: false, previewRewind: false, checkpointPaths: false, contents: false };
   const reminders = executionReminders({
     switches,
     assertCurrent: () => { if (!current) throw new Error("stopping"); },
@@ -37,6 +39,7 @@ function harness(switches: AgentExecutionReminders) {
     },
     listDir: async dir => {
       calls.lists++;
+      if (failing.listDir) throw new Error("listing failed");
       const prefix = dir === "." ? "" : dir + "/", entries = new Map<string, "file" | "dir">();
       for (const path of files.keys()) {
         if (!path.startsWith(prefix)) continue;
@@ -46,9 +49,10 @@ function harness(switches: AgentExecutionReminders) {
       return [...entries].map(([path, kind]) => ({ path, kind }));
     },
     step: () => at.step,
-    checkpointPaths: async ids => ids.flatMap(id => checkpoints.get(id)?.paths ?? []),
+    checkpointPaths: async ids => { if (failing.checkpointPaths) throw new Error("checkpoints unreadable"); return ids.flatMap(id => checkpoints.get(id)?.paths ?? []); },
     previewRewind: async (id, contents) => {
       calls.previews++;
+      if (failing.previewRewind || contents && failing.contents) throw new Error("preview failed");
       const taken = checkpoints.get(id)!;
       return { files: taken.paths.map(path => {
         const now = files.get(path), was = taken.before.get(path);
@@ -74,7 +78,7 @@ function harness(switches: AgentExecutionReminders) {
   const write = (path: string, text: string) => writes([path, text]);
   /** A file that was there before the round. */
   const seed = (path: string, text: string) => { files.set(path, encode(text)); };
-  return { reminders, index, calls, steers, withdrawn, write, writes, seed, files, at, stop: () => { current = false; } };
+  return { reminders, index, calls, steers, withdrawn, write, writes, seed, files, at, failing, stop: () => { current = false; } };
 }
 
 /** Only the living-document reminder, with these limits. */
@@ -113,6 +117,15 @@ test("62-4B-1f: a write that changes earlier bytes is no append and starts the c
   await write("plan.md", "rewritten\nsecond\nthird\nfourth\nfifth\n");
   assert.equal(index.living_documents?.["plan.md"]?.appends, 2, "two appends in a row");
   assert.equal(steers.length, 0, "under the size it is not pointed out");
+});
+
+test("62-4B-1f: a file written several times in one turn is judged once, on what the turn left in it", async () => {
+  const { steers, index, write, writes } = harness(switched({ enabled: true, appends: 2, min_bytes: 1 }));
+  await write("notes.md", "one\n");
+  await writes(["notes.md", "one\ntwo\n"], ["notes.md", "one\ntwo\nthree\n"]);
+  assert.equal(index.living_documents?.["notes.md"]?.appends, 1, "the turn appended, and that is one append");
+  await write("notes.md", "one\ntwo\nthree\nfour\n");
+  assert.deepEqual(steers.map(one => one.reminder), [{ kind: "living-document", path: "notes.md", bytes: 19, appends: 2 }]);
 });
 
 test("62-4B-1f: a write the disk no longer holds as the runtime reported it is not judged an append", async () => {
@@ -189,20 +202,89 @@ test("62-4B-1f: taking up another step starts its scope from what the board reco
   assert.equal(steers.length, 1);
 });
 
-test("62-4B-1f: a turn that changes the project's structure is told once, from the manifests it wrote: a new one, dependencies added or dropped, another kind edited", async () => {
+test("62-4B-1f: a turn that changes the project's structure is told once: a new manifest of any kind, dependency names a package.json gained or lost, those pointing at the workspace marked by their own version", async () => {
   const { steers, writes } = workspace("macro");
   await writes(["packages/a/package.json", JSON.stringify({ name: "@x/a", scripts: { test: "node --test" }, dependencies: { old: "1.0.0" } }, null, 2)]);
   assert.equal(steers.length, 0, "a package.json edit that leaves its dependencies alone is no structural change");
-  await writes(["packages/a/package.json", JSON.stringify({ name: "@x/a", dependencies: { "@x/b": "workspace:*", "left-pad": "1.3.0" }, devDependencies: { tsx: "4.0.0" } }, null, 2)],
-    ["packages/d/package.json", JSON.stringify({ name: "@x/d" })], ["crates/c/Cargo.toml", "[package]\nname = \"c\"\nversion = \"0.2.0\"\n"], ["docs/guide.md", "Guide 2\n"]);
+  await writes(["packages/a/package.json", JSON.stringify({ name: "@x/a", dependencies: { "@x/b": "workspace:*", "left-pad": "1.3.0" },
+    devDependencies: { tsx: "4.0.0", vendored: "file:../../vendor/v" } }, null, 2)],
+  ["packages/d/package.json", JSON.stringify({ name: "@x/d" })], ["crates/e/Cargo.toml", "[package]\nname = \"e\"\n"],
+  ["crates/c/Cargo.toml", "[package]\nname = \"c\"\n\n[dependencies]\nserde = \"1\"\n"], ["docs/guide.md", "Guide 2\n"]);
   assert.equal(steers.length, 1, "one reminder for the turn");
   const [sent] = steers;
   assert.equal(sent!.prompt, COORDINATION_PROMPTS.find(prompt => prompt.prompt_id === "reminder.macro"));
   assert.deepEqual(sent!.reminder, { kind: "macro", changes: [
-    { path: "packages/a/package.json", change: "dependencies", added: ["@x/b", "left-pad", "tsx"], removed: ["old"], workspace: ["@x/b"] },
+    { path: "packages/a/package.json", change: "dependencies", added: ["@x/b", "left-pad", "tsx", "vendored"], removed: ["old"], local: ["@x/b", "vendored"] },
     { path: "packages/d/package.json", change: "new-module" },
-    { path: "crates/c/Cargo.toml", change: "manifest-edited" },
-  ] });
+    { path: "crates/e/Cargo.toml", change: "new-module" },
+  ] }, "another kind of manifest counts only when new: its dependencies are not parsed");
+});
+
+test("62-4B-1f: a manifest written twice in one turn is judged from before the turn to what the turn left", async () => {
+  const { steers, writes } = workspace("macro");
+  await writes(["packages/c/package.json", JSON.stringify({ name: "@x/c" })], ["packages/c/package.json", JSON.stringify({ name: "@x/c", version: "0.1.0" })]);
+  assert.deepEqual(steers.map(one => one.reminder), [{ kind: "macro", changes: [{ path: "packages/c/package.json", change: "new-module" }] }], "created, then edited: new");
+  await writes(["packages/a/package.json", JSON.stringify({ name: "@x/a", dependencies: { old: "1.0.0", added: "2.0.0" } })],
+    ["packages/a/package.json", JSON.stringify({ name: "@x/a", scripts: { build: "tsc" }, dependencies: { old: "1.0.0", added: "2.0.0" } })]);
+  assert.deepEqual(steers.at(-1)!.reminder, { kind: "macro", changes: [{ path: "packages/a/package.json", change: "dependencies", added: ["added"], removed: [], local: [] }] },
+    "a dependency added, then the scripts edited: still the dependency");
+});
+
+test("62-4B-1f: a package.json that is not valid JSON, or too long to preview with its texts, says nothing of its dependencies; a new one still counts", async () => {
+  const { steers, writes, failing } = workspace("macro");
+  await writes(["packages/a/package.json", "{ not json"]);
+  assert.equal(steers.length, 0, "not valid JSON: nothing is said");
+  // The runtime refuses a preview whose texts are over its byte limit: whether the file existed is all that is known.
+  failing.contents = true;
+  await writes(["packages/a/package.json", JSON.stringify({ name: "@x/a", dependencies: { other: "1.0.0" } })]);
+  assert.equal(steers.length, 0, "too long to compare: nothing is said, rather than an edit or a partial comparison");
+  await writes(["packages/z/package.json", JSON.stringify({ name: "@x/z" })]);
+  assert.deepEqual(steers.map(one => one.reminder), [{ kind: "macro", changes: [{ path: "packages/z/package.json", change: "new-module" }] }]);
+});
+
+test("62-4B-1f: each reminder is switched on its own: scope without structure, structure without scope", async () => {
+  const scopeOnly = workspace("scope");
+  await scopeOnly.writes(["packages/a/src/index.ts", "export const a = 1;\n"]);
+  await scopeOnly.writes(["packages/n/package.json", JSON.stringify({ name: "@x/n" })]);
+  assert.deepEqual(scopeOnly.steers.map(one => one.reminder.kind), ["scope"]);
+  assert.equal(scopeOnly.calls.previews, 0, "no manifest is previewed for structure");
+  const macroOnly = workspace("macro");
+  await macroOnly.writes(["packages/a/src/index.ts", "export const a = 1;\n"]);
+  await macroOnly.writes(["packages/n/package.json", JSON.stringify({ name: "@x/n" })]);
+  assert.deepEqual(macroOnly.steers.map(one => one.reminder.kind), ["macro"]);
+  assert.equal(macroOnly.calls.lists, 0, "no directory is listed for scope");
+});
+
+test("62-4B-1f: a Host read that fails leaves the other reminders going, and the next turn asks again", async () => {
+  const all = harness({ scope: true, macro: true, repeat_notice: true, living_document: { enabled: true, appends: 1, min_bytes: 1 } });
+  all.seed("package.json", JSON.stringify({ name: "root" }));
+  all.seed("packages/a/package.json", JSON.stringify({ name: "@x/a" }));
+  all.seed("notes.md", "one\n");
+  await all.writes(["packages/a/src/index.ts", "export {};\n"], ["notes.md", "one\n"]);
+  // Previews fail: the living document and the scope still speak.
+  all.failing.previewRewind = true;
+  await all.writes(["packages/n/package.json", JSON.stringify({ name: "@x/n" })], ["notes.md", "one\ntwo\n"]);
+  assert.deepEqual(all.steers.map(one => one.reminder.kind), ["living-document", "scope"]);
+  // Listings fail: the living document and the structure still speak; the scope puts no path in a module it could not see.
+  all.failing.previewRewind = false;
+  all.failing.listDir = true;
+  await all.writes(["packages/m/package.json", JSON.stringify({ name: "@x/m" })], ["notes.md", "one\ntwo\nthree\n"]);
+  assert.deepEqual(all.steers.slice(2).map(one => one.reminder.kind), ["living-document", "macro"]);
+  // Listings back: a failed one was not kept, so packages/m is a module again and joins the scope with a reminder.
+  all.failing.listDir = false;
+  await all.writes(["packages/m/src/index.ts", "export {};\n"]);
+  assert.deepEqual(all.steers.at(-1)!.reminder, { kind: "scope", step_modules: [".", "packages/a", "packages/n"], new_modules: ["packages/m"] });
+});
+
+test("62-4B-1f: a step whose earlier writes the Host cannot list begins with this turn's writes, and is set from then on", async () => {
+  const { steers, writes, at, failing } = workspace("scope");
+  const [earlier] = await writes(["packages/b/src/index.ts", "export const b = 1;\n"]);
+  at.step = { key: "board:cell:1", checkpoints: [earlier!] };
+  failing.checkpointPaths = true;
+  await writes(["packages/a/src/index.ts", "export const a = 1;\n"]);
+  assert.equal(steers.length, 0, "nothing is reported against a scope that could not be read");
+  await writes(["packages/b/src/index.ts", "export const b = 2;\n"]);
+  assert.deepEqual(steers.map(one => one.reminder), [{ kind: "scope", step_modules: ["packages/a"], new_modules: ["packages/b"] }], "the step was set from that turn");
 });
 
 test("62-4B-1f: with scope and structure reminders off, no directory is listed and no rewind previewed; once the round is stopping, neither", async () => {

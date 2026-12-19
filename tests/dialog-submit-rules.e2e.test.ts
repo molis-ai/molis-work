@@ -145,9 +145,14 @@ async function readDirect({ command, sessionId, navigate, origin }: Browser, vie
   await waitFor("document.readyState === 'complete' && !!document.querySelector('[data-work-surface]')", 20_000);
   for (const [index, selector] of steps.entries()) {
     if (index === steps.length - 1) await evaluate(OVERLAY_BEFORE);
-    // An open record takes the whole plugin page (36A-3): a row of its list is reached by going back first.
-    await evaluate(`(() => { const element = document.querySelector(${JSON.stringify(selector)}), stage = element?.closest('[data-expanded="true"]'); if (stage && !element.getClientRects().length && !element.closest('.plugin-stage-workspace')) [...stage.querySelectorAll('.plugin-stage-back')].find(key => key.getClientRects().length)?.click(); })()`);
-    await waitFor(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility() === true`, 15_000);
+    // The frame can restore a full-page record before it has populated the list. Wait for either route to the first row.
+    const visible = `document.querySelector(${JSON.stringify(selector)})?.checkVisibility() === true`;
+    if (index === 0) {
+      const back = '[data-expanded="true"] .plugin-stage-back';
+      await waitFor(`${visible} || document.querySelector(${JSON.stringify(back)})?.checkVisibility() === true`, 15_000);
+      if (!await evaluate(visible)) await view.click(back);
+    }
+    await waitFor(visible, 15_000);
     const point = await view.point(selector).catch(() => null);
     assert.ok(point, `${where}: ${selector} can be pressed`);
     await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...point }, sessionId);

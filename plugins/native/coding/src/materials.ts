@@ -1,11 +1,10 @@
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { materialsActions, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { AGENT_INLINE_PICKS_MAX, AGENT_PICK_TEXT_CHARS, AGENT_PICKED_MATERIALS_MAX, agentHostCapabilities as agent, agentPickedMaterialKey, type AgentPickedMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_INLINE_PICKS_MAX, AGENT_PICK_TEXT_CHARS, AGENT_PICKED_MATERIALS_MAX, agentHostCapabilities as agent, agentPickedMaterialKey, agentPickReadsMaterials, type AgentPickedMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentInputMaterial } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { codingRefusalText, codingText } from "./words.js";
@@ -78,11 +77,12 @@ export async function readCitedSource(context: PluginStartContext, ref: Material
   const actions = context.services?.actions;
   if (!actions) return { problem: codingText("coding.error.material-service") };
   try {
-    if (ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || ref.pin.mode === "snapshot") {
+    // Read again the way the Host read the pick: a file, folder, quote or snapshot through the materials service, the rest by knowledge.
+    if (agentPickReadsMaterials(ref)) {
       const read = await actions.invoke(materialsActions.read, { ref, mode: "text" }, control);
       if (read.state === "changed") return { problem: codingText("coding.citation.changed") };
       if (read.text === undefined) return { problem: codingText("coding.material.status.unreadable") };
-      return { text: read.text.slice(0, AGENT_PICK_TEXT_CHARS), truncated: read.text.length > AGENT_PICK_TEXT_CHARS || Boolean(read.window?.next_cursor) };
+      return { text: read.text.slice(0, AGENT_PICK_TEXT_CHARS), truncated: read.text.length > AGENT_PICK_TEXT_CHARS || Boolean(read.window?.next_cursor || read.truncated) };
     }
     const read = await actions.invoke(knowledgeActions.read, { subject: ref.subject, max_chars: AGENT_PICK_TEXT_CHARS, expected_revision: revision }, control);
     return { text: read.text, truncated: read.remaining > 0 || Boolean(read.owner_truncated) };
@@ -98,7 +98,7 @@ const NOT_FOUND_CODES: ReadonlySet<string> = new Set(["actions.missing", "knowle
 function unreadableWhy(error: unknown): string {
   const record = error && typeof error === "object" ? error as { code?: unknown; kind?: unknown; category?: unknown } : undefined;
   const code = typeof record?.code === "string" ? record.code : "", kind = typeof record?.kind === "string" ? record.kind : typeof record?.category === "string" ? record.category : "";
-  if (code === "knowledge.revision_changed") return codingText("coding.citation.changed");
+  if (code === "knowledge.revision_changed" || code === "actions.subject_changed") return codingText("coding.citation.changed");
   if (kind === "forbidden" || FORBIDDEN_CODES.has(code)) return codingText("coding.material.reason.forbidden");
   if (kind === "not_found" || NOT_FOUND_CODES.has(code) || code.endsWith(".not_found")) return codingText("coding.material.reason.deleted");
   return codingRefusalText(error, "coding.material.status.unreadable");

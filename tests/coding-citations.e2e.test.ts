@@ -81,11 +81,11 @@ test("CUI-11: Coding's markers tell same-named sources apart, preview the cited 
   // The list leads to each claim of a source in turn; the file only attached is listed apart and previews when chosen.
   const list = `[data-run="${ref.run_id}"] .coding-sources`;
   await frame.click(`${list} > summary`, 1, "center", 30_000);
-  assert.equal(await frame.evaluate(`document.querySelectorAll('${list} > .mw-sources__item').length`), 2, "both reviews are cited");
-  assert.equal(await frame.evaluate(`document.querySelectorAll('${list} .mw-sources__attached > .mw-sources__item').length`), 1, "the appendix is only attached");
-  await frame.click(`${list} > .mw-sources__item`, 1, "center", 30_000);
+  assert.equal(await frame.evaluate(`document.querySelectorAll('${list} > .mw-cite-sources__item').length`), 2, "both reviews are cited");
+  assert.equal(await frame.evaluate(`document.querySelectorAll('${list} .mw-cite-sources__attached > .mw-cite-sources__item').length`), 1, "the appendix is only attached");
+  await frame.click(`${list} > .mw-cite-sources__item`, 1, "center", 30_000);
   assert.equal(await frame.evaluate(`document.activeElement?.dataset.sourceLine`), "3");
-  await frame.click(`${list} > .mw-sources__item`, 1, "center", 30_000);
+  await frame.click(`${list} > .mw-cite-sources__item`, 1, "center", 30_000);
   assert.equal(await frame.evaluate(`document.activeElement?.dataset.sourceLine`), "4", "the second claim of the same source next");
   assert.equal(await frame.evaluate(`${run}.querySelectorAll('[data-mw-claim][data-mw-highlight]').length >= 1`), true);
 

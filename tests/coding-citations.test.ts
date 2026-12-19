@@ -103,3 +103,21 @@ test("CUI-11: a cited piece of project knowledge kept from agents after the roun
   assert.equal(kept.body.text, undefined); assert.ok(kept.body.problem);
   assert.equal(JSON.stringify(kept.body).includes("支付回归"), false, "no excerpt outlives the access");
 });
+
+test("CUI-11: a cited pick is read again the way the Host read it: a folder listing through the materials service; lines gone from a changed file say it changed", async () => {
+  const { readCitedSource } = await import("../plugins/native/coding/dist/materials.js");
+  const { ActionError } = await import("@molis-ai/molis-work-contracts/platform/actions");
+  const calls: string[] = [];
+  let answer: (capability: string) => unknown = () => ({ state: "ok", text: "2026-11/\n2026-12/", truncated: true });
+  const context = { services: { actions: { invoke: async (action: { capability_id: string }) => { calls.push(action.capability_id); return answer(action.capability_id); } } } };
+  const folder = { subject: { kind: "workspace_folder", id: "ws:复盘" }, pin: { mode: "current", read_revision: "sha-listing" } };
+  assert.deepEqual(await readCitedSource(context as never, folder as never, "sha-listing"), { text: "2026-11/\n2026-12/", truncated: true }, "a listing the workspace read stopped short says so");
+  assert.deepEqual(calls, ["materials.read"]);
+  const lines = { subject: { kind: "workspace_file", id: "ws:a.ts" }, pin: { mode: "current", read_revision: "sha-a" }, range: { line: 3, length: 2 } };
+  answer = () => ({ state: "changed" });
+  const changed = await readCitedSource(context as never, lines as never, "sha-a");
+  answer = () => { throw new ActionError("actions.subject_changed", "Lines left the file", { kind: "conflict" }); };
+  const gone = await readCitedSource(context as never, lines as never, "sha-a");
+  assert.ok("problem" in changed && changed.problem);
+  assert.deepEqual(gone, changed, "lines no longer in the changed file are that file changed, not a refusal");
+});

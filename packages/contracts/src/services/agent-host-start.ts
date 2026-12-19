@@ -9,6 +9,7 @@ import type { ActionSkillRound, ActionCallOrigin, ActionReference, ActionSubject
 import type { ArtifactReference } from "../modules/artifacts.js";
 import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
+import { WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "../modules/workspace-artifacts.js";
 import type { CharacterRoleSnapshot, CharacterTaskSelection } from "../modules/characters.js";
 import type { RunDirectories } from "../modules/projects.js";
 import type { AgentRoleDeclaration, AgentRoleExecution, AgentPromptLayer, AgentPromptText } from "../platform/plugin-agent.js";
@@ -100,7 +101,7 @@ export interface AgentMaterialCite { anchor: string; lines: number }
  * says the source version was not recorded; it is never guessed from the file as it is now.
  */
 export interface AgentMaterialOrigin {
-  /** Set by the Host on a pick it gave a citation address for this send (`AgentStartRequest.materials_cite`); the address grants nothing. */
+  /** Set by the Host on a pick it gave a citation address (a plugin's `materials_cite`, the Assistant's own); the address grants nothing. */
   cite?: AgentMaterialCite;
   subject?: ActionSubject;
   material_ref?: MaterialRef;
@@ -176,6 +177,14 @@ export const AGENT_PICK_HEAD_CHARS = 200;
 
 /** One pick, as the person's page and the Host both name it: the same reference is the same pick. */
 export const agentPickedMaterialKey = (ref: MaterialRef): string => JSON.stringify([ref.subject.kind, ref.subject.id, ref.pin, ref.range ?? null]);
+
+/**
+ * Whether a pick is read through the materials service (`materials.read`): a file or folder of the project's folders, a quote or a
+ * snapshot. Any other piece goes through its owner's reader (`knowledge.read` for a plugin). Every reader of a pick, and of one again
+ * when its citation is opened, goes by this.
+ */
+export const agentPickReadsMaterials = (ref: MaterialRef): boolean =>
+  ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || ref.subject.kind === WORKSPACE_FOLDER_SUBJECT_KIND || ref.pin.mode === "snapshot";
 
 /**
  * What a caller does with a live pick whose source changed after the person picked it, as the materials service reports it (`state:

@@ -4,10 +4,10 @@ import { citationAnchor, citationHeader } from "@molis-ai/molis-work-plugin-sdk/
 import { fencedMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { platformErrorKind, type ActionProvider, type ActionSubject, type ActionSubjectContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions, type MaterialRef, type MaterialsReadInput, type MaterialsReadResult, type MaterialsReadWindow } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { knowledgeActions, type KnowledgePieceName, type KnowledgeReadRequest, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import {
-  AGENT_INLINE_PICKS_MAX, AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, AGENT_PICKED_MATERIALS_MAX, AGENT_READ_REVISION_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, agentPickedMaterialKey, planTextMaterial,
+  AGENT_INLINE_PICKS_MAX, AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, AGENT_PICKED_MATERIALS_MAX, AGENT_READ_REVISION_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, agentPickedMaterialKey, agentPickReadsMaterials, planTextMaterial,
   type AgentMaterialChecklistItem, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentPickChangedPolicy, type AgentPickedMaterial,
   type AgentMaterialCite, type AgentStartRequest, type AgentTextMaterial, type AgentUnreadableMaterial,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -167,8 +167,7 @@ export async function readPickedMaterials(picks: readonly AgentPickedMaterial[],
     const withText = index < options.with_text, changed = pick.changed ?? options.changed;
     let read: AgentPickText;
     try {
-      const { kind } = pick.ref.subject;
-      if (kind === WORKSPACE_FILE_SUBJECT_KIND || kind === WORKSPACE_FOLDER_SUBJECT_KIND || pick.ref.pin.mode === "snapshot") {
+      if (agentPickReadsMaterials(pick.ref)) {
         const found = definitionOf(pick.ref) ? await findDefinition(pick.ref, readers, changed) : pick.ref;
         if (typeof found === "string") { fail({ failure_kind: found }); continue; }
         const got = await readers.materials({ ref: found, mode: withText ? "text" : "head" });
@@ -266,7 +265,8 @@ export function pickedTextMaterials(reads: readonly AgentPickText[], limits: Age
  */
 export function pickedTextMaterial(read: AgentPickText, options: AgentPickMaterialOptions = {}): AgentTextMaterial {
   const text = read.text ?? "", slice = options.pick_chars === undefined ? text : cutHead(text, options.pick_chars), dropped = text.length - slice.length;
-  const lines = slice.split("\n"), source = options.cite ? { anchor: options.cite, lines: lines.length } : undefined;
+  // A pick with no text has no line to cite.
+  const lines = slice.split("\n"), source = options.cite && slice ? { anchor: options.cite, lines: lines.length } : undefined;
   const clipped = read.partial || dropped > 0, cite = source ? { cite: citationHeader(source) } : {};
   const meta = { delivery: clipped ? "clipped" as const : "full" as const, delivered_chars: slice.length, ...(source ? { cite: source } : {}) };
   if (read.via === "materials.read") {

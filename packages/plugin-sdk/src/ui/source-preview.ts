@@ -218,14 +218,14 @@ export interface ListedSource { readonly name: string; readonly preview: (item: 
 export function sourceList(box: HTMLElement, markers: readonly HTMLElement[], sources: readonly (ListedSource | null)[],
   words: { cited: string; attached: string; jump: (name: string, count: number) => string }) {
   const make = (tag: string, className = "", text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
-  box.classList.add("mw-sources");
+  box.classList.add("mw-cite-sources");
   box.replaceChildren(make("summary", "", words.cited));
-  const attached = make("div", "mw-sources__attached");
+  const attached = make("div", "mw-cite-sources__attached");
   for (const [index, source] of sources.entries()) {
     if (!source) continue;
     const claims = markers.flatMap(marker => Number(marker.dataset.sourceIndex) === index && marker.previousElementSibling
       ? [{ marker, text: [marker.previousElementSibling as HTMLElement] }] : []);
-    const item = make("button", "mw-sources__item", source.name) as HTMLButtonElement;
+    const item = make("button", "mw-cite-sources__item", source.name) as HTMLButtonElement;
     item.type = "button";
     if (claims.length) {
       item.setAttribute("aria-label", words.jump(source.name, claims.length));

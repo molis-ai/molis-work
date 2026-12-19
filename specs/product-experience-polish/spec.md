@@ -119,6 +119,7 @@
 
 - SDK `/ui` 在 `listbox` 上按稳定的记录键维护插件传入的选中集合。只选当前可用行，刷新或筛选后同步多选状态，方向键能进出行内动作。输入法选词、工作台快捷键和中键开标签仍走原入口。插件保留打开记录、保存草稿、批量业务、失败处理与撤销。组件板用同一入口演示。
 - SDK `/browser` 的 `waitForMotion` 等当前子树的动效完成或取消。没有动效时直接继续，卡住时沿用原来三个移动时长的上限。写入结果和焦点去向由页面决定。
+- 组件板在 390px 日文和 900px 英文下，带文字的批量按钮会挤掉计数和清选入口。只调整多选示例的排版，窄时把动作放到下一行，保留可见的计数与清选按钮。验证清选后键盘焦点回到列表。
 - SDK 先交付，再分别接入 Todo、Inbox、Feed。用独立 Home 和测试浏览器验证 `node scripts/run-tests.mjs --test-name-pattern=91B-2 tests/todo.e2e.test.ts tests/inbox.e2e.test.ts tests/feed-source-menu-refresh.e2e.test.ts`，另验组件板与 SDK 的取消、重绘和解绑。只验本项，不结清整个 UXP-18。
 
 ---

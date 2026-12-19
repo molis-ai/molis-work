@@ -178,7 +178,13 @@ export const STAGE_BOARD_STYLES = `
   .mw-stage-demo__body { inline-size: min(100%, var(--measure-reading)); margin-inline: auto; padding: 8px 24px 24px; color: var(--ink-soft); font-size: 13px; line-height: 1.7; }
   .mw-stage-demo__body p { margin: 0 0 12px; }
   .mw-stage-demo__select { position: relative; display: flex; flex-direction: column; inline-size: 240px; block-size: 300px; border: 1px solid var(--line); border-radius: var(--r-card, 12px); background: var(--surface-soft); overflow: hidden auto; }
-  .mw-stage-demo__select--wide { inline-size: min(100%, 520px); background: var(--paper); }
+  .mw-stage-demo__select--wide { inline-size: min(100%, 520px); background: var(--paper); container: selection / inline-size; }
+  .mw-stage-demo__select:not(.mw-stage-demo__select--wide) .mw-selection-bar { gap: 0; padding-inline-start: 8px; }
+  .mw-stage-demo__select:not(.mw-stage-demo__select--wide) .mw-selection-bar__actions { gap: 0; }
+  @container selection (max-width: 440px) {
+    .mw-selection-bar:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+    .mw-selection-bar__actions { grid-area: 2 / 1 / auto / -1; flex-wrap: wrap; justify-content: space-between; }
+  }
   .mw-stage-demo__bar { inline-size: min(100%, 720px); border: 1px solid var(--line); border-radius: var(--r-card, 12px); background: var(--paper); }
   .mw-stage-demo__bar--narrow { inline-size: min(100%, 420px); }
   .mw-stage-demo__bar [data-stage-back] { display: grid; }

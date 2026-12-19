@@ -23,6 +23,16 @@ test("the selection bar follows the keyboard in the catalog and clearing returns
   assert.equal(await evaluate(`${demo}.querySelector('[data-selection-count]').textContent`), "已选 2 项");
   await click("#selection-bar [data-selection-clear]");
   assert.ok(await evaluate(`${demo}.querySelector('[data-selection-bar]').hidden`));
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=lists&lang=ja#selection-bar` }, sessionId));
+  await waitFor(`${demo}?.checkVisibility()`);
+  const wide = "#selection-bar .mw-stage-demo__select--wide";
+  assert.ok(await evaluate(`[...document.querySelectorAll('#selection-bar [data-select-demo]')].every(list => {
+    const count = list.querySelector('[data-selection-count]');
+    return count.clientWidth > 0 && count.scrollWidth <= count.clientWidth && list.scrollWidth <= list.clientWidth;
+  })`));
+  await click(`${wide} [data-selection-clear]`);
+  assert.ok(await evaluate(`document.activeElement === document.querySelector('${wide} [role=option]')`));
+  assert.equal(await picked(), 2);
 });
 
 test("scrolling over a framed specimen reaches the bottom of the board without trapping the wheel", { timeout: 60_000 }, async t => {

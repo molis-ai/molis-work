@@ -83,6 +83,8 @@ test("模型设置经正式 HTTP 保存、验证、重开与隔离，凭据不�
     assert.equal((await fill(blank, { ...price, input: null })).status, 400);
     assert.equal((await fill({ ...blank, updated_at: "old" }, price)).status, 400);
     assert.equal((await fill(blank, price)).status, 200);
+    assert.equal((await mutate({ ...record, expected_updated_at: first.updated_at })).status, 400, "an older form cannot silently erase the price");
+    assert.deepEqual((await choices())[0].price, price);
     const beforeRestart = await (await fetch(origin + "/api/settings/models")).json();
     assert.equal(beforeRestart.health[0].status, "ready");
     assert.equal(beforeRestart.providers[0].models[0].context_tokens, 200000);

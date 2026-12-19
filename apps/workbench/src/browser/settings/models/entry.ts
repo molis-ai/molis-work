@@ -20,9 +20,9 @@ const bound = new WeakSet<HTMLElement>();
 export function mount(root: HTMLElement, options: ModelOptions, otherTabs: BroadcastChannel | null) {
   if (bound.has(root)) return;
   bound.add(root);
-  const { find, noKey, credential, snapshotProvider, invalidField } = modelFields(root);
+  const { find, noKey, canPrice, credential, snapshotProvider, invalidField } = modelFields(root);
   const showPrices = () => {
-    for (const editor of root.querySelectorAll<HTMLElement>("[data-model-price]")) editor.hidden = noKey();
+    for (const editor of root.querySelectorAll<HTMLElement>("[data-model-price]")) editor.hidden = !canPrice();
   };
   showPrices();
   let busy = false;
@@ -362,6 +362,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
         if (checking) progress(1, "running");
         const saved = await mutate<SavedProvider>(encodeURIComponent(provider), {
           ...snapshotProvider(),
+          expected_updated_at: detail.dataset.modelUpdated || undefined,
           check_connection: checking,
         });
         dirty = false;
@@ -455,6 +456,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
       clearRefusal();
     }
     if (!target.matches("[data-model-api-format]")) return;
+    showPrices();
     const required = find<HTMLOptionElement>("[data-model-prompt-cache] option[value=required]");
     if (required) required.disabled = target.value !== "anthropic-messages";
     if (required?.disabled && required.selected) find<HTMLSelectElement>("[data-model-prompt-cache]").value = "off";

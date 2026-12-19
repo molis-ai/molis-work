@@ -1,23 +1,23 @@
 {
   "revision": "bc06fc6ceda763b90d47f32fc61881fc5bd74b1b",
-  "generatedAt": "2026-12-19T08:15:47Z",
+  "generatedAt": "2026-12-19T08:20:52Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 1,
+    "active": 2,
     "next": 0,
-    "ready": 5,
+    "ready": 4,
     "design": 12,
     "check": 0,
     "paused": 1
   },
   "groups": {
     "active": [
+      "75-A",
       "91-4"
     ],
     "next": [],
     "ready": [
       "62-4B-1",
-      "75-A",
       "91B-3",
       "127-5",
       "129-6"
@@ -4558,15 +4558,19 @@
       "batch": "75",
       "title": "本机调用量、成本和缓存节省",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3476"
+      ],
+      "openPrs": [
+        "3476"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3476 lane/75-a-usage",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

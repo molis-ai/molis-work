@@ -141,23 +141,29 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   // A personal Skill pack is a member of every partition, later ones included (user decision 2026-11-28): installed here wherever it was installed from.
   // Whether a release is one is read from its package once: the same release (id, publisher, version, digest) always answers the same.
   const personalReleases = new Map<string, boolean>();
+  // The repository hands back the same row object while the row is unchanged: a pass over the Home's rows answers from it without a key.
+  const personalRows = new WeakMap<PluginInstanceRecord, boolean>();
   const personalRow = (row: PluginInstanceRecord) => {
+    const known = personalRows.get(row);
+    if (known !== undefined) return known;
     const key = JSON.stringify([row.plugin_id, row.package_digest, row.manifest_digest]);
     let personal = personalReleases.get(key);
     if (personal === undefined) personalReleases.set(key, personal = isPersonalScopePackage(packages.installedManifest(row)));
+    personalRows.set(row, personal);
     return personal;
   };
   const installedPackage = (pluginId: string) => {
     const row = platform.installRecords.get(pluginId);
     return row?.plugin_id === pluginId && hasPackage(row) && row.state !== 'uninstalled' ? row : undefined;
   };
-  const personalPack = (pluginId: string) => {
-    const row = installedPackage(pluginId);
-    return !!row && personalRow(row);
+  const personalPack = (pluginId: string, homeRows?: ReadonlyMap<string, PluginInstanceRecord>) => {
+    const row = homeRows ? homeRows.get(pluginId) : installedPackage(pluginId);
+    return row?.plugin_id === pluginId && hasPackage(row) && row.state !== 'uninstalled' && personalRow(row);
   };
   const listedHere = (pluginId: string) => !here || here.has(pluginId) || installing.has(pluginId);
-  // A personal Skill pack is here once the membership was read: before that, a 「停用」 of it here is not known either.
-  const isHere = (pluginId: string) => listedHere(pluginId) || membershipRead && personalPack(pluginId);
+  // A personal Skill pack is here once the membership was read: before that, a 「停用」 of it here is not known either. `homeRows`: the Home's
+  // rows read once for a pass over many plugins, by install id (a plugin's own installation has its UUID as install id).
+  const isHere = (pluginId: string, homeRows?: ReadonlyMap<string, PluginInstanceRecord>) => listedHere(pluginId) || membershipRead && personalPack(pluginId, homeRows);
   const readHere = async () => {
     const read = await options.membership?.();
     if (!read || read.state === 'unknown') return;
@@ -192,8 +198,11 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   };
   // Membership belongs to the partition, lifecycle to its instance. A pending uninstall is retried from its Home row.
   const current = (row: PluginInstanceRecord) => partitionHost()?.platform(row.plugin_id, projectId)?.installRecords.get(row.install_id) ?? row;
-  const visible = (row: PluginInstanceRecord) => row.state !== 'uninstalled' && (listedHere(row.plugin_id) || membershipRead && personalRow(row));
-  const records = () => platform.runtime.list().filter(hasPackage).map(current).filter(visible).map(own);
+  const memberHere = (row: PluginInstanceRecord) => listedHere(row.plugin_id) || membershipRead && personalRow(row);
+  const visible = (row: PluginInstanceRecord) => row.state !== 'uninstalled' && memberHere(row);
+  // Membership is read on the Home row first: only a row that is this partition's has its instance's record read, so a pass over the Home's
+  // installations (most of them other partitions' members) does not look each one up among this partition's instances.
+  const records = () => platform.runtime.list().filter(row => hasPackage(row) && memberHere(row)).map(current).filter(visible).map(own);
   const pendingUninstalls = () => platform.runtime.list().filter(isPendingUninstall);
   const recordFor = (pluginId: string, retryUninstall = false) => {
     const row = platformNow(pluginId).installRecords.get(pluginId);
@@ -319,8 +328,9 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     const refreshPublicActions = async () => {
       await readHere();
       // Taken out of this partition since: it stops here, and its installation stays the Home's for the partitions that still run it.
+      const homeRows = new Map(platform.runtime.list().map(row => [row.install_id, row]));
       for (const pluginId of [...owned]) {
-        if (isHere(pluginId)) continue;
+        if (isHere(pluginId, homeRows)) continue;
         declared.release(pluginId);
         const here = platformNow(pluginId);
         here.supervisor.revoke(pluginId);
@@ -345,8 +355,10 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
      * The permissions are the installation's, confirmed when its package was installed (user decision 2026-11-28): enabling it here does not ask again.
      */
     async function startNewlyHere() {
-      for (const record of records()) {
-        const pluginId = record.plugin_id;
+      // The installations `records()` lists, walked from their Home rows: one already here is passed by before its instance's record is read.
+      for (const row of platform.runtime.list()) {
+        if (!hasPackage(row) || row.state === 'uninstalled' || !memberHere(row)) continue;
+        const pluginId = own(row).plugin_id;
         if (installing.has(pluginId) || suspended.has(pluginId)) continue;
         const inFlight = startingHere.get(pluginId);
         if (inFlight) {
@@ -357,6 +369,10 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         // this partition revoked when it was taken out (`takenOut`, now a member again) is not: restoring it starts it again. One revoked by an
         // uninstall stays revoked. One stopped while another partition moves its libraries starts again only when that switch is over (`reload`).
         const known = platformNow(pluginId).supervisor.state(pluginId);
+        // Already here and not taken out, and not a failed start the partition has since recovered: nothing to start (the checks below agree).
+        if (known != null && !takenOut.has(pluginId) && recoveryErrors.code(pluginId) !== 'plugin.executor_failed') continue;
+        const record = current(row);
+        if (!visible(record)) continue;
         const back = takenOut.has(pluginId) && (known == null || known.code === 'plugin.revoked') && record.state !== 'uninstalled';
         // The partition recovered its failed start. Publish this running release just as on a successful first open.
         const recovered = known?.status === 'running' && record.state === 'running' && recoveryErrors.code(pluginId) === 'plugin.executor_failed';

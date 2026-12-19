@@ -193,7 +193,9 @@ host.openItem(host.pluginId, article.id, article.title)
 
 ### 输入框里的分组选择
 
-页面通过 `@molis-ai/molis-work-plugin-sdk/page-globals` 的 `ComposerOptions.mentionChoices(query, signal)` 增加一组或多组 `@` 选项。空查询也会调用，异步加载要响应取消。返回 `Promise<readonly ComposerChoiceMention[]>`，每行提供 `title`、`hint`、`group`、`icon` 和 `pick()`，可用 `disabled: true` 禁止选择。选中可用项时调用 `pick()`，不会把选项名称写进正文。需要插入文字时用已有的 `mentions`。
+页面通过 `@molis-ai/molis-work-plugin-sdk/page-globals` 的 `ComposerOptions.mentionChoices(query, signal)` 增加一组或多组 `@` 选项。空查询也会调用，异步加载要响应取消。返回 `Promise<readonly ComposerChoiceMention[]>`，每行提供 `title`、`hint`、`group`、`icon` 和 `pick()`，可用 `disabled: true` 禁止选择。选中可用项时调用 `pick()`，不会把选项名称写进正文。
+
+页面自己的 `@` 引用（Coding 的文件、文件夹和定义）用 `ComposerOptions.mentions(query, signal)`，代替系统搜索。每行是 `ComposerMention`：`title`、可选的 `hint` 和 `take(signal)`。本人选中一行时输入框等 `take` 返回 `ComposerMentionPick`（`ref`、`title`、可选 `hint` 与 `label`）：`label` 作为普通文字换掉打的 `@词`，照原样发出，平台和插件都不再从文字里读回；引用作为 `kind: "mention"` 的一行放进附件条，发送时只交回给这个页面。`take` 失败时它的消息留在菜单里，什么都不插入。在工作台的输入栏里，页面的答复只把每行的字过界，选中的行以 `mention-take` 回到页面取，取到的引用先过 `assertMaterialRef` 才放进附件条。插件把这些引用作为开轮的挑选交给 `agent.run.start`（`materials`，见 [PROLOGUE-AI.md](PROLOGUE-AI.md)），由平台按调用方的权限读取。
 
 `chip()` 返回 `ComposerChip` 或 `null`。可用 `kind: "folder"` 显示文件夹，`name` 为名称，`source` 为范围，`remove.label` 和 `remove.run()` 负责移除。省略 `kind` 沿用命令样式，也可以显式指定 `"command"`。设计系统的 `renderComposerFolderChip(name, scope, removeLabel)` 只渲染这个标记。
 

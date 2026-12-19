@@ -9,6 +9,7 @@ import type { CodingExecution } from "./routes.js";
 import { summaryCache } from "./session-window.js";
 import { writeCheckCache } from "./write-checks.js";
 import type { CodingEnvironmentReadiness } from "./environment-prep.js";
+import type { WorkspaceEntry } from "./mentions.js";
 import { startRound } from "./start-round.js";
 import { codingWakeLoop } from "./wake-loop.js";
 import { codingText } from "./words.js";
@@ -30,7 +31,7 @@ export interface CodingActivation {
   readonly summaries: ReturnType<typeof summaryCache>;
   /** The after-write checks of the rounds the timeline shows, each receipt read once. */
   readonly writeChecks: ReturnType<typeof writeCheckCache>;
-  readonly fileIndexes: InFlightCoalescer<{ files: string[]; truncated: boolean }>;
+  readonly fileIndexes: InFlightCoalescer<{ entries: WorkspaceEntry[]; truncated: boolean }>;
   readonly environmentChecks: InFlightCoalescer<CodingEnvironmentReadiness | null>;
   /** The follower of each session's latest round, by session (start-round.ts). */
   readonly following: Map<string, PluginKeptJob>;

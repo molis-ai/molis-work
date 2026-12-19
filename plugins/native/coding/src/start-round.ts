@@ -1,4 +1,4 @@
-import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { parseWorkspaceFileSubjectId, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { recordDigestUsage } from "./session-window.js";
 import { type CodingRound, saveRound, withRound } from "./rounds.js";
@@ -20,7 +20,6 @@ import { codingData, taskFields, noticeFields } from "./model-data.js";
 import { nextHistoryMode, writeHistoryDigest, type HistoryDigest, earlierWordsMaterial } from "./history-digest.js";
 import { knowledgeCatalogMaterial, withKnowledgeTools } from "./knowledge-tools.js";
 import { autoSkillMaterial, roundSkillsOf, withSkillTools } from "./skill-tools.js";
-import { attachMentions, workspaceFileReader } from "./mentions.js";
 import { executionSteps } from "./plan-content.js";
 import { planForExecution, planMaterial } from "./plans.js";
 import { roundOpening } from "./round-opening.js";
@@ -28,7 +27,7 @@ import { requireLocalPlanningRun } from "./plan-execution.js";
 import { limitsCharacters } from "./runtime-choice.js";
 import type { Capabilities, CodingActivation } from "./route-activation.js";
 import { codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite } from "./route-entry.js";
-import { checkPicks } from "./materials.js";
+import { checkPicks, workspaceMention, type CodingMaterial } from "./materials.js";
 import { skillSelection, mcpSelection, mcpSources, savedActions } from "./route-selections.js";
 import type { CodingExecution } from "./routes.js";
 import { startDelegation } from "./delegation-dispatch.js";
@@ -188,6 +187,17 @@ async function roundCharacter(context: PluginStartContext, record: CodingSession
   return { character, character_skill_ids, characterTools, pinCharacter };
 }
 
+/**
+ * What a round in a worktree is told of the files, folders and definitions named with @ that it reads there itself: Coding's line saying
+ * so, and each one's path in the folder (a folder with a trailing "/"), with the line and name of a definition.
+ */
+function worktreeReads(named: readonly CodingMaterial[]) {
+  return codingData("worktree_reads_own", { note: codingText("coding.turn.worktree-reads-own"), items: named.map(({ ref }) => {
+    const path = parseWorkspaceFileSubjectId(ref.subject.id)?.path.join("/") ?? ref.subject.id;
+    return { path: ref.subject.kind === WORKSPACE_FOLDER_SUBJECT_KIND ? `${path}/` : path, ...(ref.range?.line ? { line: ref.range.line } : {}), ...(ref.range?.anchor ? { name: ref.range.anchor } : {}) };
+  }) });
+}
+
 /** Wait for every sibling Host call to finish before rethrowing, so an early rejection never leaves in-flight worker promises calling released Host handles. */
 async function allSettledOrThrow<T extends readonly unknown[]>(promises: { readonly [K in keyof T]: Promise<T[K]> }): Promise<T> {
   const settled = await Promise.allSettled(promises);
@@ -237,23 +247,18 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const workspaces = await projectFolders(api!);
   const workspace = workspaces.find(entry => entry.workspace_id === body.workspace_id);
   if (!workspace?.realpath_verified) throw codingErrors.invalid("No authorized project directory selected", { key: "coding.server.authorize-workspace" });
+  // A round in a worktree reads what was named with @ there itself: the linked folder's copy would be stale, and a worktree is outside the
+  // materials service's folders. Picks chosen with ＋ are what the person picked, read as ever.
+  const inTree = body.worktree_id !== undefined, ownReads = inTree ? selectedMaterials.filter(workspaceMention) : [];
+  const roundMaterials = inTree ? selectedMaterials.filter(pick => !workspaceMention(pick)) : selectedMaterials;
   // The person's picks are checked before anything is opened, created or paid for here (a worktree, a session, a history digest): by
   // their head only, to refuse early, as the start reads them again with their text under the round's own authority.
-  await checkPicks(context, selectedMaterials, codingActionControl(beforeWrite), 0);
+  await checkPicks(context, roundMaterials, codingActionControl(beforeWrite), 0);
   const tree = await chosenWorktree(a, body, workspace.workspace_id, role === "writers", beforeWrite);
   const directory = { canonical_path: tree?.canonical_path ?? workspace.canonical_path, realpath_verified: true };
   if (plan) await requireLocalPlanningRun(api, record, plan, directory.canonical_path);
-  // Files named with @ travel with the task when running in the linked workspace; worktrees live outside workspaceReadActions.file, so avoid attaching stale main-workspace copies and let the round read from its worktree directly.
   const control = codingActionControl(beforeWrite);
-  let task = opening, attached: readonly string[] = [];
-  if (!tree) {
-    // An attachment, continuation receipt or previous model reply cannot add workspace references.
-    const words = reask || receipt.replay?.rerun_check ? "" : receipt.request;
-    const mentions = await attachMentions(workspaceFileReader(context, control), workspace.workspace_id, opening,
-      path => api.invoke(workspaceReadActions.symbols, { workspace_id: workspace.workspace_id, path }, control), words, control.signal);
-    task = { text: mentions.task, ...noticeFields(mentions.material_notice_offsets) };
-    attached = mentions.attached;
-  }
+  let task = ownReads.length ? joinMaterialText(opening, "\n\n", worktreeReads(ownReads)) : opening;
   const subagent_workspaces: AgentSubagentWorkspace[] = [];
   let writers: CodingRound["writers"];
   if (role === "writers") {
@@ -306,8 +311,8 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   if (plan) text_materials.push(planMaterial(plan));
   if (goal) text_materials.push(goal.material);
   // The person's picks go as they are: the Host reads each as the round starts and puts them here, after the plan and the Goal. A live
-  // file changed since it was picked is refused, as the person picked that revision (C13).
-  const picks = selectedMaterials.length ? { materials: selectedMaterials, materials_at: text_materials.length, materials_changed: "refuse" as const } : {};
+  // file changed since it was picked is refused, as the person picked that revision (C13); one named with @ says it is read as it is now.
+  const picks = roundMaterials.length ? { materials: roundMaterials, materials_at: text_materials.length, materials_changed: "refuse" as const } : {};
   if (body.executor_material !== undefined) {
     const material = body.executor_material as { material_id?: unknown; title?: unknown; text?: unknown; material_notice_offsets?: unknown } | null;
     if (!material || typeof material.material_id !== "string" || typeof material.title !== "string" || typeof material.text !== "string")
@@ -395,10 +400,9 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     await execution.sessions.roundStarted(beforeWrite, projectId, record.session_id, nextUpdatedAt(latest.updated_at), null);
     // How this round was started, so a round woken later (an answer arrived) starts the same way.
     // A round woken later is a plain round in the same way of working: without the plan it ran or the directory split.
-    const folders = attached.filter(path => path.endsWith("/")).length;
     saveRound(context.services!.storage!, run.ref, { ...receipt,
       ...(history === "digest" && digest ? { digest: { account: digest.account, truncated: digest.truncated, by: digest.source, rounds: digest.rounds } } : {}),
-      ...(attached.length ? { mentions: { files: attached.length - folders, folders, paths: attached } } : {}), ...(writers ? { writers } : {}) });
+      ...(writers ? { writers } : {}) });
     context.services!.storage!.set(`last-start:${record.session_id}`, JSON.stringify({ intent: body.intent === "parallel" ? "execute" : body.intent, provider_id: body.provider_id, model_id: body.model_id,
       ...(effort ? { reasoning_effort: effort } : {}),
       workspace_id: body.workspace_id, ...(tree ? { worktree_id: tree.worktree_id } : {}),

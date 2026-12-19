@@ -23,7 +23,7 @@ function continuedOriginal(body: Record<string, unknown>, sessionId: string | nu
 
 /**
  * The person's original, this round's opening, and the text a person sees can all be different.
- * A skill change repeats the opening before fresh mentions, skills and history are attached. It never
+ * A skill change repeats the opening before fresh skills and history are attached. It never
  * authorizes repeating a confirmed plan, an assignment, a consumed answer or a separate handover.
  */
 export async function roundOpening(context: PluginStartContext, actions: PluginActionClient, record: CodingSessionRecord,
@@ -46,19 +46,24 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
   const previous = stored ? roundTaskText({ round: stored }) : source ? roundTaskText(source) : undefined;
   if (repeat && !previous?.text) throw codingErrors.invalid("Original round request is missing", { key: "coding.turn.request-unavailable" });
 
-  // Session selections are current. A one-time pick cannot be re-granted by a run id, or silently omitted.
-  const saved = savedMaterials(context, record.session_id);
-  const selectedMaterials = body.materials === undefined ? saved : materialSelection(body.materials);
-  const held = new Set(saved.map(codingMaterialKey)), selected = new Set(selectedMaterials.map(codingMaterialKey));
-  if (repeat && stored?.replay?.required_materials?.some(key => !selected.has(key))) throw codingErrors.invalid("Cannot replay the original round", { key: "coding.turn.redo-unavailable" });
-  const temporary = [...selected].filter(key => !held.has(key));
-
   const planned = plan && planExecutionTask(context, record.runtime_session_id, plan.source);
   // A check comes from the source run's Host activity. The page supplies the reference only.
   const activity = check && source ? lastSuccessfulCheck(source.activity)?.receipt : undefined;
   if (check && (!activity || activity.call_id !== body.rerun_check)) throw codingErrors.invalid("Cannot replay the original round", { key: "coding.turn.redo-unavailable" });
   const rerun = check || !planned && stored?.replay?.rerun_check;
   const question = check || planned ? undefined : repeat ? stored?.replay?.reask : body.reask;
+
+  // Session selections are current. A one-time pick cannot be re-granted by a run id, or silently omitted. What the person named with @
+  // for the round repeated, or continued from where it stopped, goes again with them, each read as it is now; a check or a reask takes none.
+  const saved = savedMaterials(context, record.session_id);
+  const sent = body.materials === undefined ? saved : materialSelection(body.materials);
+  const named = (repeat || continued_from) && !rerun && question === undefined ? stored?.replay?.mentions ?? [] : [];
+  const sentKeys = new Set(sent.map(codingMaterialKey));
+  const selectedMaterials = [...sent, ...materialSelection(named).filter(pick => !sentKeys.has(codingMaterialKey(pick)))];
+  const held = new Set(saved.map(codingMaterialKey)), selected = new Set(selectedMaterials.map(codingMaterialKey));
+  if (repeat && stored?.replay?.required_materials?.some(key => !selected.has(key))) throw codingErrors.invalid("Cannot replay the original round", { key: "coding.turn.redo-unavailable" });
+  const mentions = selectedMaterials.filter(pick => pick.changed === "read-latest");
+  const temporary = selectedMaterials.filter(pick => pick.changed !== "read-latest").map(codingMaterialKey).filter(key => !held.has(key));
   const reask = question === undefined ? undefined : await reaskMaterial(drafts, record, question, actions);
   const opening: MaterialText = planned && body.continue_plan_of === undefined ? planned
     : activity ? codingData("previous_check", {
@@ -85,6 +90,7 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
     ...(rerun ? { rerun_check: true } : {}),
     ...(image_materials.length ? { images: image_materials } : {}),
     ...(temporary.length ? { required_materials: temporary } : {}),
+    ...(mentions.length ? { mentions } : {}),
     ...(planned || body.intent === "parallel" || body.executor_material !== undefined || body.resume_answer !== undefined ? { unavailable: true } : {}),
   };
   const receipt: CodingRound = { request, origin_task: request,

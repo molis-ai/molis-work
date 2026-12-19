@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import type { ActionRecovery, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
+import type { ComposerMaterial, ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { UiDevicePreferences } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { UiTransferLook, UiTransferPoint, UiTransferTone, UiTransferVisualSnapshot } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 import type { AgentSteerMode, AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
@@ -220,8 +220,10 @@ export interface ComposerCommonOptions {
   mentionChoices?: (query: string, signal: AbortSignal) => Promise<readonly ComposerChoiceMention[]>;
   /**
    * What `@` names in this page's own text (Coding: a workspace's files and their definitions), in place of the system search: the
-   * words after `@` (no space, at most 200 characters) are looked up after a pause, and choosing one puts its `insert` in their place.
-   * A rejection's message is said in the menu. The page's own references: no other plugin reaches them.
+   * words after `@` (no space, at most 200 characters) are looked up after a pause. Choosing one waits for its `take`: its `label`
+   * goes in place of the `@words` as plain text, sent exactly as written and never read back, and its reference onto the strip as a
+   * `mention` (`ComposerMaterial`), which the page gets back with its send. A rejection's message, of the look-up or of `take`, is said
+   * in the menu, and nothing is put in. The page's own references: no other plugin reaches them.
    */
   mentions?: (query: string, signal: AbortSignal) => Promise<readonly ComposerMention[]>;
   /**
@@ -304,9 +306,15 @@ export interface ComposerCommandMenu { groups?: readonly { label: string; empty?
  */
 export interface ComposerChip { kind?: "command" | "folder"; name: string; source: string; remove: { label: string; run(): void }; prompt?: { label: string; text: string } }
 
-/** One thing `@` names (`mentions`): its name, a line saying where it is, and the text put in place of the `@words`. */
+/** A named group's row beside the system search (`mentionChoices`): only choosing it runs `pick`, and nothing goes in the text. */
 export interface ComposerChoiceMention { title: string; hint: string; group: string; icon: PluginIconName; disabled?: boolean; pick(): void }
-export interface ComposerMention { title: string; hint?: string; insert: string }
+/** One thing the page's own `@` names (`mentions`): its name, a line saying where it is, and how the page takes it once chosen. */
+export interface ComposerMention { title: string; hint?: string; take(signal: AbortSignal): Promise<ComposerMentionPick> }
+/**
+ * What a chosen `@` row is (`ComposerMention.take`): the exact reference that goes onto the strip, its `title` there, and `label`, the
+ * plain words that go in the text in place of the `@words` (Coding: `src/a.ts`, `src/lib/`, `currentStreak`; never with an `@`).
+ */
+export interface ComposerMentionPick extends ComposerPickItem { label: string }
 
 /**
  * One line above the box: what holds for the next send, with at most one way out (specs/coding-harness-optimization/batch12-design.md §2).

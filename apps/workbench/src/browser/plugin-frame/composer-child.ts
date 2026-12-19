@@ -1,6 +1,6 @@
 import { isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
-import type { ComposerChip, ComposerCommand, ComposerControl, ComposerFileFact, ComposerHandle, ComposerNotice, ComposerOptions, ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { ComposerChip, ComposerCommand, ComposerControl, ComposerFileFact, ComposerHandle, ComposerMention, ComposerNotice, ComposerOptions, ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { BridgedCommand, BridgedControl, ComposerCalls, ComposerDown, ComposerSnapshot, ComposerSourcePickItem, ComposerUp } from "./composer-bridge.js";
 import { childComposerReadiness } from "./composer-readiness.js";
 import type { TakeInteractionCredential } from "./interaction-credential.js";
@@ -198,6 +198,8 @@ export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean
     const ai = options;
     const calls = new Map<number, AbortController>(), checks = new Map<number, () => Promise<"sent" | "not-sent" | "unknown">>();
     let running = false, hold: string | null = null, materials: readonly ComposerMaterial[] = [], files: readonly ComposerFileFact[] = [], gone = false, last = "", queued = false;
+    // The page's last `@` answer: only its rows' words crossed, so a row chosen in the bar is taken here, by the page's own `take`.
+    let found: { list: number; rows: readonly ComposerMention[] } = { list: 0, rows: [] };
     const readiness = childComposerReadiness(send, id, () => !gone && live === id);
     refuseReady = readiness.discard;
     root.dataset.composerRemote = "";
@@ -236,7 +238,19 @@ export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean
         case "draft-sent": mirror(""); await (adapter?.sent ? adapter.sent() : adapter?.write("")); return undefined as ComposerCalls[Op][1];
         case "stop": await ai.stop?.(signal); return undefined as ComposerCalls[Op][1];
         case "pause": await ai.pause?.()?.run(signal); return undefined as ComposerCalls[Op][1];
-        case "mentions": return (ai.mentions ? [...await ai.mentions(arg as string, signal)] : []) as ComposerCalls[Op][1];
+        case "mentions": {
+          const rows = ai.mentions ? [...await ai.mentions(arg as string, signal)] : [];
+          found = { list: ++sequence, rows };
+          return { list: found.list, rows: rows.map(row => ({ title: row.title, ...(row.hint ? { hint: row.hint } : {}) })) } as ComposerCalls[Op][1];
+        }
+        case "mention-take": {
+          const { list, index } = arg as ComposerCalls["mention-take"][0];
+          // Only a row of the answer the bar shows now: an earlier answer's row is gone with it.
+          const row = list === found.list ? found.rows[index] : undefined;
+          if (!row) throw new Error("");
+          const pick = await row.take(signal);
+          return { ref: pick.ref, title: pick.title, label: pick.label, ...(pick.hint ? { hint: pick.hint } : {}) } as ComposerCalls[Op][1];
+        }
         case "upload": {
           if (!ai.attachments) throw new Error("No attachments here");
           return await ai.attachments.upload(arg as File, signal) as ComposerCalls[Op][1];

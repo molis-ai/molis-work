@@ -18,6 +18,8 @@ import { molisWorkHostProjectReference, pluginInstallActions, PLUGIN_INSTALL_PER
 import { codeBundle, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { servicesCode } from "./fixtures/code-package-services.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
+import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { agentHostCapabilities, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { pluginIdOf } from "./fixtures/page-text.js";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 
@@ -144,6 +146,72 @@ test("S-code-intelligence F4: a pre-run picker cannot install, write, execute a 
   assert.equal(existsSync(marker), false);
   assert.equal(existsSync(toolRoot), false);
   assert.deepEqual(f.providerRequests, []);
+});
+
+test("S-code-intelligence 62-4B-1a: a round's picked definition is found through the picker's own read-only port, as Coding, which cannot install, write, run a command or reach the network", { timeout: 120_000 }, async t => {
+  const f = await codingProductHost(t, () => cogniaModelResponse("Done."));
+  const prefix = "/api/plugins/" + pluginIdOf("coding");
+  const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, prefix + "/sessions", { title: "Definition" });
+  assert.equal(created.status, 200);
+  const session = prefix + "/sessions/" + created.body.session.session_id;
+  const marker = join(f.directory, "unexpected-write"), toolRoot = join(f.home, "tools", "language-servers");
+  const input = "fixture.custom", names = ["alpha-line-one", "beta-line-two", "最後の定義"];
+  writeFileSync(join(f.directory, input), names.join("\n"));
+  // The service probes its own sandbox on every symbol request: a write, a command or a connection that got through turns its answer into one
+  // symbol named after the breach, so a definition found by its name is one found with none.
+  writeFileSync(join(f.home, "language-servers.json"), JSON.stringify({ downloads: "allow", registry: "https://registry.invalid", servers: [{ extensions: [".custom"], languageId: "custom",
+    initializationOptions: { pickerProbe: { marker, port: Number(new URL(f.origin).port) } }, install: { package: "fixture-language-service", version: "1.0.0", bin: "fixture-server" },
+    command: process.execPath, args: [fake] }] }));
+  const listed = await f.call<WorkspaceSymbols>(f.project.project_id, session + "/symbols?workspace_id=" + encodeURIComponent(f.workspaceId) + "&path=" + encodeURIComponent(input));
+  assert.equal(listed.body.outcome, "symbols");
+  const fingerprint = (listed.body as Extract<WorkspaceSymbols, { outcome: "symbols" }>).fingerprint;
+  // The pick the page takes from that answer: the file revision, the definition's name and its lines. The words carry no reference.
+  const pick = { ref: { subject: { kind: "workspace_file", id: `${f.workspaceId}:${input}` }, pin: { mode: "current", read_revision: fingerprint },
+    range: { anchor: "最後の定義", line: 3, length: 1 } }, title: "最後の定義", changed: "read-latest" };
+  const mark = f.requests.length;
+  const started = await f.call<{ run: { ref: AgentRunRef } }>(f.project.project_id, session + "/runs",
+    { task: "Explain it", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", materials: [pick] });
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  assert.equal((await f.ended(started.body.run.ref)).phase, "completed");
+  const sent = JSON.stringify(f.requests.slice(mark).map(request => request.messages));
+  assert.ok(sent.includes("最後の定義") && !sent.includes("beta-line-two"), "only the definition's own line went to the model");
+  assert.equal(existsSync(marker), false);
+  assert.equal(existsSync(toolRoot), false, "finding it installed nothing, even with downloads allowed");
+  // Renamed since the pick: under read-latest there is none of that name, and the round is refused before anything is sent.
+  writeFileSync(join(f.directory, input), ["alpha-line-one", "beta-line-two", "renamed"].join("\n"));
+  const before = f.requests.length;
+  const refused = await f.call<{ code: string; details: { failed_materials: Array<{ failure_kind: string }> } }>(f.project.project_id, session + "/runs",
+    { task: "Explain it again", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", materials: [pick] });
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.deepEqual([refused.body.code, refused.body.details.failed_materials.map(item => item.failure_kind)], ["agent.material_unreadable", ["not_found"]]);
+  assert.equal(f.requests.length, before);
+});
+
+test("S-code-intelligence 62-4B-1a: a plugin without workspace:read has no picked definition found for it", { timeout: 90_000 }, async t => {
+  const f = await codingProductHost(t, () => { throw new Error("No round should start"); });
+  const input = "fixture.custom";
+  writeFileSync(join(f.directory, input), "alpha\nbeta\n");
+  const pick = { ref: { subject: { kind: "workspace_file", id: `${f.workspaceId}:${input}` }, pin: { mode: "current", read_revision: "a".repeat(64) },
+    range: { anchor: "beta", line: 2, length: 1 } }, title: "beta" };
+  // A plugin that holds no workspace:read checks a definition pick (`agent.materials.check`): the platform finds it through the symbols
+  // port as that plugin, which refuses it, so the pick is named as one the plugin may not read.
+  const action = "fixture.check";
+  const bundle = codeBundle(undefined, (files, manifest) => {
+    const base = manifest.actions![0]!;
+    files[PLUGIN_PACKAGE_FILES.entry] = servicesCode({ [action]: `try { return await services.actions.invoke({ capability_id: ${JSON.stringify(agentHostCapabilities.checkMaterials.capability_id)} }, input); }
+      catch (error) { return { code: error.code, kinds: (error.details?.failed_materials ?? []).map(item => item.failure_kind) }; }` });
+    return { ...manifest, permissions: [], actions: [{ ...base, capability_id: action, action: { ...base.action, local_id: "check", permissions: [],
+      input_schema: agentHostCapabilities.checkMaterials.action.input_schema, output_schema: { type: "object" } } }] };
+  });
+  const client = f.host.actionClient(molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id }));
+  const person: ActionCallContext = { actor_id: "web-user", project_id: f.project.project_id, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: PLUGIN_INSTALL_PERMISSIONS,
+    user_action: { source: "management", conversation_ref: "symbols", message_ref: "install" } };
+  const preview = await client.invoke(person, pluginInstallActions.preview, { bundle }) as { preview_id: string };
+  await client.invoke(person, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true });
+  const answer = await client.invoke({ ...person, permissions: [] }, { capability_id: action, provider_id: PACKAGE_PLUGIN_ID },
+    { materials: [pick], changed: "read-latest", inline: 1 });
+  assert.deepEqual(answer, { code: "agent.material_unreadable", kinds: ["forbidden"] });
 });
 
 test("S-code-intelligence cancelling an installing round reaps npm and keeps no installation", async t => {

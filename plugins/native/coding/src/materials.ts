@@ -1,18 +1,20 @@
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { AGENT_INLINE_PICKS_MAX, AGENT_PICKED_MATERIALS_MAX, agentHostCapabilities as agent, agentPickedMaterialKey, type AgentPickedMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_INLINE_PICKS_MAX, AGENT_PICK_CHANGED_POLICIES, AGENT_PICKED_MATERIALS_MAX, agentHostCapabilities as agent, agentPickedMaterialKey, type AgentPickedMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentInputMaterial } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { codingText } from "./words.js";
 
 /**
  * What the person brought into the next round (specs/project-knowledge PMAT-18, materials-ui-contract §2): pieces chosen in the
- * shared picker, each by its exact reference. A round sends them as they are (`AgentStartInput.materials`) and the Host reads each one
- * as the round starts. Before a write of its own that carries them (a queued round, a delegation, an accepted delivery) or a live
- * supplement, Coding has the platform check them (`agent.materials.check`); it reads none itself.
+ * shared picker, and files, folders and definitions named with @, each by its exact reference. A round sends them as they are
+ * (`AgentStartInput.materials`) and the Host reads each one as the round starts: a `+` pick as the revision picked (C13), an `@` pick
+ * as its file is when the round starts (`changed: "read-latest"`). Before a write of its own that carries them (a queued round, a
+ * delegation, an accepted delivery) or a live supplement, Coding has the platform check them (`agent.materials.check`); it reads none itself.
  */
 export type CodingPickedMaterial = AgentPickedMaterial;
 export type CodingMaterial = CodingPickedMaterial;
@@ -21,15 +23,17 @@ export type CodingMaterial = CodingPickedMaterial;
 export const codingMaterialKey = (material: CodingMaterial) => agentPickedMaterialKey(material.ref);
 const materialKey = codingMaterialKey;
 
-/** Only exact material references (`{ ref, title }`) are accepted. */
+/** Only exact material references (`{ ref, title }`, and what a changed file does, `changed`, when the pick says) are accepted. */
 export function materialSelection(value: unknown): CodingMaterial[] {
   if (!Array.isArray(value) || value.length > AGENT_PICKED_MATERIALS_MAX) throw new ActionError("actions.input_invalid", "Invalid material selection or count",
     { text_key: "coding.error.material-limit", text_args: { max: AGENT_PICKED_MATERIALS_MAX } });
   const picks = value.map((item): CodingMaterial => {
-    if (!item || typeof item !== "object" || typeof item.title !== "string") throw new ActionError("actions.input_invalid", "Invalid material reference", { text_key: "coding.error.material-invalid" });
+    if (!item || typeof item !== "object" || typeof item.title !== "string" || (item.changed !== undefined && !AGENT_PICK_CHANGED_POLICIES.includes(item.changed))) {
+      throw new ActionError("actions.input_invalid", "Invalid material reference", { text_key: "coding.error.material-invalid" });
+    }
     try { assertMaterialRef(item.ref); } catch { throw new ActionError("actions.input_invalid", "Invalid material reference", { text_key: "coding.error.material-invalid" }); }
     const ref: MaterialRef = item.ref;
-    return { ref, title: item.title.trim() || (ref.subject.kind === "artifact" ? codingText("coding.turn.material") : ref.subject.id) };
+    return { ref, title: item.title.trim() || (ref.subject.kind === "artifact" ? codingText("coding.turn.material") : ref.subject.id), ...(item.changed ? { changed: item.changed } : {}) };
   });
   if (new Set(picks.map(materialKey)).size !== picks.length) throw new ActionError("actions.input_invalid", "Duplicate material selection", { text_key: "coding.error.material-duplicate" });
   return picks;
@@ -66,3 +70,7 @@ export async function checkPicks(context: PluginStartContext, materials: readonl
   if (!materials.length) return [];
   return (await context.services!.actions!.invoke(agent.checkMaterials, { materials: [...materials], changed: "refuse", inline }, control)).materials;
 }
+
+/** An `@` pick of the workspace: a file, folder or definition named as it is when the round starts, which a round in a worktree reads there itself. */
+export const workspaceMention = (material: CodingMaterial) => material.changed === "read-latest"
+  && (material.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || material.ref.subject.kind === WORKSPACE_FOLDER_SUBJECT_KIND);

@@ -1,7 +1,7 @@
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -13,7 +13,7 @@ import { MemoryPluginRuntimeRepository, PluginRuntime, SqlitePluginPrivateStorag
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { gitActions, gitManifest, GIT_ACTIONS } from "@molis-ai/molis-work-plugin-git";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
-import { workspaceFileSubjectId, workspaceReadActions, WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { workspaceFileSubjectId, workspaceFolderRevision, workspaceReadActions, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { materialOriginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { materialsActions, materialsFileSource, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -34,7 +34,8 @@ import { simulatedPrincipal } from "./fixtures/principals.js";
 interface Reply {
   project: { project_id: string }; workspaces: Array<{ workspace_id: string }>; sources: Array<{ id: string; plugin_id: string; kinds: Array<{ kind: string }> }>;
   page: { entries: Array<{ title: string; subject: { id: string } }> }; content: { encoding: string; media_type: string; data: string };
-  result: { text: string; outcome: string }; view: { phase: string }; session: { session_id: string }; files: string[];
+  result: { text: string; outcome: string }; view: { phase: string }; session: { session_id: string }; entries: Array<{ path: string; kind: string }>;
+  ref: { subject: { kind: string; id: string }; pin: { mode: string; read_revision: string } };
 }
 
 const readFile = workspaceReadActions.file, readGit = gitActions.inspect;
@@ -302,12 +303,28 @@ test("Git and Coding read the linked folder through the one action in a real Hos
     const sessionId = session.body.session.session_id as string;
     const index = await request(plugin("coding", `/sessions/${sessionId}/files?workspace_id=${workspace}`));
     assert.equal(index.status, 200, JSON.stringify(index.body));
-    assert.deepEqual(index.body.files, ["chart.png", "note.txt", "src/", "src/streaks.ts"]);
+    assert.deepEqual(index.body.entries, [{ path: "chart.png", kind: "file" }, { path: "note.txt", kind: "file" }, { path: "src", kind: "folder" }, { path: "src/streaks.ts", kind: "file" }]);
     const symbols = await request(plugin("coding", `/sessions/${sessionId}/symbols?workspace_id=${workspace}&path=src/streaks.ts`));
     assert.equal(symbols.status, 200, JSON.stringify(symbols.body));
     assert.deepEqual(symbols.body, { outcome: "no-service" });
     const other = await request(plugin("coding", `/sessions/${sessionId}/files?workspace_id=another-folder`));
     assert.equal(other.status, 400, "a folder the project did not link is never read");
+    // 62-4B-1a: an entry chosen with @ is taken by its exact reference, read through the same action: a file at the sha256 of its text, a folder
+    // at the sha256 of its listing, what the materials service reads it at.
+    const pick = (entry: string, kind: string, folder = workspace) => request(plugin("coding", `/sessions/${sessionId}/pick?workspace_id=${encodeURIComponent(folder)}&path=${encodeURIComponent(entry)}&kind=${kind}`));
+    const file = await pick("src/streaks.ts", "file");
+    assert.equal(file.status, 200, JSON.stringify(file.body));
+    assert.deepEqual(file.body.ref, { subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(workspace, ["src", "streaks.ts"]) },
+      pin: { mode: "current", read_revision: createHash("sha256").update("export function currentStreak(days: number) { return days; }\n").digest("hex") } });
+    const folder = await pick("src", "folder");
+    assert.equal(folder.status, 200, JSON.stringify(folder.body));
+    const listing = await workspaceFolderRevision([{ name: "streaks.ts", kind: "file" }]);
+    assert.deepEqual(folder.body.ref, { subject: { kind: WORKSPACE_FOLDER_SUBJECT_KIND, id: workspaceFileSubjectId(workspace, ["src"]) }, pin: { mode: "current", read_revision: listing } });
+    // Not text, gone, not a folder, not a kind the picker offers, or in a folder the project did not link: refused, nothing taken.
+    for (const [entry, kind, folder] of [["chart.png", "file"], ["gone.txt", "file"], ["note.txt", "folder"], ["src", "symbol"], ["note.txt", "file", "another-folder"]]) {
+      const refused = await pick(entry!, kind!, folder);
+      assert.ok(refused.status >= 400 && refused.status < 500 && !refused.body.ref, `${entry} as a ${kind} is not taken: ${refused.status}`);
+    }
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
     await rm(root, { recursive: true, force: true });

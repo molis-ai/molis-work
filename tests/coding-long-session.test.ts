@@ -109,10 +109,11 @@ test("摘要轮次和继续轮次互相嵌套时，原任务仍是用户说的�
   assert.ok(continued.task.startsWith("修好 f3\n\n"), "the original request is resumed independently of its digest");
 });
 
-test("决定 90：一轮的原话、原任务、续轮和附件来自开轮时的记录；没有记录的轮次按原文显示，不去拆标题", () => {
+// 62-4B-1a: the round's record no longer counts the files named with @: they are picks of the round, drawn as the materials they are.
+test("决定 90：一轮的原话、原任务和续轮来自开轮时的记录；没有记录的轮次按原文显示，不去拆标题", () => {
   const values = new Map<string, string>(), storage = { get: (key: string) => values.get(key) ?? null, set: (key: string, value: string) => { values.set(key, value); }, delete: (key: string) => values.delete(key) };
   const composed = run(4, { task: codingHistoryDigest([run(1)], "修好 f4") });
-  saveRound(storage, composed.ref, { request: "修好 f4", origin_task: "修好登录", continues: { line: "第 3 轮没有完成" }, mentions: { files: 1, folders: 0 } });
+  saveRound(storage, composed.ref, { request: "修好 f4", origin_task: "修好登录", continues: { line: "第 3 轮没有完成" } });
   const read = withRound({ services: { storage } } as never, composed);
   assert.equal(roundRequest(read), "修好 f4");
   assert.equal(roundTask(read), "修好登录");

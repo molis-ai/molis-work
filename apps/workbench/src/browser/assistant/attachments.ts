@@ -82,7 +82,8 @@ export const createAttachments = ({ readText, api }: { readText: ReadText; api: 
       ...(item.search ? { text: item.search.snippet, source: { surface: item.search.plugin_id, plugin_id: item.search.plugin_id, title: item.search.plugin_title } } : {}),
       object: { kind: subject.kind, id: subject.id, title: item.title, ...(pin.mode === "current" ? { version: pin.read_revision } : {}) }, capability: { ...item.source, title: item.title } };
   };
-  const materialOf = (item: ComposerMaterial) => item.kind === "material" ? pick(item) : held.get(item.ref) || null;
+  // A page's own `@` pick (`mention`) is that page's: the Assistant's composer has no `mentions`, so none is the Assistant's to send.
+  const materialOf = (item: ComposerMaterial) => item.kind === "material" ? pick(item) : item.kind === "attachment" ? held.get(item.ref) || null : null;
   // A pasted picture comes without a name of its own.
   const named = (file: File) => file.name && file.name !== "image.png" ? file
     : new File([file], readText("workbench.assistant-composer.pasted-image") + "." + ((typeOf(file).split("/")[1] || "png").replace("jpeg", "jpg")), { type: typeOf(file) });

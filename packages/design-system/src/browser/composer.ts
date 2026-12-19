@@ -194,10 +194,17 @@ function wire(c: Composer, { drafts, menus, sender }: Parts, files: HTMLInputEle
       menus.untype(); c.requestId = ""; c.close(); field.focus(); return c.paint();
     }
     if (data.composerMention) {
+      // The page's own row is the page's to take (Coding's file, folder or definition): once it is, its label goes in place of the `@words`
+      // as plain text, never read back, and its reference onto the strip, handed back to the page with the send.
+      if (menus.takeMention(Number(data.composerMention), (pick, at) => {
+        field.setRangeText(`${pick.label} `, at, at, "end"); window.molisFit?.(field);
+        c.items = [...c.items, { key: itemKey(), title: pick.title, state: "attached", ...(pick.hint ? { from: pick.hint } : {}),
+          material: { kind: "mention", ref: pick.ref, title: pick.title } }];
+        c.requestId = ""; drafts.save(); field.focus(); c.paint();
+      })) return;
       const hit = menus.mentioned(Number(data.composerMention));
-      // The page's own reference is words in the text (Coding's `@path`); a search hit goes onto the strip, as a pick from ＋ does.
+      // A search hit goes onto the strip, as a pick from ＋ does.
       if (hit && "pick" in hit) hit.pick();
-      else if (hit && "insert" in hit) { field.setRangeText(`${hit.insert} `, field.selectionStart, field.selectionEnd, "end"); window.molisFit?.(field); }
       else if (hit) c.items = [...c.items, { key: itemKey(), title: hit.title, state: "attached", from: hit.plugin_title,
         material: { kind: "material", ref: { subject: hit.subject, pin: { mode: "current", read_revision: hit.revision } }, title: hit.title, source: hit.source, search: { hit_id: hit.hit_id, snippet: hit.snippet, plugin_id: hit.plugin_id, plugin_title: hit.plugin_title } } }];
       c.requestId = ""; drafts.save(); field.focus(); return c.paint();

@@ -61,16 +61,14 @@ function projectSettingsRequirements(homeDirectory: string | undefined, projectI
 async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
   store: LocalProjectDatabase; projectId: string; homeDirectory: string | undefined;
   configuration: { readonly plugins: readonly string[] };
-  pluginServices: Pick<ProjectPluginPorts, "dependencyCheck" | "actions" | "homeDirectory" | "artifacts" | "processItems">;
+  pluginServices: Pick<ProjectPluginPorts, "dependencyCheck" | "actions" | "homeDirectory" | "artifacts" | "processItems" | "servicePermits" | "recordBuildMemberPermissions">;
   match: ProjectPageRoute | null;
 }): Promise<MolisWorkWebView> {
   const { store, homeDirectory, pluginServices } = input;
   const surfacePorts = { ...pluginServices, store, projectId: input.projectId, actorId: LOCAL_PERSON_ACTOR_ID, routePrefix: view.route_prefix };
   // The stages themselves were placed with the view (`readRuntimeStageData`), every plugin's the one way; here only the running directory.
   const directory = partitionUiDirectory(await ensureProjectPlugins(surfacePorts), homeDirectory);
-  const installed = await installedPluginEntries({ store, artifacts: pluginServices.artifacts, processItems: pluginServices.processItems, projectId: input.projectId, homeDirectory, routePrefix: view.route_prefix,
-    actorId: LOCAL_PERSON_ACTOR_ID, actions: pluginServices.actions,
-    ...(pluginServices.dependencyCheck ? { dependencyCheck: pluginServices.dependencyCheck } : {}) }).catch(noInstalledEntries);
+  const installed = await installedPluginEntries({ ...surfacePorts, homeDirectory }).catch(noInstalledEntries);
   const owner = input.match?.owner;
   if (owner?.packaged && !installed.some(item => !item.unavailable && item.directory.plugin_id === owner.entry.manifest.plugin_uuid)) {
     throw new ActionError("actions.provider_changed", "Original plugin stage replaced", { text_key: "workbench.installed.error.reopen" });
@@ -125,7 +123,7 @@ export function createLocalProjectPagesHttp(ports: {
   async function page(request: IncomingMessage, response: ServerResponse, url: URL, readMatch: () => Promise<ProjectPageRoute | null>, options: WebViewOptions,
     homeDirectory: string | undefined, readWebView: (match: ProjectPageRoute | null) => MolisWorkWebView | Promise<MolisWorkWebView>, controlToken: string,
     store?: LocalProjectDatabase,
-    pluginServices?: Pick<ProjectPluginPorts, "dependencyCheck" | "actions" | "homeDirectory" | "artifacts" | "processItems">,
+    pluginServices?: Pick<ProjectPluginPorts, "dependencyCheck" | "actions" | "homeDirectory" | "artifacts" | "processItems" | "servicePermits" | "recordBuildMemberPermissions">,
   ): Promise<boolean> {
     if (request.method !== "GET") return false;
     const match = await readMatch();

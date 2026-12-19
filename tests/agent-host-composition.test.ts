@@ -732,6 +732,7 @@ test("S-task-grant-subjects C-11 C-08 C-09 a read-only round reads only this pro
     await addProjectPlugin(w.served.web, project.project_id, builtinPluginUuid("todo"));
     await w.localHost.actionClient(project.reference).invoke(w.person(project.project_id, TODO_ACTION_PERMISSIONS), todoActions.create, { title: `只在 ${project.display_name}` });
   }
+  await addProjectPlugin(w.served.web, a.project.project_id, builtinPluginUuid("jelly"));
   await w.removePlugin(a.project.project_id, builtinPluginUuid("jelly"));
   await a.run({}, async gateway => {
     const views = await w.found(gateway), ids = views.map(view => view.capability_id);

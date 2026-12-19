@@ -56,15 +56,14 @@ const projectEnable = { kind: "project_installation", action: { capability_id: p
 const MEMBERSHIP_ENABLE = { capability_id: projectPluginActions.set.capability_id, 
   provider_id: PROJECT_WORKSPACE_PROVIDER_ID } as const;
 
-function homeMembership(ports: DirectoryPorts, catalogPlugins = installedProjectPlugins(ports.homeDirectory)) {
+function homeMembership(ports: DirectoryPorts) {
   const { reference: { project_id, storage_key } } = ports;
   const membership = ports.readCatalog(catalog => {
     if (resolve(catalog.getProject(project_id).database_path) !== storage_key || catalog.recycle.isRecycled(project_id))
       throw new ActionError("actions.scope_mismatch", "Original project closed or replaced", { text_key: "workbench.local.error.project-closed" });
     const { plugins, revision } = catalog.projectPluginMembershipWithRevision(project_id);
     const reach = new Set(plugins);
-    const removed = new Set(catalogPlugins.filter(entry => entry.manifest && !reach.has(entry.manifest.plugin_uuid)
-      && catalog.wasProjectPluginRemoved(project_id, entry.manifest.plugin_uuid)).map(entry => entry.manifest!.plugin_uuid));
+    const removed = new Set(catalog.projectPluginRemovals(project_id).filter(id => !reach.has(id)));
     return { shown: reach, disabled: new Set(catalog.disabledPartitionPlugins(project_id)), removed, revision };
   });
   if (!membership) throw new ActionError("actions.unavailable", "Project catalog not open", { text_key: "common.error.unavailable" });
@@ -108,7 +107,7 @@ function unstartedPluginRecord(manifest: PluginManifest): PluginInstanceRecord {
 function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
   const { store, reference: { project_id } } = ports;
   const catalogPlugins = installedProjectPlugins(ports.homeDirectory);
-  const membership = homeMembership(ports, catalogPlugins);
+  const membership = homeMembership(ports);
   const project = currentProjectPluginState(store, project_id), installed = currentInstalledPluginHost(store, project_id);
   const installedHere = installedPluginEntries(store.db);
   const entries = [

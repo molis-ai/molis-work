@@ -273,8 +273,11 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
     limits: { maxContentChars: 655360, maxContentNodes: 16384 } } : {}) });
   return {
     policy: policy(),
-    // A plugin installed, started or removed while the runtime runs brings or takes its scene: the runtime gets the new policy.
-    watchPolicy: changed => onPluginChanged(() => changed(policy())),
+    // Lazy runtime creation can follow the first package reconciliation. Refresh the snapshot on attachment as well as on later changes.
+    watchPolicy: changed => {
+      changed(policy());
+      return onPluginChanged(() => changed(policy()));
+    },
     ...(extractor ? { extractor } : {}),
     ...(selection ? { selection } : {}),
     async authorize(caller, request, session, target) {

@@ -1,11 +1,18 @@
 import type { PluginInstanceRecord, PluginLifecycleState, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { installDatabaseOf, openHomePluginStore, pluginInstallRecords, runningProjectPluginPlatforms, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensurePreinstalled, installDatabaseOf, openHomePluginStore, pluginInstallRecords, runningProjectPluginPlatforms, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { pluginManifestDigest, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
 import path from "node:path";
 
 type InstallDatabase = PluginRuntimeDatabase;
 const homeTables = new WeakMap<PluginRuntimeDatabase, InstallDatabase>();
+
+/** Give a catalog-only test an installed release without leaving a running Host or plugin instance. */
+export function installTestRelease(home: string): void {
+  const { db } = openHomePluginStore(home);
+  try { ensurePreinstalled({ key: db, db, home }); }
+  finally { db.close(); }
+}
 
 /**
  * The connection holding the install table and release archive of a project's library: the Home's one install table for a partition the

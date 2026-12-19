@@ -502,9 +502,7 @@ async function findInactiveSettingsPlugin(
   const projectParticipation = contextProject ? await composition.withCatalog({ homeDirectory }, catalog => {
     const shown = new Set(catalog.projectPluginMembershipWithRevision(contextProject.project_id).plugins);
     const disabled = new Set(catalog.disabledPartitionPlugins(contextProject.project_id));
-    const removed = new Set(declarations
-      .filter(entry => entry.manifest && catalog.wasProjectPluginRemoved(contextProject.project_id, entry.manifest.plugin_uuid))
-      .map(entry => entry.manifest!.plugin_uuid));
+    const removed = new Set(catalog.projectPluginRemovals(contextProject.project_id));
     return { shown, disabled, removed };
   }).catch(() => null) : null;
   for (const entry of declarations) {

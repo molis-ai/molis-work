@@ -1,3 +1,4 @@
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // BCC-09 (N44/BL-943): after a display read, an enable/hide/disable submitted through the current owner is consumed by the next
@@ -142,14 +143,16 @@ function beforeStart(t: TestContext, entry: Pick<ProjectRuntimeDeclaration, "man
   hooks.set(entry.manifest.plugin_uuid, before);
 }
 
-test("opening consent rolls back together, checks membership at each write and preserves an explicit off decision", t => {
+test("opening consent rolls back together, checks membership at each write and preserves an explicit off decision", async t => {
   const { database, close } = memoryPermissionDatabase();
   t.after(close);
   const service = createPermissionService({ database, host: {
     enabled: () => true, pathFloor: () => undefined, holdsPermission: () => false,
   } });
-  const first = testPluginUuid("first"), second = testPluginUuid("second"), plugins = [first, second];
-  const directory = new Map(plugins.map(plugin_id => [plugin_id, { plugin_id, source: "installed" as const, preinstalled: true as const, confirmedGrants: ["terminal:run"] }]));
+  const { db } = await projectRefreshFixture(t, "Opening consent");
+  const first = feed.manifest.plugin_uuid, second = SCHEDULE_PLUGIN_ID, plugins = [first, second];
+  const records = installRecordsOf(db);
+  const directory = new Map(plugins.map(plugin_id => [plugin_id, { plugin_id, source: "installed" as const, record: records.get(plugin_id)!, confirmedGrants: ["terminal:run"] }]));
   const open = (reachable: (id: string) => boolean) => recordBuildMemberPermissions(service, "p", plugins, directory, reachable);
   const decisions = (id: string) => service.listGrantsSync({ subjectKey: pluginSubjectKey(id) }).map(row => row.effect);
   const failure = new Error("catalog unavailable");

@@ -198,6 +198,7 @@ async function installedPluginsOf(source: ProjectPluginHost, reference: LocalHos
   if (!platformOpen) await ensureProjectPlugins(projectPluginPorts(source, reference, runtime));
   return ensureProjectInstalledPlugins({ store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId: runtime.project_id, homeDirectory: options.homeDirectory!, actorId: LOCAL_PERSON_ACTOR_ID,
     routePrefix: options.projectRoutePrefix?.(reference.project_id) ?? `/projects/${encodeURIComponent(reference.project_id)}`,
+    recordBuildMemberPermissions: memberPermissionRecorder(source.localHost, options.homeDirectory, runtime.project_id, options.membersWithoutCatalog),
     dependencyCheck: hostDependencyCheck(host.client(reference)), servicePermits: source.servicePermits(runtime.project_id),
     actions: { registry: host.actionRegistry(reference), projectReaders: projectReaders(runtime), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id,
       // This internal directory is already in a prepared Host; recursing through the public entry would wait on itself.
@@ -440,27 +441,32 @@ export function withPartitionPluginPorts<Result>(source: ProjectPluginHost, refe
   return source.host.withRuntime(reference, runtime => work(projectPluginPorts(source, reference, runtime)));
 }
 
+/** HTTP and action requests can each open the first instance. Confirm current membership at the write on either path. */
+export function memberPermissionRecorder(localHost: MolisWorkLocalHost | undefined, home: string | undefined, projectId: string,
+  membersWithoutCatalog?: MolisWorkLocalHostOptions["membersWithoutCatalog"]): InstalledPluginHostOptions["recordBuildMemberPermissions"] {
+  const permissions = localHost?.permissions?.service;
+  if (!permissions || !home) return undefined;
+  return async pluginIds => {
+    const read = await readPartitionMembership(home, catalog => {
+      const directory = pluginReachDirectory(home);
+      recordBuildMemberPermissions(permissions, projectId, pluginIds, directory,
+        id => projectReachState(catalog, projectId, home, directory)(id) === "reachable");
+      return true;
+    }, membersWithoutCatalog === "every shipped plugin");
+    if (read.state === "every" && membersWithoutCatalog === "every shipped plugin") {
+      // A disposable Host must explicitly declare every shipped plugin a member.
+      recordBuildMemberPermissions(permissions, projectId, pluginIds, pluginReachDirectory(home), () => true);
+    }
+  };
+}
+
 function projectPluginPorts(source: ProjectPluginHost, reference: LocalHostProjectReference, runtime: MolisWorkProjectRuntime): Parameters<typeof ensureProjectPlugins>[0] {
   const { host, options } = source;
   const agents = () => source.agents();
-  const permissions = source.localHost?.permissions?.service;
   return {
     store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId: runtime.project_id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: options.homeDirectory,
     dependencyCheck: hostDependencyCheck(host.client(reference)), servicePermits: source.servicePermits(runtime.project_id),
-    recordBuildMemberPermissions: permissions ? async pluginIds => {
-      const catalog = source.catalog?.();
-      if (catalog && options.homeDirectory) {
-        // C-09: opening a sleeping partition may have yielded since acquire checked membership. Check at the write.
-        await readPartitionMembership(options.homeDirectory, current => {
-          const directory = pluginReachDirectory(options.homeDirectory);
-          recordBuildMemberPermissions(permissions, runtime.project_id, pluginIds, directory,
-            id => projectReachState(current, runtime.project_id, options.homeDirectory, directory)(id) === "reachable");
-        });
-      } else if (options.membersWithoutCatalog === "every shipped plugin") {
-        // R8 product decision: a disposable Host may explicitly declare all shipped plugins as members.
-        recordBuildMemberPermissions(permissions, runtime.project_id, pluginIds, pluginReachDirectory(options.homeDirectory), () => true);
-      }
-    } : undefined,
+    recordBuildMemberPermissions: memberPermissionRecorder(source.localHost, options.homeDirectory, runtime.project_id, options.membersWithoutCatalog),
     actions: { registry: host.actionRegistry(reference), projectReaders: projectReaders(runtime), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id },
     ...(agents() ? { observeReviewSettlements: listener => observeReviewSettlements(agents()!.agentHost.reviews, runtime.project_id, listener,
       agentWritePlaces(source, runtime.project_id)), observeContinuations: listener => agentContinuationStarts(agents()!.agentHost).observeProject(runtime.project_id, listener) } : {}),

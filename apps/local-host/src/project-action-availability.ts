@@ -10,6 +10,7 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 type ReachCatalog = Pick<MolisWorkProjectCatalog, "projectPluginMembership"> & {
   readonly listPartitions?: MolisWorkProjectCatalog["listPartitions"];
   readonly disabledPartitionPlugins?: (partitionId: string) => readonly string[];
+  readonly projectPluginRemovals?: MolisWorkProjectCatalog["projectPluginRemovals"];
   readonly catalogDataStamp?: () => string | null;
   readonly homeDirectory?: string;
 };
@@ -18,6 +19,7 @@ interface ProjectMembership {
   readonly stored: { plugins: readonly string[]; disabled: readonly string[] };
   readonly members: ReadonlySet<string>;
   readonly disabled: ReadonlySet<string>;
+  readonly removed: ReadonlySet<string>;
 }
 
 const projectReachCache = new WeakMap<object, Map<string, { stamp: string; value: ProjectMembership | null }>>();
@@ -43,7 +45,9 @@ function readProjectMembership(catalog: ReachCatalog, projectId: string): Projec
   try {
     const { plugins } = catalog.projectPluginMembership(projectId);
     const disabled = catalog.disabledPartitionPlugins?.(projectId) ?? [];
-    return { stored: { plugins, disabled }, members: new Set(plugins), disabled: new Set(disabled) };
+    const members = new Set(plugins);
+    const removed = new Set(catalog.projectPluginRemovals?.(projectId).filter(id => !members.has(id)));
+    return { stored: { plugins, disabled }, members, disabled: new Set(disabled), removed };
   } catch (error) {
     // Deleted or standalone projects have no catalog installation; never crash MCP discovery or grant access.
     if ((error as { code?: string })?.code === "catalog.project_not_found") return null;
@@ -59,13 +63,14 @@ export function projectReachState(catalog: ReachCatalog, projectId: string, home
   const fixtures = new Set(fixtureDeclarationsFor(home, "project").map(entry => entry.definition.manifest.plugin_uuid));
   return (pluginId: string): ReachState => {
     if (!isPluginUuid(pluginId)) return undefined;
+    // A cached action of a removed member remains forbidden even after its installation has disappeared.
+    if (disabled.has(pluginId) || membership?.removed.has(pluginId)) return "outside";
     directory ??= pluginReachDirectory(home);
     const entry = directory.get(pluginId);
     if (!entry) {
       if (fixtures.has(pluginId) && !PREINSTALLED_PACKAGES.has(pluginId)) return reachable && !disabled.has(pluginId) ? "reachable" : "outside";
-      return reachable?.has(pluginId) || disabled.has(pluginId) ? "unavailable" : undefined;
+      return reachable?.has(pluginId) ? "unavailable" : undefined;
     }
-    if (disabled.has(pluginId)) return "outside";
     if (!entry.manifest || entry.record && !isAvailableInstallState(entry.record)) return "unavailable";
     // R8, C-10: only Host-injected test fixtures outside the build catalog run without a catalog membership.
     const member = partitionReachesPlugin(pluginId, entry.manifest, reachable, disabled, fixtures.has(pluginId) && !PREINSTALLED_PACKAGES.has(pluginId) && !hasPackage(entry.record));

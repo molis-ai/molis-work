@@ -18,7 +18,7 @@ import { UiHost } from '@molis-ai/molis-work-ui-host';
 import type { LocalProjectDatabase } from './project-database.js';
 import type { PartitionMembershipRead } from './project-plugin-enablement.js';
 import { createPluginPlatform, type PluginPlatform, type PluginPlatformOptions } from './plugin-platform.js';
-import { ensureProjectPlugins, projectPlatformActions } from './project-plugins.js';
+import { ensureProjectPlugins, projectPlatformActions, type ProjectPluginPorts } from './project-plugins.js';
 import { existingPartitionPluginHost } from './partition-plugin-host.js';
 import { hasPackage, isPendingUninstall, isPersonalScopePackage, sameInstalledRelease, type InstalledPackageControl, type InstalledPackageRepair, type InstalledRelease } from './installed-release.js';
 import { PluginPackageStore } from './plugin-package-store.js';
@@ -47,6 +47,7 @@ export interface InstalledPluginHostOptions {
   dependencyCheck?: PluginPlatformOptions['dependencyCheck'];
   /** The Host's permission service for the platform services this partition's plugins use (batch 113 P3). */
   servicePermits?: PluginPlatformOptions['servicePermits'];
+  recordBuildMemberPermissions?: ProjectPluginPorts['recordBuildMemberPermissions'];
   /**
    * The plugins this partition enables (`partition_plugins`), read from the project catalog by the one read the built-in plugins take
    * (`readPartitionMembership`): a package is installed here when it is one of them (batch 109-3), whatever other partitions run it.
@@ -465,6 +466,7 @@ function standaloneActions(projectId: string): NonNullable<InstalledPluginHostOp
 async function openInstalledRegistry(options: InstalledPluginHostOptions, actions: PluginPlatformOptions['actions'], storage: PartitionPrivateStorage): Promise<{ platform: PluginPlatform; actions: PluginPlatformOptions['actions'] }> {
   const state = await ensureProjectPlugins({ store: options.store, artifacts: options.artifacts, processItems: options.processItems, projectId: options.projectId, actorId: options.actorId ?? 'web-user',
     homeDirectory: options.homeDirectory, actions, ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}),
+    recordBuildMemberPermissions: options.recordBuildMemberPermissions,
     ...(options.servicePermits ? { servicePermits: options.servicePermits } : {}), ...(options.routePrefix === undefined ? {} : { routePrefix: options.routePrefix }) });
   if (state.error) throw new ActionError('actions.plugin_unavailable', 'Project plugin platform unavailable', { text_key: 'common.error.unavailable' });
   const resolvedActions = projectPlatformActions(options.store, options.projectId) ?? actions;

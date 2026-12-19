@@ -185,14 +185,8 @@ function failingScheduleStart(t: TestContext, fail: () => void) {
   const origStart = PluginHostExecutor.prototype.start;
   t.mock.method(PluginHostExecutor.prototype, "start", async function (this: PluginHostExecutor, definition: Parameters<PluginHostExecutor["start"]>[0], context: Parameters<PluginHostExecutor["start"]>[1]) {
     if (definition.manifest.plugin_uuid !== schedule.manifest.plugin_uuid) return origStart.call(this, definition, context);
-    const inner = definition.start;
-    definition.start = async sessionContext => {
-      definition.start = inner;
-      fail();
-      return inner.call(definition, sessionContext);
-    };
-    try { return await origStart.call(this, definition, context); }
-    finally { definition.start = inner; }
+    fail();
+    return origStart.call(this, definition, context);
   });
 }
 

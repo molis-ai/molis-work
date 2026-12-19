@@ -151,19 +151,29 @@ test("G3 S-72 a disabled provider cannot appear in discovery or redirect an unqu
 });
 
 test("G3 S-72 search can report a disabled source without offering its actions or returning its data", async t => {
-  const home = await openTestHome(t), project = await home.createProject("Disabled search source");
   const pages = entry("pages").manifest.plugin_uuid;
+  const home = await openTestHome(t), project = await home.createProject("Disabled search source");
   const caller = person([...searchActions.query.action.permissions, ...pagesActions.searchEntries.action.permissions], project.project_id);
   const client = home.host.actionClient(project.reference);
   assert.equal(await client.discoverOne(caller, pagesActions.list), undefined);
   const search = async (who: ActionCallContext) => await client.invoke(who, searchActions.query,
     { query: "budget", scope: "project", plugins: [pages] }) as SearchQueryResponse;
+  assert.deepEqual((await search(caller)).sources, [], "a package never added here discloses no search source");
+  const read = () => client.invoke(caller, pagesActions.list, {});
+  await assert.rejects(read(), { code: "actions.missing" });
+  await unhide(home, project, pages);
+  assert.ok(await client.discoverOne(caller, pagesActions.list));
+  await hide(home, project, pages);
+  assert.equal(await client.discoverOne(caller, pagesActions.list), undefined);
+  await assert.rejects(read(), { code: "actions.plugin_disabled" });
   const result = await search(caller);
   assert.deepEqual(result.hits, []);
   assert.ok(result.sources.length > 0);
   assert.ok(result.sources.every(source => source.plugin_id === pages && source.state === "disabled" && source.entries === 0));
   const restricted = await search({ ...caller, allowed_actions: [{ capability_id: searchActions.query.capability_id }] });
   assert.deepEqual(restricted.sources, [], "a caller restricted to the search action cannot see the plugin's source");
+  await unhide(home, project, pages);
+  assert.ok(await client.discoverOne(caller, pagesActions.list), "adding the member back retires its refusal");
 });
 
 test("RAC-581 S-72 the project's MCP lists no tool of a plugin the project took out, and calling it is refused before the owner's handler runs", { timeout: 60_000 }, async t => {

@@ -14,6 +14,7 @@ import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { molisWorkHostProjectReference, type MolisWorkProjectRuntime } from "./project-host.js";
 import { projectPluginEpoch } from "./project-catalog.js";
 import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
+import { memberPermissionRecorder } from "./project-plugin-ports.js";
 import type { ContextualHttpPorts } from "./contextual/contextual-http.js";
 import { webSurfaceSession } from "./web-sessions.js";
 import type { ResolvedWebBoardOptions } from "./web-types.js";
@@ -71,7 +72,7 @@ export function readProjectUi(context: ProjectRequestContext) {
 }
 
 /** The services every project plugin surface is given: the unified action client, the Home, its plugins and settled reviews. */
-type ProjectPluginServices = Pick<ProjectPluginHttpPorts, "dependencyCheck" | "actions" | "homeDirectory" | "observeReviewSettlements" | "observeContinuations" | "servicePermits">;
+type ProjectPluginServices = Pick<ProjectPluginHttpPorts, "dependencyCheck" | "actions" | "homeDirectory" | "observeReviewSettlements" | "observeContinuations" | "servicePermits" | "recordBuildMemberPermissions">;
 
 export function projectRequestContext(context: WebRequestContext, options: ResolvedWebBoardOptions): ProjectRequestContext {
   const { localHost, composition, serverOptions } = context;
@@ -183,6 +184,7 @@ export function projectPluginServices({ localHost, hostReference, options, agent
     homeDirectory: serverOptions.homeDirectory,
     dependencyCheck: hostDependencyCheck(localHost.client(hostReference)),
     servicePermits: servicePermission(() => localHost.permissions?.service, options.projectId),
+    recordBuildMemberPermissions: memberPermissionRecorder(localHost, serverOptions.homeDirectory, options.projectId),
   };
 }
 

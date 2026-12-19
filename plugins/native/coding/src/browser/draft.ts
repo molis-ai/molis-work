@@ -17,6 +17,8 @@ export interface DraftPorts {
   readonly input: HTMLTextAreaElement;
   /** The session on show. */
   readonly current: () => string;
+  /** The words a session has just sent and not heard of: while the box still holds them they are no draft to save. */
+  readonly onTheWay: (id: string) => string | undefined;
   /** Where this window keeps a session's unconfirmed words in sessionStorage. */
   readonly key: (id: string) => string;
   /** Each choice for a session's next round this window holds, by session, under the name it is saved as. */
@@ -37,13 +39,14 @@ export interface DraftPorts {
  *   went before it was answered): then they are put back and saved again; otherwise the service's draft is the one taken.
  * Part of the Coding page bundle (mounted by browser/main/mount-composer.ts); type-checked by tsconfig.browser.json.
  */
-export function codingDraft({ lifetime, write, premise, confirmed, input, current, key, choices }: DraftPorts) {
+export function codingDraft({ lifetime, write, premise, confirmed, input, current, onTheWay, key, choices }: DraftPorts) {
   const drafts = new Map<string, string>(), writes = new Map<string, Promise<unknown>>(), done = Promise.resolve();
   /** Each session's read the composer is waiting on, settled by that session's claim. */
   const waiting = new Map<string, { promise: Promise<string>; resolve: (text: string) => void }>();
   /** One adapter per session for the page's life: the composer keys what it retains for a draft by its adapter. */
   const adapters = new Map<string, ComposerDraftAdapter>();
-  let owner = "", timer: number | undefined;
+  // Whose the box is, and whether it holds that session's words yet: it is empty until the composer, mounted or taking the bar back, has read them.
+  let owner = "", filled = false, timer: number | undefined;
   const owns = (id: string) => Boolean(id) && owner === id;
   const unconfirmed = (id: string): string | undefined => {
     try { return sessionStorage.getItem(key(id)) ?? undefined; } catch { return undefined; /* storage closed: nothing kept there */ }
@@ -52,16 +55,17 @@ export function codingDraft({ lifetime, write, premise, confirmed, input, curren
   const confirm = (id: string, value?: string) => { try { if (value === undefined || sessionStorage.getItem(key(id)) === value) sessionStorage.removeItem(key(id)); } catch { /* storage closed */ } };
   const remember = (id: string, value: string) => { drafts.set(id, value); };
   // Typed words are unconfirmed from the keystroke: the box's own session keeps them until a save is confirmed.
-  lifetime.listen(input, "input", () => { const id = current(); if (owns(id)) keep(id, input.value); });
+  lifetime.listen(input, "input", () => { const id = current(); if (owns(id)) { filled = true; keep(id, input.value); } });
   /**
-   * What this window knows of a session's words: the box itself for the session it holds (the composer saves what is typed a
-   * moment later), else what it last saw or wrote, or what it could not get confirmed.
+   * What this window knows of a session's words: the box itself once it holds them (the composer saves what is typed a moment
+   * later), else what it last saw or wrote, or what it could not get confirmed.
    */
-  const local = (id: string): string | undefined => owns(id) && id === current() ? input.value : drafts.has(id) ? drafts.get(id) : unconfirmed(id);
+  const local = (id: string): string | undefined => owns(id) && id === current() && filled ? input.value : unconfirmed(id) ?? drafts.get(id);
   // Saved with the draft: every choice this window holds for the session; picked is a dialog's selection not yet held.
   const save = (id: string, value: string, picked?: Record<string, unknown>): Promise<void> => {
     if (!id) return done;
-    const own = id !== current() || owns(id);
+    // Saved again now, words just sent would be a new draft of what a round is about to take: only the choices are saved.
+    const own = (id !== current() || owns(id)) && value !== onTheWay(id);
     if (own) { remember(id, value); keep(id, value); }
     const held = Object.entries(choices).flatMap(([name, map]) => map.has(id) ? [[name, map.get(id)]] : []);
     const body: Record<string, unknown> = structuredClone({ ...(own ? { draft: value } : {}), ...Object.fromEntries(held), ...picked });
@@ -97,19 +101,25 @@ export function codingDraft({ lifetime, write, premise, confirmed, input, curren
     claim(id: string, saved?: string) {
       const pending = unconfirmed(id), words = pending ?? saved ?? "";
       remember(id, words);
-      owner = id;
+      owner = id; filled = false;
       waiting.get(id)?.resolve(words);
       waiting.delete(id);
       if (pending !== undefined && pending !== (saved ?? "")) void save(id, pending).catch(() => undefined);
     },
     // Another session is on show: until its first read claims the box, the box is no session's.
-    release() { owner = ""; },
-    flush() { const id = current(); return owns(id) ? save(id, input.value) : done; },
-    saveChoices: (id: string) => save(id, id === current() ? input.value : local(id) || ""),
+    release() { owner = ""; filled = false; },
+    /** Words sent from here were taken, though the box they were sent from is gone (the person was elsewhere meanwhile): what still holds just them lets go. */
+    async took(id: string, text: string) {
+      if (local(id) !== text) return;
+      if (owns(id)) { input.value = ""; window.molisFit?.(input); }
+      await save(id, "");
+    },
+    flush() { const id = current(); return owns(id) ? save(id, local(id) ?? "") : done; },
+    saveChoices: (id: string) => save(id, local(id) ?? ""),
     // Words put in from elsewhere (review notes handed back, a rework request) go only to the session the box holds.
     async append(id: string, build: (value: string) => string, refusal: string) {
       if (!owns(id)) throw new Error(refusal);
-      const value = build(input.value);
+      const value = build(local(id) ?? "");
       input.value = value;
       window.molisFit?.(input);
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -122,7 +132,7 @@ export function codingDraft({ lifetime, write, premise, confirmed, input, curren
     adapter(id: string): ComposerDraftAdapter {
       let one = adapters.get(id);
       if (!one) adapters.set(id, one = {
-        read: (signal) => Promise.race([wait(id), new Promise<string>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }))]),
+        read: (signal) => { if (owns(id)) filled = false; return Promise.race([wait(id), new Promise<string>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }))]); },
         write: (text) => owns(id) ? save(id, text) : done,
         // After a send: a round that started from these words already cleared them in the session, so only words still there are cleared.
         sent: () => {

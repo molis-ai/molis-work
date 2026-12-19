@@ -34,6 +34,7 @@ function receipts(reply: (body: Record<string, unknown>) => Promise<Reply>, port
   setLocale("zh");
   const factory = vm.runInContext(`(${receiptsFactory})`, context) as (ports: object) => {
     start(id: string, command: Record<string, unknown>): Promise<unknown>;
+    open(id: string, text: string, acknowledge: () => void, work: () => Promise<boolean>): Promise<boolean>; opening(id: string, runs: readonly object[], queued: boolean): Node | null; settled(id: string, submitting: boolean): string; inDoubt(id: string, to: "new-round" | "round"): boolean; onTheWay(id: string): string | undefined;
     steer(id: string, run: string, text: string, mode: string, materials?: readonly unknown[], acknowledge?: () => void): Promise<string>; bubble(id: string, run: { turns: object[] }): Node | null;
     observe(id: string, keys: readonly (string | undefined)[]): void;
     act(id: string, run: string): { withdraw(inputId: string): Promise<string>; correct(about: string, text: string, key: string): Promise<string> };
@@ -41,10 +42,14 @@ function receipts(reply: (body: Record<string, unknown>) => Promise<Reply>, port
   const paths: string[] = [];
   let refreshed = 0;
   const api = (path: string, _method: string, body: Record<string, unknown>) => { paths.push(path); sent.push(body); return reply(body); };
-  return { ui: factory({ api, translate: pageText("zh"), refresh: () => { refreshed++; }, q: () => null, find: () => null, landed: () => {}, ...ports }), sent, paths, refreshed: () => refreshed };
+  return { ui: factory({ api, translate: pageText("zh"), refresh: () => { refreshed++; }, show: () => {}, q: () => null, find: () => null, landed: () => {}, ...ports }), sent, paths, refreshed: () => refreshed };
 }
-/** A lost answer, as the page's request client reports it: the request may or may not have arrived. */
+/** A lost answer, as the page's request client reports it for any request that writes: it may or may not have arrived. */
 const lostAnswer = () => Object.assign(new Error("ui_host"), { code: "ui_host.outcome_unknown", callId: "supplement-42", recovery: "check_result" });
+/** The page cannot tell whether the words arrived, or the request itself was cut. */
+const DOUBT = /没确认送到/u, LOST = { code: "ui_host.outcome_unknown" };
+/** The read that follows an answer has come back. */
+const settledTurn = () => new Promise(resolve => setImmediate(resolve));
 /** The round's record before it shows the supplement. */
 const nothing = { turns: [] };
 const taken = (delivered: "run" | "queued" = "run", replayed = false): Promise<Reply> => Promise.resolve({ receipt: { input_id: "steer-1", replayed, delivered } });
@@ -128,7 +133,7 @@ test("RC-11: while a supplement is on its way it shows as sending; after a lost 
   await assert.rejects(ui.steer("s", "r", "补上测试", "next-boundary"), /没确认送到：连接断了，或回复读不出。/u);
   const lost = ui.bubble("s", nothing)!;
   assert.equal(lost.dataset.kind, "user");
-  assert.match(lost.text, /补上测试.*没确认送到 · 再按发送，同一条不会重复/su);
+  assert.match(lost.text, /补上测试.*还没确认是否送到/su);
   assert.equal(ui.bubble("s", nothing), lost, "a redraw keeps the same bubble");
   assert.equal(ui.bubble("other-session", nothing), null, "the bubble belongs to its session");
   assert.equal(lost.dataset.lost, "1", "the lost bubble keeps its delivery state");
@@ -140,7 +145,8 @@ test("RC-11: while a supplement is on its way it shows as sending; after a lost 
   assert.deepEqual(sent[1]!.original_input, sent[0]!.original_input, "a lost answer cannot mint a second original");
   release();
   assert.equal(await again, "之前已送到，没有重复发送。");
-  assert.equal(ui.bubble("s", nothing), null, "once the Host has it, the round's own record shows it");
+  await settledTurn();
+  assert.equal(ui.bubble("s", nothing), null, "once the Host has it and the round was read again, its own record shows it");
   // Changed words, or another mode, are a new supplement; so is anything sent after a refusal.
   let calls = 0;
   const changed = receipts(() => ++calls === 1 ? Promise.reject(lostAnswer()) : taken());
@@ -225,4 +231,122 @@ test("Only a fresh entered request creates the personal original, never a skill 
   assert.deepEqual(JSON.parse(JSON.stringify(sent[0]!.original_input)), { input_id: "u1", text: "Read @mine.ts" });
   assert.equal(sent[1]!.original_input, undefined);
   assert.equal(sent[2]!.original_input, undefined);
+});
+
+// specs/conversation-execution-ui CUI-03, CUI-18: the words of a new round are in the conversation from the moment they are sent.
+type Started = { run?: { ref: { run_id: string } } };
+function asking(reply: () => Promise<Started>, landed: string[] = []) {
+  let acknowledged = 0;
+  const { ui, sent } = receipts(reply as never, { landed: (one, said) => landed.push(one.text + "｜" + said) });
+  const ask = (id: string, task: string, work = async () => { await ui.start(id, { task }); return true; }) => ui.open(id, task, () => acknowledged++, work);
+  const input = (at: number) => (sent[at]!.original_input as { input_id: string }).input_id;
+  return { ui, sent, ask, input, acknowledged: () => acknowledged };
+}
+
+test("the words of a new round show before anything is asked of the Host, and stay until the session has that round", async () => {
+  let answer!: (started: Started) => void, save!: () => void;
+  const { ui, sent, ask } = asking(() => new Promise(resolve => { answer = resolve; }));
+  const saved = new Promise<void>(resolve => { save = resolve; });
+  const went = ask("s", "改登录", async () => { await saved; await ui.start("s", { task: "改登录" }); return true; });
+  assert.match(ui.opening("s", [], false)!.text, /改登录.*发送中…/su);
+  assert.equal(sent.length, 0);
+  assert.equal(ui.opening("other-session", [], false), null);
+  save(); await settledTurn();
+  answer({ run: { ref: { run_id: "r2" } } });
+  assert.equal(await went, true);
+  assert.ok(ui.opening("s", [{ ref: { run_id: "r1" } }], false), "a read that set out before the round began does not take the words away");
+  assert.equal(ui.opening("s", [{ ref: { run_id: "r1" } }, { ref: { run_id: "r2" } }], false), null);
+});
+
+test("words refused, called off or kept behind other work are in the composer alone again", async () => {
+  const { ui, ask, acknowledged } = asking(() => Promise.reject(Object.assign(new Error("材料读不出"), { code: "coding.material_unreadable" })));
+  await assert.rejects(ask("s", "看材料"), /材料读不出/u);
+  assert.equal(ui.opening("s", [], false), null);
+  assert.equal(await ask("s", "换个做法", async () => false), false);
+  assert.equal(ui.opening("s", [], false), null);
+  const waits = asking(() => Promise.resolve({}));
+  assert.equal(await waits.ask("s", "等它做完"), true);
+  assert.equal(waits.ui.opening("s", [], true), null);
+  assert.equal(acknowledged(), 0);
+  // An answer lost before the round was asked for is a failure, not a round in doubt.
+  await assert.rejects(ask("s", "先存稿", () => Promise.reject(lostAnswer())), LOST);
+  assert.equal(ui.opening("s", [], false), null); assert.equal(ui.inDoubt("s", "new-round"), false, "nothing was sent, so there is nothing to look for");
+});
+
+test("a lost answer is checked against the session: the same request is found, or asked again under the same identity", async () => {
+  const landed: string[] = [];
+  const { ui, ask, input, acknowledged } = asking(() => Promise.reject(lostAnswer()), landed);
+  const round = (id: string) => [{ ref: { run_id: "r9" }, original_input: { ref: { input_id: id } } }];
+  await assert.rejects(ask("s", "改登录"), DOUBT);
+  assert.match(ui.opening("s", round("someone-else"), false)!.text, /还没确认是否送到/u, "another round is no proof");
+  await assert.rejects(ask("other", "别的事"), DOUBT);
+  assert.equal(ui.settled("s", true), "unknown", "the Host is still taking a request in");
+  assert.equal(ui.settled("s", false), "not-sent");
+  assert.equal(ui.opening("s", [], false), null, "known not to be there, the words are the composer's alone");
+  await assert.rejects(ask("s", "改登录"), DOUBT);
+  assert.equal(input(2), input(0), "a send in another session in between does not change who this request is");
+  assert.equal(ui.opening("s", round(input(2)), false), null);
+  assert.equal(acknowledged(), 1);
+  assert.deepEqual(landed, ["改登录｜之前已送到，没有重复发送。"]);
+  assert.equal(ui.settled("s", false), "sent");
+});
+
+test("what another round does while words are in doubt says nothing about them", async () => {
+  const { ui, ask } = asking(() => Promise.reject(lostAnswer()));
+  await assert.rejects(ask("s", "改登录"), DOUBT);
+  // The person goes on with an earlier round meanwhile: its request is its own.
+  await assert.rejects(ui.start("s", { task: "接着做", continued_from: { run_id: "r1" } }), LOST);
+  assert.match(ui.opening("s", [{ ref: { run_id: "r2" } }], false)!.text, /改登录/, "still there to be found");
+  assert.equal(ui.settled("s", false), "not-sent");
+});
+
+test("words the conversation already shows have arrived, even when the answer to them is lost", async () => {
+  let fail!: () => void;
+  const asked = asking(() => new Promise((_, reject) => { fail = () => reject(lostAnswer()); }));
+  const went = asked.ask("s", "改登录"); await settledTurn();
+  assert.equal(asked.ui.onTheWay("s"), "改登录");
+  assert.equal(asked.ui.opening("s", [{ ref: { run_id: "r1" }, original_input: { ref: { input_id: asked.input(0) } } }], false), null, "the round shows them; they are not shown twice");
+  fail();
+  assert.equal(await went, true); assert.equal(asked.ui.inDoubt("s", "new-round"), false);
+  // The same for a supplement, which the stream brings before its own answer.
+  let cut!: () => void;
+  const { ui, sent } = receipts(() => new Promise((_, reject) => { cut = () => reject(lostAnswer()); }));
+  const steered = ui.steer("s", "r", "补上测试", "next-boundary"); await settledTurn();
+  assert.equal(ui.bubble("s", { turns: [{ kind: "user", steer: { id: "1", state: "received", key: sent[0]!.key } }] } as never), null);
+  cut();
+  await steered; assert.equal(ui.inDoubt("s", "round"), false);
+});
+
+test("refused while an earlier sending of the same request may be under way, the words stay in doubt; looked for and not found, a refusal says why", async () => {
+  const replies = [lostAnswer(), new Error("这个会话正在提交任务"), Object.assign(new Error("材料读不出"), { code: "coding.material_unreadable" })];
+  const { ui, ask, input } = asking(() => Promise.reject(replies.shift()));
+  await assert.rejects(ask("s", "改登录"), DOUBT);
+  await assert.rejects(ask("s", "改登录"), DOUBT); assert.equal(ui.inDoubt("s", "new-round"), true);
+  assert.equal(ui.settled("s", false), "not-sent");
+  await assert.rejects(ask("s", "改登录"), /材料读不出/u); assert.equal(ui.inDoubt("s", "new-round"), false);
+  assert.equal(input(2), input(0));
+});
+
+test("the same words asked for after a lost answer was found are a request of their own: refused, they are not taken for the first", async () => {
+  const replies = [lostAnswer(), Object.assign(new Error("材料读不出"), { code: "coding.material_unreadable" })], landed: string[] = [];
+  const { ui, ask, input, acknowledged } = asking(() => Promise.reject(replies.shift()), landed);
+  await assert.rejects(ask("s", "继续"), DOUBT);
+  const first = [{ ref: { run_id: "r1" }, original_input: { ref: { input_id: input(0) } } }];
+  assert.equal(ui.opening("s", first, false), null); assert.equal(acknowledged(), 1);
+  await assert.rejects(ask("s", "继续"), /材料读不出/u);
+  assert.notEqual(input(1), input(0));
+  assert.equal(ui.opening("s", first, false), null);
+  assert.deepEqual([acknowledged(), landed.length, ui.inDoubt("s", "new-round")], [1, 1, false], "the second was never sent, and nothing says it was");
+});
+
+test("a supplement looked for and not there leaves the conversation, keeps its key, and clouds no other send", async () => {
+  const replies: (() => Promise<never>)[] = [() => Promise.reject(lostAnswer()), () => Promise.reject(new Error("材料读不出")), () => Promise.reject(new Error("这一轮已经结束"))];
+  const { ui, sent } = receipts(() => replies.shift()!());
+  await assert.rejects(ui.steer("s", "r", "补上测试", "next-boundary"), DOUBT);
+  assert.equal(ui.settled("s", false), "not-sent");
+  assert.equal(ui.bubble("s", nothing), null, "known not to be there, it is the composer's alone");
+  await assert.rejects(ui.open("s", "另起一轮", () => {}, async () => { await ui.start("s", { task: "另起一轮" }); return true; }), /材料读不出/u);
+  assert.equal(ui.inDoubt("s", "new-round"), false, "a plain refusal says why");
+  await assert.rejects(ui.steer("s", "r", "补上测试", "next-boundary"), /已经结束/u);
+  assert.equal(sent[2]!.key, sent[0]!.key);
 });

@@ -136,6 +136,7 @@ function bounded(snapshot: ComposerSnapshot): ComposerSnapshot | null {
     const raw = record(snapshot), pause = raw.pause === null ? null : record(raw.pause), attachments = raw.attachments === null ? null : record(raw.attachments);
     const next = raw.newDraftOnSend === undefined ? undefined : record(raw.newDraftOnSend);
     const near = raw.near === null ? null : record(raw.near);
+    const required = raw.required === null || typeof raw.required === "string" ? raw.required : record(raw.required);
     want(typeof raw.stop === "boolean" && typeof raw.mentions === "boolean" && typeof raw.sources === "boolean" && typeof raw.submitKeys === "boolean" && (typeof raw.draft === "boolean" || raw.draft === "owner"));
     return {
       entry: text(raw.entry), labels: words(record(raw.labels)), placeholder: text(raw.placeholder),
@@ -147,7 +148,7 @@ function bounded(snapshot: ComposerSnapshot): ComposerSnapshot | null {
       attachments: attachments ? { ...(flag(attachments.release) ? { release: true } : {}), ...optional("accept", maybe(attachments.accept)), ...picturesOf(attachments.pictures) } : null,
       ...optional("voice", maybe(raw.voice)),
       near: near ? { kind: text(near.kind), id: text(near.id) } as ComposerSnapshot["near"] : null,
-      required: raw.required === null ? null : text(raw.required),
+      required: required && typeof required !== "string" ? { text: text(required.text), label: text(required.label) } : required,
       notice: noticeOf(raw.notice),
       hold: raw.hold === null ? null : text(raw.hold),
       running: raw.running === true,
@@ -267,7 +268,7 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
     signal?.addEventListener("abort", () => { if (answers.delete(number)) { post({ type: "composer-abort", id: mine, call: number }); reject(signal.reason); } }, { once: true });
     post({ type: "composer-call", id: mine, call: number, op, ...(arg === undefined ? {} : { arg }) });
   }).finally(() => setTimeout(down, 0));
-  const act = (mine: number, kind: "control" | "command" | "receiver" | "notice" | "chip" | "release", key: string, value?: string) => { if (mine === id) post({ type: "composer-act", id, act: kind, key, ...(value === undefined ? {} : { value }) }); };
+  const act = (mine: number, kind: Extract<ComposerDown, { type: "composer-act" }>["act"], key: string, value?: string) => { if (mine === id) post({ type: "composer-act", id, act: kind, key, ...(value === undefined ? {} : { value }) }); };
   const options = (): ComposerOptions => {
     // A mount let go keeps drawing what it last showed (the bar may read it once more while it unmounts); its calls are refused.
     const mine = id;
@@ -299,7 +300,10 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
       near: () => { const near = now().near; return near ? { ...near, plugin_id: pack.plugin_id } : null; },
       get commandMenu() { return now().commandMenu ?? undefined; },
       chip: () => { const chip = now().chip; return chip ? { ...chip, remove: { label: chip.remove.label, run: () => act(mine, "chip", "") } } : null; },
-      required: () => now().required,
+      required: () => {
+        const required = now().required;
+        return required && typeof required !== "string" ? { ...required, run: () => act(mine, "required", "") } : required;
+      },
       notice: () => { const line = now().notice; return line ? { text: line.text, tone: line.tone, ...(line.icon ? { icon: line.icon as PluginIconName } : {}), ...(line.action ? { action: { label: line.action.label, run: () => act(mine, "notice", "") } } : {}), ...(line.action && line.also ? { also: { label: line.also.label, run: () => act(mine, "notice", "also") } } : {}) } : null; },
       // Sent is sent: the bar going to another mount of the page for a while takes nothing back, and the answer still finds this draft.
       submit: (input, _signal, acknowledge) => call(mine, "submit", input, undefined, acknowledge).then(value => outcomeOf(value, key => call(mine, "check", key))),
@@ -311,7 +315,7 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
     if (!bound || !field) return;
     const input = field.closest<HTMLElement>(".mw-composer");
     if (!input) return;
-    const at = input.getBoundingClientRect(), box = frame.getBoundingClientRect(), top = (input.closest(".mw-capsule") ?? input).getBoundingClientRect().top;
+    const at = input.getBoundingClientRect(), box = frame.getBoundingClientRect(), top = (input.closest(".work-line-input") ?? input).getBoundingClientRect().top;
     const w = Math.round(at.width), l = Math.round(at.left - box.left), over = Math.max(0, Math.round(box.bottom - top)), key = `${w},${l},${over}`;
     if (w > 0 && box.width > 0 && key !== col) { col = key; post({ type: "composer-column", id, width: w, left: l, over }); }
   };
@@ -345,7 +349,7 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
         if (!handle) return;
         field?.addEventListener("input", typed);
         const input = field?.closest<HTMLElement>(".mw-composer");
-        if (input) { measure.observe(input.closest(".mw-capsule") ?? input); measure.observe(frame); window.addEventListener("resize", sendColumn, { passive: true }); sendColumn(); }
+        if (input) { measure.observe(input.closest(".work-line-input") ?? input); measure.observe(frame); window.addEventListener("resize", sendColumn, { passive: true }); sendColumn(); }
         text = field?.value ?? ""; apply();
       },
     };

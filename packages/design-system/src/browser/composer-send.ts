@@ -80,7 +80,12 @@ export function composerSender(c: Composer, drafts: ComposerDrafts, retained: Co
       if (blocked(c)) return c.paint();
       if (!sendable(c)) return;
       const missing = options.required?.();
-      if (missing) { c.note = { caption: labels.notice, text: missing, tone: "attention" }; return c.paint(); }
+      if (missing) {
+        if (typeof missing === "string") c.note = { caption: labels.notice, text: missing, tone: "attention" };
+        c.paint();
+        if (typeof missing !== "string") c.requirement?.querySelector("button")?.focus({ preventScroll: true });
+        return;
+      }
       let delivery: AgentSteerMode | undefined;
       if (c.ai && (c.running || mode || c.delivery !== "next-boundary")) {
         const chosen = pickComposerDelivery(mode ?? c.delivery, composerDeliveries(c.running, c.ai.delivery?.(), c.ai.labels.unsupported));

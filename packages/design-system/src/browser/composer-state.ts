@@ -67,6 +67,7 @@ export interface Composer {
   readonly signal: AbortSignal; readonly queries: ReturnType<typeof composerGenerations>; readonly fill: Fill; readonly lang: string | undefined;
   readonly offersSources: boolean;
   readonly toolsInAdd: boolean;
+  requirement?: HTMLElement;
   delivery: AgentSteerMode; running: boolean; phase: "" | "sending" | "failed" | "unknown"; failure: string; recovery?: ActionRecovery; check: Check | null; requestId: string;
   heldDrafts: EditorSnapshot[]; items: Item[]; note: Status; unsaved: boolean; restored: string; stopping: boolean; pausing: boolean;
   /** Why the page holds the composer now (`hold`), or "". */

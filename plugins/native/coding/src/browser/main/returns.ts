@@ -15,14 +15,11 @@ import { select } from "./select.js";
  */
 const draftKey = (session: string) => "composer:" + session;
 
-export function mountReturns(page: Page, send: () => Promise<void>): void {
-  const { host, lifetime, q } = page;
-  const setup = q<HTMLButtonElement>("[data-coding-model-setup]");
-  lifetime.listen(setup, "click", () => void goForModel(page, send));
-  void host.returns.arrived().then(outcome => { if (outcome) void back(page, outcome, send); }, () => undefined);
+export function mountReturns(page: Page): void {
+  void page.host.returns.arrived().then(outcome => { if (outcome) void back(page, outcome); }, () => undefined);
 }
 
-async function goForModel(page: Page, send: () => Promise<void>): Promise<void> {
+export async function goForModel(page: Page): Promise<void> {
   const { host, input, refs, s } = page;
   const session = s.current, words = input.value;
   try {
@@ -32,11 +29,11 @@ async function goForModel(page: Page, send: () => Promise<void>): Promise<void> 
       await host.drafts.write(draftKey(session), words);
       carry = { draft_key: draftKey(session), step: "send" };
     }
-    await back(page, await host.returns.go({ kind: "model" }, carry), send);
+    await back(page, await host.returns.go({ kind: "model" }, carry));
   } catch (error) { status(page, { error }); }
 }
 
-async function back(page: Page, outcome: UiReturnOutcome, send: () => Promise<void>): Promise<void> {
+async function back(page: Page, outcome: UiReturnOutcome): Promise<void> {
   const key = outcome.carry.draft_key ?? "", session = key.startsWith("composer:") ? key.slice("composer:".length) : "";
   const { host, input, q, s } = page;
   if (session && outcome.status !== "ready") { await host.drafts.write(key, null); return; }
@@ -59,7 +56,7 @@ async function back(page: Page, outcome: UiReturnOutcome, send: () => Promise<vo
       if (s.current !== session) await select(page, session);
       if (s.current !== session) return;
       if (!input.value.trim()) { input.value = words; window.molisFit?.(input); input.dispatchEvent(new Event("input", { bubbles: true })); }
-      await send();
+      q<HTMLButtonElement>("[data-coding-input] [data-composer-send]").click();
     })().catch((error: unknown) => status(page, { error }));
   });
 }

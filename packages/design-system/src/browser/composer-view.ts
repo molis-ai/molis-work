@@ -1,6 +1,6 @@
 import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { renderCommandChip, renderCommandPrompt, renderComposer, type MwComposerOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, renderButton, renderCommandChip, renderCommandPrompt, renderComposer, type MwComposerOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderComposerFolderChip, renderComposerNotice, renderComposerRestore, renderComposerStrip } from "../composer-parts.js";
 import { composerDeliveries } from "../composer-rules.js";
 import { readLocaleText } from "../ui-text-safe.js";
@@ -230,10 +230,45 @@ function draw(c: Composer, controls: boolean, rest: boolean) {
     window.molisFit?.(c.field);
   }
   notice(c);
+  requirement(c);
   strip(c);
   chip(c);
   c.box.querySelector(".mw-composer__restore")?.remove();
   if (c.restored) (c.box.querySelector(".mw-composer__files") ?? c.box).insertAdjacentHTML(c.box.querySelector(".mw-composer__files") ? "afterend" : "afterbegin", renderComposerRestore(c.labels, c.restored, c.fill));
+}
+
+/** Keep a blocking action outside the entire input, including its focus outline. Preserve focus across draft edits. */
+function requirement(c: Composer) {
+  // A check can finish during a send. Do not offer a trip away with a temporary, empty next draft.
+  const now = c.held || busy(c) ? null : c.options.required?.();
+  if (!now || typeof now === "string") {
+    if (c.requirement) clearRequirement(c);
+    return;
+  }
+  if (!c.requirement) {
+    const row = c.requirement = document.createElement("div");
+    row.className = "mw-composer-requirement";
+    row.id = c.id + "-requirement";
+    row.innerHTML = icon("circle-alert") + '<span role="status"></span>' + renderButton({ label: now.label, icon: "arrow", variant: "primary" });
+    row.querySelector("button")!.onclick = () => {
+      const current = c.options.required?.();
+      if (current && typeof current !== "string") current.run();
+    };
+    (c.shell.closest(".mw-capsule") ?? c.shell).before(row);
+    c.field.setAttribute("aria-describedby", [c.field.getAttribute("aria-describedby"), row.id].filter(Boolean).join(" "));
+  }
+  const reason = c.requirement.querySelector("[role=status]")!, label = c.requirement.querySelector("[data-slot=button-label]")!;
+  if (reason.textContent !== now.text) reason.textContent = now.text;
+  if (label.textContent !== now.label) label.textContent = now.label;
+}
+
+export function clearRequirement(c: Composer) {
+  const row = c.requirement;
+  if (!row) return;
+  const ids = (c.field.getAttribute("aria-describedby") ?? "").split(" ").filter(id => id && id !== row.id);
+  if (ids.length) c.field.setAttribute("aria-describedby", ids.join(" ")); else c.field.removeAttribute("aria-describedby");
+  row.remove();
+  c.requirement = undefined;
 }
 
 /**

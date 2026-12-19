@@ -49,7 +49,7 @@ export interface ComposerSnapshot {
   /** The page's own object; its owner is always the frame's plugin, whatever the page says. */
   near: ActionSubject | null;
   voice?: string;
-  required: string | null;
+  required: string | { text: string; label: string } | null;
   /** The page's line above the box, without its function: its button is pressed with `composer-act` `notice`. */
   notice: { text: string; tone: "readonly" | "info"; icon?: string; action: { label: string } | null; also?: { label: string } | null } | null;
   submitKeys: boolean;
@@ -120,7 +120,7 @@ export type ComposerDown =
   | { type: "composer-call"; id: number; call: number; op: ComposerOp; arg?: unknown }
   | { type: "composer-abort"; id: number; call: number }
   /** A control changed, a command chosen, (`receiver`) another of the page's receivers picked in 「发给」 by the id the page gave, (`notice`) the button of the line above the box, or (`chip`) the command chip's ×. */
-  | { type: "composer-act"; id: number; act: "control" | "command" | "receiver" | "notice" | "chip" | "release"; key: string; value?: string }
+  | { type: "composer-act"; id: number; act: "control" | "command" | "receiver" | "notice" | "required" | "chip" | "release"; key: string; value?: string }
   | { type: "composer-text"; id: number; text: string }
   | { type: "composer-materials"; id: number; materials: ComposerMaterial[]; files?: ComposerFileFact[] }
   /** How wide and where the bar's input stands, so the page's conversation column aligns with it (`--mw-bar-column` / `--mw-bar-left`), and how far it has grown over the page's foot, so what stands there is lifted clear (`--mw-bar-over`). */

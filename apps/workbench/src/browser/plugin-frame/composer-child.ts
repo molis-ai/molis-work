@@ -30,6 +30,7 @@ function command(item: ComposerCommand): BridgedCommand {
 
 function childSnapshot(ai: Extract<ComposerOptions, { kind: "ai" }>, field: HTMLTextAreaElement | null, running: boolean, hold: string | null): ComposerSnapshot {
   const receiver = ai.receiver?.() ?? null, pause = ai.pause?.() ?? null;
+  const required = ai.required?.() ?? null;
   return {
     entry: ai.entry, labels: { ...ai.labels }, placeholder: field?.placeholder ?? "",
     receiver: receiver ? { label: receiver.label, ...(receiver.icon ? { icon: receiver.icon } : {}), ...(receiver.detail ? { detail: receiver.detail } : {}),
@@ -40,7 +41,8 @@ function childSnapshot(ai: Extract<ComposerOptions, { kind: "ai" }>, field: HTML
     chip: bridgedChip(ai.chip?.() ?? null),
     ...(ai.newDraftOnSend ? { newDraftOnSend: { ...ai.newDraftOnSend } } : {}),
     mentions: Boolean(ai.mentions), attachments: ai.attachments ? { ...(ai.attachments.release ? { release: true } : {}), ...(ai.attachments.accept ? { accept: ai.attachments.accept } : {}), ...(ai.attachments.pictures ? { pictures: { ...ai.attachments.pictures } } : {}) } : null,
-    sources: ai.sources ?? true, near: ai.near?.() ?? null, ...(ai.voice ? { voice: ai.voice } : {}), required: ai.required?.() ?? null,
+    sources: ai.sources ?? true, near: ai.near?.() ?? null, ...(ai.voice ? { voice: ai.voice } : {}),
+    required: required && typeof required !== "string" ? { text: required.text, label: required.label } : required,
     notice: bridgedNotice(ai.notice?.() ?? null), submitKeys: ai.submitKeys !== false,
     draft: ai.draft && "adapter" in ai.draft && ai.draft.adapter.serializesWrites ? "owner" : Boolean(ai.draft), running, hold,
   };
@@ -265,7 +267,7 @@ export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean
         case "submit": {
           // What is missing is the page's to say at the moment of sending, not as the bar last heard it.
           const missing = ai.required?.();
-          if (missing) return { state: "failed", message: missing } as ComposerCalls[Op][1];
+          if (missing) return { state: "failed", ...(typeof missing === "string" ? { message: missing } : { message: missing.text, feedback: "page" }) } as ComposerCalls[Op][1];
           let outcome: ComposerOutcome;
           // A thrown failure crosses as the failed outcome the bar's composer makes of one, keeping the step it names.
           try { outcome = await ai.submit(arg as ComposerCalls["submit"][0], signal, acknowledge); }
@@ -290,6 +292,10 @@ export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean
       if (message.type === "composer-abort") { calls.get(message.call)?.abort(); calls.delete(message.call); return; }
       if (message.type === "composer-act") {
         if (message.act === "command") ai.commands?.find(item => item.slash === message.key)?.run();
+        else if (message.act === "required") {
+          const missing = ai.required?.();
+          if (missing && typeof missing !== "string") missing.run();
+        }
         else if (message.act === "notice") { const line = ai.notice?.(); (message.key === "also" ? line?.also : line?.action)?.run(); }
         else if (message.act === "release") ai.attachments?.release?.(message.key);
         else if (message.act === "chip") ai.chip?.()?.remove.run();

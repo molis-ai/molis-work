@@ -69,7 +69,7 @@ function mountSend(page: Page) {
   // The header's ⋯ menu holds it: choosing closes the menu. A press outside and Escape close it as they close every floating
   // menu (the frame's floating-details).
   lifetime.listen(priority, "click", () => { q<HTMLDetailsElement>("[data-coding-head-more]").open = false; void togglePriority(page, priority); });
-  mountReturns(page, async () => { q<HTMLButtonElement>("[data-coding-input] [data-composer-send]").click(); });
+  mountReturns(page);
 }
 
 /**

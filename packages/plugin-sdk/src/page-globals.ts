@@ -248,8 +248,8 @@ export interface ComposerCommonOptions {
   near?: () => (ActionSubject & { plugin_id?: string }) | null;
   /** The microphone's name, for a page that takes voice (batch 54); the same option as `renderComposer`'s. */
   voice?: string;
-  /** The page's own required check: what is missing, or null. */
-  required?: () => string | null;
+  /** A string explains a refused send. A requirement with an action is shown above the input while it blocks sending. */
+  required?: () => string | ComposerRequirement | null;
   /** A line above the box saying what holds for the next send (a read-only mode, say), with at most one way out; null draws none. Never stops a send: that is `required`. */
   notice?: () => ComposerNotice | null;
   /**
@@ -315,6 +315,9 @@ export interface ComposerMention { title: string; hint?: string; take(signal: Ab
  * plain words that go in the text in place of the `@words` (Coding: `src/a.ts`, `src/lib/`, `currentStreak`; never with an `@`).
  */
 export interface ComposerMentionPick extends ComposerPickItem { label: string }
+
+/** The page owns the action. The composer blocks sending and keeps the draft until the check clears. */
+export interface ComposerRequirement { text: string; label: string; run(): void }
 
 /**
  * One line above the box: what holds for the next send, with at most one way out (specs/coding-harness-optimization/batch12-design.md §2).

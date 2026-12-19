@@ -157,6 +157,28 @@ export const COMPOSER_STYLES = `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_ST
   .mw-composer__folder .mw-btn { flex: none; }
   .mw-composer__box > .mw-cmdchip { justify-self: start; max-width: calc(100% - 24px); margin: 10px 12px 0; }
   .mw-composer__box > .mw-cmdprompt { margin: 0 12px; }
+  /* The one action that can unblock a send sits above the whole input, outside its focus ring. */
+  .mw-composer-requirement {
+    box-sizing: border-box; display: flex; align-items: center; gap: 10px; min-width: 0; margin-bottom: 9px;
+    padding: 6px 7px 6px 16px; border-radius: 25px; background: var(--paper); color: var(--ink);
+    box-shadow: 0 0 0 1px var(--line), var(--lift-1); font-size: 13px; font-weight: 500; line-height: 1.45;
+    pointer-events: auto; animation: craft-rise var(--dur-move) var(--ease-quint);
+  }
+  .mw-composer-requirement > svg { flex: none; width: 16px; height: 16px; color: var(--amber); }
+  .mw-composer-requirement > span { min-width: 0; overflow-wrap: anywhere; }
+  .mw-composer-requirement > .mw-btn {
+    flex: none; flex-direction: row-reverse; gap: 6px; margin-inline-start: auto; max-width: 54%; min-height: 32px;
+    padding: 4px 13px; border-radius: 22px; font-size: 12px; white-space: normal; overflow-wrap: anywhere;
+  }
+  @media (max-width: 760px), (pointer: coarse) {
+    .mw-composer-requirement { padding: 5px 5px 5px 14px; border-radius: 28px; gap: 8px; }
+    .mw-composer-requirement > .mw-btn { min-height: 44px; padding-inline: 12px; }
+  }
+  @container work-input (max-width: 340px) {
+    .mw-composer-requirement { gap: 6px; font-size: 12px; }
+    .mw-composer-requirement > .mw-btn > svg { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .mw-composer-requirement { animation: none; } }
   /* The page's line above the box (\`notice\`): what holds for the next send. Read-only takes the box's outline too, focused or not; a failure's outline comes first. */
   .mw-composer__notice { display: flex; align-items: center; gap: 8px; margin: 0 2px 6px; color: var(--muted); font-size: 12px; line-height: 18px; animation: craft-rise var(--dur-move, 250ms) var(--ease-quint); }
   .mw-composer__notice > svg { flex: none; width: 14px; height: 14px; }

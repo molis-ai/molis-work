@@ -7,7 +7,7 @@ import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/pl
 import { codeBundle, NOTES_CLIENT, withStage } from "./fixtures/code-package.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { enablePersonalPlugin, openGoalBrowser } from "./fixtures/goal-browser.js";
-import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { notifyPluginPage, pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { until } from "./fixtures/workbench-audit-browser.js";
 
@@ -484,6 +484,8 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
   const root = `[data-pane-tab="${id}"]`;
   const frame = await pluginFrameBrowser(t, browser, plugin, undefined, `${root} > iframe[data-plugin-frame="${plugin}"]`);
   await frame.waitFor("window.pageHost?.scope.visible && selected.includes('CORE')");
+  await frame.waitFor("document.getElementById('goal-title-CORE')?.textContent");
+  const savedTitle = await frame.evaluate<string>("document.getElementById('goal-title-CORE').textContent");
   await browser.evaluate(`window.beforeMove = document.querySelector('${root}'); window.grant = beforeMove.dataset.pluginPage`);
   // An editing probe in the real opaque document, including a composition and a non-empty scroll range.
   await frame.evaluate(`(() => {
@@ -529,6 +531,9 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
   assert.equal(await browser.evaluate("beforeMove.isConnected && !beforeMove.checkVisibility()"), true);
   await browser.click(fold);
   await frame.waitFor("pageHost.scope.visible && pageHost === savedHost");
+  // The editing probe changed the side label only. A real refresh republishes the title saved in Goals.
+  notifyPluginPage(browser, plugin);
+  await browser.waitFor(`document.querySelector('${fold}').textContent === ${JSON.stringify(savedTitle)}`);
   const width = () => browser.evaluate<number>("Number(document.querySelector('.side-panel-divider').getAttribute('aria-valuenow'))");
   const initial = await width();
   await browser.evaluate("document.querySelector('.side-panel-divider').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft'}))");
@@ -548,7 +553,7 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
   await browser.click("[data-side-block]:not([hidden]):has([data-side-pane-tab]) [data-side-to-main]");
   await browser.waitFor(`document.querySelector('[data-tab-pane-body] > ${root}') === beforeMove && !beforeMove.hidden`);
   assert.equal(await browser.evaluate("beforeMove.dataset.pluginPage === grant"), true);
-  assert.equal(await browser.evaluate(`document.querySelector('[data-titlebar-tabs] [data-tab-id="${id}"] .tab-item-name').textContent`), "Edited core");
+  assert.equal(await browser.evaluate(`document.querySelector('[data-titlebar-tabs] [data-tab-id="${id}"] .tab-item-name').textContent`), savedTitle);
   await frame.waitFor("document.hasFocus() && document.activeElement === editor");
   assert.deepEqual(await editing(), before);
   assert.equal(await browser.evaluate(`document.querySelector('[data-side-body="${tool}"] iframe').contentDocument === toolPage`), true);

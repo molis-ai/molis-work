@@ -216,9 +216,9 @@ test("Run 停下来等的副作用，会先出现在宿主审查队列里", asyn
 
 test("command requires both review and receipts; capability overrides cannot widen authority", async () => {
   const double = runtimeDouble();
-  let reads = 0;
+  const reads: { run_id: string; call_id: string }[] = [];
   double.runtime.readCommandOutput = async (_session, ref) => {
-    reads++;
+    reads.push(ref);
     return { ref, command: 'node "--test"', exit_code: 7, stdout: "kept", stderr: "failed check", truncated: false, timed_out: false, cancelled: false };
   };
   const make = (approvals?: PrologueApprovalBridge) => new PrologueAgentAdapter({ runtime: double.runtime, approvals,
@@ -234,12 +234,17 @@ test("command requires both review and receipts; capability overrides cannot wid
   const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });host.register(adapter);
   const handle = await host.start("prologue", startRequest("builder"), AUTHORITY);
   double.emit({ type: "command-receipt", callId: "check", commandId: "command", effectRef: { kind: "effect", id: "e", revision: 1 }, receiptRef: { kind: "resource", id: "r", revision: 1 } });
-  assert.deepEqual((await adapter.read(handle.ref)).command_outputs, [{ run_id: "run-1", call_id: "check" }]);
-  const result = await adapter.readCommandOutput(session, { run_id: "run-1", call_id: "check" });
+  const check = { run_id: "run-1", call_id: "check" };
+  const view = await adapter.read(handle.ref);
+  assert.deepEqual(view.command_outputs, [check]);
+  assert.equal(view.activity.find(item => item.activity_kind === "command" && item.call_id === check.call_id)?.command_end, 7);
+  assert.deepEqual(reads, [check], "reading the run resolves the command's exit status from its receipt");
+  const result = await adapter.readCommandOutput(session, check);
   assert.equal(result.exit_code, 7);
   assert.equal(result.stderr, "failed check");
+  assert.deepEqual(reads, [check, check], "the explicit output read uses the same receipt");
   await assert.rejects(adapter.readCommandOutput(session, { run_id: "other-run", call_id: "check" }), { code: "agent.run_unknown", text_key: "common.error.invalid" });
-  assert.equal(reads, 1, "foreign run must not reach the receipt owner");
+  assert.deepEqual(reads, [check, check], "foreign run must not reach the receipt owner");
 });
 
 test("a long command stops saying awaiting-review only after SDK accepts the decision", async () => {

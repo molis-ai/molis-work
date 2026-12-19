@@ -515,6 +515,17 @@ test("deleting a category matches exact category_id without LIKE wildcard or exc
   assert.equal(list.find(entry => entry.series_id === matching.id)?.category_id, "uncategorized", "matching exception category_id is reassigned");
 });
 
+/** The page's parts as the client finds and draws them: each is one box, and `drawn` hears the markup put in it. */
+function fakeParts(drawn: (name: string, markup: string) => void) {
+  const boxes = new Map<string, unknown>();
+  return (selector: string): unknown => {
+    const name = /^\[data-jelly-part="([\w-]+)"\]$/u.exec(selector)?.[1];
+    if (!name) return null;
+    if (!boxes.has(name)) boxes.set(name, { contains: () => false, querySelector: () => null, set innerHTML(markup: string) { drawn(name, markup); } });
+    return boxes.get(name);
+  };
+}
+
 test("B112-01 editing a recurring series from an exception only propagates fields changed in the form", async t => {
   const f = fixture(t);
   const now = new Date();
@@ -562,23 +573,20 @@ test("B112-01 editing a recurring series from an exception only propagates field
     }
   };
   const listeners = new Map<string, Array<(event: unknown) => void>>();
+  const drawn = new Map<string, string>();
+  const parts = fakeParts((name, markup) => {
+    drawn.set(name, markup);
+    html = [...drawn.values()].join("");
+    // The form becomes visible only when the client draws it into its sheet.
+    if (name === "panel") parseFormFields(markup);
+  });
   const view = {
-    // The form becomes visible only when the client installs the template fragment.
-    firstElementChild: null,
-    ownerDocument: {
-      createElement(tag: string) {
-        assert.equal(tag, "template");
-        return { innerHTML: "", get content() { return { firstElementChild: null, markup: this.innerHTML }; } };
-      },
-    },
-    get innerHTML() { return html; },
-    replaceChildren(fragment: { markup: string }) { html = fragment.markup; parseFormFields(html); },
+    innerHTML: "",
     addEventListener(type: string, fn: (event: unknown) => void) { (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn); },
     contains: () => false,
     querySelector: (selector: string) => {
       if (selector === "[data-jelly-form]") return fields.size ? formNode : null;
-      if (selector === "[data-jelly-panel] input[name=title]") return { focus() {} };
-      return null;
+      return parts(selector);
     },
     querySelectorAll: () => [],
   };
@@ -625,7 +633,7 @@ test("B112-01 editing a recurring series from an exception only propagates field
   class FakeInput extends FakeElement {}
   class FakeTextarea extends FakeElement {}
   const ctx = vm.createContext({
-    document: { documentElement: { lang: "zh" }, activeElement: null },
+    document: { documentElement: { lang: "zh" }, activeElement: null, addEventListener() {} },
     window: win,
     HTMLElement: FakeElement,
     HTMLInputElement: FakeInput,
@@ -727,19 +735,12 @@ test("Wave 2C Jelly quickAdd ignores IME composition Enter and preserves typed t
     }
   };
   const listeners = new Map<string, Array<(event: unknown) => void>>();
+  const drawn = new Map<string, string>(), parts = fakeParts((name, markup) => { drawn.set(name, markup); });
   const view = {
     innerHTML: "",
-    firstElementChild: null,
-    ownerDocument: {
-      createElement() {
-        const tpl = { innerHTML: "", content: { firstElementChild: null, html: () => tpl.innerHTML } };
-        return tpl;
-      },
-    },
-    replaceChildren(node: { html?: () => string }) { this.innerHTML = node?.html?.() ?? ""; },
     addEventListener(type: string, fn: (event: unknown) => void) { (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn); },
     contains: () => false,
-    querySelector: () => null,
+    querySelector: parts,
     querySelectorAll: () => [],
   };
   const failures = fakeFailureView();
@@ -784,7 +785,7 @@ test("Wave 2C Jelly quickAdd ignores IME composition Enter and preserves typed t
   }
   class FakeTextarea extends FakeElement {}
   const ctx = vm.createContext({
-    document: { documentElement: { lang: "en" }, activeElement: null, createElement: failures.element },
+    document: { documentElement: { lang: "en" }, activeElement: null, createElement: failures.element, addEventListener() {} },
     molisWorkRequest: failures.view,
     window: new EventTarget(),
     HTMLElement: FakeElement, HTMLInputElement: FakeInput, HTMLTextAreaElement: FakeTextarea,
@@ -792,7 +793,8 @@ test("Wave 2C Jelly quickAdd ignores IME composition Enter and preserves typed t
   });
   vm.runInContext(pageTextScript("en", "jelly"), ctx);
   (vm.runInContext(pageClientScript("jelly"), ctx) as (h: typeof host) => void)(host);
-  assert.ok(view.innerHTML.includes(pageText("en", "jelly")("jelly.load.opening")));
+  assert.match(drawn.get("main") ?? "", /jelly-month/, "the month stands before its entries are read");
+  assert.ok(!(drawn.get("day") ?? "").includes(pageText("en", "jelly")("jelly.empty.hint")), "and does not say it is empty yet");
   await waitIdle();
 
   const quickInput = new FakeInput();

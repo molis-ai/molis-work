@@ -1,12 +1,28 @@
 import { createFailureToast, isAbort, setHtmlIfChanged } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import { createPageWork, followSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { localDate, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { JELLY_CATEGORY_SUBJECT_KIND, JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND } from "../refresh.js";
 import { call, isConflict, readPages } from "./api.js";
-import { noteName } from "../note-name.js";
+import { excerpt, noteName } from "../note-name.js";
 import { blankNote, clockLabel, homeZone, isoWeekday, parseClock } from "./util.js";
 import { bindPageEvents } from "./events.js";
-import { noteMarks, period, renderCalendar, renderCategories, renderHeader, renderNotes, renderPanel } from "./views.js";
+import {
+  noteMarks,
+  period,
+  renderBody,
+  renderCategories,
+  renderDay,
+  renderDayNote,
+  renderFilters,
+  renderHead,
+  renderMain,
+  renderNoteEditor,
+  renderNoteRows,
+  renderPanel,
+  renderShell,
+} from "./views.js";
 import type {
   Draft,
   Failure,
@@ -29,15 +45,26 @@ const SAVE_AFTER = 800;
 function summaryOf(note: JellyNote): NoteSummary {
   return {
     id: note.id,
+    name: noteName(note),
     title: note.title,
     day: note.day,
     revision: note.revision,
     updated_at: note.updated_at,
-    excerpt: [...note.body.replace(/\s+/gu, " ").trim()].slice(0, 200).join(""),
+    excerpt: excerpt(note.body),
   };
 }
 
+/** What the person can write in the entry's form, as one text to compare. */
+const written = (draft: Draft): string =>
+  JSON.stringify([draft.title, draft.kind, draft.allDay, draft.start_date, draft.end_date, draft.start_time, draft.end_time,
+    draft.reminder_minutes, draft.repeat, draft.weekdays, draft.until, draft.category_id, draft.notes, draft.scope]);
+
 function buildDraft(entry: JellyOccurrence | null, day: string): Draft {
+  const draft = draftOf(entry, day);
+  draft.opened = written(draft);
+  return draft;
+}
+function draftOf(entry: JellyOccurrence | null, day: string): Draft {
   if (!entry) {
     return {
       occurrence: null,
@@ -58,6 +85,7 @@ function buildDraft(entry: JellyOccurrence | null, day: string): Draft {
       conflict: false,
       error: null,
       busy: false,
+      opened: "",
     };
   }
   return {
@@ -79,6 +107,7 @@ function buildDraft(entry: JellyOccurrence | null, day: string): Draft {
     conflict: false,
     error: null,
     busy: false,
+    opened: "",
   };
 }
 
@@ -124,9 +153,11 @@ export function mountJelly(host: JellyHost): void {
   root.dataset.stageCustomLayout = "";
   mountPluginStage(root, {
     dataset: "jelly", label: "Jelly",
-    body: `<div class="jelly-page" data-jelly-page aria-live="polite"></div>`,
+    body: `<div class="jelly-page" data-jelly-page></div>`,
   });
   const view = root.querySelector<HTMLElement>("[data-jelly-page]")!;
+  view.innerHTML = renderShell();
+  const work = createPageWork(root);
   const today = localDate();
   const state: JellyState = {
     tab: "calendar",
@@ -147,6 +178,7 @@ export function mountJelly(host: JellyHost): void {
     notesCursor: null,
     noteQuery: "",
     noteRead: false,
+    notesRead: false,
     categoriesOpen: false,
     notice: null,
   };
@@ -176,76 +208,134 @@ export function mountJelly(host: JellyHost): void {
   const failureToast = createFailureToast(root, scope);
   const fail = (error: unknown) => failureToast(error, uiText.text("jelly.error.action-failed"));
 
-  function paint(preserveInputs = false): void {
-    const scroll = view.querySelector(".jelly-nlist")?.scrollTop;
-    const pendingInputs = preserveInputs ? [...view.querySelectorAll<HTMLInputElement>("[data-jelly-quick], [data-jelly-category-new] input, [data-jelly-category-name]:focus")]
-      .map(input => [focusKey(input), input.value] as const) : [];
-    const focused =
-      document.activeElement instanceof HTMLElement && view.contains(document.activeElement)
-        ? focusKey(document.activeElement)
-        : null;
-    const selection =
-      document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement
-        ? [document.activeElement.selectionStart, document.activeElement.selectionEnd]
-        : null;
-    const nextView = view.ownerDocument.createElement("template");
-    nextView.innerHTML = `${renderHeader(state)}${state.notice ? `<p class="jelly-notice" role="status" data-jelly-notice></p>` : ""}${state.tab === "notes" ? renderNotes(state) : renderCalendar(state, noteDays)}${state.draft ? renderPanel(state, state.draft) : ""}${state.categoriesOpen ? renderCategories(state) : ""}`;
-    // The failure view fills these after drawing: compare the page as it was drawn, so a failure on show does not redraw it (and the field
-    // being typed in) on every paint. They are filled again below.
-    for (const node of view.querySelectorAll("[data-jelly-notice], [data-jelly-load-error], .jelly-form-error")) node.textContent = "";
-    if (view.innerHTML !== nextView.innerHTML) {
-      const previous = view.firstElementChild, header = nextView.content.firstElementChild;
-      if (previous && header && previous.isEqualNode(header)) {
-        header.remove();
-        while (previous.nextSibling) previous.nextSibling.remove();
-        view.append(nextView.content);
-      } else view.replaceChildren(nextView.content);
-    }
-    const notice = view.querySelector<HTMLElement>("[data-jelly-notice]");
-    if (notice && state.notice) molisWorkRequest.show(notice, state.notice.error, uiText.text("jelly.sync.gone"));
-    const loadError = view.querySelector<HTMLElement>("[data-jelly-load-error]");
-    if (loadError) molisWorkRequest.show(loadError, state.error, uiText.text("jelly.load.failed-text"), { retry: () => void refresh().catch(fail) });
-    const formError = view.querySelector<HTMLElement>(".jelly-form-error");
-    if (formError && state.draft?.error) {
-      const draft = state.draft;
-      const retry = () => { if (state.draft === draft && !draft.busy) void saveEntry().catch(fail); };
-      molisWorkRequest.show(formError, draft.error, uiText.text("jelly.error.action-failed"), {
-        retry, retry_save: retry, check_result: () => { readForm(); void refresh().catch(fail); },
-      });
-    }
-    for (const [selector, value] of pendingInputs) {
-      const input = selector && view.querySelector<HTMLInputElement>(selector);
-      if (input) input.value = value;
-    }
-    const list = view.querySelector(".jelly-nlist");
-    if (list && scroll !== undefined) list.scrollTop = scroll;
-    shareContext();
-    if (focused) {
-      const again = view.querySelector<HTMLElement>(focused);
-      again?.focus();
-      if (
-        selection &&
-        (again instanceof HTMLTextAreaElement || again instanceof HTMLInputElement) &&
-        again.type !== "date"
-      )
-        try {
-          again.setSelectionRange(selection[0], selection[1]);
-        } catch {
-          /* not every input keeps a selection */
-        }
-    }
+  /** The markup each part was last drawn from: a part that would come out the same is left alone, with what is typed and focused in it. */
+  const drawn = new WeakMap<Element, string>();
+  const part = (name: string) => view.querySelector<HTMLElement>(`[data-jelly-part="${name}"]`);
+  function draw(name: string, html: string, keepTyped = false): boolean {
+    const box = part(name);
+    if (!box || drawn.get(box) === html) return false;
+    const active = document.activeElement;
+    const back = active instanceof HTMLElement && box.contains(active) ? heldFocus(active, keepTyped) : null;
+    const scrolled = box.querySelector("[data-jelly-scroll]")?.scrollTop;
+    box.innerHTML = html;
+    drawn.set(box, html);
+    window.molisEnhanceDateInputs?.(box);
+    const scroller = scrolled && box.querySelector("[data-jelly-scroll]");
+    if (scroller) scroller.scrollTop = scrolled;
+    back?.(box);
+    return true;
   }
+  /** Where the person was in a part about to be redrawn: the same control gets the focus back, and a text being typed its caret. */
+  function heldFocus(active: HTMLElement, keepTyped: boolean): ((box: HTMLElement) => void) | null {
+    const key = focusKey(active);
+    if (!key) return null;
+    const typed = active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement
+      ? { value: active.value, from: active.selectionStart, to: active.selectionEnd } : null;
+    return box => {
+      const again = box.querySelector<HTMLElement>(key);
+      again?.focus({ preventScroll: true });
+      if (!typed || !(again instanceof HTMLTextAreaElement || again instanceof HTMLInputElement)) return;
+      if (keepTyped && again.value !== typed.value) again.value = typed.value;
+      try { again.setSelectionRange(typed.from, typed.to); } catch { /* not every input keeps a selection */ }
+    };
+  }
+  const FOCUS_KEYS = ["data-jelly-tab", "data-jelly-mode", "data-jelly-step", "data-jelly-act", "data-jelly-filter", "data-jelly-toggle", "data-jelly-open",
+    "data-jelly-day", "data-jelly-note", "data-jelly-note-mode", "data-jelly-note-body", "data-jelly-note-day", "data-jelly-kind", "data-jelly-weekday",
+    "data-jelly-draft-category", "data-jelly-all-day", "data-jelly-repeat", "data-jelly-category-name", "data-jelly-category-delete"];
   const focusKey = (element: HTMLElement): string | null => {
-    for (const name of ["data-jelly-search", "data-jelly-note-search", "data-jelly-note-body", "data-jelly-quick"])
-      if (element.hasAttribute(name)) return `[${name}]`;
-    if (element.dataset.jellyTab) return `[data-jelly-tab="${CSS.escape(element.dataset.jellyTab)}"]`;
-    if (element.dataset.jellyMode) return `[data-jelly-mode="${CSS.escape(element.dataset.jellyMode)}"]`;
-    if (element.dataset.jellyCategoryName) return `[data-jelly-category-name="${CSS.escape(element.dataset.jellyCategoryName)}"]`;
-    if (element.matches("[data-jelly-category-new] input")) return "[data-jelly-category-new] input";
-    if (element.closest("[data-jelly-form]") && element.getAttribute("name"))
-      return `[data-jelly-form] [name="${CSS.escape(element.getAttribute("name")!)}"]`;
-    return null;
+    const { jellyColour, jellyCategory } = element.dataset;
+    if (jellyColour && jellyCategory) return `[data-jelly-colour="${CSS.escape(jellyColour)}"][data-jelly-category="${CSS.escape(jellyCategory)}"]`;
+    const name = FOCUS_KEYS.find(key => element.hasAttribute(key));
+    if (name) return `[${name}="${CSS.escape(element.getAttribute(name)!)}"]`;
+    const field = element.getAttribute("name");
+    return field && element.closest("[data-jelly-form]") ? `[name="${CSS.escape(field)}"]${element instanceof HTMLInputElement && element.type === "radio" ? `[value="${CSS.escape(element.value)}"]` : ""}` : null;
   };
+  const sheets = { panel: view.querySelector<HTMLDialogElement>("[data-jelly-panel]"), categories: view.querySelector<HTMLDialogElement>("[data-jelly-categories]") };
+  const showSheet = (sheet: HTMLDialogElement | null, open: boolean): void => {
+    if (!sheet || sheet.open === open) return;
+    if (open) sheet.showModal(); else sheet.close();
+  };
+  const setField = (selector: string, value: string): void => {
+    const field = view.querySelector<HTMLInputElement>(selector);
+    if (field && field.value !== value) field.value = value;
+  };
+  let saidNotice: unknown, saidLoadError: unknown, panelOf: Draft | null = null, saidPanelError: unknown;
+
+  /** `keepTyped`: something changed elsewhere, so a name half typed here is not taken back to what was read. */
+  function paint(keepTyped = false): void {
+    const notice = view.querySelector<HTMLElement>("[data-jelly-notice]");
+    if (notice) {
+      notice.hidden = !state.notice;
+      if (state.notice && state.notice !== saidNotice) molisWorkRequest.show(notice, state.notice.error, uiText.text("jelly.sync.gone"));
+      saidNotice = state.notice;
+    }
+    const calendar = state.tab === "calendar";
+    draw("head", renderHead(state));
+    draw("filters", calendar ? renderFilters(state) : "", keepTyped);
+    setField("[data-jelly-search]", state.query);
+    const framed = draw("body", renderBody(state));
+    if (calendar) {
+      draw("main", renderMain(state, noteDays));
+      draw("day", renderDay(state));
+      draw("day-note", renderDayNote(state));
+    } else {
+      setField("[data-jelly-note-search]", state.noteQuery);
+      view.querySelector(".jelly-notes")?.toggleAttribute("data-open", Boolean(state.note.note || state.note.dirty || state.note.open));
+      draw("rows", renderNoteRows(state));
+      draw("note", renderNoteEditor(state));
+      const remove = view.querySelector<HTMLElement>("[data-jelly-act=delete-note]");
+      if (remove) remove.hidden = !state.note.note;
+    }
+    const loadError = view.querySelector<HTMLElement>("[data-jelly-load-error]");
+    if (loadError && (framed || saidLoadError !== state.error)) molisWorkRequest.show(loadError, state.error, uiText.text("jelly.load.failed-text"), { retry: () => void refresh().catch(fail) });
+    saidLoadError = state.error;
+    paintStatus();
+    paintPanel();
+    if (state.categoriesOpen) draw("categories", renderCategories(state), keepTyped);
+    showSheet(sheets.categories, state.categoriesOpen);
+    shareContext();
+  }
+  function paintPanel(): void {
+    const draft = state.draft, box = part("panel");
+    if (!draft) { panelOf = null; showSheet(sheets.panel, false); return; }
+    // A form opened again starts from its own values, whatever was typed in the last one.
+    if (box && draft !== panelOf) drawn.delete(box);
+    const redrawn = draw("panel", renderPanel(state, draft));
+    const line = view.querySelector<HTMLElement>(".jelly-form-error");
+    if (line) {
+      line.hidden = !draft.error;
+      if (draft.error && (redrawn || saidPanelError !== draft.error)) {
+        const retry = () => { if (state.draft === draft && !draft.busy) void saveEntry().catch(fail); };
+        molisWorkRequest.show(line, draft.error, uiText.text("jelly.error.action-failed"), {
+          retry, retry_save: retry, check_result: () => { readForm(); void refresh().catch(fail); },
+        });
+      }
+    }
+    saidPanelError = draft.error;
+    for (const field of view.querySelectorAll<HTMLElement>("[data-jelly-form] [name]")) {
+      if (field.getAttribute("name") === draft.invalid) field.setAttribute("aria-invalid", "true"); else field.removeAttribute("aria-invalid");
+    }
+    showSheet(sheets.panel, true);
+    if (draft !== panelOf) view.querySelector<HTMLInputElement>("[data-jelly-form] [name=title]")?.focus();
+    panelOf = draft;
+  }
+  /** The entry's form cannot be saved as it is: the reason over the buttons, the caret in the field it is about. */
+  function refuse(draft: Draft, key: string, field?: string): void {
+    draft.error = new Error(uiText.text(key));
+    draft.invalid = field;
+    paintPanel();
+    if (field) view.querySelector<HTMLElement>(`[data-jelly-form] [name="${field}"]`)?.focus();
+  }
+  async function closePanel(ask = true): Promise<void> {
+    readForm();
+    const draft = state.draft;
+    if (!draft || draft.busy) return;
+    const box = view.querySelector<HTMLDialogElement>("[data-jelly-confirm]"), ok = box?.querySelector<HTMLElement>("[data-confirm-ok]");
+    if (ask && written(draft) !== draft.opened && box && ok && !await host.confirmBox(box, ok)) return;
+    if (state.draft !== draft) return;
+    state.draft = null;
+    paint();
+  }
 
   async function loadCalendar(signal: AbortSignal): Promise<void> {
     const range = period(state), seq = ++calendarSeq;
@@ -297,6 +387,7 @@ export function mountJelly(host: JellyHost): void {
     for (const row of page.items) rows.set(row.id, row);
     state.notes = [...rows.values()];
     state.notesCursor = page.next_cursor;
+    state.notesRead = true;
     loadedNotesQuery = query;
   }
   async function refreshOpenNote(signal: AbortSignal): Promise<void> {
@@ -338,28 +429,57 @@ export function mountJelly(host: JellyHost): void {
   }
 
   // ---- notes ----
+  type Where = "day" | "note";
+  const noteBoxes = { day: "[data-jelly-day-note]", note: "[data-jelly-notes-editor]" } as const;
+  const saves = new WeakMap<NoteEditor, Promise<void>>();
+  /** The save line of each note on screen, for the editor and the element it was made for. */
+  const lines = new Map<Where, { editor: NoteEditor; line: HTMLElement; save: ReturnType<typeof followSave> }>();
+  const lineOf = (editor: NoteEditor) => [...lines.values()].find(entry => entry.editor === editor)?.save;
+  const unfollow = (where: Where): void => { lines.get(where)?.save?.dispose(); lines.delete(where); };
+  scope.own(() => { unfollow("day"); unfollow("note"); });
+  function followLine(where: Where, editor: NoteEditor | null, line: HTMLElement | null): void {
+    const now = lines.get(where);
+    if (now && now.editor === editor && now.line === line) return;
+    unfollow(where);
+    if (!line) return;
+    line.removeAttribute("data-mw-state");
+    line.replaceChildren();
+    // A note that met a newer version waits for the person: its alert says so, and nothing is saved until then.
+    if (!editor || editor.conflict) return;
+    const save = followSave(line, {
+      words: { unsaved: uiText.text("jelly.note.editing"), saving: uiText.text("jelly.note.saving"), saved: uiText.text("jelly.note.saved"),
+        failed: uiText.text("jelly.note.failed"), retry: uiText.text("jelly.note.retry") },
+      save: () => saves.get(editor) ?? saveNote(editor),
+      retry: () => void saveNote(editor).then(paintStatus, fail),
+    });
+    lines.set(where, { editor, line, save });
+    if (editor.dirty) save?.markDirty();
+  }
   function queueSave(editor: NoteEditor): void {
     editor.dirty = true;
+    lineOf(editor)?.markDirty();
     clearTimeout(editor.timer);
     editor.timer = window.setTimeout(() => {
       void saveNote(editor).then(paintStatus, fail);
     }, SAVE_AFTER);
-    paintStatus();
   }
+  /** The text, the save line and the other writer's marks of each note on screen, filled in without redrawing the field being written in. */
   function paintStatus(): void {
-    for (const box of view.querySelectorAll<HTMLElement>("[data-jelly-note-status]")) {
-      const editor = box.closest("[data-jelly-day-note]") ? state.dayNote : state.note;
-      box.textContent = editor.saving
-        ? uiText.text("jelly.note.saving")
-        : editor.dirty
-          ? uiText.text("jelly.note.editing")
-          : editor.note
-            ? uiText.text("jelly.note.saved")
-            : "";
-      box.dataset.mwState = editor.saving ? "saving" : editor.dirty ? "unsaved" : "saved";
+    for (const where of ["day", "note"] as const) {
+      const box = view.querySelector<HTMLElement>(noteBoxes[where]), editor = where === "day" ? state.dayNote : state.note;
+      // The chosen day's note is still being read: its box is there, empty and not yet to be written in.
+      const ready = where === "note" || editor.day === state.selected;
+      const area = box?.querySelector<HTMLTextAreaElement>("[data-jelly-note-body]");
+      if (area) {
+        area.readOnly = !ready;
+        area.toggleAttribute("data-draft-kept", !editor.failed);
+        const text = ready ? editor.body : "";
+        if (area.value !== text) { area.value = text; window.molisFit?.(area); }
+      }
+      followLine(where, ready ? editor : null, box?.querySelector<HTMLElement>("[data-jelly-note-status]") ?? null);
+      const marks = box?.querySelector<HTMLElement>("[data-jelly-note-marks]");
+      if (marks) setHtmlIfChanged(marks, ready ? noteMarks(editor) : "");
     }
-    for (const box of view.querySelectorAll<HTMLElement>("[data-jelly-note-marks]"))
-      setHtmlIfChanged(box, noteMarks(box.closest("[data-jelly-day-note]") ? state.dayNote : state.note));
   }
   /** Put a merged text into the open editor in place, keeping the caret where it was as far as the text allows. */
   function paintNoteText(editor: NoteEditor): void {
@@ -368,16 +488,24 @@ export function mountJelly(host: JellyHost): void {
       const { selectionStart, selectionEnd } = area;
       area.value = editor.body;
       area.setSelectionRange(Math.min(selectionStart, editor.body.length), Math.min(selectionEnd, editor.body.length));
+      window.molisFit?.(area);
     }
   }
-  const saves = new WeakMap<NoteEditor, Promise<void>>();
   async function saveNote(editor: NoteEditor): Promise<void> {
     while (editor.dirty || saves.has(editor)) {
       if (editor.conflict) return;
       let pending = saves.get(editor);
       if (!pending) {
+        clearTimeout(editor.timer);
+        if (!editor.note && !editor.body.trim()) {
+          // Nothing was written: there is nothing to save and nothing to say about it.
+          editor.dirty = false;
+          for (const [where, entry] of lines) if (entry.editor === editor) unfollow(where);
+          return;
+        }
         pending = writeNote(editor).finally(() => saves.delete(editor));
         saves.set(editor, pending);
+        void lineOf(editor)?.flush();
       }
       await pending;
     }
@@ -396,14 +524,9 @@ export function mountJelly(host: JellyHost): void {
     }
   }
   async function writeNote(editor: NoteEditor): Promise<void> {
-    clearTimeout(editor.timer);
-    if (!editor.note && !editor.body.trim()) {
-      editor.dirty = false;
-      return;
-    }
     editor.saving = true;
     editor.dirty = false;
-    paintStatus();
+    editor.failed = false;
     const body = editor.body;
     const previousDay = editor.note?.day ?? null;
     // The read the text stands on goes with the save, so a save on an older read merges by line instead of overwriting.
@@ -444,17 +567,16 @@ export function mountJelly(host: JellyHost): void {
       state.notes = matchesQuery
         ? [summaryOf(note), ...state.notes.filter(row => row.id !== note.id)]
         : state.notes.filter(row => row.id !== note.id);
-      if (state.tab === "notes") {
-        const list = view.querySelector(".jelly-nlist");
-        const present = Boolean(list?.querySelector(`[data-jelly-note="${CSS.escape(note.id)}"]`));
-        if (list && present !== matchesQuery) paint();
-      }
+      paint(true);
     } catch (error) {
       editor.dirty = true;
       if (isConflict(error)) {
         editor.conflict = true;
         paint();
-      } else throw error;
+      } else {
+        editor.failed = true;
+        throw error;
+      }
     } finally {
       editor.saving = false;
     }
@@ -504,9 +626,11 @@ export function mountJelly(host: JellyHost): void {
     if (entry.series_id) {
       const { series } = await call<{ series: JellySeries }>(host, "jelly.item.get", { id: entry.series_id });
       if (series && state.draft?.occurrence?.id === id) {
+        const untouched = written(state.draft) === state.draft.opened;
         state.draft.weekdays = series.weekdays;
         state.draft.until = series.until ?? "";
         state.draft.originalRule = { weekdays: [...series.weekdays], until: state.draft.until };
+        if (untouched) state.draft.opened = written(state.draft);
       }
     }
   }
@@ -514,11 +638,8 @@ export function mountJelly(host: JellyHost): void {
   async function saveEntry(): Promise<void> {
     readForm();
     const draft = state.draft!;
-    if (!draft.title.trim()) {
-      draft.error = new Error(uiText.text("jelly.error.title-required"));
-      paint();
-      return;
-    }
+    if (draft.busy) return;
+    if (!draft.title.trim()) return refuse(draft, "jelly.error.title-required", "title");
     const end = draft.end_date < draft.start_date ? draft.start_date : draft.end_date;
     const schedule = {
       start_date: draft.start_date,
@@ -527,21 +648,16 @@ export function mountJelly(host: JellyHost): void {
       start_time: draft.allDay ? null : parseClock(draft.start_time),
       end_time: draft.allDay ? null : parseClock(draft.end_time),
     };
-    if (schedule.reminder_minutes !== null && (!Number.isInteger(schedule.reminder_minutes) || schedule.reminder_minutes < 0 || schedule.reminder_minutes > 10_080)) {
-      draft.error = new Error(uiText.text("jelly.error.reminder-range"));
-      paint();
-      return;
-    }
+    if (schedule.reminder_minutes !== null && (!Number.isInteger(schedule.reminder_minutes) || schedule.reminder_minutes < 0 || schedule.reminder_minutes > 10_080))
+      return refuse(draft, "jelly.error.reminder-range", "reminder_minutes");
     if (
       !draft.allDay &&
       (schedule.start_time === null ||
         schedule.end_time === null ||
         (end === draft.start_date && schedule.end_time <= schedule.start_time))
-    ) {
-      draft.error = new Error(uiText.text("jelly.error.time-order"));
-      paint();
-      return;
-    }
+    )
+      return refuse(draft, "jelly.error.time-order", "end_time");
+    if (!draft.occurrence && draft.repeat && !draft.weekdays.length) return refuse(draft, "jelly.error.weekdays");
     const fields = {
       title: draft.title.trim(),
       kind: draft.kind,
@@ -552,14 +668,14 @@ export function mountJelly(host: JellyHost): void {
     const rule = { weekdays: draft.weekdays, until: draft.until || null };
     draft.busy = true;
     draft.error = null;
-    paint();
+    draft.invalid = undefined;
+    paintPanel();
     try {
       const entry = draft.occurrence;
+      let created: string | undefined;
       if (!entry) {
-        if (draft.repeat) {
-          if (!draft.weekdays.length) throw new Error(uiText.text("jelly.error.weekdays"));
-          await call(host, "jelly.series.create", { series: { ...fields, ...rule, time_zone: homeZone() } });
-        } else await call(host, "jelly.item.create", { item: { ...fields, time_zone: homeZone() } });
+        if (draft.repeat) await call(host, "jelly.series.create", { series: { ...fields, ...rule, time_zone: homeZone() } });
+        else created = (await call<{ item?: JellyItem }>(host, "jelly.item.create", { item: { ...fields, time_zone: homeZone() } })).item?.id;
       } else if (entry.series_id) {
         const patch = changedFields(entry, fields);
         const originalRule = draft.originalRule;
@@ -582,7 +698,9 @@ export function mountJelly(host: JellyHost): void {
       if (!state.dayNote.dirty && !state.dayNote.saving) {
         state.selected = draft.start_date;
       }
+      paint();
       await refresh();
+      if (created) land(created);
     } catch (error) {
       draft.busy = false;
       if (isConflict(error)) draft.conflict = true;
@@ -599,37 +717,57 @@ export function mountJelly(host: JellyHost): void {
         })
       : await call<{ restore: JellyRestoreReceipt }>(host, "jelly.item.delete", { id: entry.id });
     state.draft = null;
+    paint();
     await refresh();
     toast("jelly.item.deleted", { title: entry.title }, () => {
       void undo(restore);
     });
   }
+  /** A new entry settles into its place in the calendar and in the day's list. */
+  const land = (id: string): void => {
+    if (!window.molisCraft) return;
+    for (const node of view.querySelectorAll(`[data-jelly-open="${CSS.escape(id)}"]`)) window.molisCraft?.land(node);
+  };
+  /** Done shows at once and is written after; a write that fails takes the mark back and says why. */
   async function toggleDone(entry: JellyOccurrence): Promise<void> {
     const completed = entry.completed_at === null;
-    if (entry.series_id)
-      await call(host, "jelly.series.update", {
-        id: entry.series_id,
-        original_date: entry.original_date,
-        scope: "onlyThis",
-        patch: { completed },
-      });
-    else
-      await call(host, "jelly.item.update", { id: entry.id, patch: { completed } });
+    const mark = (completed_at: string | null): void => {
+      state.occurrences = state.occurrences.map(row => row.id === entry.id ? { ...row, completed_at } : row);
+      paint();
+    };
+    // A read still under way answers from before this: what it brings is not put back over the mark.
+    calendarSeq += 1;
+    mark(completed ? new Date().toISOString() : null);
+    try {
+      await work.inTurn(() => entry.series_id
+        ? call(host, "jelly.series.update", {
+            id: entry.series_id,
+            original_date: entry.original_date,
+            scope: "onlyThis",
+            patch: { completed },
+          })
+        : call(host, "jelly.item.update", { id: entry.id, patch: { completed } }));
+    } catch (error) {
+      mark(entry.completed_at);
+      throw error;
+    }
     await refresh();
   }
+  let adding = false;
   async function quickAdd(input: HTMLInputElement): Promise<void> {
-    if (input.disabled) return;
-    const title = input.value.trim();
-    if (!title) return;
-    input.disabled = true;
+    const typed = input.value, title = typed.trim();
+    if (!title || adding) return;
+    adding = true;
     try {
-      await call(host, "jelly.item.create", {
+      const { item } = await call<{ item?: JellyItem }>(host, "jelly.item.create", {
         item: { title, kind: "task", start_date: state.selected, time_zone: homeZone() },
       });
-      input.value = "";
+      // The line stays open for the next one; what was typed meanwhile stays in it.
+      if (input.value === typed) input.value = "";
       await refresh();
+      if (item) land(item.id);
     } finally {
-      input.disabled = false;
+      adding = false;
     }
   }
   async function undo(rows: JellyRestoreReceipt): Promise<void> {
@@ -702,7 +840,8 @@ export function mountJelly(host: JellyHost): void {
     draftFor,
     openEntry,
     readForm,
-    saveEntry,
+    saveEntry: () => work.press(view.querySelector<HTMLButtonElement>("[data-jelly-save]"), saveEntry),
+    closePanel,
     deleteEntry,
     toggleDone,
     quickAdd,
@@ -770,6 +909,8 @@ export function mountJelly(host: JellyHost): void {
     clearTimeout(state.dayNote.timer);
     clearTimeout(state.note.timer);
   });
+  // The notes save after a pause in typing: a reload (a language switch) saves them now, and waits for it.
+  saveOnDraftFlush(document, () => Promise.all([saveNote(state.dayNote), saveNote(state.note)]), scope.signal);
   window.addEventListener("pagehide", () => {
     void saveNote(state.dayNote).catch(() => undefined);
     void saveNote(state.note).catch(() => undefined);

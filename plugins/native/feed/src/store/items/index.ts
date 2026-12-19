@@ -42,6 +42,7 @@ export class FeedModule implements FeedApi {
         dispositions.setDisposition(projectId, itemId, disposition),
       restore: (projectId: string, itemId: string) =>
         dispositions.restore(projectId, itemId),
+      undoIgnore: (projectId: string, itemId: string) => dispositions.undoIgnore(projectId, itemId),
       markRead: (projectId: string, itemId: string) => dispositions.markRead(projectId, itemId),
       linkGoal: (projectId: string, itemId: string, goalId: string, disposition: "promoted") =>
         dispositions.linkGoal(projectId, itemId, goalId, disposition),

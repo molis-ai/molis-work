@@ -5,7 +5,7 @@ import type { AgentSubagentView } from "@molis-ai/molis-work-contracts/services/
 import { runWithLocale } from "../apps/local-host/src/web-locale.js";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
-import { applyRunEvent, applyToolFailures, emptyPrologueStreamState, type PrologueApprovalBridge, type PrologueEvent, type PrologueRunPort, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
+import { agentToolActivityKind, applyRunEvent, applyToolFailures, emptyPrologueStreamState, type PrologueApprovalBridge, type PrologueEvent, type PrologueRunPort, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
 import { runStreamState } from "../horizontal/agent-host/dist/adapters/prologue-stream.js";
 import { GUARDED_TOOL_NAMES } from "../horizontal/agent-host/dist/adapters/internal-ids.js";
 import { PrologueRunStore, type RunRecord } from "../horizontal/agent-host/dist/adapters/prologue-run-store.js";
@@ -18,7 +18,8 @@ import { assistantModule } from "./fixtures/assistant-browser-module.js";
 test("every tool a round with actions can be given reads in the person's words in the panel, or is left out", () => {
   const process = assistantModule("process", { t: { text: (key: string) => key } }).createProcess({});
   for (const name of GUARDED_TOOL_NAMES) {
-    const [shown] = presentActivity([{ call_id: "c", name, target: "", state: "completed", summary: "", at: null }], undefined);
+    const kind = agentToolActivityKind(name);
+    const [shown] = presentActivity([{ call_id: "c", name, ...(kind ? { activity_kind: kind } : {}), target: "", state: "completed", summary: "", at: null }], undefined);
     if (!shown) continue;
     assert.notEqual(shown.verb, name, `${name} reaches the panel under its own name`);
     const line = process.activityLine(shown);
@@ -482,10 +483,10 @@ test("BL-batch27-audit-followups 3a: missing capability titles hide internal cap
   const titles: CapabilityTitles = new Map([[knownId, { provider: "笔记", title: "读取周报" }]]);
 
   const activity = [
-    { call_id: "c-read", name: "read-capability", target: rawReadId, state: "completed" as const, summary: "", at: null },
-    { call_id: "c-change", name: "change-capability", target: rawChangeId, state: "started" as const, summary: "", at: null },
-    { call_id: "c-suggest", name: "suggest-action", target: rawSuggestId, state: "failed" as const, summary: "suggest-action · failed", error_code: "actions.unavailable", at: null },
-    { call_id: "c-known", name: "read-capability", target: knownId, state: "completed" as const, summary: "", at: null },
+    { call_id: "c-read", name: "read-capability", activity_kind: "capability-read" as const, target: rawReadId, state: "completed" as const, summary: "", at: null },
+    { call_id: "c-change", name: "change-capability", activity_kind: "capability-change" as const, target: rawChangeId, state: "started" as const, summary: "", at: null },
+    { call_id: "c-suggest", name: "suggest-action", activity_kind: "suggest" as const, target: rawSuggestId, state: "failed" as const, summary: "suggest-action · failed", error_code: "actions.unavailable", at: null },
+    { call_id: "c-known", name: "read-capability", activity_kind: "capability-read" as const, target: knownId, state: "completed" as const, summary: "", at: null },
   ];
   const presented = presentActivity(activity, titles);
   assert.equal(presented[0]?.target, "");

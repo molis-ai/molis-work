@@ -7,10 +7,12 @@ import { createInterface } from "node:readline";
 import { PassThrough, Readable } from "node:stream";
 import test, { type TestContext } from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { AssistantService, ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { AssistantService, AssistantStore, ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { streamChanges } from "../apps/local-host/dist/assistant/assistant-stream-changes.js";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendResult, type AssistantStreamFrame } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendResult, type AssistantStreamFrame, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 
@@ -322,4 +324,313 @@ test("S-assistant-stream: the material strip reads only related titles in the ac
   assert.ok(!(await denied.text()).includes(result.work.work_id));
   assert.equal(reads, 0, "a material suggestion does not read or settle the whole conversation");
   text.end();
+});
+
+function toolUseReply(tools: ReadonlyArray<{ name: string; input: unknown }>, text?: string): Response {
+  const events: string[] = [];
+  const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
+  emit("message_start", { message: { id: randomUUID(), type: "message", role: "assistant", model: "fixture-model", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
+  if (tools.length) {
+    tools.forEach((tool, index) => {
+      emit("content_block_start", { index, content_block: { type: "tool_use", id: `call-${index}-${randomUUID().slice(0, 6)}`, name: tool.name, input: {} } });
+      emit("content_block_delta", { index, delta: { type: "input_json_delta", partial_json: JSON.stringify(tool.input) } });
+      emit("content_block_stop", { index });
+    });
+    emit("message_delta", { delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 10 } });
+  } else {
+    emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
+    emit("content_block_delta", { index: 0, delta: { type: "text_delta", text: text ?? "好的。" } });
+    emit("content_block_stop", { index: 0 });
+    emit("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });
+  }
+  emit("message_stop", {});
+  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
+}
+
+test("S-assistant-stream: empty patch and queued after-run input on an idle work push a fresh SSE snapshot", { timeout: 60_000 }, async t => {
+  const { subscribe, host, server, text, result } = await setup(t);
+  const workId = result.work.work_id;
+  const store = host.assistantStore!();
+  const reasons: string[] = [];
+  const off = store.onChange((id, reason) => { if (id === workId) reasons.push(reason); });
+  t.after(off);
+
+  // Empty patch must emit "changed", not vacuously "draft"; draft-only patch stays "draft".
+  store.update(LOCAL_PERSON_ACTOR_ID, workId, null, {}, false);
+  store.update(LOCAL_PERSON_ACTOR_ID, workId, null, { draft: "待发草稿" }, false);
+  assert.deepEqual(reasons, ["changed", "draft"]);
+
+  const stream = await frames(await subscribe());
+  await stream.until(frame => frame.type === "snapshot");
+  text.end("第一轮完成。");
+  const done = await stream.until(frame => frame.type === "snapshot" && frame.view.work.state === "completed");
+  assert.equal(done.type === "snapshot" && done.view.queued_inputs?.length, 0);
+
+  // Queue an after-run input on the completed work while a matching draft exists (so result() clears via { draft: "" }).
+  const current = store.get(LOCAL_PERSON_ACTOR_ID, workId);
+  const queued = await fetch(server.origin + "/api/assistant/send", {
+    method: "POST",
+    headers: {
+      origin: server.origin,
+      "content-type": "application/json",
+      "x-molis-work-control-token": server.controlToken,
+      "x-molis-work-idempotency-key": randomUUID(),
+    },
+    body: JSON.stringify({
+      work_id: workId,
+      text: "下一轮补充核对",
+      delivery: "after-run",
+      steer_run_id: result.run_id,
+      draft_revision: current.draft_revision,
+      request_id: randomUUID(),
+    }),
+  });
+  const body = await queued.json() as AssistantSendResult;
+  assert.equal(queued.status, 200, JSON.stringify(body));
+  assert.equal(body.outcome, "queued");
+
+  const updated = await stream.until(frame =>
+    frame.type === "snapshot" && Boolean(frame.view.queued_inputs?.some(item => item.text === "下一轮补充核对")));
+  assert.equal(updated.type, "snapshot");
+  assert.equal(updated.view.work.draft, "");
+});
+
+test("S-assistant-stream: deciding one of two pending reviews immediately updates the open SSE stream", { timeout: 60_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "assistant-stream-reviews-"));
+  const providerId = "88888888-5972-4da7-acd6-9636384c01ff";
+  const writeAction: ActionDefinition = {
+    capability_id: "fixture.notes.write",
+    operation: "command",
+    action: {
+      title: "写笔记",
+      description: "保存一条笔记",
+      kind: "operation",
+      effect: "local_write",
+      scope: "project",
+      audiences: ["agent"],
+      permissions: [],
+      subject_kinds: [],
+      input_schema: { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] },
+    },
+  };
+  let turn = 0;
+  await recordingTextModel(t, home, () => {
+    if (turn++ === 0) {
+      return toolUseReply([
+        { name: "change-capability", input: { capability_id: writeAction.capability_id, provider_id: providerId, input: { text: "第一条" } } },
+      ]);
+    }
+    return toolUseReply([], "处理完成。");
+  });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const server = await serveTestHost(null, { home, host });
+  const stop = new AbortController();
+  const signal = AbortSignal.timeout(60_000);
+  t.after(async () => {
+    stop.abort();
+    await server.close();
+    await host.close();
+    await rm(home, { recursive: true, force: true });
+  });
+
+  const project = await server.createProject("MultiReview");
+  host.actionRegistry(project.reference).registerProvider({
+    provider: { provider_id: providerId, kind: "plugin", title: "笔记" },
+    definitions: [writeAction],
+    handlers: [{ ...writeAction, handle: () => ({ saved: true }) }],
+  });
+
+  const prefix = "/projects/" + project.project_id;
+  const controlHeaders = () => ({
+    origin: server.origin,
+    "content-type": "application/json",
+    "x-molis-work-control-token": server.controlToken,
+    "x-molis-work-idempotency-key": randomUUID(),
+  });
+  const send = await fetch(server.origin + prefix + "/api/assistant/send", {
+    method: "POST", signal, headers: controlHeaders(),
+    body: JSON.stringify({ text: "写两条笔记", scope: project.project_id, request_id: randomUUID() }),
+  });
+  const started = await send.json() as AssistantSendResult;
+  assert.ok(send.ok && started.work?.session_id && started.run_id, JSON.stringify(started));
+
+  // Wait until the real Prologue run enters awaiting-review with its first approval, then attach a second concurrent
+  // pending review on the same run so deciding 1 of 2 leaves the run's phase in awaiting-review.
+  let firstReviewId = "";
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const view = await (await fetch(server.origin + prefix + "/api/assistant/works/" + started.work.work_id, {
+      signal, headers: { origin: server.origin },
+    })).json() as AssistantWorkView;
+    if (view.work.state === "waiting-review" && view.reviews.length >= 1) {
+      firstReviewId = view.reviews[0]!.review_id;
+      break;
+    }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.ok(firstReviewId, "expected real Prologue run to enter waiting-review");
+
+  const agents = host.ensureAgentService(home, () => { throw new Error("server owns agent service"); });
+  await agents.ready;
+  const secondReviewId = "concurrent-review-" + randomUUID().slice(0, 8);
+  agents.agentHost.reviews.request({
+    review_id: secondReviewId,
+    reference: { owner: { kind: "agent-review", project_id: project.project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID }, id: secondReviewId, version: "v1" },
+    project_id: project.project_id,
+    plugin_id: ASSISTANT_PLUGIN_ID,
+    kind: "text-edit",
+    run: { session_id: started.work.session_id, run_id: started.run_id },
+    requested_at: new Date().toISOString(),
+    document: { kind: "text-edit", target_path: "second.md", exists: true, before_text: "old", after_text: "new" },
+  });
+  agents.agentHost.reviews.registerDecisionHandler(secondReviewId, async (_input, commit) => commit());
+
+  const stream = await frames(await fetch(server.origin + prefix + "/api/assistant/works/" + started.work.work_id + "/stream", {
+    signal: AbortSignal.any([signal, stop.signal]),
+    headers: { origin: server.origin, accept: "text/event-stream" },
+  }));
+  const twoReviews = await stream.until(frame => frame.type === "snapshot" && frame.view.reviews.length === 2);
+  assert.equal(twoReviews.type, "snapshot");
+  const firstReview = twoReviews.view.reviews.find(review => review.review_id === firstReviewId)!;
+  const secondReview = twoReviews.view.reviews.find(review => review.review_id === secondReviewId)!;
+  assert.ok(firstReview && secondReview);
+
+  // Deciding the concurrent review keeps the Prologue run in awaiting-review with no run-phase change;
+  // AssistantOutcomes.decide() -> store.workChanged() must still push a fresh SSE snapshot with only firstReview left.
+  const decided = await fetch(server.origin + prefix + "/api/assistant/works/" + started.work.work_id + "/reviews/" + encodeURIComponent(secondReview.review_id), {
+    method: "POST", signal, headers: controlHeaders(),
+    body: JSON.stringify({ decision: "reject", version: secondReview.version }),
+  });
+  assert.equal(decided.status, 200, await decided.text());
+
+  const oneLeft = await stream.until(frame =>
+    frame.type === "snapshot" && frame.view.reviews.length === 1 && frame.view.reviews[0]?.review_id === firstReview.review_id);
+  assert.equal(oneLeft.type, "snapshot");
+  assert.equal(oneLeft.view.work.state, "waiting-review");
+
+  // Also verify streamChanges forces a snapshot when activity updates while remaining in awaiting-review (e.g. external review settlement).
+  const baseRun: AgentRunView = {
+    ref: { session_id: "s-1", run_id: "r-1" },
+    phase: "awaiting-review",
+    turns: [],
+    activity: [{ call_id: "c1", name: "change-capability", target: "a", state: "started", summary: "a", at: null, sequence: 1 }],
+    awaiting_input: [],
+    usage: { tokens: { input: 0, output: 0 } },
+    frozen: { title: "t", role_id: "assistant", directory: null, host_tools: [] },
+    started_at: new Date().toISOString(),
+    ended_at: null,
+  };
+  const nextRun: AgentRunView = {
+    ...baseRun,
+    activity: [{ call_id: "c1", name: "change-capability", target: "a", state: "failed", summary: "a", ended_by: "person-declined", at: null, sequence: 1 }],
+  };
+  const diff = streamChanges({
+    run: baseRun,
+    project: run => ({
+      run_id: run.ref.run_id, text: "", materials: [], context: null, started_at: run.started_at, phase: run.phase,
+      turns: [], awaiting_input: [],
+      activity: run.activity.map(item => ({
+        call_id: item.call_id, verb: "change" as const, target: item.target, state: item.state, summary: item.summary,
+        ...(item.ended_by === "person-declined" ? { reason: "declined" as const } : {}),
+        sequence: item.sequence,
+      })),
+    }),
+  }, []);
+  assert.deepEqual(diff(nextRun), { snapshot: true, refreshObjects: false });
+
+  // Cleanly finish the Prologue review so host shutdown has no lingering turn.
+  const finish = await fetch(server.origin + prefix + "/api/assistant/works/" + started.work.work_id + "/reviews/" + encodeURIComponent(firstReview.review_id), {
+    method: "POST", signal, headers: controlHeaders(),
+    body: JSON.stringify({ decision: "reject", version: firstReview.version }),
+  });
+  assert.equal(finish.status, 200);
+  await stream.until(frame => frame.type === "snapshot" && frame.view.work.state === "completed");
+});
+
+test("S-assistant-stream: answering a parked question when continuation fails pushes SSE snapshot and returns transient problem", { timeout: 60_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "assistant-stream-parked-"));
+  await recordingTextModel(t, home, () => toolUseReply([{
+    name: "ask-user",
+    input: { why: "确认时长", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true }] },
+  }]));
+
+  // Phase 1: ask a question, then shut down cleanly so the round is parked on restart.
+  const host1 = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const server1 = await serveTestHost(null, { home, host: host1 });
+  const signal = AbortSignal.timeout(30_000);
+  const controlHeaders = (token: string, origin: string) => ({
+    origin,
+    "content-type": "application/json",
+    "x-molis-work-control-token": token,
+    "x-molis-work-idempotency-key": randomUUID(),
+  });
+  let workId = "", runId = "", pendingId = "", pendingRevision: number | undefined;
+  try {
+    const send = await fetch(server1.origin + "/api/assistant/send", {
+      method: "POST", signal, headers: controlHeaders(server1.controlToken, server1.origin),
+      body: JSON.stringify({ text: "约个复盘会", scope: PERSONAL_SPACE_PROJECT_ID, request_id: randomUUID() }),
+    });
+    const sent = await send.json() as AssistantSendResult;
+    assert.ok(send.ok && sent.work?.session_id, JSON.stringify(sent));
+    workId = sent.work.work_id;
+    const stream1 = await frames(await fetch(server1.origin + "/api/assistant/works/" + workId + "/stream", {
+      signal, headers: { origin: server1.origin, accept: "text/event-stream" },
+    }));
+    const asked = await stream1.until(frame => frame.type === "snapshot" && Boolean(frame.view.rounds[0]?.awaiting_input.length));
+    assert.equal(asked.type, "snapshot");
+    runId = asked.view.rounds[0]!.run_id;
+    pendingId = asked.view.rounds[0]!.awaiting_input[0]!.pending_id;
+    pendingRevision = asked.view.rounds[0]!.awaiting_input[0]!.pending_revision;
+  } finally {
+    await server1.close();
+    await host1.close();
+  }
+
+  // Phase 2: restart Host on the same home, open SSE stream, and refuse the automatic continuation turn.
+  const host2 = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const server2 = await serveTestHost(null, { home, host: host2 });
+  const stop = new AbortController();
+  t.after(async () => {
+    stop.abort();
+    await server2.close();
+    await host2.close();
+    await rm(home, { recursive: true, force: true });
+  });
+
+  const stream2 = await frames(await fetch(server2.origin + "/api/assistant/works/" + workId + "/stream", {
+    signal: AbortSignal.any([signal, stop.signal]),
+    headers: { origin: server2.origin, accept: "text/event-stream" },
+  }));
+  const parked = await stream2.until(frame => frame.type === "snapshot" && Boolean(frame.view.rounds[0]?.awaiting_input[0]?.parked));
+  assert.equal(parked.type, "snapshot");
+  const parkedQuestion = parked.view.rounds[0]!.awaiting_input[0]!;
+  pendingRevision = parkedQuestion.pending_revision ?? pendingRevision;
+
+  // Force the automatic next-round dispatch after the parked answer to fail, leaving the answer queued.
+  const originalDispatch = AssistantService.prototype.read;
+  const serviceInstances = new Set<AssistantService>();
+  t.mock.method(AssistantService.prototype, "read", function (this: AssistantService, ...args: Parameters<typeof originalDispatch>) {
+    serviceInstances.add(this);
+    return originalDispatch.apply(this, args);
+  });
+  await fetch(server2.origin + "/api/assistant/works/" + workId, { headers: { origin: server2.origin }, signal });
+  const liveService = [...serviceInstances][0];
+  assert.ok(liveService);
+  t.mock.method(liveService.dispatcher, "dispatch", async () => {
+    throw new ActionError("actions.model_required", "No model configured for continuation", { text_key: "actions.model_required" });
+  });
+
+  const answer = await fetch(server2.origin + "/api/assistant/works/" + workId + "/answer", {
+    method: "POST", signal, headers: controlHeaders(server2.controlToken, server2.origin),
+    body: JSON.stringify({ run_id: runId, pending_id: pendingId, pending_revision: pendingRevision, answers: [{ question: 0, value: 45 }] }),
+  });
+  const answered = await answer.json() as AssistantWorkView;
+  assert.equal(answer.status, 200, JSON.stringify(answered));
+  assert.ok(answered.queued_inputs?.some(item => item.key?.startsWith("answer.")), "HTTP view contains queued parked answer");
+  assert.ok(answered.problem?.message && answered.problem?.action, "HTTP view carries transient afterParkedAnswer problem");
+
+  const pushed = await stream2.until(frame =>
+    frame.type === "snapshot" && frame.view.rounds[0]!.awaiting_input.length === 0 && Boolean(frame.view.queued_inputs?.some(item => item.key?.startsWith("answer."))));
+  assert.equal(pushed.type, "snapshot");
+  assert.ok(pushed.view.problem?.message, "SSE snapshot also updates with queued parked answer");
+  assert.notEqual(answered.problem!.message, pushed.view.problem!.message, "HTTP response keeps the specific refusal reason beyond generic sessionProblem");
 });

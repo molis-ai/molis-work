@@ -43,7 +43,9 @@ export interface FeedUiEntry {
 }
 
 export interface FeedUiSource extends SourceRecord {
+  /** Every message the source brought in, and how many of those the person ignored (the list leaves them out by default). */
   readonly item_count: number;
+  readonly ignored_count: number;
   readonly ui_kind: FeedUiProvider;
   readonly type_label: string;
   readonly status_kind: "active" | "attention" | "syncing" | "paused";
@@ -100,7 +102,7 @@ export interface FeedUiOutRule {
 }
 
 export interface FeedUiModel {
-  readonly facets?: readonly { source_id: string; label: string; count: number }[];
+  readonly facets?: readonly { source_id: string; label: string; count: number; ignored: number }[];
   readonly page?: { next_cursor: string | null };
   readonly route_prefix: string;
   readonly preset: FeedUiPreset;

@@ -18,7 +18,7 @@ export const inboxNextScene: ActionSceneDefinition = {
     function_key: SYSTEM_INBOX_NEXT_FUNCTION_KEY, name: "Suggest an Inbox next step", instructions: "Recommend the next action for this Inbox item based on its original content. Choose only an available option. Leave the decision and execution to the person.", subject_kinds: ["inbox_entry"],
     joins: [HOME_DOCK_SCENE_ID],
     options: [{ key: INBOX_DONE_OPTION_ID, description: "Mark the item as handled." }, { key: INBOX_DISMISS_OPTION_ID, description: "Dismiss the item without marking it as handled." }] },
-  recommendation_labels: { "inbox.compose": "整理成稿", "inbox.verify": "先核查", "inbox.done": "做完了", "inbox.dismiss": "忽略" },
+  recommendation_labels: { "inbox.compose": "整理成稿", "inbox.verify": "先核查", "inbox.done": "标记已处理", "inbox.dismiss": "忽略" },
   result_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] },
     suggested_behavior_ids: { type: "array", items: { enum: ["inbox.compose", "inbox.verify", "inbox.done", "inbox.dismiss"] } } },
   required: ["status", "suggested_behavior_ids"] },

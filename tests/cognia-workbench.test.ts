@@ -100,3 +100,44 @@ test("Cognia reader restricts external outgoing links to http(s)/mailto and CSS.
   assert.equal(queried.includes(expectedSelector), true, "fold must escape material id with CSS.escape");
   assert.equal(root.nodes.get("[data-cognia=directory]")?.nodes.get(expectedSelector)?.focused, true, "fold focuses the escaped row element");
 });
+
+test("Cognia reader URL-encodes revision query values and localizes assistant surface_title", async () => {
+  const script = buildSync({
+    stdin: {
+      resolveDir: join(process.cwd(), "plugins/native/cognia/src/browser"),
+      contents: 'export { readMaterial, publishContext } from "./reading.ts";',
+    },
+    bundle: true, platform: "browser", format: "iife", globalName: "reading", write: false,
+  }).outputFiles[0]!.text;
+
+  const baseWord = pageText("zh", "cognia");
+  const word = (key: string) => key === "cognia.directory.name" ? "Localized Cognia Surface" : baseWord(key);
+  const reading = runInNewContext(script + "\nreading", {
+    t: Object.assign((key: string) => word(key), { text: word }),
+  }) as {
+    readMaterial: (page: Record<string, unknown>, id: string, revision?: string | number) => Promise<unknown>;
+    publishContext: (page: Record<string, unknown>) => void;
+  };
+
+  const paths: string[] = [];
+  const attrs: Record<string, string> = {};
+  const page = {
+    root: { setAttribute(k: string, v: string) { attrs[k] = v; } },
+    host: { pluginId: "cognia-id" },
+    cur: null,
+    api: async (path: string) => { paths.push(path); return {}; },
+  };
+
+  await reading.readMaterial(page, "mat/1", "2&injected=1#frag");
+  await reading.readMaterial(page, "mat-2", 7);
+  await reading.readMaterial(page, "mat-3");
+  assert.deepEqual(paths, [
+    "/materials/mat%2F1?revision=2%26injected%3D1%23frag",
+    "/materials/mat-2?revision=7",
+    "/materials/mat-3",
+  ]);
+
+  reading.publishContext(page);
+  const context = JSON.parse(attrs["data-assistant-context"] ?? "{}") as { plugin_id?: string; surface_title?: string };
+  assert.deepEqual(context, { plugin_id: "cognia-id", surface_title: "Localized Cognia Surface" });
+});

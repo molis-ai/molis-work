@@ -142,7 +142,7 @@
 
 **开工即开 Draft PR 占位，交付结果只在 PR 正文写一次回执，平时不再手改 `delivery-status.json`。** 分支名或标题开头标明交付号。只读核查、暂停、缺少前置或无写入授权时只报告现状，不建占位 PR、不写回执。
 
-- **开工占位（收到用户开工指令即默认授权）**：过完 Step 0 切出工作树后，第 1 步立刻推一个空提交并建指向 `main` 的 Draft PR（推荐 `pnpm worktree:new <lane> --claim <交付号> --title "<简述>"`；使用 Codex 等自有工作树时执行 `git commit --allow-empty` + `git push -u origin HEAD` + `gh pr create --draft --base main --title "<交付号> · <简述>"`）。事件驱动工作流约 1 分钟内把看板切为「实施中」，避免多会话撞车；转评审执行 `gh pr ready`，中途放弃关掉 PR 即自动释放。
+- **开工占位（遵循 `AGENTS.md` 外部动作红线：仅在用户已明确下达对应批次开工与推送/建 PR 授权时执行 `--claim`；未获推送授权或只读任务严禁推送与建 PR）**：过完 Step 0 切出工作树后，第 1 步立刻推一个空提交并建指向 `main` 的 Draft PR（推荐 `pnpm worktree:new <lane> --claim <交付号> --title "<简述>"`；使用 Codex 等自有工作树时执行 `git commit --allow-empty` + `git push -u origin HEAD` + `gh pr create --draft --base main --title "<交付号> · <简述>"`）。事件驱动工作流约 1 分钟内把看板切为「实施中」，避免多会话撞车；转评审执行 `gh pr ready`，中途放弃关掉 PR 即自动释放。
 - **PR 正文结构化回执（合入前由 PR 门禁自动校验）**：转 Ready 合入前，在指向 `main` 的 PR 正文末尾添加以下块（**无需填 PR 号，无需编辑 [delivery-status.json](delivery-status.json)**，彻底避免并行合并冲突与栈式子 PR 号误填）：
   ```markdown
   <!-- delivery

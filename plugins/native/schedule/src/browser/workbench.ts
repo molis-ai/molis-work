@@ -46,7 +46,7 @@ export function scheduleRows(answer: UiPageData, pluginId: string) {
 export function mountScheduleWorkbench(host: ScheduleHost): void {
   const { root } = host, { listBody, details } = rows(host.view.initial, host.pluginId);
   root.dataset.scheduleWorkbench = "";
-  mountPluginStage(root, { label: "Schedule", dataset: "schedule", body: `
+  mountPluginStage(root, { label: uiText.text("schedule.directory.name"), dataset: "schedule", body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-schedule-list>
       <header class="plugin-stage-chrome schedule-stage-chrome">
         <button class="mw-btn mw-btn--ghost tree-create" type="button" data-schedule-new>${icon("plus")}<span>${uiText("schedule.action.new")}</span></button>

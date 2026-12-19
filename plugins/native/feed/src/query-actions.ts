@@ -29,7 +29,7 @@ const define = <O>() => <const S extends ActionSchema>(id: string, title: string
 };
 
 /** `run_cursors`: where each listed source's earlier runs continue (`null` once its history is all shown). */
-export type FeedDirectorySnapshot = Pick<FeedSnapshot, "sources" | "runs" | "out_rules"> & Page<FeedItemRecord> & { facets: { source_id: string; label: string; count: number }[];
+export type FeedDirectorySnapshot = Pick<FeedSnapshot, "sources" | "runs" | "out_rules"> & Page<FeedItemRecord> & { facets: { source_id: string; label: string; count: number; ignored: number }[];
   run_cursors: Record<string, string | null> };
 /** Data for Feed's own stage; Inbox's attention facts arrive through its public read. */
 export interface FeedStageData extends UiStageProjection {
@@ -52,7 +52,7 @@ export interface FeedReaderData {
 // Inbox is pinned by its plugin_uuid: another plugin registering inbox.list@1 must neither take this read nor make it ambiguous.
 export const FEED_STAGE_INBOX_READ = { capability_id: "inbox.list", provider_id: INBOX_PLUGIN_ID } as const;
 const snapshotSchema = { type: "object", properties: { sources: rows(["source_id"]), items: { type: "array", items: item },
-  facets: rows(["source_id", "label", "count"]), next_cursor: cursorSchema, runs: rows(["run_id"]), run_cursors: { type: "object", additionalProperties: cursorSchema },
+  facets: rows(["source_id", "label", "count", "ignored"]), next_cursor: cursorSchema, runs: rows(["run_id"]), run_cursors: { type: "object", additionalProperties: cursorSchema },
   out_rules: rows(["rule_id"]) }, required: ["sources", "items", "runs", "run_cursors", "out_rules", "next_cursor", "facets"] };
 const connectionsSchema = { type: "object", properties: {
   github: { type: "object", properties: { bound: { type: "boolean" } }, required: ["bound"] },

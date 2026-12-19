@@ -17,7 +17,7 @@ import { pluginSettingsContext } from "../apps/local-host/dist/plugin-settings-c
 import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
 import { SHELF_SETTINGS_UI_CONTRIBUTION_ID, renderShelfSettings } from "@molis-ai/molis-work-module-shelf/surface";
 import { defaultShelfDeviceSettings } from "@molis-ai/molis-work-module-shelf";
-import { withPageText } from "./fixtures/page-text.js";
+import { drawPluginText } from "../apps/local-host/dist/ui-text-provider.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 installHostUiText();
@@ -81,7 +81,7 @@ test("RAC-697 the Host has one route for a plugin's settings page: no plugin is 
   assert.equal(findPluginSettingsNavItem(SHELF_PLUGIN_ID)?.settings_runtimes, false);
 });
 
-test("RAC-698 the Shelf and Coding settings pages come out as before when drawn from the platform's context and the declared data", () => withPageText("zh", ["shelf", "coding"], () => {
+test("RAC-698 the Shelf and Coding settings pages come out as before when drawn from the platform's context and the declared data", () => runWithLocale("zh", () => {
   const settings = defaultShelfDeviceSettings();
   const context = { projects: [{ project_id: "p1", name: "项目一" }, { project_id: "p2", name: "项目二" }],
     project: { project_id: "p1", name: "项目一", href: "/projects/p1/" }, runtimes: [runtime("r-write"), runtime("r-read", ["text-edit", "command"])] };
@@ -90,8 +90,8 @@ test("RAC-698 the Shelf and Coding settings pages come out as before when drawn 
   assert.equal(shelf, renderShelfSettings({ settings, ai: undefined, storage_path: "/tmp/shelf-root", primitives }));
   const [view] = manifestSettingsViews(codingManifest);
   const projects = context.projects.map(item => ({ project_id: item.project_id, display_name: item.name }));
-  const display = runWithLocale("zh", () => pluginSettingsContext(codingManifest, view!, pluginPackageText(codingManifest), projects, projects[0]!, context.runtimes));
-  const coding = renderCodingSettings({ settings: display });
+  const display = pluginSettingsContext(codingManifest, view!, pluginPackageText(codingManifest), projects, projects[0]!, context.runtimes);
+  const coding = drawPluginText(codingManifest, () => renderCodingSettings({ settings: display }));
   assert.ok(coding.includes("运行时 r-read"));
   assert.match(coding, /data-coding-settings/);
   assert.ok(coding.includes("运行时 r-write") && coding.includes("/projects/p1/"));

@@ -6,9 +6,13 @@ import { GOAL_DISPLAY_STATUSES, type GoalsMomentumItem, type GoalsMomentumBoardV
 import type { GoalRelationRecord } from "@molis-ai/molis-work-plugin-goals/contract";
 import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-import { currentLocale } from "@molis-ai/molis-work-app-local-host";
+import { currentLocale, tightenServedCss } from "@molis-ai/molis-work-app-local-host";
+import { GOALS_WORKBENCH_STYLESHEET as GOAL_CANVAS_STYLES } from "../plugins/native/goals/src/workbench-styles.js";
 
-const GOAL_CANVAS_STYLES = releasePage(builtinPluginUuid("goals")).style ?? "";
+test("the installed Goals page ships the complete stylesheet including the canvas rules", async () => {
+  const served = releasePage(builtinPluginUuid("goals")).style;
+  assert.ok(served && served === await tightenServedCss(GOAL_CANVAS_STYLES));
+});
 
 const escapeHtml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const renderer = goalsRenderers.momentum({ translate: t.text, escapeHtml, icon, currentLocale,

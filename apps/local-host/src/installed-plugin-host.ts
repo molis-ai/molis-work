@@ -380,6 +380,8 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         // this partition revoked when it was taken out (`takenOut`, now a member again) is not: restoring it starts it again. One revoked by an
         // uninstall stays revoked. One stopped while another partition moves its libraries starts again only when that switch is over (`reload`).
         const known = platformNow(pluginId).supervisor.state(pluginId);
+        // A partition start that failed before returning a handle is also a completed attempt for this round.
+        if (!known && partitionHost()?.failure(pluginId, projectId)) continue;
         // Already here and not taken out, and not a failed start the partition has since recovered: nothing to start (the checks below agree).
         if (known != null && !takenOut.has(pluginId) && recoveryErrors.code(pluginId) !== 'plugin.executor_failed') continue;
         const record = current(row);

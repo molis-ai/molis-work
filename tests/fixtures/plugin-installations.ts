@@ -1,6 +1,7 @@
 import type { PluginInstanceRecord, PluginLifecycleState, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ensurePreinstalled, installDatabaseOf, openHomePluginStore, pluginInstallRecords, PREINSTALLED_LIST, readHomePluginInstallations, runningProjectPluginPlatforms, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
+import { prepareMemoryHome } from "../../apps/local-host/dist/memory/memory-initialization.js";
 import { pluginManifestDigest, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
 import path from "node:path";
@@ -22,6 +23,8 @@ export function assertReleaseInstallations(home: string) {
 
 /** Give a catalog-only test an installed release without leaving a running Host or plugin instance. */
 export function installTestRelease(home: string): void {
+  // Like the Host, initialize memory before opening the Home database for the first time.
+  prepareMemoryHome(home);
   const { db } = openHomePluginStore(home);
   try { ensurePreinstalled({ key: db, db, home }); }
   finally { db.close(); }

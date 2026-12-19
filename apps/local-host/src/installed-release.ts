@@ -7,7 +7,7 @@ import type { PluginAgentBody, PluginInstanceRecord, PluginManifest } from '@mol
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import { UNINSTALL_PENDING, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import type { ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
-import { isPreinstalledRecord } from './preinstalled-packages.js';
+import { isPreinstalledRecord, preinstalledPackageOf } from './preinstalled-packages.js';
 
 /** Trusted Host completion inside the existing install/upgrade compensation window. */
 export interface InstalledPackageControl {
@@ -62,6 +62,14 @@ export const hasPackage = (record: { readonly package_digest?: string } | null |
 export function hasStoredPackage(record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest'> | null | undefined): record is Pick<PluginInstanceRecord, 'plugin_id' | 'manifest_digest'> & { readonly package_digest: string } {
   return hasPackage(record) && !isPreinstalledRecord(record);
 }
+
+/**
+ * Whether `plugins.package.export` can hand an installation's package out (capability-pack §4.9), the one rule its flag in the kit and the
+ * Skill catalog follow (129-6 ⑤a): a content package the Home keeps as it was installed. A code package is not one, preinstalled or not, and a
+ * package the release lists is the application's own files, which the export never reads (`PluginPackageStore.keptText` refuses it).
+ */
+export const exportablePackage = (record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest'>, manifest: PluginManifest | undefined): boolean =>
+  !!manifest && declaresOnly(manifest) && hasPackage(record) && !preinstalledPackageOf(record.plugin_id, record.package_digest);
 
 /** R8, C-09: a withdrawn or quarantined installation cannot be reached through an old partition membership. */
 export const isAvailableInstallState = ({ state }: Pick<PluginInstanceRecord, 'state'>): boolean =>

@@ -29,6 +29,7 @@ export async function exportPluginPackage(home: string, source: ProjectPluginHos
   if (!install) throw pluginErrors.export_unavailable("Plugin installation not found", { key: "workbench.installed-plugin.not-found" }, { reason: "package_missing" });
   const { record, manifest } = install;
   // The same answer for every plugin (129-6 ⑤a): a code package, preinstalled or installed by the person, is not exported; neither is a platform part.
+  // The kit's and the Skill catalog's flag follow this rule (`exportablePackage`): `keptText` refuses a package the release lists.
   if (!manifest || !declaresOnly(manifest)) throw pluginErrors.export_unavailable("Export requires a content-only package", { key: "workbench.plugin-package.error.content-only" }, { reason: "not_content_package" });
   let content: string;
   try { content = new PluginPackageStore(home).keptText(record.plugin_id, record.package_digest); }

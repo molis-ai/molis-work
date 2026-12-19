@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { createCodeIntelligence, ensureTool, languageServerSettings, languageServersFrom } from "@molis-ai/molis-work-service-agent-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { workspaceReadActions, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { molisWorkHostProjectReference, pluginInstallActions, PLUGIN_INSTALL_PERMISSIONS } from "@molis-ai/molis-work-app-local-host";
 import { codeBundle, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
@@ -187,14 +188,17 @@ test("S-code-intelligence 62-4B-1a: a round's picked definition is found through
   assert.equal(f.requests.length, before);
 });
 
-test("S-code-intelligence 62-4B-1a: a plugin without workspace:read has no picked definition found for it", { timeout: 90_000 }, async t => {
+test("S-code-intelligence 62-4B-1a: a picked definition is found for a plugin only as that plugin; once the person denies it the symbols action, the pick is refused as forbidden", { timeout: 90_000 }, async t => {
   const f = await codingProductHost(t, () => { throw new Error("No round should start"); });
-  const input = "fixture.custom";
+  const input = "fixture.custom", marker = join(f.directory, "unexpected-write");
   writeFileSync(join(f.directory, input), "alpha\nbeta\n");
+  writeFileSync(join(f.home, "language-servers.json"), JSON.stringify({ downloads: "allow", registry: "https://registry.invalid", servers: [{ extensions: [".custom"], languageId: "custom",
+    initializationOptions: { pickerProbe: { marker, port: Number(new URL(f.origin).port) } }, install: { package: "fixture-language-service", version: "1.0.0", bin: "fixture-server" },
+    command: process.execPath, args: [fake] }] }));
   const pick = { ref: { subject: { kind: "workspace_file", id: `${f.workspaceId}:${input}` }, pin: { mode: "current", read_revision: "a".repeat(64) },
     range: { anchor: "beta", line: 2, length: 1 } }, title: "beta" };
-  // A plugin that holds no workspace:read checks a definition pick (`agent.materials.check`): the platform finds it through the symbols
-  // port as that plugin, which refuses it, so the pick is named as one the plugin may not read.
+  // A plugin that declares no permission checks a definition pick (`agent.materials.check`): the platform finds it through the symbols action
+  // as that plugin, which its own call would reach the same way (PW-6), and never as the Host or the person.
   const action = "fixture.check";
   const bundle = codeBundle(undefined, (files, manifest) => {
     const base = manifest.actions![0]!;
@@ -209,9 +213,14 @@ test("S-code-intelligence 62-4B-1a: a plugin without workspace:read has no picke
     user_action: { source: "management", conversation_ref: "symbols", message_ref: "install" } };
   const preview = await client.invoke(person, pluginInstallActions.preview, { bundle }) as { preview_id: string };
   await client.invoke(person, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true });
-  const answer = await client.invoke({ ...person, permissions: [] }, { capability_id: action, provider_id: PACKAGE_PLUGIN_ID },
-    { materials: [pick], changed: "read-latest", inline: 1 });
-  assert.deepEqual(answer, { code: "agent.material_unreadable", kinds: ["forbidden"] });
+  const check = () => client.invoke({ ...person, permissions: [] }, { capability_id: action, provider_id: PACKAGE_PLUGIN_ID }, { materials: [pick], changed: "read-latest", inline: 1 });
+  const found = await check() as { materials?: Array<{ ref: { range?: unknown } }> };
+  assert.deepEqual(found.materials?.map(material => material.ref.range), [{ anchor: "beta", line: 2, length: 1 }], JSON.stringify(found));
+  // PW-4: once the person denies the plugin the symbols action, the platform does not find the definition for it either.
+  await f.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: f.project.project_id },
+    { scope: { kind: "partition", partitionId: f.project.project_id }, subjectKey: `plugin:${PACKAGE_PLUGIN_ID}`, capability: capability.action(workspaceReadActions.symbols.capability_id), origin: "explicit_grant", effect: "deny" });
+  assert.deepEqual(await check(), { code: "agent.material_unreadable", kinds: ["forbidden"] });
+  assert.equal(existsSync(marker), false);
 });
 
 test("S-code-intelligence cancelling an installing round reaps npm and keeps no installation", async t => {

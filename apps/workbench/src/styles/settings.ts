@@ -41,20 +41,63 @@ export const SETTINGS_STYLES = `
   .settings-heading p { margin: 8px 0 0; color: var(--muted); }
   .settings-heading-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .settings-heading-title :is(h1, h2) { min-width: 0; }
-  .appearance-settings { border-bottom: 1px solid var(--line-strong); }
   .settings-content > .appearance-document { container: appearance-document / inline-size; overflow: auto; overscroll-behavior: contain; padding-bottom: 40px; }
-  .appearance-choices { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: clamp(14px, 3cqi, 28px); align-items: start; padding-block: 22px; }
-  .appearance-choices > div { min-width: 0; }
-  .appearance-controls .appearance-picker { display: grid; gap: 14px; padding: 0 0 14px; }
-  .appearance-picker h2 { margin: 0; font-size: var(--type-title-size); line-height: var(--type-title-line-height); }
-  .appearance-picker .mw-look-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .appearance-pick-row { display: grid; gap: 8px; }
-  .appearance-options { display: flex; flex-wrap: wrap; gap: 8px; }
-  .appearance-options button[aria-pressed="true"] { color: var(--accent-strong); background: var(--nav-active); box-shadow: inset 0 0 0 1px var(--accent); }
-  .appearance-restore { padding-block: 14px 0; border-top: 1px solid var(--line); }
-  /* Narrow: the specimen goes under the choices; a click already shows the look on the whole page, so nothing needs to open it. */
-  @container appearance-document (max-width: 650px) {
-    .appearance-choices { grid-template-columns: minmax(0, 1fr); }
+  .appearance-document .mw-settings-section__head { flex-wrap: wrap; gap: 4px 12px; }
+  .appearance-document .mw-settings-section__head > p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .appearance-choices .mw-look-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 20px; }
+  .appearance-choices .mw-look-card .mw-look-card__pick {
+    grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 9px 0; padding: 0; border: 0; background: none; box-shadow: none;
+  }
+  .appearance-choices .mw-look-card__name { padding-inline: 2px; }
+  .appearance-choices .mw-look-card__pick > svg { visibility: hidden; width: 16px; height: 16px; margin-inline-end: 8px; color: var(--accent); }
+  .appearance-choices .mw-look-card__pick[aria-pressed="true"] > svg { visibility: visible; }
+  .appearance-choices [aria-pressed="true"] .mw-look-card__name { color: var(--accent-strong); }
+  /* Each miniature uses its own skin. The caption and check stay in the surrounding settings theme. */
+  .appearance-swatch {
+    grid-column: 1 / -1; display: flex; justify-content: center; height: 100px; padding-top: 19px; overflow: hidden;
+    border-radius: var(--r-card); background: color-mix(in srgb, var(--rail), var(--action) 9%); color: var(--ink);
+  }
+  .appearance-swatch__window {
+    display: grid; grid-template-columns: 25% 1fr; width: 80%; height: 86px; overflow: hidden;
+    border-radius: calc(var(--r-card) * .75); background: var(--paper); box-shadow: var(--lift-2);
+  }
+  .appearance-swatch__nav, .appearance-swatch__page { display: flex; flex-direction: column; }
+  .appearance-swatch__nav { gap: 5px; padding: 13px 16%; background: var(--surface-soft); }
+  .appearance-swatch__page { gap: 6px; padding: 10px 12%; font: var(--weight-title) 20px/22px var(--font); }
+  .appearance-swatch i { height: 3px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 17%, transparent); }
+  .appearance-swatch__nav i:first-child { width: 46%; margin-bottom: 4px; background: var(--accent); }
+  .appearance-swatch__nav i:last-child { width: 65%; }
+  .appearance-swatch__page i:first-child { width: 90%; }
+  .appearance-swatch__page i:nth-child(2) { width: 63%; }
+  .appearance-swatch__page i:last-child { width: 34%; height: 8px; margin-top: 2px; border-radius: var(--r-control); background: var(--action); }
+  .mw-look-card__pick:hover .appearance-swatch { box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .mw-look-card__pick[aria-pressed="true"] .appearance-swatch { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .appearance-choices .mw-look-proof .mw-card__description { margin: 0; word-break: keep-all; }
+  .appearance-choices .mw-look-proof > summary { gap: 8px; }
+  .appearance-choices .mw-setting-row__copy { flex-basis: 140px; }
+  .appearance-choices samp { font-family: var(--font-mono); }
+  .appearance-document .settings-segmented { max-width: 100%; flex-wrap: wrap; }
+  .appearance-document .settings-segmented > :is(button, a) { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  @container appearance-document (min-width: 620px) {
+    .appearance-choices .mw-look-proof__sheet { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+    .appearance-choices .mw-look-proof__rows { grid-area: 2 / 1 / 4 / 2; }
+    .appearance-choices .mw-field { grid-area: 1 / 2 / 3 / 3; }
+    .appearance-choices :is(.mw-look-proof__read, .mw-look-proof__code) { grid-column: 1 / -1; }
+  }
+  @container appearance-document (width < 620px) {
+    .appearance-document .mw-setting-row:has(.settings-segmented) { gap: 8px; }
+    .appearance-document .mw-setting-row:has(.settings-segmented) .mw-setting-row__control { width: 100%; }
+    .appearance-document .settings-segmented { display: grid; width: 100%; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; }
+    .appearance-document .settings-segmented > :is(button, a) { padding-inline: 4px; }
+    .appearance-choices .mw-look-proof__canvas { padding: 8px; }
+  }
+  @container appearance-document (width < 540px) {
+    .appearance-choices .mw-look-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .appearance-choices .mw-setting-fold__label { padding-inline: 6px; }
+    .appearance-document .settings-segmented:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; }
+  }
+  @media (max-width: 760px), (pointer: coarse) {
+    .appearance-document .settings-segmented > :is(button, a), .appearance-choices .mw-btn[data-appearance-restore] { min-height: 44px; }
   }
   .settings-record-title { min-width: 0; display: flex; align-items: flex-start; gap: 12px; }
   .settings-record-title h3 { margin: 0; font-size: 13px; font-weight: var(--weight-control, 500); }

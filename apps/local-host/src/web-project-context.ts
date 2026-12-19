@@ -23,7 +23,7 @@ import { projectPluginJudge } from "./project-action-availability.js";
 import { isHostedPlatformPart } from "./platform-part-routes.js";
 import { matchingActions } from "./local-host-types.js";
 import type { ReadArtifactDisplay } from "./artifact-display-words.js";
-import { hasStoredPackage } from "./installed-release.js";
+import { hasPackage } from "./installed-release.js";
 import { projectFixtureEntries } from "./home-side.js";
 import { servicePermission } from "./permission-host.js";
 import { projectActionLocaleReaders } from "./web-capabilities.js";
@@ -87,7 +87,7 @@ export function projectRequestContext(context: WebRequestContext, options: Resol
         const directory = pluginReachDirectory(homeDirectory);
         return [...new Set([...plugins, ...external, ...fixtures.filter(id => {
           const entry = directory.get(id);
-          return !disabled.includes(id) && !shippedDeclaration(entry) && !hasStoredPackage(entry?.record);
+          return !disabled.includes(id) && !shippedDeclaration(entry) && !hasPackage(entry?.record);
         })])];
       }
       return [...new Set([...plugins, ...external])];

@@ -56,9 +56,8 @@ export const hasPackage = (record: { readonly package_digest?: string } | null |
 
 /**
  * Whether an installation's package is kept in the Home (`plugin-packages/<uuid>/<digest>/`): it has a package that is not one the release
- * preinstalls (129-6 ②). Until the pages, words, settings and export read every installation the one way (129-6 ③–⑤), a preinstalled
- * installation answers no here and keeps those paths of the application's own plugins; a withdrawn one (its package no longer listed)
- * answers yes, and reads as a stored package that is missing.
+ * preinstalls (129-6 ②); a withdrawn one (its package no longer listed) answers yes. Only ④a's page paths still use it (the installed page,
+ * its `client.mjs`, the project home's cards, settings pages and stage owners), until every page comes from its package; nothing else may.
  */
 export function hasStoredPackage(record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest'> | null | undefined): record is Pick<PluginInstanceRecord, 'plugin_id' | 'manifest_digest'> & { readonly package_digest: string } {
   return hasPackage(record) && !isPreinstalledRecord(record);

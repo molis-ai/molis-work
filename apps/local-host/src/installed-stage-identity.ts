@@ -3,8 +3,8 @@ import type { PluginInstanceRecord, PluginManifest, PluginStartContext } from "@
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isFrozenRegisteredManifest, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
-import { shippedOwnerManifest } from "./host-surfaces.js";
-import { hasStoredPackage, sameInstalledRelease, type InstalledRelease } from "./installed-release.js";
+import { HOST_CODE_OWNERS } from "./host-code-owners.js";
+import { hasPackage, sameInstalledRelease, type InstalledRelease } from "./installed-release.js";
 
 /** The query a framed stage document is asked for with; without it the page is a direct visit and opens the workbench. */
 export const FRAME_PARAM = "frame", FRAME_VALUE = "workbench";
@@ -51,9 +51,14 @@ export function assertStageInstallation(scope: SurfaceInstallationRef["scope"], 
 }
 
 const frozenDigests = new WeakMap<PluginManifest, string>();
+/** S-75: a row running a package on an id the Host owns, or on a UUID the release preinstalls whose listed package it is not, declares nothing. */
+const ownedIdTaken = (record: Pick<PluginInstanceRecord, "plugin_id" | "manifest_digest"> & { readonly package_digest: string }): boolean =>
+  HOST_CODE_OWNERS.ids.has(record.plugin_id) || HOST_CODE_OWNERS.preinstalled.has(record.plugin_id)
+    && !HOST_CODE_OWNERS.preinstalled.matches(record.plugin_id, record.package_digest, record.manifest_digest);
+
 export function installedManifestMatches(record: Pick<PluginInstanceRecord, "plugin_id" | "manifest_digest"> & Partial<Pick<PluginInstanceRecord, "install_id" | "package_digest">>, manifest: PluginManifest | undefined): manifest is PluginManifest {
   if (!manifest || record.plugin_id !== manifest.plugin_uuid || record.install_id !== undefined && record.install_id !== record.plugin_id
-    || hasStoredPackage(record) && shippedOwnerManifest(record.plugin_id)) return false;
+    || hasPackage(record) && ownedIdTaken(record)) return false;
   const frozen = isFrozenRegisteredManifest(manifest);
   const digest = frozen && frozenDigests.get(manifest) || pluginManifestDigest(manifest);
   if (frozen) frozenDigests.set(manifest, digest);

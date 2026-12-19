@@ -188,7 +188,7 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [`settings.integration.${connectorId}`], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: connectorId } },
     connection_services: [catalogConnectionService(connectorId)],
-    actions: actions?.map(action => action.definition),
+    ...(actions ? { actions: actions.map(action => action.definition) } : {}),
     ...(integrations.length > 0 ? { integrations } : {}),
   };
 }

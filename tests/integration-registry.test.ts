@@ -1,5 +1,5 @@
 import { declarationRefusal } from "./fixtures/declaration-manifest.js";
-import { serviceInstance, startFixture, fixtureIntegrations } from "./fixtures/integration-plugins.js";
+import { serviceInstance, servicePlugin, startFixture, fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
@@ -15,7 +15,7 @@ import type {
   PluginConnectionServiceDeclaration,
   PluginIntegrationDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { closeHomeExtensionHost, createConnectorSourcePort, IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, PluginInstallService, PREINSTALLED_LIST, readCodePackage, resolveOAuthSettings, runWithLocale, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { closeHomeExtensionHost, createConnectorSourcePort, IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, pluginPackageText, PluginInstallService, PREINSTALLED_LIST, readCodePackage, resolveOAuthSettings, runWithLocale, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { platformDefinition, MemoryPluginConsentLedger, pluginLocaleReader, parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { integrationCode, integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { packageAuthor, payloadOf } from "./fixtures/code-package.js";
@@ -37,6 +37,14 @@ test("D5-07 one package declares RSS, GitHub and Gmail before the catalog's own 
   assert.deepEqual([rssIntegrationManifest, githubIntegrationManifest, gmailIntegrationManifest].map(manifest => manifest.plugin_uuid), uuids.slice(0, 3));
   assert.ok(uuids.length > 3, "the catalog's own services follow");
   assert.equal(new Set(uuids).size, uuids.length, "no two integrations share an identity");
+});
+
+test("each registered integration can read its packaged words, including services with no actions", () => {
+  for (const { manifest } of registration) {
+    const reader = pluginPackageText(manifest);
+    assert.equal(reader?.owner, manifest.plugin_uuid);
+    for (const locale of manifest.ui.locales!.available) assert.equal(reader?.pack(locale)?.locale, locale, manifest.name);
+  }
 });
 
 test("only the service owner contributes the declared account reader at startup", async () => {
@@ -643,10 +651,11 @@ test("G1 an installed OAuth code method without PKCE is refused and holds nothin
   const bare = manifestOf("d18e1e0a-c270-474b-867d-7b3895deae40", [service("oauth-bare", { auth: { methods: [{ kind: "oauth" } as never] } })], [{ integration_id: "oauth-bare", kind: "source", service_id: "oauth-bare" }]);
   assert.throws(() => parsePluginManifest(bare), declarationRefusal(/要把授权流程写成数据/u));
   assert.equal(registry.oauthOwner("oauth-bare"), undefined);
-  // The Host's own build may carry the flow: it is enabled, and is the owner with its install and declared method.
-  await startFixture(registry, fixturePlugin("6b2b9268-7a31-459a-9d93-0f721e4c96d6", [service("asana", { origins: ["https://app.asana.com"], auth: { methods: [flow] } })], []));
+  // The release lists this stand-in for its Asana service. An arbitrary UUID would be another installed plugin.
+  const asanaId = servicePlugin("asana").manifest.plugin_uuid;
+  await startFixture(registry, fixturePlugin(asanaId, [service("asana", { origins: ["https://app.asana.com"], auth: { methods: [flow] } })], []));
   const owner = registry.oauthOwner("asana");
-  assert.equal(owner?.plugin_id, "6b2b9268-7a31-459a-9d93-0f721e4c96d6");
+  assert.equal(owner?.plugin_id, asanaId);
   assert.ok(owner?.install_id);
   assert.deepEqual(owner?.method, flow);
 });

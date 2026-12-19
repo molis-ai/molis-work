@@ -91,10 +91,10 @@ test("APR-08/12: a created worktree whose original authority ends before provena
   // The receipt keeps the refusal's dictionary words (Git's own key and arguments, read where it arrived), never its developer diagnostic.
   const { text_key, text_args } = refusal as ActionError;
   const words = tryUiText(text_key!, text_args);
-  assert.ok(words && receipt.effect_uncertain.includes(words));
+  assert.ok(words); assert.deepEqual(receipt.effect_uncertain?.text, { literal: words }, "a plugin's key travels as the words it read where it arrived");
   // The authority ended before the plugin could read the worktree's real path (every run after it is refused), so the record names the
   // worktree by its id in the installation's derived area, with its branch (batch 109-2: the plugin does not compute absolute paths).
-  assert.ok(receipt.effect_uncertain.includes("reviewed")); assert.ok(receipt.effect_uncertain.includes(proposed.branch));
+  assert.ok(words.includes("reviewed")); assert.ok(words.includes(proposed.branch));
   assert.equal(await readFile(join(directory, "note"), "utf8"), "original");
   assert.equal((await git(["rev-parse", proposed.branch])).stdout.trim(), proposed.base_commit);
   const inspected = await worktrees.inspect(); assert.deepEqual(inspected.owned, []); assert.equal(inspected.unavailable.length, 1);
@@ -104,7 +104,7 @@ test("APR-08/12: a created worktree whose original authority ends before provena
   assert.ok(queue.receipt(review.review_id)?.effect_uncertain); assert.equal(queue.receipt(review.review_id)?.effect_error, null);
   // After a restart the platform's generic words for an uncertain plugin operation (batch 109-2: the adapter knows no kind by name).
   // The failure's details could not be saved once the authority ended, so nothing of Git's is left to read.
-  assert.equal(queue.receipt(review.review_id)!.effect_uncertain, tryUiText("workbench.assistant-card-view.status-unknown"));
+  assert.deepEqual(queue.receipt(review.review_id)!.effect_uncertain?.text, { owner: "workbench", key: "workbench.assistant-card-view.status-unknown" });
   assert.equal((await queue.decisions(review.review_id)).approve.available, false); assert.equal(executions, 1);
   assert.equal(await readFile(join(directory, "note"), "utf8"), "original");
 });

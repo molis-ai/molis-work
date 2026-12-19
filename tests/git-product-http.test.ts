@@ -125,7 +125,7 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     const zh = pageText("zh");
     // Git's own key is readable only inside Git's call, so the receipt keeps no words of it and says what the record knows: not run, and
     // not retried — never a kind's generic "try again".
-    assert.equal(staleResult.body.receipt.effect_error, zh("workbench.prologue.error.not-run"));
+    assert.deepEqual(staleResult.body.receipt.effect_error?.text, { owner: "workbench", key: "workbench.prologue.error.not-run" });
     await assert.rejects(review.check(), (error: unknown) => {
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "git.changed");
@@ -139,7 +139,7 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     const lockedResult = await decide(lockedReview);
     assert.equal(lockedResult.body.receipt.effect_settled, false);
     // The platform's `publishIndex` takes the index lock and refuses an index another writer holds (`vcs.index_locked`, 109-2).
-    assert.equal(lockedResult.body.receipt.effect_error, zh("workbench.prologue.error.index-busy"));
+    assert.deepEqual(lockedResult.body.receipt.effect_error?.text, { owner: "workbench", key: "workbench.prologue.error.index-busy" });
     assert.equal((await git("show", ":note")).stdout, "staged\n", "the other writer's lock kept the index unchanged");
     await rm(indexLock);
     const rejected = await prepare("stage"); assert.equal((await decide(rejected, "reject")).body.receipt.status, "rejected");
@@ -171,7 +171,8 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     assert.equal(savedResult.body.result.outcome, "succeeded"); assert.equal(savedResult.body.result.review.review_id, approved);
     assert.deepEqual(savedResult.body.result.review.paths, ["note"]); assert.equal(savedResult.body.result.review.decided_by, "web-user");
     assert.deepEqual((await saveResult(approved)).body, savedResult.body, "retry reuses the fixed version");
-    const savedFailure = await saveResult(staleReview); assert.equal(savedFailure.body.result.outcome, "failed"); assert.equal(savedFailure.body.result.review.failure_reason, staleResult.body.receipt.effect_error);
+    const savedFailure = await saveResult(staleReview); assert.equal(savedFailure.body.result.outcome, "failed"); assert.deepEqual(savedFailure.body.result.review.failure,
+      { code: staleResult.body.receipt.effect_error.code, text: { literal: zh("workbench.prologue.error.not-run") } }, "the plugin gets the platform's words already read, which its page can show");
     assert.notDeepEqual(savedFailure.body.reference, savedResult.body.reference);
     const concurrent = await Promise.all([saveResult(rejected), saveResult(rejected)]);
     assert.equal(concurrent[0].status, 200); assert.deepEqual(concurrent[0].body, concurrent[1].body);
@@ -182,8 +183,8 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     const restoredResults = (await request(api("git", "/results"))).body.items;
     assert.deepEqual(restoredResults.find((item: any) => item.result.review.review_id === approved).saved, savedResult.body);
     const history = (await request(reviews("?workspace_id=" + ws))).body.reviews;
-    assert.equal(history.find((row: any) => row.request.review_id === staleReview).receipt.effect_error, staleResult.body.receipt.effect_error, "restart preserves the original refusal reason, not only its failed classification");
-    assert.equal(history.find((row: any) => row.request.review_id === lockedReview).receipt.effect_error, lockedResult.body.receipt.effect_error, "restart also preserves a failure reported by the dispatched operation");
+    assert.deepEqual(history.find((row: any) => row.request.review_id === staleReview).receipt.effect_error, staleResult.body.receipt.effect_error, "restart preserves the original refusal reason, not only its failed classification");
+    assert.deepEqual(history.find((row: any) => row.request.review_id === lockedReview).receipt.effect_error, lockedResult.body.receipt.effect_error, "restart also preserves a failure reported by the dispatched operation");
     assert.equal((await decide(lockedReview)).status, 409, "restoring diagnostic text never grants permission to retry");
     assert.ok(history.every((row: any) => !("failure_reason" in row.receipt)), "private diagnostic storage is projected only through the existing receipt contract");
     assert.equal(history.find((row: any) => row.request.review_id === approved).receipt.effect_settled, true);

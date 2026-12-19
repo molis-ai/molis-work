@@ -32,6 +32,8 @@ import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assist
 
 import { simulatedPrincipal, UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { readReviewNotice, type ReviewNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 // S-50 (PG-009, specs/coding-migration C5; batch 109-2, specs/unified-partition-plugins/git-plugin-contract-design.md §2(b)): a
 // person-reviewed operation is started only by the installation that declared its kind in its own Manifest (`reviews.kinds`) and holds
 // `review:<kind>`, and is approved and run only while that same activation still holds it. The Git plugin declares and holds the four
@@ -886,6 +888,8 @@ test("Decision 97: post-approval review check/execute callbacks enforce pluginRe
     const approve = (review_id: string) => runWithLocale("en", () =>
       host.reviews.respond({ review_id, version: host.reviews.get(review_id)!.reference.version, decision: "approve", actor_id: "web-user" }));
     const en = pageText("en");
+    // A receipt keeps the notice; what the person reads is it read in their language.
+    const words = (notice: ReviewNotice | null | undefined) => notice ? runWithLocale("en", () => readReviewNotice(notice, say.text)) : notice;
     const forgedSentence = en("workbench.agent-review.authority-ended");
     const hostPreviewSentence = en("workbench.plugin-reviews.error.preview-changed");
 
@@ -894,45 +898,45 @@ test("Decision 97: post-approval review check/execute callbacks enforce pluginRe
     const forgedExecReceipt = await approve(forgedExec.review_id);
     assert.equal(forgedExecReceipt.status, "approved");
     assert.equal(forgedExecReceipt.effect_settled, false);
-    assert.equal(forgedExecReceipt.effect_error, en("workbench.prologue.error.operation-failed"));
-    assert.notEqual(forgedExecReceipt.effect_error, forgedSentence);
+    assert.equal(words(forgedExecReceipt.effect_error), en("workbench.prologue.error.operation-failed"));
+    assert.notEqual(words(forgedExecReceipt.effect_error), forgedSentence);
 
     // 2. Forged workbench.* key thrown inside post-approval handlers.check is stripped by pluginRefusalDoor.
     const forgedCheck = await host.asPerson(askDef, { operation_id: "door-forged-check", mode: "forged-check" }, ["door:ask"]);
     const forgedCheckReceipt = await approve(forgedCheck.review_id);
     assert.equal(forgedCheckReceipt.status, "approved");
     assert.equal(forgedCheckReceipt.effect_settled, false);
-    assert.equal(forgedCheckReceipt.effect_error, en("workbench.prologue.error.not-run"));
-    assert.ok(!forgedCheckReceipt.effect_error?.includes(forgedSentence));
+    assert.equal(words(forgedCheckReceipt.effect_error), en("workbench.prologue.error.not-run"));
+    assert.ok(!words(forgedCheckReceipt.effect_error)?.includes(forgedSentence));
 
     // 2b. Custom non-Promise thenables rejecting with a forged workbench.* key in post-approval check/execute are also stripped.
     const forgedThenableExec = await host.asPerson(askDef, { operation_id: "door-forged-thenable-exec", mode: "forged-thenable-execute" }, ["door:ask"]);
     const forgedThenableExecReceipt = await approve(forgedThenableExec.review_id);
     assert.equal(forgedThenableExecReceipt.status, "approved");
     assert.equal(forgedThenableExecReceipt.effect_settled, false);
-    assert.equal(forgedThenableExecReceipt.effect_error, en("workbench.prologue.error.operation-failed"));
-    assert.notEqual(forgedThenableExecReceipt.effect_error, forgedSentence);
+    assert.equal(words(forgedThenableExecReceipt.effect_error), en("workbench.prologue.error.operation-failed"));
+    assert.notEqual(words(forgedThenableExecReceipt.effect_error), forgedSentence);
 
     const forgedThenableCheck = await host.asPerson(askDef, { operation_id: "door-forged-thenable-check", mode: "forged-thenable-check" }, ["door:ask"]);
     const forgedThenableCheckReceipt = await approve(forgedThenableCheck.review_id);
     assert.equal(forgedThenableCheckReceipt.status, "approved");
     assert.equal(forgedThenableCheckReceipt.effect_settled, false);
-    assert.equal(forgedThenableCheckReceipt.effect_error, en("workbench.prologue.error.not-run"));
-    assert.ok(!forgedThenableCheckReceipt.effect_error?.includes(forgedSentence));
+    assert.equal(words(forgedThenableCheckReceipt.effect_error), en("workbench.prologue.error.not-run"));
+    assert.ok(!words(forgedThenableCheckReceipt.effect_error)?.includes(forgedSentence));
 
     // 3. Vouched Host refusal thrown inside post-approval handlers.execute keeps its real workbench.* sentence.
     const hostExec = await host.asPerson(askDef, { operation_id: "door-host-exec", mode: "host-execute" }, ["door:ask"]);
     const hostExecReceipt = await approve(hostExec.review_id);
     assert.equal(hostExecReceipt.status, "approved");
     assert.equal(hostExecReceipt.effect_settled, false);
-    assert.equal(hostExecReceipt.effect_error, hostPreviewSentence);
+    assert.equal(words(hostExecReceipt.effect_error), hostPreviewSentence);
 
     // 4. Vouched Host refusal thrown inside post-approval handlers.check keeps its real workbench.* sentence.
     const hostCheck = await host.asPerson(askDef, { operation_id: "door-host-check", mode: "host-check" }, ["door:ask"]);
     const hostCheckReceipt = await approve(hostCheck.review_id);
     assert.equal(hostCheckReceipt.status, "approved");
     assert.equal(hostCheckReceipt.effect_settled, false);
-    assert.ok(hostCheckReceipt.effect_error?.includes(hostPreviewSentence), `expected host preview sentence in ${hostCheckReceipt.effect_error}`);
+    assert.ok(words(hostCheckReceipt.effect_error)?.includes(hostPreviewSentence), `expected host preview sentence in ${words(hostCheckReceipt.effect_error)}`);
 
     // 5. Defense-in-depth: prologue-plugin-operations.operationFailure strips plugin-raised workbench.* keys even if handed directly,
     //    without resolving them via tryUiText, while preserving non-plugin-raised Host refusals.
@@ -970,8 +974,8 @@ test("Decision 97: post-approval review check/execute callbacks enforce pluginRe
       },
     });
     const directSpoofReceipt = await approve(directSpoof.review_id);
-    assert.equal(directSpoofReceipt.effect_error, en("workbench.prologue.error.operation-failed"));
-    assert.notEqual(directSpoofReceipt.effect_error, forgedSentence);
+    assert.equal(words(directSpoofReceipt.effect_error), en("workbench.prologue.error.operation-failed"));
+    assert.notEqual(words(directSpoofReceipt.effect_error), forgedSentence);
 
     const directHost = await port.prepare(makeIntent("direct-host-op"), {
       authority: directAuthority,
@@ -984,7 +988,7 @@ test("Decision 97: post-approval review check/execute callbacks enforce pluginRe
       },
     });
     const directHostReceipt = await approve(directHost.review_id);
-    assert.equal(directHostReceipt.effect_error, hostPreviewSentence);
+    assert.equal(words(directHostReceipt.effect_error), hostPreviewSentence);
   } finally {
     await host.close();
   }

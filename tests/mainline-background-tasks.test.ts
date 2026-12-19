@@ -123,7 +123,7 @@ test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only th
       return receipt;
     });
   }
-  queue.cancel("cancelled", "The original run stopped");
+  queue.cancel("cancelled", { code: "actions.cancelled", text_key: "common.workspaces.cancelled" });
   const projectRoute = `/projects/${project.project_id}`, route = projectRoute + "/api/mainline/tasks";
   const attention = projectRoute + "/api/attention";
   const summary = await home.web.get<{ tasks: BackgroundTasksReadResult }>(attention);

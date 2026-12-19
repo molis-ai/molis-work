@@ -121,7 +121,7 @@ test("S-directory-read-only SSC-15 a review prepared in a read-write folder is r
   assert.equal(receipt.status, "approved");
   assert.equal(receipt.effect_settled, false, "the approved staging did not run");
   const zh = pageText("zh");
-  assert.equal(receipt.effect_error, zh("workbench.prologue.error.not-run-reason", { reason: zh("workbench.projects.error.directory-read-only") }));
+  assert.deepEqual([receipt.effect_error?.text, receipt.effect_error?.reason], [{ owner: "workbench", key: "workbench.prologue.error.not-run-reason" }, { owner: "workbench", key: "workbench.projects.error.directory-read-only" }]);
   assert.equal(h.git("input", "show", ":README.md"), "fixture\n", "nothing is staged");
 });
 

@@ -45,7 +45,7 @@ For verification and acceptance, see the [unified account spec](../../specs/unif
 
 Subscriptions and seats are managed by Billing. Work only opens `/console` under the currently verified Auth origin, and carries no credentials, user or tenant parameters. The browser needs its own sign-in session. Use `scripts/account-tenants.test.mjs` to check the redirect, and `tests/security-invariants-account-host.test.ts` to verify that the retired path is no longer forwarded.
 
-The joint installation acceptance entry is `scripts/account-installation.test.mjs`. It uses a real Auth/Host, synthetic data and a temporary Home/D1, and verifies A/B/A, native attach, refusal of old Cookies, the same Auth v1 session, and data ownership after a restart. For security refusals, see also `tests/security-invariants-account-host.test.ts`. Club is outside the checkouts and verification of the two repositories in this round.
+The joint installation acceptance entry is `scripts/account-installation.test.mjs`. It uses a real Auth/Host, synthetic data and a temporary Home/D1, and verifies A/B/A, native attach, refusal of old Cookies, the same Auth v1 session, and data ownership after a restart. For security refusals, see also `tests/security-invariants-account-host.test.ts`. Club is outside the checkouts and verification of the two repositories in this turn.
 
 The contract is synced from Auth's `contracts/unified-account/sync-products.mjs`. Verify the source against the commit and digest in `provenance.json`.
 

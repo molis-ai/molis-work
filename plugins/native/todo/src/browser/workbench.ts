@@ -19,7 +19,7 @@ const STATUSES: Record<string, string> = {
 };
 const RELATIONS: Record<string, string> = { blocked_by: "todo.relation.blocked-by", blocks: "todo.relation.blocks", related: "todo.relation.related" };
 /** The ring each status draws: the platform's state vocabulary, not a colour of our own. */
-const STATUS_RINGS: Record<string, string> = { open: "idle", doing: "doing", waiting: "waiting", done: "done", cancelled: "cancelled" };
+const STATUS_RINGS: Record<string, string> = { open: "idle", doing: "running", waiting: "waiting", done: "done", cancelled: "cancelled" };
 
 const STATUS_HINTS: Record<string, string> = {
   open: "todo.status.open-hint", doing: "todo.status.doing-hint", waiting: "todo.status.waiting-hint", done: "todo.status.done-hint", cancelled: "todo.status.cancelled-hint",

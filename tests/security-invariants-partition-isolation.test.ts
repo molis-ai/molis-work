@@ -266,7 +266,8 @@ test("UPP-06 S-partition-isolation the per-partition starter runs the plugin on 
       try { assert.deepEqual(check.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all().map(row => row.name), ["context_edges", "events", "idempotency_records", "molis_storage_space", "notes", "sqlite_sequence"]); }
       finally { check.close(); }
       assert.equal(existsSync(join(partitionRoot(home, b), "libraries")), false, "nothing in B");
-      const installed = installs.db.prepare("SELECT install_id, manifest_json FROM plugin_runtime_installs").all() as Array<{ install_id: string; manifest_json: string | null }>;
+      // 129-6 ②: the Home's table also holds the release's preinstalled packages; this plugin's installation is recorded once in it.
+      const installed = installs.db.prepare("SELECT install_id, manifest_json FROM plugin_runtime_installs WHERE install_id = ?").all(installIdentity(definition.manifest)) as Array<{ install_id: string; manifest_json: string | null }>;
       assert.equal(installed.length, 1, "the installation is recorded once, in the Home's install table");
       assert.ok(installed[0]?.manifest_json, "its Manifest is kept with the installation, in the Home");
       // A partition's library has no install table at all (batch 109).
@@ -1122,7 +1123,8 @@ test("UPP-06 S-75 ⑥ production startPartitionPluginInstance without installedB
         && (error.details as { code?: unknown } | undefined)?.code === "plugin.in_process_denied",
       "omitting installedByHand must deny non-host in-process plugins (S-75 ⑥)",
     );
-    assert.equal((installs.db.prepare("SELECT count(*) AS count FROM plugin_runtime_installs").get() as { count: number }).count, 0, "no install row persisted on refusal");
+    // 129-6 ②: the Home's table holds the release's preinstalled packages; the refused plugin left no row of its own.
+    assert.equal((installs.db.prepare("SELECT count(*) AS count FROM plugin_runtime_installs WHERE install_id = ?").get(installIdentity(definition.manifest)) as { count: number }).count, 0, "no install row persisted on refusal");
     assert.equal(existsSync(join(partitionRoot(home, a), "libraries")), false, "no partition library created on refusal");
   } finally { installs.db.close(); store.close(); }
 }));
@@ -1222,7 +1224,8 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
     const instanceA = await startPartitionPluginInstance(portsA, scopeA, [{ definition }], installs.db);
     const instanceB = await startPartitionPluginInstance(portsB, scopeB, [{ definition }], installs.db);
     assert.deepEqual(started, [a, b]);
-    const homeRows = installs.db.prepare("SELECT record_json FROM plugin_runtime_installs").all() as Array<{ record_json: string }>;
+    // 129-6 ②: beside the release's preinstalled packages, this plugin has one row both partitions share.
+    const homeRows = installs.db.prepare("SELECT record_json FROM plugin_runtime_installs WHERE install_id = ?").all(installId) as Array<{ record_json: string }>;
     assert.equal(homeRows.length, 1, "one shared Home install row for both partitions");
     assert.equal((JSON.parse(homeRows[0]!.record_json) as PluginInstanceRecord).state, "installed", "shared Home row keeps durable installed state rather than transient partition running state");
 
@@ -1511,7 +1514,7 @@ test("UPP-21 sweep does not stop an instance with pending start waiters, and sto
 // UPP-05, G3 (decisions 66 and 88 D13): a plugin's library is one partition's, so no shipped plugin keeps a `project_id` in a table of its own.
 // Read from the tables its declaration really makes; a query that still narrowed by that column could not be prepared over them.
 test("UPP-05 S-partition-isolation no shipped plugin's partition library has a project_id column", () => {
-  const libraries = PLATFORM_PLUGIN_REGISTRATIONS.flatMap(({ package_name, manifest }) => manifest.databases?.partition ? [{ package_name, declared: manifest.databases.partition }] : []);
+  const libraries = PLATFORM_PLUGIN_REGISTRATIONS.flatMap(({ plugin_uuid, manifest }) => manifest.databases?.partition ? [{ package_name: `${manifest.name} (${plugin_uuid})`, declared: manifest.databases.partition }] : []);
   assert.ok(libraries.length > 0, "the shipped plugins declare partition libraries");
   for (const { package_name, declared } of libraries) {
     const db = new DatabaseSync(":memory:");

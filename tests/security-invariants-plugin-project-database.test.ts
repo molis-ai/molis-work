@@ -6,10 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { PluginDatabase, PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import {
-  pluginSyncDatabaseDeclaration, pluginSyncNamespace, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase,
-  partitionPluginScope, seedDemoBoard, registerHostCode,
-} from "@molis-ai/molis-work-app-local-host";
+import { pluginSyncDatabaseDeclaration, pluginSyncNamespace, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, partitionPluginScope, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import {
@@ -33,6 +30,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
 import { codePackageServices, serviceAction, servicesCode } from "./fixtures/code-package-services.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // S-46 (PLIB-06, PLIB-08, 113-4 own partition libraries): a plugin given `services.database` reaches its own tables in its own partition
 // library and nothing else. Every statement runs under SQLite's native authorizer (`nativeSqliteOwnerBoundary`), which refuses schema
@@ -90,7 +88,7 @@ async function platform(t: TestContext, trackNotes = false) {
       home: testPluginPlatformHome(home, () => null),
       partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, item.id, item.id) });
     platforms.set(item.id, running);
-    const started = await running.start([{ definition: registerHostCode(item.definition) }]);
+    const started = await running.start([preinstalledEntry(running, item.definition)]);
     assert.deepEqual([...started.running], [item.id], JSON.stringify(started));
   }
   const ownPath = (plugin: Probe) => partitionPluginScope(home, DEMO_PROJECT_ID, plugin.id, plugin.id).libraryPath();

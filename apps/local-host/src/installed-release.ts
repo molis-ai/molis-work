@@ -7,6 +7,7 @@ import type { PluginAgentBody, PluginInstanceRecord, PluginManifest } from '@mol
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import { UNINSTALL_PENDING, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import type { ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
+import { isPreinstalledRecord } from './preinstalled-packages.js';
 
 /** Trusted Host completion inside the existing install/upgrade compensation window. */
 export interface InstalledPackageControl {
@@ -47,12 +48,21 @@ export interface InstalledRelease {
 type InstalledEdition = Pick<PluginInstanceRecord, 'install_id' | 'installation_generation' | 'manifest_digest'>;
 
 /**
- * Whether an install record backs a package stored under `plugin-packages/<uuid>/<digest>/` (a non-empty `package_digest`).
- * Both shipped built-ins and installed packages run in the same confined ExtensionHost (`execution === 'sandbox'`); only
- * installations from a stored package carry a `package_digest` on disk.
+ * Whether an installation runs a package (a non-empty `package_digest`): a package the release preinstalls, or one a person installed and
+ * the Home keeps. Every such installation is started the one way (`installedPackage`).
  */
-export const hasStoredPackage = (record: { readonly package_digest?: string } | null | undefined): record is { readonly package_digest: string } =>
+export const hasPackage = (record: { readonly package_digest?: string } | null | undefined): record is { readonly package_digest: string } =>
   typeof record?.package_digest === 'string' && record.package_digest.length > 0;
+
+/**
+ * Whether an installation's package is kept in the Home (`plugin-packages/<uuid>/<digest>/`): it has a package that is not one the release
+ * preinstalls (129-6 ②). Until the pages, words, settings and export read every installation the one way (129-6 ③–⑤), a preinstalled
+ * installation answers no here and keeps those paths of the application's own plugins; a withdrawn one (its package no longer listed)
+ * answers yes, and reads as a stored package that is missing.
+ */
+export function hasStoredPackage(record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest'> | null | undefined): record is Pick<PluginInstanceRecord, 'plugin_id' | 'manifest_digest'> & { readonly package_digest: string } {
+  return hasPackage(record) && !isPreinstalledRecord(record);
+}
 
 /** R8, C-09: a withdrawn or quarantined installation cannot be reached through an old partition membership. */
 export const isAvailableInstallState = ({ state }: Pick<PluginInstanceRecord, 'state'>): boolean =>

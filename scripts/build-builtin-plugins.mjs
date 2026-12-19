@@ -7,7 +7,7 @@ import { build } from "esbuild";
 import { checkCatalogActionSchemas } from "@molis-ai/molis-work-kernel";
 import { codePackageFiles, manifestSvgIconPaths, promptBodyPath } from "@molis-ai/molis-work-plugin-sdk";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { parsePluginPackage, pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
+import { parsePluginPackage, pluginManifestDigest, pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -158,7 +158,8 @@ async function writePackage(package_name, definition, code, readLocale, pkgDir, 
     await rename(staging, directory);
     builtCount += 1;
   }
-  listed.push({ plugin_uuid: uuid, package_digest, manifest, checked_schemas: checkCatalogActionSchemas(manifest.actions ?? []),
+  // The Manifest's digest is computed here once, so a Host reads it instead of computing 65 at each launch (129-6 ②).
+  listed.push({ plugin_uuid: uuid, package_digest, manifest, manifest_digest: pluginManifestDigest(manifest), checked_schemas: checkCatalogActionSchemas(manifest.actions ?? []),
     ...(iconDataUris ? { icon_data_uris: iconDataUris } : {}) });
 }
 

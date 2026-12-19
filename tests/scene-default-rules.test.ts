@@ -1,7 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { withFunctionsService, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { withFunctionsService, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { SYSTEM_HOME_DOCK_FUNCTION_KEY } from "@molis-ai/molis-work-contracts/modules/functions";
 import { SYSTEM_INBOX_ADMIT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-feed";
@@ -16,6 +16,7 @@ import { DECLARED_RULE_OPTIONS, declaredRegistration, declaredRule, declaredScen
 import { openTestHome } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { isReadyToEvaluate } from "@molis-ai/molis-work-module-judgment-rules";
+import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
 const OPTIONS = DECLARED_RULE_OPTIONS, rule = declaredRule, scene = declaredScene, registration = declaredRegistration;
 
@@ -104,7 +105,7 @@ test("RAC-501 the keys the Host's own scenes declare are reserved: any other plu
   runtime.install({ definition: declaring("example_not_reserved"), deployment: "local" });
   assert.equal(repository.list().length, 1, "a key nobody owns installs");
   const owner = HOST_CODE_OWNERS.ruleKeyOwners().get(reserved[0]!)!;
-  runtime.install({ definition: registerHostCode(declaring(reserved[0]!, owner)), deployment: "local" });
+  runtime.install({ definition: preinstalled(declaring(reserved[0]!, owner)), deployment: "local" });
   assert.equal(repository.list().length, 2, "the key's owner, registered by the Host's own code, installs");
 });
 

@@ -1,4 +1,4 @@
-import { registerHostCode } from "@molis-ai/molis-work-app-local-host";
+
 import assert from "node:assert/strict";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -9,6 +9,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { person } from "./home-runtime.js";
 import { testPluginUuid } from "./plugin-uuids.js";
+import { preinstalled } from "./preinstalled-fixture.js";
 
 /** A Home plugin that asks `services.projects` through a real action; `declare: false` is one that never asked for the permission. */
 export function projectsProbe(name = "projectsprobe", declare = true) {
@@ -27,6 +28,6 @@ export function projectsProbe(name = "projectsprobe", declare = true) {
     } };
   return { id, definition, permissions, contexts, exist, client,
     /** The service is a platform service for a plugin of the Host's build, which holds every permission it declares; the fixture stands in for one. */
-    entry: () => ({ definition: registerHostCode(definition) }),
+    entry: () => ({ definition: preinstalled(definition) }),
     caller: () => person(permissions) };
 }

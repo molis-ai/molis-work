@@ -11,8 +11,9 @@ import { createDiffPlugin } from "@molis-ai/molis-work-plugin-diff";
 import { createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { PluginRuntime, SqlitePluginRuntimeRepository, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { existingPartitionPluginHost, openHomePluginStore, registerHostCode, HOST_CODE_OWNERS, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { existingPartitionPluginHost, openHomePluginStore, HOST_CODE_OWNERS, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
+import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
 for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restores an older Coding install (quarantined=${quarantined}) at the Host's version`, async () => {
   const root = await mkdtemp(path.join(tmpdir(), "compatible-recovery-http-"));
@@ -40,14 +41,14 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
     const oldRuntime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS, maxRecoveryAttempts: 1, assertPresentation: () => undefined });
     const currentDiff = createDiffPlugin();
     const diff = { ...currentDiff, manifest: { ...currentDiff.manifest } };
-    const diffInstall = oldRuntime.install({ definition: registerHostCode(diff), deployment: "local", grants: ["artifact:read"] }).install;
+    const diffInstall = oldRuntime.install({ definition: preinstalled(diff), deployment: "local", grants: ["artifact:read"] }).install;
     // A persisted install from before the port spelling was corrected. The old
     // spelling is no longer admitted for new installs by the current parser.
     const legacyDiff = JSON.parse(JSON.stringify(diff.manifest).replaceAll("git-changeset", "git_changeset"));
     repository.save({ ...diffInstall, manifest_digest: pluginManifestDigest(legacyDiff), execution: "sandbox" });
     const current = createCodingPlugin();
     const old = { ...current, async start(): Promise<never> { throw new Error("fixture startup failure"); }, manifest: { ...current.manifest, name: "Coding (earlier build)" } };
-    const installed = oldRuntime.install({ definition: registerHostCode(old), deployment: "local", grants: old.manifest.permissions.map(p => p.permission) }).install;
+    const installed = oldRuntime.install({ definition: preinstalled(old), deployment: "local", grants: old.manifest.permissions.map(p => p.permission) }).install;
     await assert.rejects(oldRuntime.start(installed.install_id), { code: "plugin.executor_failed", kind: "invalid", text_key: "workbench.project-plugin-stages.start-failed" });
     if (quarantined) await assert.rejects(oldRuntime.recover(installed.install_id), { code: "plugin.quarantined", kind: "invalid", text_key: "workbench.project-plugin-stages.quarantined" });
     repository.save({ ...repository.get(installed.install_id)!, execution: "sandbox" });

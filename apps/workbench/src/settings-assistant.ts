@@ -30,6 +30,7 @@ export function renderAssistantSettings({ projectId }: { readText(text: string):
           ${exceptRow("needs-decision", "workbench.settings-assistant.still-tell-me-when-i-need-decide", false)}
           ${exceptRow("reminder", "workbench.settings-assistant.still-tell-me-when-reminder-i-set-comes", true)}
           ${exceptRow("connection", "workbench.settings-assistant.still-tell-me-when-service-connection-needs-me", true)}
+          ${exceptRow("plugin", "workbench.settings-assistant.still-tell-me-when-plugin-no-longer-included", true)}
           <div class="mw-setting-open__actions">${renderButton({ label: text("workbench.settings-assistant.add-rule"), variant: "secondary", size: "sm", type: "submit" })}</div>` } })}
       </form>
       <form data-assistant-rule-pause>
@@ -40,6 +41,7 @@ export function renderAssistantSettings({ projectId }: { readText(text: string):
           </select>` })}
           ${exceptRow("failed", "workbench.settings-assistant.still-notify-failed-paused", true)}
           ${exceptRow("connection", "workbench.settings-assistant.still-tell-me-when-service-connection-needs-me", true)}
+          ${exceptRow("plugin", "workbench.settings-assistant.still-tell-me-when-plugin-no-longer-included", true)}
           <div class="mw-setting-open__actions">${renderButton({ label: text("workbench.settings-assistant.start-pause"), variant: "secondary", size: "sm", type: "submit" })}</div>` } })}
       </form>
       <p class="settings-form-error" data-assistant-rules-error role="alert" hidden></p>`,

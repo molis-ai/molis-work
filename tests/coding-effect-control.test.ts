@@ -6,7 +6,7 @@ import test from "node:test";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LocalHost, LocalProjectDatabase, createPluginPlatform, openHomePluginStore, partitionPluginScope, seedDemoBoard, DEMO_PROJECT_ID, hostDependencyCheck, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, LocalProjectDatabase, createPluginPlatform, openHomePluginStore, partitionPluginScope, seedDemoBoard, DEMO_PROJECT_ID, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { projectDirectories, withoutRoles } from "./fixtures/plugin-actions.js";
@@ -23,6 +23,7 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // W2-18-CODING-EFFECT-01: production action/route, Host capability bridge, SDK read and both owner stores.
 for (const output of ["report", "changeset", "plan"] as const) for (const stop of ["cancel", "revoke", "replace"] as const)
@@ -63,7 +64,7 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
     const platform = createPluginPlatform({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", db: store.db, artifacts, processItems, ui: new UiHost(), home: testPluginPlatformHome(home, () => undefined),
       actions: { registry, client, project_id: DEMO_PROJECT_ID }, dependencyCheck: hostDependencyCheck(local.client(reference)), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
       installDatabase: installs.db, partitionScope });
-    await platform.start([{ definition: registerHostCode(createCodingPlugin()), grants: ["search:read", "goals:read", "goals:write", "artifact:read", "artifact:write", "knowledge:read", "model:read", "storage:private", "workspace:read", "review:git-worktree", "review:git-integration"] }]);
+    await platform.start([preinstalledEntry(platform, createCodingPlugin())]);
     t.after(async () => { releaseRead(); await platform.closeCoordination(); for (const id of platform.supervisor.enabledPluginIds()) { const active = platform.supervisor.state(id); platform.supervisor.revoke(id); if (active?.install_id) await platform.runtime.stop(active.install_id); }
       await local.close(); permits.close(); await adapter.close(); store.close(); installs.db.close(); await rm(home, { recursive: true, force: true }); });
     const modelEndpoint = await loopbackModel(t, planningResponse({ title: "Fixture plan", steps: [{ title: "Read fixture", acceptance: "Keep source" }], blockers: [] }));

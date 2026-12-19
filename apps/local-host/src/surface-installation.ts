@@ -61,8 +61,8 @@ function installedActions(catalog: SurfaceInstallCatalog, candidate: PluginManif
     pending.delete(record.plugin_id);
     if (record.plugin_id === candidate.plugin_uuid) return [];
     const archived = manifest && hasRelease(manifest, record) ? manifest : readInstalledManifest(db, record);
-    // A plugin of the Host's build runs over its record at the build's Manifest whatever release the record holds (followHostBuild,
-    // docs/releases/POLICY.md §7), so its declared actions are the build's; a built-in release left by an earlier build is not refused.
+    // A preinstalled plugin's row runs the release's package once the Home is reconciled (129-6 ②), so its declared actions are the
+    // listed Manifest's; a row an earlier release left, not yet reconciled, is not refused.
     const storedPackage = hasStoredPackage(record);
     const followed = !storedPackage && shippedPartByManifestId(record.plugin_id) ? planned : undefined;
     const source = followed ?? (archived && hasRelease(archived, record) ? archived : planned && hasRelease(planned, record) ? planned : undefined);

@@ -66,6 +66,7 @@ export const ACTION_FIELD_CHOICE_KEYS = {
   "material": "workbench.assistant-choice.material",
   "reminder": "workbench.assistant-choice.reminder",
   "connection": "workbench.assistant-choice.connection",
+  "plugin": "workbench.assistant-choice.plugin",
 } as const;
 type ChoiceKey = (typeof ACTION_FIELD_CHOICE_KEYS)[keyof typeof ACTION_FIELD_CHOICE_KEYS];
 const choiceKeys = Object.values(ACTION_FIELD_CHOICE_KEYS);

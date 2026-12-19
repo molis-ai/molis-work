@@ -709,7 +709,7 @@ export function recordBuildMemberPermissions(service: LocalPermissionService, pr
   const scope = consentScope(projectId);
   const ops = pluginIds.flatMap(pluginId => {
     const member = directory.get(pluginId);
-    if (member?.source !== "builtin" || !member.confirmedGrants) return [];
+    if (!member?.preinstalled || !member.confirmedGrants) return [];
     return confirmedConsent({ plugin_uuid: member.plugin_id }, member.confirmedGrants, scope, scope, () => reachable(pluginId));
   });
   service.applySync({ principal: { kind: "human", entry: "workbench" }, project_id: projectId }, ops);

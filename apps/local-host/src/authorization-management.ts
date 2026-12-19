@@ -113,7 +113,7 @@ function grantTitle(ports: AuthorizationManagementPorts, grant: PermissionGrantR
   const manifest = installed?.manifest;
   const declared = manifest?.actions?.find(row => row.capability_id === action.capability_id && actionReachesAudience(row.action, "user"));
   if (!manifest || !declared) return action.capability_id;
-  const reader = installed.source === "builtin"
+  const reader = installed.preinstalled
     ? registeredBuiltinText(manifest)
     : installed.record ? registeredInstallationText(installed.record, ports.home) : null;
   return resolveManifestText(pluginTextOwner(manifest), declared.action.title, declared.action.title_text, manifestWordResolver(reader));

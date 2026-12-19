@@ -1,4 +1,4 @@
-import { pluginManifestDigest } from "./identity.js";
+import { freezeManifestWithDigest, pluginManifestDigest } from "./identity.js";
 import { isFrozenRegisteredManifest } from "./platform-definitions.js";
 import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -32,6 +32,18 @@ export function startRefusal(error: unknown): ActionError {
 }
 
 const validated = new WeakSet<PluginManifest>();
+
+/**
+ * Freezes a Manifest of the release's preinstalled list (129-6 ②) with the two things the application's build already worked out from it:
+ * its digest (`manifest_digest`) and that it is a valid Manifest (the build read each package with the Host's own reader, whose
+ * `parsePluginPackageManifest` runs `parsePluginManifest` on this very Manifest). Like the action schemas the build checked
+ * (`checked_schemas`), a Host neither computes nor checks them again; it trusts them as it trusts the application's other files. Only for
+ * that list: any other Manifest is checked when it is installed or started.
+ */
+export function freezeReleaseManifest(manifest: PluginManifest, digest: string): void {
+  freezeManifestWithDigest(manifest, digest);
+  if (isFrozenRegisteredManifest(manifest)) validated.add(manifest);
+}
 
 export function validateManifest(manifest: PluginManifest): void {
   const immutable = isFrozenRegisteredManifest(manifest);

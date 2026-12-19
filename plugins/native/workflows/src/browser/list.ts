@@ -66,7 +66,7 @@ export function drawList(page: WorkflowsPage) {
       const selected = ui.workflow?.workflow_id === flow.workflow_id;
       const runs = flow.instance_count ? uiText.text("workflows.list.run-count", { count: flow.instance_count }) + (flow.active_count ? " · " + uiText.text("workflows.list.active-count", { count: flow.active_count }) : "") : uiText.text("workflows.list.not-run");
       // A run under way shows as the platform's state ring beside the name (the count says how many where there is room for it).
-      const live = flow.active_count ? `<span class="wf-row__live" data-mw-state="doing" role="img" aria-label="${esc(uiText.text("workflows.list.active-count", { count: flow.active_count }))}"></span>` : "";
+      const live = flow.active_count ? `<span class="wf-row__live" data-mw-state="running" role="img" aria-label="${esc(uiText.text("workflows.list.active-count", { count: flow.active_count }))}"></span>` : "";
       const title = flow.title || uiText.text("workflows.flow.untitled");
       return `<button type="button" class="wf-row directory-list-row${selected ? " is-selected" : ""}" data-wf-open="${esc(flow.workflow_id)}" data-frame-asset-title="${esc(title)}"${selected ? ' aria-current="page"' : ""}>`
         + `<span class="wf-row__title"><span>${esc(title)}</span>${live}</span><span class="wf-row__chain" data-overflow-fade>${chainText(page, flow)}</span><span class="wf-row__meta">${esc(runs)}</span></button>`;

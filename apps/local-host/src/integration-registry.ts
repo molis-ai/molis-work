@@ -16,9 +16,9 @@ import {
   type SourcePresentation,
   type SourcePresentationInput,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { currentPluginInvocation, definitionOrigin, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { checkedSourcePresentation, checkedSourcePresentationInput, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { registeredByHost } from "./host-code-registration.js";
+import { isPreinstalledDefinition } from "./preinstalled-packages.js";
 import { builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import { preinstalledIcons } from "./preinstalled-packages.js";
 import { registeredBuiltinText } from "./ui-text-provider.js";
@@ -61,6 +61,8 @@ export interface McpServiceOwner {
   readonly install_id: string;
   readonly installation_generation: string;
   readonly method: PluginMcpMethodDeclaration;
+  /** The Home whose install table says which package the owner's installation runs (a product client asks it is the release's). */
+  readonly home?: string;
 }
 
 /** A package's instance in one partition: what it contributes, whether it still runs as the installation recorded, and what that installation holds. */
@@ -115,7 +117,7 @@ export class IntegrationRegistry {
   private readonly declarations: IntegrationDeclarations;
   private readonly registrations = new Map<string, Registration>();
 
-  constructor(options: { platform?: readonly PluginConnectionServiceDeclaration[] } = {}, home?: string) {
+  constructor(options: { platform?: readonly PluginConnectionServiceDeclaration[] } = {}, private readonly home?: string) {
     this.declarations = new IntegrationDeclarations(options.platform, home ? new HomeServices(home) : undefined);
   }
 
@@ -123,8 +125,9 @@ export class IntegrationRegistry {
   attach(instance: PackageInstance, reader: PluginLocaleReader | null = null, iconDataUris?: Readonly<Record<string, string>>): boolean {
     const { definition, installId, partitionId } = instance;
     const { manifest } = definition;
-    // S-75: only the definition registered by the Host carries its authorization.
-    const confirmed = registeredByHost(definitionOrigin(definition));
+    // S-75, S-104: only the release's own package of its UUID (its listed package and Manifest digests, in the extension process) carries
+    // its authorization, and may take over a service id the Home holds for it.
+    const confirmed = isPreinstalledDefinition(definition);
     if (!confirmed) this.assertFree(manifest);
     const id = manifest.plugin_uuid, held = this.registrations.get(id);
     const declared = JSON.stringify(manifest);
@@ -182,7 +185,8 @@ export class IntegrationRegistry {
   mcpOwner(serviceId: string): McpServiceOwner | undefined {
     const service = this.connectionService(serviceId);
     const method = service?.declaration.auth.methods.find(declaredMcpMethod);
-    return service && method ? { ...this.authOwner(service), method } : undefined;
+    if (!service || !method) return undefined;
+    return { ...this.authOwner(service), method, ...(this.home ? { home: this.home } : {}) };
   }
 
   private authOwner({ owner: plugin_id, generation, installId }: RegisteredConnectionService) {

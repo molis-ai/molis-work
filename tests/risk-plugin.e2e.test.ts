@@ -127,5 +127,6 @@ test("91B-2 Risk: the list stands still and steps back, a row opens behind, and 
   await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, sessionId);
   await stage.waitFor("document.querySelector('[data-rk-section=review] .rk-review [data-mw-state]')?.dataset.mwState === 'ready'");
   assert.match(await stage.evaluate<string>("document.querySelector('.rk-review-at').textContent"), /14:30/u);
-  assert.equal(await stage.evaluate(spinning), 0);
+  assert.equal(await stage.evaluate("document.querySelectorAll('[data-rk-section=review] svg[data-ring-family=running]').length"), 0,
+    "a scheduled review waits for its time; it does not spin");
 });

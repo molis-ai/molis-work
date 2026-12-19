@@ -565,7 +565,7 @@ Memory P2 部分排批（11-14 拟定；**2026-11-18 用户确认**，落点按[
 - ② **平台-插件彻底解耦与 22 场景统一 Opt-In Manifest 能力协议（2026-11-29 硬性架构要求，`SLIM-20`）**：
   - 平台在全部 **22 类**跨插件聚合与协作场景（`S01..S22`：首页聚合与刷新、全局搜索 `⌘K`、跨项目总览、主线与后台任务、快捷新建/拖放/命令面板、引用上下文/`@`提及、成果与文件导入导出、定时到期提醒、通知与未读徽标、设置面板、分屏/标签/深链/自定义图标/顶栏动作、助理发现与同名消歧、推送与同步、可选 `supersedes` 迁移、事件与精准失效、端口连线、放置搬运、工作终端、引导蓝图、判断验收、外部集成/本机工具、帮助/状态机/观测）中，**仅定义统一协议与基础设施原语（统一 `refresh` 动作/事件与精准作用域 `invalidate(target)`、游标分页 `{ cursor, page_size }`、二进制流式与 `BlobHandle` 旁路、外壳唯一 leader-elected 复用 SSE、Bucket C `C-01..C-12` 及 14 项真物理/DoS 安全底线 `L5-01..L5-14`）**；
   - 全部业务能力、自动刷新策略（`manual|event|interval|push`）与业务大小/条数/长度/载荷/速率限额主权 100% 归插件通过严格 Opt-In Manifest 自主声明与控制（清零 `RF-01..RF-57`/`GAP-1..GAP-8` 刷新轮询耦合、**241 项**平台越权业务限额 `L1..L4` 及 **`C1..C11`** 平台硬编码插件名/11 个 1-of-20 编译期私有注册钩子/SSR 静态白名单/51 EN + 28 ZH 语言包点名插件），严禁平台代码再硬编码具体插件名、私有接线钩子、固定轮询或静默业务截断，插件开发规范与 Plugin Studio `Advanced Settings` 同步适配。
-- ③ **插件彻底大一统（1 套逻辑、0 特殊分叉、仅展示层可选 `official` 标签）＋ Plugin Studio 重塑为特化 Coding Agent**：
+- ③ **插件彻底大一统（1 套逻辑、0 特殊分叉、仅展示层可选 `official` 标签）＋ Plugin Studio 重塑为特化 Coding Agent**（覆写 12-18：`official` 标签已删，AI 与界面不再区分官方插件，见 [129.md「用户已定」](batches/129.md#batch-129-design)）：
   - 100% 删除运行期/安装期签名、Ed25519、发布者公钥、信任分级与吊销体系（签名属未来插件市场独立服务，删 16 整文件 + 47 文件剥离 + 2 表 + 10 错误码 + 5 动作 + 4 CLI + 99 三语词条 + 11 `S-*.md` + 24 专测）；
   - **撤销原 `D-65` 并入 `molis-work.db`**，改为全员有状态插件统一独立分库 `<partition>/libraries/<plugin_uuid>.db` + `WAL + NORMAL` + 懒打开连接池，将最后 6 个遗留插件（`goals`/`feed`/`coding`/`schedule`/`risk`/`inbox`）迁出 `molis-work.db`，彻底删除 `databases.project`/`databases.home` 与双套宿主，仅留唯一 `PartitionPluginHost`；
   - **统一单扩展进程（A1，VS Code `ExtensionHost` 模式）**，废止双轨执行与原 `D-67` 内置同进程特例，整删 `packages/plugin-sandbox` macOS-only Seatbelt 与 4,232L 重复 `installed-*` 宿主；
@@ -574,7 +574,7 @@ Memory P2 部分排批（11-14 拟定；**2026-11-18 用户确认**，落点按[
 - ④ **取消插件/Skill/Character 版本号与冗余 Schema 校验 ＋ 唯一 UUID 身份 ＋ 同名交 AI 判断 ＋ 按修改权限防乱改 ＋ 可选轻量迁移工具**：
   - 删除 8 个插件升级文件 + 22 个休眠 Home/SQLite 升级连续性文件 + 重型 `home-restore` 日志引擎（精简为 ~350L 热备/APFS 克隆）+ `tooling/versions.json`/5 版本脚本/2,270 处 `/* @version */` + 运行时 `output_schema`/938 处 `additionalProperties: false`/`@1` 后缀 + 50 份版本测试 + 24 份 `upgrade-continuity`/`S-upgrade-*` 文档；
   - **彻底去除 Skill 与 Character（角色）的版本概念，永远只留用最新版**（拆除 `modules/characters/` 多版本发布/历史版/回退/双版本号、Skill 递增整数版号链及 Prologue `skill/`/`character/` `id@version` 强制版号，防乱改统一交由 `UnifiedPermissionService` 配置「谁能修改」——默认仅本人或显式授权主体可改，未授权插件/模型只读不可擅改）；
-  - 插件 6 套标识坍缩为唯一 `plugin_uuid`、允许插件同名，`CapabilityRegistry` 含 `plugin_uuid`、清 14 处 `found !== "one"` 硬失败、`find-capabilities` 取消 8 条截断完整返回 `{ plugin_uuid, name, official, summary, capabilities }` 交 AI 判断；
+  - 插件 6 套标识坍缩为唯一 `plugin_uuid`、允许插件同名，`CapabilityRegistry` 含 `plugin_uuid`、清 14 处 `found !== "one"` 硬失败、`find-capabilities` 取消 8 条截断完整返回 `{ plugin_uuid, name, official, summary, capabilities }` 交 AI 判断（覆写 12-18：返回里不再有 `official`，见 [129.md「用户已定」](batches/129.md#batch-129-design)）；
   - 插件升级 = 新插件，仅当新插件主动声明 `supersedes: <旧 uuid>` 时提供轻量可选迁移工具包（受控只读旧分库 + 可选一键继承旧权限），旧库留作备份。
 - ⑤ **默认长期授权 ＋ 域内跨能力默认放行（`via: "scope_default"`）＋ 跨空间极简（个人空间特例）＋ 卸载重装不清理 ＋ 行为即授权 ＋ 跨时间收口 `UnifiedPermissionService` ＋ 目录两层模型**：
   - 所有授权按稳定 `(scope, subjectKey, capability)`（插件键 `plugin:<plugin_uuid>`）持久化存储，寿命仅二元——**默认 `permanent`（跨重启/升级/切分支/工作树变动/卸载与清数据卸载后重装均绝不清理，仅手动撤销失效）** 与显式 **`once`（仅本次）**；
@@ -597,7 +597,7 @@ Memory P2 部分排批（11-14 拟定；**2026-11-18 用户确认**，落点按[
 **2026-11-29 用户补充裁决（修订本决定对应条款，细则见总规范）**：
 - ① 登录仍为必需，撤回 `BLIND-09` 免登录方案，保留已登录后断网或登录过期不锁本机数据（`BLIND-10`）；
 - ② `D-13` 修订为在个人空间「空间配置」勾选即长期授权、双向生效、不再按次询问；
-- ③ 外部插件直接使用本机文件或网络须在 Manifest 声明并在安装时征得一次同意，`official` 与官方 UUID 只认自带清单，外来包撞上已装插件身份时问一次替换；
+- ③ 外部插件直接使用本机文件或网络须在 Manifest 声明并在安装时征得一次同意，`official` 与官方 UUID 只认自带清单（覆写 12-18：`official` 已删，官方 UUID 仍只认发行版的预装清单，见 [129.md「用户已定」](batches/129.md#batch-129-design)），外来包撞上已装插件身份时问一次替换；
 - ④ 施工上先合 `113-3A` 合同与身份先行，先后见总规范 §7.1；
 - ⑤ 判断规则与 Skill、Character 一样去掉草稿/发布双轨，保存即生效、只留最新版，修改权同走「谁能修改」；
 - ⑥ 代码复查补漏 `SUP-01` ～ `SUP-11` 并入对应子项（总规范 §5.8）；

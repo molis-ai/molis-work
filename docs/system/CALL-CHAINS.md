@@ -338,7 +338,7 @@ Host 落正文前等 Feed 把引用写进运行记录并登记持有。提交时
 
 - 升级只覆盖程序本体；开发前阶段零迁移、零兼容：4 个统一 Home SQLite 块与分区库统一采用幂等 `CREATE TABLE IF NOT EXISTS` 建表，不再保留运行期版本拒开或升级引擎；不兼容的旧开发 Home 直接删除并干净重建（见 [CONTRACT-CHANGES.md](CONTRACT-CHANGES.md) 与 [CHECKLIST.md 第 4 节](../releases/CHECKLIST.md#4-真实-home搬开后干净重建)）。
 - 步骤 8 的 CLI 在无常驻宿主时作为受限进程内执行例外，登记在 §10（旧 `demo create` / `demo remove` CLI 命令已删除）。
-- 插件本身的替换是链 4 的第 10 行（插件没有版本号；升级插件就是装一个新插件、新 UUID）。随 Host 带来的 Runtime 内置插件在 Host 启动时跟随当前构建清单，授权与其他插件同一规则：安装即授权、长期有效，卸载与重装绝不清理统一权限服务里的授权（[POLICY.md](../releases/POLICY.md) 第 7.8 节）；其余的内容替换经本人确认预览后执行。
+- 插件本身的替换是链 4 的第 10 行（插件没有版本号；升级插件就是装一个新插件、新 UUID）。随应用预装的插件在 Host 打开 Home 时按发行版的预装清单对账（装上、换包或保持卸载），授权与其他插件同一规则：安装即授权、长期有效，卸载与重装绝不清理统一权限服务里的授权（[POLICY.md](../releases/POLICY.md) 第 7.8 节）；其余的内容替换经本人确认预览后执行。
 - `installMolisWorkHome` 不清理旧版本的发行目录；新版本只是另起 `{home}/releases/<版本>` 并改写启动器。
 - 整个 Home 的备份与恢复已实现：`molis-work home snapshot`（Host 运行时经 Host 在线、否则在 Home 写锁下离线）、`molis-work home restore`（只离线、要求 Home 独占写锁，换下来的原内容放 `<Home>/restore-originals-<op>`，不再有旧 `--recover` / `recovery_required` 锁引擎）与 `molis-work home originals` 在 `apps/local-host/src/home-backup.ts`，按目录整体复制；步骤 10 的 `uninstall --purge-user-data` 亦按 `homeStores()` 登记覆盖所有库与目录，并按目录与项目数确认。
 - 本地插件包安装已实现：`molis-work plugin` 提供四条命令 `create`、`dev`、`pack`、`install`（`tooling/plugin-cli/src/cli.ts`，无独立 `validate` / `pack-content` / `pack-bundled` / `sign`），设置页亦经 `plugins.install.preview` 与 `plugins.install.confirm` 按插件 UUID 和整包摘要识别内容（外部代码包同样支持装入个人空间 `projects/personal/`，带全项目运行提示）。有变化时由本人确认替换，代码全部运行在统一的 `ExtensionHost` 扩展进程（`execution: "sandbox"`）中。

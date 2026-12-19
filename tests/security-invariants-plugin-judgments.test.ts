@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionReference, type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, DEMO_PROJECT_ID, HOME_DATABASE_TABLES, LocalProjectDatabase, partitionPluginScope, seedDemoBoard, withFunctionsService, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, HOME_DATABASE_TABLES, LocalProjectDatabase, partitionPluginScope, seedDemoBoard, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
 import { ensureStorageSpace, forgetHomeProject } from "@molis-ai/molis-work-storage";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { createFeedSceneRuntime, feedCaptureScene, feedCaptureSubjectRevision, type FeedApplication, type FeedItemRecord } from "@molis-ai/molis-work-plugin-feed";
@@ -15,6 +15,7 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
 // S-90 (PG-032 P2): a plugin reads and records the judgments of the scenes its own Manifest declares only through `services.judgments`,
 // in the project of the call, from a call that may write; the function key is the platform's; a cancelled, revoked or stopped call
@@ -147,7 +148,7 @@ async function platform(t: TestContext) {
   const ungranted = probe("judgeungranted", { grants: [] }), sceneless = probe("judgesceneless", { scene: false });
   const all = [main, other, lean, readonly, ungranted, sceneless];
   for (const item of all) {
-    const started = await makePlatform(item).start([{ definition: registerHostCode(item.definition) }]);
+    const started = await makePlatform(item).start([{ definition: preinstalled(item.definition) }]);
     assert.deepEqual([...started.running], [item.id], JSON.stringify(started));
   }
   actions.registry.registerProvider({ provider: { provider_id: "system-judgments", title: "判断", kind: "system" }, definitions: [judgment, failing],
@@ -161,7 +162,7 @@ async function platform(t: TestContext) {
   const installOf = (item: Probe) => runtimeOf(item).list().find(entry => entry.plugin_id === item.id)!.install_id;
   const add = async (item: Probe) => {
     const running = makePlatform(item);
-    const { install } = running.runtime.install({ definition: registerHostCode(item.definition), deployment: "local", grants: item.definition.manifest.permissions.map(entry => entry.permission) });
+    const { install } = running.runtime.install({ definition: preinstalled(item.definition), deployment: "local", grants: item.definition.manifest.permissions.map(entry => entry.permission) });
     await running.runtime.start(install.install_id);
     return install.install_id;
   };
@@ -391,7 +392,7 @@ test("RAC-851 S-90 uninstalling the plugin deletes its judgments with its data, 
   await env.runtimeOf(env.main).stop(mine);
   await env.runtimeOf(env.main).uninstall(mine, { retain_private_data: true });
   assert.deepEqual(remaining(), all, "kept data keeps the rows");
-  env.runtimeOf(env.main).install({ definition: registerHostCode(env.main.definition), deployment: "local" });
+  env.runtimeOf(env.main).install({ definition: preinstalled(env.main.definition), deployment: "local" });
   assert.deepEqual(remaining(), all, "reinstalling the same UUID adopts its retained judgments");
   // An uninstall that does not keep the data deletes this project's rows of that installation, not another project's, the Host's or another plugin's.
   await env.runtimeOf(env.other).stop(theirs);

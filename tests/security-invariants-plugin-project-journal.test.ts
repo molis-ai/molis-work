@@ -8,7 +8,7 @@ import { ActionError, type ActionCallContext, type ActionDefinition } from "@mol
 import type {
   PluginDatabaseDeclaration, PluginDatabaseTransaction, PluginDefinition, PluginHostServices, PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openPartitionPluginDatabase, partitionPluginScope, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openPartitionPluginDatabase, partitionPluginScope, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { ensureStorageSpace, LocalSqliteJournal, openHomeSqliteFile } from "@molis-ai/molis-work-storage";
@@ -16,6 +16,7 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // S-63 (PG-094 S9-0): a plugin reaches the project's journal (the events and the idempotency records of its actions) only through
 // `services.project_database.journal`, which asks, on every call, what a statement of its own tables asks: the grants, and the
@@ -119,7 +120,7 @@ async function platform(t: TestContext) {
       home: testPluginPlatformHome(home, () => null),
       partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, item.id, item.id) });
     platforms.set(item.id, running);
-    const started = await running.start([{ definition: registerHostCode(item.definition) }]);
+    const started = await running.start([preinstalledEntry(running, item.definition)]);
     assert.deepEqual([...started.running], [item.id], JSON.stringify(started));
     ownDbs.set(item.short, openHomeSqliteFile(partitionPluginScope(home, DEMO_PROJECT_ID, item.id, item.id).libraryPath()));
   }

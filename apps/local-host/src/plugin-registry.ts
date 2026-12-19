@@ -3,12 +3,11 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import type { HostSurfaceRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { SHELF_SURFACE, type HostSurface } from "./host-surface-list.js";
 import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
-import { freezeCatalogActions } from "@molis-ai/molis-work-kernel";
-import { freezeCatalogManifest, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { activeReleaseProfile } from "./active-release-profile.js";
 import { defaultProjectPluginUuids } from "./release-profile.js";
 import { platformSurface } from "@molis-ai/molis-work-ui-host";
-import { readPreinstalledList, type PreinstalledDeclaration } from "./preinstalled-packages.js";
+import { PREINSTALLED_LIST, type PreinstalledDeclaration } from "./preinstalled-packages.js";
 
 /**
  * A plugin the release preinstalls, as its list names it (`preinstalled-packages.ts`): its Manifest and the package it ships in. No plugin
@@ -16,12 +15,7 @@ import { readPreinstalledList, type PreinstalledDeclaration } from "./preinstall
  */
 export type ProjectRuntimeDeclaration = PreinstalledDeclaration;
 
-export const PLATFORM_PLUGIN_REGISTRATIONS: readonly ProjectRuntimeDeclaration[] = readPreinstalledList().map(({ checked_schemas, ...entry }) => {
-  const { manifest } = entry;
-  freezeCatalogManifest(manifest);
-  if (manifest.actions) freezeCatalogActions(manifest.actions, checked_schemas);
-  return entry;
-});
+export const PLATFORM_PLUGIN_REGISTRATIONS: readonly ProjectRuntimeDeclaration[] = PREINSTALLED_LIST;
 
 /** A declaration the build ships: a catalog plugin's registration, or the platform part the Host mounts (Shelf, 44B, 113-4). */
 export type ShippedPart = ProjectRuntimeDeclaration | HostSurface;

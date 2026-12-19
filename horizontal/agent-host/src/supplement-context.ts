@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { AgentInputSend } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { AgentExecutionReminderFacts } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { fencedMaterialText, type OwnedPrompt, type PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { agentErrors } from "./errors.js";
@@ -15,6 +16,8 @@ export interface SupplementContext {
   readonly roles?: readonly PromptUse[];
   readonly named: readonly SkillSelection[];
   readonly categories: readonly string[];
+  /** A platform reminder (62-4B-1f): which one and the facts it was given on, so a page says so without reading the model's wording. */
+  readonly reminder?: AgentExecutionReminderFacts;
 }
 type Marked = AgentInputSend & { [mark]?: SupplementContext };
 

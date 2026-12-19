@@ -1,4 +1,5 @@
 import { ASSISTANT_BUDGET_SETTING, assistantBudgetSchema } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { AGENT_EXECUTION_REMINDERS_SCHEMA, AGENT_EXECUTION_REMINDERS_SETTING } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { MODEL_FALLBACK_SCHEMA, MODEL_FALLBACK_SETTING, MODEL_IDLE_SETTING, MODEL_IDLE_MINUTES_SCHEMA } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -27,6 +28,9 @@ const declaration: SettingsDeclaration = {
       schema: MODEL_IDLE_MINUTES_SCHEMA },
     { key: MODEL_FALLBACK_SETTING, title: { key: "workbench.settings-models.fallback" }, summary: { key: "workbench.settings-models.fallback-effect" },
       layers: ["personal"], consequence: ["external", "cost"], schema: MODEL_FALLBACK_SCHEMA },
+    // One set of switches for every Agent's rounds (62-4B-1f); the repeat notice takes effect when the Home next starts its runtime.
+    { key: AGENT_EXECUTION_REMINDERS_SETTING, title: { key: "workbench.settings-assistant.execution-reminders" }, layers: ["personal"],
+      schema: AGENT_EXECUTION_REMINDERS_SCHEMA },
   ],
   read: { capability_id: assistantSettingActions.read.capability_id },
   write: { capability_id: assistantSettingActions.write.capability_id },

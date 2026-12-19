@@ -6,7 +6,8 @@ import { resolveEffectiveSetting, type SettingSnapshot, type SettingsOwnerScope,
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import { DEFAULT_MODEL_IDLE_MINUTES, MODEL_FALLBACK_SETTING, MODEL_IDLE_SETTING, isModelFallbackSetting, type ModelFallbackSelection } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { assistantErrors } from "./assistant-errors.js";
-import { LOOKBACK_DEFAULT, LOOKBACK_KEY, lookbackHours, modelIdleMinutes } from "./assistant-setting-values.js";
+import { AGENT_EXECUTION_REMINDERS_SETTING, DEFAULT_AGENT_EXECUTION_REMINDERS, type AgentExecutionReminders } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
+import { LOOKBACK_DEFAULT, LOOKBACK_KEY, executionReminders, lookbackHours, modelIdleMinutes } from "./assistant-setting-values.js";
 import { defaultReportSchedule, REPORT_SCHEDULE_KEY, validateReportSchedule } from "./assistant-report-preference.js";
 
 function checkedBudgets(value: unknown) {
@@ -19,7 +20,8 @@ function checkedFallback(value: unknown) {
   return value;
 }
 
-const names = new Map([[ASSISTANT_BUDGET_SETTING, "budgets"], [LOOKBACK_KEY, "lookback"], [REPORT_SCHEDULE_KEY, "report_schedule"], [MODEL_IDLE_SETTING, "model_idle_minutes"], [MODEL_FALLBACK_SETTING, "model_fallback"]]);
+const names = new Map([[ASSISTANT_BUDGET_SETTING, "budgets"], [LOOKBACK_KEY, "lookback"], [REPORT_SCHEDULE_KEY, "report_schedule"], [MODEL_IDLE_SETTING, "model_idle_minutes"], [MODEL_FALLBACK_SETTING, "model_fallback"],
+  [AGENT_EXECUTION_REMINDERS_SETTING, "execution_reminders"]]);
 
 export const assistantReceiptPrefix = (projectId: string | null) => "preferences/receipt/" + JSON.stringify(projectId) + "/";
 
@@ -64,6 +66,13 @@ export class AssistantSettingRecords {
     return modelIdleMinutes(effective.value);
   }
 
+  /** The person's execution reminder switches, for every Agent of the Home (62-4B-1f). */
+  executionReminders(actor: string): AgentExecutionReminders {
+    const effective = resolveEffectiveSetting(this.read(actor, [AGENT_EXECUTION_REMINDERS_SETTING])[0]!);
+    if (effective.state !== "ok") throw assistantErrors.state("Cannot read the stored assistant preference", { key: "common.error.conflict" });
+    return executionReminders(effective.value);
+  }
+
   /** The person's backup for their default text model, or null when it is off. */
   modelFallback(actor: string): ModelFallbackSelection | null {
     const effective = resolveEffectiveSetting(this.read(actor, [MODEL_FALLBACK_SETTING])[0]!);
@@ -84,13 +93,15 @@ export class AssistantSettingRecords {
     const row = this.row(actor, name), revision = String(row?.revision ?? 0);
     const observed = { key, revision, layer_revisions: { personal: revision } };
     const fallback = key === ASSISTANT_BUDGET_SETTING ? DEFAULT_ASSISTANT_BUDGETS : key === REPORT_SCHEDULE_KEY ? defaultReportSchedule()
-      : key === MODEL_IDLE_SETTING ? DEFAULT_MODEL_IDLE_MINUTES : key === MODEL_FALLBACK_SETTING ? {} : LOOKBACK_DEFAULT;
+      : key === MODEL_IDLE_SETTING ? DEFAULT_MODEL_IDLE_MINUTES : key === MODEL_FALLBACK_SETTING ? {}
+      : key === AGENT_EXECUTION_REMINDERS_SETTING ? structuredClone(DEFAULT_AGENT_EXECUTION_REMINDERS) : LOOKBACK_DEFAULT;
     if (!row || this.get(actor, "inherited/" + name) === revision) return { ...observed, state: "ok", layers: { provider_default: fallback } };
     try {
       const value: JsonValue = JSON.parse(String(row.value));
       if (key === ASSISTANT_BUDGET_SETTING) checkedBudgets(value);
       if (key === MODEL_IDLE_SETTING) modelIdleMinutes(value);
       if (key === MODEL_FALLBACK_SETTING) checkedFallback(value);
+      if (key === AGENT_EXECUTION_REMINDERS_SETTING) executionReminders(value);
       if (key === LOOKBACK_KEY) lookbackHours(value);
       if (key === REPORT_SCHEDULE_KEY) validateReportSchedule(value);
       return { ...observed, state: "ok", layers: { provider_default: fallback, personal: value } };
@@ -121,6 +132,8 @@ export class AssistantSettingRecords {
           encoded = String("set" in change ? modelIdleMinutes(value) : DEFAULT_MODEL_IDLE_MINUTES);
         } else if (key === MODEL_FALLBACK_SETTING) {
           encoded = JSON.stringify("set" in change ? checkedFallback(value) : {});
+        } else if (key === AGENT_EXECUTION_REMINDERS_SETTING) {
+          encoded = JSON.stringify("set" in change ? executionReminders(value) : DEFAULT_AGENT_EXECUTION_REMINDERS);
         } else {
           if ("set" in change) lookbackHours(value);
           encoded = JSON.stringify(value ?? LOOKBACK_DEFAULT);

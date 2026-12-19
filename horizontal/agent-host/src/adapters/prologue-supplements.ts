@@ -17,16 +17,19 @@ export async function stageSupplement(store: SessionIndexStore, session: string,
   });
 }
 
-type NoticeControl = { steer(input: { source: "app"; text: string; key: string }): Promise<unknown> };
+type NoticeControl = { steer(input: { source: "app"; text: string; key: string }): Promise<{ steerId: string }> };
 
-/** An internal notification is an app input, subject to the same acceptance and dispatch rules as a supplement. */
+/**
+ * An internal notification is an app input, subject to the same acceptance and dispatch rules as a supplement. A platform reminder
+ * keeps which one it is and its facts with the Host's record of the input, for the run view. Answers the id the round took it under.
+ */
 export function steerNotice(store: SessionIndexStore, session: string, control: NoticeControl, check: () => void) {
-  return async (text: string, prompt: OwnedPrompt) => {
+  return async (text: string, prompt: OwnedPrompt, reminder?: SupplementContext["reminder"]) => {
     const input = hostSupplement({ text }, [prompt, MATERIALS_NOTICE]);
     const key = input.key!;
-    await stageSupplement(store, session, supplementIdentity(key, text), supplementContext(input)!, check);
+    await stageSupplement(store, session, supplementIdentity(key, text), { ...supplementContext(input)!, ...(reminder ? { reminder: structuredClone(reminder) } : {}) }, check);
     check();
-    await control.steer({ source: "app", text, key });
+    return (await control.steer({ source: "app", text, key })).steerId;
   };
 }
 

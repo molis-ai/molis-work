@@ -2572,6 +2572,8 @@
     "workbench.personal-tasks.another-plugin": "その他のプラグイン",
     "workbench.import.importing-count-name-recognizing-text-takes-moment": "インポート中 {at} / {count}：{name}（文字認識に少し時間がかかります）",
     "workbench.import.warning-media-original-only": "音声・動画は原本のみ保存し、文字起こしはしません。AI アシスタントにはファイル名だけが見えます。",
+    "workbench.settings-assistant.execution-reminders": "実行中のリマインダー",
+    "workbench.settings-assistant.execution-reminders-invalid": "実行中のリマインダーの設定が不完全か、範囲外の値です。",
     "workbench.settings-assistant.report-schedule": "個人レポートのスケジュール",
     "workbench.settings-assistant.report-effect": "準備する日時を設定します。自動生成には別途依頼が必要です。",
     "workbench.settings-assistant.report-enabled": "このレポートスケジュールを使う",

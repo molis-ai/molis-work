@@ -33,12 +33,28 @@ export type AgentRunControl =
 
 export type AgentTurnKind = "user" | "assistant" | "system" | "notice";
 
+/** Notices another session's input or a subtask stood for: every page that shows a conversation words these. */
+export const AGENT_PEER_NOTICES = ["peer-update", "subagent-input", "task-unavailable"] as const;
+export type AgentPeerNotice = typeof AGENT_PEER_NOTICES[number];
+/** The platform's own notices (62-4B-1f), each with its structured facts on the turn; a page that does not word them yet leaves them out. */
+export type AgentPlatformNotice = "repeat" | "execution-reminder";
+export const isAgentPeerNotice = (notice: AgentPeerNotice | AgentPlatformNotice | undefined): notice is AgentPeerNotice =>
+  (AGENT_PEER_NOTICES as readonly string[]).includes(notice ?? "");
+
 export interface AgentTurnView {
   turn_id: string;
   kind: AgentTurnKind;
   text: string;
-  /** Localized presentation for an empty notice only; never authorship, authority or a model instruction. */
-  notice?: "peer-update" | "subagent-input" | "task-unavailable";
+  /**
+   * Localized presentation for an empty notice only; never authorship, authority or a model instruction. `repeat`: the runtime noted
+   * that the round keeps repeating itself (`repeat`); `execution-reminder`: the platform reminded the round of something it did
+   * (`reminder`, 62-4B-1f).
+   */
+  notice?: AgentPeerNotice | AgentPlatformNotice;
+  /** With `notice: "repeat"`: what repeated and how many times in a row, as the runtime counted it. No tool name or arguments. */
+  repeat?: { kind: "repeated-errors" | "repeated-calls" | "repeated-text"; count: number };
+  /** With `notice: "execution-reminder"`: which reminder and the Host's facts it was given on; its English wording is not repeated here. */
+  reminder?: import("./agent-execution-reminders.js").AgentExecutionReminderFacts;
   /** An empty update from the recipient session itself, verified against the original envelope. */
   self_update?: true;
   /** This notice is a verified report for a subagent activity in this run. Its text is the original report. */

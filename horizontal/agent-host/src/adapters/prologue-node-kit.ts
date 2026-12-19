@@ -40,6 +40,11 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   budgets?: AssistantBudgets;
   /** Reads the personal model-stream idle setting when a round starts. */
   modelIdleMinutes?(): number | undefined;
+  /**
+   * Reads the person's execution reminder switches (`agent.execution_reminders`, 62-4B-1f): once when the runtime is created, for the
+   * runtime's own repeat notices, and once when each round starts, for the platform's reminders. Absent: every switch at its default.
+   */
+  executionReminders?(): import("@molis-ai/molis-work-contracts/services/agent-execution-reminders").AgentExecutionReminders | undefined;
   /** App taxonomy and live memory authority; absent means memory is unavailable. */
   memory?: import("./prologue-memory-authority.js").PrologueMemoryOptions;
   /** Optional cross-task source selection before a full snapshot, subject to the SDK's session and memory policy. */
@@ -124,7 +129,9 @@ export interface RoundState {
   readonly heldSteps: Set<string>;
   readonly actionControllers: Map<string, AbortController>;
   readonly runRoots: Map<string, ExactRef<"authorized-root">>;
-  readonly activeRuns: Map<string, { readonly selectPrompt?: import("../model-dispatch.js").SelectPrompt; live(): boolean; assertAuthority(): void; steer(text: string, prompt: import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt): Promise<void>;
+  readonly activeRuns: Map<string, { readonly selectPrompt?: import("../model-dispatch.js").SelectPrompt; live(): boolean; assertAuthority(): void;
+    /** The Host's own note at the conversation's tail, as an app input; a platform reminder carries its facts. Answers the id the round took it under. */
+    steer(text: string, prompt: import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt, reminder?: import("@molis-ai/molis-work-contracts/services/agent-execution-reminders").AgentExecutionReminderFacts): Promise<string>;
     usePolicy?(id: string, assertCurrent: () => void): void; useExact?(id: string, control: ReviewDecisionControl): void;
     stop?(): Promise<void>; readonly policy?: PolicySnapshot; readonly work?: PrologueWorkDelegation; readonly workSelection?: boolean; readonly mcp?: RoundMcp;
     readonly checkGoal?: import("./prologue-goals.js").GoalCheck;

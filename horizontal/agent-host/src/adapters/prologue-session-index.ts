@@ -84,6 +84,11 @@ export interface SessionIndex {
     write_checks?: Record<string, AgentWriteCheckNote> }>;
   /** Host context only, without a second copy of the person's input, credentials or account labels. */
   supplements?: Record<string, SupplementContext>;
+  /**
+   * Each file this session's rounds wrote, by its path in the round's directory, as the last write left it: its length and SHA-256,
+   * and how many writes in a row only appended to it (62-4B-1f living-document reminder). Sizes and digests only, never contents.
+   */
+  living_documents?: Record<string, { bytes: number; digest: string; appends: number }>;
   rewinds?: PrologueRewindIntent[];
   /** The SDK purge decision, kept before the purge starts so a purge cut short is finished with the same one (prologue-session-purge.ts). */
   purge_preview?: PurgePreview;

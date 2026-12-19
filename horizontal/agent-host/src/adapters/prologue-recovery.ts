@@ -1,5 +1,6 @@
 import { originalInputOf } from "./prologue-original-inputs.js";
 import { projectPeerNotice } from "./prologue-peer-notices.js";
+import { projectReminder } from "./prologue-execution-reminders.js";
 import { readSdkRunEvents } from "./prologue-run-events.js";
 import type { QueuedInput, Runtime } from "@prologue/sdk";
 import type { AgentRecoveryReport, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -144,7 +145,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
         ...(uncertainRuns.has(attempt.run_id) ? { uncertain_effect: true as const } : {}),
         ...(!ref ? { original_questions: pendingQuestions.filter(pending => pending.origin?.run === attempt.run_id).map(pending => ({ pending_id: pending.ref.id, pending_revision: pending.ref.revision, kind: pending.kind, why: pending.why })) } : {}),
         events: (await readSdkRunEvents(session, attempt.run_id, terminal))
-          .map(event => projectPeerNotice(runtime, session.ref, event)) });
+          .map(event => projectReminder(sessionIndex, id, projectPeerNotice(runtime, session.ref, event))) });
     }
     deps.state.sessions.set(id, index.ref);
     return { title: index.title, owner: index.owner, runs, ...(index.continues ? { continues: index.continues } : {}), ...(index.forked_from ? { forked_from: index.forked_from } : {}),

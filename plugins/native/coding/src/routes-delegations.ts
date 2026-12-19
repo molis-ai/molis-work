@@ -1,3 +1,4 @@
+import { codingRouteActions } from "./route-actions.js";
 import { readCodingChangeSet } from "./changeset.js";
 import { DELEGATION_ENDED, DELEGATION_STATE_KEY, type DelegationState } from "./cooperation.js";
 import { dispatchCodingDelegation } from "./delegation-dispatch.js";
@@ -165,7 +166,8 @@ const ROUTES: RouteMaker[] = [
       if (DELEGATION_ENDED.includes(view.state)) return lateOnly(actions, record.runtime_id, letter, view.state, "delivery-sent", note);
       if (view.deliveries.some(delivery => delivery.state === "sent")) throw codingErrors.invalid("Previous delivery is awaiting a decision", { key: "coding.server.delivery-pending" });
       let artifact, title;
-      if (kind === "report") { const saved = await roundReport(a, record, runId, true, beforeWrite); if (!saved.reference) throw codingErrors.invalid("Round has no fixed report", { key: "coding.server.report-not-fixed" }); artifact = saved.reference; title = saved.report.title; }
+      // The report is saved through Coding's own save action: keeping a version waits on its bytes, which a call of that action may do.
+      if (kind === "report") { const saved = await actions.invoke(codingRouteActions["coding.save-report"]!.definition, { session_id: record.session_id, run_id: runId }) as Awaited<ReturnType<typeof roundReport>>; if (!saved.reference) throw codingErrors.invalid("Round has no fixed report", { key: "coding.server.report-not-fixed" }); artifact = saved.reference; title = saved.report.title; }
       else { const saved = readCodingChangeSet(context, record.session_id, runId); if (!saved) throw codingErrors.invalid("Delivery requires a fixed change set", { key: "coding.server.fix-change-first" }); artifact = saved.reference; title = "固定变更"; }
       const reply = await actions.invoke(agent.sendPeopleMessage, [record.runtime_id, { from_session: mine, to_session: letter.from_session, kind: "reply", in_reply_to: letter.message_id,
         body: JSON.stringify({ kind, run_id: runId, title, note }), attachments: [asAttachment(artifact)], ttl_ms: DELEGATION_TTL_MS }]);

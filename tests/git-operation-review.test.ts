@@ -67,7 +67,7 @@ test("QEA-21 review choices follow current owner facts without writing decisions
   assert.equal(effects, 1);
   const cancelled = { ...request, reference: { ...request.reference, id: "cancelled", owner: { ...request.reference.owner, install_id: "next" } }, review_id: "cancelled" };
   queue.request(cancelled, { plugin_id: request.plugin_id, install_id: "next", kind: "git-operation", holds: () => held });
-  queue.cancel(cancelled.review_id, "Stopped by owner");
+  queue.cancel(cancelled.review_id, { code: "actions.cancelled", text_key: "common.workspaces.cancelled" });
   assert.equal((await queue.decisions(cancelled.review_id)).approve.available, false);
   assert.equal((await queue.decisions(cancelled.review_id)).reject.available, false);
 });

@@ -12,7 +12,7 @@ import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { AgentHost, createPrologueNodeAdapter, RUN_PROMPTS } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import vm from "node:vm";
-import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { STOPPED_ROUND_MATERIAL_PREFIX, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQueuedInput, AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -481,6 +481,19 @@ test("same-session continuation carries the original reference; another Session'
   assert.deepEqual(next.frozen.continued_from, first.ref);
   const repeated = await completed(f, await start(f, id, undefined, { repeat_run_id: next.ref.run_id, auto_skills: false }));
   assert.equal(repeated.turns.find(turn => turn.kind === "user" && !turn.steer)!.text, "宿主根据已完成的回执继续检查");
+  // Going on from where a round stopped: the page names the round only. The task is that round's own words, exactly, and what it
+  // did is the Host's separate material; words sent beside it, or a resume without the round, are refused before any model call.
+  const asked = f.requests.length;
+  for (const extra of [{ continued_from: first.ref, resume: "from-stop", task: "页面拼出来的续轮说明" }, { resume: "from-stop" }, { continued_from: first.ref, resume: "later" }]) {
+    const refusedResume = await start(f, id, undefined, extra);
+    assert.notEqual(refusedResume.status, 200, JSON.stringify(refusedResume.body));
+  }
+  assert.equal(f.requests.length, asked);
+  const resumed = await completed(f, await start(f, id, undefined, { continued_from: first.ref, resume: "from-stop" }));
+  assert.equal(resumed.turns.find(turn => turn.kind === "user" && !turn.steer)!.text, task);
+  assert.deepEqual(resumed.original_input, first.original_input);
+  assert.ok(resumed.frozen.text_materials.some(item => item.material_id === STOPPED_ROUND_MATERIAL_PREFIX + first.ref.run_id));
+  assert.ok(resumed.frozen.prompts.some(item => item.owner_id === "system:agent-host" && item.prompt_id === "round.resume-from-stop"));
   const other = await session(f), count = f.requests.length;
   const refused = await start(f, other, "继续", { continued_from: first.ref });
   assert.notEqual(refused.status, 200, JSON.stringify(refused.body)); assert.equal(f.requests.length, count);

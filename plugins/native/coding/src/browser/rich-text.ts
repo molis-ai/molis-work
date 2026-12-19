@@ -21,14 +21,15 @@ const COMPACTION_LABELS = /^(?:[^\S\n]*\[(?:retained|historical) [^\]\n]*\][^\S\
 /**
  * Where the last block of `text` that can still change starts, looking from `from` (a place this returned before). A blank line outside
  * a code fence closes what came before it, unless the next line goes on with a list (or may yet, once it is typed out) or is indented
- * under one.
+ * under one. `whole`: outside a fence there is raw HTML or a link's definition, whose meaning reaches across paragraphs.
  */
-function openFrom(text: string, from: number): number {
-  let at = from, open = from, fence = "", indent = 0, blank = false;
+function openFrom(text: string, from: number): { readonly open: number; readonly whole: boolean } {
+  let at = from, open = from, fence = "", indent = 0, blank = false, whole = false;
   while (at < text.length) {
     const next = text.indexOf("\n", at), line = text.slice(at, next < 0 ? text.length : next);
     const [, lead = "", mark = "", rest = ""] = /^(\s*)(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
     if (!fence) {
+      whole ||= /^ {0,3}(?:<[a-z!/?]|\[[^\]\n]+\]:)/i.test(line);
       if (blank && /^(?!(?:[-*+]|\d+[.)]?)(?:\s|$))\S/.test(line)) open = at;
       if (mark && !(mark[0] === "`" && rest.includes("`"))) { fence = mark; indent = lead.length; }
     } else if (mark[0] === fence[0] && mark.length >= fence.length && lead.length <= indent + 3 && !rest.trim()) fence = "";
@@ -36,7 +37,7 @@ function openFrom(text: string, from: number): number {
     if (next < 0) break;
     at = next + 1;
   }
-  return open;
+  return { open, whole };
 }
 
 /**
@@ -45,13 +46,12 @@ function openFrom(text: string, from: number): number {
  * with raw HTML or a link's definition in it: what those say reaches across paragraphs.
  */
 export function writtenHtml(): (text: string) => string {
-  let closed = "", html = "", seen = 0, whole = false;
+  let closed = "", html = "", whole = false;
   return text => {
-    if (!text.startsWith(closed)) { closed = html = ""; seen = 0; whole = false; }
-    whole ||= /^ {0,3}(?:<[a-z!/?]|\[[^\]\n]+\]:)/im.test(text.slice(seen));
-    seen = text.lastIndexOf("\n") + 1;
-    if (whole) return renderRichText(text);
-    const open = openFrom(text, closed.length);
+    if (!text.startsWith(closed)) { closed = html = ""; whole = false; }
+    const found = whole ? null : openFrom(text, closed.length);
+    if (!found || found.whole) { whole = true; return renderRichText(text); }
+    const { open } = found;
     if (open > closed.length) { html += renderRichText(text.slice(closed.length, open)); closed = text.slice(0, open); }
     return html + renderRichText(text.slice(open));
   };

@@ -87,7 +87,9 @@ async function setupOnboardingHarness(t: TestContext) {
       permissions: ["artifacts:read"],
     }));
     const result = await client.invoke(artifactsActions.browser, {});
-    return result.versions ?? [];
+    // A list carries no body: each version is selected so the body it keeps, wherever it is kept, is what these checks read (batch 111-3b).
+    return Promise.all((result.versions ?? []).map(async version =>
+      (await client.invoke(artifactsActions.browser, { reference: { version_uuid: version.version_uuid } })).selected ?? version));
   }
 
   return { dir, host, model, served, seenWireBodies, stageFile, listProjectArtifacts };

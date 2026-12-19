@@ -2,6 +2,7 @@ import type { GitSelected } from "../action-definitions.js";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { OwnedTextRef, UiPluginClientHost, UiClientScope, UiClientTranslate, UiPageDrafts, UiPageReviews, UiPageWorkspaces } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { ReviewNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { WorkspaceGitResult } from "../types.js";
 import type { GitListKind } from "../changes.js";
 
@@ -66,14 +67,14 @@ export interface ReviewRecord {
   readonly decided_by?: string | null;
   readonly decided_at?: string | null;
   readonly reconciliation?: Reconciliation | null;
-  readonly failure_reason?: string | null;
+  readonly failure?: ReviewNotice | null;
 }
 export interface ReviewResult { readonly review: ReviewRecord; readonly outcome: string }
 /** One result of a decided review, whether it is kept in the project yet, and why it cannot be. */
 export interface ResultRow { readonly result: ReviewResult; saved?: { readonly result: ReviewResult; readonly reference: ArtifactReference; readonly version: number } | null; readonly unavailable?: string }
 export type HistoryPage<T> = Page<T> & { readonly workspace: { readonly workspace_id: string } };
 
-export interface OperationRecord { readonly operation_id: string; readonly review_id: string; readonly tool: string; readonly outcome: string; readonly detail_text?: OwnedTextRef; readonly failure_reason?: string; readonly summary_text?: OwnedTextRef }
+export interface OperationRecord { readonly operation_id: string; readonly review_id: string; readonly tool: string; readonly outcome: string; readonly detail_text?: OwnedTextRef; readonly failure?: ReviewNotice; readonly summary_text?: OwnedTextRef }
 export interface Remote { readonly name: string }
 export interface SourceSummary {
   readonly branch: string | null;

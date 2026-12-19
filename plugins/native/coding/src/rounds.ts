@@ -20,6 +20,8 @@ export interface CodingRound {
     readonly opening?: MaterialText;
     readonly reask?: ReaskRef;
     readonly rerun_check?: true;
+    /** The round went on from where this earlier round of its session stopped (`resume: "from-stop"`); a repeat does the same. */
+    readonly resume_from?: string;
     readonly images?: readonly AgentImageMaterial[];
     /** One-time composer picks that would otherwise disappear when only the session's picks are sent. */
     readonly required_materials?: readonly string[];

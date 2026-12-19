@@ -1,4 +1,5 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readReviewNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
 import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
@@ -56,8 +57,10 @@ test("APR-07/12: absent source recovery retries only its original history and co
       source: { kind: "person", actor_id: "forged-old-field" } } };
   });
   await f.queue.refresh(owner.project_id);
+  const unreadable = f.queue.receipt(r.review_id)?.decision_save_error;
+  assert.deepEqual(unreadable?.text, { owner: "workbench", key: "workbench.agent-review.error.decision-unreadable" });
   const notices = ["en", "ja"].map(locale => withPagePacks(locale, [shippedPagePack("workbench", locale)], () => {
-    const notice = f.queue.receipt(r.review_id)?.decision_save_error;
+    const notice = readReviewNotice(unreadable!, text => say.text(text));
     assert.equal(notice, uiText.text("workbench.agent-review.error.decision-unreadable"));
     return notice;
   }));
@@ -186,8 +189,7 @@ test("one guarded SDK transaction releases independent answers and never repeats
   assert.deepEqual(results.map(result => "receipt" in result && result.receipt.status), ["approved", "rejected", "approved"]);
   assert.equal(queue.receipt(a.review_id)?.effect_settled, true);
   // The executor's own error is a diagnostic: the receipt reads the platform's words for an unknown delivery.
-  assert.equal(withPagePacks("zh", [shippedPagePack("workbench", "zh")], () => queue.receipt(c.review_id)?.delivery_error),
-    withPagePacks("zh", [shippedPagePack("workbench", "zh")], () => uiText.text("workbench.agent-review.error.delivery-unknown")));
+  assert.deepEqual(queue.receipt(c.review_id)?.delivery_error?.text, { owner: "workbench", key: "workbench.agent-review.error.delivery-unknown" });
   assert.equal(queue.receipt(later.review_id)?.status, "pending");
   assert.equal(await store.read(later.reference), undefined);
   for (const item of batch.items) {
@@ -357,7 +359,7 @@ test("APR-07/12: cancellation after atomic write preserves the person fact but n
   const committed = gate(), resume = gate();
   f.hooks.afterCreate = async () => { committed.release(); await resume.promise; };
   const deciding = f.queue.respond(input(r));
-  await committed.promise; f.queue.cancel(r.review_id, "person stopped"); resume.release();
+  await committed.promise; f.queue.cancel(r.review_id, { code: "actions.cancelled", text_key: "common.workspaces.cancelled" }); resume.release();
   await assert.rejects(deciding, { code: "agent.pending_not_open" });
   assert.equal(f.answers(), 0); assert.equal(f.queue.receipt(r.review_id)?.status, "approved");
   assert.deepEqual(f.queue.receipt(r.review_id)?.source, { kind: "person", actor_id: "person" });

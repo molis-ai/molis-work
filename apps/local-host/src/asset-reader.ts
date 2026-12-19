@@ -15,23 +15,7 @@ export interface AssetReaderPorts {
  * turned off (C-09). It also stops when the caller's call ends.
  */
 export function openAssetBlob(ports: AssetReaderPorts, caller: ActionCallContext, assetUuid: AssetUuid): BlobHandle {
-  const store = openAssetBlobStore(ports.homeDirectory), here = caller.project_id;
-  const assertReadable = (assetPartition: string) => {
-    const permissions = ports.permissions();
-    if (!permissions) throw new ActionError("actions.service_unavailable", "Asset permission service unavailable", { text_key: "common.error.unavailable", kind: "unavailable" });
-    // A caller in no space is asked in the Home scope, where only the person acting directly passes.
-    const decision = permissions.check({
-      scope: here === null ? { kind: "home" } : { kind: "partition", partitionId: here }, subject: permissionSubjectOf(caller.principal), caller,
-      capability: capability.assetRead(assetUuid), assetPartition, effect: "read",
-    });
-    if (decision.verdict !== "allow") throw new ActionError("actions.forbidden", "Asset not published in this space", { text_key: "workbench.assets.error.unpublished", kind: "forbidden" });
-  };
-  const admitted = () => {
-    const record = store.record(assetUuid);
-    if (!record) throw assetBlobErrors.not_found("Asset not found", { key: "common.error.not-found" });
-    assertReadable(record.partition_id);
-    return record;
-  };
+  const { store, assertReadable, admitted } = admission(ports, caller, assetUuid);
   const { asset_uuid, sha256, size, media_type, local } = admitted();
   async function* stream(): AsyncIterable<Uint8Array> {
     const { partition_id } = admitted();
@@ -49,4 +33,37 @@ export function openAssetBlob(ports: AssetReaderPorts, caller: ActionCallContext
       return Buffer.concat(chunks);
     },
   };
+}
+
+/**
+ * The same read, gathered at once, for an answer that has to be given synchronously (a delivery's review card, which the dispatcher builds before
+ * the call runs): the permission service is asked and the bytes are read and checked against what was kept, with nothing in between. Only for
+ * a version's body, which such a reader held whole in the version's row before (batch 111-3b), never for an original over the inline size.
+ */
+export function readAssetBlobNow(ports: AssetReaderPorts, caller: ActionCallContext, assetUuid: AssetUuid): Uint8Array {
+  const { store, admitted } = admission(ports, caller, assetUuid);
+  admitted();
+  return store.bytesSync(assetUuid);
+}
+
+/** Who may read the asset, asked of the permission service with the partition the store records for it (C-11). */
+function admission(ports: AssetReaderPorts, caller: ActionCallContext, assetUuid: AssetUuid) {
+  const store = openAssetBlobStore(ports.homeDirectory), here = caller.project_id;
+  const assertReadable = (assetPartition: string) => {
+    const permissions = ports.permissions();
+    if (!permissions) throw new ActionError("actions.service_unavailable", "Asset permission service unavailable", { text_key: "common.error.unavailable", kind: "unavailable" });
+    // A caller in no space is asked in the Home scope, where only the person acting directly passes.
+    const decision = permissions.check({
+      scope: here === null ? { kind: "home" } : { kind: "partition", partitionId: here }, subject: permissionSubjectOf(caller.principal), caller,
+      capability: capability.assetRead(assetUuid), assetPartition, effect: "read",
+    });
+    if (decision.verdict !== "allow") throw new ActionError("actions.forbidden", "Asset not published in this space", { text_key: "workbench.assets.error.unpublished", kind: "forbidden" });
+  };
+  const admitted = () => {
+    const record = store.record(assetUuid);
+    if (!record) throw assetBlobErrors.not_found("Asset not found", { key: "common.error.not-found" });
+    assertReadable(record.partition_id);
+    return record;
+  };
+  return { store, assertReadable, admitted };
 }

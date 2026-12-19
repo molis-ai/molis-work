@@ -9,6 +9,7 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { seedBoard } from "./fixtures/goal-application.js";
+import { withBody } from "./fixtures/artifacts.js";
 import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 async function openImport(t: Parameters<typeof openGoalBrowser>[0], language: "zh" | "en" = "zh") {
@@ -28,7 +29,8 @@ async function openImport(t: Parameters<typeof openGoalBrowser>[0], language: "z
     pick: (files: string[]) => b.command("DOM.setFileInputFiles", { nodeId: input.nodeId, files }, b.sessionId),
     idle: () => b.waitFor("!document.querySelector('[data-knowledge-import-dialog]').hasAttribute('aria-busy')", 240_000),
     rows: () => b.evaluate<Array<{ name: string; failed: boolean; done: boolean }>>("[...document.querySelectorAll('[data-knowledge-import-picked] li')].map(row => ({ name: row.querySelector('span').textContent, failed: row.classList.contains('is-failed'), done: row.classList.contains('is-done') }))"),
-    records: () => openProjectVersionStores(b.store).artifacts.query.listArtifacts(b.projectId!),
+    // Each saved version with its body, which the 成果库 keeps in the Home's asset store (batch 111-3b).
+    records: () => openProjectVersionStores(b.store).artifacts.query.listArtifacts(b.projectId!).map(row => withBody(b.homeDirectory, row)),
   });
 }
 

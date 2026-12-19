@@ -14,6 +14,7 @@ import { codeBundle } from "./fixtures/code-package.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { GoalProjectApplication, seedBoard } from "./fixtures/goal-application.js";
 import { installProducers } from "./fixtures/installed-producers.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
@@ -655,12 +656,13 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
 
   // Seed one project artifact version and one Feed item.
   installProducers(browser.store.db, { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", artifact_types: ["example.note"] });
-  const { artifact } = openProjectVersionStores(browser.store).artifacts.commands.registerVersion({
+  // The 成果库 keeps the body in the Home the browser's Host reads (batch 111-3b).
+  const { artifact } = await keepLibraryVersion(browser.homeDirectory, openProjectVersionStores(browser.store).artifacts, {
     ...pinnedArtifact("Secret frame artifact", undefined, "1"),
     project_id: projectId, actor_id: "security-test", artifact_id: "sec-artifact", version: 1,
     artifact_type_id: "example.note", schema_version: 1,
     producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", binding_signature: "fixture" },
-    content: { kind: "inline", payload: { text: "Top secret artifact body" } }, metadata: {},
+    payload: { text: "Top secret artifact body" }, metadata: {},
   });
   const feed = createLocalFeedApplication(browser.store.db);
   const now = new Date().toISOString();

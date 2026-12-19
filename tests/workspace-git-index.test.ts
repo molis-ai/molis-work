@@ -204,7 +204,7 @@ for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains unc
       // SUP-04: closing as not-happened succeeds in one step without a reason (observation revision still enforced per C-08) and supports undo.
       const resolvedNoReason = await queue.recover({ review_id: id, action: 'not-happened', actor_id: 'tester', revision: current.observation!.revision }, observe, control);
       assert.equal(resolvedNoReason.receipt.effect_uncertain, undefined); assert.equal(resolvedNoReason.receipt.effect_settled, false);
-      assert.equal(resolvedNoReason.receipt.reconciliation?.reason, ''); assert.equal(resolvedNoReason.receipt.effect_error, pageText("en")("workbench.agent-review.not-happened"));
+      assert.equal(resolvedNoReason.receipt.reconciliation?.reason, ''); assert.deepEqual(resolvedNoReason.receipt.effect_error?.text, { owner: "workbench", key: "workbench.agent-review.not-happened" });
       assert.deepEqual(await readFile(path.join(root, '.git/index')), before);
       await assert.rejects(queue.recover(input, observe, control), { code: "agent.recovery_refused", text_key: "workbench.agent-review.recovery-settled" });
       const undone = await queue.recover({ review_id: id, action: 'undo', actor_id: 'tester' }, observe, control);
@@ -218,7 +218,7 @@ for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains unc
       const afterUndo = await queue.inspectRecovery(id, observe);
       const resolved = await queue.recover({ ...input, revision: afterUndo.observation!.revision }, observe, control);
       assert.equal(resolved.receipt.effect_uncertain, undefined); assert.equal(resolved.receipt.effect_settled, false);
-      assert.equal(resolved.receipt.reconciliation?.reason, input.reason); assert.equal(resolved.receipt.effect_error, pageText("en")("workbench.agent-review.not-happened"));
+      assert.equal(resolved.receipt.reconciliation?.reason, input.reason); assert.deepEqual(resolved.receipt.effect_error?.text, { owner: "workbench", key: "workbench.agent-review.not-happened" });
       assert.deepEqual(await readFile(path.join(root, '.git/index')), before);
       await assert.rejects(queue.recover(input, observe, control), { code: "agent.recovery_refused", text_key: "workbench.agent-review.recovery-settled" });
       await assert.rejects(queue.respond({ review_id: id, version: request.reference.version, decision: 'approve', actor_id: 'tester' }), { code: "agent.review_already_decided" });

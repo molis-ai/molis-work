@@ -11,6 +11,7 @@ import { installProducers } from "./fixtures/installed-producers.js";
 import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 
 test("losing the Ledger does not delete Goal, Artifact or Feed content or recreate links from old columns", async () => {
@@ -32,10 +33,11 @@ test("losing the Ledger does not delete Goal, Artifact or Feed content or recrea
     first.coordinator.goals.commands.createGoal("project", { goal_id: "goal", title: "Original goal", outcome: "Report",
       why: "User requirement", business_logic: "Preserve content", acceptance_criteria: [] }, { actor_id: "user", idempotency_key: "goal" });
     const goal = first.coordinator.goalQueries.readGoalContract("project", "goal").goal;
-    const artifact = first.library.artifacts.commands.registerVersion({ ...pinnedArtifact("Original report"), project_id: "project", artifact_id: "report", version: 1,
+    // The project database is outside a Home's layout, so its own directory keeps the 成果库's body (batch 111-3b).
+    const artifact = (await keepLibraryVersion(directory, first.library.artifacts, { ...pinnedArtifact("Original report"), project_id: "project", artifact_id: "report", version: 1,
       actor_id: "user", artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
       producer: { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", binding_signature: "official-writer" },
-      content: { kind: "inline", payload: { text: "Original report", custom: [1, 2] } }, metadata: {} }).artifact;
+      payload: { text: "Original report", custom: [1, 2] }, metadata: {} })).artifact;
     const item = first.feed.commands.ingest({ project_id: "project", source_id: "source", source_kind: "github",
       source_label: "GitHub", external_id: "issue", title: "Original issue", summary: "Original summary",
       occurred_at: "2026-09-05T00:00:00Z", attention: { reason: "source_rule", detail: {} } }).item;

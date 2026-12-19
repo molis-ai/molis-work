@@ -64,7 +64,7 @@ Acceptance uses the actual desktop and narrow-screen UI for preview, explicit co
   - HTTP、MCP 动作工具与导入都经绑定的动作服务，原 Store 是唯一数据 owner。
   - Cognia 自己的拒绝用 `cogniaErrors` 声明，HTTP 状态由错误种类决定。给人看的话来自三语词典，英文诊断只供排查。模型服务返回的可用性原样传递。没有可用的文字模型时，平台的 `actions.model_required`（503）提供打开模型设置的入口。模型未给出可用结果时用 `cognia.model_invalid`（502）。目录扫描超过文件数上限时用 `cognia.too_large`（413），单个文件读不出来时记录跳过原因。
 - 运行前构建：`pnpm --filter @molis-ai/molis-work-plugin-cognia run build`；若改过源码或共享依赖，先在仓库根目录运行 `pnpm build`。
-- 改动后必跑：`node scripts/run-tests.mjs tests/cognia-actions.test.ts tests/cognia-store.test.ts tests/cognia-ai.test.ts tests/cognia-http.test.ts tests/cognia-prologue.test.ts tests/cognia-runtime.test.ts tests/cognia-workbench.test.ts tests/cognia-review.e2e.test.ts tests/plugin-client-bundles.test.ts tests/shelf-jelly-cognia-images-error-model.test.ts`
+- 改动后必跑：`node scripts/run-tests.mjs tests/cognia-actions.test.ts tests/cognia-store.test.ts tests/cognia-ai.test.ts tests/cognia-http.test.ts tests/cognia-prologue.test.ts tests/cognia-runtime.test.ts tests/cognia-workbench.test.ts tests/cognia-review.e2e.test.ts tests/plugin-client-bundles.test.ts tests/shelf-jelly-cognia-images-error-model.test.ts tests/security-invariants-plugin-installations.test.ts`
 - 界面改动加跑：`node scripts/run-tests.mjs tests/cognia-directory-list.test.ts tests/cognia-directory-navigation.e2e.test.ts`
 - 授权等待及可见对象定向回归：`node scripts/run-tests.mjs tests/content-owner-regressions.test.ts`（owner 用例的授权是受控策略回调）。
 - 相关手册：[skills/molis-prologue-ai/SKILL.md](../../../skills/molis-prologue-ai/SKILL.md)、[specs/archive/cognia-plugin/spec.md](../../../specs/archive/cognia-plugin/spec.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。

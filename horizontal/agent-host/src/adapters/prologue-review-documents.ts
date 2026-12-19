@@ -17,6 +17,7 @@ import { inspectReviewEffect } from "./prologue-review-effects.js";
 import { writeCheckKey } from "./prologue-write-checks.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
+import { reviewNotice } from "../reviews.js";
 import { matchExactPermission, reusableInput, type ExactPermission } from "./prologue-exact-permission.js";
 import { commandPermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-permissions.js";
 import { reversibleAppAction } from "./prologue-surfaces.js";
@@ -328,12 +329,14 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
       // The SDK already reports a bare refusal of its own tool. Steering again could keep a declined
       // permission open after the round lost authority. Host actions need their bound identity, and
       // a person's note always needs an explicit handoff.
-      if (receipt.source?.kind !== "person" || receipt.source.handoff || (!action && !receipt.note?.trim())) return;
+      // A person's decision carries their own note as they wrote it, never a queue notice.
+      const note = typeof receipt.note === "string" ? receipt.note : null;
+      if (receipt.source?.kind !== "person" || receipt.source.handoff || (!action && !note?.trim())) return;
       // Deliver once to the original live run before denying. A second session-level input could race
       // completion and leave this decision for an unrelated round. A saved reason must never be silently lost.
       const active = pending.origin.run && deps.state.activeRuns.get(pending.origin.run);
       if (!active || !active.live()) {
-        if (receipt.note?.trim()) throw agentErrors.pending_not_open("Run ended before feedback delivery", { key: "workbench.prologue.error.feedback-undelivered" });
+        if (note?.trim()) throw agentErrors.pending_not_open("Run ended before feedback delivery", { key: "workbench.prologue.error.feedback-undelivered" });
         return;
       }
       const request = queue.get(receipt.review_id)!;
@@ -343,7 +346,7 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
         : document.kind === "tool-operation" ? { tool: document.tool, ...action }
         : document.kind === "mcp" ? { server: document.server, tool: document.tool } : request.kind;
       await active.steer(hostNote(REJECTED_EDIT, {
-        source: "review-rejected", review_id: receipt.review_id, target, reason: receipt.note,
+        source: "review-rejected", review_id: receipt.review_id, target, reason: note,
       }), REJECTED_EDIT);
     },
   });
@@ -381,8 +384,8 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
           project_id: projectId, plugin_id: index.owner.plugin_id, kind: document.kind, document, requested_at: new Date(effect.preparedAtMs).toISOString() };
         // No decision was saved: the runtime either ended the wait itself (as a live refresh reports it) or it was left unanswered.
         return { request, decision: { status: "cancelled" as const, decided_by: null, decided_at: null,
-          note: ["cancelled", "denied"].includes(effect.state) ? EXECUTOR_ENDED
-            : { code: "agent.review_not_approved", text_key: "workbench.agent-host.error.approval-unconfirmed" } } };
+          note: reviewNotice(["cancelled", "denied"].includes(effect.state) ? EXECUTOR_ENDED
+            : { code: "agent.review_not_approved", text_key: "workbench.agent-host.error.approval-unconfirmed" }) } };
       };
       let recorded;
       try { recorded = await deps.decisions.read(reference); }

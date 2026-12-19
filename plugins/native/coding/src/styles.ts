@@ -93,7 +93,7 @@ export const CODING_STYLES = `
 .coding-board-tools .mw-btn { width:24px; height:24px; min-height:24px; padding:0; }
 .coding-board-tools svg { width:12px; height:12px; }
 .coding-board-entry:hover .coding-board-tools, .coding-board-entry:focus-within .coding-board-tools { display:inline-flex; }
-@media (max-width: 760px) {
+@container molis-coding (max-width:760px) {
   .coding-board-entry { grid-template-columns:minmax(0,1fr) auto auto; height:auto; min-height:32px; row-gap:0; }
   .coding-board-deps, .coding-board-time { display:none; }
 }
@@ -112,7 +112,7 @@ export const CODING_STYLES = `
 .coding-record-child :is(.mw-subtask__context,.mw-subtask__feedback) { box-sizing:border-box; width:min(100%,calc(var(--coding-reading) + 48px)); margin:0 auto; padding:8px 24px 0; border:0; background:none; }
 .coding-record-child .mw-subtask__thread { padding:16px max(24px,calc((100% - var(--coding-reading)) / 2)) 32px; }
 [data-coding-workbench]:is([data-coding-showing=child],[data-coding-showing=plan],[data-coding-showing=board]) :is([data-coding-turns],[data-coding-latest]) { display:none !important; }
-[data-coding-workbench]:is([data-coding-showing=plan],[data-coding-showing=board]) .coding-record { display:block; }
+[data-coding-workbench][data-coding-showing=plan] .coding-record:not(.coding-record-tasks), [data-coding-workbench][data-coding-showing=board] .coding-record-tasks { display:block; }
 [data-coding-workbench][data-coding-showing=child] [data-coding-composer] { display:none; }
 [data-coding-workbench][data-coding-showing=round] [data-coding-turns] > :not([data-record-item]) { display:none; }
 /* What a round carries out and whom it handed work to, each one quiet line that leads to the record. */
@@ -157,8 +157,8 @@ export const CODING_STYLES = `
 .coding-turns { overflow-anchor:none; overscroll-behavior:contain; scroll-padding-block-end:64px; }
 /* A long session keeps dozens of rounds in the page. Rounds out of view skip layout and paint, so drawing earlier rounds while
    scrolling does not relayout every round already there. A round is skipped once it has ended and its height is known (round-heights.ts); its
-   margins stay inside it either way, so that height is the same skipped or not. */
-.coding-turns > [data-run] { display:flow-root; }
+   margins stay inside it either way, so that height is the same skipped or not, and so does the focus ring of a line that starts at its edge. */
+.coding-turns > [data-run] { display:flow-root; margin-inline:-4px; padding-inline:4px; }
 .coding-turns > [data-run][data-measured]:not([data-live]) { content-visibility:auto; contain-intrinsic-block-size:var(--run-h); }
 /* Earlier rounds of a long session load as the reader scrolls up; the control is also a button for keyboard and screen readers. */
 /* The slash menu opens above the composer; the palette is a centred list. Both keep the keyboard in the field. */
@@ -214,7 +214,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 
 .coding-background-command { font-family:var(--mw-font-mono, ui-monospace, monospace); font-size:12px; overflow-wrap:anywhere; min-width:0; }
 .coding-delegate-outputs { display:grid; gap:4px; border:0; padding:0; margin:0; }
-.coding-earlier { display:block; margin:4px auto 24px; min-height:32px; padding:0 16px; border:1px solid var(--line); border-radius:999px; background:var(--paper); color:var(--muted); font:inherit; font-size:12px; cursor:pointer; }
+.coding-earlier { display:block; margin:4px auto 24px; min-height:32px; padding:0 16px; border:1px solid var(--line); border-radius:var(--r-control); background:var(--paper); color:var(--muted); font:inherit; font-size:12px; cursor:pointer; }
 .coding-earlier:hover:not(:disabled) { color:var(--ink); border-color:color-mix(in srgb,var(--ink) 30%,var(--line)); }
 .coding-earlier:disabled { cursor:progress; }
 .coding-digest { margin:0 0 8px; font-size:12px; color:var(--muted); }
@@ -238,7 +238,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-report h1,.coding-report h2,.coding-report h3 { margin:1.4em 0 .5em; font-weight:600; line-height:1.4; }.coding-report > :first-child { margin-top:0; }
 .coding-report h1 { font-size:20px; }.coding-report h2 { font-size:15px; }.coding-report h3 { font-size:15px; }.coding-report :not(pre) > code { padding:.12em .38em; border-radius:5px; background:color-mix(in srgb,var(--ink) 6%,transparent); font-size:.88em; }
 .coding-report pre { position:relative; overflow:auto; padding:12px 16px; background:var(--rail); border:1px solid var(--line); border-radius:var(--radius-control); }
-.coding-report .coding-code-copy { position:absolute; top:6px; right:6px; height:24px; min-height:24px; padding:0 8px; font-size:12px; opacity:0; transition:opacity 130ms var(--ease-quint); }.coding-report pre:hover .coding-code-copy,.coding-report pre:focus-within .coding-code-copy,.coding-report .coding-code-copy:focus-visible { opacity:1; }@media (hover:none) { .coding-report .coding-code-copy { opacity:1; } }
+.coding-report .coding-code-copy { position:absolute; top:6px; right:6px; height:24px; min-height:24px; padding:0 8px; font-size:12px; opacity:0; transition:opacity var(--dur-stagger) var(--ease-quint); }.coding-report pre:hover .coding-code-copy,.coding-report pre:focus-within .coding-code-copy,.coding-report .coding-code-copy:focus-visible { opacity:1; }.coding-report pre:hover .coding-code-copy:not(:focus-visible) { transition:opacity var(--dur-hover) var(--ease-quint) 100ms; }@media (hover:none) { .coding-report .coding-code-copy { opacity:1; } }
 .coding-report-source,[data-coding-report-status] { font-size:12px; color:var(--muted); }
 .coding-turn,[data-run] > .mw-tray { max-width:var(--coding-reading); margin:0 auto 24px; font-size:13px; }.coding-turn { line-height:1.7; overflow-wrap:anywhere; }
 /* The person's own words sit as a bubble on the column's right edge; the Agent's reply reads as the page. */
@@ -250,7 +250,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-turn pre { position:relative; max-width:100%; margin:.4em 0 1em; overflow:auto; background:var(--rail); padding:12px 16px; border:1px solid var(--line); border-radius:10px; line-height:1.6; tab-size:var(--code-tab,4); }
 .coding-turn pre code { font-size:12px; }.coding-turn table { display:block; overflow:auto; border-collapse:collapse; }.coding-turn td,.coding-turn th { padding:4px 8px; border:1px solid var(--line); font-weight:400; }
 .coding-turn h1,.coding-turn h2,.coding-turn h3,.coding-turn h4 { margin:1.3em 0 .5em; font-weight:600; line-height:1.4; }.coding-turn > :first-child { margin-top:0; }.coding-turn h1 {font-size:17px}.coding-turn h2,.coding-turn h3,.coding-turn h4 {font-size:15px}
-.coding-turn .coding-code-copy { position:absolute; right:6px; top:6px; height:24px; min-height:24px; padding:0 8px; font-size:12px; opacity:0; transition:opacity 130ms var(--ease-quint); }.coding-turn pre:hover .coding-code-copy,.coding-turn pre:focus-within .coding-code-copy,.coding-turn .coding-code-copy:focus-visible { opacity:1; }@media (hover:none) { .coding-turn .coding-code-copy { opacity:1; } }.coding-activity { max-width:var(--coding-reading); margin:0 auto 24px; color:var(--muted); font-size:12px; }.coding-activity pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:260px; overflow:auto; }.coding-activity summary { cursor:pointer; }
+.coding-turn .coding-code-copy { position:absolute; right:6px; top:6px; height:24px; min-height:24px; padding:0 8px; font-size:12px; opacity:0; transition:opacity var(--dur-stagger) var(--ease-quint); }.coding-turn pre:hover .coding-code-copy,.coding-turn pre:focus-within .coding-code-copy,.coding-turn .coding-code-copy:focus-visible { opacity:1; }.coding-turn pre:hover .coding-code-copy:not(:focus-visible) { transition:opacity var(--dur-hover) var(--ease-quint) 100ms; }@media (hover:none) { .coding-turn .coding-code-copy { opacity:1; } }.coding-activity { max-width:var(--coding-reading); margin:0 auto 24px; color:var(--muted); font-size:12px; }.coding-activity pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:260px; overflow:auto; }.coding-activity summary { cursor:pointer; }
 .coding-status { flex:none; min-height:18px; margin:0; padding:4px 16px; font-size:12px; color:var(--muted); }
 .coding-status[data-error=true] { color:var(--tone-blocked,var(--ink)); }
 /* A run's waiting question is the shared question card (A2); in the thread it keeps the reading width. */
@@ -291,7 +291,7 @@ ${CODING_FOOTNOTE_STYLES}
 .coding-command > div p.coding-command-recorded { margin-top:0; font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace); overflow-wrap:anywhere; }
 .coding-command pre { max-height:320px; margin:0; overflow:auto; white-space:pre-wrap; font-size:12px; background:var(--rail); padding:12px; border-radius:8px; }
 /* Floats over the transcript's last lines, centred above the composer; its box nets to zero height in flow. */
-.coding-dialogue .coding-jump { position:relative; z-index:3; align-self:center; flex:none; gap:8px; height:30px; min-height:30px; margin:-48px auto 12px; padding:0 12px; border:1px solid var(--line); border-radius:999px; background:var(--paper); color:var(--ink); font-size:12px; box-shadow: var(--lift-2); }
+.coding-dialogue .coding-jump { position:relative; z-index:3; align-self:center; flex:none; gap:8px; height:30px; min-height:30px; margin:-48px auto 12px; padding:0 12px; border:1px solid var(--line); border-radius:var(--r-control); background:var(--paper); color:var(--ink); font-size:12px; box-shadow: var(--lift-2); }
 .coding-dialogue .coding-jump svg { width:14px; height:14px; }
 @media (prefers-reduced-motion:no-preference) { .coding-dialogue .coding-jump:not([hidden]) { animation:craft-rise var(--dur-move) var(--ease-quint) both; } }
 [data-companion-open=true] .coding-stage { grid-template-columns:minmax(0,1fr); }
@@ -341,18 +341,27 @@ ${CODING_FOOTNOTE_STYLES}
 /* Timeline: tool calls read as rows, a round closes with what happened. */
 /* The group and step folds are the shared process grammar (processFold in timeline-styles.ts); here only where they sit and what a line holds. */
 .coding-activity { max-width:var(--coding-reading); margin:-12px auto 24px; }
-.coding-activity > summary { display:flex; align-items:center; }
-.coding-tools-summary { display:inline-flex; align-items:center; gap:6px; min-width:0; }
-.coding-code-intel > .mw-rec-list { margin-top:8px; }
-.coding-tools-summary > span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.coding-tools-summary svg, .coding-tool svg, .coding-run-card svg, .coding-live svg { width:14px; height:14px; flex:none; }
-.coding-tools-summary.is-live > span:last-child { background:linear-gradient(90deg, var(--muted) 0%, var(--ink) 50%, var(--muted) 100%); background-size:200% 100%; -webkit-background-clip:text; background-clip:text; color:transparent; animation: none; }
-.coding-tools-summary.is-waiting { color:var(--amber); }
+/* One line for all of a reply's steps: the words may shorten, what went wrong, the count and the time never do. */
+.coding-activity > summary { display:flex; align-items:center; min-width:0; }
+.coding-process-line { display:flex; flex-wrap:wrap; align-items:center; column-gap:8px; min-width:0; flex:1 1 auto; }
+.coding-process-mark { --ring-size:14px; flex:none; display:inline-flex; align-items:center; width:14px; height:14px; }
+.coding-process-text { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.coding-process-line > :not(.coding-process-text,.coding-process-mark) { flex:none; color:var(--faint); }
+:is(.coding-process-line,.coding-live) > .coding-process-failed { color:var(--red); }
+:is(.coding-process-line,.coding-live) > .coding-process-unknown { color:var(--amber); }
+/* What the model thought, lighter than what it did. */
+.coding-thinking { margin:0 auto 12px; }
+.coding-thinking > summary { gap:8px; }
+.coding-thinking-text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.coding-thinking-body { margin:8px 0 0; padding-left:12px; border-left:2px solid var(--line); line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; }
+.coding-tool svg, .coding-run-card svg, .coding-live svg { width:14px; height:14px; flex:none; }
 .coding-tool-state[data-tone=waiting] { color:var(--amber); }
 .coding-tool-state[data-tone=held] { color:var(--faint); }
 .coding-tool-preview { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); }
 .coding-tool > summary, .coding-tool-head { display:flex; align-items:center; gap:6px; min-width:0; }
 .coding-tool code { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:var(--ink); background:none; padding:0; }
+.coding-tool-tail { margin:2px 0 4px 20px; overflow:hidden; color:var(--muted); background:none; font-size:11px; line-height:1.5; white-space:pre; text-overflow:ellipsis; }
+.coding-tool-tail[hidden] { display:none; }
 .coding-tool-icon { display:inline-flex; color:var(--faint); }
 .coding-tool-verb { flex:none; }
 .coding-tool-state { display:inline-flex; align-items:center; gap:4px; flex:none; font-size:11px; font-variant-numeric:tabular-nums; }
@@ -367,11 +376,16 @@ ${CODING_FOOTNOTE_STYLES}
 .coding-inline-review [data-agent-review-phase=pending] { border-color:color-mix(in srgb, var(--amber) 45%, var(--line)); box-shadow:0 0 0 3px color-mix(in srgb, var(--amber) 10%, transparent), var(--lift-1); }
 .coding-inline-review .agent-review-actions .mw-btn--primary { min-width:96px; }
 .coding-run-footer { max-width:var(--coding-reading); margin:0 auto 32px; }
-.coding-live { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:13px; }
-.coding-live-text { color:var(--ink); }
-.coding-run-footer[data-state=live] .coding-live-text { background:linear-gradient(90deg, var(--muted) 0%, var(--ink) 50%, var(--muted) 100%); background-size:200% 100%; -webkit-background-clip:text; background-clip:text; color:transparent; animation: none; }
+/* The words change from step to step: they take what room there is, so what stands after them keeps its place. */
+.coding-live { display:flex; align-items:center; gap:8px; min-width:0; color:var(--muted); font-size:13px; }
+.coding-live[hidden] { display:none; }
+.coding-live-mark { --ring-size:14px; flex:none; display:inline-flex; width:14px; height:14px; }
+.coding-live-text { flex:1 1 0; min-width:0; overflow:hidden; color:var(--ink); text-overflow:ellipsis; white-space:nowrap; }
+.coding-live :is(.coding-process-failed,.coding-process-unknown) { flex:none; font-size:12px; }
+/* Right under the steps' own line, what went wrong among them is already said. */
+[data-coding-activity] + .coding-run-footer .coding-live :is(.coding-process-failed,.coding-process-unknown) { display:none; }
 .coding-run-footer[data-state=waiting] .coding-live { color:var(--amber); }
-.coding-live-time { font-variant-numeric:tabular-nums; color:var(--faint); }
+.coding-live-time { flex:none; min-width:5ch; color:var(--faint); text-align:right; }
 .coding-live-quiet { margin:8px 0 0 16px; color:var(--muted); font-size:12px; line-height:1.5; }
 .coding-run-card { padding:12px 16px; border:1px solid var(--line); border-radius:12px; background:var(--paper); animation:craft-rise var(--dur-move) var(--ease-quint); }
 .coding-run-card[data-settled] { animation:none; }
@@ -389,8 +403,7 @@ ${CODING_FOOTNOTE_STYLES}
 .coding-run-files code { color:var(--ink); background:none; padding:0; }
 .coding-run-actions { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 0 32px; }
 .coding-run-actions .mw-btn { height:28px; min-height:28px; font-size:12px; gap:8px; }
-@keyframes coding-shimmer { from { background-position:200% 0; } to { background-position:-200% 0; } }
-@media (prefers-reduced-motion: reduce) { .coding-tools-summary.is-live > span:last-child, .coding-run-footer[data-state=live] .coding-live-text, .coding-inline-review, .coding-run-card { animation:none; } }
+@media (prefers-reduced-motion: reduce) { .coding-inline-review, .coding-run-card { animation:none; } }
 
 /* A new session opens like a blank page: the question, the composer, and a few ways in. */
 .coding-dialogue > .coding-turns[data-coding-welcoming] { display:flex; flex-direction:column; }
@@ -399,16 +412,16 @@ ${CODING_FOOTNOTE_STYLES}
 .coding-welcome { width:min(100%, var(--coding-reading)); margin:auto auto 0; padding:0 0 16px; text-align:left; animation:craft-rise var(--dur-move) var(--ease-quint); }
 .coding-welcome h2 { margin:8px 0; font-size:24px; font-weight:500; letter-spacing:-.01em; color:var(--ink); }
 .coding-welcome > p { margin:0; color:var(--muted); font-size:13px; line-height:1.6; }
-.coding-welcome-kicker { display:inline-flex; align-items:center; gap:8px; margin:0 !important; padding:4px 12px 4px 8px; border-radius:999px; background:var(--rail); color:var(--muted) !important; font-size:12px !important; }
+.coding-welcome-kicker { display:inline-flex; align-items:center; gap:8px; margin:0 !important; padding:4px 12px 4px 8px; border-radius:var(--r-tag); background:var(--rail); color:var(--muted) !important; font-size:12px !important; }
 .coding-welcome-kicker svg { width:14px; height:14px; }
 .coding-starters { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; margin-top:16px; }
-.coding-starter { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px; min-height:44px; padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--paper); color:var(--ink); text-align:left; font:inherit; cursor:pointer; transition:border-color 130ms var(--ease-quint), background-color 130ms var(--ease-quint), transform 130ms var(--ease-quint); }
-.coding-starter:hover:not(:disabled) { border-color:var(--line-strong); background:var(--nav-hover); transform:translateY(-1px); }
+.coding-starter { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px; min-height:44px; padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--paper); color:var(--ink); text-align:left; font:inherit; cursor:pointer; transition:border-color 130ms var(--ease-quint), background-color 130ms var(--ease-quint); }
+.coding-starter:hover:not(:disabled) { border-color:var(--line-strong); background:var(--nav-hover); }
 .coding-starter:disabled { opacity:.5; cursor:default; }
 .coding-starter svg { width:16px; height:16px; color:var(--muted); }
 .coding-starter strong { font-weight:500; font-size:13px; }
 .coding-starter small { font-size:11px; color:var(--faint); }
-@media (max-width: 640px) { .coding-starters { grid-template-columns:minmax(0,1fr); } .coding-turns[data-coding-welcoming] ~ .coding-composer { margin-bottom:12px; } }
+@container molis-coding (max-width:640px) { .coding-starters { grid-template-columns:minmax(0,1fr); } .coding-turns[data-coding-welcoming] ~ .coding-composer { margin-bottom:12px; } }
 
 .coding-start { display:grid; place-items:center; min-height:0; height:100%; padding:24px; }
 .coding-start-hero { display:grid; justify-items:center; gap:12px; max-width:420px; text-align:center; animation:craft-rise var(--dur-move) var(--ease-quint); }
@@ -424,15 +437,12 @@ ${CODING_FOOTNOTE_STYLES}
 .coding-workspace-chip svg { width:12px; height:12px; flex:none; opacity:.75; }
 .coding-workspace-chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .coding-head-actions { display:flex; align-items:center; gap:8px; flex:none; }
-/* The main area's view: the conversation, or the session's TaskBoard with the latest graph's progress on its tab. */
-
 
 /* The header's buttons stand as tall as the view switch beside them, in its type size. */
 .coding-head-actions .coding-results-toggle { height:32px; min-height:32px; padding:0 12px; gap:8px; font-size:12px; color:var(--ink); }
 .coding-head-actions .coding-results-toggle svg { width:16px; height:16px; }
-.coding-phase { display:inline-flex; align-items:center; gap:8px; height:24px; padding:0 12px; border-radius:999px; font-size:12px; background:color-mix(in srgb, var(--blue) 10%, transparent); color:var(--blue-dark, var(--blue)); }
+.coding-phase { display:inline-flex; align-items:center; gap:8px; height:24px; padding:0 12px; border-radius:var(--r-tag); font-size:12px; background:color-mix(in srgb, var(--blue) 10%, transparent); color:var(--blue-dark, var(--blue)); }
 .coding-phase[data-phase=awaiting-review], .coding-phase[data-phase=awaiting-input] { background:color-mix(in srgb, var(--amber) 14%, transparent); color:var(--amber); }
-
 
 /* Change reader: a compact index of writes, folded hunks, and comments docked below. */
 .coding-change { display:flex; flex-direction:column; min-height:100%; font-size:13px; color:var(--ink); }
@@ -444,7 +454,7 @@ ${CODING_FOOTNOTE_STYLES}
 .coding-change-actions .mw-btn { height:28px; min-height:28px; padding-inline:12px; font-size:12px; }
 .coding-change-actions .coding-change-close { width:28px; padding:0; justify-content:center; }
 .coding-change-close svg { width:16px; height:16px; }
-.coding-change-fixed { display:inline-flex; align-items:center; gap:4px; height:24px; padding:0 8px; border-radius:999px; background:color-mix(in srgb,var(--green) 12%,transparent); color:var(--green); font-size:12px; white-space:nowrap; }
+.coding-change-fixed { display:inline-flex; align-items:center; gap:4px; height:24px; padding:0 8px; border-radius:var(--r-tag); background:color-mix(in srgb,var(--green) 12%,transparent); color:var(--green); font-size:12px; white-space:nowrap; }
 .coding-change-fixed[hidden] { display:none; }
 .coding-change-fixed svg { width:12px; height:12px; }
 .coding-change-status { margin:12px 24px 0; font-size:12px; color:var(--muted); }
@@ -479,7 +489,7 @@ ${CODING_FOOTNOTE_STYLES}
 .coding-change-note { margin:0 24px 16px; font-size:12px; line-height:1.5; color:var(--faint); }
 .coding-change-body:empty { display:none; }
 [data-coding-change-reader] .mw-diff .mw-diff-notices { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 8px; }
-[data-coding-change-reader] .mw-diff .mw-diff-notices li { padding:4px 8px; border-radius:999px; background:var(--nav-hover); font-size:12px; line-height:1.6; }
+[data-coding-change-reader] .mw-diff .mw-diff-notices li { padding:4px 8px; border-radius:var(--r-tag); background:var(--nav-hover); font-size:12px; line-height:1.6; }
 [data-coding-change-reader] .mw-diff .mw-diff-rows { --diff-bg:var(--paper); margin:0; padding:4px 0; border-radius:10px; font-size:12px; line-height:20px; }
 [data-coding-change-reader] .mw-diff .mw-diff-before,[data-coding-change-reader] .mw-diff .mw-diff-after { color:var(--faint); }
 [data-coding-change-reader] .mw-diff [data-kind=insert] .mw-diff-sign { color:var(--green); }
@@ -571,23 +581,19 @@ ${CODING_FOOTNOTE_STYLES}
 
 /* A Host-composed continuation reads as a quiet marker in the conversation, not a wall of text from the person. */
 .coding-turn.is-continuation[data-kind=user] { width:auto; max-width:var(--coding-reading); margin-inline:auto; padding:0; border-radius:0; background:none; }
-.coding-turn.is-continuation details > summary { list-style:none; display:flex; align-items:center; gap:8px; width:fit-content; max-width:100%; padding:4px 12px; border:1px dashed var(--line); border-radius:999px; color:var(--muted); font-size:13px; cursor:pointer; }
+.coding-turn.is-continuation details > summary { list-style:none; display:flex; align-items:center; gap:8px; width:fit-content; max-width:100%; padding:4px 12px; border:1px dashed var(--line); border-radius:var(--r-row); color:var(--muted); font-size:13px; cursor:pointer; }
 .coding-turn.is-continuation details > summary::-webkit-details-marker { display:none; }
 .coding-turn.is-continuation details > summary:hover { color:var(--ink); background:var(--nav-hover); }
 .coding-turn.is-continuation summary svg { width:12px; height:12px; flex:none; }
 .coding-continuation-facts { margin:8px 0 0; padding:12px 16px; border-left:2px solid var(--line); color:var(--muted); font-size:13px; line-height:1.7; }
 
-.coding-filter-count { display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; margin-left:4px; padding:0 4px; border-radius:999px; background:color-mix(in srgb,var(--ink) 8%,transparent); font-size:11px; font-variant-numeric:tabular-nums; }
+.coding-filter-count { display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; margin-left:4px; padding:0 4px; border-radius:var(--r-tag); background:color-mix(in srgb,var(--ink) 8%,transparent); font-size:11px; font-variant-numeric:tabular-nums; }
 .coding-filter[data-coding-filter=needs-you] .coding-filter-count { background:color-mix(in srgb,var(--amber) 18%,transparent); color:var(--amber); }
 .coding-filter-count[hidden] { display:none; }
 
 ${CODING_PLAN_PROGRESS_STYLES}
 @media (hover:none) { .coding-board-tools { display:inline-flex; } }
 @container molis-coding (max-width:760px) { .coding-board--compact .coding-board-entry { grid-template-columns:minmax(0,1fr) auto; } .coding-board--compact :is(.coding-board-deps,.coding-board-meta) { display:none; } .coding-board-tools { display:inline-flex; position:static; box-shadow:none; } }
-
-/* Subagents under the step that sent them: one card each, with its own timeline, approvals and conclusion. */
-/* A long unwrapped preview must never widen a card past the reading column. */
-/* Side by side, the column widens past the reading measure so two agents' work sits next to each other. */
 
 /* Integration: each child file as a folded diff; a conflict opens a three-way merge a person finishes. */
 /* Reading diffs and finishing a merge needs room: the integration dialog is wide, and nothing in it widens it further. */
@@ -616,7 +622,7 @@ dialog[data-coding-writer-directories-dialog] .mw-form__footer { flex-wrap:wrap;
 .coding-merge-pick { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; min-width:0; }
 .coding-merge-pick > span { flex:1 1 180px; min-width:0; font-size:12px; color:var(--ink); }
 .coding-merge-pick > .mw-btn { min-height:28px; padding:0 12px; font-size:12px; }
-@media (max-width:760px) { .coding-merge-pick > span { flex-basis:100%; } }
+@container molis-coding (max-width:760px) { .coding-merge-pick > span { flex-basis:100%; } }
 
 /* The rules menu (batch12-design §3.7): two file groups, the second saying why nothing was read when nothing was. */
 dialog.mw-dialog--form.coding-rules { width:min(560px,calc(100vw - 32px)); }

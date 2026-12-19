@@ -73,7 +73,7 @@ test("every helper the platform contracts define for plugin authors is exported 
 test("the SDK exports are working functions, among them the ones W2-03 added", () => {
   for (const name of [
     "defineDueRemindersAction", "assertDueReminderWindow", "withinDueReminderWindow", "defineFragmentOffersAction",
-    "defineArtifactPreviewAction", "bindArtifactPreview", "defineArtifactPinAction", "nextPinnedVersion", "defineArtifactCompareAction", "bindArtifactCompare",
+    "defineArtifactPreviewAction", "bindArtifactPreview", "defineArtifactPinAction", "defineArtifactCompareAction", "bindArtifactCompare",
     "sameArtifactFields", "objectOrMissing", "defineArtifactContinueAction", "bindArtifactContinue", "defineArtifactReferrersAction", "linkedArtifactVersion",
     "linksToArtifactVersion",
     // BL-646 (T-113): a plugin that declares link kinds names its own objects with this.
@@ -82,6 +82,8 @@ test("the SDK exports are working functions, among them the ones W2-03 added", (
   assert.equal(sdk.FRAGMENT_ANY_OBJECT, "molis.any-object");
   assert.ok(sdk.FRAGMENT_INTENTS.length > 0 && sdk.FRAGMENT_GRANULARITIES.length > 0 && sdk.FRAGMENT_ROLES.length > 0);
   assert.equal("defineSearchQueryAction" in sdk, false, "decision 19 removed the on-demand search source");
+  // Batch 111-3b: a plugin fixes its 成果 with `services.fixedVersions`, which numbers the versions itself; the old pin helpers went with the old writer.
+  for (const name of ["nextPinnedVersion", "artifactLineHeadOf"]) assert.equal(name in sdk, false, name);
 
   // What an author gets from the helpers is the same declaration the Host registers.
   const reminders = sdk.defineDueRemindersAction("notes.reminders.window", ["note"], "到期提醒", ["notes:read"]);

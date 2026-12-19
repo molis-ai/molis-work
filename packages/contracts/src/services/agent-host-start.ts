@@ -184,6 +184,8 @@ export const AGENT_TEXT_MATERIAL_CHARS = DEFAULT_ASSISTANT_BUDGETS.untrustedChar
 /** R8 protocol catalog: maximum size of the round text reader's material identifier. */
 export const AGENT_TEXT_MATERIAL_ID_CHARS = 240;
 export const AGENT_INLINE_MATERIAL_TITLE_CHARS = 2_000;
+/** The Host's record of a stopped round, given to the round that resumes it (`resume: "from-stop"`): this, then that round's run id. */
+export const STOPPED_ROUND_MATERIAL_PREFIX = "stopped-round-";
 
 const inlineMaterialHeader = (material: AgentTextMaterial) => JSON.stringify(material.source_version_uuid !== undefined
   ? { title: material.title, version_uuid: material.source_version_uuid }
@@ -691,6 +693,12 @@ interface AgentStartInputFields extends MaterialNotices {
   original_input?: import("./agent-inputs.js").AgentOriginalInputDraft;
   /** Reuse the original input of this exact Run in the same Session, without creating a new personal statement. */
   continued_from?: import("./agent-host-runtime.js").AgentRunRef;
+  /**
+   * `from-stop`: this round goes on from where `continued_from` (required, and ended) stopped. The Host gives the round its own record
+   * of that round as one English data material (`STOPPED_ROUND_MATERIAL_PREFIX` + its run id) and a fixed instruction on using it;
+   * the task stays the caller's words and never carries the record.
+   */
+  resume?: "from-stop";
   action_tools?: ExactActionReference[];
   /**
    * Instead of one tool per action, the Host's gateway — find the actions in scope, run a read, or request a change (held for review,

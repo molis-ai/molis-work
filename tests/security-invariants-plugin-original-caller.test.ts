@@ -10,7 +10,7 @@ import type {
   PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { captureHostLog, createHostPermissions, charactersProvider, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openHomePluginStore, partitionPluginScope, seedDemoBoard, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
-import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
+import { ArtifactsModule, ownerLineId, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { createCharactersReplicationBinding, openCharacters } from "./fixtures/characters-store.js";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -18,7 +18,6 @@ import { installIdentity, SqlitePluginPrivateStorage } from "@molis-ai/molis-wor
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
-import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -28,21 +27,29 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 // service writing for one installation refuses inside another installation's action. A project plugin has no private files
 // (`owner_files` is the Home half's, PG-102); the same rules for them are in security-invariants-plugin-owner-files-lifecycle.test.ts.
 
-const ID = "0e1150f9-3077-42bb-8f44-afb94f27e329", READ = "callerprobe:read", WRITE = "callerprobe:write", ITEM = "example.item";
+const ID = "0e1150f9-3077-42bb-8f44-afb94f27e329", READ = "callerprobe:read", WRITE = "callerprobe:write", ITEM = "example.item", NOTE = "note";
+// A 成果 is fixed through `services.fixedVersions`, which asks for `artifact:write` on the action itself (batch 111), so the probe's actions and
+// their caller carry it beside the probe's own write permission.
+const FIX = "artifact:write", CALLER_PERMISSIONS = [WRITE, FIX];
 const LISTENER = "3e3597a1-667c-4b47-a37a-7fec2dbfaee4", ANNOUNCED = `${ID}.announced`, WRITTEN = `${ID}.written`;
 const DATABASE: PluginDatabaseDeclaration = { version: 1, read_permission: READ, write_permission: WRITE,
   schema: "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);" };
-const TARGETS = ["database", "storage", "publish", "record", "event", "select", "invalidate", "retain"] as const;
+const TARGETS = ["database", "storage", "fix", "record", "event", "select", "invalidate", "retain"] as const;
 type Target = typeof TARGETS[number];
 const preview = artifactPreview(ID);
 const preparedVersions = new Map<string, string>();
 
-/** What a write needs to exist first, made by the test outside every action: `select` picks a 成果 the probe published. */
-function prepare(services: PluginHostServices, target: Target, name: string): void {
+/** The probe's object `name`, as it fixes a version of it. */
+const fixed = (name: string) => ({ object_kind: NOTE, object_id: name, artifact_type_id: preview.type.artifact_type_id, schema_version: 1, title: name,
+  content: { json: { name } } });
+
+/**
+ * What a write needs to exist first, made by the test before the write: `select` and `retain` take a 成果 the probe fixed. A version is fixed
+ * only inside a call (it records who fixed it), so the probe fixes it in an action of its own, for a current caller.
+ */
+async function prepare(fixture: Pick<Awaited<ReturnType<typeof platform>>, "client" | "plugin">, target: Target, name: string): Promise<void> {
   if (target !== "select" && target !== "retain") return;
-  const { artifact } = services.artifacts!.publish({ artifact_id: name, version: 1, artifact_type_id: preview.type.artifact_type_id, schema_version: 1,
-    content: { kind: "inline", payload: { name } }, ...pinnedArtifact(name) });
-  preparedVersions.set(name, artifact.version_uuid);
+  preparedVersions.set(name, await fixture.client.invoke(caller().context, fixture.plugin.keep, { name }));
 }
 
 /** One write through each service. `wait` is the plugin's own, never the caller's `beforeEffect`. */
@@ -52,7 +59,7 @@ async function write(services: PluginHostServices, target: Target, name: string,
   const expected = target === "select" ? services.outputs!.reference("fixed") : null;
   await wait();
   if (target === "storage") services.storage!.set(name, "written");
-  else if (target === "publish") services.artifacts!.publish({ artifact_id: name, version: 1, artifact_type_id: preview.type.artifact_type_id, schema_version: 1, content, ...pinnedArtifact(name) });
+  else if (target === "fix") await services.fixedVersions!.fix(fixed(name));
   else if (target === "record") services.processItems!.record({ artifact_id: name, version: 1, artifact_type_id: ITEM, schema_version: 1, content });
   else if (target === "event") services.events!.publish({ event_type_id: WRITTEN, type_version: 1, payload: { name } });
   else if (target === "select") services.outputs!.select({ port: "fixed", reference: { version_uuid: preparedVersions.get(name)! }, expected_reference: expected });
@@ -64,18 +71,21 @@ async function write(services: PluginHostServices, target: Target, name: string,
 function probe() {
   const gate = { corrupt: false, entered: deferred(), release: deferred(), done: deferred(), left: undefined as Promise<void> | undefined };
   let services: PluginHostServices | undefined;
-  const shape = { scope: "project" as const, audiences: ["user" as const], permissions: [WRITE], subject_kinds: [], scheduling: "concurrent" as const,
+  const shape = { scope: "project" as const, audiences: ["user" as const], permissions: CALLER_PERMISSIONS, subject_kinds: [], scheduling: "concurrent" as const,
     input_schema: { type: "object", required: ["target", "name"],
       properties: { target: { type: "string", enum: [...TARGETS] }, name: { type: "string" } } }, output_schema: { type: "boolean" } };
   const define = (operation: string, title: string): ActionDefinition<{ target: Target; name: string }, boolean> => ({
     capability_id: `${ID}.${operation}`, operation: "command", action: { ...shape, title, description: title, kind: "operation", effect: "local_write" } });
   const writeAction = define("write", "等测试放行后写一项"), leave = define("leave", "返回之后再写一项"), announce = define("announce", "发一个事件就返回"), output = define("output", "更新输出端口就返回");
+  const keep: ActionDefinition<{ name: string }, string> = { capability_id: `${ID}.keep`, operation: "command", action: { ...shape, title: "固定一版就返回",
+    description: "固定一版就返回", kind: "operation", effect: "local_write", input_schema: { type: "object", required: ["name"], properties: { name: { type: "string" } } },
+    output_schema: { type: "string" } } };
   const manifest: PluginManifest = { plugin_uuid: ID, name: ID,
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", READ, WRITE, "artifact:read", "artifact:write"].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [] }, artifacts: { produces: [preview.type], consumes: [{ artifact_type_id: preview.type.artifact_type_id, schema_version: 1 }] },
     process_items: { produces: [{ artifact_type_id: ITEM, schema_version: 1 }], consumes: [] },
-    ui: { contributions: [] }, actions: [writeAction, leave, announce, output, preview.definition],
+    ui: { contributions: [] }, actions: [writeAction, leave, announce, output, keep, preview.definition],
     events: { publishes: [{ event_type_id: ANNOUNCED, type_version: 1 }, { event_type_id: WRITTEN, type_version: 1 }], subscribes: [] },
     ports: { inputs: [], outputs: [{ port: "item", artifact_type_id: ITEM, schema_version: 1 },
       { port: "fixed", artifact_type_id: preview.type.artifact_type_id, schema_version: 1 }] },
@@ -116,10 +126,11 @@ function probe() {
         context.services!.outputs!.publish({ port: "item", content: { kind: "inline", payload: { name: (input as { name: string }).name } } });
         return true;
       } },
+      { ...keep, handle: async (_caller, input) => (await context.services!.fixedVersions!.fix(fixed((input as { name: string }).name))).version.version_uuid },
       preview.handler,
     ] };
   } };
-  return { definition, writeAction, leave, announce, output, gate, services: () => services ?? assert.fail("the probe has not started"),
+  return { definition, writeAction, leave, announce, output, keep, gate, services: () => services ?? assert.fail("the probe has not started"),
     reset() { gate.corrupt = false; gate.entered = deferred(); gate.release = deferred(); gate.done = deferred(); gate.left = undefined; } };
 }
 
@@ -191,7 +202,9 @@ async function platform(t: TestContext) {
     if (target === "invalidate") return (store.db.prepare("SELECT invalidated_reason FROM plugin_port_outputs WHERE project_id = ? AND plugin_id = ? AND port = 'item'")
       .get(DEMO_PROJECT_ID, ID) as { invalidated_reason: string | null } | undefined)?.invalidated_reason === name;
     if (target === "retain") return running.wiring.retained(ID).some(reference => reference.version_uuid === preparedVersions.get(name));
-    return !!(target === "publish" ? artifacts : processItems).query.latestArtifactVersion(DEMO_PROJECT_ID, name);
+    // A fixed version is the owner's record, which the 成果库 indexes on its owner's line: neither may exist.
+    if (target === "fix") return services.fixedVersions!.list(NOTE, name).length > 0 || !!artifacts.query.latestArtifactVersion(DEMO_PROJECT_ID, ownerLineId(ID, NOTE, name));
+    return !!processItems.query.latestArtifactVersion(DEMO_PROJECT_ID, name);
   };
   return { client: actions.client, plugin, subscriber, written, events: running.events, wiring: running.wiring, home,
     stop: () => running.runtime.stop(running.runtime.list().find(install => install.plugin_id === ID)!.install_id),
@@ -202,7 +215,7 @@ async function platform(t: TestContext) {
 function caller() {
   const abort = new AbortController();
   let refusal: ActionError | undefined;
-  const context: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [WRITE], signal: abort.signal,
+  const context: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...CALLER_PERMISSIONS], signal: abort.signal,
     assert_authority_current: () => { if (refusal) throw refusal; } };
   return { context, cancel: () => abort.abort(), revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked"); },
     replace: () => { refusal = new ActionError("actions.provider_changed", "the caller's provider changed"); } };
@@ -210,11 +223,11 @@ function caller() {
 
 for (const target of TARGETS) {
   test(`S-18 ${target}: a plugin's own wait does not stand in for its caller; revoked, cancelled or moved to another provider while it waits, nothing is written`, async t => {
-    const { client, plugin, written } = await platform(t);
+    const fixture = await platform(t), { client, plugin, written } = fixture;
     for (const failure of ["revoke", "cancel", "replace"] as const) {
       plugin.reset();
       const call = caller(), name = `${target}-${failure}`;
-      prepare(plugin.services(), target, name);
+      await prepare(fixture, target, name);
       const pending = client.invoke(call.context, plugin.writeAction, { target, name }).then(() => "written", (error: unknown) => error);
       await plugin.gate.entered.promise;
       call[failure]();
@@ -226,29 +239,31 @@ for (const target of TARGETS) {
       assert.equal(written(target, name), false, `${name}: refused after the plugin's own wait passed`);
     }
     plugin.reset(); plugin.gate.release.resolve();
-    prepare(plugin.services(), target, `${target}-current`);
+    await prepare(fixture, target, `${target}-current`);
     assert.equal(await client.invoke(caller().context, plugin.writeAction, { target, name: `${target}-current` }), true);
     assert.equal(written(target, `${target}-current`), true, "a current caller writes");
+    // The version records the original caller as who fixed it, not the platform's own actor.
+    if (target === "fix") assert.deepEqual(plugin.services().fixedVersions!.list(NOTE, `${target}-current`).map(version => version.fixed_by), ["owner"]);
   });
 }
 
 test("S-18 a service writing for one installation refuses inside another installation's action", async t => {
-  const { client, plugin, subscriber, written } = await platform(t);
+  const fixture = await platform(t), { client, subscriber, written } = fixture;
   // The listener's action reaches the probe's services. Its caller is current, but it never asked the probe to write.
   for (const target of TARGETS) {
     const name = `${target}-borrowed`;
-    prepare(plugin.services(), target, name);
+    await prepare(fixture, target, name);
     await assert.rejects(client.invoke(caller().context, subscriber.borrow, { target, name }), { code: "actions.forbidden" }, target);
     assert.equal(written(target, name), false, `${target}: nothing written for the probe from the listener's action`);
   }
 });
 
 test("S-18 work an action leaves running cannot write after the action has returned", async t => {
-  const { client, plugin, written } = await platform(t);
+  const fixture = await platform(t), { client, plugin, written } = fixture;
   for (const target of TARGETS) {
     plugin.reset();
     const name = `${target}-left`;
-    prepare(plugin.services(), target, name);
+    await prepare(fixture, target, name);
     assert.equal(await client.invoke(caller().context, plugin.leave, { target, name }), true);
     plugin.gate.release.resolve();
     await assert.rejects(plugin.gate.left!, { code: "actions.expired" }, target);
@@ -257,12 +272,15 @@ test("S-18 work an action leaves running cannot write after the action has retur
 });
 
 test("S-18 outside every action the installation's grants decide alone", async t => {
-  const { plugin, written } = await platform(t);
+  const fixture = await platform(t), { plugin, written } = fixture;
   // The plugin's `start`, a route and a timer set up there run outside every action: there is no caller to ask.
   for (const target of TARGETS) {
-    prepare(plugin.services(), target, `${target}-outside`);
-    await write(plugin.services(), target, `${target}-outside`, async () => {});
-    assert.equal(written(target, `${target}-outside`), true, target);
+    await prepare(fixture, target, `${target}-outside`);
+    const writing = write(plugin.services(), target, `${target}-outside`, async () => {});
+    // A fixed version records who fixed it, and outside every action there is nobody: fixing is refused there (batch 111).
+    if (target === "fix") await assert.rejects(writing, { code: "actions.forbidden" });
+    else await writing;
+    assert.equal(written(target, `${target}-outside`), target !== "fix", target);
   }
 });
 
@@ -346,7 +364,7 @@ test("S-18 action callback mutations cannot rewrite original-input proof or eras
   const pending = client.invoke(context, plugin.writeAction, { target: "storage", name: "mutated-cancel" }).then(() => undefined, (error: unknown) => error);
   try {
     await plugin.gate.entered.promise;
-    assert.deepEqual(context.permissions, [WRITE]);
+    assert.deepEqual(context.permissions, CALLER_PERMISSIONS);
     assert.equal(context.allowed_actions[0]!.capability_id, plugin.writeAction.capability_id);
     assert.deepEqual(context.original_input, expected, "the plugin's mutable callback view cannot alter the Host's text, authorship, use or nested Action identity");
     // Public AgentHost admission still sees the Host's proof, so rewriting the callback's view cannot authorize a forged personal start.

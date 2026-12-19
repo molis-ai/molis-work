@@ -6,6 +6,7 @@ import { WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE } from "@molis-ai/molis
 import type { BackgroundTasksReadResult, WaitingReadResult, WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -37,10 +38,10 @@ test("WLN-37, WLN-38, WLN-39 the workbench's line shows Coding's sessions: one u
       if (steps) await coding.setSteps(noEffect, id, steps);
     }
   } finally { store.close(); }
-  const { artifact } = await home.host.withProject(project.reference, runtime => runtime.artifacts.commands.registerVersion({
+  const { artifact } = await home.host.withProject(project.reference, runtime => keepLibraryVersion(home.home, runtime.artifacts, {
     project_id: project.project_id, actor_id: "web-user", artifact_id: "coding-report:s-done:r1", version: 1,
     artifact_type_id: "coding.report.v1", schema_version: 1, producer: { plugin_id: codingManifest.plugin_uuid, binding_signature: codingManifest.plugin_uuid },
-    content: { kind: "inline", payload: { title: "交付报告", body_markdown: "结果", run_id: "r1", source: { session_id: "s-done" } } },
+    payload: { title: "交付报告", body_markdown: "结果", run_id: "r1", source: { session_id: "s-done" } },
     title: "交付报告", media_type: "text/markdown", origin: { kind: "pinned", subject: { kind: "coding_session", id: "s-done" }, revision: "1" } }));
   const window = { from: at(-12 * 60), to: at(12 * 60), now: at(0) }, base = `/projects/${encodeURIComponent(project.project_id)}/api/mainline`;
   const line = await home.web.post<WorkLineReadResult>(`${base}/line`, window);

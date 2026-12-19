@@ -46,8 +46,9 @@ test("every file is in one number: its plugin's, its partition's platform part, 
   await file("projects/project-a/molis-work.db-shm", 6);
   await file("projects/project-a/plugin-files/plugin-studio/draft.ts", 5);
   await file(`projects/project-a/libraries/${TODO}.db`, 30);
-  await file("artifacts/projects/project-a/originals/original", 400);
   await file("outputs/project-a/report/final.md", 11);
+  // An imported file the 成果库 keeps (its body, or an original over 6 MB) is an asset of the platform's in its project (batch 111-3b).
+  await fixed("system.artifacts", "project-a", 400);
   // The published version is kept once, where its original is; the project only refers to it.
   await fixed(PAGES, PERSONAL_SPACE_PROJECT_ID, 1000);
   await fixed(PAGES, PERSONAL_SPACE_PROJECT_ID, 1);

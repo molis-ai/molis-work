@@ -1,6 +1,7 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginArtifactClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { CODING_CHANGESET_TYPE, CODING_PLAN_TYPE, CODING_REPORT_TYPE, codingArtifacts, CODING_ARTIFACT_SCHEMA_VERSIONS } from "./artifacts.js";
+import { codingReportEntry } from "./report.js";
 
 type CodingOutputRecord = NonNullable<ReturnType<PluginArtifactClient["read"]>>;
 
@@ -24,7 +25,7 @@ export const codingOutputReferences = (context: PluginStartContext, type: string
 /** Every fixed output of this project's Coding sessions (reports, then change sets, then plans), with the session it came from. */
 export const sessionOutputs = (context: PluginStartContext) => codingOutputs(context, [CODING_REPORT_TYPE, CODING_CHANGESET_TYPE, CODING_PLAN_TYPE])
   .flatMap(({ reference, record }) => {
-    const session = record.metadata.session_id;
+    const session = record.artifact_type_id === CODING_REPORT_TYPE ? codingReportEntry(record)?.session_id : record.metadata.session_id;
     const kind = record.artifact_type_id === CODING_REPORT_TYPE ? "report" : record.artifact_type_id === CODING_PLAN_TYPE ? "plan" : "changeset";
     return typeof session === "string" ? [{ reference, session_id: session, kind }] : [];
   });

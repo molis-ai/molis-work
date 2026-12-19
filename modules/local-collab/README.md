@@ -35,14 +35,14 @@ node dist/cli/main.js server serve --state /absolute/server-state --config /abso
 
 ## 换设备使用资产
 
-“保存工作资产”只导出选中的固定 Artifact 内容、来源身份、插件依赖与目标接续摘要。团队邀请前，选中的 Artifact 必须已是 `team_project` 版本；不会把私人版本原地改成共享。引用型内容不导出文件路径或凭据，恢复时保留 unavailable。
+“保存工作资产”只导出选中的固定 Artifact 内容、来源身份、插件依赖与目标接续摘要。团队邀请前，选中的 Artifact 必须已是 `team_project` 版本；不会把私人版本原地改成共享。资产包格式为 `molis-work-assets` 第 2 版：每一版自带正文（JSON；不是 JSON 的正文，如插件自存的图片，按 base64 带字节；导入文件超过 6 MB 的原件随正文一起带上），摘要和大小照原样记下。单个版本超过 96 MiB、或资产包已满 256 MiB 的版本，以及导出时读不到正文的版本，不带正文、只记原因，页面会逐条告诉本人；恢复后这些版本显示为不可用。不导出文件路径或凭据。
 
 ```sh
 node dist/cli/main.js server restore --bundle /absolute/molis-work-assets.json --destination /absolute/new-molis-home
 node dist/cli/main.js server read-assets --destination /absolute/new-molis-home --project SOURCE_PROJECT_ID
 ```
 
-restore 使用原 Catalog、LocalHost 公开项目数据库与 Artifacts owner，在新 Home 创建正式项目并注册固定成果。原项目标识保留为 `source_project_id`，目标项目采用 Catalog 支持的独立恢复标识；映射在创建前保存，重试继续同一目标项目。可通过该 Home 的正式 Artifact 浏览器继续读取；缺插件时原始正文仍保留。相同版本重复导入不重复注册，内容冲突或摘要不符拒绝。目标只迁移接续摘要（`continuity/<source-project-id>.json`），不重建完整执行历史、权限与完成验收；依旧连接原项目时，可继续操作原目标。第一次恢复失败可能留下空项目容器，可修正后重试。
+restore 使用原 Catalog、LocalHost 公开项目数据库与 Artifacts owner，在新 Home 创建正式项目并注册固定成果。只认第 2 版资产包；每份正文先按记下的摘要和大小核对（JSON 按规范化后的形式），不符则整包拒绝，什么都不建。正文由成果库在目标项目里自存（主人 `system.artifacts`），产出者照原样记下，不写进产出者自己的存放处；版本编号保留，正文编号按目标项目和版本算出，所以重试是同一次写入，失败时放掉已放入、没有行指向的正文。原项目标识保留为 `source_project_id`，目标项目采用 Catalog 支持的独立恢复标识；映射在创建前保存，重试继续同一目标项目。可通过该 Home 的正式 Artifact 浏览器继续读取；缺插件时原始正文仍保留，装上后即可读取。相同版本重复导入不重复注册，内容冲突或摘要不符拒绝。命令行输出的提醒按目标 Home 的语言说出。目标只迁移接续摘要（`continuity/<source-project-id>.json`），不重建完整执行历史、权限与完成验收；依旧连接原项目时，可继续操作原目标。第一次恢复失败可能留下空项目容器，可修正后重试。
 
 ## 局域网手机
 

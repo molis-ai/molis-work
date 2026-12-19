@@ -87,9 +87,11 @@ export function installedPackage(record: Pick<PluginInstanceRecord, 'plugin_id' 
  * when the package cannot be read or no longer declares the row's Manifest. Without a Home only the application's folder is read.
  */
 export function installedDeclaration(record: StoredPackageIdentity, options: { readonly home?: string } = {}): Pick<KeptPackage, 'manifest' | 'localePacks'> | undefined {
-  if (options.home !== undefined) return new PluginPackageStore(options.home).installedDeclaration(record);
+  if (!record.package_digest) return undefined;
+  // A listed package is read from the application's folder before any Home is opened: a page reads many of them.
   const entry = preinstalledEntryOf(record);
-  return entry && listedDeclaration(entry);
+  if (entry) return listedDeclaration(entry);
+  return options.home === undefined ? undefined : new PluginPackageStore(options.home).installedDeclaration(record);
 }
 
 /** A listed package's declaration, for a row `preinstalledEntryOf` matched to it (UUID, package digest and Manifest digest). */

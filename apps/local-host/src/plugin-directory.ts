@@ -69,8 +69,12 @@ export function pluginDirectoryMarks(id: string, manifest: Pick<PluginManifest, 
 
 /** The effective partition declarations as a page's directory: the live release's words, else its installation's package's. */
 export function effectivePageDirectory(projectId: string | undefined, home?: string): PluginDirectoryEntry[] {
+  // One read of the Home's installations for the page: an installation's own declaration takes its package's words through the row it
+  // already holds; any other Manifest (a live release) its own.
+  const installations = new Map(installedProjectPlugins(home).map(entry => [entry.plugin_id, entry]));
   return effectivePluginManifests(projectId, home).filter(manifest => !hostedPart(manifest)).map(manifest => {
-    const reader = effectiveManifestText(manifest, home);
+    const installation = installations.get(manifest.plugin_uuid);
+    const reader = installation?.manifest === manifest ? declarationText(installation, home) : effectiveManifestText(manifest, home);
     return { plugin_id: manifest.plugin_uuid,
       ...(isPersonalScopePackage(manifest) ? { home: true as const } : {}), ...projectDirectoryWords(manifest, directoryWordResolver(reader)) };
   });

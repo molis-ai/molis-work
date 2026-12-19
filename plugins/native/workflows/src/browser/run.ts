@@ -33,7 +33,7 @@ export function linkState(page: WorkflowsPage, run: Run, index: number): LinkSta
 export function runStatus(page: WorkflowsPage, run: RunSummary) {
   if (run.status === "done") return { tone: "done", state: "done", text: uiText.text("workflows.run.done") };
   if (run.status === "stopped") return { tone: "quiet", state: "stopped", text: uiText.text("workflows.run.stopped", { n: run.current + 1 }) };
-  return { tone: "progress", state: "doing", text: uiText.text("workflows.run.progress", { n: run.current + 1, total: run.chain.stations.length, plugin: label(page, run.chain.stations[run.current]!) }) };
+  return { tone: "progress", state: "running", text: uiText.text("workflows.run.progress", { n: run.current + 1, total: run.chain.stations.length, plugin: label(page, run.chain.stations[run.current]!) }) };
 }
 
 function runBarHtml(page: WorkflowsPage, run: Run) {
@@ -51,7 +51,7 @@ function vchainHtml(page: WorkflowsPage, run: Run, selected: number) {
   const chain = run.chain;
   return chain.stations.map((station, index) => {
     const step = run.steps[index]!, state = stepState(run, index);
-    const mark = `<i data-mw-state="${state === "current" ? "doing" : state === "pending" ? "waiting" : state}"></i>`;
+    const mark = `<i data-mw-state="${state === "current" ? "running" : state === "pending" ? "waiting" : state}"></i>`;
     let linkRow = "";
     if (index < chain.links.length) {
       const link = chain.links[index]!, ls = linkState(page, run, index), kind = kindName(link.kind);

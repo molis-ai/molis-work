@@ -92,11 +92,11 @@ export const storage = () => localStorage;
 
 /** What a mount knows before anything is drawn: its options and how it words things. */
 export type ComposerBasics = Pick<Composer, "options" | "labels" | "ai" | "fill" | "lang" | "offersSources" | "toolsInAdd">;
-export function composerBasics(options: ComposerOptions, root: HTMLElement): ComposerBasics {
+export function composerBasics(options: ComposerOptions, toolsInAdd = false): ComposerBasics {
   const lang = document.documentElement.lang || undefined;
   const fill: Fill = (text, values) => formatMessage(text, Object.entries(values).map(([name, value]) => ({ name, kind: "text", text: value })), lang);
   const ai = options.kind === "ai" ? options : null;
-  return { options, labels: options.labels, ai, fill, lang, offersSources: options.sources ?? Boolean(ai), toolsInAdd: root.hasAttribute("data-composer-tools-in-add") };
+  return { options, labels: options.labels, ai, fill, lang, offersSources: options.sources ?? Boolean(ai), toolsInAdd };
 }
 
 /** The state a new mount starts with; the parts fill in `paint` and `close`. */

@@ -39,7 +39,7 @@ interface Parts { drafts: ComposerDrafts; menus: ComposerMenus; sender: Composer
 
 const mount: ComposerMount = (root, options, { state, edits, onRemoval }, composition) => {
   instances.get(root)?.();
-  const life = new AbortController(), basics = composerBasics(options, root);
+  const life = new AbortController(), basics = composerBasics(options, root.hasAttribute("data-composer-tools-in-add"));
   if (!root.querySelector(".mw-composer")) root.innerHTML = renderComposer(firstScreen(basics, ""));
   const shell = root.querySelector<HTMLElement>(".mw-composer")!;
   const c = composerState(basics, root, life.signal, shell.id ||= `mw-composer-${++count}`);

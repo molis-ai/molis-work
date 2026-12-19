@@ -62,6 +62,8 @@ export interface PagesPage {
   query: string;
   templateFolderId: string;
   goals: Goal[];
+  /** Unset leaves the server's association untouched. An empty string explicitly unlinks it. */
+  pendingGoalId?: string;
   movingId: string;
   readonly closedFolders: Set<string>;
   suppressFoldToggleUntil: number;

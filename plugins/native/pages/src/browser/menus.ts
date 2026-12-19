@@ -90,7 +90,7 @@ const hasGoalSurface = (page: PagesPage) => (typeof page.host.surfaceFor === "fu
 export function fillGoalSelect(page: PagesPage) {
   const { goalSelect } = page;
   if (!goalSelect) return;
-  const current = page.sel?.goal_id || "";
+  const current = page.pendingGoalId ?? page.sel?.goal_id ?? "";
   const visible = hasGoalSurface(page) || page.goals.length > 0;
   const field = goalSelect.closest?.("label");
   if (field) {

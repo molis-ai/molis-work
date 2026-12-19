@@ -85,7 +85,7 @@ async function flush() {
   for (let i = 0; i < 8; i += 1) await new Promise((resolve) => setImmediate(resolve));
 }
 
-test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正文写进旧文档", async () => {
+test("Pages 切换文档和关联目标时保留未保存的编辑", async t => {
   const posts: Array<{ url: string; body: { title?: string; body?: string } }> = [];
   const documents = new Map<string, { id: string; title: string; body: string; goal_id: string; fixed_ordinal: number }>([
     ["A", { id: "A", title: "A", body: "A stored", goal_id: "", fixed_ordinal: 0 }],
@@ -170,7 +170,7 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
   Object.assign(globalThis, { document: documentStub, window: windowStub });
   const fetchStub = (async (url: string, init?: RequestInit) => {
     const parsed = new URL(url, "http://pages.test");
-    const payload = init?.body ? JSON.parse(String(init.body)) as { title?: string; body?: string } : {};
+    const payload = init?.body ? JSON.parse(String(init.body)) as { title?: string; body?: string; goal_id?: string } : {};
     if (init?.method === "POST") posts.push({ url: parsed.pathname, body: payload });
     if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages" && (!init?.method || init.method === "GET")) {
       return json({ items: [...documents.values()], next_cursor: null });
@@ -182,7 +182,7 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
     const current = documents.get(id);
     if (!current) return json({ error: "missing" }, 404);
     if (init?.method === "POST") {
-      const next = { ...current, title: payload.title ?? current.title, body: payload.body ?? current.body };
+      const next = { ...current, title: payload.title ?? current.title, body: payload.body ?? current.body, goal_id: payload.goal_id ?? current.goal_id };
       documents.set(id, next);
       return json({ document: next });
     }
@@ -251,6 +251,66 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
     await flush();
     assert.equal(posts.at(-1)?.url, "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/A");
     assert.equal(posts.at(-1)?.body.body, "A again");
+
+    await t.test("目标变更带上尚未自动保存的编辑，并保留请求期间继续输入的内容", async () => {
+      const goal = parts.get("[data-pages-goal]")!;
+      const response = Promise.withResolvers<void>();
+      globalThis.fetch = async (url, init) => {
+        if (init?.method === "POST") await response.promise;
+        return fetchStub(url, init);
+      };
+      const edit = (title: string, body: string) => {
+        titleInput.value = title;
+        editorBody = body;
+        change!();
+      };
+      edit("关联前", "第一段");
+      goal.value = "V1";
+      goal.listeners.change({});
+      await flush();
+      edit("关联中", "第一段和第二段");
+      response.resolve();
+      await flush();
+      assert.equal(documents.get("A")?.goal_id, "V1");
+      assert.equal(documents.get("A")?.title, "关联前");
+      assert.equal(documents.get("A")?.body, "第一段");
+      assert.equal(titleInput.value, "关联中");
+      assert.equal(editorBody, "第一段和第二段");
+      for (const fn of timers.values()) fn();
+      await flush();
+      assert.equal(documents.get("A")?.title, "关联中");
+      assert.equal(documents.get("A")?.body, "第一段和第二段");
+      assert.equal(documents.get("A")?.goal_id, "V1");
+
+      goal.value = "";
+      goal.listeners.change({});
+      await flush();
+      assert.equal(documents.get("A")?.goal_id, "");
+      assert.equal(posts.at(-1)?.body.title, undefined);
+      assert.equal(posts.at(-1)?.body.body, undefined);
+    });
+
+    await t.test("关联请求失败后继续编辑会重试关联，成功后清掉对应的错误", async () => {
+      const goal = parts.get("[data-pages-goal]")!;
+      globalThis.fetch = async (url, init) => init?.method === "POST"
+        ? json({ error: "磁盘满了" }, 500) : fetchStub(url, init);
+      goal.value = "V2";
+      goal.listeners.change({});
+      await flush();
+      assert.equal(statusEl.dataset.mwState, "failed");
+      assert.equal(note.hidden, false);
+      assert.equal(documents.get("A")?.goal_id, "");
+
+      globalThis.fetch = fetchStub;
+      editorBody = "恢复后的内容";
+      change!();
+      for (const fn of timers.values()) fn();
+      await flush();
+      assert.equal(documents.get("A")?.goal_id, "V2");
+      assert.equal(documents.get("A")?.body, "恢复后的内容");
+      assert.equal(statusEl.dataset.mwState, "saved");
+      assert.equal(note.hidden, true);
+    });
   } finally {
     restoreText();
     globalThis.setTimeout = previousTimeout;

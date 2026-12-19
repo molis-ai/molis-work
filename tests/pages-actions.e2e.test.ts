@@ -13,9 +13,10 @@ import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
 const chrome = sharedGoalChrome();
 
-test("Pages exports the open document's headings and dated cards as text in the HTML file", { timeout: 90_000 }, async t => {
+test("Pages exports and prints the current draft, headings and dated cards while a save is pending", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
+  await browser.setViewport(1440, 1050);
   const { projectId, homeDirectory, command, sessionId, origin } = browser;
   const id = builtinPluginUuid("pages"), frame = await pluginFrameBrowser(t, browser, id);
   const heading = "<b>Plans</b>", event = "Review & release";
@@ -23,6 +24,7 @@ test("Pages exports the open document's headings and dated cards as text in the 
   const doc = (() => {
     try {
       return store.create({ title: "Checklist", body: { type: "doc", content: [
+        { type: "paragraph" },
         { type: "toc" }, { type: "heading", content: [{ type: "text", text: heading }] },
         { type: "event_card", attrs: { title: event, at: "2026-12-01" } }, { type: "calendar" },
       ] } });
@@ -32,7 +34,7 @@ test("Pages exports the open document's headings and dated cards as text in the 
     url: `${origin}/projects/${projectId}/?openPlugin=${id}&openItem=${doc.id}`,
   }, sessionId));
   await frame.waitFor("document.querySelector('[data-pages-editor] .ProseMirror')?.textContent.includes('Plans')");
-  // Capture the real download at the shell and keep it out of the system's Downloads folder.
+  // Observe the shell's download and print document without saving files or opening the native dialog.
   await browser.evaluate(`(() => {
     const create = URL.createObjectURL, files = new Map();
     URL.createObjectURL = blob => { const url = create(blob); files.set(url, blob); return url; };
@@ -40,17 +42,61 @@ test("Pages exports the open document's headings and dated cards as text in the 
       const file = event.target.closest("a[download]");
       if (!file) return;
       event.preventDefault();
+      window.filename = file.download;
       window.exported = files.get(file.href).text();
     }, true);
+    document.addEventListener("load", event => {
+      const frame = event.target;
+      if (!frame.matches?.("iframe[aria-hidden=true][srcdoc]")) return;
+      frame.contentWindow.print = () => {
+        const doc = frame.contentDocument;
+        window.printed = [doc.title, doc.body.querySelector("h1").textContent, doc.body.querySelector("p").textContent];
+      };
+    }, true);
+    const path = "/projects/${projectId}/api/plugins/${id}/pages/${doc.id}";
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      if (new URL(input instanceof Request ? input.url : input, location.href).pathname === path && (init?.method || input.method) === "POST") {
+        window.fetch = original;
+        await new Promise(resolve => { window.releaseSave = resolve; });
+      }
+      return original(input, init);
+    };
   })()`);
-  await frame.click("[data-pages-more]");
-  await frame.click("[data-pages-export=html]");
-  await browser.waitFor("!!window.exported");
-  const rows = await browser.evaluate(`window.exported.then(source => {
-    const doc = new DOMParser().parseFromString(source, "text/html");
-    return [...doc.querySelectorAll("[data-pages-toc] li, [data-pages-calendar] li")].map(li => li.textContent);
-  })`);
-  assert.deepEqual(rows, [heading, "2026-12-01 · " + event]);
+  try {
+    await frame.evaluate("document.querySelector('[data-pages-title]').select()");
+    await frame.waitFor("document.activeElement.matches('[data-pages-title]')");
+    await command("Input.insertText", { text: "计划 & 复盘" }, sessionId);
+    await browser.waitFor("!!window.releaseSave");
+    await frame.click(".ProseMirror > p:first-of-type");
+    await frame.waitFor("document.activeElement.matches('.ProseMirror') && document.querySelector('.ProseMirror > p').contains(getSelection().anchorNode)");
+    await command("Input.insertText", { text: "新增一项" }, sessionId);
+    await frame.waitFor("document.querySelector('.ProseMirror > p').textContent === '新增一项'");
+    for (const format of ["html", "md"]) {
+      await browser.evaluate("window.exported = null");
+      await frame.click("[data-pages-more]");
+      await frame.click(`[data-pages-export=${format}]`);
+      await browser.waitFor("!!window.exported");
+      assert.equal(await browser.evaluate("window.filename"), "计划 & 复盘." + format);
+      if (format === "html") {
+        const rows: string[] = await browser.evaluate(`window.exported.then(source => {
+          const doc = new DOMParser().parseFromString(source, "text/html");
+          return [...doc.querySelectorAll("title, body > h1:first-child, body > p:first-of-type, [data-pages-toc] li, [data-pages-calendar] li")].map(el => el.textContent);
+        })`);
+        assert.deepEqual(rows, ["计划 & 复盘", "计划 & 复盘", "新增一项", heading, "2026-12-01 · " + event]);
+      } else {
+        const markdown = await browser.evaluate<string>("window.exported");
+        assert.ok(markdown.startsWith("# 计划 & 复盘\n\n"));
+        assert.ok(markdown.includes("新增一项"));
+      }
+    }
+    await frame.click("[data-pages-more]");
+    await frame.click("[data-pages-print]");
+    await browser.waitFor("!!window.printed");
+    assert.deepEqual(await browser.evaluate("window.printed"), ["计划 & 复盘", "计划 & 复盘", "新增一项"]);
+    await browser.evaluate("dispatchEvent(new Event('afterprint'))");
+  } finally { await browser.evaluate("window.releaseSave?.()"); }
+  await frame.waitFor("document.querySelector('[data-pages-editor-status]').dataset.mwState === 'saved'");
 });
 
 test("Pages: a meeting template opens in the editor, pins a version and shares its document with the comments frame", { timeout: 90_000 }, async t => {
@@ -294,6 +340,138 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
     assert.deepEqual(await evaluate("pageSelectionRequests"), [["GET", `/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${waiting.id}`]], "opening the page reads it once and saves neither document");
     t.diagnostic(JSON.stringify({ originalDraftLength: long.length, serializedLength: raw.length, handedOffDraftLength: context.draft_text.length, originalVersion: a.version, savedVersion, parentId: a.id, homeDirectory }));
   } finally { await evaluate("window.releasePendingPage?.(); window.restoreBudgetFetch()"); }
+});
+
+test("Pages writing surface keeps the title, body and hovered paragraph unframed", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, sessionId, origin, projectId } = browser;
+  const id = builtinPluginUuid("pages");
+  const { click, point, waitFor, evaluate } = await pluginFrameBrowser(t, browser, id);
+  await browser.setViewport(1440, 950);
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
+  await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${id}` }, sessionId));
+  await click("[data-pages-new]");
+
+  const editor = "[data-pages-editor] .ProseMirror";
+  const first = editor + " > p:first-of-type";
+  const appearance = (selector: string) => evaluate(`(() => {
+    const style = getComputedStyle(document.querySelector(${JSON.stringify(selector)}));
+    return { outline: style.outlineStyle, border: style.borderWidth, shadow: style.boxShadow, fill: style.backgroundColor };
+  })()`);
+  await waitFor("document.activeElement.matches('[data-pages-title]:focus-visible')");
+  const title = await appearance("[data-pages-title]");
+  await click(first);
+  await command("Input.insertText", { text: "第一段" }, sessionId);
+  const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+  await command("Input.dispatchKeyEvent", { ...enter, type: "keyDown", text: "\r" }, sessionId);
+  await command("Input.dispatchKeyEvent", { ...enter, type: "keyUp" }, sessionId);
+  await waitFor(`document.activeElement.matches('${editor}:focus-visible') && document.querySelectorAll('${editor} > p').length === 2`);
+  const body = await appearance(editor);
+
+  // Hover the first paragraph while the caret stays on the second. The handle should follow the pointer.
+  await point(first);
+  await waitFor(`document.querySelector('${first}:hover') && document.querySelector('[data-pages-grip]')?.checkVisibility()`);
+  const hovered = await appearance(first);
+  const bare = { outline: "none", border: "0px", shadow: "none", fill: "rgba(0, 0, 0, 0)" };
+  assert.deepEqual({ title, body, hovered }, { title: bare, body: bare, hovered: bare });
+
+  for (const width of [390, 1440]) {
+    await browser.setViewport(width, 900);
+    await waitFor(width === 390 ? "innerWidth <= 390" : "innerWidth > 760");
+    const offset = await evaluate<number>(`(() => {
+      const title = document.querySelector('[data-pages-title]'), style = getComputedStyle(title);
+      const start = title.getBoundingClientRect().left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+      const text = document.createRange();
+      text.selectNodeContents(document.querySelector('${first}'));
+      return text.getBoundingClientRect().left - start;
+    })()`);
+    assert.ok(Math.abs(offset) < 1, `at ${width}px the first line starts ${offset}px from the title`);
+  }
+
+  await point(first);
+  await click("[data-pages-grip]");
+  await waitFor("document.querySelector('.pages-block-menu')?.checkVisibility()");
+  assert.notEqual(await evaluate(`getComputedStyle(document.querySelector('${first}')).backgroundColor`), bare.fill, "the selected paragraph stays highlighted");
+});
+
+test("Pages linking a goal after a failed autosave keeps the edited title and body on reopen", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { projectId, homeDirectory, command, sessionId, origin } = browser;
+  const id = builtinPluginUuid("pages"), frame = await pluginFrameBrowser(t, browser, id);
+  const store = openPagesStore(homeDirectory, projectId!);
+  const doc = (() => {
+    try { return store.create({ title: "初稿", body: { type: "doc", content: [{ type: "paragraph" }] } }); }
+    finally { store.close(); }
+  })();
+  const url = `${origin}/projects/${projectId}/?openPlugin=${id}&openItem=${doc.id}`;
+  await browser.navigate(() => command("Page.navigate", { url }, sessionId));
+  const goal = "document.querySelector('[data-pages-goal]')";
+  await frame.waitFor(`${goal}?.options.length > 1 && document.querySelector('.ProseMirror')`);
+  const target = await frame.evaluate<string>(`${goal}.options[1].value`);
+  await browser.evaluate(`(() => {
+    const path = "/projects/${projectId}/api/plugins/${id}/pages/${doc.id}";
+    const original = window.fetch.bind(window);
+    window.fetch = (input, init) => new URL(input instanceof Request ? input.url : input, location.href).pathname === path && (init?.method || input.method) === 'POST'
+      ? Promise.resolve(new Response('{}', { status: 503, headers: { 'Content-Type': 'application/json' } })) : original(input, init);
+    window.restorePageSave = () => { window.fetch = original; };
+  })()`);
+  const status = "document.querySelector('[data-pages-editor-status]').dataset.mwState";
+  try {
+    await frame.click("[data-pages-title]");
+    await frame.evaluate("document.querySelector('[data-pages-title]').select()");
+    await command("Input.insertText", { text: "周报修订版" }, sessionId);
+    await frame.click(".ProseMirror > p");
+    await command("Input.insertText", { text: "还没保存的进展" }, sessionId);
+    await frame.waitFor(`${status} === 'failed'`);
+    await frame.waitFor("document.querySelector('.pages-note').checkVisibility()");
+  } finally { await browser.evaluate("window.restorePageSave()"); }
+  await frame.click("[data-pages-more]");
+  await frame.click(".pages-more-field [data-mw-select-trigger]");
+  await frame.click('.pages-more-field [data-mw-select-option="1"]');
+  await frame.waitFor(`${status} === 'saved'`);
+  const read = () => frame.evaluate(`[document.querySelector('[data-pages-title]').value, document.querySelector('.ProseMirror').textContent, ${goal}.value]`);
+  const expected = ["周报修订版", "还没保存的进展", target];
+  assert.deepEqual(await read(), expected);
+  assert.equal(await frame.evaluate("document.querySelector('.pages-note').checkVisibility()"), false);
+  await browser.navigate(() => command("Page.navigate", { url }, sessionId));
+  await frame.waitFor(`${goal}?.options.length > 1 && document.querySelector('.ProseMirror')`);
+  assert.deepEqual(await read(), expected);
+});
+
+test("Pages checklist clicks keep the box and text in step before the pointer leaves and after reload", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { projectId, homeDirectory, command, sessionId, origin } = browser;
+  const id = builtinPluginUuid("pages"), frame = await pluginFrameBrowser(t, browser, id);
+  const store = openPagesStore(homeDirectory, projectId!);
+  const doc = (() => {
+    try {
+      return store.create({ title: "本周工作", body: { type: "doc", content: [
+        { type: "task_list", content: [{ type: "task_item", attrs: { checked: false }, content: [
+          { type: "paragraph", content: [{ type: "text", text: "明天开会" }] },
+        ] }] },
+      ] } });
+    } finally { store.close(); }
+  })();
+  const box = ".ProseMirror .pages-task-item input[type=checkbox]";
+  const open = async () => {
+    await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${id}&openItem=${doc.id}` }, sessionId));
+    await frame.waitFor(`document.querySelector('${box}')`);
+  };
+  const state = () => frame.evaluate(`({
+    checked: document.querySelector('${box}').checked,
+    strike: getComputedStyle(document.querySelector('.ProseMirror .pages-task-content')).textDecorationLine.includes('line-through')
+  })`);
+  await open();
+  for (const checked of [true, false]) {
+    await frame.click(box);
+    assert.deepEqual(await state(), { checked, strike: checked });
+    await frame.waitFor("document.querySelector('[data-pages-editor-status]').dataset.mwState === 'saved'");
+    await open();
+    assert.deepEqual(await state(), { checked, strike: checked });
+  }
 });
 
 for (const width of [1440, 390]) {

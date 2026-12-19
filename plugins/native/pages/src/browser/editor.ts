@@ -134,7 +134,8 @@ export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): P
   }
   if (page.titleInput.value === draft.title) page.titleInput.value = saved.title;
   page.sel = saved;
-  page.titleEl.textContent = saved.title || uiText.text("pages.doc.untitled");
+  if (page.pendingGoalId === saved.goal_id) page.pendingGoalId = undefined;
+  page.titleEl.textContent = page.titleInput.value || uiText.text("pages.doc.untitled");
   markSelected(page, saved.id);
   syncEditorChrome(page);
   if (page.note?.dataset.externalRevision && saved.version >= Number(page.note.dataset.externalRevision)) showNote(page, "", false);
@@ -144,12 +145,10 @@ export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): P
 }
 
 /**
- * Saves one at a time, in order; a patch saves those fields instead of the draft's title and body. The open document's draft
- * is taken again when its turn comes, so it is measured against the save before it: what that save brought in is not sent
- * back as the person's edit, and what it sent is not met again as another place's.
- * When only the title changed, omit `body` and `edited_blocks` so editing a title never sends full body or overwrites concurrent block reorders.
+ * Read the open draft when its turn comes, against the preceding save. Only send fields the person changed.
+ * A title or goal change alone must leave concurrent block reorders intact.
  */
-export function enqueueSave(page: PagesPage, draft: Draft, patch?: Record<string, unknown>): Promise<PagesRecord> {
+export function enqueueSave(page: PagesPage, draft: Draft): Promise<PagesRecord> {
   const run = page.saveQueue.then(async () => {
     if (page.roomKey && page.sel?.id === draft.id && page.editor) {
       if (page.roomReadOnly || !await page.Editor.confirmedForSave(page.editor)) throw new Error(uiText.text("pages.realtime.waiting"));
@@ -158,27 +157,22 @@ export function enqueueSave(page: PagesPage, draft: Draft, patch?: Record<string
       await materializeShared(page, page.sharedPreview);
       page.sharedPreview = undefined;
     }
-    const sending = !patch && page.sel?.id === draft.id ? draftOf(page) ?? draft : draft;
-    let bodyPayload: Record<string, unknown>;
-    if (patch) {
-      bodyPayload = patch;
-    } else {
-      const titleChanged = sending.title !== sending.baseTitle;
-      const bodyChanged = JSON.stringify(sending.body) !== JSON.stringify(sending.base);
-      if (!titleChanged && !bodyChanged && page.sel?.id === sending.id) {
-        if (page.editRev === sending.version && !page.saveTimer) {
-          page.statusEl.textContent = uiText.text("pages.status.saved");
-          page.statusEl.dataset.mwState = "saved";
-        }
-        setDraftKept(page, true);
-        return page.sel;
+    const sending = page.sel?.id === draft.id ? draftOf(page) ?? draft : draft;
+    const goalId = page.sel?.id === draft.id ? page.pendingGoalId : undefined;
+    const titleChanged = sending.title !== sending.baseTitle;
+    const bodyChanged = JSON.stringify(sending.body) !== JSON.stringify(sending.base);
+    if (goalId === undefined && !titleChanged && !bodyChanged && page.sel?.id === sending.id) {
+      if (page.editRev === sending.version && !page.saveTimer) {
+        page.statusEl.textContent = uiText.text("pages.status.saved");
+        page.statusEl.dataset.mwState = "saved";
       }
-      bodyPayload = bodyChanged
-        ? { ...(titleChanged ? { title: sending.title } : {}), body: sending.body, edited_blocks: page.Editor.editedBlocks(sending.body, sending.base) }
-        : { title: sending.title };
+      setDraftKept(page, true);
+      return page.sel;
     }
     const payload = await page.api<DocumentAnswer>("POST", pageTail(draft.id), {
-      ...bodyPayload,
+      ...(goalId !== undefined ? { goal_id: goalId } : {}),
+      ...(titleChanged ? { title: sending.title } : {}),
+      ...(bodyChanged ? { body: sending.body, edited_blocks: page.Editor.editedBlocks(sending.body, sending.base) } : {}),
       read_version: sending.server_version,
     });
     if (!payload.document || payload.document.id !== draft.id) throw new Error(uiText.text("pages.error.request"));
@@ -199,6 +193,7 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
   page.saveTimer = 0;
   page.filling = true;
   page.sel = record;
+  page.pendingGoalId = undefined;
   bench.setAttribute("data-expanded", "true");
   workspace.hidden = false; delete workspace.dataset.missing;
   page.titleEl.textContent = record.title || uiText.text("pages.doc.untitled");
@@ -267,6 +262,7 @@ export function closeEditor(page: PagesPage) {
   page.selectionSeq++; page.openingId = null;
   clearTimeout(page.saveTimer);
   page.sel = null; page.editorEpoch += 1;
+  page.pendingGoalId = undefined;
   syncEditorChrome(page);
   bench.setAttribute("data-expanded", "false");
   workspace.hidden = true; delete workspace.dataset.missing;

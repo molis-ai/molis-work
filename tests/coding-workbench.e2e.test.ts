@@ -33,24 +33,54 @@ test("Coding keeps one model action above the input until setup succeeds, withou
   await frame.click("[data-coding-new]");
   const ready = `${CODING_OPEN} && document.querySelector('${modelHint} button')?.checkVisibility()`;
   await b.waitFor(ready, 25_000);
+  const mode = `${CODING_COMPOSER} [role=combobox]`;
+  const pickMode = async (way: string) => {
+    await b.click(mode);
+    const choice = `.mw-select-picker__menu:popover-open [data-value=${way}]`;
+    await b.waitFor(`document.querySelector('${choice}')?.checkVisibility()`);
+    await b.click(choice);
+    await b.waitFor(`document.querySelector('${CODING_COMPOSER} [data-composer-control=intent]')?.value === '${way}'`);
+  };
   const draft = "你好  帮我看一下这个项目";
   await b.click(CODING_BOX);
   await b.command("Input.insertText", { text: draft }, b.sessionId);
+  await pickMode("plan");
+  await b.waitFor(`document.querySelector('${mode}')?.title.includes('规划')`);
+  await pickMode("discuss");
+  await b.waitFor(`document.querySelector('${mode}')?.getAttribute('aria-label')?.includes('讨论')`);
+  assert.equal(await b.evaluate(`document.querySelector('${CODING_BOX}').value`), draft);
   for (const width of [1440, 320]) {
     await b.setViewport(width, width === 320 ? 844 : 960, width === 320);
     await b.waitFor(CODING_SEND_READY);
+    assert.ok(await b.evaluate(`(() => {
+      const key = document.querySelector('${mode}'), r = key.getBoundingClientRect();
+      const clock = document.querySelector('.mw-capsule__state:not([hidden])').getBoundingClientRect();
+      const icon = key.closest('.mw-composer__controls').querySelector('svg').getBoundingClientRect();
+      const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      return r.width === clock.width && r.height === clock.height && clock.right < r.left
+        && Math.abs(r.top - clock.top) < 1 && Math.abs(x - icon.x - icon.width / 2) < 1
+        && Math.abs(y - icon.y - icon.height / 2) < 1 && key.contains(document.elementFromPoint(x, y));
+    })()`), `the mode glyph is centered inside a reachable circle next to history at ${width}px`);
     await b.click(CODING_SEND);
     await b.waitFor(`document.activeElement === document.querySelector('${modelHint} button')`);
     assert.ok(await b.evaluate(`(() => {
-      const row = document.querySelector('${modelHint}'), input = document.querySelector('[data-assistant-island]');
+      const row = document.querySelector('${modelHint}'), input = document.querySelector('[data-assistant-island] .mw-composer__box');
       const box = input.getBoundingClientRect(), line = row.getBoundingClientRect(), button = row.querySelector('button');
-      const action = button.getBoundingClientRect(), hit = document.elementFromPoint(action.right - 12, action.top + action.height / 2);
+      const tag = document.querySelector('[data-assistant-island] [data-composer-receiver]'), chip = tag.parentElement.getBoundingClientRect();
       const mid = node => { const r = node.getBoundingClientRect(); return r.y + r.height / 2; };
-      return document.querySelectorAll('${modelHint}').length === 1 && !input.contains(row) && line.bottom < box.top
-        && Math.abs(line.left - box.left) < 1 && Math.abs(line.right - box.right) < 1 && line.left >= 0 && line.right <= innerWidth
-        && Math.abs(mid(row.querySelector('svg')) - mid(row.querySelector('[role=status]'))) < 1
-        && button.contains(hit) && button.textContent.trim() === '打开模型设置' && !input.innerText.includes('请先选择可用的模型')
-        && row.innerText.includes('请先选择可用的模型') && row.scrollWidth <= row.clientWidth;
+      const reachable = node => {
+        const rect = node.getBoundingClientRect();
+        return node.contains(document.elementFromPoint(rect.right - 12, mid(node)));
+      };
+      const status = row.querySelector('[role=status]'), warning = row.querySelector('svg');
+      return document.querySelectorAll('${modelHint}').length === 1 && !input.contains(row) && !input.contains(tag)
+        && line.bottom < box.top && chip.bottom < box.top && Math.abs(mid(button) - mid(tag)) < 1
+        && Math.abs(chip.left - box.left) < 1 && Math.abs(line.right - box.right) < 1 && chip.right + 5 <= line.left
+        && chip.left >= 0 && line.right <= innerWidth && reachable(button) && reachable(tag)
+        && Math.abs(mid(warning) - mid(button)) < 1
+        && (innerWidth === 320 ? button.title === status.textContent : Math.abs(mid(warning) - mid(status)) < 1)
+        && button.textContent.trim() === '打开模型设置' && !input.innerText.includes('请先选择可用的模型')
+        && status.textContent === '请先选择可用的模型' && row.scrollWidth <= row.clientWidth;
     })()`), `one aligned, reachable action at ${width}px`);
     assert.equal(await b.evaluate(`document.querySelector('${CODING_BOX}').value`), draft);
     if (width === 320) {

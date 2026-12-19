@@ -210,9 +210,26 @@ function draw(c: Composer, controls: boolean, rest: boolean) {
     if (!was) shell.querySelector(".mw-composer__text")!.after(line);
     else if (was.outerHTML !== line.outerHTML) was.replaceWith(line);
   } else was?.remove();
-  // The receiver tag is part of the start of the bar: kept when it reads the same, so a part easing between one row and rows keeps its motion.
-  const to = next.querySelector(".mw-composer__to")?.outerHTML ?? "", had = shell.querySelector(".mw-composer__to")?.outerHTML ?? "";
-  if (to !== had) controls = true;
+  // Page destinations share one row with the blocking action, outside the editor's focus ring.
+  const to = next.querySelector(".mw-composer__to");
+  let context = shell.querySelector<HTMLElement>(":scope > .mw-composer__context");
+  if (to && shell.closest('.mw-capsule[data-receiver="page"]')) {
+    to.remove();
+    if (!context) {
+      context = document.createElement("div");
+      context.className = "mw-composer__context";
+      shell.prepend(context);
+    }
+    const trigger = to.querySelector<HTMLElement>("[data-composer-receiver]");
+    if (trigger) trigger.title = trigger.textContent ?? "";
+    const current = context.querySelector(".mw-composer__to");
+    if (!current) context.prepend(to);
+    else if (current.textContent !== to.textContent || current.querySelector("use")?.getAttribute("href") !== to.querySelector("use")?.getAttribute("href")) current.replaceWith(to);
+    if (c.box.querySelector(".mw-composer__to")) controls = true;
+  } else {
+    context?.remove();
+    if (to?.outerHTML !== c.box.querySelector(".mw-composer__to")?.outerHTML) controls = true;
+  }
   const end = next.querySelector<HTMLElement>(".mw-composer__end")!;
   for (const button of end.querySelectorAll<HTMLButtonElement>("[data-composer-send]")) button.disabled = !sendable(c);
   end.querySelector<HTMLButtonElement>("[data-composer-stop]")?.toggleAttribute("disabled", c.stopping);
@@ -254,11 +271,16 @@ function requirement(c: Composer) {
       const current = c.options.required?.();
       if (current && typeof current !== "string") current.run();
     };
-    (c.shell.closest(".mw-capsule") ?? c.shell).before(row);
+    const context = c.shell.querySelector(".mw-composer__context");
+    if (context) context.append(row);
+    else (c.shell.closest(".mw-capsule") ?? c.shell).before(row);
     c.field.setAttribute("aria-describedby", [c.field.getAttribute("aria-describedby"), row.id].filter(Boolean).join(" "));
   }
   const reason = c.requirement.querySelector("[role=status]")!, label = c.requirement.querySelector("[data-slot=button-label]")!;
-  if (reason.textContent !== now.text) reason.textContent = now.text;
+  if (reason.textContent !== now.text) {
+    reason.textContent = now.text;
+    c.requirement.querySelector("button")!.title = now.text;
+  }
   if (label.textContent !== now.label) label.textContent = now.label;
 }
 

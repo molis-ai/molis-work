@@ -65,16 +65,16 @@ export async function stopRound(page: Page) {
   }
 }
 
-/**
- * The bar's own control: the way of working, the round's own and fixed while one runs. Its name carries the model chosen, so the tooltip says
- * which model the next round uses; the model, its effort and the rules are 「本轮设置」 in ＋ (screen-polish §6.7, POLISH-28: the
- * bottom row is ＋, who it goes to, this, and send). What the next round is given is said over the box (`drawNextRound`).
- */
+const wayIcon: Record<string, Extract<ComposerControl, { kind: "select" }>["icon"]> = {
+  discuss: "message", plan: "list", collaborate: "review", parallel: "git-branch", edit: "edit", execute: "play", review: "search",
+};
+
+/** The mode is fixed during a round. Keep its full name and current model in the picker and tooltip. */
 function sceneControls(page: Page): ComposerControl[] {
   const { readText, s } = page, model = page.refs.composerModels.summary(), way = wayNow(page);
   if (!s.intents.some(option => option.value === way)) return [];
   return [
-    { kind: "select", id: "intent", label: model ? readText("coding.intent.label-model", { model }) : readText("coding.intent.label"), value: way!, options: s.intents,
+    { kind: "select", id: "intent", icon: wayIcon[way!], label: model ? readText("coding.intent.label-model", { model }) : readText("coding.intent.label"), value: way!, options: s.intents,
       disabled: roundActive(page) || s.sending || unread(page), change: value => chooseIntent(page, value) },
   ];
 }

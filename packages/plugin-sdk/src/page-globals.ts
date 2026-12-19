@@ -281,7 +281,7 @@ export type ComposerDelivery = { readonly [Mode in AgentSteerMode]: { available:
  * saying why (a way of working this runtime does not offer yet).
  */
 export type ComposerControl =
-  | { kind: "select"; id: string; label: string; options: readonly { value: string; label: string; disabled?: boolean }[]; value: string; disabled?: boolean; change?(value: string): void }
+  | { kind: "select"; id: string; label: string; icon?: PluginIconName; options: readonly { value: string; label: string; disabled?: boolean }[]; value: string; disabled?: boolean; change?(value: string): void }
   | { kind: "toggle"; id: string; label: string; on: boolean; disabled?: boolean; change?(on: boolean): void }
   | { kind: "button"; id: string; label: string; icon?: PluginIconName; title?: string; disabled?: boolean; run(): void };
 

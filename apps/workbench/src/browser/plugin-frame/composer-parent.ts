@@ -73,7 +73,7 @@ const optional = <T>(key: string, value: T | undefined) => value === undefined ?
 
 function controlOf(raw: unknown): ComposerSnapshot["controls"][number] {
   const item = record(raw), base = { id: text(item.id), label: text(item.label), ...(flag(item.disabled) ? { disabled: true } : {}) };
-  if (item.kind === "select") return { kind: "select", ...base, value: text(item.value), options: list(item.options).map(one => {
+  if (item.kind === "select") return { kind: "select", ...base, ...icon(item.icon), value: text(item.value), options: list(item.options).map(one => {
     const option = record(one);
     return { value: text(option.value), label: text(option.label), ...(flag(option.disabled) ? { disabled: true } : {}) };
   }) };

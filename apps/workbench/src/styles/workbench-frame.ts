@@ -325,10 +325,6 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   .bar-panel{width:calc(100vw - 22px)}
   .bar-panel :is(.mw-menu__item,button,input){min-height:44px}
 }
-/* At rest where it is narrow, and while its turn runs, the page in front says at its own top who the words go to: the tag comes with
-   the first words of a new turn. */
-@media (max-width:520px){${BAR} [data-receiver="page"] .mw-composer[data-rest] .mw-composer__to{display:none}}
-@media (max-width:600px){${BAR} [data-receiver="page"] .mw-composer:has([data-composer-stop]) .mw-composer__to{display:none}}
 @media (pointer:coarse){
   ${TOP} .mw-btn,${PAGE} .tab-strip .tab-item,${PAGE} .tab-strip .tab-add-button{min-height:44px}
   ${TOP} .mw-btn,${PAGE} .tab-strip .tab-add-button{min-width:44px}

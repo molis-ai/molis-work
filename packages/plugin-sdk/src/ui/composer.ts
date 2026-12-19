@@ -185,7 +185,10 @@ function control(item: ComposerControl, shellDisabled: boolean): string {
   const hook = { "data-composer-control": item.id }, disabled = shellDisabled || item.disabled === true;
   if (item.kind === "select") {
     const options = item.options.map((option) => `<option value="${escapeHtml(option.value)}"${option.value === item.value ? " selected" : ""}${option.disabled ? " disabled" : ""}>${escapeHtml(option.label)}</option>`).join("");
-    return renderSelect({ disabled, optionsHtml: options, attrs: { ...hook, "aria-label": item.label, title: item.label } });
+    const current = item.icon && item.options.find(option => option.value === item.value);
+    const title = current ? `${current.label} · ${item.label}` : item.label;
+    const select = renderSelect({ disabled, optionsHtml: options, attrs: { ...hook, "aria-label": item.label, title } });
+    return item.icon ? `<span class="mw-composer__choice">${select}${icon(item.icon)}</span>` : select;
   }
   const title = item.kind === "button" && item.title ? { title: item.title } : {};
   return renderButton({ label: item.label, variant: "ghost", size: "sm", disabled, ...(item.kind === "button" && item.icon ? { icon: item.icon } : {}),

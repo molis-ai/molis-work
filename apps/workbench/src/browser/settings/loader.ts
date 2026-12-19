@@ -38,6 +38,10 @@ globalThis.molisWorkBindStorageSettings = Object.assign((container: SettingsCont
   const root = findPage(container, "[data-storage-settings]");
   if (root) load("storage", root, (client) => client.mount(root));
 }, { prepare: () => prepare("storage") });
+function bindUsage(container: SettingsContainer = document) {
+  const root = findPage(container, "[data-usage-settings]");
+  if (root) load("usage", root, (client) => client.mount(root));
+}
 globalThis.molisWorkBindPluginTrustSettings = (container = document) => {
   const selector = "[data-plugin-trust-settings]";
   const roots =
@@ -76,6 +80,7 @@ globalThis.molisWorkBindStorageSettings();
 document.addEventListener("molis-work:settings-embed", (event) =>
   globalThis.molisWorkBindPluginTrustSettings((event as CustomEvent<{ root?: HTMLElement }>).detail?.root),
 );
-const start = () => globalThis.molisWorkBindPluginTrustSettings();
+document.addEventListener("molis-work:settings-embed", event => bindUsage((event as CustomEvent<{ root?: HTMLElement }>).detail?.root));
+const start = () => { globalThis.molisWorkBindPluginTrustSettings(); bindUsage(); };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
 else start();

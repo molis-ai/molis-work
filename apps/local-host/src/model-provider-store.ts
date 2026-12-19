@@ -18,6 +18,7 @@ import {
   inspectPromptCacheChoice,
   inspectThinkingChoice,
   isCompactAtPercent,
+  isModelPrice,
   isModelThinkingMode,
   providerHealth,
 } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -221,8 +222,13 @@ export class ModelProviderStore {
       || new Set(input.models.map((model) => model.model_id)).size !== input.models.length)) {
       throw modelProviderErrors.invalid("Invalid model name, limits or compaction threshold", { key: "workbench.model-provider-setup.error.model-fields", args: { minimum: COMPACT_AT_PERCENT.minimum, maximum: COMPACT_AT_PERCENT.maximum } });
     }
-    const at = this.#now().toISOString();
+    // 75-A: a price is kept only whole, so the estimate never reads a half-filled one as free or as another currency.
+    if (input.models?.some(model => model.price !== undefined && !isModelPrice(model.price))) {
+      throw modelProviderErrors.invalid("Invalid model price", { key: "workbench.model-provider-setup.error.model-price" });
+    }
     const existing = this.get(input.provider_id);
+    // Usage and the model form compare this version even when the two writes fall in the same millisecond.
+    const at = new Date(Math.max(this.#now().getTime(), existing ? Date.parse(existing.updated_at) + 1 : 0)).toISOString();
     const promptCache = input.prompt_cache ?? existing?.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE;
     if (!PROMPT_CACHE_MODES.includes(promptCache)) {
       throw modelProviderErrors.invalid("Invalid prompt cache mode", { key: "common.error.invalid" });

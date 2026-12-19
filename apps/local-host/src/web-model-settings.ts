@@ -1,11 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ALL_MODEL_API_FORMATS, MODEL_FAILURE_TEXT_KEYS, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { ALL_MODEL_API_FORMATS, MODEL_FAILURE_TEXT_KEYS, isModelPrice, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { respondLocalWebRefusal, readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { testConfiguredModel } from "./model-provider-test.js";
 import { commitModelProvider, modelSetupOffer, planConnectionCheck, removeModelProvider, verifyModelConnection, type ModelProviderSave } from "./model-provider-setup.js";
 import { fetchModelsForSettings, modelListKey, readModelListBody } from "./model-provider-list.js";
+import { modelPriceChoices } from "./model-price.js";
+import { pluginPageRequest } from "./plugin-page-authority.js";
 import { modelCheckReason, modelCheckTarget, rememberModelCheck, withModelChecks } from "./model-provider-checks.js";
 
 /** What the settings page itself gets wrong: each refusal carries its code and its words, in the page's language. */
@@ -18,11 +20,32 @@ export async function handleModelSettingsHttp(
   request: IncomingMessage, response: ServerResponse, url: URL,
   withCatalog: LocalWebCatalogRunner, homeDirectory?: string,
 ): Promise<boolean> {
-  const match = url.pathname.match(/^\/api\/settings\/models(?:\/([a-z0-9-]+)(\/test|\/models)?)?$/);
+  const match = url.pathname.match(/^\/api\/settings\/models(?:\/([a-z0-9-]+)(\/test|\/models|\/price)?)?$/);
   if (!match) return false;
   try {
     const providerId = match[1];
-    if (request.method === "GET" && !providerId) {
+    const choices = request.method === "GET" && !providerId && url.searchParams.get("prices") === "1";
+    if ((choices || match[2] === "/price") && pluginPageRequest(request)) {
+      throw new ActionError("actions.forbidden", "Model prices require the workbench", { text_key: "common.error.forbidden" });
+    }
+    if (choices) {
+      sendLocalWebJson(response, 200, await withCatalog({ homeDirectory }, catalog => modelPriceChoices(catalog.models.list())));
+    } else if (request.method === "POST" && providerId && match[2] === "/price") {
+      // The usage page may fill a missing price only. Re-read under the catalog lock and touch no other field.
+      const { model_id, protocol, updated_at, price } = await readLocalWebBody(request);
+      if (!isModelPrice(price)) throw modelSettingsErrors.settings_invalid("Invalid model price", { key: "workbench.model-provider-setup.error.model-price" });
+      const saved = await withCatalog({ homeDirectory }, catalog => {
+        const providers = catalog.models.list();
+        const matching = modelPriceChoices(providers).filter(item => item.model_id === model_id && item.protocol === protocol);
+        const target = matching[0], provider = providers.find(item => item.provider_id === providerId);
+        if (!provider || !target || matching.length !== 1 || target.local || target.price || target.provider_id !== providerId || target.updated_at !== updated_at) {
+          throw modelSettingsErrors.settings_invalid("The price target has changed", { key: "workbench.model-price.changed" });
+        }
+        catalog.models.upsert({ ...provider, models: provider.models.map(item => item.model_id === model_id ? { ...item, price } : item) });
+        return { price };
+      });
+      sendLocalWebJson(response, 200, saved);
+    } else if (request.method === "GET" && !providerId) {
       const read = await withCatalog({ homeDirectory }, (catalog) => ({
         providers: catalog.models.list(), health: catalog.models.health(),
       }));
@@ -66,6 +89,7 @@ export async function handleModelSettingsHttp(
       if (typeof body.display_name !== "string" || typeof body.base_url !== "string"
         || !ALL_MODEL_API_FORMATS.includes(String(body.api_format) as ModelApiFormat)
         || typeof body.enabled !== "boolean" || !Array.isArray(body.models)
+        || (body.expected_updated_at !== undefined && body.expected_updated_at !== null && typeof body.expected_updated_at !== "string")
         || (body.prompt_cache !== undefined && !["off", "best-effort", "required"].includes(String(body.prompt_cache)))
         || (body.auth_mode !== undefined && !["key", "none"].includes(String(body.auth_mode)))
         || (body.thinking !== undefined && !isModelThinkingMode(body.thinking))
@@ -81,7 +105,10 @@ export async function handleModelSettingsHttp(
           || ("compact_at_percent" in entry && typeof entry.compact_at_percent !== "number")
           || ("vision" in entry && typeof entry.vision !== "boolean")
           || ("reasoning_effort" in entry && typeof entry.reasoning_effort !== "boolean")) throw modelSettingsErrors.settings_invalid("Invalid model details", { key: "workbench.model-settings-http.model-details-invalid" });
+        const price = "price" in entry ? entry.price : undefined;
+        if (price !== undefined && !isModelPrice(price)) throw modelSettingsErrors.settings_invalid("Invalid model price", { key: "workbench.model-provider-setup.error.model-price" });
         return { model_id: entry.model_id.trim(), enabled: entry.enabled,
+          ...(price === undefined ? {} : { price }),
           ...("display_name" in entry ? { display_name: entry.display_name as string } : {}),
           ...("context_tokens" in entry ? { context_tokens: entry.context_tokens as number } : {}),
           ...("max_output_tokens" in entry ? { max_output_tokens: entry.max_output_tokens as number } : {}),
@@ -94,6 +121,7 @@ export async function handleModelSettingsHttp(
         provider_id: providerId, api_key: typeof body.api_key === "string" ? body.api_key.trim() : "",
         connection_id: typeof body.connection_id === "string" ? body.connection_id.trim() : "",
         check_connection: body.check_connection === true,
+        ...(body.expected_updated_at === undefined ? {} : { expected_updated_at: body.expected_updated_at }),
         input: {
           provider_id: providerId, display_name: body.display_name as string, base_url: body.base_url as string,
           api_format: body.api_format as ModelApiFormat, enabled: body.enabled as boolean,
@@ -119,7 +147,11 @@ export async function handleModelSettingsHttp(
       const [health] = result.health ? withModelChecks(homeDirectory, [result.provider], [result.health]) : [];
       sendLocalWebJson(response, 200, { ...result, ...(health ? { health } : {}), checked: selection !== null });
     } else if (request.method === "DELETE" && providerId && !match[2]) {
-      sendLocalWebJson(response, 200, await withCatalog({ homeDirectory }, (catalog) => removeModelProvider(catalog, homeDirectory, providerId)));
+      const { expected_updated_at } = await readLocalWebBody(request);
+      if (expected_updated_at !== undefined && typeof expected_updated_at !== "string") {
+        throw modelSettingsErrors.settings_invalid("Invalid provider version", { key: "workbench.model-settings-http.provider-form-invalid" });
+      }
+      sendLocalWebJson(response, 200, await withCatalog({ homeDirectory }, (catalog) => removeModelProvider(catalog, homeDirectory, providerId, expected_updated_at)));
     } else {
       writeLocalJson(response, 405, { error: "Method not allowed" });
     }

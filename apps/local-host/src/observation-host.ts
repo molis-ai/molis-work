@@ -20,6 +20,7 @@ import { PRODUCT_VERSION } from "./product-version.js";
 import { WORK_RECORDS_PRIORITY, projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import { observationShellDoor } from "./observation-shell-entry.js";
 import { liveObservation, setLiveObservation } from "./observation-live.js";
+import { modelBillingLookup } from "./model-price.js";
 import type { ProjectVersionStores } from "./project-version-stores.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
@@ -127,9 +128,9 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
   const projects = new Map<string, "user">();
   let seenAnyProject = false;
   const defaultReadableProjects: NonNullable<ObservationEnvironment["readableProjects"]> = async () => {
+    const catalogIds = await ports.catalogProjects?.();
     const open = ports.openProjects?.() ?? [];
     const closing = new Set(open.filter(project => project.state === "closing").map(project => project.project_id));
-    const catalogIds = await ports.catalogProjects?.();
     if (catalogIds !== undefined) {
       return catalogIds.filter(id => !closing.has(id));
     }
@@ -218,6 +219,8 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
     projectClass: id => projects.get(id),
     ...(readableProjects ? { readableProjects } : {}),
     ...(resolveSubject ? { resolveSubject } : {}),
+    // 75-A: a summary bills each model by the person's own prices, read once per summary from the one price table.
+    modelBilling: () => modelBillingLookup(home),
   };
   const secrets = createLazyFileSecretStore(home);
   const automaticSecrets = createLazyFileSecretStore(home, { keychain: "cached" });

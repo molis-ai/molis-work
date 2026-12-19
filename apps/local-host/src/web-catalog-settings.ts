@@ -34,6 +34,7 @@ import { withConnectorConnections } from "./connectors/store.js";
 import { listConnectorConnectionViews } from "./connectors/access.js";
 import { functionsConnectionStatus } from "./judgment-rules-host.js";
 import { mcpAccessPageModel } from "./mcp-action-access.js";
+import { connectorMcpProviderId } from "./local-provider-permissions.js";
 import { withModelChecks } from "./model-provider-checks.js";
 import { modelTemplatePageData } from "./model-provider-setup.js";
 import { modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress } from "./model-provider-templates.js";
@@ -88,6 +89,17 @@ async function projectDirectory(host: MolisWorkLocalHost, project: WebSettingsPr
  * lists the pages). A page that needs nothing of its own has no entry; the settings route asks the opened page's and no other's.
  */
 export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPage, SettingsPageData>>> = {
+  usage: ({ ctx: { serverOptions: { homeDirectory: home } } }) => {
+    const registrations = home ? openedAgentDefinitions(home)?.registrations() ?? [] : [];
+    const words = Object.values(agentDisplayModel(registrations, currentLocale() ?? undefined));
+    return { usage_names: {
+      plugin: pagePluginDirectory(home).map(item => [item.plugin_id, item.name] as const),
+      mcp: home ? settingsMcpConnections(home).mcp_connections.map(item => [connectorMcpProviderId(item.connection_id), item.display_name] as const) : [],
+      role: words.flatMap(owner => Object.entries(owner.roles).map(([key, row]) => [key, row.name] as const)),
+      prompt: words.flatMap(owner => Object.entries(owner.prompts).map(([key, row]) => [key, row.title] as const)),
+      skill: registrations.flatMap(owner => (owner.methods ?? []).map(method => [owner.owner_id + "/" + method.skill_id, method.name] as const)),
+    } };
+  },
   // 评测 mounts the evaluation the first time its page opens (BLIND-26), and opens on the reply it was asked to make a question of.
   evaluation: async ({ ctx: { localHost, url, composition, serverOptions: { homeDirectory } } }) => {
     localHost.mountEvaluation();

@@ -1,3 +1,4 @@
+import { invalidateUsage } from "./usage-consent.js";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type {
   ObservationCleanupPreview,
@@ -92,6 +93,7 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
       void (async () => {
         try {
           S.cleanupDone = await postObservation<ObservationCleanupResult>("cleanup/apply", confirmed, "workbench.settings-work-records.save-failed");
+          invalidateUsage();
           S.dlgOpen = false;
           await loadAll();
         } catch (err) {
@@ -294,7 +296,13 @@ export function mountWorkRecords(root: HTMLElement): () => void {
         for (const setting of saved.values) revisions.set(setting.key, setting.revision);
         pending = undefined;
         S.settings = await postObservation<ObservationSettingsView>("settings");
-      } else S.settings = await postObservation<ObservationSettingsView>("settings/set", patch, "workbench.settings-work-records.save-failed");
+      } else {
+        try {
+          S.settings = await postObservation<ObservationSettingsView>("settings/set", patch, "workbench.settings-work-records.save-failed");
+        } finally {
+          if (patch.uses?.statistics !== undefined || patch.paused !== undefined) invalidateUsage();
+        }
+      }
       const [space] = await Promise.all([postObservation<ObservationSpaceView>("space"), fetchCoverage()]);
       S.space = space;
       if (patch.space_reminder_bytes !== undefined) S.editingRem = false;

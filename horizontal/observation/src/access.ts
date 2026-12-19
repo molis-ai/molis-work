@@ -24,13 +24,17 @@ export function assertPersonCaller(caller: ActionCallContext): void {
 
 /**
  * Resolve and check `use` against the person's switches (OCL-11, contract-design §16.3.2).
- * Non-`user` audiences default to `"assistant"` and may never claim `"lookback"`; a disabled use is immediately refused.
+ * Non-`user` audiences default to `"assistant"` and may never claim `"lookback"` or `"statistics"` (the person's own views); a disabled use
+ * is immediately refused.
  */
 export function authorizeObservationUse(caller: ActionCallContext, requested: ObservationUse | undefined, stored: StoredObservationSettings): ObservationUse {
   const isPerson = isPersonCaller(caller);
   const effective: ObservationUse = requested ?? (isPerson ? "lookback" : "assistant");
   if (!isPerson && effective === "lookback") {
     throw observationErrors.forbidden("Local lookback requires the direct user", { key: "workbench.observation.error.lookback-person-only" });
+  }
+  if (!isPerson && effective === "statistics") {
+    throw observationErrors.forbidden("Usage statistics are the direct user's own view", { key: "common.error.forbidden" });
   }
   const uses = usesViewOf(stored);
   if (!uses[effective]) {
@@ -40,6 +44,7 @@ export function authorizeObservationUse(caller: ActionCallContext, requested: Ob
       evaluation: "workbench.observation.error.evaluation-disabled",
       export: "workbench.observation.error.export-disabled",
       upload: "workbench.observation.error.upload-disabled",
+      statistics: "workbench.observation.error.statistics-disabled",
     } as const satisfies Record<ObservationUse, string>;
     throw observationErrors.use_disabled(`Observation use disabled: ${effective}`, { key: keys[effective] });
   }
@@ -52,10 +57,10 @@ export type AuthorizedProjectScope =
   | { readonly kind: "projects_and_home"; readonly project_ids: readonly string[] }
   | { readonly kind: "unrestricted_all" };
 
-export async function resolveLiveReadableProjects(env: ObservationEnvironment): Promise<ReadonlySet<string> | undefined> {
-  if (!env.readableProjects) return undefined;
-  const ids = await env.readableProjects();
-  return ids ? new Set(ids) : undefined;
+export async function resolveLiveReadableProjects(env: ObservationEnvironment, use?: ObservationUse): Promise<ReadonlySet<string> | undefined> {
+  const ids = await env.readableProjects?.();
+  // Statistics must reconcile with the live picker. Without a project list, only Home records are in scope.
+  return ids || use === "statistics" ? new Set(ids) : undefined;
 }
 
 /**
@@ -67,10 +72,10 @@ export async function resolveLiveReadableProjects(env: ObservationEnvironment): 
 export async function authorizeObservationScope(
   env: ObservationEnvironment,
   caller: ActionCallContext,
-  input: { readonly project_id?: string | null; readonly all_projects?: boolean },
+  input: { readonly project_id?: string | null; readonly all_projects?: boolean; readonly use?: ObservationUse },
 ): Promise<AuthorizedProjectScope> {
   const isPerson = isPersonCaller(caller);
-  const readable = await resolveLiveReadableProjects(env);
+  const readable = await resolveLiveReadableProjects(env, input.use);
 
   if (!isPerson) {
     if (input.all_projects === true) {
@@ -114,9 +119,10 @@ export async function authorizeRecordProject(
   env: ObservationEnvironment,
   caller: ActionCallContext,
   recordProjectId: string | null,
+  use?: ObservationUse,
 ): Promise<void> {
   const isPerson = isPersonCaller(caller);
-  const readable = await resolveLiveReadableProjects(env);
+  const readable = await resolveLiveReadableProjects(env, use);
   if (!isPerson) {
     if (caller.project_id === null || recordProjectId === null || recordProjectId !== caller.project_id) {
       throw observationErrors.forbidden("Evidence requested outside caller project", { key: "workbench.observation.error.outside-project" });

@@ -12,6 +12,7 @@ import type {
 import { TEXT_MODEL_API_FORMATS, ASSUMED_MODEL_WINDOW_TOKENS, COMPACT_AT_PERCENT, DEFAULT_PROMPT_CACHE_MODE, promptCacheIsClientControlled } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { renderCollapsible, renderCombobox, renderDialog } from "@molis-ai/molis-work-design-system";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { renderPriceEditor } from "./model-price-fields.js";
 import { modelMarkSprite, providerMark } from "./model-provider-marks.js";
 import { renderConnectionProgress } from "./service-connection-parts.js";
 
@@ -305,7 +306,7 @@ function renderProviderDetail(provider: ModelProviderRecord, model: ModelSetting
     thinking: provider.thinking, auth_mode: provider.auth_mode, models: provider.models,
     connection_id: model.selected_connection_ids?.[provider.provider_id],
   }));
-  return `<div class="model-provider-detail" data-model-detail="${id}" data-model-restore="${restore}"${draft ? " data-model-draft" : hasCredential ? " data-model-saved" : ""}>
+  return `<div class="model-provider-detail" data-model-detail="${id}" data-model-updated="${draft ? "" : p.escape(provider.updated_at)}" data-model-restore="${restore}"${draft ? " data-model-draft" : hasCredential ? " data-model-saved" : ""}>
     <header class="model-provider-detail-head">
       ${providerMark(draft ? template?.template_id : model.provider_template_ids?.[provider.provider_id], p.icon(askFormat ? "tune" : askAddress ? "code" : "package"))}
       <h2>${askFormat ? uiText("workbench.settings-models.manual") : p.escape(provider.display_name)}</h2>
@@ -321,7 +322,7 @@ function renderProviderDetail(provider: ModelProviderRecord, model: ModelSetting
       ${askFormat ? renderFormatField(provider, p) : ""}
       ${askFormat ? noKey : ""}
       ${renderCredentialField(provider, hasCredential, model)}
-      ${renderModelList(provider, p, draft)}
+      ${renderModelList(provider, p, draft, template?.template_id)}
       ${renderCollapsible({ summary: uiText.text("workbench.settings-models.advanced"), body: advanced, className: "model-advanced" })}` })}
     <div class="mw-alert mw-alert--warning" role="status" data-model-limited hidden><strong>${uiText("workbench.settings-models.name-says-too-many-requests-out-credit", { name: provider.display_name })}</strong><p></p>${renderButton({ label: uiText.text("workbench.settings-models.check-now"), variant: "secondary", size: "sm", attrs: { "data-model-recheck": "" } })}</div>
     <footer class="model-settings-actions model-save-bar">
@@ -514,10 +515,10 @@ function renderCredentialField(provider: ModelProviderRecord, hasCredential: boo
     ${keyField}</div>`;
 }
 
-function renderModelList(provider: ModelProviderRecord, p: ModelSettingsPrimitives, draft: boolean): string {
+function renderModelList(provider: ModelProviderRecord, p: ModelSettingsPrimitives, draft: boolean, template?: string): string {
   const empty = { model_id: "", enabled: true };
   // The Host supplies a blank row for templates that need an ID. Manual setup can legitimately save no models.
-  const rows = provider.models.map((model) => renderModelRow(provider.provider_id, model, p, draft)).join("");
+  const rows = provider.models.map((model) => renderModelRow(provider.provider_id, model, p, draft, template)).join("");
   return `<section class="model-list" aria-label="${uiText("workbench.settings-models.models-2")}">
     <h3>${draft ? uiText("workbench.settings-models.model-id") : uiText("workbench.settings-models.models-2")}</h3>
     <div class="model-list-body">
@@ -546,7 +547,7 @@ function renderModelPicker(providerId: string, p: ModelSettingsPrimitives): stri
   </div>`;
 }
 
-function renderModelRow(providerId: string, model: ModelRecord, p: ModelSettingsPrimitives, draft: boolean): string {
+function renderModelRow(providerId: string, model: ModelRecord, p: ModelSettingsPrimitives, draft: boolean, template?: string): string {
   const parameters = `
     <label class="model-row-flag">${uiText("workbench.settings-models.max-window")}<input class="mw-input model-row-number" data-model-window value="${model.context_tokens === undefined ? "" : p.escape(formatContext(model.context_tokens))}" placeholder="${formatContext(ASSUMED_MODEL_WINDOW_TOKENS)}" autocomplete="off" spellcheck="false"></label>
     <label class="model-row-flag">${uiText("workbench.settings-models.max-output")}<input class="mw-input model-row-number" data-model-max-output value="${model.max_output_tokens === undefined ? "" : p.escape(formatContext(model.max_output_tokens))}" placeholder="${uiText("workbench.settings-models.max-output-automatic")}" autocomplete="off" spellcheck="false"></label>
@@ -575,6 +576,7 @@ function renderModelRow(providerId: string, model: ModelRecord, p: ModelSettings
       <div class="model-parameters">${parameters}</div>
       <p class="model-field-note">${uiText("workbench.settings-models.window-note", { tokens: formatContext(ASSUMED_MODEL_WINDOW_TOKENS) })}</p>
       ${draft ? `<div class="model-row-actions">${actions}</div>` : ""}
+      ${renderPriceEditor(model.price, template)}
     </div>
   </div>`;
 }

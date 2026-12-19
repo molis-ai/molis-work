@@ -118,6 +118,7 @@ export function createModelSlide(host: ModelHost, { exitButton, stepsBar }: Step
               'type="password" data-ob-key',
               "workbench.onboarding-model-slide.stored-only-computer-not-shown-again-after-saving",
             )) +
+        (draft.provider.models[0]?.price ? note(globalThis.t.text("workbench.model-price.onboarding"), "key") : "") +
         (statusText ? '<p class="ob-quiet" role="status">' + esc(statusText) + "</p>" : "") +
         (failure ? '<p data-ob-model-failure class="ob-error" role="alert"></p>' : "") +
         "</div>";
@@ -280,6 +281,7 @@ export function createModelSlide(host: ModelHost, { exitButton, stepsBar }: Step
             models: (provider.models.length ? provider.models : [{ model_id: "", enabled: true }]).map((row, index) => ({
               model_id: index === 0 ? modelId : row.model_id,
               enabled: row.enabled !== false,
+              ...("price" in row && row.price && row.model_id === modelId ? { price: row.price } : {}),
             })),
             connection_id: "",
             ...(typed.key.trim() ? { api_key: typed.key.trim() } : {}),

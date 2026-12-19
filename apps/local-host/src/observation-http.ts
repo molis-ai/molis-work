@@ -26,6 +26,9 @@ function routeDefinition(method: "GET" | "POST", pathname: string): ActionDefini
       return method === "POST" ? observationActions.coverageGet as ActionDefinition : undefined;
     case "/api/observation/records":
       return method === "POST" ? observationActions.recordsQuery as ActionDefinition : undefined;
+    // 设置 › 用量与费用 (75-A) counts with the platform's one summary, as the person, under its own consent (`use: "statistics"`).
+    case "/api/observation/summary":
+      return method === "POST" ? observationActions.recordsSummarize as ActionDefinition : undefined;
     case "/api/observation/evidence":
       return method === "POST" ? observationActions.evidenceGet as ActionDefinition : undefined;
     case "/api/observation/cleanup/preview":

@@ -47,8 +47,13 @@ for (const backupFormat of ["openai-chat-completions", "anthropic-messages"] as 
   for (const [provider_id, display_name, server, model_id] of [["a-primary", "A primary", a, "a-model"], ["b-backup", "B backup", b, "b-model"]] as const) {
     await seedConfiguredModels(env.home, [{ provider_id, model_id, display_name }], server.endpoint, env.withCatalog);
   }
+  // 75-A: the person priced both models (per million tokens). The price is the settings' own; nothing else holds one.
+  const price = { currency: "USD", input: 4, output: 16, cache_read: 0.5, cache_write: 5 };
   await env.withCatalog({ homeDirectory: env.home }, catalog => {
-    for (const id of ["a-primary", "b-backup"]) catalog.models.upsert({ ...catalog.models.get(id)!, api_format: id === "a-primary" ? "openai-chat-completions" : backupFormat });
+    for (const id of ["a-primary", "b-backup"]) {
+      const provider = catalog.models.get(id)!;
+      catalog.models.upsert({ ...provider, api_format: id === "a-primary" ? "openai-chat-completions" : backupFormat, models: provider.models.map(model => ({ ...model, price })) });
+    }
   });
   const db = openHomeSqliteDatabase(env.home, "home");
   try {
@@ -75,8 +80,14 @@ for (const backupFormat of ["openai-chat-completions", "anthropic-messages"] as 
   assert.equal(new Set(usage.map(record => record.detail.call_id)).size, 3, "each request has its own id");
   assert.equal(new Set(usage.map(record => record.work.run_id)).size, 1, "all of them belong to the one operation");
   // What came back is reported; what never came back is unknown, never zero; what was sent is an estimate and says so.
-  assert.deepEqual(usage.map(record => [record.detail.input_tokens_source, record.detail.output_tokens_source, record.detail.output_tokens ?? null, record.detail.cost_source]),
-    [...Array(2).fill(["estimated", "unknown", null, "unknown"]), ["reported", "reported", 3, "unknown"]]);
+  assert.deepEqual(usage.map(record => [record.detail.input_tokens_source, record.detail.output_tokens_source, record.detail.output_tokens ?? null]),
+    [...Array(2).fill(["estimated", "unknown", null]), ["reported", "reported", 3]]);
+  // 75-A: at the person's price, the request whose usage came back is estimated and says so; A's, never answered, stay unknown even priced.
+  // Where the provider did not say what it cached (the OpenAI-compatible answer here), a cache price leaves the amount unknown, never the full one.
+  const anthropic = backupFormat === "anthropic-messages";
+  assert.deepEqual(usage.map(record => record.detail.cost_source), ["unknown", "unknown", anthropic ? "estimated" : "unknown"]);
+  // 30 input at 4, 3 output at 16, 8 read from the cache at 0.5 and 2 written to it at 5: 182 per million.
+  if (anthropic) assert.deepEqual([usage[2]!.detail.cost, usage[2]!.detail.currency], [0.000182, "USD"]);
   assert.deepEqual(usage.map(record => record.detail.failure_code ?? null), ["MODEL_HTTP_ERROR", "MODEL_HTTP_ERROR", null]);
   assert.equal(usage[2]!.detail.reported_model, "b-model");
   assert.deepEqual(usage.map(row => row.detail.prompt_includes_cache), [true, true, backupFormat === "openai-chat-completions"]);
@@ -100,4 +111,9 @@ for (const backupFormat of ["openai-chat-completions", "anthropic-messages"] as 
   assert.deepEqual(by.get("b-model")!.tokens.prompt, { known: backupFormat === "anthropic-messages" ? 40 : 7, reported: 1, estimated: 0, unknown: 0 },
     "the whole prompt, whether the provider counts its cache inside the input or beside it");
   assert.equal(totals.actions.commands_succeeded >= 1, true);
+  // 75-A: the same summary says what it cost and what the cache saved, at that price: 8 read at 4 − 0.5, 2 written at 5 instead of 4.
+  assert.deepEqual(by.get("a-model")!.cost, { by_currency: [], unknown: 2, local: 0 });
+  assert.deepEqual(by.get("b-model")!.cost, anthropic
+    ? { by_currency: [{ currency: "USD", amount: 0.000182, requests: 1, estimated: 1 }], unknown: 0, local: 0 } : { by_currency: [], unknown: 1, local: 0 });
+  assert.deepEqual(by.get("b-model")!.cache_saving, anthropic ? { by_currency: [{ currency: "USD", amount: (8 * 3.5 - 2) / 1_000_000, requests: 1 }], unpriced: 0 } : { by_currency: [], unpriced: 0 });
 });

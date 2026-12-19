@@ -57,6 +57,7 @@ import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
 import type { PluginReviewsHostPorts } from "./plugin-reviews-service.js";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import { modelPriceEstimator } from "./model-price.js";
 
 /**
  * Wires the Agent Host into a running Host.
@@ -192,6 +193,8 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
         // the Host's search path the way every local program is (C-06).
         ...(codeServers === undefined ? {} : { codeIntelligence: { ...codeServers, findProgram: (name: string) => resolveLocalExecutable(name, process.env.PATH ?? "") } }),
         reviewQueue: agentHost.reviews,
+        // 75-A: a request whose provider sent no cost is estimated at the person's own price for that model, and only then.
+        modelPrice: options.prologue.modelPrice ?? modelPriceEstimator(options.homeDirectory ?? resolveConfiguredHome()),
         app: { appId: PROLOGUE_APP_ID, appVersion: PRODUCT_VERSION },
       });
       const adapter = await initialization;

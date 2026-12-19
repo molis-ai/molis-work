@@ -261,11 +261,14 @@ export interface ObservationUses {
   readonly evaluation: boolean;
   readonly export: boolean;
   readonly upload: false;
+  /** The person's usage and cost view (75-A). Off until they turn it on. */
+  readonly statistics: boolean;
 }
 export interface ObservationUsesUpdate {
   readonly assistant?: boolean;
   readonly evaluation?: boolean;
   readonly export?: boolean;
+  readonly statistics?: boolean;
 }
 
 /** Automatic retention modes (design §7, OCL-12). Default is `keep` (forever). */
@@ -530,6 +533,7 @@ const SETTINGS_VIEW_SCHEMA = objectSchema({
     evaluation: { type: "boolean" },
     export: { type: "boolean" },
     upload: { const: false },
+    statistics: { type: "boolean" },
   }),
   retention: objectSchema({
     mode: { enum: OBSERVATION_RETENTION_MODES },
@@ -670,6 +674,7 @@ export const observationActions = {
           assistant: { type: "boolean" },
           evaluation: { type: "boolean" },
           export: { type: "boolean" },
+          statistics: { type: "boolean" },
         }, []),
         retention_mode: { enum: OBSERVATION_RETENTION_MODES },
         space_reminder_bytes: { type: ["integer", "null"], minimum: 0 },

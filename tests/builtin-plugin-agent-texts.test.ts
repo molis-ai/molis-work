@@ -80,8 +80,11 @@ test("129-6 an installation's package is found one way: a listed (UUID, digest) 
   const home = mkdtempSync(join(tmpdir(), "molis-work-preinstalled-resolver-"));
   try {
     for (const entry of projectRuntimeDeclarations()) {
-      const record = { plugin_id: entry.plugin_uuid, package_digest: entry.package_digest };
+      const record = { plugin_id: entry.plugin_uuid, package_digest: entry.package_digest, manifest_digest: entry.manifest_digest, package_source: "release" as const };
       const release = installedPackage(record, { home }), id = entry.plugin_uuid;
+      // The list's Manifest digest is the one the Runtime computes; a row naming the package but not its Manifest is not the listed package.
+      assert.equal(entry.manifest_digest, pluginManifestDigest(entry.manifest), id);
+      assert.equal(isPreinstalledRecord({ plugin_id: id, package_digest: entry.package_digest }), false, `${id}: no Manifest digest`);
       assert.equal(release.packaged.manifest, entry.manifest, id);
       assert.equal(release.digest, entry.package_digest, id);
       assert.deepEqual(packageAgentBodies(release), packageAgentBodies(preinstalledRelease(entry)), `${id}: bodies`);
@@ -91,17 +94,22 @@ test("129-6 an installation's package is found one way: a listed (UUID, digest) 
       assert.equal(store.load(id, entry.package_digest), release, id);
       assert.equal(store.installedManifest({ ...record, manifest_digest: pluginManifestDigest(entry.manifest) }), entry.manifest, id);
       assert.equal(store.installedManifest({ ...record, manifest_digest: "0".repeat(64) }), undefined, `${id}: another Manifest is not the listed one`);
-      assert.ok(isPreinstalledRecord(record) && PREINSTALLED_PACKAGES.has(id) && PREINSTALLED_PACKAGES.matches(id, entry.package_digest), id);
+      assert.ok(isPreinstalledRecord(record) && PREINSTALLED_PACKAGES.has(id) && PREINSTALLED_PACKAGES.matches(id, entry.package_digest, entry.manifest_digest), id);
+      assert.equal(PREINSTALLED_PACKAGES.matches(id, entry.package_digest, "0".repeat(64)), false, `${id}: the listed bytes with another Manifest`);
     }
     const [entry] = projectRuntimeDeclarations();
-    const other = { plugin_id: entry!.plugin_uuid, package_digest: "f".repeat(64) };
+    const other = { plugin_id: entry!.plugin_uuid, package_digest: "f".repeat(64), package_source: "release" as const };
     assert.equal(isPreinstalledRecord(other), false);
     assert.equal(isPreinstalledRecord({ plugin_id: entry!.plugin_uuid }), false, "a row with no package is not the listed package");
     assert.equal(isPreinstalledDefinition({ manifest: entry!.manifest, package_digest: entry!.package_digest }), false, "only in the extension process");
     assert.equal(isPreinstalledDefinition({ manifest: entry!.manifest, package_digest: entry!.package_digest, execution: "sandbox" }), true);
-    // Another digest of a listed UUID that the Home never kept: the release no longer ships it, and only that plugin fails.
+    // A row the release's list installed whose package this release no longer lists: withdrawn, and only that plugin fails.
     assert.throws(() => installedPackage(other, { home }), (error: { code?: string; text_key?: string }) =>
       error.code === "plugin.package_withdrawn" && error.text_key === "workbench.plugin-package.error.withdrawn");
+    // The same digest on a row the person installed is their own package, and a Home that lost it says it is missing, not withdrawn.
+    const { package_source: _release, ...own } = other;
+    assert.throws(() => installedPackage(own, { home }), (error: { code?: string; text_key?: string }) =>
+      error.code === "plugin.package_missing" && error.text_key === "workbench.plugin-package.error.missing");
     assert.throws(() => new PluginPackageStore(home).keptText(entry!.plugin_uuid, entry!.package_digest), (error: { code?: string; text_key?: string }) =>
       error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-package.error.built-in");
     assert.throws(() => new PluginPackageStore(home).discard(entry!.plugin_uuid, entry!.package_digest), (error: { code?: string }) => error.code === "plugin.package_invalid");

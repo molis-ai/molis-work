@@ -80,6 +80,17 @@ export interface ModelPrice {
   cache_write?: number;
 }
 
+/** Price editor choices. No credentials, addresses or connection identifiers leave the catalog here. */
+export interface ModelPriceChoice {
+  readonly provider_id: string;
+  readonly provider_name: string;
+  readonly model_id: string;
+  readonly protocol: string;
+  readonly updated_at: string;
+  readonly local: boolean;
+  readonly price?: ModelPrice;
+}
+
 /** A price the store keeps and the estimator uses: a currency code and amounts that are finite and not negative. */
 export function isModelPrice(value: unknown): value is ModelPrice {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;

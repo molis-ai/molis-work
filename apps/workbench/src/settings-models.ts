@@ -12,6 +12,7 @@ import type {
 import { TEXT_MODEL_API_FORMATS, ASSUMED_MODEL_WINDOW_TOKENS, COMPACT_AT_PERCENT, DEFAULT_PROMPT_CACHE_MODE, promptCacheIsClientControlled } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { renderCollapsible, renderCombobox, renderDialog } from "@molis-ai/molis-work-design-system";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { renderPriceEditor } from "./model-price-fields.js";
 import { renderConnectionProgress } from "./service-connection-parts.js";
 
 /**
@@ -262,7 +263,7 @@ function renderProviderDetail(provider: ModelProviderRecord, model: ModelSetting
       ${askFormat ? renderFormatField(provider, p) : ""}
     </section>
     <section class="model-section" aria-label="${uiText("workbench.settings-models.model")}">
-      ${renderModelList(provider, p)}
+      ${renderModelList(provider, p, template?.template_id)}
     </section>
     ${renderCollapsible({ summary: uiText.text("workbench.settings-models.advanced-name-address-api-format-prompt-cache-thinking"), body: advanced, className: "model-advanced" })}
     <div class="mw-alert mw-alert--warning" role="status" data-model-limited hidden><strong>${uiText("workbench.settings-models.name-says-too-many-requests-out-credit", { name: provider.display_name })}</strong><p></p>${renderButton({ label: uiText.text("workbench.settings-models.check-now"), variant: "secondary", size: "sm", attrs: { "data-model-recheck": "" } })}</div>
@@ -463,10 +464,10 @@ function renderCredentialField(provider: ModelProviderRecord, hasCredential: boo
     ${keyField}</div>`;
 }
 
-function renderModelList(provider: ModelProviderRecord, p: ModelSettingsPrimitives): string {
+function renderModelList(provider: ModelProviderRecord, p: ModelSettingsPrimitives, template?: string): string {
   const rows = provider.models.length === 0
     ? `<p class="model-field-hint">${uiText("workbench.settings-models.no-models-added-yet")}</p>`
-    : provider.models.map((model) => renderModelRow(provider.provider_id, model, p)).join("");
+    : provider.models.map((model) => renderModelRow(provider.provider_id, model, p, template)).join("");
   return `<section class="model-list" aria-label="${uiText("workbench.settings-models.models-2")}">
     <header class="model-list-head">
       <h3>${uiText("workbench.settings-models.models-2")}</h3>
@@ -493,7 +494,7 @@ function renderModelPicker(providerId: string, p: ModelSettingsPrimitives): stri
   </div>`;
 }
 
-function renderModelRow(providerId: string, model: ModelRecord, p: ModelSettingsPrimitives): string {
+function renderModelRow(providerId: string, model: ModelRecord, p: ModelSettingsPrimitives, template?: string): string {
   const badges = model.vision === true ? `<span class="model-badge">${uiText("workbench.settings-models.vision")}</span>` : "";
   return `<div class="model-row" data-model-row="${p.escape(model.model_id)}" data-model-record="${p.escape(JSON.stringify(model))}">
     <input class="mw-input model-row-id" data-model-id value="${p.escape(model.model_id)}" aria-label="${uiText("workbench.settings-models.model-id")}" placeholder="MiniMax-M3">
@@ -509,6 +510,7 @@ function renderModelRow(providerId: string, model: ModelRecord, p: ModelSettings
       <option value="false"${model.vision === false ? " selected" : ""}>${uiText("workbench.settings-models.cannot-read-images")}</option>
     </select></label>
     <label class="model-row-flag" title="${uiText("workbench.settings-models.tick-only-when-model-accepts-reasoning-effort-quick")}"><input type="checkbox" data-model-effort${model.reasoning_effort === true ? " checked" : ""}>${uiText("workbench.settings-models.reasoning-effort")}</label>
+    ${renderPriceEditor(model.price, template)}
     <button type="button" class="mw-btn" data-model-test="${p.escape(model.model_id)}" aria-label="${uiText("workbench.settings-models.test-model")}">${p.icon("link")}</button>
     <button type="button" class="mw-btn" data-model-remove="${p.escape(model.model_id)}" aria-label="${uiText("common.control.delete")}">${p.icon("trash")}</button>
     ${renderSwitch({ checked: model.enabled, attrs: { "data-model-enabled": `${providerId}:${model.model_id}`, "aria-label": uiText.text("workbench.settings-models.enable-model") } })}

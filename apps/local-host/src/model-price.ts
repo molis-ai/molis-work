@@ -1,4 +1,4 @@
-import { TEXT_MODEL_API_FORMATS, isModelPrice, type ModelPrice, type ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { TEXT_MODEL_API_FORMATS, isModelPrice, type ModelPrice, type ModelPriceChoice, type ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { ObservationModelBilling } from "@molis-ai/molis-work-contracts/services/observation";
 import { prologueProtocolFor } from "@molis-ai/molis-work-service-agent-host";
@@ -29,6 +29,16 @@ export function modelBillingIn(providers: readonly ModelProviderRecord[], target
   const [first] = answers;
   if (!first) return { kind: "unknown" };
   return answers.every(answer => sameBilling(answer, first)) ? first : { kind: "unknown" };
+}
+
+/** A row in the usage page can edit one uniquely identifiable model. No provider health check or key read. */
+export function modelPriceChoices(providers: readonly ModelProviderRecord[]): ModelPriceChoice[] {
+  return providers.filter(provider => TEXT_MODEL_API_FORMATS.includes(provider.api_format)).flatMap(provider => provider.models.map(model => ({
+    provider_id: provider.provider_id, provider_name: provider.display_name, updated_at: provider.updated_at,
+    protocol: prologueProtocolFor(provider.api_format), model_id: model.model_id,
+    local: provider.auth_mode === "none" && onThisMachine(provider.base_url),
+    ...(model.price === undefined ? {} : { price: model.price }),
+  })));
 }
 
 /** One read of the person's model settings, answering for every model a summary names. */

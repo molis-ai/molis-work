@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
@@ -12,7 +13,6 @@ import {
 import {
   WORKBENCH_UI_SLOTS,
   createWorkbenchUiHost,
-  BUILTIN_PLUGIN_CATALOG,
   renderWorkbenchDocument,
   renderStagePage,
 } from "@molis-ai/molis-work-app-workbench";
@@ -206,7 +206,7 @@ test("T-116 a page is mounted only on its own plugin's contributions: another pl
 });
 
 test("RAC-2682 only the route owner can supply page metadata and a dialog does not mount on the host", () => {
-  const manifest = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === GOALS_PLUGIN_ID)!.manifest;
+  const manifest = PAGE_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === GOALS_PLUGIN_ID)!.manifest;
   const contribution = {
     descriptor: { contribution_id: "page.probe", kind: "primary-page", label: "Page", slots: [], surfaces: [
       { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
@@ -215,7 +215,7 @@ test("RAC-2682 only the route owner can supply page metadata and a dialog does n
     get render(): never { assert.fail("the host must not request a browser renderer"); },
   } as const;
   const item = { item_id: "a", title: "Original" };
-  const options = { hasClient: true, page_owner: GOALS_PLUGIN_ID, stage_data: {
+  const options = { projection: "/projects/fixture/plugins/selected?frame=workbench", page_owner: GOALS_PLUGIN_ID, stage_data: {
     [GOALS_PLUGIN_ID]: { presentation: { title: "Page", address_item: item, private: true } },
   } };
   const result = renderStagePage(manifest, contribution, options);

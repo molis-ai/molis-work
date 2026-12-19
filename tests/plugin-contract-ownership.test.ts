@@ -256,7 +256,7 @@ test("RAC-1753: what the RSS integration refuses, YouTube channels included (fol
   assert.deepEqual(declared(rss, "youtubeErrors"), ["channel_invalid"]);
 });
 
-test("RAC-1754: the Host, the integrations and the Runtime name no Feed contract, and only files that already named the Feed package do", () => {
+test("RAC-1754: the Host, the integrations and the Runtime name no Feed contract, or Feed package", () => {
   const roots = ["apps/local-host/src", "plugins/official-integrations/catalog/src", "packages/plugin-runtime/src", "packages/plugin-sdk/src", "packages/contracts/src"];
   const naming: string[] = [];
   for (const root of roots) for (const [file, text] of sourcesUnder(join(REPOSITORY, root))) {
@@ -264,6 +264,5 @@ test("RAC-1754: the Host, the integrations and the Runtime name no Feed contract
     for (const name of FEED_SUBPATHS) assert.ok(!text.includes(`molis-work-contracts/${name}"`) && !text.includes(`../${name}.js"`), `${where} names ${name}`);
     if (text.includes("@molis-ai/molis-work-plugin-feed")) naming.push(where);
   }
-  // The Host files that assembled or read Feed before T-110; the integrations and the platform packages name none.
-  assert.deepEqual(naming.sort(), ["apps/local-host/src/plugin-registry.generated.ts"]);
+  assert.deepEqual(naming, []);
 });

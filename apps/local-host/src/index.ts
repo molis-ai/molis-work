@@ -122,7 +122,7 @@ export { evaluationBench } from "./evaluation/bench.js";
 export { evaluationJudge } from "./evaluation/judge.js";
 export { ownerLabel } from "./web-project-deletion.js";
 export {
-  BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY, PLATFORM_PLUGIN_REGISTRATIONS,
+  BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY,
   catalogProblems, projectRuntimeDeclarations, requiredCompanions, type ProjectRuntimeDeclaration,
 } from "./plugin-registry.js";
 export { isPreinstalledDefinition, isPreinstalledRecord, PREINSTALLED_LIST, PREINSTALLED_PACKAGES, preinstalledIcons } from "./preinstalled-packages.js";

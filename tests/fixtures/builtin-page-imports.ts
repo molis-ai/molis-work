@@ -36,7 +36,8 @@ try {
     const rows = await fetch(board);
     assert.equal(rows.status, 200);
     await rows.text();
-    const { BUILTIN_PLUGIN_CATALOG } = await import("@molis-ai/molis-work-app-workbench");
+    const { releasePage } = await import("./release-pages.js");
+    const { PAGE_REGISTRATIONS } = await import("./shipped-registrations.js");
     const { builtinPluginUuid } = await import("./builtin-plugin-uuids.js");
     const goals = builtinPluginUuid("goals"), pages = builtinPluginUuid("pages");
     const coding = builtinPluginUuid("coding");
@@ -63,14 +64,29 @@ try {
     const { page } = await stage.json() as { page: { data: { selected: { goal_id: string } } } };
     assert.equal(page.data.selected.goal_id, goal.goal_id);
 
-    // Link each actual HTTP response as an ES module, without evaluating any browser code.
-    for (const { manifest, package_name, workbench } of BUILTIN_PLUGIN_CATALOG) {
-      assert.ok(startup.has(import.meta.resolve(package_name + "/registration")), package_name);
+    // Link the bytes the release packed as ES modules, without evaluating browser code. The public route knows none of them.
+    const shell = await fetch(served.origin + prefix + "/?openPlugin=" + pages);
+    const html = await shell.text();
+    const pageSource = html.split('data-work-surface="' + pages + '"')[1]?.match(/data-plugin-page-source="([^"]+)"/)?.[1]?.replaceAll("&amp;", "&");
+    assert.ok(pageSource);
+    const session = html.match(/name="molis-work-page-session" content="([^"]+)"/)?.[1];
+    const cookie = shell.headers.getSetCookie().find(row => row.startsWith("molis-work-web-"))?.split(";")[0];
+    assert.ok(session && cookie);
+    const projection = await fetch(served.origin + pageSource, { headers: { accept: "application/json", cookie, "x-molis-work-page-session": session } });
+    assert.equal(projection.status, 200);
+    const { page: projected } = await projection.json() as { page: { client: string } };
+    const response = await fetch(served.origin + projected.client, { headers: { origin: "null", "sec-fetch-dest": "script" } });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("access-control-allow-origin"), "null");
+    assert.match(response.headers.get("content-type")!, /javascript/);
+    assert.equal(await response.text(), releasePage(pages).client);
+    for (const { manifest, package_name, workbench } of PAGE_REGISTRATIONS) {
+      assert.ok(!startup.has(import.meta.resolve(package_name + "/registration")), package_name);
       const asset = await fetch(served.origin + "/assets/molis-work-plugins/" + manifest.plugin_uuid + ".js", { headers: { origin: "null" } });
-      assert.equal(asset.status, 200, package_name);
-      assert.equal(asset.headers.get("access-control-allow-origin"), "null", package_name);
-      assert.equal(asset.headers.get("content-type")?.split(";")[0], "text/javascript", package_name);
-      const module = new SourceTextModule(await asset.text(), { identifier: asset.url });
+      assert.equal(asset.status, 404, package_name);
+      const { client } = releasePage(manifest.plugin_uuid);
+      assert.ok(client, package_name);
+      const module = new SourceTextModule(client, { identifier: package_name });
       await module.link(specifier => { throw new Error(package_name + " needs an unbundled module " + specifier); });
       assert.ok(Reflect.ownKeys(module.namespace).includes("default"), package_name);
       assert.ok(workbench.clientFactory instanceof URL, package_name);

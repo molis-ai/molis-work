@@ -7,8 +7,8 @@ import { build } from "esbuild";
 import { checkCatalogActionSchemas } from "@molis-ai/molis-work-kernel";
 import { codePackageFiles, manifestSvgIconPaths, promptBodyPath } from "@molis-ai/molis-work-plugin-sdk";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { parsePluginPackage, pluginManifestDigest, pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
-import { existsSync } from "node:fs";
+import { assertPluginPackagePath, parsePluginPackage, pluginManifestDigest, pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -38,7 +38,6 @@ const SAFE_REQUIRE_BANNER = `function require(id) {
 }`;
 
 const hostModule = name => import(pathToFileURL(join(hostDist, name)).href);
-const { registeredPluginLocaleFiles } = await hostModule("registered-plugin-files.js");
 const { readKeptPackage } = await hostModule("plugin-package.js");
 const { tightenServedCss } = await hostModule("served-page-text.js");
 
@@ -53,7 +52,7 @@ await mkdir(outRoot, { recursive: true });
 const packages = WORKSPACE_PACKAGES.filter(pkg => pkg.kind === "plugin").sort((a, b) => a.path < b.path ? -1 : 1);
 for (const { path, name } of packages) {
   const pkgDir = join(root, path);
-  const { registration, workbench } = await import(`${name}/registration`);
+  const { registration, workbench } = await import(pathToFileURL(join(pkgDir, "dist/registration.js")).href);
   const entries = Array.isArray(registration) ? registration : [registration];
   const result = await build({
     entryPoints: entries.map(({ manifest }, index) => ({ in: `plugin:${index}`, out: `${manifest.plugin_uuid}/index` })),
@@ -103,7 +102,7 @@ for (const { path, name } of packages) {
   for (const { manifest, create, readLocale } of entries) {
     const code = outputs.get(join(outRoot, manifest.plugin_uuid, "index.mjs"));
     if (!code?.length) throw new Error(`${name}: esbuild produced empty code for ${manifest.plugin_uuid}`);
-    await writePackage(name, create(), code, readLocale ?? registeredPluginLocaleFiles(name, manifest), pkgDir, workbench);
+    await writePackage(name, create(), code, readLocale ?? (path => readFileSync(join(pkgDir, path), "utf8")), pkgDir, workbench);
   }
 }
 
@@ -117,6 +116,7 @@ async function packageFiles(package_name, manifest, definition, code, readLocale
   if (style) files.set(PLUGIN_PACKAGE_FILES.style, Buffer.from(style));
   for (const lang of manifest.ui.locales?.available ?? []) {
     const path = `${PLUGIN_PACKAGE_FILES.locales}/${lang}.json`;
+    assertPluginPackagePath(path);
     files.set(path, Buffer.from(readLocale(path) ?? missing(path)));
   }
   for (const { prompt_id } of manifest.prompts ?? []) {
@@ -125,9 +125,15 @@ async function packageFiles(package_name, manifest, definition, code, readLocale
   const bodies = [[manifest.methods ?? [], definition.methods ?? []], [manifest.agent?.skills ?? [], definition.agent_skills ?? []]];
   for (const [declared, defined] of bodies) for (const skill of declared) {
     if (skill.body) files.set(skill.body, Buffer.from(defined.find(item => item.skill_id === skill.skill_id)?.body ?? missing(skill.body)));
-    for (const resource of skill.resources ?? []) files.set(resource.path, await readFile(join(pkgDir, resource.path)));
+    for (const resource of skill.resources ?? []) {
+      assertPluginPackagePath(resource.path);
+      files.set(resource.path, await readFile(join(pkgDir, resource.path)));
+    }
   }
-  for (const path of manifestSvgIconPaths(manifest)) files.set(path, await readFile(join(pkgDir, path)));
+  for (const path of manifestSvgIconPaths(manifest)) {
+    assertPluginPackagePath(path);
+    files.set(path, await readFile(join(pkgDir, path)));
+  }
   const allowed = codePackageFiles(manifest).paths;
   for (const path of files.keys()) if (!allowed.has(path)) throw new Error(`${package_name}: ${path} is not a file of the package format`);
   return [...files].map(([path, bytes]) => ({ path, content_base64: bytes.toString("base64") }));

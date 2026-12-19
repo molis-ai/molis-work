@@ -1,9 +1,10 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { htmlLang, installHostUiText, localeSetCookie, pluginPackageText, resolveWebLocale, runWithLocale, runWithRegisteredText, safeNextPath } from "@molis-ai/molis-work-app-local-host";
-import { BUILTIN_PLUGIN_CATALOG, createWorkbenchLocale } from "@molis-ai/molis-work-app-workbench";
+import { createWorkbenchLocale } from "@molis-ai/molis-work-app-workbench";
 import { createGoalStateExplainer, type GoalPresentationState } from "@molis-ai/molis-work-plugin-goals";
 import { format, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isProductSource, scanTree, summarise, workingTreeSnapshot } from "../scripts/gates/translations.mjs";
@@ -13,7 +14,7 @@ import { pagePack, pageTextScript } from "./fixtures/page-text.js";
 
 installHostUiText();
 const builtin = (id: string) => {
-  const reader = pluginPackageText(BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.ui.locales!.text_prefix === id)!.manifest);
+  const reader = pluginPackageText(PAGE_REGISTRATIONS.find(entry => entry.manifest.ui.locales!.text_prefix === id)!.manifest);
   assert.ok(reader, id);
   return reader;
 };

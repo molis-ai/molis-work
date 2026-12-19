@@ -1,3 +1,5 @@
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError as ContractsError } from "@molis-ai/molis-work-contracts/platform/actions";
 import * as goalsPluginExports from "@molis-ai/molis-work-plugin-goals";
@@ -14,7 +16,6 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import {
-  BUILTIN_PLUGIN_CATALOG,
   islandEntries,
   railEntries,
 } from "@molis-ai/molis-work-app-workbench";
@@ -44,7 +45,6 @@ import { MolisWorkUninstallService } from "../apps/local-host/dist/installer/uni
 import { RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkWebServiceManager } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
-import { BUILTIN_PLUGIN_WORKBENCH } from "../apps/workbench/dist/plugin-workbench.js";
 import { HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
 import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -187,8 +187,8 @@ test("灵光在岛上，不在侧栏轨；Manifest 声明 island 槽", () => {
   // #901 (PRR-12) put the stage view first; a view is placed by its slot, not its position in the list.
   assert.equal(lingguangManifest.ui.views?.find((view) => view.view_id === "island")?.slot, "island");
   const enabled = ["goals", "lingguang", "pages"].map(builtinPluginUuid);
-  assert.equal(railEntries([...enabled]).some((entry) => entry.id === builtinPluginUuid("lingguang")), false);
-  assert.deepEqual(islandEntries([...enabled]).map((entry) => entry.surface), [builtinPluginUuid("lingguang")]);
+  assert.equal(railEntries([...enabled], pagePluginDirectory()).some((entry) => entry.id === builtinPluginUuid("lingguang")), false);
+  assert.deepEqual(islandEntries([...enabled], pagePluginDirectory()).map((entry) => entry.surface), [builtinPluginUuid("lingguang")]);
 });
 
 test("个人插件 Manifest 声明 storage:private，Pages 另有 artifact:write", () => {
@@ -357,10 +357,8 @@ test("Workbench 静态装配和实际 Runtime 贡献覆盖 catalog 的页面", a
         actorId: "web-user", homeDirectory: home, membersWithoutCatalog: "every shipped plugin", actions: pluginActions(store, DEMO_PROJECT_ID) });
       assert.ok(projectPluginPlatforms(state).length > 0, "Runtime 必须实际启动，不能仅将 app 插件从检查中排除");
       // A plugin's market words are its Manifest's `summary` since W5-02 PR-B (B2); the registration no longer carries them.
-      const shipped = BUILTIN_PLUGIN_CATALOG.filter(entry => Boolean(entry.manifest.summary));
-      const packed = new Set(BUILTIN_PLUGIN_WORKBENCH.map(pack => pack.plugin_uuid));
+      const shipped = PAGE_REGISTRATIONS.filter(entry => Boolean(entry.manifest.summary));
       for (const entry of shipped) {
-        if (packed.has(entry.manifest.plugin_uuid)) continue;
         assert.equal(entry.manifest.entrypoints.length > 0, true, `${entry.manifest.plugin_uuid} 缺少静态装配`);
         const platform = projectPluginPlatform(state, entry.manifest.plugin_uuid);
         assert.ok(platform, `${entry.manifest.plugin_uuid} 未启动分区实例`);

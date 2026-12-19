@@ -89,7 +89,7 @@ test("Forms / Dataset / PPT 由项目按分区启用，不再是常开的个人�
     assert.equal(BUILTIN_PLUGIN_IDS.includes(builtinPluginUuid(id)), true, `${id} 由项目添加`);
   }
   const creative = ["form", "dataset", "ppt"].map(builtinPluginUuid);
-  const rail = railEntries([builtinPluginUuid("goals"), ...creative, "files"]).map((entry) => entry.surface);
+  const rail = railEntries([builtinPluginUuid("goals"), ...creative, "files"], pagePluginDirectory()).map((entry) => entry.surface);
   assert.deepEqual(rail.filter((id) => creative.includes(id)), creative);
   const market = pluginMarketCards(pagePluginDirectory());
   for (const id of ["form", "dataset", "ppt"]) assert.ok(market.some(card => card.id === builtinPluginUuid(id)), `${id} 可从市场添加到本分区`);

@@ -15,11 +15,11 @@ import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/moli
 import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ensureStorageSpace, openAssetBlobStore, personalStorageSpace } from "@molis-ai/molis-work-storage";
-import { PLATFORM_PLUGIN_REGISTRATIONS } from "../apps/local-host/dist/plugin-registry.generated.js";
+import { PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
 import { measureStorageUse } from "../apps/local-host/dist/web-storage-use.js";
 
 const TODO = builtinPluginUuid("todo"), PAGES = builtinPluginUuid("pages"), GONE = "99999999-9999-4999-8999-999999999999";
-const nameOf = (id: string) => PLATFORM_PLUGIN_REGISTRATIONS.find(({ manifest }) => manifest.plugin_uuid === id)!.manifest.name;
+const nameOf = (id: string) => PREINSTALLED_LIST.find(({ manifest }) => manifest.plugin_uuid === id)!.manifest.name;
 const partition = (project_id: string, recycled = false) => ({ project_id, display_name: `${project_id} title`, database_path: "", recycled });
 const PERSONAL = partition(PERSONAL_SPACE_PROJECT_ID), PROJECT = partition("project-a");
 

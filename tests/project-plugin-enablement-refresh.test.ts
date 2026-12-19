@@ -11,7 +11,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { runWithLocale, memorySceneChoices, onPluginChanged, watchPluginManifests, PREINSTALLED_LIST, PluginHostExecutor, pluginInstallRecords, projectPluginPlatform, recordProjectEnabledConsentAtHome, runningPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host";
 import type { PluginDefinition, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { ProjectRuntimeDeclaration } from "@molis-ai/molis-work-app-local-host";
 import { GIT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-git";
 import { registration as feed } from "@molis-ai/molis-work-plugin-feed/registration";
 import { createSchedulePlugin, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
@@ -120,7 +120,7 @@ async function projectRefreshFixture(t: TestContext, title: string) {
 
 const startHooks = new WeakMap<TestContext, Map<string, (context: PluginStartContext) => void | Promise<void>>>();
 
-function beforeStart(t: TestContext, entry: Pick<BuiltinPluginEntry, "manifest">, before: (context: PluginStartContext) => void | Promise<void>) {
+function beforeStart(t: TestContext, entry: Pick<ProjectRuntimeDeclaration, "manifest">, before: (context: PluginStartContext) => void | Promise<void>) {
   let hooks = startHooks.get(t);
   if (!hooks) {
     hooks = new Map();

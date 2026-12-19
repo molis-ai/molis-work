@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 // BCC-08: a plugin a project took out is refused by routes and actions there and works again the very next call after it is added back.
@@ -9,7 +10,6 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { registerPluginOffHere } from "@molis-ai/molis-work-plugin-runtime";
 import { LocalMcpServer, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
@@ -27,7 +27,7 @@ import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-h
 type CallRow = { capability_id: string; ok: boolean };
 const clientId = "runtime:taken-out-plugin";
 const entry = (packageName: string) => {
-  const found = BUILTIN_PLUGIN_CATALOG.find(candidate => candidate.manifest.plugin_uuid === builtinPluginUuid(packageName));
+  const found = PAGE_REGISTRATIONS.find(candidate => candidate.manifest.plugin_uuid === builtinPluginUuid(packageName));
   assert.ok(found, packageName);
   return found;
 };

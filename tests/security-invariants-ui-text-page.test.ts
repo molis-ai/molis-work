@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createTextReader, ownedTextRef, pluginTextOwner, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
@@ -9,7 +10,6 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { captureRuntimeStageOwner, pluginPagesFor, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import m_running_plugin_text_assert from "node:assert/strict";
@@ -173,7 +173,7 @@ test("S-ui-text-page FSS-09 the Coding page receives only its own activation pac
     assert.ok(revision);
   }
   const headers = await pageSession(f.origin, prefix + `/?openPlugin=${builtinPluginUuid("coding")}`);
-  const entry = BUILTIN_PLUGIN_CATALOG.find(row => row.manifest.plugin_uuid === builtinPluginUuid("coding"));
+  const entry = PAGE_REGISTRATIONS.find(row => row.manifest.plugin_uuid === builtinPluginUuid("coding"));
   assert.ok(entry);
   const codingPlatform = await f.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, runtime.project_id, entry.manifest.plugin_uuid));
   assert.ok(codingPlatform);

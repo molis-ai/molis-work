@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { pluginNameWords, projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import assert from "node:assert/strict";
@@ -5,7 +6,7 @@ import test from "node:test";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { escapeHtml, inspectPluginLocales, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  BUILTIN_PLUGIN_CATALOG, islandEntries, pluginDirectoryFor, pluginMarketCards, pluginTabTitles, railEntries,
+  islandEntries, pluginDirectoryFor, pluginMarketCards, pluginTabTitles, railEntries,
   renderPickerExtend, renderPluginDirectoryData, renderPluginMarket, renderPluginRail, sanitizePluginDirectory, type PluginDirectoryEntry,
 } from "@molis-ai/molis-work-app-workbench";
 import { pagePluginDirectory, installHostUiText, runningPluginDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
@@ -127,7 +128,7 @@ test("FSS-36 RAC-1725 RAC-1728 the built-in names, market summaries and tab name
 });
 
 test("RAC-1726 RAC-1729 RAC-2733 all shipped Manifests keep their names through a round trip", () => {
-  for (const entry of BUILTIN_PLUGIN_CATALOG) {
+  for (const entry of PAGE_REGISTRATIONS) {
     const roundTrip = parsePluginManifest(JSON.parse(JSON.stringify(entry.manifest)));
     const id = entry.manifest.ui.locales!.text_prefix!;
     assert.ok(roundTrip.name_text && "key" in roundTrip.name_text, id);

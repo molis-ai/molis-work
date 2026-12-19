@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -7,7 +8,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { describePluginTablesRefusal, describeUnavailable, diagnosticId, homeStores, storeRefusal } from "@molis-ai/molis-work-app-local-host";
-import { BUILTIN_PLUGIN_CATALOG, hostSettingsSectionLabel, renderOwnerUnavailableCard, type OwnerUnavailableReason } from "@molis-ai/molis-work-app-workbench";
+import { hostSettingsSectionLabel, renderOwnerUnavailableCard, type OwnerUnavailableReason } from "@molis-ai/molis-work-app-workbench";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { sqliteVersionRefusal } from "@molis-ai/molis-work-storage";
 import { WORKBENCH_TEXT_OWNER, installTextForTest, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -29,7 +30,7 @@ const refusalAt = (path: string) => ({ code: "storage.schema_version_mismatch", 
 
 test("UPG3-01 every library of the Home names the part it stops, in words the settings and plugins already use", t => {
   withWorkbenchText(t);
-  const plugins = new Set(BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest.plugin_uuid));
+  const plugins = new Set(PAGE_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid));
   const libraries = homeStores().stores.filter(store => store.library !== undefined).map(store => join(store.path, store.library!.file ?? `${store.path}.db`));
   assert.ok(libraries.length > 0);
   for (const path of [join("projects", "catalog.db"), join("projects", "p1", "molis-work.db"), ...libraries]) {

@@ -280,7 +280,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   const afterClear = await call<{ focus: unknown }>("resume.summary", {});
   assert.equal(afterClear.focus, null, "notes.clear atomically emptied sample notes under trusted decision");
 
-  // P1-1: dynamic Workbench settings discovery exposes the sample plugin without hardcoding BUILTIN_PLUGIN_CATALOG,
+  // P1-1: dynamic Workbench settings discovery exposes the sample plugin without hardcoding PAGE_REGISTRATIONS,
   // and the person can write its setting and redeem its trusted decision via Workbench HTTP (PEQ-05).
   const appearancePage = await fetch(`${home.origin}/settings/appearance?project=${encodeURIComponent(project.project_id)}`);
   assert.equal(appearancePage.status, 200);

@@ -22,7 +22,7 @@ import {
 import { startService, tokenCard } from "./fixtures/integration-plugins.js";
 import { feedManifest, FEED_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-work-plugin-feed";
 import { renderFeedWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
-import { DEMO_PROJECT_ID, PLATFORM_PLUGIN_REGISTRATIONS, LocalProjectDatabase, liveHostJudgmentRuleAuthoringCatalog, pluginPackageText, runWithLocale, runWithRegisteredText, seedDemoBoard, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, PREINSTALLED_LIST, LocalProjectDatabase, liveHostJudgmentRuleAuthoringCatalog, pluginPackageText, runWithLocale, runWithRegisteredText, seedDemoBoard, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { connectorAccountActions, readConnectorAccount } from "../apps/local-host/dist/connectors/actions.js";
@@ -38,7 +38,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // What a Home with no installed integration package lists, without the flags a listing adds from this machine's own settings.
 const HOST_CONNECTOR_DIRECTORY = await withIsolatedHome(async home => {
-  for (const { manifest } of PLATFORM_PLUGIN_REGISTRATIONS) {
+  for (const { manifest } of PREINSTALLED_LIST) {
     for (const service of manifest.connection_services ?? []) await startService(home, service.service_id);
   }
   return listConnectorSettingsCards(home);

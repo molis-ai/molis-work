@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BUILTIN_PLUGIN_CATALOG } from '@molis-ai/molis-work-app-workbench';
+import { PREINSTALLED_LIST } from '../local-host/dist/preinstalled-packages.js';
 import { syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
 import { syncOwnerPair } from '../../tests/fixtures/runtime-personal-sync.ts';
 import { cloudFixture } from './testing.mjs';
@@ -69,7 +69,7 @@ const plugins = [
 
 test('A1 / X-03 all personal Host collections support two cursors, CAS, branch recovery, trash and account isolation', async t => {
   const cloud = await cloudFixture(t, {rateLimit: 2000});
-  const installed = BUILTIN_PLUGIN_CATALOG.filter(entry => 'create' in entry && entry.manifest.sync?.collections.length)
+  const installed = PREINSTALLED_LIST.filter(entry => entry.manifest.sync?.collections.length)
     .map(entry => entry.manifest.plugin_uuid);
   const {source, target} = await syncOwnerPair(t, installed);
   const discover = async side => {

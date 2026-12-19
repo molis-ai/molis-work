@@ -5,16 +5,16 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { CONTEXT_ONBOARDING_HOME_TABLES, installHostUiText, ownerLabel, PLATFORM_PLUGIN_REGISTRATIONS, projectDeletedHooksFor, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { CONTEXT_ONBOARDING_HOME_TABLES, installHostUiText, ownerLabel, PREINSTALLED_LIST, projectDeletedHooksFor, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
-import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { ProjectRuntimeDeclaration } from "@molis-ai/molis-work-app-local-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 /**
  * The platform's registration list, which the Host reads since W5-02 PR-B (the shell's copy of the catalog is no longer what the
  * deletion reads). It is one array shared by the process: a test that adds entries to it takes them out again.
  */
-const catalog: BuiltinPluginEntry[] = PLATFORM_PLUGIN_REGISTRATIONS as unknown as BuiltinPluginEntry[];
+const catalog: ProjectRuntimeDeclaration[] = PREINSTALLED_LIST as ProjectRuntimeDeclaration[];
 
 /** The test's own plugins, by the name the test calls them: a deletion step is named by the plugin's UUID. */
 const uuids = new Map<string, string>();
@@ -24,12 +24,12 @@ const uuidFor = (id: string) => uuids.get(id) ?? uuids.set(id, randomUUID()).get
  * An entry for the test: a real entry's other parts with a probe library in each partition that says what its project's deletion shows
  * (the deletion reads only that library's `deletion`), under its own id.
  */
-function declaringEntry(id: string, deletion: { label: string; order?: number }): BuiltinPluginEntry {
+function declaringEntry(id: string, deletion: { label: string; order?: number }): ProjectRuntimeDeclaration {
   const template = catalog.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("work-brief"));
   assert.ok(template);
   const library = { version: 1, read_permission: "storage:private", write_permission: "storage:private",
     schema: "CREATE TABLE probe_rows (id TEXT PRIMARY KEY);", deletion };
-  return { ...template, manifest: { ...template.manifest, plugin_uuid: uuidFor(id), databases: { partition: library } } } as BuiltinPluginEntry;
+  return { ...template, manifest: { ...template.manifest, plugin_uuid: uuidFor(id), databases: { partition: library } } } as ProjectRuntimeDeclaration;
 }
 
 /** A Home directory that has no registry yet in this process: the registry is made from the catalog the first time it is asked for. */

@@ -1,6 +1,6 @@
+import { releasePage } from "./fixtures/release-pages.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import { pluginOnDemandStylesheet } from "@molis-ai/molis-work-app-workbench";
 import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page-mount.js";
 import { GOAL_DISPLAY_STATUSES, type GoalsMomentumItem, type GoalsMomentumBoardView } from "@molis-ai/molis-work-plugin-goals";
 import type { GoalRelationRecord } from "@molis-ai/molis-work-plugin-goals/contract";
@@ -8,7 +8,7 @@ import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 import { currentLocale } from "@molis-ai/molis-work-app-local-host";
 
-const GOAL_CANVAS_STYLES = pluginOnDemandStylesheet(builtinPluginUuid("goals")) ?? "";
+const GOAL_CANVAS_STYLES = releasePage(builtinPluginUuid("goals")).style ?? "";
 
 const escapeHtml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const renderer = goalsRenderers.momentum({ translate: t.text, escapeHtml, icon, currentLocale,

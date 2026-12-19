@@ -1,6 +1,6 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { projectRuntimeDeclarations } from "../apps/local-host/dist/plugin-registry.js";
 import { isPreinstalledDefinition, isPreinstalledRecord, PREINSTALLED_PACKAGES, preinstalledRelease } from "../apps/local-host/dist/preinstalled-packages.js";
 import { packageAgentBodies } from "../apps/local-host/dist/installed-agent-bodies.js";
@@ -32,10 +32,10 @@ test("RAC-192 the built-in definitions are the whole catalog", () => {
   assert.deepEqual(listed, catalog.map(entry => entry.manifest.plugin_uuid).sort(), "include plugins without a workbench surface");
   const code = (entry: (typeof catalog)[number]) => preinstalledRelease(entry).packaged.code;
   assert.deepEqual(catalog.filter(entry => code(entry)?.clientSha256).map(entry => entry.manifest.plugin_uuid).sort(),
-    BUILTIN_PLUGIN_CATALOG.filter(entry => entry.workbench.clientFactory).map(entry => entry.manifest.plugin_uuid).sort(), "the workbench and Host agree on every page");
+    PAGE_REGISTRATIONS.filter(entry => entry.workbench.clientFactory).map(entry => entry.manifest.plugin_uuid).sort(), "the workbench and Host agree on every page");
   // 129-6 ④a: every page's stylesheet is in its package (`client.css`), the one its frame links.
   assert.deepEqual(catalog.filter(entry => code(entry)?.styleSha256).map(entry => entry.manifest.plugin_uuid).sort(),
-    BUILTIN_PLUGIN_CATALOG.filter(entry => entry.workbench.stylesheet?.trim()).map(entry => entry.manifest.plugin_uuid).sort(), "and on every page's stylesheet");
+    PAGE_REGISTRATIONS.filter(entry => entry.workbench.stylesheet?.trim()).map(entry => entry.manifest.plugin_uuid).sort(), "and on every page's stylesheet");
 });
 
 test("129-6 each preinstalled package ships the prompts, methods and skills its plugin's own definition carries", () => {

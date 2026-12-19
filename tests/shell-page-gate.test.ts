@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import { projectFrameContent } from "./fixtures/project-frame-content.js";
@@ -9,7 +10,6 @@ import { join } from "node:path";
 import test from "node:test";
 import { LocalProjectDatabase, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { createLocalFeedSourceService } from "./fixtures/feed-library.js";
 
@@ -127,7 +127,7 @@ test("every local address a seeded workbench links to is the workbench, leads in
 
 test("the workbench is one page: plugin content brings no page shell of its own", async t => {
   const { origin, prefix } = await seededHome(t);
-  const homePages = BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.runtime?.scope === "home").map(entry => `/plugins/${entry.manifest.plugin_uuid}`);
+  const homePages = PAGE_REGISTRATIONS.filter(entry => entry.manifest.runtime?.scope === "home").map(entry => `/plugins/${entry.manifest.plugin_uuid}`);
   for (const address of [prefix + "/", ...homePages]) {
     const html = (await open(origin, address)).body;
     assert.ok(isWorkbench(html), address);

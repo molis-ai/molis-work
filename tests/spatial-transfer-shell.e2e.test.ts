@@ -38,6 +38,7 @@ test("spatial transfer in the Workbench: places fall back by what is on screen, 
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin, projectId, setViewport, click } = browser;
+  assert.ok(projectId, "the transfer has a project to start from");
   // The design system rests under automation; this test is about where the flights go. Frames too (srcdoc documents).
   await command("Page.addScriptToEvaluateOnNewDocument", { source: "Object.defineProperty(navigator, 'webdriver', { get: () => false })" }, sessionId);
   // The page's own script reaches the frames' documents on some platforms (macOS) and not on others (Linux CI): set it there too

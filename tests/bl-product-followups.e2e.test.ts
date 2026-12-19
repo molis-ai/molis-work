@@ -34,7 +34,7 @@ test("BL Goals: generic search, selection, persisted references and visible owne
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(route) }, b.sessionId));
   await b.openGoalWork(goalId);
   const g = b.goals;
-  const openConcernPicker = async () => {
+  const openConcernPicker = async (capture?: string) => {
     await g.click("[data-record-menu] > summary");
     // Check the whole menu before the click helper scrolls its target into view.
     const menu = await g.evaluate<{ left: number; top: number; right: number; bottom: number; frameWidth: number; frameHeight: number } | null>(`(() => {
@@ -43,8 +43,9 @@ test("BL Goals: generic search, selection, persisted references and visible owne
       const { left, top, right, bottom } = options.getBoundingClientRect();
       return { left, top, right, bottom, frameWidth: innerWidth, frameHeight: innerHeight };
     })()`);
-    assert.ok(menu && menu.left >= 0 && menu.right <= menu.frameWidth && menu.top >= 0 && menu.bottom <= menu.frameHeight,
+    assert.ok(menu && menu.right > menu.left && menu.bottom > menu.top && menu.left >= 0 && menu.right <= menu.frameWidth && menu.top >= 0 && menu.bottom <= menu.frameHeight,
       "The open record menu must fit inside the Goals frame " + JSON.stringify(menu));
+    if (capture) await screenshot(b, capture);
     await g.click('[data-record-menu][open] [data-event-form-open="concern"]');
     await g.waitFor("document.querySelector('[data-reference-kind]')?.options.length > 0");
   };
@@ -84,7 +85,7 @@ test("BL Goals: generic search, selection, persisted references and visible owne
     await b.evaluate(`localStorage.setItem('molis-work:theme','${theme}')`);
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(route) }, b.sessionId));
     await b.openGoalWork(goalId);
-    await openConcernPicker();
+    await openConcernPicker(`goals-entry-menu-${locale}-${theme}-${width}`);
     await g.evaluate("document.querySelector('[data-reference-kind]').value='risk';document.querySelector('[data-reference-query]').value='供应商'");
     await g.click("[data-reference-search]");
     await g.waitFor("document.querySelectorAll('[data-reference-results] button').length===1");

@@ -118,13 +118,16 @@ async function setUp(t: TestContext) {
   await waitFor("document.readyState === 'complete' && typeof globalThis.molisWorkControlHeaders === 'function'", 20_000);
   // A title alone leaves Start disabled. Offer a real Pages document to the first station of a two-step workflow.
   const opened = await writeLongChinese(evaluate, projectId!, { runnableWorkflow: true });
+  const pages = builtinPluginUuid("pages");
+  const { folder } = await browser.web.post<{ folder: { id: string } }>(`/projects/${projectId}/api/plugins/${pages}/pages/folders`, { title: "目录交互验证" });
   const screens: [string, string][] = [["project", `/projects/${projectId}/`],
     ...DETAILS.map((name): [string, string] => [name, `/projects/${projectId}/?openPlugin=${builtinPluginUuid(name)}`]),
     ["project-settings", `/projects/${projectId}/?openPlugin=project-settings`],
     ...DETAILS.filter((id) => opened[id]).map((id): [string, string] => [`${id} detail`, `/projects/${projectId}/?openPlugin=${builtinPluginUuid(id)}&openItem=${encodeURIComponent(opened[id]!)}`]),
     ["project settings", `/projects/${projectId}/settings`]];
-  // What the walk cannot press: a deck or a form is opened by its row before the dialogs it has can be asked for.
+  // Folder actions appear on the row. A deck or a form opens its own dialogs after its row is pressed.
   const direct: Array<[where: string, path: string, steps: string[]]> = [
+    ["pages 「重命名文件夹」", `/projects/${projectId}/?openPlugin=${pages}`, [`[data-pages-folder-rename="${folder.id}"]`]],
     ["ppt deck 「从文字生成大纲」", `/projects/${projectId}/?openPlugin=${builtinPluginUuid("ppt")}`, ["[data-ppt-id]", "[data-ppt-outline-open]"]],
     ["ppt deck 「删除」", `/projects/${projectId}/?openPlugin=${builtinPluginUuid("ppt")}`, ["[data-ppt-id]", "details:has([data-ppt-delete]) > summary", "[data-ppt-delete]"]],
     ["form 「删除」", `/projects/${projectId}/?openPlugin=${builtinPluginUuid("form")}`, ["[data-form-id]", "details:has([data-form-delete]) > summary", "[data-form-delete]"]],
@@ -147,6 +150,7 @@ async function readDirect({ command, sessionId, navigate, origin }: Browser, vie
     await waitFor(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility() === true`, 15_000);
     const point = await view.point(selector).catch(() => null);
     assert.ok(point, `${where}: ${selector} can be pressed`);
+    await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...point }, sessionId);
     for (const type of ["mousePressed", "mouseReleased"] as const) await command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }, sessionId);
     if (index === steps.length - 1) await waitFor("!!document.querySelector('dialog[open]:modal')", 15_000);
   }

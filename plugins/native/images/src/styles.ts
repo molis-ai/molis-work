@@ -20,7 +20,7 @@ export const IMAGES_STYLES = `
   .images-compose { display: grid; gap: 24px; > * { min-width: 0; } }
   .images-field { display: grid; gap: 8px; min-width: 0; font-size: 12px; color: var(--ink-soft); small { color: var(--muted); font-size: 12px; line-height: 1.5; } }
   .images-field-label { display: block; margin-block-end: 8px; color: var(--ink-soft); font-size: 12px; }
-  .images-prompt.mw-textarea { width: 100%; min-height: 168px; max-height: 360px; font-size: 14px; line-height: 1.7; }
+  .images-prompt.mw-textarea { width: 100%; min-height: 168px; max-height: 360px; font-size: 13px; line-height: 1.7; }
   .images-parameters:not(:has(> .images-field:not([hidden]))) { display: none; }
   .images-parameters .mw-input { inline-size: min(100%, 22rem); }
   .images-choices {
@@ -31,7 +31,7 @@ export const IMAGES_STYLES = `
   }
   .images-connection-empty {
     display: grid; justify-items: start; gap: 4px; padding: 16px; border-radius: var(--r-card); background: var(--surface-soft);
-    strong { font-size: 14px; font-weight: var(--weight-title, 600); color: var(--ink); }
+    strong { font-size: 15px; font-weight: var(--weight-title, 600); color: var(--ink); }
     p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--muted); }
     .mw-btn { margin-block-start: 8px; }
   }
@@ -55,7 +55,7 @@ export const IMAGES_STYLES = `
   .images-result { display: grid; gap: 16px; > * { min-width: 0; margin: 0; } }
   .images-result-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; h2 { margin: 0; margin-inline-end: auto; font-size: 20px; line-height: 1.35; font-weight: var(--weight-title, 600); letter-spacing: -.02em; } }
   .images-result-meta { font-size: 12px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; .images-result-heading + & { margin-block-start: -8px; } }
-  .images-result-prompt { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.7; color: var(--ink); }
+  .images-result-prompt { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.7; color: var(--ink); }
   .images-result figure { display: grid; gap: 8px; }
   .images-enlarge { display: block; justify-self: start; max-inline-size: 100%; padding: 0; border: 0; border-radius: var(--r-card); background: transparent; cursor: zoom-in; &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; } }
   .images-result-image { display: block; max-inline-size: 100%; max-block-size: 62vh; object-fit: contain; border-radius: inherit; background: var(--surface-soft); }

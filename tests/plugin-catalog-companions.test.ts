@@ -1,15 +1,14 @@
-import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  railEntries,
-} from "@molis-ai/molis-work-app-workbench";
-import { BUILTIN_PLUGIN_REGISTRY, BUILTIN_PLUGIN_IDS, requiredCompanions } from "@molis-ai/molis-work-app-local-host";
+import { railEntries } from "@molis-ai/molis-work-app-workbench";
+import { BUILTIN_PLUGIN_REGISTRY, BUILTIN_PLUGIN_IDS, installHostUiText, pagePluginDirectory, requiredCompanions } from "@molis-ai/molis-work-app-local-host";
 import { snapshotReaderManifest } from "./fixtures/snapshot-reader-plugin.js";
 import { snapshotSourcePlugin } from "./fixtures/snapshot-source-plugin.js";
+
+installHostUiText();
 
 /**
  * Enabling a Plugin has to leave the user with something that can work.
@@ -71,7 +70,8 @@ test("W1-c 内置插件在导航条上的顺序由各自声明的 order 决定�
   // Batch 113 W1-c: identities became UUIDs, so the built-ins that shared an order (todo/workflows, git/inbox, jelly/schedule, form/issues)
   // now declare distinct ones. The rail is the one main showed when they were still ordered by their readable ids, in every language.
   const keys = PAGE_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid);
-  assert.deepEqual(railEntries(keys).map(entry => entry.surface), [...["work-brief", "goals", "workflows", "todo", "git", "inbox", "jelly", "schedule", "cognia",
+  assert.deepEqual(railEntries(keys).map(entry => entry.surface), ["artifacts", "sessions"], "IDs alone do not register plugin pages");
+  assert.deepEqual(railEntries(keys, pagePluginDirectory()).map(entry => entry.surface), [...["work-brief", "goals", "workflows", "todo", "git", "inbox", "jelly", "schedule", "cognia",
     "feed", "risk", "coding", "pages", "form", "issues", "dataset", "ppt", "images"].map(builtinPluginUuid), "artifacts", builtinPluginUuid("diff"), "sessions"]);
   const orders = PAGE_REGISTRATIONS.flatMap(entry => (entry.manifest.ui.views ?? []).filter(view => view.slot === "navigator").map(view => view.order));
   assert.equal(new Set(orders).size, orders.length, "no two built-in navigator views share an order, so none is placed by its plugin's identity");

@@ -1,7 +1,9 @@
 import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
+import { releasePage } from "./fixtures/release-pages.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import { createWorkbenchUiHost, renderPluginRail } from "@molis-ai/molis-work-app-workbench";
+import { createWorkbenchUiHost, pluginWorkbenchPacks, renderPluginRail } from "@molis-ai/molis-work-app-workbench";
 import { isDirectoryListSource } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page-mount.js";
 import { buildGoalCollectionModel, goalsManifest, goalTreeCreatedLabel, goalTreeCreatorHue, goalTreeCreatorInitial, type GoalsTreeItem, type GoalsTreeView } from "@molis-ai/molis-work-plugin-goals";
@@ -24,7 +26,13 @@ const view = (goals: GoalsTreeItem[], relations: GoalRelationRecord[] = []): Goa
 test("Goals opens its registered stage from the plugin panel and supplies the shared directory", () => {
   const id = builtinPluginUuid("goals");
   const stage = goalsManifest.ui.views?.find(view => view.slot === "stage");
-  assert.ok(stage && createWorkbenchUiHost().list().some(entry => entry.contribution_id === stage.contribution_id));
+  assert.ok(stage?.contribution_id);
+  assert.equal(createWorkbenchUiHost().list().some(entry => entry.contribution_id === stage.contribution_id), false);
+  const registration = PAGE_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === id);
+  assert.ok(registration);
+  const host = createWorkbenchUiHost(pluginWorkbenchPacks([registration]));
+  assert.equal(host.list().find(entry => entry.contribution_id === stage.contribution_id)?.plugin_id, id);
+  assert.ok(releasePage(id).client, "the Goals stage has a page in its package");
   const panel = renderPluginRail({ readText: t.text, escapeHtml, icon }, [id], pagePluginDirectory());
   const entry = panel.match(new RegExp(`<button [^>]*data-plugin-id="${id}"[^>]*>`))?.[0];
   assert.ok(entry);

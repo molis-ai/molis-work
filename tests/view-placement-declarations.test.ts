@@ -1,4 +1,4 @@
-import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_IDS, installedPluginDeclarations, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // Where a plugin is listed, made new and started from is its Manifest's (W5-06 2b): a view names its rail `group` and a settings
@@ -9,14 +9,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { UI_VIEW_GROUPS, UI_VIEW_HUES, type UiContributionDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
-  pluginDirectoryFor, findPluginSettingsNavItem, listPluginSettingsNavItems, pluginSettingsNavItemsFrom,
+  pluginDirectoryFor, findPluginSettingsNavItem, manifestSettingsViews, pluginSettingsNavItemsFrom,
 } from "@molis-ai/molis-work-app-workbench";
 import { creatableKinds } from "@molis-ai/molis-work-ui-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineWorkflowContentActions, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems, declarationIssues } from "./fixtures/declaration-manifest.js";
 import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
-import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { directorySettingsNavItems } from "../apps/workbench/dist/plugin-settings-catalog.js";
+import { createWorkbenchSettingsNavigation } from "../apps/workbench/dist/settings-navigation.js";
+import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 type Part = Record<string, unknown>;
 
@@ -284,9 +286,22 @@ test("RAC-76 W5-06-PLACE-02 the rail lists each plugin in declared group order",
 // ---- settings icons -----------------------------------------------------------------------------------------------------
 
 test("RAC-77 W5-06-PLACE-03 a settings page's icon is its view's, also when found by its own URL", () => {
-  const icons = Object.fromEntries(listPluginSettingsNavItems(["goals", "coding"].map(builtinPluginUuid)).map(item => [item.section_id, item.icon]));
-  assert.deepEqual(icons, { [SHELF_PLUGIN_ID]: "library", [builtinPluginUuid("coding")]: "code" });
-  assert.equal(findPluginSettingsNavItem(builtinPluginUuid("coding"))?.icon, "code", "a project that does not show Coding still finds its page with its icon");
+  const coding = builtinPluginUuid("coding"), goals = builtinPluginUuid("goals");
+  const directory = pluginDirectoryFor(pagePluginDirectory());
+  const icons = Object.fromEntries(directorySettingsNavItems([goals, coding], directory).map(item => [item.section_id, item.icon]));
+  assert.deepEqual(icons, { [SHELF_PLUGIN_ID]: "library", [coding]: "code" });
+  assert.deepEqual(directorySettingsNavItems([goals], directory).map(item => item.section_id), [SHELF_PLUGIN_ID]);
+  assert.equal(findPluginSettingsNavItem(coding), null, "the shell does not register a package's settings");
+  // The Host looks up an inactive plugin's own URL from installed declarations, independently of the project's navigation.
+  const manifest = installedPluginDeclarations().find(entry => entry.plugin_id === coding)?.manifest;
+  assert.ok(manifest);
+  const target = manifestSettingsViews(manifest).find(item => item.section_id === coding);
+  assert.ok(target);
+  assert.equal(target.icon, "code");
+  const { renderSettingsNavigation } = createWorkbenchSettingsNavigation({ readText: t.text, escapeHtml, icon });
+  const nav = renderSettingsNavigation(coding, { project_id: PROJECT, display_name: "Placement" }, [], [goals], [target]);
+  assert.ok(nav.includes(`<a href="/settings/${coding}?project=${PROJECT}" aria-current="page">${icon("code")}`),
+    "a project that does not show Coding still finds its page with its icon");
   assert.equal(findPluginSettingsNavItem(SHELF_PLUGIN_ID)?.icon, "library");
   const page: UiContributionDeclaration = {
     contribution_id: "io.molis.work.native.example.settings.v1", kind: "settings-page",

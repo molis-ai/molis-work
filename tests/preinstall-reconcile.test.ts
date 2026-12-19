@@ -11,7 +11,9 @@ import { pluginManifestDigest, SqlitePluginRuntimeRepository } from "@molis-ai/m
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { installedPluginDeclaration, installedPluginDeclarations, homeInstallationDirectory } from "../apps/local-host/dist/effective-plugin-manifests.js";
 import { perPartitionPlugins } from "../apps/local-host/dist/partition-plugin-host.js";
-import { ASSISTANT_STORE_NAME, AssistantStore, existingPartitionPluginHost, MolisWorkLocalHost, openHomePluginStore, pagePluginDirectory, pluginPackageText, pluginInstallActions, pluginInstallRecords, PREINSTALLED_LIST, preinstallPlan } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore, existingPartitionPluginHost, installHostUiText, MolisWorkLocalHost, openHomePluginStore, pagePluginDirectory, pluginPackageText, pluginInstallActions, pluginInstallRecords, PREINSTALLED_LIST, preinstallPlan } from "@molis-ai/molis-work-app-local-host";
+
+installHostUiText();
 
 const A = "1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a01", B = "1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a02", C = "1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a03";
 const manifest = (plugin_uuid: string, name = "Listed"): PluginManifest => ({ plugin_uuid, name, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],

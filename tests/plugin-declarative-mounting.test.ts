@@ -1,4 +1,4 @@
-import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pagePluginDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
@@ -22,6 +22,8 @@ import {
 } from "@molis-ai/molis-work-plugin-runtime";
 import { UiViewRegistry } from "@molis-ai/molis-work-ui-host";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+
+installHostUiText();
 
 const GOALS = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -359,14 +361,16 @@ test("OPEN-PLACE-01 a plugin opens where its declarations put it: the work area 
 
 test("OPEN-PLACE-01 RISK-04 a plugin installed at run time is placed by its Manifest as a built-in is: the page reads the places from the runtime directory", async () => {
   const { CLIENT_SCRIPT, clientPluginDirectory, sanitizePluginDirectory, sideOpenedItemPlugins, sideOpenedPlugins, sidePlaces } = await import("@molis-ai/molis-work-app-workbench");
-  const entry = (id: string, views: Array<{ view_id: string; slot: "side" | "stage"; opens_items?: boolean }>) => ({ plugin_id: testPluginUuid(`io.example.${id}`), name: id,
+  const entry = (id: string, views: Array<{ view_id: string; slot: "side" | "stage" | "navigator"; opens_items?: boolean }>) => ({ plugin_id: testPluginUuid(`io.example.${id}`), name: id,
     ui: { views: views.map(view => ({ ...view, title: id })) } });
   const installed = sanitizePluginDirectory([
     entry("sidecar", [{ view_id: "pad", slot: "side" }]),
     entry("tracker", [{ view_id: "board", slot: "stage" }, { view_id: "one", slot: "side", opens_items: true }]),
     entry("plain", [{ view_id: "board", slot: "stage" }, { view_id: "aside", slot: "side" }]),
+    entry("listed", [{ view_id: "directory", slot: "navigator" }, { view_id: "aside", slot: "side" }]),
   ]);
   const [sidecar, tracker, plain, listed] = installed.map(entry => entry.plugin_id);
+  assert.equal(listed, testPluginUuid("io.example.listed"));
   const places = sidePlaces([...pagePluginDirectory(), ...installed]);
   // Only a side view: opening the plugin lands in it. A stage too: the work area, and an item first in the `opens_items` view.
   assert.equal(places.side[sidecar!], `plugin:${sidecar}/pad`);
@@ -402,8 +406,6 @@ test("RAC-84 PG-060 a plugin's tab opens one object when a Manifest view of it a
   // Git and Diff take no object by id (no `molis-work:select-item`, no row to click), so they declare none.
   assert.deepEqual(new Set(objectTabs(pagePluginDirectory())), new Set(["artifacts", "sessions", ...["goals", "inbox", "feed", "pages", "lingguang", "workflows", "coding", "risk", "work-brief", "todo", "issues"].map(builtinPluginUuid)]));
   // The workbench writes no plugin's tab title: each is its navigator or island view's, in the page's language.
-  const { installHostUiText, runWithLocale } = await import("@molis-ai/molis-work-app-local-host");
-  installHostUiText();
   const zh = runWithLocale("zh", () => pluginTabTitles(pagePluginDirectory())), en = runWithLocale("en", () => pluginTabTitles(pagePluginDirectory()));
   assert.deepEqual([zh[builtinPluginUuid("feed")], zh[builtinPluginUuid("lingguang")], zh[builtinPluginUuid("ppt")], zh[builtinPluginUuid("workflows")]], ["Feed", "灵光", "PPT", "工作流程"]);
   assert.deepEqual([en[builtinPluginUuid("lingguang")], en[builtinPluginUuid("workflows")]], ["Lingguang", "Workflows"]);

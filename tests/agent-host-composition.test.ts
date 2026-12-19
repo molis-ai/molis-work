@@ -44,6 +44,7 @@ import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { hostOwnCall, simulatedPrincipal } from "./fixtures/principals.js";
 import { assertPluginActionCurrent, runInPluginAction } from "../packages/plugin-runtime/dist/action-scope.js";
 import { pluginReadOnlyCallback } from "../packages/plugin-runtime/dist/action-availability.js";
+import { readWorkbenchText } from '../apps/local-host/dist/ui-error-words.js';
 /** 产品装配真的构造了 Agent Host，插件经动作够得到它。 */
 
 /** A test-only Runtime that, like any Runtime without a Host approval bridge, can read but not write or run commands. */
@@ -391,7 +392,8 @@ test('Git result projection excludes active, uncertain, undelivered and foreign 
   assert.deepEqual(result.map(one => [one.operation_id, one.outcome]).sort(), [['denied', 'denied'], ['done', 'succeeded'], ['failed', 'failed']]);
   assert.ok(result.every(one => one.review.decided_by === 'reviewer'));
   assert.deepEqual(result.find(one => one.operation_id === 'failed')?.review.reconciliation, reconciliation);
-  assert.deepEqual(result.find(one => one.operation_id === 'failed')?.review.failure, { code: 'actions.conflict', text: { owner: 'workbench', key: 'common.error.conflict' } });
+  // The plugin gets the platform's words already read (its page cannot read workbench keys), with the code to act on.
+  assert.deepEqual(result.find(one => one.operation_id === 'failed')?.review.failure, { code: 'actions.conflict', text: { literal: readWorkbenchText('common.error.conflict') } });
   await assert.rejects(actions.invoke(gitActions.results, { workspace_id: 'unlinked' }), { code: 'git.workspace_unavailable' });
 });
 

@@ -166,7 +166,7 @@ export interface PluginReviewRecord {
   readonly requested_at: string;
   readonly decided_by: string | null;
   readonly decided_at: string | null;
-  /** Why it failed, as the platform recorded it: a code and the words for a person (`readReviewNotice`). */
+  /** Why it failed: the platform's code, with the words for a person already read in the caller's language (a `literal`). */
   readonly failure?: ReviewNotice;
   /** Set when a person settled an uncertain outcome, with the evidence they gave (after the kind's reconcile action answered). */
   readonly reconciliation?: { readonly actor_id: string; readonly at: string; readonly reason: string };

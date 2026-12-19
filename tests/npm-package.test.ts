@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -8,6 +8,32 @@ import test from "node:test";
 import { fileIndex, headingAnchors, markdownLinks, readMarkdown } from "../scripts/gates/markdown.mjs";
 
 const exec = promisify(execFile);
+
+// A fresh project written from the public plugin handbook. Only the two packages from this archive are on its import path.
+async function tryAuthorProject(source: string, temporary: string, archive: string) {
+  const cwd = path.join(temporary, "pierpost");
+  await cp(path.join(source, "tests/fixtures/pierpost"), cwd, { recursive: true });
+  await exec("tar", ["-xzf", archive, "--strip-components=1",
+    "package/node_modules/@molis-ai/molis-work-contracts", "package/node_modules/@molis-ai/molis-work-plugin-sdk"], { cwd });
+  const options = { cwd, env: { ...process.env, MOLIS_WORK_HOME: path.join(temporary, "author-home") } };
+  await exec(process.execPath, ["prepare.mjs"], options);
+  const cli = path.join(source, "dist/cli/main.js");
+  const command = async (...args: string[]) => JSON.parse((await exec(process.execPath, [cli, "plugin", ...args], options)).stdout);
+  const dev = await command("dev", ".", "--locale", "ja");
+  assert.equal(dev.health.ok, true);
+  assert.equal(dev.locale, "ja");
+  assert.equal(dev.installation.state, "uninstalled");
+  const file = path.join(temporary, "pierpost.json");
+  const result = await command("pack", ".", file);
+  assert.equal(result.packed, true);
+  const { payload } = JSON.parse(await readFile(file, "utf8"));
+  assert.equal(result.plugin_id, dev.installation.plugin_id);
+  assert.deepEqual(dev.pages, [{ contribution_id: result.plugin_id + ".bulletin", surface: "workbench" }]);
+  assert.equal(payload.manifest.connection_services[0].service_id, "pierpost");
+  assert.equal(payload.manifest.actions[0].capability_id, "pierpost.account.read");
+  const paths = new Set(payload.files.map((item: { path: string }) => item.path));
+  for (const name of ["index.mjs", "client.mjs", "locales/zh.json", "locales/en.json", "locales/ja.json"]) assert.ok(paths.has(name), name);
+}
 
 test("npm staging packs workspace assets without host binaries or modifying the source manifest", async () => {
   const { createMolisWorkNpmPackageDirectory } = await import("@molis-ai/molis-work-app-local-host");
@@ -64,6 +90,7 @@ test("npm staging packs workspace assets without host binaries or modifying the 
     });
     assert.ok(files.has("node_modules/@molis-ai/molis-work-plugin-cli/bin/molis-work-plugin.mjs"));
     assert.ok(files.has("dist/cli/main.js"));
+    await tryAuthorProject(source, temporary, path.join(output, packed.filename));
     assert.equal([...files].some(file => file.startsWith("skills/goal-advance/")), false, "PEQ-14: the goal-advance Skill is not shipped");
     assert.ok(files.has("skills/molis-plugin-dev/SKILL.md"));
     assert.ok(files.has("skills/molis-plugin-dev/elements.md"));

@@ -139,12 +139,12 @@ test("SKL-41-2 a new Home lists system Skills without installation, localizes th
         assert.equal(text(result).trimEnd(), readFileSync(join(directory, "methods", result.ref.skill_id + ".md"), "utf8").trimEnd());
       }
     });
-    await t.test("the assistant reads the eight declared plugin development chapters by name, without maintainer or Prologue material", async () => {
+    await t.test("the assistant reads the nine declared plugin development chapters by name, without maintainer or Prologue material", async () => {
       const directory = join(root, "plugins/content/plugin-development");
       const { pluginId } = await readBundledPackOptions(directory);
       const declared: { name: string; source: string }[] = JSON.parse(readFileSync(join(directory, "skill-sources.json"), "utf8"));
       const sources = new Set(declared.map(item => item.source));
-      assert.equal(declared.length, 8);
+      assert.equal(declared.length, 9);
       assert.equal(sources.size, declared.length);
       assert.ok(!sources.has("skills/molis-plugin-dev/host.md"));
       assert.ok([...sources].every(path => !path.startsWith("skills/molis-prologue-ai/")));
@@ -166,7 +166,14 @@ test("SKL-41-2 a new Home lists system Skills without installation, localizes th
         const words = (body: string) => body.replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1").replace(/ \(Skill `[a-z0-9-]+`\)/g, "");
         const shipped = stripSkillFrontmatter(markdown);
         assert.ok(![...shipped.matchAll(/\]\(([^)\s]+)\)/g)].some(([, target]) => !/^(?:[a-z]+:|#)/i.test(target!)), `${source}: no repository link`);
-        assert.equal(words(shipped), words(stripSkillFrontmatter(readFileSync(join(root, source), "utf8"))), source);
+        const original = stripSkillFrontmatter(readFileSync(join(root, source), "utf8"));
+        const appendix = original.indexOf("## In this repository");
+        const publicText = appendix < 0 ? original : original.slice(0, appendix).replace(/<!-- end-public-skill -->\s*$/u, "").trimEnd() + "\n";
+        assert.equal(words(shipped), words(publicText), source);
+        assert.ok(!shipped.includes("<!-- end-public-skill -->") && !shipped.includes("## In this repository"), source);
+        for (const internal of ["plugins/native/", "plugins/official-integrations/", "pnpm t1", "scripts/run-tests.mjs", "@molis-ai/molis-work-test-kit", "createIsolatedPluginHarness"]) {
+          assert.ok(!shipped.includes(internal), `${source} ships a contributor-only reference to ${internal}`);
+        }
       }
     });
 

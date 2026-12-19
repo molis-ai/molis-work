@@ -143,13 +143,13 @@ test("MiniMax 在设置页的模板和开发环境的默认是同一个国内地
   });
 });
 
-test("联网说明（NETWORK.md 与 NETWORK.en.md）写的开发默认地址就是代码读的那个常量", async () => {
-  // 这两页是给人看的“会联网去哪里”清单；MINIMAX_API_KEY 的开发默认是其中一条，地址变了文字要跟着变。
-  for (const file of ["NETWORK.md", "NETWORK.en.md"]) {
+test("the network reference (NETWORK.md) names the development default address the code reads", async () => {
+  // The page lists where Molis Work connects; the MINIMAX_API_KEY development default is one entry, so its text follows the address.
+  for (const file of ["NETWORK.md"]) {
     const text = await readFile(new URL(`../docs/platform/${file}`, import.meta.url), "utf8");
     const line = text.split("\n").find((candidate) => candidate.includes("MINIMAX_API_KEY"));
-    assert.ok(line, `${file} 写了 MINIMAX_API_KEY 这条开发路径`);
-    assert.ok(line.includes(MINIMAX_ANTHROPIC_BASE_URL), `${file}：开发默认地址要写成 ${MINIMAX_ANTHROPIC_BASE_URL}，设置页模板和环境变量路径读的是同一个常量`);
+    assert.ok(line, `${file} names the MINIMAX_API_KEY development path`);
+    assert.ok(line.includes(MINIMAX_ANTHROPIC_BASE_URL), `${file}: the development default address must read ${MINIMAX_ANTHROPIC_BASE_URL}, the constant both the settings template and the environment path read`);
   }
 });
 

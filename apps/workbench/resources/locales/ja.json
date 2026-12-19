@@ -11333,7 +11333,7 @@
     "workbench.client-render.release-fact-scope-standalone-detail": "ワークフロー、AIアシスタント、その他の呼び出し元が関数キーで明示的に選べます",
     "workbench.kit.open-all-prompts": "すべてのプロンプト一覧を開く",
     "workbench.settings-prompts.edit-here-title": "プロンプトを編集",
-    "workbench.settings-prompts.permission-unchanged-note": "ここを編集しても表現や整理の仕方が変わるだけで、ロールの権限や使えるツールは変わりません。",
+    "workbench.settings-prompts.permission-unchanged-note": "編集すると、回答の内容や形式が変わることがあります。いつでも既定に戻せます。ロールの権限や使えるツールは変わりません。",
     "workbench.settings-prompts.restored-default-toast": "既定の内容に戻しました。次のターンから適用されます。",
     "workbench.settings-assistant.computer-facts-heading": "有効にする前に確認してください",
     "workbench.settings-assistant.computer-fact-scope": "オフのときは画面を見たり他のアプリを操作したりしません。オンにしてもOSの権限制限がそのまま適用されます",

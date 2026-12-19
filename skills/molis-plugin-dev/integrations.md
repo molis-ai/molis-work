@@ -1,5 +1,7 @@
 # Integrations, OAuth & MCP
 
+Layer: Contract. This chapter describes what a plugin declares for services, accounts and sources, and what the Host checks and refuses.
+
 ## Services and accounts
 
 - Use `connection_services` for services you bring to the platform. A connection lets the service owner use that account in its declared service actions. The Home keeps one registration per service ID, including its translations. Uninstall cancels pending authorizations. Connected accounts keep the service registered until the last one disconnects. Only the original plugin can resume that registration.
@@ -19,11 +21,11 @@
   - For `site_reader`, omit `service_id` and declare `materials:fetch` and `hosts` such as `["example.com", "*.example.com"]`. Wildcards cover subdomains only. Overlapping claims fail installation. Return `site_readers[id].read(source, response, ports)` producing material or `null` for an ordinary article. Use `ports.fetch` for follow-ups and declare `materials:read` for `ports.extract`. Follow-ups retain the public address, domain and size checks. No private paste authorization crosses the boundary. Host refusals end the read even if caught.
 - To check a pasted key, declare `account_reader: {}` and `connections:use`. Return `accounts[service_id].identity(control)` for your own service. Use `control.account.request` and return an `AccountIdentity`. OAuth uses its declared identity request. Only an identity-only service needs `account_reader.origin`. Keep the handle inside that call. An unsaved key and a saved account have separate handles. The Host attaches credentials and checks the approved origins and form on each use.
 - In a composite `card.credential`, give each field its role (`site`, `username`, the extra API header or the final `secret`). The Host performs the declared `exchange` and keeps its result private. Settings and the assistant preview your own service’s first source page with a null cursor.
-- Command-line sign-in follows the stdio MCP launch rule. The entire `cli` method must exactly match a declaration shipped with this build. The Host rejects a mismatch at Manifest load. Installed plugins can use keys, OAuth or remote MCP. The installation sheet lists commands, environment pairs, login variable names, the PowerShell module, API origin and paths, and account read methods. Proxy and certificate overrides are forbidden. Only the Host reads login and identity output. It extracts bounded public fields using declared JSON pointers or labelled lines. The API bridge and preview return service data after checking for echoed credentials. See [account checks](../../docs/platform/PLUGIN-DEVELOPMENT.md#账号检查和预览).
-- **Credentials (`C-02`)**: Installed code receives neither credentials nor their references. Declare `connections:use` for account access and use the call’s `control.account`. The Host checks the person’s choice for each consumer and sends credentials only to confirmed destinations, including on redirects. Changes to request or account origins, tenant, credential format, refresh policy, OAuth or MCP endpoints pause the account. The person can review and confirm the addresses on the account card in Settings without signing in again. This also applies to accounts with no recorded confirmation (`S-104`).
-- **Host network forwarder (`C-04`, decision 94)**: Plugins granted `local:network` cannot open direct sockets (blocked by macOS Seatbelt / Linux `bwrap --unshare-net`). All outbound HTTP/HTTPS exits through the Host network forwarder with a per-worker credential that blocks private, loopback, intranet, and cloud-metadata targets and prevents DNS rebinding.
+- Command-line sign-in follows the stdio MCP launch rule. The entire `cli` method must exactly match a declaration shipped with this build. The Host rejects a mismatch at Manifest load. Installed plugins can use keys, OAuth or remote MCP. The installation sheet lists commands, environment pairs, login variable names, the PowerShell module, API origin and paths, and account read methods. Proxy and certificate overrides are forbidden. Only the Host reads login and identity output. It extracts bounded public fields using declared JSON pointers or labelled lines. The API bridge and preview return service data after checking for echoed credentials. See [account checks](../../docs/platform/PLUGIN-DEVELOPMENT.md#account-checks-and-preview).
+- **Credentials (`C-02`)**: Installed code receives neither credentials nor their references. Declare `connections:use` for account access and use the call’s `control.account`. The Host checks the person’s choice for each consumer and sends credentials only to confirmed destinations, including on redirects. Changes to request or account origins, tenant, credential format, refresh policy, OAuth or MCP endpoints pause the account. The person can review and confirm the addresses on the account card in Settings without signing in again. This also applies to accounts with no recorded confirmation.
+- **Host network forwarder (`C-04`)**: Plugins granted `local:network` cannot open direct sockets (blocked by macOS Seatbelt / Linux `bwrap --unshare-net`). All outbound HTTP/HTTPS exits through the Host network forwarder with a per-worker credential that blocks private, loopback, intranet, and cloud-metadata targets and prevents DNS rebinding.
 - **MCP annotations**: Honor server-declared `readOnlyHint` and `destructiveHint` directly — never guess side effects from tool names.
-- **Shared accounts & Feed privacy (`U-01`)**: Reuse existing matching connections without silently switching accounts. Same-partition `scope_default` does **not** grant access to external private-account Feed items: Feed marks those read actions with `action.explicit_plugin_permissions: ["feed:read"]`, so calling plugins must declare `"feed:read"` in their Manifest `permissions` and hold an active grant (otherwise refused with `actions.plugin_permission`).
+- **Shared accounts & Feed privacy**: Reuse existing matching connections without silently switching accounts. Same-partition `scope_default` does **not** grant access to external private-account Feed items: Feed marks those read actions with `action.explicit_plugin_permissions: ["feed:read"]`, so calling plugins must declare `"feed:read"` in their Manifest `permissions` and hold an active grant (otherwise refused with `actions.plugin_permission`).
 
 ## Sources without an account
 
@@ -45,11 +47,15 @@ For a repository use `target: { transport: "git", origin: "https://example.org",
 
 A consumer uses `services.sourcePull.connector.catalog()`, `configure` and `pull`. Pulling needs `sources:pull_connector` and the matching transport permission. An account source requires a bound slot and `connections:use`. An anonymous source receives no account handle.
 
+The caller sets the budgets. Request fields override the caller's Manifest defaults in `limits.source_pull` (`max_items`, `max_bytes`, `deadline_ms`, all positive integers). A value set in neither place is no limit of the platform's: the Host applies only the provider's declared ceilings and the platform's safety floors (`C-01`..`C-12`) and hard limits. A provider that omits items reports `partial`. Keep usable materials when `requirement_met` is true.
+
 ## Service actions
 
-Use [serviceAction](../../docs/platform/PLUGIN-DEVELOPMENT.md#给服务写动作) for the plugin's own service. Declare `connections:use`, add `definition` to Manifest actions and return `handler` on start. Put `owner_only: true` in action metadata for a person-only operation. In the catalog, export the actions and optional scope declarations from `src/services/<service_id>/actions.ts`. The build discovers that file.
+Use [serviceAction](../../docs/platform/PLUGIN-DEVELOPMENT.md#writing-actions-for-a-service) for the plugin's own service. Add `definition` to Manifest actions and return `handler` on start. A person-only action sets `action.owner_only` to `true` in its Manifest metadata.
 
-This minimal [Probe](../../examples/probe-plugin) package registers one service and one action. The navigator opens a stage showing the plugin name. The action reads two notes independently. Put these files together in a project with the SDK and contracts installed. Use your own UUID, service ID and API origin for a real service. The example host serves no data.
+This minimal [Probe](../../examples/probe-plugin) package registers one service and one action. The navigator opens a stage showing the plugin name. Reading notes is a separate action. Use the [installed CLI](authoring.md#start-with-the-installed-cli) and put these three files in a new `probe` directory. Replace the UUID, service ID and origin for your own plugin. The example address serves no data.
+
+`serviceAction` turns this read into a query, sets `scheduling: "concurrent"` and the action's `connections:use` permission, and adds an optional `account` selector to the input schema. Declare `connections:use` in the Manifest too. Keep the selector out of your own `input`. The Host uses it to choose the account and gives the handler a `request` function bound to that account.
 
 `index.mjs`
 
@@ -132,11 +138,27 @@ for (const [locale, read, service, token] of [
 }
 ```
 
-From that directory, run `node prepare.mjs` to write `manifest.json` and the dictionaries, then `molis-work plugin pack . ../probe.json`. Regenerate the Manifest whenever the definitions change.
+In the `probe` directory, set `archive` to the absolute path of the matching product archive. This example uses `.mjs` files and needs no `package.json`. Run `node prepare.mjs` to write `manifest.json` and the three dictionaries. Repeat that step after editing the declarations and choose a fresh output filename when repacking.
 
-Add `runtime: { scope: "home" }` at the top of the Manifest for personal-space installation. Preinstalled plugins can declare it too. External packages need the person's confirmation. Each partition gets its own instance, enabled by default and individually switchable. Account access requires separate consent.
+```bash
+archive="/absolute/path/to/molis-work.tgz"
+tar -xzf "$archive" --strip-components=1 \
+  package/node_modules/@molis-ai/molis-work-contracts \
+  package/node_modules/@molis-ai/molis-work-plugin-sdk
+node prepare.mjs
+molis-work plugin dev .
+molis-work plugin pack . ../probe.json
+```
 
-- Pass the service ID and supported methods to `connectors.accounts.list`. Show the returned labels. Only pass back an opaque `account` chosen by the person. Lookup and reads follow `connectors.records.read` visibility. A plugin needs action permission and either a matching binding or personal-space access. Show `missing_scopes` on each choice when present.
+Look for `surface: "workbench"` in `pages`. Probe has no polling source, so a successful `dev` run tells you it started and registered the page. It does not call `probe.account.read` or render the page.
+
+To see the page, point `MOLIS_WORK_HOME` at an isolated Home with its resident Host running. After reviewing the requested permissions, run `molis-work plugin install ../probe.json personal` from `probe`. Open Probe in the personal space. The page shows “Probe” without connecting an account.
+
+The `personal` argument selects one partition. For an installation that activates in every project by default, declare `runtime: { scope: "home" }` at the top level of the Manifest. Each partition runs its own instance and can switch it off independently. Home scope requires the extension process, so test it by packing and installing in an isolated Home. The in-process `dev` command refuses it. Installation alone grants no access to a specific account.
+
+To connect the page to a real service, use an HTTPS origin you control and connect a test account through the Host. Once that account is available to the plugin, an async page handler can call `const { first, second } = await host.invokeAction({ capability_id: "probe.account.read" }, {})`. To use a specific account, pass `{ account }` with the selected opaque ID in place of `{}`. Each endpoint must return a JSON object with a string `title`. Display `first.title` and `second.title` using `textContent` while `host.scope.alive` is true. Never put a token in the page or the action input.
+
+- Listing accounts with `connectors.accounts.list` requires both `connectors:records:read` and `connections:use`. An authorized caller passes `{ service_id: "probe", methods: ["token"] }` and displays the returned labels. The minimal example requests only `connections:use`. Only pass back the opaque `account` chosen by the person. Lookup and reads follow `connectors.records.read` visibility. A plugin needs action permission and either a matching binding or personal-space access. On `service.account_choice` show `details.accounts` with each option's `missing_scopes` when present.
 - The Host removes the selector. Use relative paths and a response schema. For a POST read declare `account.post` with a path template, `parameters` and either a constant GraphQL query or a `fixed` JSON object. Pass only named parameters to `request`. A JSON search parameter named `query` must match a required string or object input. A declared `cursor_path` takes only the current cursor. See [Linear](../../plugins/official-integrations/catalog/src/services/linear/actions.ts).
 - An Agent needs one approval per JSON POST if the account has any `additional_scopes` grant or the service reports no scope information for a pasted token. Supply the same-named inputs in `parameters` order. Declare the cursor position as `cursor_parameter`, for example `pagination.starting_after`. The Host compares the request with the exact bytes shown for review. GET and fixed GraphQL reads do not ask.
 - If `read-capability` or a fixed action tool returns `service.review_required`, nothing has been sent. The Agent calls `change-capability` with the same `provider_id`, `capability_id` and `input`. The person reviews the account, full URL, declared headers and body for one request.
@@ -149,3 +171,9 @@ Add `runtime: { scope: "home" }` at the top of the Manifest for personal-space i
 - Set `card.credential.exchange.expires_in` to the response field reporting the token lifetime in seconds. The Host keeps the temporary token in memory for that connection only.
 - For `send.encoding: "rfc5322"` supply `to`, optional `cc`, `subject` and `text`. For a reply include the original Message-ID as `in_reply_to` and the service thread identifier. Omit headers and body from the request. The Host builds the plain-text message from the reviewed fields. See [Gmail](../../plugins/official-integrations/catalog/src/services/gmail/actions.ts).
 - Map only codes guaranteeing no delivery in `send.definite_failures`. Call `refuse(code)` for a negative receipt. Other failures after dispatch mean `actions.outcome_unknown`. Never replay a send after authorization, a timeout or an unknown outcome.
+
+<!-- end-public-skill -->
+
+## In this repository
+
+- In the official integrations catalog package, export a service's actions and optional scope declarations from `src/services/<service_id>/actions.ts`. The build discovers that file.

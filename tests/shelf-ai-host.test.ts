@@ -167,13 +167,31 @@ test("each Shelf option sends one preamble, its selected instruction, the Agent'
   const combine = `${SHELF_PLUGIN_ID}/shelf.combine`;
   const edit = "Keep the board’s questions together.";
   register.save(combine, edit, allowedEditor("owner"));
+  const translate = `${SHELF_PLUGIN_ID}/shelf.translate`;
+  const translation = "Keep technical terms in parentheses.";
+  register.save(translate, translation, allowedEditor("owner"));
+  const selected = (request: Request, id: string) => request.messages.some(row => {
+    if (row.role !== "user") return false;
+    const parts = Array.isArray(row.content) ? row.content.map(part => part.text) : [row.content];
+    return parts.some(part => typeof part === "string" && part.includes(`"option":${JSON.stringify(id)}`));
+  });
   for (const option_id of ["page", "full"]) {
     await f.actions.invoke(a.generate, { recipe: "combine", item_ids: [item.item_id, second.item_id], option_id });
     const request = f.requests.at(-1)!;
     assert.ok(systemText(request).includes(edit));
-    assert.ok(request.messages.some(row => row.role === "user" && JSON.stringify(row.content).includes(option_id)));
+    assert.ok(!systemText(request).includes(translation));
+    assert.ok(selected(request, option_id));
   }
   register.reset(combine, allowedEditor("owner"));
+  for (const option_id of ["en", "zh", "ja", "ko"]) {
+    const result = await f.actions.invoke(a.generate, { recipe: "translate", item_ids: [item.item_id], option_id });
+    assert.equal(result.job.status, "succeeded");
+    const request = f.requests.at(-1)!;
+    assert.ok(systemText(request).includes(translation));
+    assert.ok(!systemText(request).includes(edit));
+    assert.ok(selected(request, option_id));
+  }
+  register.reset(translate, allowedEditor("owner"));
 }));
 
 test("a missing recipe Skill refuses the model call before dispatch", async () => fixture(async f => {

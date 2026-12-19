@@ -71,7 +71,7 @@
 
 ## 3. 后续开发规范（新增手册条文）
 
-已随本方案的文档 PR 写入[防腐规范第 8 节「写死与不灵活逻辑」](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#8-写死与不灵活逻辑谁说了算就由谁定)（词表一节随 #2800 合入）。手册里是精简版，下面是完整说明。每条写法都是「禁止 → 改为 → 例外」，并配错误与正确写法的代码对照。
+已随本方案的文档 PR 写入[防腐规范第 8 节「写死与不灵活逻辑」](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#8-hardcoded-and-inflexible-logic-whoever-has-the-say-decides)（词表一节随 #2800 合入）。手册里是精简版，下面是完整说明。每条写法都是「禁止 → 改为 → 例外」，并配错误与正确写法的代码对照。
 
 **R1 平台不分插件出身。**
 - 禁止：平台代码直接读 `shippedParts()`、`PLATFORM_PLUGIN_REGISTRATIONS`、`BUILTIN_PLUGIN_*`、`builtinPluginBy*` 来决定行为；用 `manifest.kind === "native"` 当「自带」；在提示词、JSON 预设、正则、合同枚举里写插件名或 UUID。

@@ -285,7 +285,9 @@ async function readEvidence(
   });
   for (const projectId of new Set(rows.map(row => row.project_id))) await authorizeRecordProject(deps.env, caller, projectId, effectiveUse);
   if ((effectiveUse === "assistant" || effectiveUse === "statistics") && rows.some(row => (SIMULATED_SOURCE_CLASSES as readonly string[]).includes(row.source_class))) {
-    throw observationErrors.forbidden("This use cannot access simulated evidence", { key: "workbench.observation.error.simulated-evidence" });
+    throw observationErrors.forbidden("This use cannot access simulated evidence", {
+      key: effectiveUse === "assistant" ? "workbench.observation.error.simulated-evidence" : "common.error.forbidden",
+    });
   }
 
   const resolve = subjectResolver(deps, caller);

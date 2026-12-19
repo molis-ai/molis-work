@@ -1,5 +1,5 @@
 import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
-import { modelBillingIn } from "../apps/local-host/dist/model-price.js";
+import { resolveModelPrice } from "../apps/local-host/dist/model-price.js";
 import { UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -195,12 +195,12 @@ test("75-A 单价只存完整的；查价只认设置里对得上且唯一的那
       models: [{ model_id: "external", enabled: true }] });
     const providers = item.store.list(), anthropic = "anthropic-compatible";
     assert.deepEqual(item.store.get("a")?.models[0]?.price, price, "kept as written");
-    assert.deepEqual(modelBillingIn(providers, { protocol: anthropic, model: "m", origin: "https://a.test" }), { kind: "priced", price });
-    assert.deepEqual(modelBillingIn(providers, { protocol: anthropic, model: "m" }), { kind: "unknown" }, "two services, two prices: neither is picked");
-    assert.deepEqual(modelBillingIn(providers, { protocol: anthropic, model: "plain", origin: "https://a.test" }), { kind: "unpriced" });
-    assert.deepEqual(modelBillingIn(providers, { protocol: "openai-compatible", model: "external" }), { kind: "unpriced" });
-    assert.deepEqual(modelBillingIn(providers, { protocol: "openai-compatible", model: "qwen3" }), { kind: "local" }, "on this machine with no key: free, whatever was typed");
-    assert.deepEqual(modelBillingIn(providers, { protocol: "openai-compatible", model: "m" }), { kind: "unknown" }, "the same name in another protocol is another service");
+    assert.deepEqual(resolveModelPrice(providers, { protocol: anthropic, model: "m", origin: "https://a.test" }), { kind: "priced", price });
+    assert.deepEqual(resolveModelPrice(providers, { protocol: anthropic, model: "m" }), { kind: "unknown" }, "two services, two prices: neither is picked");
+    assert.deepEqual(resolveModelPrice(providers, { protocol: anthropic, model: "plain", origin: "https://a.test" }), { kind: "unpriced" });
+    assert.deepEqual(resolveModelPrice(providers, { protocol: "openai-compatible", model: "external" }), { kind: "unpriced" });
+    assert.deepEqual(resolveModelPrice(providers, { protocol: "openai-compatible", model: "qwen3" }), { kind: "local" }, "on this machine with no key: free, whatever was typed");
+    assert.deepEqual(resolveModelPrice(providers, { protocol: "openai-compatible", model: "m" }), { kind: "unknown" }, "the same name in another protocol is another service");
   } finally {
     item.db.close();
     await rm(item.directory, { recursive: true, force: true });

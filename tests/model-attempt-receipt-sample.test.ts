@@ -7,7 +7,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import test, { type TestContext } from "node:test";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
+import { observationActions, type ObservationSummary } from "@molis-ai/molis-work-contracts/services/observation";
 import { PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
@@ -66,7 +66,8 @@ for (const backupFormat of ["openai-chat-completions", "anthropic-messages"] as 
   const pages = bindActionClient(env.host.actionClient(reference), () => caller);
   const material = { entry_plugin_uuid: builtinPluginUuid("inbox"), entry_id: "entry-1", item_id: "item-1", revision: 1, title: "材料 1",
     body: "会议记录：周五前定稿。", url: null, source_label: "来源", captured_at: "initial", provenance: [] };
-  const made = await pages.invoke(pagesActions.generate, { request_id: "sample", request_hash: "sample", title: "样例文稿", instructions: "整理成文稿。", inputs: [material] });
+  const generation = { request_id: "sample", request_hash: "sample", title: "样例文稿", instructions: "整理成文稿。", inputs: [material] };
+  const made = await pages.invoke(pagesActions.generate, generation);
 
   assert.equal(made.replayed, false);
   assert.deepEqual([a.requests(), b.requests()], [2, 1], "A, A again, then B: three requests");
@@ -116,4 +117,16 @@ for (const backupFormat of ["openai-chat-completions", "anthropic-messages"] as 
   assert.deepEqual(by.get("b-model")!.cost, anthropic
     ? { by_currency: [{ currency: "USD", amount: 0.000182, requests: 1, estimated: 1, estimated_amount: 0.000182 }], unknown: 0, local: 0 } : { by_currency: [], unknown: 1, local: 0 });
   assert.deepEqual(by.get("b-model")!.cache_saving, anthropic ? { by_currency: [{ currency: "USD", amount: (8 * 3.5 - 2) / 1_000_000, requests: 1 }], unpriced: 0 } : { by_currency: [], unpriced: 0 });
+
+  // The same request reaches the saved document. Neither the provider nor the user's statistics record a fourth model call.
+  const repeated = await pages.invoke(pagesActions.generate, generation);
+  assert.deepEqual([repeated.replayed, repeated.document.id, a.requests(), b.requests()], [true, made.document.id, 2, 1]);
+  assert.equal((await pages.invoke(pagesActions.list, {})).items.filter(item => item.id === made.document.id).length, 1);
+  observation.flush();
+  await env.web.post("/api/observation/settings/set", { uses: { statistics: true, evaluation: false } });
+  const stats = await env.web.post<ObservationSummary>("/api/observation/summary", {
+    use: "statistics", project_id, since: usage[0]!.occurred_at, until: new Date().toISOString(), group_by: "model",
+  });
+  assert.deepEqual(stats.totals.model, totals.model);
+  assert.deepEqual(stats.groups.map(group => [group.key, group.model]), groups.map(group => [group.key, group.model]));
 });

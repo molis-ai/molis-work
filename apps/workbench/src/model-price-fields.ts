@@ -1,5 +1,5 @@
 import type { ModelPrice } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { escapeHtml, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, renderCollapsible, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** The same units and field names in the full model form and the usage page's short editor. */
 export function renderPriceFields(price?: ModelPrice): string {
@@ -21,12 +21,11 @@ export function renderPriceFields(price?: ModelPrice): string {
 
 export function renderPriceEditor(price?: ModelPrice, template?: string | null): string {
   const suggested = price && template;
-  return `<details data-model-price${suggested ? " open" : ""}>
-    <summary>${t("workbench.model-price.per-million")}</summary>
-    ${suggested ? `<p class="model-field-note" data-price-reference>${template === "deepseek"
+  const body = `${suggested ? `<p class="model-field-note" data-price-reference>${template === "deepseek"
       ? t("workbench.model-price.off-peak") : t("workbench.model-price.standard")}</p>` : ""}
     ${renderPriceFields(price)}
     <p class="model-field-note">${t("workbench.model-price.explain")}
       <button type="button" class="mw-btn mw-btn--link" data-price-clear>${t("workbench.model-price.clear")}</button></p>
-  </details>`;
+  `;
+  return renderCollapsible({ summary: t.text("workbench.model-price.per-million"), body, open: Boolean(suggested), attrs: { "data-model-price": "" } });
 }

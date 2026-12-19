@@ -21,6 +21,7 @@ import { renderPromptSettings } from "./settings-prompts.js";
 import { renderAssistantSettings } from "./settings-assistant.js";
 import { renderAuthorizationSettings } from "./settings-authorizations.js";
 import { renderMemorySettings } from "./settings-memory.js";
+import { renderUsageSettings } from "./settings-usage.js";
 import { renderWorkRecordsSettings } from "./settings-work-records.js";
 import { renderEvaluationSettings } from "./settings-evaluation.js";
 import { renderDiagnosticsSettings } from "./settings-call-diagnostics.js";
@@ -74,6 +75,7 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
   },
   memory: ({ view }) => renderMemorySettings({ scope: "personal", projectId: null, projects: view.projects }),
   "work-records": ({ view }) => renderWorkRecordsSettings({ projects: view.projects }),
+  usage: ({ view }) => renderUsageSettings(view),
   evaluation: ({ view }) => renderEvaluationSettings({ draft: view.evaluation_draft ?? null, models: view.evaluation_models ?? [] }),
   sync: ({ primitives: { readText } }) => renderSyncSettings(readText),
   storage: ({ contextProject }) => renderStorageSettings(contextProject?.project_id ?? null),

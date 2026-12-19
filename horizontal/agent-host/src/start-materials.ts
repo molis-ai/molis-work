@@ -6,7 +6,7 @@ import { materialsActions, type MaterialRef, type MaterialsReadInput, type Mater
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { knowledgeActions, type KnowledgePieceName, type KnowledgeReadRequest, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import {
-  AGENT_INLINE_PICKS_MAX, AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, AGENT_PICKED_MATERIALS_MAX, AGENT_TEXT_MATERIAL_ID_CHARS, agentPickedMaterialKey, planTextMaterial,
+  AGENT_INLINE_PICKS_MAX, AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, AGENT_PICKED_MATERIALS_MAX, AGENT_READ_REVISION_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, agentPickedMaterialKey, planTextMaterial,
   type AgentMaterialChecklistItem, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentPickChangedPolicy, type AgentPickedMaterial,
   type AgentStartRequest, type AgentTextMaterial, type AgentUnreadableMaterial,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -80,6 +80,11 @@ export const AGENT_PICK_LIMITS: AgentPickLimits = { inline: AGENT_INLINE_PICKS_M
 /** How one pick goes into a round: the caller's limits for it, its own name for it there, and where the model cites its lines. */
 export interface AgentPickMaterialOptions extends Omit<AgentPickLimits, "inline"> {
   material_id?: string;
+  /**
+   * Whether a live pick pins the round to the revision it was read at (`pinnedMaterialRevisions`, C13): it then carries its `subject`,
+   * `read_revision` and `material_ref`. False: it carries none of them, and a later read in the round reads the piece as it is then.
+   */
+  pins_round?: boolean;
   /** `first_line`: the anchor of its first line; the model changes only the L number for a later one. `lines`: how many its text has. */
   cite?: { first_line: string; lines: number };
 }
@@ -148,42 +153,54 @@ function unreadablePicks(failed: readonly AgentPickFailure[]) {
 export async function readPickedMaterials(picks: readonly AgentPickedMaterial[], readers: AgentMaterialReaders | undefined, options: AgentPickReadOptions): Promise<{ reads: AgentPickText[]; failed: AgentPickFailure[] }> {
   const reads: AgentPickText[] = [], failed: AgentPickFailure[] = [];
   for (const [index, pick] of picks.entries()) {
+    // A call no longer running reads nothing more.
+    options.signal?.throwIfAborted(); readers?.signal?.throwIfAborted();
     const fixed = fixedVersion(pick.ref);
     const fail = (failure: Pick<AgentUnreadableMaterial, "failure_kind" | "error_code">, cause?: unknown) => failed.push({ index, key: agentPickedMaterialKey(pick.ref), title: pick.title,
       ...failure, ...(fixed ? { version_uuid: fixed.version_uuid } : {}), ...(cause === undefined ? {} : { cause }) });
     // A caller the Host gave no readers cannot bring picks: each one is named, as one that cannot be read now.
     if (!readers) { fail({ failure_kind: "unavailable" }); continue; }
     const withText = index < options.with_text, changed = pick.changed ?? options.changed;
+    let read: AgentPickText;
     try {
       const { kind } = pick.ref.subject;
       if (kind === WORKSPACE_FILE_SUBJECT_KIND || kind === WORKSPACE_FOLDER_SUBJECT_KIND || pick.ref.pin.mode === "snapshot") {
         const found = definitionOf(pick.ref) ? await findDefinition(pick.ref, readers, changed) : pick.ref;
         if (typeof found === "string") { fail({ failure_kind: found }); continue; }
-        const read = await readers.materials({ ref: found, mode: withText ? "text" : "head" });
+        const got = await readers.materials({ ref: found, mode: withText ? "text" : "head" });
         // A definition was found in the revision it is pinned to now: a file that moved on since is not the lines found.
-        if (found !== pick.ref && read.state === "changed") { fail({ failure_kind: "changed" }); continue; }
+        if (found !== pick.ref && got.state === "changed") { fail({ failure_kind: "changed" }); continue; }
         // A live pick read before the round is the revision the person picked (`C13`), unless the caller takes the latest (Decision 70).
-        if (read.ref.pin.mode === "current" && read.state === "changed" && changed === "refuse") { fail({ failure_kind: "changed" }); continue; }
-        reads.push({ via: "materials.read", pick, ref: readRef(found, read.read_revision), revision: read.read_revision, title: read.title || pick.title,
-          partial: Boolean(read.window?.next_cursor || read.window?.start), ...(read.selection ? { selection: read.selection } : {}), ...(read.window ? { window: read.window } : {}),
-          ...(read.truncated ? { truncated: true as const } : {}), ...(withText ? { text: read.text ?? "" } : {}) });
+        if (got.ref.pin.mode === "current" && got.state === "changed" && changed === "refuse") { fail({ failure_kind: "changed" }); continue; }
+        read = { via: "materials.read", pick, ref: readRef(found, got.read_revision), revision: got.read_revision, title: got.title || pick.title,
+          partial: Boolean(got.window?.next_cursor || got.window?.start), ...(got.selection ? { selection: got.selection } : {}), ...(got.window ? { window: got.window } : {}),
+          ...(got.truncated ? { truncated: true as const } : {}), ...(withText ? { text: got.text ?? "" } : {}) };
       } else if (readers.knowledge) {
         const max_chars = withText ? options.pick_chars : AGENT_PICK_HEAD_CHARS;
-        const read = await readers.knowledge({ subject: pick.ref.subject, ...(max_chars === undefined ? {} : { max_chars }) });
-        reads.push({ via: "knowledge.read", pick, ref: readRef(pick.ref, read.revision), revision: read.revision, title: read.title || pick.title,
-          partial: read.remaining > 0 || Boolean(read.owner_truncated), subject: read.ref ?? read.subject, total_chars: read.text.length + Math.max(0, read.remaining),
-          remaining: read.remaining, owner_truncated: read.owner_truncated, end: read.end, ...(withText ? { text: read.text } : {}) });
+        const got = await readers.knowledge({ subject: pick.ref.subject, ...(max_chars === undefined ? {} : { max_chars }) });
+        read = { via: "knowledge.read", pick, ref: readRef(pick.ref, got.revision), revision: got.revision, title: got.title || pick.title,
+          partial: got.remaining > 0 || Boolean(got.owner_truncated), subject: got.ref ?? got.subject, total_chars: got.text.length + Math.max(0, got.remaining),
+          remaining: got.remaining, owner_truncated: got.owner_truncated, end: got.end, ...(withText ? { text: got.text } : {}) };
       } else {
         // The owner's reader gives the piece as it is now, whole or as far as the owner gives it; there is no head to ask for.
         const { context, reader } = await readers.owner!(pick, index);
-        reads.push({ via: "owner", pick, ref: readRef(pick.ref, context.revision), revision: context.revision, title: context.title || pick.title, partial: context.truncated,
-          subject: { kind: context.subject.kind, id: context.subject.id }, reader: { ...reader }, ...(withText ? { text: context.content } : {}) });
+        read = { via: "owner", pick, ref: readRef(pick.ref, context.revision), revision: context.revision, title: context.title || pick.title, partial: context.truncated,
+          subject: { kind: context.subject.kind, id: context.subject.id }, reader: { ...reader }, ...(withText ? { text: context.content } : {}) };
       }
     } catch (error) {
       // A call no longer running fails as itself, not as a pick that cannot be read.
       options.signal?.throwIfAborted(); readers.signal?.throwIfAborted();
       fail(failureOf(error), error);
+      continue;
     }
+    // A revision no round can name (`AGENT_READ_REVISION_CHARS`) is this pick's own failure, now, before anything is written.
+    if (!read.revision || read.revision.length > AGENT_READ_REVISION_CHARS) {
+      const cause = agentErrors.material_unreadable("Picked material revision is outside the text material limit",
+        { key: "workbench.agent-host.error.material-unreadable", args: { title: pick.title } });
+      fail({ failure_kind: "unavailable", error_code: cause.code }, cause);
+      continue;
+    }
+    reads.push(read);
   }
   return { reads, failed };
 }
@@ -310,8 +327,8 @@ function pickId(pick: AgentPickedMaterial, revision: string): string {
 function envelope(read: AgentPickRead, body: MaterialText, meta: { delivery: "full" | "clipped"; total_chars: number; delivered_chars: number },
   options: AgentPickMaterialOptions): AgentTextMaterial {
   const fixed = fixedVersion(read.pick.ref), { subject } = read.pick.ref;
-  const plain: AgentTextMaterial = { material_id: options.material_id ?? pickId(read.pick, read.revision), subject: { kind: subject.kind, id: subject.id }, title: read.title, ...body,
-    read_revision: read.revision, ...meta, material_ref: read.ref };
+  const origin = options.pins_round === false ? {} : { subject: { kind: subject.kind, id: subject.id }, read_revision: read.revision, material_ref: read.ref };
+  const plain: AgentTextMaterial = { material_id: options.material_id ?? pickId(read.pick, read.revision), title: read.title, ...body, ...meta, ...origin };
   // The same envelope and bound as every text material: past the caller's room it goes whole through the round's reader.
   return planTextMaterial(fixed ? { ...plain, source_version_uuid: fixed.version_uuid } : plain, options.material_chars);
 }

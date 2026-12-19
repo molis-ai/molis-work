@@ -1,6 +1,5 @@
-import type { ActionProvider, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { randomUUID } from "node:crypto";
-import type { AgentPickRead } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentPickRead, AgentSubjectReader } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { EXTERNAL_SESSION_SUBJECT_KIND, SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sessions";
 
@@ -52,8 +51,6 @@ export function formatPageContextLines(context: AssistantContextSnapshot): { tit
   }) };
 }
 
-/** The provider id of a bundled plugin alone does not identify its installation. */
-export type SubjectReader = ExactActionReference & Pick<ActionProvider, "kind" | "plugin_install_id" | "plugin_id">;
 
 /**
  * Only the Host records how a selected source was actually read. checkMaterials ignores any such claim from a page. A pick the person
@@ -61,7 +58,7 @@ export type SubjectReader = ExactActionReference & Pick<ActionProvider, "kind" |
  */
 export type ReadMaterial = AssistantMaterial & { reading?:
   | { source: "picked"; read: AgentPickRead; excerpt: boolean }
-  | { source: "subject-owner"; reader: SubjectReader; excerpt: boolean }
+  | { source: "subject-owner"; reader: AgentSubjectReader; excerpt: boolean }
   | { source: "search-snippet"; excerpt: boolean }
   | { source: "project-knowledge"; subject: string | { kind: string; id: string }; excerpt: boolean; remaining: number;
       offset?: number; provider_id?: string; capability_id?: string };

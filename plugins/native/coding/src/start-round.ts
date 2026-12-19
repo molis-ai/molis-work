@@ -252,7 +252,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const inTree = body.worktree_id !== undefined, ownReads = inTree ? selectedMaterials.filter(workspaceMention) : [];
   const roundMaterials = inTree ? selectedMaterials.filter(pick => !workspaceMention(pick)) : selectedMaterials;
   // The person's picks are checked before anything is opened, created or paid for here (a worktree, a session, a history digest): by
-  // their head only, to refuse early, as the start reads them again with their text under the round's own authority.
+  // their head only, to refuse early, as the start reads them again with their text as Coding's own call.
   await checkPicks(context, roundMaterials, codingActionControl(beforeWrite), 0);
   const tree = await chosenWorktree(a, body, workspace.workspace_id, role === "writers", beforeWrite);
   const directory = { canonical_path: tree?.canonical_path ?? workspace.canonical_path, realpath_verified: true };

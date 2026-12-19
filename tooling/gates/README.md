@@ -244,7 +244,7 @@ counts only when its `workbench.native-*` words differ from the base: the deskto
 authors and reviewers:
 
 - Register every page-level DOM `CustomEvent` in `packages/contracts/src/platform/dom-events.ts`, in the same change as the code
-  that dispatches it ([UI Platform](../../docs/platform/UI-PLATFORM.md#页面里的事件与状态归属)).
+  that dispatches it ([UI Platform](../../docs/platform/UI-PLATFORM.md#events-and-state-ownership-in-the-page)).
 - No compatibility markers or historical-format readers (`legacy`, `compat`, `backfill`): the pre-release stage keeps no
   migrations (`AGENTS.md`). Declared names starting with these words are blocked again by the `no-compat-name` lint rule
   (see "Static checks"); comments, `@deprecated` and `ALTER TABLE` stay with review.

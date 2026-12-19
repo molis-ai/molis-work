@@ -34,7 +34,7 @@ Manifest 的 `push.kinds` 声明 `form`。`form.promote` 和 `form.artifacts.pin
 
 页面保存（`form.update`）携带读取版本。仅改标题或说明时省略题目。改题时按所见顺序提交，没改的题只传编号。保存时保留其他人新加的题目，同一道题两边都改过时保留两份。发布、停止收集和删除作用于当前问卷。答卷按提交那一刻的题目保存。新答卷在原数据行保留提交时的题目，旧答卷没有快照时明确说明并保留原题号和答案。同次提交使用稳定 `request_id`，响应丢失后重试不重复保存；同一个 `request_id` 带来的答案和已存答卷（按当时的题目快照）对不上时拒绝。
 
-验证与系统剩余范围见 [动作体系迁移记录](../../../specs/action-architecture/migration.md)。插件作者接入见 [Plugin 开发 · 对外 MCP](../../../docs/platform/PLUGIN-DEVELOPMENT.md#对外-mcp)。
+验证与系统剩余范围见 [动作体系迁移记录](../../../specs/action-architecture/migration.md)。插件作者接入见 [Plugin 开发 · 对外 MCP](../../../docs/platform/PLUGIN-DEVELOPMENT.md#the-molis-work-mcp-server)。
 
 - Contract: `@molis-ai/molis-work-contracts/platform/plugin`
 - Migration: `goal-reorg-f2`

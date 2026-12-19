@@ -68,7 +68,7 @@ Consent records all go into `permission_grants` of the Unified Permission Servic
 
 ### 4.2 State machine metadata
 
-`state_machines` is a voluntary, as-needed declaration (declare it only for objects with multi-party collaboration or transitions that must not overstep authority; simple models may leave it out). Validation and packing read only the static declaration and include it in the Manifest digest. What the install dry run shows and the state machine's runtime boundaries are in [PLUGIN-PLATFORM.md](../platform/PLUGIN-PLATFORM.md#状态机声明).
+`state_machines` is a voluntary, as-needed declaration (declare it only for objects with multi-party collaboration or transitions that must not overstep authority; simple models may leave it out). Validation and packing read only the static declaration and include it in the Manifest digest. What the install dry run shows and the state machine's runtime boundaries are in [PLUGIN-PLATFORM.md](../platform/PLUGIN-PLATFORM.md#state-machine-declarations).
 
 ## 5. Isolation boundaries
 

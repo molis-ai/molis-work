@@ -24,7 +24,7 @@
 
 预览、比较、另存通过 `fixedVersions.readJson` 按 UUID 读取。预览返回 CSV，比较只看表的内容。另存为项目自己的表时，按位置生成表内短列号，行由新表重新编号。这样每格重复携带的列号不会把保存请求撑大。新表和请求回执在一次事务内写入。重试同一请求会返回已建的表，保留后续编辑。相同请求改用另一版会被拒绝。放置服务记录来源并管理跨分区授权与撤回。
 
-开发合同见 [Plugin 开发](../../../docs/platform/PLUGIN-DEVELOPMENT.md#对外-mcp)。对应验证为 `tests/dataset-actions.test.ts` 和 `tests/dataset-mcp.test.ts`。这项迁移不代表全系统工作流、客户端授权或其他插件已完成迁移。
+开发合同见 [Plugin 开发](../../../docs/platform/PLUGIN-DEVELOPMENT.md#the-molis-work-mcp-server)。对应验证为 `tests/dataset-actions.test.ts` 和 `tests/dataset-mcp.test.ts`。这项迁移不代表全系统工作流、客户端授权或其他插件已完成迁移。
 
 数据表列表、编辑器、CSV 导入和版本历史都由浏览器在隔离框内绘制。构建时 esbuild 把 `src/browser/factory.ts` 打包为 `dist/client.mjs`，由 `tsconfig.browser.json` 检查类型。请求经共同的 `molisWorkRequest`，路径来自 `host.pluginRoute`，浏览器代码里不写插件 id。
 

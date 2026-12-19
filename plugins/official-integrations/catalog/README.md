@@ -4,7 +4,7 @@
 
 ## 一次典型调用
 
-宿主按 Manifest 在调用方所在分区查找来源。插件在隔离进程里用 `pollingSource` 绑定来源并完成检查或同步。需要账号时，插件调用 `control.account.request`，宿主核对授权和地址后附加凭据。OAuth 登录和身份读取按 `auth.methods` 的声明执行。服务动作放在 `src/services/<id>/actions.ts`，写法见[给服务写动作](../../../docs/platform/PLUGIN-DEVELOPMENT.md#给服务写动作)。
+宿主按 Manifest 在调用方所在分区查找来源。插件在隔离进程里用 `pollingSource` 绑定来源并完成检查或同步。需要账号时，插件调用 `control.account.request`，宿主核对授权和地址后附加凭据。OAuth 登录和身份读取按 `auth.methods` 的声明执行。服务动作放在 `src/services/<id>/actions.ts`，写法见[给服务写动作](../../../docs/platform/PLUGIN-DEVELOPMENT.md#writing-actions-for-a-service)。
 
 Jira/Confluence token 站点只接受 HTTPS 的 `*.atlassian.net` 根地址（也接受不带协议的主机名），Salesforce 只接受当前 Host 使用的 HTTPS `*.salesforce.com` 实例根地址；拒绝凭据、端口、路径、query、fragment 和近似域名，再构造 identity/list 请求。Atlassian OAuth 保留 Host 当前产生的 `api.atlassian.com/ex/<服务>/<cloud_id>`，但 base 必须与服务和 cloud id 精确相符。共用 [src/targets.ts](src/targets.ts)，health/sync/whoami 都经过它。
 

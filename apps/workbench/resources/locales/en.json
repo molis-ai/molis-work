@@ -2614,6 +2614,8 @@
     "workbench.personal-tasks.another-plugin": "Other plugin",
     "workbench.import.importing-count-name-recognizing-text-takes-moment": "Importing {at} / {count}: {name} (recognizing text takes a moment)",
     "workbench.import.warning-media-original-only": "Audio and video are saved as originals only, without a transcript. Agents can see the filename.",
+    "workbench.settings-assistant.execution-reminders": "Execution reminders",
+    "workbench.settings-assistant.execution-reminders-invalid": "The execution reminder settings are incomplete or out of range.",
     "workbench.settings-assistant.report-schedule": "Personal report schedule",
     "workbench.settings-assistant.report-effect": "Save when you want reports prepared. Automatic generation needs a separate request.",
     "workbench.settings-assistant.report-enabled": "Use this report schedule",

@@ -1,4 +1,4 @@
-import type { AgentSubagentCommand, AgentSubagentConversation, AgentSubagentRequestResult, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentPeerNotice, AgentSubagentCommand, AgentSubagentConversation, AgentSubagentRequestResult, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { UiPageDrafts, UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { MwComposerAiLabels } from "../ui/composer.js";
 import type { MwSubtaskConversationView, MwSubtaskDetail, MwSubtaskLink, StateRingState } from "../ui.js";
@@ -27,7 +27,9 @@ const NOTICE_KEYS = {
   "peer-update": "notice.peer-update",
   "subagent-input": "notice.subagent-input",
   "task-unavailable": "notice.task-unavailable",
-} as const satisfies Record<NonNullable<AgentTurnView["notice"]>, string>;
+} as const satisfies Record<AgentPeerNotice, string>;
+/** A notice this source words; the platform's own notices (62-4B-1f) carry facts, not words, and are left out here for now. */
+const worded = (notice: AgentTurnView["notice"]): notice is AgentPeerNotice => notice !== undefined && Object.hasOwn(NOTICE_KEYS, notice);
 const RECEIPT_KEYS = {
   applied: "receipt.applied",
   read: "receipt.read",
@@ -142,7 +144,7 @@ export function createAgentSubtaskSource(ports: AgentSubtaskSourcePorts): Subtas
       return { state: "available", view: {
         target, binding, parent, title: child.role_name ?? child.role_id, summary: child.task || ports.text("notice.task-unavailable"), status: { state, label: ports.text(PHASE_KEYS[data.phase]) }, running,
         ...(unavailable ? { inputUnavailable: unavailable } : {}),
-        messages: data.messages.map(message => ({ id: `${message.run.run_id}:${message.turn_id}`, role: message.kind === "user" ? "user" : message.kind === "assistant" ? "assistant" : "notice", content: { text: message.kind === "notice" && !message.text && message.notice ? ports.text(NOTICE_KEYS[message.notice]) : message.text },
+        messages: data.messages.filter(message => message.notice === undefined || worded(message.notice)).map(message => ({ id: `${message.run.run_id}:${message.turn_id}`, role: message.kind === "user" ? "user" : message.kind === "assistant" ? "assistant" : "notice", content: { text: message.kind === "notice" && !message.text && worded(message.notice) ? ports.text(NOTICE_KEYS[message.notice]) : message.text },
           ...(message.steer ? { receipt: ports.text(RECEIPT_KEYS[message.steer.state]) } : {}) })),
         details: [...(child.activity?.length ? [{ id: "process", title: ports.text("process"), content: { text: child.activity.map(activity => [activity.name, activity.target, activity.summary, activity.output].filter(Boolean).join("\n")).join("\n\n") } }] : []), ...(details ?? [])], children,
         actions: cappedBudget ? [{ id: "extend-budget", ref: binding, label: ports.text("extend-budget") }]

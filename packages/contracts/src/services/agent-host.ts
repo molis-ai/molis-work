@@ -107,6 +107,8 @@ export type {
   AgentRunControl,
   AgentTurnKind,
   AgentTurnView,
+  AgentPeerNotice,
+  AgentPlatformNotice,
   AgentToolActivityState,
   AgentToolActivityEnd,
   AgentToolActivity,
@@ -127,7 +129,7 @@ export type {
   AgentSessionView,
   AgentSessionStatus,
 } from "./agent-host-run-view.js";
-export { AGENT_ACTIVITY_KINDS } from "./agent-host-run-view.js";
+export { AGENT_ACTIVITY_KINDS, AGENT_PEER_NOTICES, isAgentPeerNotice } from "./agent-host-run-view.js";
 export { agentRunPatch, applyAgentRunFrame, freezeAgentRunView } from "./agent-host-run-stream.js";
 export { AGENT_REVIEW_KINDS, readReviewWords } from "./agent-host-reviews.js";
 export type { AgentRunListTail, AgentRunStreamFrame } from "./agent-host-run-stream.js";

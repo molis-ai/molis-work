@@ -1,6 +1,6 @@
 {
   "revision": "350be47f706b2519c240bcee637e7b701b8d83b1",
-  "generatedAt": "2026-12-19T10:04:06Z",
+  "generatedAt": "2026-12-19T10:57:30Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -9973,6 +9973,10 @@
     {
       "number": 3489,
       "title": "fix(pages): 保留关联目标时的草稿，修复导出、清单与编辑器样式回退"
+    },
+    {
+      "number": 3490,
+      "title": "插件 SDK · 统一列表多选和动效等待，接入 Todo、Inbox 和 Feed"
     }
   ]
 }

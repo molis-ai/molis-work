@@ -1,13 +1,22 @@
 # Localizing plugin UI
 
-For product tone and visual choices in a checkout, see [the design guide](../../docs/design/DESIGN.md) and the [glossary](../../docs/system/GLOSSARY.md). Installed authors can use the following checks directly.
+For product tone and visual choices, see [the design guide](../../docs/design/DESIGN.md) and the [interface design Skill](../molis-design-ui/SKILL.md). Installed authors can use the following checks directly. Rules are grouped by layer: what the Host and the CLI enforce, guidance they do not check, and rules for code in the molis-work repository.
 
-- Keep user-facing messages in the plugin's `locales/{zh,en,ja}.json` and declare them in `ui.locales`. Attach action text through `localizeManifestActions(ACTIONS, ACTION_TEXT)`. Keep keys and `{args}` aligned and write each key in full at the call site (a lookup table is fine; a helper that adds a prefix is not). Translate complete messages; pass lists with `listArg` (or show one with `format.list`) and dates and numbers with `dateArg` / `numberArg`, never `.join("、")`. Avoid binary language branches, hardcoded punctuation and logic that reads back a translation. When the last reference to a key goes, delete the key in every language.
+## Contract: what the Host enforces
+
+- Keep user-facing messages in the plugin's language files, one `locales/<language>.json` for each language declared in `ui.locales`. Words a person reads go through the `*_text` fields; attach action text through `localizeManifestActions(ACTIONS, ACTION_TEXT)`. Keep keys and `{args}` aligned: `molis-work plugin dev` and `plugin pack` refuse missing words in any declared language and mismatched argument names.
+- Every refusal carries a `text_key`, as [Reporting a failed action](#reporting-a-failed-action) describes.
+
+## Guidance: how to build it well
+
+- Write each key in full at the call site (a lookup table is fine; a helper that adds a prefix is not), so no key is built at runtime. Translate complete messages and write whole sentences; never concatenate fragments. Pass lists with `listArg` (or show one with `format.list`) and dates and numbers with `dateArg` / `numberArg`, never `.join("、")`. Avoid binary language branches, hardcoded punctuation and logic that reads back a translation. When the last reference to a key goes, delete the key in every language.
 - Keep user text intact. Store structured states and error codes, then translate at display time. Explain what failed and how to continue. Only promise that work is safe when the state proves it. Name the actual effect on confirmation buttons.
 - Check native phrasing on the rendered page, including long labels. Keep specialist vocabulary on specialist surfaces. Look for language leakage in English and Japanese. Use the frame's theme variables for readable foregrounds and backgrounds.
 - Take today from SDK `localDate()`, relative dates from `addLocalDays()` and week start from `firstDayOfWeek(activeUiIntlLocale())`. A UTC date slice can be a different calendar day.
 
 ## Reporting a failed action
+
+This section is Contract, except the last paragraph, which is testing guidance.
 
 Declare each reason once with `defineErrorCodes` from `@molis-ai/molis-work-plugin-sdk`. In a [CLI sample project](authoring.md), follow `sampleErrors.result_missing` in `index.mjs`. The action code is `sample.result_missing` and its kind is `not_found`. The CLI writes the full message key using the project's own `ui.locales.text_prefix` in both the handler and the locale files. The Host resolves it against the installed plugin that handled the call.
 
@@ -15,4 +24,9 @@ Call it as `(message, { key, args }, details?, recovery?)`: an English diagnosti
 
 Try the same failure in each declared language. Verify the code stays the same, the right explanation appears and any unsent edits remain. If a write lost its reply, check what was saved before offering to repeat it.
 
-In the repository run `pnpm health:check` for locale structure and `node scripts/audit-ui-copy.mjs --strict --owner plugins/<your-plugin>/` for wording hints. Inspect findings in context. A wording hint is advisory.
+## In this repository
+
+- Official plugins ship `locales/{zh,en,ja}.json`.
+- Platform sentences never name a plugin: a platform sentence that needs a plugin's name leaves a `{plugin}` slot filled from that plugin's own `name_text`, for display only.
+- Run `pnpm health:check` for locale structure; unused keys fail the merge gate. Run `node scripts/audit-ui-copy.mjs --strict --owner plugins/<your-plugin>/` for wording hints. Inspect findings in context. A wording hint is advisory.
+- For product terms, see the [glossary](../../docs/system/GLOSSARY.md).

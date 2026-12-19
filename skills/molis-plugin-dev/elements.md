@@ -1,21 +1,23 @@
 # Manifest Opt-In Blocks & Refresh Sovereignty
 
-Read exact field types in `packages/contracts/src/platform/plugin-manifest.ts` and `packages/contracts/src/platform/refresh.ts` rather than copying schemas from prose.
+Layer: Contract. This chapter describes Manifest fields, their shapes and what the Host does with them. The few craft recommendations in it (such as omitting unused blocks, or writing no goal loop of your own) are guidance the Host does not check.
+
+Read exact field types in `PluginManifest` (`@molis-ai/molis-work-contracts/platform/plugin`) and `@molis-ai/molis-work-contracts/platform/refresh` rather than copying schemas from prose.
 
 ## Core Design Rules
 
-- **Opt-In only**: Omit every block you do not use so an idle plugin causes zero wakeups and zero overhead. The optional blocks are the `?` fields of `PluginManifest` in `plugin-manifest.ts` (for example `sync`, `agent`, `methods`, `file_handlers`, `state_machines`, `read_groups`, `background`, `observation`, `dependencies`, `overview_projection`, `person_settings`, `local_tools`, `image_generation`, `vcs`, `attention`, `presentation`, `memory_scene`, `push`, `market`); read each one's type there.
-- **Security vs. evolution blocks**: Top-level Manifest and security blocks (`databases`, `owner_files`, `permissions`, `local_access`) are fail-closed on unknown keys (retired keys like `version`, `capabilities.consumes`, `signature` are refused, A1; `artifacts.consumes` and `process_items.consumes` remain active for artifact/process-item type consumption and port inputs). Evolution blocks ignore unknown keys at runtime and emit non-blocking `manifestAdvisories` at pack time.
+- **Opt-In only**: Omit every block you do not use so an idle plugin causes zero wakeups and zero overhead. The optional blocks are the optional (`?`) fields of `PluginManifest` (for example `sync`, `agent`, `methods`, `file_handlers`, `state_machines`, `read_groups`, `background`, `observation`, `dependencies`, `overview_projection`, `person_settings`, `local_tools`, `image_generation`, `vcs`, `attention`, `presentation`, `memory_scene`, `push`, `market`); read each one's type there.
+- **Security vs. evolution blocks**: Top-level Manifest and security blocks (`databases`, `owner_files`, `permissions`, `local_access`) are fail-closed on unknown keys (retired keys like `version`, `capabilities.consumes`, `signature` are refused; `artifacts.consumes` and `process_items.consumes` remain active for artifact/process-item type consumption and port inputs). Evolution blocks ignore unknown keys at runtime and emit non-blocking `manifestAdvisories` at pack time.
 - **Refresh & targeted invalidation**. Set `actions[].action.invalidates` on writes and reconcile in place on `host.onRefresh`. A listening view receives its invalidations without a `refresh` policy. Optional view `refresh` fields add triggers (`revalidate_on_visible`, `revalidate_on_focus`, `interval_ms`, `triggers`) or name a refresh capability (`action`). Leave scheduling to the host.
 - **Cursor pagination & streaming**: List queries accept `{ page_size, cursor }` and return `Page<T>` — `{ items, next_cursor: string | null, omitted? }` using `pageCursor(...)` bound to caller + filter. Never silently truncate results or enforce arbitrary small ceilings on batch/list inputs. Stream large binaries via `BlobHandle`.
-- **Due reminders (`services.due`, S08 / D14)**: Register wakeups via `services.due.register({ entry_key, due_at })` (paged via `services.due.list`) and handle deliveries in `PluginDefinition.onDue(entries, context)`. Legacy `services.scheduler.join` / `background.wakeups` are retired; missed runs while offline are not backfilled.
-- **UI views, custom icons & toolbars (`S07`/`S11`/`D17`)**:
+- **Due reminders (`services.due`)**: Register wakeups via `services.due.register({ entry_key, due_at })` (paged via `services.due.list`) and handle deliveries in `PluginDefinition.onDue(entries, context)`. Legacy `services.scheduler.join` / `background.wakeups` are retired; missed runs while offline are not backfilled.
+- **UI views, custom icons & toolbars**:
   - `file_handlers`: declare matching `extensions`/`mime_types` with `preview_view`/`import_action`/`export_action`.
   - `ui.icon`: named platform icon or package-relative `.svg` (`C-03` root containment + `C-05` sanitizer, rendered via `<img>` data URI only).
   - `ui.views[].toolbar_actions`: workbench-rendered header buttons dispatched via `action_id` or `host.onToolbarAction`.
-  - **Lazy frame mounting** (`C-10`, `D17`). Each plugin view runs in its own isolated `srcdoc` frame. Declare the main view once. The host can split it, move its tab to the right or [embed a target object](ui.md#objects-and-host-controls-in-your-page) without another Manifest entry. The target keeps its own permissions and DOM.
-- **Public web access (`materials:fetch`, `#90`)**: Once the user consents to network reading, plugins may read any public web page without per-site allowlist prompts; `C-04` blocks private/intranet/metadata destinations unconditionally.
-- **Read groups & database (D11)**: Declare `read_groups` with `title_text`/`description_text` to expose safe reads to background tasks. Declare `databases.partition` (`CREATE TABLE IF NOT EXISTS` only, WAL SQLite; same-UUID replacement does not lock schema — add incremental tables/columns on open). Never touch foreign tables or attempt cross-DB transactions.
+  - **Lazy frame mounting** (`C-10`). Each plugin view runs in its own isolated `srcdoc` frame. Declare the main view once. The host can split it, move its tab to the right or [embed a target object](ui.md#objects-and-host-controls-in-your-page) without another Manifest entry. The target keeps its own permissions and DOM.
+- **Public web access (`materials:fetch`)**: Once the person consents to network reading, plugins may read any public web page without per-site allowlist prompts; `C-04` blocks private/intranet/metadata destinations unconditionally.
+- **Read groups & database**: Declare `read_groups` with `title_text`/`description_text` to expose safe reads to background tasks. Declare `databases.partition` (`CREATE TABLE IF NOT EXISTS` only, WAL SQLite; same-UUID replacement does not lock schema — add incremental tables/columns on open). Never touch foreign tables or attempt cross-DB transactions.
 
 ## Side views
 
@@ -61,7 +63,7 @@ bindActionHandler(goalCheck, () => ({ status: notes().length ? "met" : "continue
 
 With work recording active, the Host records ordinary action calls at the gateway. A successful call can mean a job was accepted. Only the owner knows when the job actually delivered. Add a record if a consumer needs that distinction and existing receipts cannot supply it.
 
-Use the same public contract for bundled, Studio and installed plugins. Declare a plugin-owned fact in the Manifest's optional `observation.coverage` (S22). The declaration describes coverage. Only reporting writes a fact. Use the Manifest's lowercase `plugin_uuid` as the prefix. The Host supplies the project, actor and installation.
+Use the same public contract for bundled, Studio and installed plugins. Declare a plugin-owned fact in the Manifest's optional `observation.coverage`. The declaration describes coverage. Only reporting writes a fact. Use the Manifest's lowercase `plugin_uuid` as the prefix. The Host supplies the project, actor and installation.
 
 For example, an external TypeScript plugin can use the following fragment. Supply your existing `PLUGIN_UUID`, include `observation` in the Manifest and run the reporting block inside the authorized command after a successful commit. Here `deliveryId` identifies one delivery across retries, and `revision` is the version the owner actually saved.
 
@@ -147,3 +149,11 @@ Keep the snapshot independent of the original. Include only portable content, om
 For moves and copies, use `defineObjectExportAction` and `defineObjectPutAction` (`molis.placement.export.*` and `molis.placement.put.*`). Keep them out of `push`.
 
 To read another plugin's version, declare its type in `artifacts.consumes` and `artifact:read`, then use `services.artifacts.read` for the record, `services.artifacts.content` for the body and `services.artifacts.listConsumable` to list what you may take.
+
+## Opting into team collaboration
+
+A plugin can declare `realtime: { rooms: true }` and open a room through `connectRealtimeRoom` in the SDK (`@molis-ai/molis-work-plugin-sdk/realtime-room`). The plugin defines its operation payloads, conflict handling and draft persistence. The Host supplies the tenant and participant identity. Close the handle with the view. Persist unsent edits locally if the editor must recover them after access is withdrawn.
+
+Team actions use the same `services.model` port with the signed-in member's personal model. Forward the person's cancellation signal through the plugin request. Use the room's AI presence while work is active and clear it when cancellation starts, including when the provider takes longer to return.
+
+Pending operations, receipts, person-authored input provenance, and read-only previews in team rooms follow the [realtime room contract](../../docs/platform/PLUGIN-DEVELOPMENT.md).

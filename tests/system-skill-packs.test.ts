@@ -139,12 +139,12 @@ test("SKL-41-2 a new Home lists system Skills without installation, localizes th
         assert.equal(text(result).trimEnd(), readFileSync(join(directory, "methods", result.ref.skill_id + ".md"), "utf8").trimEnd());
       }
     });
-    await t.test("the assistant reads the eight declared plugin development chapters by name, without maintainer or Prologue material", async () => {
+    await t.test("the assistant reads the nine declared plugin development chapters by name, without maintainer or Prologue material", async () => {
       const directory = join(root, "plugins/content/plugin-development");
       const { pluginId } = await readBundledPackOptions(directory);
       const declared: { name: string; source: string }[] = JSON.parse(readFileSync(join(directory, "skill-sources.json"), "utf8"));
       const sources = new Set(declared.map(item => item.source));
-      assert.equal(declared.length, 8);
+      assert.equal(declared.length, 9);
       assert.equal(sources.size, declared.length);
       assert.ok(!sources.has("skills/molis-plugin-dev/host.md"));
       assert.ok([...sources].every(path => !path.startsWith("skills/molis-prologue-ai/")));

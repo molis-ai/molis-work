@@ -1,5 +1,7 @@
 # Integrations, OAuth & MCP
 
+Layer: Contract. This chapter describes what a plugin declares for services, accounts and sources, and what the Host checks and refuses. Repository-only conventions are under [In this repository](#in-this-repository).
+
 ## Services and accounts
 
 - Use `connection_services` for services you bring to the platform. A connection lets the service owner use that account in its declared service actions. The Home keeps one registration per service ID, including its translations. Uninstall cancels pending authorizations. Connected accounts keep the service registered until the last one disconnects. Only the original plugin can resume that registration.
@@ -20,10 +22,10 @@
 - To check a pasted key, declare `account_reader: {}` and `connections:use`. Return `accounts[service_id].identity(control)` for your own service. Use `control.account.request` and return an `AccountIdentity`. OAuth uses its declared identity request. Only an identity-only service needs `account_reader.origin`. Keep the handle inside that call. An unsaved key and a saved account have separate handles. The Host attaches credentials and checks the approved origins and form on each use.
 - In a composite `card.credential`, give each field its role (`site`, `username`, the extra API header or the final `secret`). The Host performs the declared `exchange` and keeps its result private. Settings and the assistant preview your own service’s first source page with a null cursor.
 - Command-line sign-in follows the stdio MCP launch rule. The entire `cli` method must exactly match a declaration shipped with this build. The Host rejects a mismatch at Manifest load. Installed plugins can use keys, OAuth or remote MCP. The installation sheet lists commands, environment pairs, login variable names, the PowerShell module, API origin and paths, and account read methods. Proxy and certificate overrides are forbidden. Only the Host reads login and identity output. It extracts bounded public fields using declared JSON pointers or labelled lines. The API bridge and preview return service data after checking for echoed credentials. See [account checks](../../docs/platform/PLUGIN-DEVELOPMENT.md#账号检查和预览).
-- **Credentials (`C-02`)**: Installed code receives neither credentials nor their references. Declare `connections:use` for account access and use the call’s `control.account`. The Host checks the person’s choice for each consumer and sends credentials only to confirmed destinations, including on redirects. Changes to request or account origins, tenant, credential format, refresh policy, OAuth or MCP endpoints pause the account. The person can review and confirm the addresses on the account card in Settings without signing in again. This also applies to accounts with no recorded confirmation (`S-104`).
-- **Host network forwarder (`C-04`, decision 94)**: Plugins granted `local:network` cannot open direct sockets (blocked by macOS Seatbelt / Linux `bwrap --unshare-net`). All outbound HTTP/HTTPS exits through the Host network forwarder with a per-worker credential that blocks private, loopback, intranet, and cloud-metadata targets and prevents DNS rebinding.
+- **Credentials (`C-02`)**: Installed code receives neither credentials nor their references. Declare `connections:use` for account access and use the call’s `control.account`. The Host checks the person’s choice for each consumer and sends credentials only to confirmed destinations, including on redirects. Changes to request or account origins, tenant, credential format, refresh policy, OAuth or MCP endpoints pause the account. The person can review and confirm the addresses on the account card in Settings without signing in again. This also applies to accounts with no recorded confirmation.
+- **Host network forwarder (`C-04`)**: Plugins granted `local:network` cannot open direct sockets (blocked by macOS Seatbelt / Linux `bwrap --unshare-net`). All outbound HTTP/HTTPS exits through the Host network forwarder with a per-worker credential that blocks private, loopback, intranet, and cloud-metadata targets and prevents DNS rebinding.
 - **MCP annotations**: Honor server-declared `readOnlyHint` and `destructiveHint` directly — never guess side effects from tool names.
-- **Shared accounts & Feed privacy (`U-01`)**: Reuse existing matching connections without silently switching accounts. Same-partition `scope_default` does **not** grant access to external private-account Feed items: Feed marks those read actions with `action.explicit_plugin_permissions: ["feed:read"]`, so calling plugins must declare `"feed:read"` in their Manifest `permissions` and hold an active grant (otherwise refused with `actions.plugin_permission`).
+- **Shared accounts & Feed privacy**: Reuse existing matching connections without silently switching accounts. Same-partition `scope_default` does **not** grant access to external private-account Feed items: Feed marks those read actions with `action.explicit_plugin_permissions: ["feed:read"]`, so calling plugins must declare `"feed:read"` in their Manifest `permissions` and hold an active grant (otherwise refused with `actions.plugin_permission`).
 
 ## Sources without an account
 
@@ -45,9 +47,11 @@ For a repository use `target: { transport: "git", origin: "https://example.org",
 
 A consumer uses `services.sourcePull.connector.catalog()`, `configure` and `pull`. Pulling needs `sources:pull_connector` and the matching transport permission. An account source requires a bound slot and `connections:use`. An anonymous source receives no account handle.
 
+The caller sets the budgets. Request fields override the caller's Manifest defaults in `limits.source_pull` (`max_items`, `max_bytes`, `deadline_ms`, all positive integers). A value set in neither place is no limit of the platform's: the Host applies only the provider's declared ceilings and the platform's safety floors (`C-01`..`C-12`) and hard limits. A provider that omits items reports `partial`. Keep usable materials when `requirement_met` is true.
+
 ## Service actions
 
-Use [serviceAction](../../docs/platform/PLUGIN-DEVELOPMENT.md#给服务写动作) for the plugin's own service. Declare `connections:use`, add `definition` to Manifest actions and return `handler` on start. Put `owner_only: true` in action metadata for a person-only operation. In the catalog, export the actions and optional scope declarations from `src/services/<service_id>/actions.ts`. The build discovers that file.
+Use [serviceAction](../../docs/platform/PLUGIN-DEVELOPMENT.md#给服务写动作) for the plugin's own service. Declare `connections:use`, add `definition` to Manifest actions and return `handler` on start. Put `owner_only: true` in action metadata for a person-only operation.
 
 This minimal [Probe](../../examples/probe-plugin) package registers one service and one action. The navigator opens a stage showing the plugin name. The action reads two notes independently. Put these files together in a project with the SDK and contracts installed. Use your own UUID, service ID and API origin for a real service. The example host serves no data.
 
@@ -149,3 +153,7 @@ Add `runtime: { scope: "home" }` at the top of the Manifest for personal-space i
 - Set `card.credential.exchange.expires_in` to the response field reporting the token lifetime in seconds. The Host keeps the temporary token in memory for that connection only.
 - For `send.encoding: "rfc5322"` supply `to`, optional `cc`, `subject` and `text`. For a reply include the original Message-ID as `in_reply_to` and the service thread identifier. Omit headers and body from the request. The Host builds the plain-text message from the reviewed fields. See [Gmail](../../plugins/official-integrations/catalog/src/services/gmail/actions.ts).
 - Map only codes guaranteeing no delivery in `send.definite_failures`. Call `refuse(code)` for a negative receipt. Other failures after dispatch mean `actions.outcome_unknown`. Never replay a send after authorization, a timeout or an unknown outcome.
+
+## In this repository
+
+- In the official integrations catalog package, export a service's actions and optional scope declarations from `src/services/<service_id>/actions.ts`. The build discovers that file.

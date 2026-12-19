@@ -216,9 +216,9 @@ test("Run 停下来等的副作用，会先出现在宿主审查队列里", asyn
 
 test("command requires both review and receipts; capability overrides cannot widen authority", async () => {
   const double = runtimeDouble();
-  let reads = 0;
+  const reads: string[] = [];
   double.runtime.readCommandOutput = async (_session, ref) => {
-    reads++;
+    reads.push(ref.run_id);
     return { ref, command: 'node "--test"', exit_code: 7, stdout: "kept", stderr: "failed check", truncated: false, timed_out: false, cancelled: false };
   };
   const make = (approvals?: PrologueApprovalBridge) => new PrologueAgentAdapter({ runtime: double.runtime, approvals,
@@ -238,8 +238,10 @@ test("command requires both review and receipts; capability overrides cannot wid
   const result = await adapter.readCommandOutput(session, { run_id: "run-1", call_id: "check" });
   assert.equal(result.exit_code, 7);
   assert.equal(result.stderr, "failed check");
+  const authorized = [...reads];
+  assert.ok(authorized.length > 0 && authorized.every(id => id === "run-1"));
   await assert.rejects(adapter.readCommandOutput(session, { run_id: "other-run", call_id: "check" }), { code: "agent.run_unknown", text_key: "common.error.invalid" });
-  assert.equal(reads, 1, "foreign run must not reach the receipt owner");
+  assert.deepEqual(reads, authorized, "foreign run must not reach the receipt owner");
 });
 
 test("a long command stops saying awaiting-review only after SDK accepts the decision", async () => {

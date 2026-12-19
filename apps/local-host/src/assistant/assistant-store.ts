@@ -3,7 +3,6 @@ import { finishCursorPage, pageSize, type PageRequest, type Page } from "@molis-
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { workReference } from "./assistant-service-shared.js";
 import path from "node:path";
-import { canonicalizePathWithExistingAncestor } from "../directory-access.js";
 import { createPermissionService, memoryPermissionDatabase, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { activePermissionService, homePermissionServiceFor } from "../permission-host.js";
 import { AssistantSettingRecords } from "./assistant-setting-records.js";
@@ -15,7 +14,7 @@ import type { AssistantThreadRound } from "./assistant-thread-types.js";
 import { randomUUID } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
 import { AssistantFollowUpRecords } from "./assistant-followups.js";
-import { applySqliteBaseline, openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-storage";
+import { homeKey, applySqliteBaseline, openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-storage";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { AssistantRelations } from "./assistant-relations.js";
@@ -222,8 +221,6 @@ export function readStoredWork(body: unknown): StoredWork {
   return work;
 }
 
-const canonicalHomePath = canonicalizePathWithExistingAncestor;
-
 // The exact actor, partition and id scope a lookup. An encoded prefix cannot introduce a separator or
 // wildcard into an id-only GLOB, even when an author chose punctuation or case-sensitive identifiers.
 function objectTitlePrefix(partition: PartitionId, id: string) {
@@ -266,7 +263,7 @@ export class AssistantStore {
     const rawDbHome = dbLocation && dbLocation !== "" && dbLocation !== ":memory:"
       ? (path.basename(path.dirname(dbLocation)) === ASSISTANT_STORE_NAME ? path.dirname(path.dirname(dbLocation)) : path.dirname(dbLocation))
       : undefined;
-    const dbHome = rawDbHome ? canonicalHomePath(rawDbHome) : undefined;
+    const dbHome = rawDbHome ? homeKey(rawDbHome) : undefined;
     const fallbackPermissions = (): LocalPermissionService => {
       if (this.#ownedPermissions) return this.#ownedPermissions.service;
       const memory = memoryPermissionDatabase();
@@ -605,7 +602,7 @@ export interface SharedAssistantStore {
 
 /** The serving Host and its entry points share one Assistant store and its change notifications. */
 export function assistantStoreFor(home: string): SharedAssistantStore {
-  const canonicalHome = canonicalHomePath(home);
+  const canonicalHome = homeKey(home);
   let store: AssistantStore | undefined;
   let closed = false;
   const open = (() => {

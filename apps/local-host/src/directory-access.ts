@@ -1,35 +1,8 @@
-import { realpathSync } from "node:fs";
-import path from "node:path";
 import type { DirectoryAccess } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PermissionCaller, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { createPermissionService, PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
-import { withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { homeKey, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
-
-/**
- * Resolve symlinks and on-disk casing for `target` via its deepest existing ancestor without requiring `target` itself
- * to exist, so symlinked aliases (e.g. `/var` vs `/private/var` on macOS) and trailing slashes canonicalize identically.
- */
-export function canonicalizePathWithExistingAncestor(target: string): string {
-  const realPathOf = realpathSync.native ?? realpathSync;
-  const resolved = path.resolve(target);
-  let current = resolved;
-  const tail: string[] = [];
-  for (;;) {
-    try {
-      const real = realPathOf(current);
-      return tail.length ? path.join(real, ...tail.reverse()) : real;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException | null)?.code;
-      const parent = path.dirname(current);
-      if ((code !== "ENOENT" && code !== "ENOTDIR") || parent === current) return resolved;
-      tail.push(path.basename(current));
-      current = parent;
-    }
-  }
-}
-
-const canonicalHomeKey = canonicalizePathWithExistingAncestor;
 
 /**
  * Where a Home's project folders keep their 「只读 / 可读写」 switch (batch 113 D-10): the Home's unified permission service, as
@@ -41,7 +14,7 @@ const services = new Map<string, UnifiedPermissionService>();
 
 /** Binds the Home's permission service for its catalogs; the returned function unbinds it (only if it is still the one bound). */
 export function bindHomeDirectoryAccess(home: string, service: UnifiedPermissionService): () => void {
-  const key = canonicalHomeKey(home);
+  const key = homeKey(home);
   services.set(key, service);
   return () => { if (services.get(key) === service) services.delete(key); };
 }
@@ -51,7 +24,7 @@ export function bindHomeDirectoryAccess(home: string, service: UnifiedPermission
  * through it and no check is made by it), and is dropped after, so it never holds an index another writer changed since.
  */
 function serviceOf(home: string): UnifiedPermissionService {
-  const key = canonicalHomeKey(home);
+  const key = homeKey(home);
   return services.get(key) ?? createPermissionService({
     database: work => withHomeDatabase(key, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
     host: { enabled: () => false, pathFloor: () => undefined, holdsPermission: () => false },

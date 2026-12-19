@@ -247,9 +247,10 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `apps/server` | app | 3 | 104 | `main.ts` 88 | 1 | 2 | 0 | in use | shallow | reviewed |
 | `apps/workbench` | app | 547 | 78,615 | `browser/plugin-frame/parent.ts` 963 | 4 | 28 | 1 | in use | deep | reviewed |
 | `horizontal/account` | horizontal | 18 | 1,642 | `session-manager.ts` 310 | 1 | 2 | 1 | in use | medium | pending |
-| `horizontal/agent-host` | horizontal | 149 | 24,155 | `reviews.ts` 1,116 | 2 | 3 | 1 | in use | deep | reviewed |
+| `horizontal/agent-host` | horizontal | 186 | 30,045 | `reviews.ts` 1,219 | 2 | 5 | 1 | in use | deep | reviewed |
 | `horizontal/appearance` | horizontal | 7 | 593 | `selection.ts` 123 | 1 | 4 | 1 | in use | shallow | pending |
 | `horizontal/blueprints` | horizontal | 6 | 873 | `adopt.ts` 321 | 1 | 3 | 1 | in use | shallow | pending |
+| `horizontal/code-intelligence` | horizontal | 11 | 1,334 | `code-intelligence.ts` 416 | 2 | 2 | 2 | in use | medium | pending |
 | `horizontal/evaluation` | horizontal | 11 | 2,828 | `rules.ts` 723 | 1 | 3 | 1 | in use | medium | pending |
 | `horizontal/kit` | horizontal | 1 | 355 | `index.ts` 355 | 1 | 1 | 1 | in use | shallow | pending |
 | `horizontal/knowledge` | horizontal | 11 | 1,613 | `index.ts` 533 | 1 | 2 | 1 | in use | shallow | pending |

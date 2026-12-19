@@ -1,12 +1,13 @@
 import { SQLITE_BUSY_TIMEOUT_MS } from "./sqlite-defaults.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
-import { chmodSync, closeSync, constants, lstatSync, mkdirSync, openSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { chmodSync, closeSync, constants, lstatSync, mkdirSync, openSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, pluginLibraryPath } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { isPathInsideRoot } from "./path-containment.js";
 import { bindDatabaseSpace, ensureStorageSpace } from "./space.js";
+import { homeKey } from "./real-paths.js";
 
 
 /**
@@ -184,19 +185,9 @@ export interface LibraryPool<K extends string, C extends { close(): void }> {
 /** Every pool this process made and has not disposed, by the canonical path of its Home. */
 const homePools = new Map<string, Set<{ closeAll(): void }>>();
 
-/** The path through any existing ancestor link, so aliases of one Home and a Home not made yet name the same key. */
-export function canonicalHome(target: string): string {
-  const resolved = resolve(target);
-  try { return realpathSync.native(resolved); }
-  catch {
-    const parent = dirname(resolved);
-    return parent === resolved ? resolved : join(canonicalHome(parent), basename(resolved));
-  }
-}
-
 /** Closes every pooled connection of the Home now; each pool reopens on its next acquire. Called by `releaseHeldHomeSqlite`. */
 export function closeHomeLibraryPools(home: string): void {
-  for (const key of new Set([resolve(home), canonicalHome(home)])) for (const pool of homePools.get(key) ?? []) pool.closeAll();
+  for (const key of new Set([resolve(home), homeKey(home)])) for (const pool of homePools.get(key) ?? []) pool.closeAll();
 }
 
 interface Entry<C> {
@@ -211,7 +202,7 @@ interface Entry<C> {
  */
 export function createLibraryPool<K extends string, C extends { close(): void }>(options: LibraryPoolOptions<K, C>): LibraryPool<K, C> {
   const entries = new Map<K, Entry<C>>();
-  const home = canonicalHome(options.homeDirectory);
+  const home = homeKey(options.homeDirectory);
   let disposed = false;
   // Node timers hold a signed 32-bit delay; a larger or non-finite value would fire at once, so it is clamped (a physical limit, not a policy).
   const idleMs = Number.isFinite(options.idleMs) ? Math.min(Math.max(0, options.idleMs), MAX_TIMER_MS) : MAX_TIMER_MS;

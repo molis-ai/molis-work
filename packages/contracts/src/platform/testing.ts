@@ -1,1 +1,2 @@
-/** Generated as the F2 contract-only workspace boundary. */
+/** The test kit's contract subpath (`scripts/workspace-packages.mjs`). It declares no type of its own. */
+export {};

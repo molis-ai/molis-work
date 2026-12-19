@@ -8,9 +8,8 @@ import {
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
-import { onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
+import { homeKey, onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
-import { homeKey } from "./permission-host.js";
 import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-http.js";
 import { pluginInstallActions } from "./plugin-install-actions.js";
 import type { PluginInstallConfirmResult } from "./plugin-install-service.js";

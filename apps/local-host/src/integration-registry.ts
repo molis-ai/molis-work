@@ -24,7 +24,7 @@ import { openPersonalPlugins } from "./home-side.js";
 import { installedAuthPins } from "./connectors/install-auth.js";
 import { HomeServices } from "./connectors/service-records.js";
 import { anonymousWebSearch } from "./anysearch-web-search.js";
-import { homeKey } from "./permission-host.js";
+import { homeKey } from "@molis-ai/molis-work-storage";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import {
   HOST_CORE_CONNECTION_SERVICES,

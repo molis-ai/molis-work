@@ -1,12 +1,6 @@
-import { realpathSync } from "node:fs";
-import path from "node:path";
+import { homeKey } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
 import { PrologueInferenceError, type PrologueInferenceClient } from "@molis-ai/molis-work-service-agent-host";
-
-function homeKey(home: string): string {
-  const resolved = path.resolve(home);
-  try { return realpathSync(resolved); } catch { return resolved; }
-}
 
 /** References the existing Home owner. This registry never constructs a Runtime. */
 const bindings = new Map<string, PrologueInferenceClient>();

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ActionService, compileActionSchema, sampleRetainedActionDirectory, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
+import { ActionService, compileActionSchema, sampleRetainedActionDirectoryAsync, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { bindActionClient, bindActionHandler, defineSubjectContextAction, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, definePresentationOverviewAction, definePresentationValuesAction, type PresentationOverviewDeclaration, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
@@ -200,8 +200,8 @@ function registerComposer(actions: ActionService, plugin: SurfacePlugin, afterSa
       return service.compose(input, {
         caller: context, signal: context.signal, beforeEffect: context.beforeEffect, current: () => context.signal?.throwIfAborted(),
         catalog: () => [plugin],
-        discover: () => {
-          const directory = sampleRetainedActionDirectory(observe => actions.discover(context, observe), context.retainAuthority!);
+        discover: async () => {
+          const directory = await sampleRetainedActionDirectoryAsync(observe => actions.discoverAsync(context, observe), context.retainAuthority!);
           afterSample?.(directory);
           return directory;
         },
@@ -366,8 +366,8 @@ for (const selection of ["one row", "two rows together", "two rows separately"])
     stopFirst = register(first, single ? replaceDuringAvailability : undefined);
     const stopLast = single ? undefined : register(last, replaceDuringAvailability);
     const stopProbe = actions.registerProvider({ provider: { ...common, provider_id: "retained-probe" }, definitions: [probe],
-      handlers: [bindActionHandler(probe, (_input, context) => {
-        const snapshot = sampleRetainedActionDirectory(observe => actions.discover(context, observe), context.retainAuthority!);
+      handlers: [bindActionHandler(probe, async (_input, context) => {
+        const snapshot = await sampleRetainedActionDirectoryAsync(observe => actions.discoverAsync(context, observe), context.retainAuthority!);
         const views = chosen.map(definition => snapshot.views.find(view => view.capability_id === definition.capability_id)!);
         const prior = selection === "two rows separately" ? snapshot.retain(views.slice(0, 1)) : undefined;
         const guard = snapshot.retain(prior ? views.slice(1) : views);

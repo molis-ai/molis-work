@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { homeKey } from "@molis-ai/molis-work-storage";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDueReminder } from "@molis-ai/molis-work-contracts/platform/plugin";
 
@@ -26,11 +26,10 @@ export const REMINDER_LATE_MS = 10 * 60 * 1000;
 
 type Listener = (reminder: PartitionReminder) => void | Promise<void>;
 const listeners = new Map<string, Set<Listener>>();
-const canonical = (home: string) => { try { return realpathSync(home); } catch { return home; } };
 
 /** The Assistant of this Home takes the reminders from now on; answers how to stop. */
 export function onPartitionReminder(home: string, listener: Listener): () => void {
-  const key = canonical(home), set = listeners.get(key) ?? new Set<Listener>();
+  const key = homeKey(home), set = listeners.get(key) ?? new Set<Listener>();
   set.add(listener);
   listeners.set(key, set);
   return () => {
@@ -44,7 +43,7 @@ export function onPartitionReminder(home: string, listener: Listener): () => voi
  * tried again, so a reminder that fell due while the Host was starting is not lost.
  */
 export async function tellPartitionReminder(home: string, reminder: PartitionReminder): Promise<void> {
-  const set = listeners.get(canonical(home));
+  const set = listeners.get(homeKey(home));
   if (!set?.size) throw new ActionError("actions.plugin_unavailable", "No reminder receiver available", { text_key: "workbench.partition.error.no-receiver" });
   await Promise.all(Array.from(set, listener => listener(reminder)));
 }

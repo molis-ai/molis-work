@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { homeKey } from "@molis-ai/molis-work-storage";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 import { reconcileSkillSettings } from "./agent-definitions/skill-settings-lifecycle.js";
 import { declaredOnlyHolds, registerPluginAgentDefinitions, updatePluginAgentDefinitions, forgetPluginAgentDefinitions } from "./plugin-instructions.js";
@@ -91,14 +92,9 @@ export function installedPluginsStarting(store: LocalProjectDatabase, projectId:
   return !!entry && !entry.current;
 }
 
-function canonicalHomePath(home: string): string {
-  const resolved = resolve(home);
-  try { return realpathSync(resolved); } catch { return resolved; }
-}
-
 export function ensureInstalledPlugins(options: InstalledPluginHostOptions): Promise<InstalledPluginHost> {
   const boards = hosts.get(options.store) ?? new Map();
-  const identity = { home: canonicalHomePath(options.homeDirectory), actor: options.actorId ?? 'web-user', project: options.actions?.project_id ?? options.projectId };
+  const identity = { home: homeKey(options.homeDirectory), actor: options.actorId ?? 'web-user', project: options.actions?.project_id ?? options.projectId };
   const existing = boards.get(options.projectId);
   if (existing) {
     if (existing.home !== identity.home || existing.actor !== identity.actor || existing.project !== identity.project) throw new Error('Installed plugin registry identity mismatch');
@@ -322,7 +318,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       await lifecycleContext.forget(pluginId, installId);
     }
   };
-  const recovery = installedPackageRecovery({ packages, scope: 'project', homeKey: canonicalHomePath(homeDirectory), projectId, recordFor, records, releaseFor, recoveryErrors, registerPrompts, platform, platformOf, platformNow, definition,
+  const recovery = installedPackageRecovery({ packages, scope: 'project', homeKey: homeKey(homeDirectory), projectId, recordFor, records, releaseFor, recoveryErrors, registerPrompts, platform, platformOf, platformNow, definition,
     closed: lifecycleContext.closed, heldOffHere: record => switchedOff.has(record.plugin_id) });
   try {
     await readHere();

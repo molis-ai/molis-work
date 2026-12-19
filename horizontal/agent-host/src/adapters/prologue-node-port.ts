@@ -233,7 +233,7 @@ function projectBoardPort(deps: PortDeps): NonNullable<PrologueRuntimePort["proj
   };
 }
 
-export function commandReceipts(deps: Pick<RunDeps, "runtime" | "index" | "state">):
+function commandReceipts(deps: Pick<RunDeps, "runtime" | "index" | "state">):
   Required<Pick<PrologueRuntimePort, "readCommandOutput" | "readWriteChecks">> {
   return {
     async readCommandOutput(sessionId, ref) {

@@ -46,26 +46,12 @@ export function registeredOneActionMetadata(
     operation: descriptor.operation as ActionView["operation"], action: descriptor.action, provider };
 }
 
-/** Bind original tokens before any availability callback can change the directory. Ordinary discovery carries no tokens or guards. */
-export function discoveredActionViews(registry: CapabilityRegistry<ActionCallContext>, caller: ActionCallContext, metadata: readonly RegisteredActionMetadata[],
-  observe?: ObserveActionRegistration): ActionView[] {
-  const tokens = observe && metadata.map(row => registry.registrationToken({ ...row, action_provider: row.provider }));
-  return metadata.map((row, index) => {
-    const ref = { ...row, action_provider: row.provider };
-    const view = { ...row, availability: registry.availability(caller, ref) };
-    if (observe) {
-      const token = tokens?.[index];
-      observe(view, () => {
-        if (!token || registry.registrationToken(ref) !== token) {
-          throw new ActionError("actions.provider_changed", "Directory action was stopped or reloaded", { text_key: "workbench.kernel.error.action-reloaded" });
-        }
-      });
-    }
-    return view;
-  });
+/** One row per action with its availability now. Holding a row belongs to the asynchronous pass below. */
+export function discoveredActionViews(registry: CapabilityRegistry<ActionCallContext>, caller: ActionCallContext, metadata: readonly RegisteredActionMetadata[]): ActionView[] {
+  return metadata.map(row => ({ ...row, availability: registry.availability(caller, { ...row, action_provider: row.provider }) }));
 }
 
-/** Non-blocking counterpart to `discoveredActionViews`: binds tokens upfront, then evaluates plugin availability stubs concurrently without `Atomics.wait`. */
+/** Non-blocking counterpart to `discoveredActionViews`: binds the original tokens before any availability callback can change the directory, then evaluates plugin availability stubs concurrently without `Atomics.wait`. */
 export async function discoveredActionViewsAsync(
   registry: CapabilityRegistry<ActionCallContext>,
   caller: ActionCallContext,
@@ -110,46 +96,7 @@ export async function discoveredActionViewsAsync(
   return views;
 }
 
-/** The directory producer invokes the observer synchronously as it constructs its original rows. */
-export function sampleRetainedActionDirectory(discover: (observe: ObserveActionRegistration) => ActionView[],
-  retain: NonNullable<ActionExecutionContext["retainAuthority"]>): RetainedActionDirectory {
-  type Check = { assertAuthority(): void; assertRegistration(): void };
-  const guards = new Map<ActionView, Check>();
-  const active = new Set<Check>();
-  const views = discover((view, assertRegistration) => {
-    if (!view.availability.available) return;
-    const exact = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
-    try {
-      assertRegistration();
-      const authority = retain([exact]);
-      assertRegistration();
-      guards.set(view, { assertAuthority: authority.assertCurrent, assertRegistration });
-    } catch (error) {
-      // A synchronous provider change during sampling matters only if this row is used.
-      guards.set(view, { assertAuthority: () => { throw error; }, assertRegistration });
-    }
-  });
-  const assertCurrent = (checks: Iterable<Check>) => {
-    for (const check of checks) check.assertAuthority();
-    // Availability and authority callbacks can replace a row already checked above.
-    for (const check of checks) check.assertRegistration();
-  };
-  const select = (selected: readonly ActionView[]) => selected.map(view => {
-    const guard = guards.get(view);
-    if (!guard) throw new ActionError("actions.forbidden", "Cannot retain an action outside the current directory", { text_key: "common.error.forbidden" });
-    return guard;
-  });
-  const assertActive = () => assertCurrent(active);
-  return { views, retain: selected => {
-    for (const check of select(selected)) active.add(check);
-    return assertActive;
-  }, pin: selected => {
-    const checks = select(selected);
-    return () => assertCurrent(checks);
-  } };
-}
-
-/** Non-blocking counterpart to `sampleRetainedActionDirectory` for async discovery passes. */
+/** A directory whose rows can be held: the producer tells the observer of each original row as it makes it, before the pass ends. */
 export async function sampleRetainedActionDirectoryAsync(
   discover: (observe: ObserveActionRegistration) => Promise<ActionView[]>,
   retain: NonNullable<ActionExecutionContext["retainAuthority"]>,
@@ -166,11 +113,13 @@ export async function sampleRetainedActionDirectoryAsync(
       assertRegistration();
       guards.set(view, { assertAuthority: authority.assertCurrent, assertRegistration });
     } catch (error) {
+      // A provider change during sampling matters only if this row is used.
       guards.set(view, { assertAuthority: () => { throw error; }, assertRegistration });
     }
   });
   const assertCurrent = (checks: Iterable<Check>) => {
     for (const check of checks) check.assertAuthority();
+    // Availability and authority callbacks can replace a row already checked above.
     for (const check of checks) check.assertRegistration();
   };
   const select = (selected: readonly ActionView[]) => selected.map(view => {

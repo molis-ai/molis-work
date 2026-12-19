@@ -5,12 +5,6 @@ import { extractImportSpecifiers } from "@molis-ai/molis-work-test-kit";
 const SOURCE_EXTENSIONS = new Set([".cjs", ".js", ".jsx", ".mjs", ".ts", ".tsx"]);
 const PLATFORM_ROOTS = ["apps", "packages", "horizontal", "modules", "server"];
 
-/** Generated plugin registries may import only `/registration` subpaths. */
-export const GENERATED_PLUGIN_REGISTRIES = new Set([
-  "apps/local-host/src/plugin-registry.generated.ts",
-  "apps/workbench/src/builtin-plugins.ts",
-]);
-
 /**
  * Spec §3 (specs/plugin-equal-standing/spec.md) whitelist: the native plugins still wired from the Host (the studio left in 47-1:
  * it is the platform's `horizontal/plugin-studio`, not a plugin),
@@ -50,13 +44,13 @@ function collectPlatformFiles(repositoryRoot) {
 
 /**
  * PEQ-03: Platform directories (`apps/`, `packages/`, `horizontal/`, `modules/`, `server/`) must not import
- * native plugin packages (`plugins/native/*`), whether by package name, relative or absolute path, or dynamic import/require
+ * plugin packages (including service plugins), whether by package name, relative or absolute path, or dynamic import/require
  * (a literal, a template or a `+` sum),
- * outside the two generated registries, the spec §3 whitelist, and the explicit migration-only exception list.
+ * outside the spec §3 whitelist and the explicit migration-only exception list.
  */
-const DYNAMIC_PLUGIN_TEMPLATE = /\b(?:import|require)\s*\(\s*`([^`]*?(?:@molis-ai\/molis-work-plugin-|plugins\/native\/)[^`]*)`/gu;
+const DYNAMIC_PLUGIN_TEMPLATE = /\b(?:import|require)\s*\(\s*`([^`]*?(?:@molis-ai\/molis-work-(?:plugin|integration)-|plugins\/(?:native|official-integrations)\/)[^`]*)`/gu;
 const DYNAMIC_CALL = /\b(?:import|require)\s*\(/gu;
-const PLUGIN_MARKERS = ["@molis-ai/molis-work-plugin-", "plugins/native/"];
+const PLUGIN_MARKERS = ["@molis-ai/molis-work-plugin-", "@molis-ai/molis-work-integration-", "plugins/native/", "plugins/official-integrations/"];
 const LITERAL = /(["'])((?:\\.|(?!\1)[^\\\n])*)\1|`((?:\\.|[^`\\])*)`/gu;
 
 /** The text of a call's argument list, from just after its `(` to the matching `)`, skipping quoted text; none when it never closes. */
@@ -95,22 +89,22 @@ function concatenatedPluginImports(source, reported) {
 }
 
 export function checkPlatformNoPluginPackageImports(repositoryRoot, packages, overrides = {}) {
-  const nativePlugins = packages.filter((pkg) => pkg.path.startsWith("plugins/native/"));
-  const nativePluginNames = nativePlugins.map((pkg) => pkg.name);
-  const nativePluginByPath = new Map(nativePlugins.map((pkg) => [pkg.path, pkg.name]));
-  const findNativePlugin = (specifier, file) => {
-    const byName = nativePluginNames.find((name) => specifier === name || specifier.startsWith(`${name}/`));
+  const plugins = packages.filter((pkg) => pkg.kind === "plugin");
+  const pluginNames = plugins.map((pkg) => pkg.name);
+  const pluginByPath = new Map(plugins.map((pkg) => [pkg.path, pkg.name]));
+  const findPlugin = (specifier, file) => {
+    const byName = pluginNames.find((name) => specifier === name || specifier.startsWith(`${name}/`));
     if (byName) return byName;
     if (specifier.startsWith(".")) {
       const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(file), specifier));
-      const match = /^plugins\/native\/([^/]+)(?:\/|$)/u.exec(resolved);
-      if (match) return nativePluginByPath.get(`plugins/native/${match[1]}`) ?? `plugins/native/${match[1]}`;
+      const match = /^(plugins\/(?:native|official-integrations)\/[^/]+)(?:\/|$)/u.exec(resolved);
+      if (match) return pluginByPath.get(match[1]) ?? match[1];
     }
     // An absolute path (POSIX, a drive letter or a file: URL) into a checkout's plugins/native/<name> is the same import by another spelling.
     const absolute = specifier.replace(/[\\/]+/gu, "/"); // source text writes a Windows separator as a doubled backslash
     if (/^(?:\/|file:|[A-Za-z]:\/)/u.test(absolute)) {
-      const match = /\/plugins\/native\/([^/]+)(?:\/|$)/u.exec(absolute);
-      if (match) return nativePluginByPath.get(`plugins/native/${match[1]}`) ?? `plugins/native/${match[1]}`;
+      const match = /\/(plugins\/(?:native|official-integrations)\/[^/]+)(?:\/|$)/u.exec(absolute);
+      if (match) return pluginByPath.get(match[1]) ?? match[1];
     }
     return undefined;
   };
@@ -124,14 +118,8 @@ export function checkPlatformNoPluginPackageImports(repositoryRoot, packages, ov
 
   for (const { file, source } of files) {
     for (const specifier of extractImportSpecifiers(source)) {
-      const target = findNativePlugin(specifier, file);
+      const target = findPlugin(specifier, file);
       if (!target) continue;
-      if (GENERATED_PLUGIN_REGISTRIES.has(file)) {
-        if (specifier !== `${target}/registration`) {
-          errors.push(`${file}: generated registry may only import ${target}/registration, got ${specifier}`);
-        }
-        continue;
-      }
       if (SPEC_SECTION3_WHITELIST[target]?.has(file)) continue;
       const allowedMigration = migrationByFile.get(file);
       if (allowedMigration?.has(target)) {

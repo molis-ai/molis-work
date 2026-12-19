@@ -1,6 +1,7 @@
 import type {
   PluginInstalledView,
   ProjectPluginInstalledView,
+  RestorablePlugin,
   PluginInstallPreview,
 } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { SkillInstallPreview, SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/skills";
@@ -8,6 +9,7 @@ export type Plugin = PluginInstalledView &
   Partial<Pick<ProjectPluginInstalledView, "manifest_digest" | "installation_generation">>;
 export interface PluginList {
   plugins: Plugin[];
+  restorable?: RestorablePlugin[];
 }
 export interface Bundled {
   plugins: { name: string; plugin_id: string; package_digest: string }[];

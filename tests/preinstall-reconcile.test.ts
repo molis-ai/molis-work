@@ -9,9 +9,13 @@ import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginManifestDigest, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+import { installedPluginDeclaration, installedPluginDeclarations, homeInstallationDirectory } from "../apps/local-host/dist/effective-plugin-manifests.js";
 import { perPartitionPlugins } from "../apps/local-host/dist/partition-plugin-host.js";
-import { installedHomePlugins } from "../apps/local-host/dist/project-plugin-ports.js";
-import { ASSISTANT_STORE_NAME, AssistantStore, existingPartitionPluginHost, MolisWorkLocalHost, openHomePluginStore, pluginInstallActions, pluginInstallRecords, PREINSTALLED_LIST, preinstallPlan } from "@molis-ai/molis-work-app-local-host";
+import { DIFF_PLUGIN_ID } from "@molis-ai/molis-work-plugin-diff";
+import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-initialization.js";
+import { ASSISTANT_STORE_NAME, AssistantStore, ensurePreinstalled, HomeConsentLedger, existingPartitionPluginHost, installHostUiText, MolisWorkLocalHost, openHomePluginStore, pagePluginDirectory, pluginPackageText, pluginInstallActions, pluginInstallRecords, PREINSTALLED_LIST, preinstallPlan } from "@molis-ai/molis-work-app-local-host";
+
+installHostUiText();
 
 const A = "1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a01", B = "1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a02", C = "1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a03";
 const manifest = (plugin_uuid: string, name = "Listed"): PluginManifest => ({ plugin_uuid, name, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
@@ -48,6 +52,45 @@ test("129-6 a preinstalled package the release no longer lists is withdrawn; a H
 const listed = PREINSTALLED_LIST;
 const homeRows = (home: string) => pluginInstallRecords(existingPartitionPluginHost(home)!.installDb()).list();
 const declared = (manifest: PluginManifest) => manifest.permissions.map(item => item.permission).sort();
+
+test("129-6 a failed preinstall ledger write retries on the next launch, never after a revocation", { timeout: 120_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "preinstall-ledger-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  prepareMemoryHome(home);
+  const ledger = new HomeConsentLedger(home), record = ledger.record;
+  let attempts = 0;
+  ledger.record = entry => {
+    if (entry.plugin_id === DIFF_PLUGIN_ID) {
+      attempts += 1;
+      if (attempts === 1) throw new Error("Ledger unavailable on first install");
+    }
+    return record(entry);
+  };
+  const open = () => {
+    const { db } = openHomePluginStore(home);
+    try {
+      ensurePreinstalled({ key: db, db, home, consents: ledger });
+      const records = pluginInstallRecords(db);
+      assert.deepEqual(records.list().map(row => row.plugin_id).sort(), listed.map(item => item.plugin_uuid).sort(), "other packages still install");
+      return records.get(DIFF_PLUGIN_ID)!;
+    } finally { db.close(); }
+  };
+  const first = open();
+  assert.equal(attempts, 1);
+  assert.deepEqual(ledger.consents(DIFF_PLUGIN_ID), [], "an installation alone does not authorize the default");
+  const next = open();
+  assert.equal(next.installation_generation, first.installation_generation);
+  assert.equal(attempts, 2);
+  const defaults = ledger.consents(DIFF_PLUGIN_ID);
+  const before = defaults.find(row => row.subject === "before<-system.materials:before");
+  assert.ok(before && before.granted_by === "host_build" && before.revoked_at === null);
+  assert.ok(defaults.some(row => row.kind === "default_group" && row.revoked_at === null));
+  const revoked = ledger.revoke(before.consent_id, new Date().toISOString());
+  assert.ok(revoked?.revoked_at);
+  open();
+  assert.equal(attempts, 2, "a completed ledger write does not replay");
+  assert.deepEqual(ledger.consents(DIFF_PLUGIN_ID).filter(row => row.subject === before.subject), [revoked]);
+});
 
 test("129-6 a Home's first launch installs every listed package with what it declares; a relaunch changes nothing", { timeout: 120_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "preinstall-home-"));
@@ -94,6 +137,13 @@ test("129-6 an update moves an installation onto the new package in place; what 
       "the same installation, so its data stays attached");
     assert.deepEqual([after.package_digest, after.grants], [moved!.package_digest, declared(moved!.manifest)], "it runs the new package and holds what it declares");
     assert.equal(now.get(removed!.plugin_uuid)?.state, "uninstalled", "an update does not bring back what the person uninstalled");
+    const removedId = removed!.plugin_uuid;
+    assert.equal(installedPluginDeclaration(home, removedId), undefined, "the current release cannot supply a missing installation");
+    assert.equal(installedPluginDeclarations(home).some(entry => entry.plugin_id === removedId), false);
+    assert.equal(pagePluginDirectory(home).some(entry => entry.plugin_id === removedId), false);
+    assert.equal(pluginPackageText(removed!.manifest, home), null);
+    assert.equal(homeInstallationDirectory(home).get(removedId)?.confirmedGrants, undefined);
+    assert.equal(homeInstallationDirectory(home).get(withdrawnId)?.confirmedGrants, undefined);
     assert.deepEqual([now.get(withdrawnId)?.state, now.get(withdrawnId)?.package_digest], ["installed", "e".repeat(64)], "a withdrawn row and its data stay until uninstalled");
     const partitioned = existingPartitionPluginHost(home)!.plugins();
     assert.ok(!partitioned.includes(withdrawnId) && !partitioned.includes(removed!.plugin_uuid), "neither runs");
@@ -111,7 +161,7 @@ test("129-6 an update moves an installation onto the new package in place; what 
   try { assert.equal(new AssistantStore(db).openNotices(LOCAL_PERSON_ACTOR_ID).filter(notice => notice.kind === "plugin").length, 1); } finally { db.close(); }
 });
 
-test("129-6 a preinstalled plugin off or quarantined in the Home keeps its partition entry, where its partitions bring it back, and is never listed as a Home plugin", { timeout: 180_000 }, async t => {
+test("129-6 ⑤a a preinstalled plugin off or quarantined in the Home follows the one rule: no partition entry, as a person's package has none, and reconciling leaves its state", { timeout: 180_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "preinstall-held-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
@@ -122,12 +172,13 @@ test("129-6 a preinstalled plugin off or quarantined in the Home keeps its parti
     rows.save({ ...rows.get(off!.plugin_uuid)!, state: "disabled" });
     rows.save({ ...rows.get(quarantined!.plugin_uuid)!, state: "quarantined" });
   } finally { store.db.close(); }
-  assert.deepEqual(held.filter(id => perPartitionPlugins(home).has(id)), held, "read from the install rows while no Host runs");
+  assert.deepEqual(held.filter(id => perPartitionPlugins(home).has(id)), [], "read from the install rows while no Host runs");
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, membersWithoutCatalog: "every shipped plugin" });
   try {
     const partitioned = existingPartitionPluginHost(home)!.plugins();
-    assert.deepEqual(held.filter(id => partitioned.includes(id)), held, "each keeps its entry: the partition's supervisor enables, restarts or releases it");
-    assert.deepEqual(installedHomePlugins(home).filter(entry => held.includes(entry.record.plugin_id)), [], "neither is listed as a Home plugin");
+    // P8 (129-6 ⑤a): the installed-package host of each partition that has it brings it back off, where it is enabled, restarted or released.
+    assert.deepEqual(held.filter(id => partitioned.includes(id)), [], "neither has an entry, the same as a person's package off or quarantined");
+    assert.ok(listed.filter(entry => !held.includes(entry.plugin_uuid) && !declaresOnly(entry.manifest)).every(entry => partitioned.includes(entry.plugin_uuid)), "the others keep theirs");
     assert.deepEqual(held.map(id => homeRows(home).find(row => row.plugin_id === id)?.state), ["disabled", "quarantined"], "reconciling leaves the person's state");
   } finally { await host.close(); }
 });

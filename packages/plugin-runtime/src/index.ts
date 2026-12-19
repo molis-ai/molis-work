@@ -6,7 +6,7 @@ import { lifecycleGuarded, type LifecycleGuardedRepository } from "./lifecycle-m
 import { assertContributionMatchesManifest, offeredManifest, undeliveredStateMachines, type PluginStartNotice } from "./contribution.js";
 import { definitionOrigin, platformDefinition } from "./platform-definitions.js";
 import { pluginManifestDigest } from "./identity.js";
-import { UNINSTALL_PENDING, pendingOwnerFiles, uninstallRefusal, type UninstallOptions, abandonRefusal, assertPresentationAdmitted, installationGrants, normalizeGrants, prepareInstallationData, preinstalledReplacement, assertStartable, replacementRecord, withPackageSource, type PresentationAdmission } from "./install-rules.js";
+import { UNINSTALL_PENDING, pendingOwnerFiles, uninstallRefusal, type UninstallOptions, abandonRefusal, assertPresentationAdmitted, installationGrants, normalizeGrants, prepareInstallationData, preinstalledReplacement, assertStartable, replacementRecord, withPackageSource, withoutPendingConsents, holdsInstalledEdition, type PresentationAdmission } from "./install-rules.js";
 import { resolveActionProviderId, assertInstallIdentity, assertOwnedNames, assertStartIdentity, isIdentityFailure, isListedDefinition, type InProcessAdmission, type PluginOwners, type ReleasePackages } from "./install-identity.js";
 import { preinstallConsents } from "./consent-rules.js";
 import { InstallLocks } from "./install-locks.js";
@@ -165,9 +165,10 @@ export class PluginRuntime implements PluginRuntimeApi {
     }
     if (current && current.execution !== "sandbox") throw pluginErrors.definition_conflict("Cannot change the execution boundary of an installed plugin", { key: "common.error.invalid" });
     const digest = pluginManifestDigest(manifest), now = this.now();
+    const defaults = preinstallConsents(manifest, id => this.options.owners.preinstalled.has(id));
     if (current && current.package_digest === definition.package_digest && current.manifest_digest === digest) {
       this.register(definition);
-      return this.receipt("install", current, true);
+      return this.receipt("install", this.finishPreinstall(current, defaults, now), true);
     }
     assertPresentationAdmitted(manifest, this.options.assertPresentation);
     this.register(definition);
@@ -179,9 +180,24 @@ export class PluginRuntime implements PluginRuntimeApi {
           grants: installationGrants(manifest), execution: "sandbox", state: "installed", recovery_count: 0, last_error_code: null,
           installed_at: now, updated_at: now, uninstalled_at: null, retain_private_data: true, package_source: "release",
         }, manifest);
+    if (this.options.consents && defaults.length) record.pending_preinstall_consents = defaults;
     this.repository.saveFrom(current, record, manifest);
-    recordInstallConsents(this.options.consents, record, "host_build", preinstallConsents(manifest, id => this.options.owners.preinstalled.has(id)), now);
-    return this.receipt("install", record, false);
+    return this.receipt("install", this.finishPreinstall(record, defaults, now), false);
+  }
+
+  // A crash between the two stores leaves the outstanding declarations on this installation. Never infer consent from an empty ledger.
+  private finishPreinstall(record: PluginInstanceRecord, defaults: readonly PluginConsentGrant[], now: string): PluginInstanceRecord {
+    const pending = record.pending_preinstall_consents;
+    if (!this.options.consents || !pending) return record;
+    const grants = defaults.filter(grant => pending.some(item => item.kind === grant.kind && item.subject === grant.subject));
+    recordInstallConsents(this.options.consents, record, "host_build", grants, now);
+    const latest = this.repository.get(record.install_id);
+    if (!latest || latest.package_source !== "release" || !holdsInstalledEdition(latest, record)) {
+      throw pluginErrors.install_replaced("Preinstallation changed during consent recording", { key: "workbench.plugin-runtime.error.installation-changed" });
+    }
+    const settled = withoutPendingConsents(latest);
+    this.repository.saveFrom(latest, settled);
+    return settled;
   }
 
   private installRecord(input: PluginInstallInput, readCurrent?: PluginInstanceRecord | null): PluginLifecycleReceipt {
@@ -630,7 +646,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     // An install taken back hands the folder's ownership back with the row it replaced: the same installation may have written to it.
     const restored = restore && current.holds_owner_files === true ? { ...cloneRecord(restore), holds_owner_files: true } : restore && cloneRecord(restore);
     const updated = replayed || pending ? current : restored ? restored : {
-      ...current,
+      ...withoutPendingConsents(current),
       state: "uninstalled" as const,
       retain_private_data: options.retain_private_data ?? current.retain_private_data,
       last_error_code: host ? UNINSTALL_PENDING : null,

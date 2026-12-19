@@ -463,8 +463,8 @@ test("Functions' declared failures surface from the Module with their code and k
 
 
 test("all builtin action declarations feed the Agent palette without maintaining a second tool list", async () => {
-  const { BUILTIN_PLUGIN_CATALOG } = await import("@molis-ai/molis-work-app-workbench");
-  const directory = BUILTIN_PLUGIN_CATALOG.flatMap(entry => (entry.manifest.actions ?? []).map(definition => ({ ...definition,
+  const { PAGE_REGISTRATIONS } = await import("./fixtures/shipped-registrations.js");
+  const directory = PAGE_REGISTRATIONS.flatMap(entry => (entry.manifest.actions ?? []).map(definition => ({ ...definition,
     provider: { provider_id: entry.manifest.plugin_uuid, title: entry.manifest.name, kind: "plugin" as const }, availability: { available: true as const },
   })));
   const actual = liveHostJudgmentRuleAuthoringCatalog(directory);

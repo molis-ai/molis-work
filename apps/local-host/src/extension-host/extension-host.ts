@@ -8,7 +8,7 @@
  * the ExtensionHost started for that plugin, and a function reference names a function in that plugin's table only. Each Host call into
  * a plugin carries a fresh token, bound to the plugin and to the Host context of the call; the plugin's calls back carry it, and the
  * Host runs them in that context, or refuses them when the token is not a live call of this plugin. The token of a call ends with it,
- * and so do the Host functions handed out in it; the activation's (`start`, `stop`, `health`, …) lasts until the plugin is unloaded.
+ * and so do the Host functions handed out in it; the activation's (`start`, `stop`, …) lasts until the plugin is unloaded.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
@@ -40,7 +40,7 @@ import { readTextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 export const EXTENSION_HOST_SILENCE_MS = 30_000;
 
 /** The members of a definition the Host calls as the plugin's activation rather than as one call. */
-const ACTIVATION_MEMBERS = ["start", "stop", "health", "syncProjection"] as const;
+const ACTIVATION_MEMBERS = ["start", "stop", "syncProjection"] as const;
 
 // A Host refusal a plugin was handed and throws on unchanged is the Host's own again. Each running worker holds its own
 // bounded refusal table (so one noisy plugin cannot evict another plugin's refs), refs are scoped to the call they were

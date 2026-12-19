@@ -1,7 +1,8 @@
+import { PREINSTALLED_PACKAGES } from "./preinstalled-packages.js";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { partitionReachesPlugin, pluginReachDirectory, shippedDeclaration, type PluginDeclaration } from "./effective-plugin-manifests.js";
+import { partitionReachesPlugin, pluginReachDirectory, type PluginDeclaration } from "./effective-plugin-manifests.js";
 import { fixtureDeclarationsFor } from "./home-side.js";
-import { hasStoredPackage, isAvailableInstallState } from "./installed-release.js";
+import { hasPackage, isAvailableInstallState } from "./installed-release.js";
 import type { ActionAvailability, ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -9,6 +10,7 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 type ReachCatalog = Pick<MolisWorkProjectCatalog, "projectPluginMembership"> & {
   readonly listPartitions?: MolisWorkProjectCatalog["listPartitions"];
   readonly disabledPartitionPlugins?: (partitionId: string) => readonly string[];
+  readonly projectPluginRemovals?: MolisWorkProjectCatalog["projectPluginRemovals"];
   readonly catalogDataStamp?: () => string | null;
   readonly homeDirectory?: string;
 };
@@ -17,6 +19,7 @@ interface ProjectMembership {
   readonly stored: { plugins: readonly string[]; disabled: readonly string[] };
   readonly members: ReadonlySet<string>;
   readonly disabled: ReadonlySet<string>;
+  readonly removed: ReadonlySet<string>;
 }
 
 const projectReachCache = new WeakMap<object, Map<string, { stamp: string; value: ProjectMembership | null }>>();
@@ -42,7 +45,9 @@ function readProjectMembership(catalog: ReachCatalog, projectId: string): Projec
   try {
     const { plugins } = catalog.projectPluginMembership(projectId);
     const disabled = catalog.disabledPartitionPlugins?.(projectId) ?? [];
-    return { stored: { plugins, disabled }, members: new Set(plugins), disabled: new Set(disabled) };
+    const members = new Set(plugins);
+    const removed = new Set(catalog.projectPluginRemovals?.(projectId).filter(id => !members.has(id)));
+    return { stored: { plugins, disabled }, members, disabled: new Set(disabled), removed };
   } catch (error) {
     // Deleted or standalone projects have no catalog installation; never crash MCP discovery or grant access.
     if ((error as { code?: string })?.code === "catalog.project_not_found") return null;
@@ -58,16 +63,18 @@ export function projectReachState(catalog: ReachCatalog, projectId: string, home
   const fixtures = new Set(fixtureDeclarationsFor(home, "project").map(entry => entry.definition.manifest.plugin_uuid));
   return (pluginId: string): ReachState => {
     if (!isPluginUuid(pluginId)) return undefined;
+    if (disabled.has(pluginId)) return "outside";
     directory ??= pluginReachDirectory(home);
     const entry = directory.get(pluginId);
     if (!entry) {
-      if (fixtures.has(pluginId)) return reachable && !disabled.has(pluginId) ? "reachable" : "outside";
-      return reachable?.has(pluginId) || disabled.has(pluginId) ? "unavailable" : undefined;
+      // An old action cannot finish a write after removal, even if the installation disappeared too.
+      if (membership?.removed.has(pluginId)) return "outside";
+      if (fixtures.has(pluginId) && !PREINSTALLED_PACKAGES.has(pluginId)) return reachable && !disabled.has(pluginId) ? "reachable" : "outside";
+      return reachable?.has(pluginId) ? "unavailable" : undefined;
     }
-    if (disabled.has(pluginId)) return "outside";
     if (!entry.manifest || entry.record && !isAvailableInstallState(entry.record)) return "unavailable";
     // R8, C-10: only Host-injected test fixtures outside the build catalog run without a catalog membership.
-    const member = partitionReachesPlugin(pluginId, entry.manifest, reachable, disabled, fixtures.has(pluginId) && !shippedDeclaration(entry) && !hasStoredPackage(entry.record));
+    const member = partitionReachesPlugin(pluginId, entry.manifest, reachable, disabled, fixtures.has(pluginId) && !PREINSTALLED_PACKAGES.has(pluginId) && !hasPackage(entry.record));
     return member ? "reachable" : "outside";
   };
 }

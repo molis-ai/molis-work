@@ -4,7 +4,7 @@ import type { HostSurfaceRegistration } from "@molis-ai/molis-work-contracts/pla
 import type { StagePagePresentation, UiStageProjection, UiPageContribution, UiRenderRequest, UiSurfaceDescriptor, UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MolisWorkWebView } from "./page-view.js";
-import { HOST_FRAMED_SURFACES, WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
+import { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 import { renderWorkbenchContribution, WORKBENCH_UI_SLOTS } from "./ui-composition.js";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { drawCatalogText } from "./plugin-text.js";
@@ -67,11 +67,7 @@ export function declaredStageContributionId(entry: HostSurfaceRegistration): str
 
 type StageRoute = Pick<MolisWorkWebView, "page_owner" | "stage_request" | "stage_data">;
 
-export interface DeclaredStageOptions extends StageRoute {
-  /** The plugins this project shows. */
-  enabled: readonly string[];
-  /** A project page also frames the platform's own surfaces (the plugin studio, 47-1 C); they are nobody's to show or hide. */
-  hostSurfaces?: boolean;
+export interface DeclaredStageOptions {
   /** Exact contribution/surface pairs already drawn by a Host path. */
   rendered: ReadonlyArray<Pick<UiRenderRequest, "contribution_id" | "surface">>;
   unavailable?: readonly string[];
@@ -105,7 +101,6 @@ function routePresentation(data: unknown): StagePagePresentation | undefined {
 /** Place the main surfaces and optional directories. A panel opens within its owner’s main frame. */
 export function renderStagePage(manifest: PluginManifest, contribution: UiPageContribution, options: StageRoute & {
   readonly rendered?: DeclaredStageOptions["rendered"];
-  readonly hasClient?: boolean;
   readonly producer?: string;
   readonly projection?: string;
   readonly title?: string;
@@ -113,7 +108,7 @@ export function renderStagePage(manifest: PluginManifest, contribution: UiPageCo
   const owner = manifest.plugin_uuid, { contribution_id } = contribution.descriptor;
   const selected = stageSurfaceDescriptors(manifest, contribution);
   if (!selected.some(surface => surface.surface_id === "workbench")) throw new Error(`Stage main surface is not declared by ${contribution_id}`);
-  if (!options.hasClient && !options.projection) throw new Error(`No browser client for ${contribution_id}`);
+  if (!options.projection) throw new Error(`No browser client for ${contribution_id}`);
   const prior = new Set((options.rendered ?? []).filter(item => item.contribution_id === contribution_id).map(item => item.surface));
   const surfaces: Array<Pick<UiRenderRequest, "contribution_id" | "surface">> = [];
   const main: string[] = [];
@@ -124,7 +119,7 @@ export function renderStagePage(manifest: PluginManifest, contribution: UiPageCo
     if (prior.has(surface)) continue;
     prior.add(surface);
     const mount = { contribution_id, surface, target_slot_id: descriptor.target_slot_id };
-    const installed = options.projection ? { owner, page: options.projection } : undefined;
+    const installed = { owner, page: options.projection };
     const html = renderPluginFrameSurface({
       id: surface === "workbench" ? owner : `${owner}:${surface}`, title, pluginId: owner,
       mount, producer: options.producer, installed, help: manifest.ui.help,
@@ -159,22 +154,19 @@ function platformStage(entry: HostSurfaceRegistration, contribution: UiPageContr
   return { html: main.join(""), surfaces, page: undefined };
 }
 
-/** Compose the platform's panes and catalog-only previews. A live project supplies its own bound frames. */
+/** Only the platform renders here. Every plugin supplies a bound frame through the Host. */
 export function renderDeclaredStages(options: DeclaredStageOptions) {
-  const shown = new Set(options.enabled), refused = new Set(options.unavailable);
-  let page: RenderedStagePage | undefined;
+  const refused = new Set(options.unavailable);
   const surfaces: Array<Pick<UiRenderRequest, "contribution_id" | "surface">> = [];
-  const html = WORKBENCH_SURFACE_CATALOG.flatMap(entry => {
-    const id = entry.manifest.plugin_uuid, platform = HOST_FRAMED_SURFACES.includes(entry);
-    if (refused.has(id) || !(platform ? options.hostSurfaces : shown.has(id))) return [];
+  const html = HOST_FRAMED_SURFACES.flatMap(entry => {
+    const id = entry.manifest.plugin_uuid;
+    if (refused.has(id)) return [];
     const contributionId = declaredStageContributionId(entry);
     if (!contributionId) return [];
     const contribution = entry.workbench.contributions.find(item => item.descriptor.contribution_id === contributionId)!;
-    const result = platform ? platformStage(entry, contribution, options.rendered)
-      : renderStagePage(entry.manifest, contribution, { ...options, hasClient: Boolean(entry.workbench.clientFactory) });
-    if (result.page) page = result.page;
+    const result = platformStage(entry, contribution, options.rendered);
     surfaces.push(...result.surfaces);
     return result.html ? [result.html] : [];
   });
-  return { html, surfaces, ...(page ? { page } : {}) };
+  return { html, surfaces };
 }

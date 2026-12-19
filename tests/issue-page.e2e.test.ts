@@ -113,8 +113,18 @@ test("91B-2 Issues: a screenshot leaves in place, a capture held for a text mode
     ["after.png", true, "1 / 6 张截图"]);
 
   // Recorded without a model: the row waits as a draft, said quietly (amber is for the person's turn), and is no record to open elsewhere.
+  const receipts: Array<{ path: string; status: number; requestId: string }> = [];
+  await browser.command("Network.enable", {}, browser.sessionId);
+  t.after(browser.on("Network.responseReceived", ({ response, requestId }, session) => {
+    if (session !== browser.sessionId) return;
+    const { url, status } = response as { url: string; status: number };
+    const path = new URL(url).pathname;
+    if ([ISSUES_API + "/prepare", ISSUES_API + "/name-draft"].includes(path)) receipts.push({ path, status, requestId: String(requestId) });
+  }));
   await main.evaluate("document.querySelector('[data-issue-composer]').requestSubmit()");
   await main.waitFor("document.querySelector('[data-issue-list] [data-state=held]')", 20_000);
+  assert.deepEqual(await main.evaluate(`JSON.parse(localStorage.getItem("molis:issue-unsent") || "[]").map(item =>
+    Object.keys(item.page ?? {}).filter(key => !["url", "title"].includes(key)))`), [[]], "the held draft stores no package loading addresses");
   assert.deepEqual(await main.evaluate(`(() => {
     const probe = document.createElement('i'); probe.style.color = 'var(--amber)'; document.body.append(probe);
     const amber = getComputedStyle(probe).color; probe.remove();
@@ -122,7 +132,19 @@ test("91B-2 Issues: a screenshot leaves in place, a capture held for a text mode
     return [getComputedStyle(row.querySelector('small')).color === amber, row.querySelector('[data-mw-state]').dataset.mwState, row.hasAttribute('data-issue-saved')];
   })()`), [false, "unsaved", false]);
   await main.click("[data-issue-list] [data-state=held]");
-  await main.waitFor("!document.querySelector('[data-issue-flag]').hidden && document.querySelector('[data-issue-flag] a[data-molis-failure-step=open_model_settings]')");
+  try {
+    await main.waitFor("!document.querySelector('[data-issue-flag]').hidden && document.querySelector('[data-issue-flag] a[data-molis-failure-step=open_model_settings]')");
+  } catch (error) {
+    // Report only the operation and recovery metadata. Never include the draft or screenshots.
+    for (const { path, status, requestId } of receipts) {
+      const result = await browser.command<{ body: string }>("Network.getResponseBody", { requestId }, browser.sessionId)
+        .then(({ body }) => JSON.parse(body), () => null).catch(() => null);
+      t.diagnostic(JSON.stringify({ path, status, code: result?.code, text_key: result?.text_key, recovery: result?.recovery }));
+    }
+    t.diagnostic(await main.evaluate<string>(`JSON.stringify({hidden:document.querySelector('[data-issue-flag]')?.hidden,
+      steps:[...document.querySelectorAll('[data-issue-flag] [data-molis-failure-step]')].map(el=>el.dataset.molisFailureStep)})`));
+    throw error;
+  }
   assert.equal(await main.evaluate("document.querySelector('[data-issue-flag]').dataset.tone ?? null"), null);
 
   // 打开模型设置 is a return trip: once a model is saved the settings close onto this capture, and nothing is sent until the person asks.

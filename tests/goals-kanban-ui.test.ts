@@ -1,14 +1,21 @@
+import { releasePage } from "./fixtures/release-pages.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import { pluginOnDemandStylesheet } from "@molis-ai/molis-work-app-workbench";
 import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page-mount.js";
 import { GOAL_DISPLAY_STATUSES, type GoalsMomentumItem, type GoalsMomentumBoardView } from "@molis-ai/molis-work-plugin-goals";
 import type { GoalRelationRecord } from "@molis-ai/molis-work-plugin-goals/contract";
 import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-import { currentLocale } from "@molis-ai/molis-work-app-local-host";
+import { currentLocale, tightenServedCss } from "@molis-ai/molis-work-app-local-host";
+import { workbench } from "@molis-ai/molis-work-plugin-goals/registration";
 
-const GOAL_CANVAS_STYLES = pluginOnDemandStylesheet(builtinPluginUuid("goals")) ?? "";
+const GOAL_CANVAS_STYLES = workbench.stylesheet;
+assert.ok(GOAL_CANVAS_STYLES, "the Goals workbench declares a stylesheet");
+
+test("the installed Goals page ships the complete stylesheet including the canvas rules", async () => {
+  const served = releasePage(builtinPluginUuid("goals")).style;
+  assert.ok(served && served === await tightenServedCss(GOAL_CANVAS_STYLES));
+});
 
 const escapeHtml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const renderer = goalsRenderers.momentum({ translate: t.text, escapeHtml, icon, currentLocale,
@@ -79,7 +86,7 @@ test("kanban localizes column labels without translating user titles or adding h
 
 test("Goal momentum canvas keeps each stable Goal id beside its node title", () => {
   // Moved from the retired momentum skin's rule (.momentum-node > small) to the canvas that draws the nodes now.
-  const goalIdRule = GOAL_CANVAS_STYLES.match(/\.goal-canvas-node small \{([^}]*)\}/)?.[1] ?? "";
+  const goalIdRule = GOAL_CANVAS_STYLES.match(/\.goal-canvas-node small\s*\{([^}]*)\}/)?.[1] ?? "";
   assert.match(goalIdRule, /text-overflow:\s*ellipsis/);
   assert.doesNotMatch(goalIdRule, /display:\s*none/);
 });

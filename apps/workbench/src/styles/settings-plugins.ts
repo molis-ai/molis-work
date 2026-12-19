@@ -1,6 +1,10 @@
 /** 插件 in project settings (settings-plugins.ts): flat rows under folds, the install preview on one hairline ring. */
 export const PLUGIN_TRUST_SETTINGS_STYLES = `
   .plugin-trust-settings :is(.plugin-trust-list, .plugin-trust-rows) { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  .plugin-trust-settings .plugin-trust-choice { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 0; }
+  .plugin-trust-settings .plugin-trust-choice + .plugin-trust-choice { border-top: 1px solid var(--line); }
+  .plugin-trust-settings .plugin-trust-choice > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+  .plugin-trust-settings .plugin-trust-choice > button { flex: none; }
   .plugin-trust-settings .plugin-trust-service { display: flex; align-items: center; gap: 8px; }
   .plugin-trust-settings .plugin-trust-service .settings-connector-mark { width: 26px; height: 26px; padding: 4px; border-radius: 6px; }
   .plugin-trust-settings .plugin-trust-service :is(img, svg) { width: 18px; height: 18px; }

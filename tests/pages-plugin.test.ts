@@ -1,3 +1,4 @@
+import { releasePage } from "./fixtures/release-pages.js";
 import { promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { pluginPromptBody } from "./fixtures/prompt-body.js";
@@ -504,7 +505,7 @@ test("点到正文下面的空白会落到一个空段落", () => {
 
 test("Pages 是分区插件（第 107 批起），按分区启用，不再是个人插件", () => {
   assert.equal(BUILTIN_PLUGIN_IDS.includes(builtinPluginUuid("pages")), true);
-  const rail = railEntries([builtinPluginUuid("goals"), builtinPluginUuid("pages"), "artifacts"]);
+  const rail = railEntries([builtinPluginUuid("goals"), builtinPluginUuid("pages"), "artifacts"], pagePluginDirectory());
   const entry = rail.find((item) => item.id === pagesManifest.plugin_uuid);
   assert.equal(entry?.label, "Pages");
   assert.equal(entry?.glyph, "note");
@@ -519,9 +520,10 @@ test("Pages 只在打开后加载编辑器，主文档只声明入口", () => {
   assert.ok(owner.includes(`data-work-surface-open="${builtinPluginUuid("pages")}"`));
   assert.doesNotMatch(owner, /data-pages-editor|data-pages-confirm|molis-work-pages-editor\.js/);
   const client = deferredSurfaceClients().find(row => row.id === builtinPluginUuid("pages"));
-  assert.equal(client?.plugin_id, pagesManifest.plugin_uuid);
-  assert.equal(client.bundle, pagesManifest.plugin_uuid);
-  assert.ok(pluginWorkbenchClientAsset(builtinPluginUuid("pages")));
+  assert.equal(client, undefined);
+  assert.equal(pluginWorkbenchClientAsset(pagesManifest.plugin_uuid), null);
+  assert.ok(owner.includes('data-plugin-page-source=') && owner.includes("/plugins/" + pagesManifest.plugin_uuid));
+  assert.ok(releasePage(pagesManifest.plugin_uuid).client);
 });
 
 test("Pages 编辑器的图片、批注、分栏、查找和目录样式与双语词条", () => {
@@ -567,7 +569,7 @@ test("工作台客户端保存不重挂内核", () => {
   assert.doesNotThrow(() => new Function(script));
   // Which market card is personal is the Host's mark on the card (W5-02 B1); the client keeps no list of its own.
   assert.doesNotMatch(script, /PERSONAL_PLUGIN_IDS/);
-  const client = pluginWorkbenchClientAsset(builtinPluginUuid("pages"))!;
+  const client = releasePage(pagesManifest.plugin_uuid).client!;
   assert.match(client, /mw-stage-entry directory-list-row/);
   assert.doesNotMatch(client, /plugin-stage-kind/);
   assert.doesNotMatch(client, /dataset\.kind = "page"/);

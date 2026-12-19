@@ -1,4 +1,6 @@
 import { settingsEditor, settingsFrameInitial } from "./fixtures/plugin-settings-frame.js";
+import { directorySettingsNavItems } from "../apps/workbench/dist/plugin-settings-catalog.js";
+import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
 import { renderSettingsOverview } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
@@ -296,9 +298,13 @@ test("settings catalog lists registered settings-pages and ignores Feed, Inbox, 
   assert.deepEqual(listed.map((item) => item.section_id), [SHELF_PLUGIN_ID, settingsPage().plugin_id]);
   // The plugins a page shows are the Host's to work out (W5-02 B1); a new project shows its personal plugins.
   const live = listPluginSettingsNavItems([]);
-  assert.equal(findPluginSettingsNavItem(builtinPluginUuid("coding"))?.plugin_id, builtinPluginUuid("coding"));
+  const coding = builtinPluginUuid("coding");
+  assert.equal(findPluginSettingsNavItem(coding), null, "a package cannot add a permanent shell entry");
   assert.equal(findPluginSettingsNavItem("unregistered-settings"), null);
-  assert.ok(listPluginSettingsNavItems([builtinPluginUuid("coding")]).some(item => item.section_id === builtinPluginUuid("coding")));
+  installHostUiText();
+  const directory = pagePluginDirectory();
+  assert.equal(directorySettingsNavItems([coding], directory).find(item => item.section_id === coding)?.plugin_id, coding);
+  assert.equal(directorySettingsNavItems([], directory).some(item => item.plugin_id === coding), false);
   // The judgment service connection lives under Capabilities → Connections, not a plugin settings page.
   // RAC-73: Characters' page, Settings › 角色 (specs/archive/page-interaction-flow), is the Host's own section since CHR-1, not a plugin's.
   assert.deepEqual(live.map((item) => item.section_id), [SHELF_PLUGIN_ID]);

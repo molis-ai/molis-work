@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { registration as coding } from "@molis-ai/molis-work-plugin-coding/registration";
 import { registration as git } from "@molis-ai/molis-work-plugin-git/registration";
 import { registration as diff } from "@molis-ai/molis-work-plugin-diff/registration";
@@ -13,7 +14,6 @@ import { ActionError, intakeMaterial } from "@molis-ai/molis-work-contracts/plat
 // `plugin.declaration_invalid` with the problems joined, like every other declaration rule.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactPinAction, defineArtifactPreviewAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -255,7 +255,7 @@ test("Runtime refuses to install a plugin whose type has no preview, and install
 // ---- (f) the bundled plugins already meet it ----------------------------------------------------------------------------
 
 test("every bundled Manifest parses under the rule, and the sweep covers every kind of type action", () => {
-  const manifests = BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest);
+  const manifests = PAGE_REGISTRATIONS.map(entry => entry.manifest);
   assert.deepEqual(manifests.flatMap(manifest => { const verdict = manifestProblems(manifest); return verdict ? [`${manifest.plugin_uuid}: ${verdict}`] : []; }), []);
   const types = manifests.flatMap(manifest => [...manifest.artifacts.produces, ...manifest.artifacts.consumes]) as Array<Part>;
   for (const action of ["preview", "pin", "compare"]) assert.ok(types.some(type => type[action] !== undefined), `no bundled type declares ${action}`);

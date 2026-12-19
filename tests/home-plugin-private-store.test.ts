@@ -60,7 +60,9 @@ test("W3-06-F-05 W3-06-F-08 RAC-402 RAC-404 foreign-space home.db refuses Goals 
   assert.doesNotMatch(html, /\btarget\s*=\s*["']?_blank\b|\bwindow\s*\.\s*open\s*\(/iu, "recovery stays in the current Host page");
   assert.doesNotMatch(html, /id="molis-work-data"/u, "the failure response has no Goals snapshot");
   assert.match(html, /data-home-plugin-unavailable/u);
-  assert.match(html, /查看插件状态/u);
+  assert.ok(html.includes(pageText("zh")("workbench.plugin-store-unavailable.saved-project-plugins")));
+  assert.match(html, /data-stored-project-plugin=/u);
+  assert.doesNotMatch(html, /original-install|original-generation|retained:read/u, "the recovery page reads no names or grants from the foreign ledger");
   assert.ok(html.includes(pageText("zh")("workbench.plugin-store-unavailable.home-plugin-store-unavailable")));
   const settings = await request(`/settings/${builtinPluginUuid("coding")}`, { headers: { accept: "text/html" } });
   assert.equal(settings.status, 200);

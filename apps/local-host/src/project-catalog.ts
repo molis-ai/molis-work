@@ -169,7 +169,7 @@ export class MolisWorkProjectCatalog {
 
   readonly commit: CatalogCommit;
   private readonly personalProjects: PersonalProjectProvisioner;
-  readonly wasProjectPluginRemoved:(projectId:string,pluginId:string)=>boolean;
+  readonly projectPluginRemovals: (projectId: string) => readonly ProjectPluginId[];
   readonly ensureSyncedProject: PersonalProjectProvisioner['ensureSyncedProject'];
   readonly stageHiddenProject: PersonalProjectProvisioner['stageHiddenProject'];
   readonly prepareSyncedProjectRestore: PersonalProjectProvisioner['prepareSyncedProjectRestore'];
@@ -210,7 +210,8 @@ export class MolisWorkProjectCatalog {
     });
     this.projectFiles = new ManagedProjectFiles(this.projects, this.projectsDirectory, contextBindingValidation, this.commit);
     this.personalProjects = new PersonalProjectProvisioner(homeDirectory, this.projectFiles, this.projects);
-    this.recycle=this.projects.recycle;this.wasProjectPluginRemoved=this.projects.query.wasProjectPluginRemoved;
+    this.recycle = this.projects.recycle;
+    this.projectPluginRemovals = this.projects.query.projectPluginRemovals;
     this.setProjectPlugin = (projectId, actorId, input) => bumpAnd(this, () => this.projects.commands.setProjectPlugin(projectId, actorId, input));
     this.setPartitionPlugins = (partitionId, actorId, input) => bumpAnd(this, () => this.projects.commands.setPartitionPlugins(partitionId, actorId, input));
     this.ensureSyncedProject = this.personalProjects.ensureSyncedProject.bind(this.personalProjects);

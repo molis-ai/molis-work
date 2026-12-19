@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // T-116 (PG-060, RAC-2681): the GET pages a plugin answers are declared in its Manifest as data (`ui.page_routes`) and matched by one
 // matcher the Host runs over every plugin's declarations; a plugin's stage is given of the request exactly the parameters it names in
@@ -8,7 +9,7 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UI_PAGE_ROUTE_PARAM_LIMIT, type UiPageRouteDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PAGE_ROUTE_LIMITS, parsePluginManifest, matchDeclaredPageRoute, matchPageRoute, pageRouteProblems, stageRequestParams } from "@molis-ai/molis-work-plugin-sdk";
-import { BUILTIN_PLUGIN_CATALOG, renderStagePage, type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
+import { renderStagePage, type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
 import { declaredStageRequests } from "@molis-ai/molis-work-app-local-host";
 import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems, declarationIssues, declarationRefusal } from "./fixtures/declaration-manifest.js";
 
@@ -133,7 +134,7 @@ test("RAC-2681 a stage is given the parameters its stage_data.input names and no
 
 /** Schedule's real registration, with a Manifest that declares a route and names its parameters as the stage's input (or none). */
 function registrationNaming(input?: string[]) {
-  const schedule = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("schedule"))!;
+  const schedule = PAGE_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("schedule"))!;
   const views = (schedule.manifest.ui.views ?? []).map(view => view.stage_data ? { ...view, stage_data: { ...view.stage_data, input } } : view);
   const page_routes: UiPageRouteDeclaration[] = [{ route_id: "task-page", path: "/tasks/:task_id", query: ["tab"] }];
   const manifest = { ...schedule.manifest, ui: { ...schedule.manifest.ui, views, page_routes } };
@@ -168,7 +169,7 @@ test("RAC-2681 the Manifest refuses a stage input that names a parameter no rout
 
 function openingData({ registration, manifest }: ReturnType<typeof registrationNaming>, stage_request?: MolisWorkWebView["stage_request"]) {
   const { html } = renderStagePage(manifest, registration.workbench.contributions[0]!, {
-    stage_request, hasClient: true, title: "Schedule", stage_data: { [manifest.plugin_uuid]: { tasks: ["private"] } },
+    stage_request, projection: "/projects/fixture/plugins/selected?frame=workbench", title: "Schedule", stage_data: { [manifest.plugin_uuid]: { tasks: ["private"] } },
   });
   const payload = /<script type="application\/json" data-plugin-initial>([^<]*)<\/script>/.exec(html);
   assert.ok(payload);

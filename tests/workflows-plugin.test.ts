@@ -1,3 +1,4 @@
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
 import { publishingProject } from "./fixtures/published-object.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -122,7 +123,7 @@ test("工作流程是分区插件（第 107 批起），排在左边栏，英文
   }
   // Edits to a workflow also change what search indexes for it.
   for (const id of ["workflows.create", "workflows.update", "workflows.delete"]) assert.ok(action(id).invalidates?.includes("search"), id);
-  const entry = withPageText("zh", ["workflows"], () => railEntries([builtinPluginUuid("workflows")]).find((item) => item.surface === WORKFLOWS_PLUGIN_ID));
+  const entry = withPageText("zh", ["workflows"], () => railEntries([builtinPluginUuid("workflows")], pagePluginDirectory()).find((item) => item.surface === WORKFLOWS_PLUGIN_ID));
   assert.equal(entry?.label, "工作流程");
   assert.equal(entry?.glyph, "workflow");
   const module = readFileSync("plugins/native/workflows/dist/client.mjs", "utf8");

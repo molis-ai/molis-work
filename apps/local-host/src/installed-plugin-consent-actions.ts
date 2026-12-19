@@ -4,6 +4,11 @@ import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { PluginConsentRecord } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { consentSubject, pluginManifestDigest, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { installedManifestMatches } from "./installed-stage-identity.js";
+import { hasPackage, sameInstalledRelease } from "./installed-release.js";
+import { isWithdrawnRecord } from "./preinstalled-packages.js";
+import { uninstallTarget } from "./plugin-install-action-schema.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
 import { consentsChanged } from "./consent-revision.js";
 import { pluginConsentSettingsDoor } from "./settings-entry-doors.js";
 
@@ -30,8 +35,8 @@ const consentView = {
 
 const listInput = { type: "object", properties: { plugin_id: { type: "string", pattern: UUID_PATTERN } }, required: ["plugin_id"] } as const;
 const revokeInput = { type: "object", properties: { consent_id: { type: "string", minLength: 1, maxLength: 80 } }, required: ["consent_id"] } as const;
-const defaultSourceInput = { type: "object", properties: { plugin_id: { type: "string", pattern: UUID_PATTERN }, port: { type: "string", minLength: 1, maxLength: 100 } },
-  required: ["plugin_id", "port"] } as const;
+const defaultSourceInput = { type: "object", properties: { target: uninstallTarget, plugin_id: { type: "string", pattern: UUID_PATTERN }, port: { type: "string", minLength: 1, maxLength: 100 } },
+  required: ["plugin_id", "port", "target"] } as const;
 
 export const pluginConsentActions = {
   list: { capability_id: "plugins.consents.list", operation: "query", action: { ...metadata,
@@ -45,12 +50,12 @@ export const pluginConsentActions = {
     input_schema: revokeInput,
     output_schema: { type: "object", properties: { consent: consentView }, required: ["consent"] } } } as ActionDefinition<InferActionInput<typeof revokeInput>, { consent: PluginConsentRecord }>,
   /**
-   * The person's own agreement to a default the Host does not give on its own: a plugin it ships that reads, by default, from one of the
+   * The person's own agreement to a default the Host does not give on its own: an installed plugin that reads, by default, from one of the
    * platform's producers, where an upgrade moved the default there (Files retirement, BSH-06). Only a port and source that plugin's
    * Manifest declares; the agreement is recorded as the person's, never the Host's.
    */
   grantDefaultSource: { capability_id: "plugins.consents.grant_default_source", operation: "command", action: { ...metadata,
-    title: "同意默认来源", description: "本人同意宿主随带的一个插件按它声明的默认来源，从平台的资料服务读取输入（例如 Diff 的前后快照）；只能同意 Manifest 声明的端口与来源，记为本人的同意。",
+    title: "同意默认来源", description: "本人同意已安装的插件按它声明的默认来源，从平台的资料服务读取输入（例如 Diff 的前后快照）；只能同意 Manifest 声明的端口与来源，记为本人的同意。",
     kind: "operation", effect: "local_write", permissions: [PLUGIN_CONSENT_WRITE],
     input_schema: defaultSourceInput,
     output_schema: { type: "object", properties: { consent: consentView }, required: ["consent"] } } } as ActionDefinition<InferActionInput<typeof defaultSourceInput>, { consent: PluginConsentRecord }>,
@@ -72,19 +77,27 @@ export function pluginConsentHandlers(ledger: PluginConsentLedger, now: () => st
     }),
     bindActionHandler(pluginConsentActions.grantDefaultSource, async (input, caller) => {
       pluginConsentSettingsDoor.entryOf(caller);
-      const { installedPluginDeclarations } = await import("./effective-plugin-manifests.js");
-      const current = () => installedPluginDeclarations(home).find(entry => entry.plugin_id === input.plugin_id && entry.preinstalled);
-      const selected = current(), manifest = selected?.manifest;
-      const source = manifest?.ports?.inputs?.find(port => port.port === input.port)?.default_source;
-      const system = source ? systemOutputSource(source.plugin_id) : undefined;
-      if (!manifest || !source || !system) throw new ActionError("actions.target_invalid", "Expected a bundled default material source", { text_key: "workbench.installed.error.default-source" });
-      const subject = consentSubject.defaultWiring(input.port, source);
+      const packages = home && new PluginPackageStore(home);
+      const current = () => {
+        const record = packages ? packages.record(input.plugin_id) : null;
+        if (!record || !packages || !hasPackage(record) || record.plugin_id !== input.plugin_id
+          || record.state === "uninstalled" || record.state === "quarantined" || isWithdrawnRecord(record)) return;
+        const manifest = packages.installedManifest(record);
+        if (!installedManifestMatches(record, manifest)) return;
+        const source = manifest.ports?.inputs?.find(port => port.port === input.port)?.default_source;
+        if (!source || !systemOutputSource(source.plugin_id)) return;
+        return { record, manifest, subject: consentSubject.defaultWiring(input.port, source) };
+      };
+      const selected = current();
+      if (!selected) throw new ActionError("actions.target_invalid", "Expected an installed default material source", { text_key: "workbench.installed.error.default-source" });
+      const { manifest, subject } = selected;
+      const changed = () => new ActionError("actions.provider_changed", "Plugin installation changed", { text_key: "workbench.installed.error.changed" });
+      if (!sameInstalledRelease(input.target, selected.record)) throw changed();
       await caller.beforeEffect();
       pluginConsentSettingsDoor.entryOf(caller);
       const latest = current();
-      if (latest?.manifest !== manifest || latest.record?.install_id !== selected?.record?.install_id || latest.record?.installation_generation !== selected?.record?.installation_generation
-        || latest.record?.manifest_digest !== selected?.record?.manifest_digest || !latest.confirmedGrants)
-        throw new ActionError("actions.provider_changed", "Plugin installation changed", { text_key: "workbench.installed.error.changed" });
+      if (!latest || !sameInstalledRelease(input.target, latest.record) || latest.subject !== subject
+        || latest.record.package_digest !== selected.record.package_digest) throw changed();
       ledger.record({ plugin_id: manifest.plugin_uuid, manifest_digest: pluginManifestDigest(manifest), granted_by: "user",
         grants: [{ kind: "default_wiring", subject }], at: now() });
       const consent = ledger.consents(manifest.plugin_uuid).find(row => row.kind === "default_wiring" && row.subject === subject && row.revoked_at === null

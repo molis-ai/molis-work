@@ -5,7 +5,7 @@ import { oauthNetwork } from "./oauth-network.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -14,6 +14,7 @@ import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-s
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createDesktopWebCore, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { withConnectorConnections, bindPersonalSpaceAuthority, discoverRuntimeSyncCollections, homeAgentDefinitions, homeIntegrationRegistry, existingPartitionPluginHost, MolisWorkLocalHost, molisWorkHostProjectReference,
+  PluginHostExecutor, PREINSTALLED_PLUGINS_DIRECTORY,
   installDatabaseOf, pluginInstallRecords, pluginPackageExport, projectArtifactDeclaration, readArtifactDisplayFor, runningPluginDirectory, runningPluginPlatform, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 
 const [mode, scratch, saved] = process.argv.slice(2);
@@ -54,19 +55,29 @@ async function page(prefix, surface, record) {
   const initial = JSON.parse(body.match(/data-plugin-initial>(.*?)<\/script>/s)[1]);
   const bundle = body.match(/data-plugin-client="([^"]+)"/)[1];
   const style = "/assets/molis-work-plugin-base.css";
+  // The frame links the platform's feature sheets by name; the plugin's own sheet is its package's, which its page names (`page.style`).
   for (const sheet of initial.styles) {
-    assert.equal(sheet, id);
+    assert.ok(sheet.startsWith("feature-"), sheet);
     assert.equal((await request("/assets/molis-work-plugins/" + sheet + ".css")).status, 200);
   }
   const script = "/assets/molis-work-plugins/" + bundle + ".js";
   const session = html.match(/name="molis-work-page-session" content="([^"]+)"/)?.[1];
   const cookie = shell.headers.getSetCookie().find(row => row.startsWith("molis-work-web-"))?.split(";")[0];
   const projection = source && await fetch(origin + source, { headers: { accept: "application/json", cookie, "x-molis-work-page-session": session } });
-  const client = projection ? (await projection.json()).page.client : script;
+  const projected = projection ? (await projection.json()).page : null;
+  const client = projected ? projected.client : script;
   const module = await fetch(origin + client, { headers: { origin: "null", "sec-fetch-dest": "script" } });
   assert.equal(module.headers.get("access-control-allow-origin"), "null");
   assert.match(module.headers.get("content-type"), /javascript/);
   await module.arrayBuffer();
+  // The frame links its own sheet as CORS, so it arrives from the opaque frame with `Origin: null` as a style load.
+  const sheet = projected?.style && await fetch(origin + projected.style, { headers: { origin: "null", "sec-fetch-dest": "style" } });
+  if (sheet) {
+    assert.equal(sheet.headers.get("access-control-allow-origin"), "null");
+    assert.match(sheet.headers.get("content-type"), /^text\/css/);
+    assert.equal(sheet.headers.get("x-content-type-options"), "nosniff");
+    await sheet.arrayBuffer();
+  }
   const address = path => {
     const url = new URL(path, origin);
     if (url.searchParams.has("installation")) {
@@ -85,6 +96,7 @@ async function page(prefix, surface, record) {
     frame: source ? [address(source), frame.status, projection.status] : null,
     style: [style, (await request(style)).status],
     client: [address(client), module.status],
+    sheet: sheet ? [address(projected.style), sheet.status] : null,
     query: initial.query,
   };
 }
@@ -135,10 +147,11 @@ async function walk() {
     return { state: record?.state, stored: rows.map(row => row.state), listed: (await overview()).map(row => row.state),
       execution: record?.execution, error: record?.last_error_code, digest: !!record?.manifest_digest };
   };
-  const membership = async method => {
-    const expected_revision = await projectPluginRevision({ get: async path => (await request(path)).body }, projectId);
-    return request(`/api/settings/projects/${projectId}/plugins`, method, { plugin_id: id, expected_revision });
+  const membershipOf = async (project, method) => {
+    const expected_revision = await projectPluginRevision({ get: async path => (await request(path)).body }, project);
+    return request(`/api/settings/projects/${project}/plugins`, method, { plugin_id: id, expected_revision });
   };
+  const membership = method => membershipOf(projectId, method);
   if (mode === "personal") {
     const registry = await homeIntegrationRegistry(home);
     const personal = await withCatalog({ homeDirectory: home }, catalog => catalog.ensurePersonalSpace());
@@ -180,13 +193,15 @@ async function walk() {
     return { route: route.status, code: route.body.code ?? null, actions: (await actions()).map(view => view.capability_id), methods: methods() };
   };
   if (!restart) {
-    // 129-6 ②: a plugin installed in the Home that a project does not run is off there, whichever way it came. The shipped probe is
-    // preinstalled in the Home; the installed one is first installed into another project, then this project turns it on the same way.
-    if (mode === "installed") {
-      const other = await request("/api/settings/projects", "POST", { display_name: "Another project", user_confirmed: true });
-      assert.equal(other.status, 201, JSON.stringify(other.body));
-      await installInto("initial.json", other.body.project.project_id);
-    }
+    // 129-6 ②⑤a: a plugin installed in the Home that a project does not run is off there, whichever way it came. Each probe first runs in
+    // another project, opened there: the installed one is installed into it, the shipped one (preinstalled in the Home) is turned on there.
+    // Then this project turns it on the same way.
+    const other = await request("/api/settings/projects", "POST", { display_name: "Another project", user_confirmed: true });
+    assert.equal(other.status, 201, JSON.stringify(other.body));
+    const elsewhere = other.body.project.project_id;
+    if (mode === "installed") await installInto("initial.json", elsewhere);
+    else assert.equal((await membershipOf(elsewhere, "POST")).status, 200);
+    assert.equal((await request(`/projects/${elsewhere}/`)).status, 200);
     out.before = await visible();
     await enableHere();
     if (browser) {
@@ -374,10 +389,63 @@ async function walk() {
     }
   };
   out.export_enabled = await exported();
-  await running.runtime.stop(install_id);
-  await running.runtime.uninstall(install_id, { retain_private_data: true });
+  // Taken off at the person's settings door, keeping its data, the same for every plugin (129-6 ⑤a): the row names what it takes off.
+  const [offered] = await overview();
+  out.uninstall_offered = !!offered?.uninstall_target;
+  const taken = await request(trust + "/installed/uninstall", "POST", { plugin_id: id, keep_data: true, target: offered?.uninstall_target });
+  assert.equal(taken.status, 200, JSON.stringify(taken.body));
   out.uninstalled = { ...await visible(), state: (await records())[0]?.state };
-  await install("updated.json");
+  const choices = async () => (await request(trust + "/overview")).body.restorable ?? [];
+  if (mode === "shipped") {
+    const item = (await choices()).find(row => row.plugin_id === id);
+    assert.ok(item && item.data_kept && !item.damaged);
+    assert.deepEqual(item.target, offered.uninstall_target);
+    const restore = (target, package_digest) => request(trust + "/installed/restore", "POST", { plugin_id: id, target, package_digest });
+    for (const refused of [await restore(item.target, "0".repeat(64)), await restore({ ...item.target, installation_generation: "other" }, item.package_digest)]) {
+      assert.equal(refused.body.code, "actions.provider_changed");
+    }
+    assert.equal((await records())[0]?.state, "uninstalled");
+    // Only the probe's private build may be moved. Keep the release list intact so this cannot look like a withdrawn plugin.
+    const directory = join(realpathSync(scratch), "repo/apps/local-host/dist/preinstalled-plugins", id, item.package_digest);
+    assert.equal(realpathSync(join(PREINSTALLED_PLUGINS_DIRECTORY, id, item.package_digest)), directory);
+    const aside = join(scratch, "missing-probe");
+    renameSync(directory, aside);
+    try {
+      const damaged = (await choices()).find(row => row.plugin_id === id);
+      assert.equal(damaged?.damaged, true);
+      assert.deepEqual(damaged.target, item.target);
+      const refused = await restore(item.target, item.package_digest);
+      assert.equal(refused.body.code, "plugin.package_invalid");
+      assert.equal((await records())[0]?.state, "uninstalled");
+    } finally {
+      renameSync(aside, directory);
+    }
+    // Failure after the new installation was written must restore the exact old target so the same request can be retried.
+    const start = PluginHostExecutor.prototype.start;
+    let attempted = false;
+    const startup = mock.method(PluginHostExecutor.prototype, "start", async function (...args) {
+      if (args[0].manifest.plugin_uuid !== id) return start.apply(this, args);
+      attempted = true;
+      throw new Error("Probe startup interrupted");
+    });
+    try {
+      const failed = await restore(item.target, item.package_digest);
+      assert.ok(attempted);
+      assert.equal(failed.body.code, "actions.execution_failed");
+    } finally {
+      startup.mock.restore();
+    }
+    assert.equal((await records())[0]?.state, "uninstalled");
+    assert.deepEqual((await choices()).find(row => row.plugin_id === id), item);
+    const restored = await restore(item.target, item.package_digest);
+    assert.equal(restored.status, 200, JSON.stringify(restored.body));
+    assert.notEqual((await overview())[0].uninstall_target.installation_generation, item.target.installation_generation);
+    assert.equal((await restore(item.target, item.package_digest)).body.code, "actions.provider_changed");
+  } else {
+    assert.ok(!(await choices()).some(row => row.plugin_id === id));
+    await install("updated.json");
+  }
+  assert.ok(!(await choices()).some(row => row.plugin_id === id));
   const back = await request(notes);
   out.reinstalled = { status: back.status, code: back.body.code, notes: back.body.notes && titles(back.body), state: (await installation()).state };
   out.export = await exported();

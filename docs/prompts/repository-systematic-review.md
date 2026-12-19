@@ -91,7 +91,7 @@ Expose what the project says must be exposed (for example through MCP); do not e
 
 ## 5. Automatic discovery and platform extension
 
-Check that a new plugin joins only through the declared mechanism: `registration` in its own `src/registration.ts`, generated registries (`node scripts/generate-plugin-registry.mjs`), and manifest declarations. Hand-kept name lists, route maps and mappings scattered across the host and workbench are defects.
+Check that a new plugin joins only through the declared mechanism: `registration` in its own `src/registration.ts`, standard packages and the preinstallation list (`node scripts/build-builtin-plugins.mjs`), and manifest declarations. Hand-kept name lists, route maps and mappings scattered across the host and workbench are defects.
 
 Trace install or enable → validation → registration → host load → catalog update → consumer discovery → context and permission filtering → call → results and events in the product. Check:
 

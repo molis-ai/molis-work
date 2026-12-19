@@ -64,10 +64,12 @@ test("RAC-380 a stored record decides nothing: an install over it gains no grant
   }
 });
 
-test("RAC-385 a preinstalled package's install holds what it declares and the consents installing the app gives; any other install the person's", () => {
-  const wired = manifest({ permissions: [{ permission: "artifact:read", reason: "Pinned by the test" }], artifacts: { produces: [], consumes: [{ artifact_type_id: "doc", schema_version: 1 }] },
+const wiredManifest = () => manifest({ permissions: [{ permission: "artifact:read", reason: "Pinned by the test" }], artifacts: { produces: [], consumes: [{ artifact_type_id: "doc", schema_version: 1 }] },
     ports: { inputs: [{ port: "docs", artifact_type_id: "doc", schema_version: 1, default_source: { plugin_id: SOURCE, port: "doc" } }],
       input_groups: [{ group_id: "ask", title: "问一问", ports: ["docs"], default: true }], outputs: [] } } as Partial<PluginManifest>);
+
+test("RAC-385 a preinstalled package's install holds what it declares and the consents installing the app gives; any other install the person's", () => {
+  const wired = wiredManifest();
   const listed = listedPackage(definition(wired)), source = listedPackage(definition({ ...manifest(), plugin_uuid: SOURCE }));
   const consents = new MemoryPluginConsentLedger(), repository = new MemoryPluginRuntimeRepository();
   const runtime = new PluginRuntime(repository, undefined, { owners: ownersOf([listed, source]), consents });
@@ -84,6 +86,45 @@ test("RAC-385 a preinstalled package's install holds what it declares and the co
   const person = new MemoryPluginConsentLedger();
   new PluginRuntime(undefined, undefined, { owners: ownersOf([listed]), consents: person }).install({ definition: listed, deployment: "local", consents: [{ kind: "default_group", subject: "ask" }] });
   assert.deepEqual(person.consents(ID).map(row => row.granted_by), ["user"]);
+});
+
+test("129-6 a replacement interrupted after the ledger committed cannot undo a later revocation", () => {
+  const previous = listedPackage(definition(manifest()));
+  const listed = listedPackage(definition(wiredManifest()), "c".repeat(64)), source = listedPackage(definition({ ...manifest(), plugin_uuid: SOURCE }));
+  const consents = new MemoryPluginConsentLedger(), repository = new MemoryPluginRuntimeRepository();
+  const original = new PluginRuntime(repository, undefined, { owners: ownersOf([previous]), consents }).installPreinstalled(previous).install;
+  const options = { owners: ownersOf([listed, source]), consents };
+  const write = consents.record.bind(consents);
+  const interrupted = new Error("Interrupted after commit");
+  consents.record = entry => { write(entry); throw interrupted; };
+  assert.throws(() => new PluginRuntime(repository, undefined, options).installPreinstalled(listed), interrupted);
+  consents.record = write;
+  const records = consents.consents(ID);
+  assert.equal(records.length, 2);
+  const revoked = consents.revoke(records[0]!.consent_id, new Date().toISOString());
+  assert.ok(revoked?.revoked_at);
+  const replay = new PluginRuntime(repository, undefined, options).installPreinstalled(listed);
+  assert.equal(replay.install.installation_generation, original.installation_generation);
+  assert.equal(replay.install.package_digest, listed.package_digest);
+  assert.deepEqual(consents.consents(ID), [revoked, records[1]]);
+});
+
+test("129-6 a manual reinstall does not inherit an interrupted release's default consents", async () => {
+  const listed = listedPackage(definition(wiredManifest())), source = listedPackage(definition({ ...manifest(), plugin_uuid: SOURCE }));
+  const consents = new MemoryPluginConsentLedger(), repository = new MemoryPluginRuntimeRepository();
+  const options = { owners: ownersOf([listed, source]), consents };
+  const runtime = new PluginRuntime(repository, undefined, options);
+  const write = consents.record.bind(consents);
+  const unavailable = new Error("Ledger unavailable");
+  consents.record = () => { throw unavailable; };
+  assert.throws(() => runtime.installPreinstalled(listed), unavailable);
+  const first = runtime.get(ID);
+  consents.record = write;
+  await runtime.uninstall(ID, { retain_private_data: true });
+  const restored = runtime.install({ definition: listed, deployment: "local" }).install;
+  assert.notEqual(restored.installation_generation, first.installation_generation);
+  assert.equal(new PluginRuntime(repository, undefined, options).installPreinstalled(listed).replayed, true);
+  assert.deepEqual(consents.consents(ID), [], "only the person can agree to this installation's default");
 });
 
 test("RAC-385 an uninstalled preinstalled plugin stays uninstalled: only the person installs it again", async () => {

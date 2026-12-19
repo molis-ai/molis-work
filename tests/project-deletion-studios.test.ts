@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
+import { installTestRelease } from "./fixtures/plugin-installations.js";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createMolisWorkLocalHost, pluginPagesFor, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
@@ -60,7 +61,9 @@ test("owners of a Host that has been closed are dropped from the Home's registry
   const directory = await mkdtemp(join(tmpdir(), "molis-project-deletion-closed-"));
   const home = join(directory, "home");
   try {
+    installTestRelease(home);
     const before = projectDeletedHooksFor(home).owners().map(owner => owner.id);
+    assert.ok(before.includes(IMAGES_PLUGIN_ID), "installed owners persist independently of a running Host");
     const host = createMolisWorkLocalHost({ homeDirectory: home, completeText: null });
     assert.ok(projectDeletedHooksFor(home).owners().some(owner => owner.id === "project-runtime"));
     // X1-14: closing the Host ends the stream and detaches its listener.

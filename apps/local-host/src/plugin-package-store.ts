@@ -12,13 +12,14 @@ import { withReadOnlyHomePluginStore } from './home-plugin-store.js';
 import { isListedPackageDigest, preinstalledEntryOf, preinstalledFile, preinstalledPackageOf, preinstalledRelease } from './preinstalled-packages.js';
 
 export const BUNDLE_FILE = 'bundle.json';
-type StoredPackageIdentity = Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest'>;
+type StoredPackageIdentity = Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest' | 'package_source'>;
 const missingOr = (error: unknown, message: string) => (error as NodeJS.ErrnoException)?.code === 'ENOENT'
   ? pluginErrors.package_missing(message, { key: 'workbench.plugin-package.error.missing' }) : pluginErrors.package_invalid(message, { key: 'common.error.invalid' });
 
 function keptCode(pkg: KeptPackage): Array<readonly [string, Uint8Array]> {
   if (!isCodePackage(pkg)) return [];
-  return [[PLUGIN_PACKAGE_FILES.entry, pkg.code], ...(pkg.client ? [[PLUGIN_PACKAGE_FILES.client, pkg.client] as const] : [])];
+  return [[PLUGIN_PACKAGE_FILES.entry, pkg.code], ...(pkg.client ? [[PLUGIN_PACKAGE_FILES.client, pkg.client] as const] : []),
+    ...(pkg.style ? [[PLUGIN_PACKAGE_FILES.style, pkg.style] as const] : [])];
 }
 export function packagedRelease(pkg: KeptPackage, directory: string, publishedAt: string, digest: string): InstalledRelease {
   const { manifest } = pkg;
@@ -30,7 +31,8 @@ export function packagedRelease(pkg: KeptPackage, directory: string, publishedAt
       ...('promptBodies' in pkg ? { promptBodies: pkg.promptBodies } : {}),
       ...(isContentPackage(pkg) && pkg.blueprint ? { blueprint: pkg.blueprint } : {}),
       ...(isCodePackage(pkg) && pkg.iconDataUris ? { iconDataUris: pkg.iconDataUris } : {}),
-      ...(isCodePackage(pkg) ? { code: { entrySha256: sha256(pkg.code), ...(pkg.client ? { clientSha256: sha256(pkg.client) } : {}) } } : {}) },
+      ...(isCodePackage(pkg) ? { code: { entrySha256: sha256(pkg.code), ...(pkg.client ? { clientSha256: sha256(pkg.client) } : {}),
+        ...(pkg.style ? { styleSha256: sha256(pkg.style) } : {}) } } : {}) },
   };
 }
 
@@ -59,7 +61,7 @@ function frozen<T>(value: T): T {
   return value;
 }
 
-const listedRefusal = () => pluginErrors.package_invalid('A preinstalled package is part of the application', { key: 'workbench.plugin-package.error.built-in' });
+const listedRefusal = () => pluginErrors.package_invalid('A preinstalled package is part of the application', { key: 'workbench.plugin-package.error.preinstalled' });
 
 /**
  * The package an installation runs, found the one way (129-6): a row running a package the release lists is read from the application's
@@ -115,6 +117,10 @@ export class PluginPackageStore {
 
   private readonly home: string;
   constructor(home: string) { this.home = resolveHomeDirectory(home); }
+
+  records(): readonly PluginInstanceRecord[] {
+    return withReadOnlyHomePluginStore(this.home, db => pluginInstallRecords(db).list()) ?? [];
+  }
 
   record(id: string): PluginInstanceRecord | null {
     return withReadOnlyHomePluginStore(this.home, db => pluginInstallRecords(db).get(id)) ?? null;
@@ -228,6 +234,7 @@ export class PluginPackageStore {
     if (!record.package_digest) return;
     const entry = preinstalledEntryOf(record);
     if (entry) return listedDeclaration(entry);
+    if (record.package_source === 'release' || isListedPackageDigest(record.package_digest)) return;
     try {
       const { pkg } = this.read(record.plugin_id, record.package_digest, false);
       if (pluginManifestDigest(pkg.manifest) === record.manifest_digest) return { manifest: pkg.manifest, localePacks: pkg.localePacks };

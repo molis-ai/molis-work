@@ -5,7 +5,7 @@
  * starts the one way: from its installation row and the package that row names (`installedPackage`).
  *
  * For each listed package: a UUID with no row is installed; a row the person uninstalled stays uninstalled; a row already running this
- * package is left; a row with other content is moved onto this package in place (an older release's package), keeping its data and its
+ * package is left unless its default consents still need recording. A row with other content moves to this package, keeping its data and its
  * installation; a row of a listed UUID that no release's list installed (no `package_source: "release"`) was someone else's package before
  * this release shipped the UUID, and is left alone (it fails to start, `plugin.id_namespace_conflict`). A row a release's list installed
  * whose package this release no longer lists is withdrawn: it does not run, its data stays, and the person is told once for the release
@@ -96,8 +96,10 @@ export function ensurePreinstalled(target: PreinstallTarget, changed?: { marked(
   for (const step of steps) {
     const pluginId = step.kind === "withdrawn" ? step.record.plugin_id : step.entry.plugin_uuid;
     try {
-      if (step.kind === "install") { runtime.installPreinstalled(listedDefinition(step.entry)); wrote = true; }
-      else if (step.kind === "replace") {
+      if (step.kind === "install" || (step.kind === "same" && target.consents && step.record.pending_preinstall_consents)) {
+        runtime.installPreinstalled(listedDefinition(step.entry));
+        wrote = true;
+      } else if (step.kind === "replace") {
         changed?.marked(step.record.install_id);
         runtime.installPreinstalled(listedDefinition(step.entry));
         wrote = true;

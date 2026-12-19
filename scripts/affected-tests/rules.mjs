@@ -33,7 +33,7 @@ export const FULL_REGRESSION = {
    *    project-capabilities, web-server, mcp-server, system-agent-service, home-side (binds a Host to its Home and its Agent service,
    *    W3-06 D0), and workbench's ui-composition,
    *    shell-page-renderer, home-plugin-page, browser/shell/initialization, browser-assets. By prose: the workbench README's invariants name
-   *    src/builtin-plugins.ts, src/plugin-catalog.ts and src/plugin-workbench.ts (the projections derived from BUILTIN_PLUGIN_CATALOG),
+   *    src/plugin-catalog.ts and src/plugin-workbench.ts (projections of installed plugins), and the Host preinstall list,
    *    and its "阅读装配方式" line points to apps/local-host/src/workbench-renderer.ts, the 12 lines that bind the renderer to the host.
    *  - 7 from the hub table of PARALLEL-DEVELOPMENT section 2 (and, for project-plugins, the AGENTS.md pointer to it), which neither
    *    README names by file name: web-request (route dispatch), web-catalog, project-plugins, and workbench's renderer, immersive-shell,
@@ -64,7 +64,7 @@ export const FULL_REGRESSION = {
     "apps/local-host/src/home-side.ts",
     "apps/local-host/src/workbench-renderer.ts",
     // apps/workbench: UI 组合, 工作台整页装配, 客户端初始化与恢复, 浏览器资产入口, the shell, its catalog and its slots
-    "apps/workbench/src/builtin-plugins.ts",
+    "apps/local-host/src/preinstalled-packages.ts",
     "apps/workbench/src/browser-assets.ts",
     "apps/workbench/src/document-shell.ts",
     "apps/workbench/src/shell-page-renderer.ts",
@@ -82,7 +82,7 @@ export const FULL_REGRESSION = {
   ],
   /**
    * Framed platform surface declarations outside local-host/workbench that act like host assembly.
-   * Under Decision 85, a single plugin's own `src/registration.ts` is validated by that plugin's tests and the plugin-registry
+   * Under Decision 85, a single plugin's own `src/registration.ts` is validated by that plugin's tests and the plugin-package
    * guardrail rather than triggering the full suite; only the host's own framed studio surface stays here.
    */
   assemblyPatterns: [/^horizontal\/plugin-studio\/src\/surface\.ts$/],

@@ -155,6 +155,7 @@ interface Page {
   readonly match: ReturnType<typeof pluginRouteMatcher>;
   readonly owner: PageOwner;
   closing?: boolean;
+  frameFiles?: ReadonlyMap<string, () => Buffer | null>;
   assertScope?: AssertPageScope;
   selection?: PageSelection;
   surfaceSlots?: ReturnType<typeof pageSurfaceSlotState>;
@@ -165,7 +166,7 @@ const homes = new Map<string, PluginPageAuthority>();
 const hostBindings = new WeakMap<PluginPageAuthority, number>();
 const requests = new WeakMap<IncomingMessage, { page: Page; check(): void; pageCurrent(): void; signal: AbortSignal; surfaceSlot: boolean; checkSource(source: unknown): void }>();
 
-function assertTextSource(activation: Activation, connected: ReadonlySet<Activation>) {
+function assertPageActivation(activation: Activation, connected: ReadonlySet<Activation>) {
   if (!connected.has(activation) || (activation.instance && !pluginActivationOpen(activation.instance))) throw refused();
   activation.assertCurrent();
 }
@@ -224,7 +225,7 @@ export class PluginPageAuthority {
       provider_id: activation.provider_id ?? activation.manifest.plugin_uuid, lifetime, generation: randomUUID(),
       current: () => {
         if (lifetime.signal.aborted) return false;
-        try { assertTextSource(activation, this.activations); return true; } catch { return false; }
+        try { assertPageActivation(activation, this.activations); return true; } catch { return false; }
       } };
     this.owners.set(activation, owner);
   }
@@ -283,6 +284,25 @@ export class PluginPageAuthority {
     this.pages.set(id, { origin_page, refreshOwner, activation, project_id: projectId, requests: new Set(), owner, match, assertScope, selection: selected });
     return { page_id: id, ...(this.teamDrafts && projectId && manifest.realtime?.rooms === true ? {realtime: true as const} : {}), ...(this.teamDrafts ? {team_drafts: true as const} : {}), refresh: { origin_page, activation: refreshOwner.generation, partition_id: activation.project_id,
       ...(view ? { view: { view_id: view.view_id, refresh: view.refresh, ...(action ? { action: { capability_id: action.capability_id } } : {}) } } : {}) }, storage_scope: `${this.storageScope}:${activation.install_id}:${activation.project_id ?? "home"}` };
+  }
+
+  /** A sandboxed frame has no account cookie. Only its issuing page can name the two package files it may load. */
+  bindFrameFiles(id: string, files: ReadonlyMap<string, () => Buffer | null>): void {
+    const page = this.pages.get(id);
+    if (!page || page.frameFiles || !page.selection?.release || files.size > 2) throw refused();
+    page.frameFiles = files;
+  }
+
+  readFrameFile(address: string): Buffer | null {
+    for (const page of this.pages.values()) {
+      const read = page.frameFiles?.get(address);
+      if (!read || page.closing || !page.selection?.release) continue;
+      page.owner.assertCurrent();
+      assertPageActivation(page.activation, this.activations);
+      page.selection.assertCurrent();
+      return read();
+    }
+    return null;
   }
 
   /** Ends the page and its requests, for `reason`: a withdrawal unless the caller says the person left it (`left`). */
@@ -361,7 +381,7 @@ export class PluginPageAuthority {
       && item.actor_id === source.actor_id && item.install_id === source.install_id && item.instance?.installation_generation === source.installation_generation);
     const activation = matches.length === 1 ? matches[0]! : undefined;
     if (!activation || !keys.size || keys.size > 512) return undefined;
-    assertTextSource(activation, this.activations); assertCurrent();
+    assertPageActivation(activation, this.activations); assertCurrent();
     const id = randomUUID();
     const owner = this.slots.capture(() => this.closeText(id));
     if (!owner) return undefined;
@@ -402,12 +422,12 @@ export class PluginPageAuthority {
       signal.throwIfAborted();
       for (const { id, grant } of grants) {
         if (this.texts.get(id) !== grant) throw refused();
-        grant.owner.assertCurrent(request); assertTextSource(grant.activation, this.activations); grant.assertCurrent();
+        grant.owner.assertCurrent(request); assertPageActivation(grant.activation, this.activations); grant.assertCurrent();
       }
       for (const { id, page } of entries) {
         if (this.pages.get(id) !== page || page.closing) throw refused();
         page.owner.assertCurrent(request); page.selection?.assertCurrent();
-        assertTextSource(page.activation, this.activations);
+        assertPageActivation(page.activation, this.activations);
       }
     };
     check();

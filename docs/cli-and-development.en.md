@@ -73,7 +73,7 @@ packages/                    Foundation packages; contracts declares public subp
 server/                      Chat and continuation facts, classified as a Module
 modules/                     Business-fact owners; current packages and future target paths are in SSOT-MATRIX §5
 horizontal/                  Runtime services and platform product services (Memory, Placement, Search, Knowledge)
-plugins/                     Preinstalled plugins listed by the registry
+plugins/                     Preinstalled plugins packed from their declarations
 packages/plugin-runtime/     Local plugin lifecycle
 packages/plugin-sdk/         Manifest, plugin action and service declaration APIs
 plugins/official-integrations/
@@ -222,7 +222,7 @@ An on-demand tool, not a CI gate. After changing stylesheets, client scripts, pl
 
 - Checks route/surface total bytes across `workbench`, `arrival`, `settings`, `pluginFrame` (including `/assets/molis-work-plugin-frame.js`, `/assets/molis-work-composer.js`, `/desktop/pty-client.js`), `pluginPacks` (all `/assets/molis-work-plugins/*`), and `fonts`.
 - Enforces `maxSingleAssetBytes` for non-font assets and `maxPluginAssetBytes` per plugin bundle; unclassified served paths fail immediately.
-- Changes within budget need no per-byte allowance file. Relative to `merge-base`, the tool reports routes over the caps in `page-asset-budgets.json`; raising a cap or removing an asset from a route is explained in the PR and judged in review. `--report [--json]` measures the current build and prints raw and gzip bytes per asset. See [`scripts/gates/page-assets-measure.mjs`](../scripts/gates/page-assets-measure.mjs) and the [Chinese reference](cli-and-development.md).
+- Changes within budget need no per-byte allowance file. Relative to `merge-base`, the tool reports routes over the caps in `page-asset-budgets.json`; raising a cap or removing an asset from a route is explained in the PR and judged in review. `--report [--json]` measures the current build and prints raw and gzip bytes per asset. A plugin's page script and stylesheet are read from the build's preinstalled standard packages (`client.mjs` and `client.css` under `apps/local-host/dist/preinstalled-plugins/<uuid>/<digest>/`, 129-6 ④a) and budgeted as that plugin's pack, `/assets/molis-work-plugins/<uuid>.js` and `.css`; the page loads them from the package's keyed addresses. See [`scripts/gates/page-assets-measure.mjs`](../scripts/gates/page-assets-measure.mjs) and the [Chinese reference](cli-and-development.md).
 
 ### First-screen bytes
 

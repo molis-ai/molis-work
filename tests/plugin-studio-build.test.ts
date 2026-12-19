@@ -113,6 +113,11 @@ test("3b one-click install: the latest build packages as a standard code package
     assert.equal((await drafts.build(draft.build_uuid, {})).ok, true);
     const replacement = folders.build + "-next";
     cpSync(folders.build, replacement, { recursive: true });
+    // Hold publication between its two renames. Even if the report could not be opened, this draft had a build.
+    const duringPublish = drafts.package(draft.build_uuid);
+    renameSync(folders.build, folders.build + "-held");
+    await assert.rejects(duringPublish, { code: "plugin_builder.package_changed", text_key: "workbench.plugin-studio.error.package-changed" });
+    renameSync(folders.build + "-held", folders.build);
     const inFlight = drafts.package(draft.build_uuid);
     renameSync(folders.build, folders.build + "-old");
     renameSync(replacement, folders.build);

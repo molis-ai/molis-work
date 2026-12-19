@@ -1,5 +1,8 @@
 import { OVERLAY_AFTER, OVERLAY_BEFORE, OVERLAY_OPEN, OVERLAY_TRIGGER_SELECTOR, type OverlayLayer } from "./overlay-audit.js";
 
+/** A native, explicitly non-modal editor can be dismissed with Escape. A dialog opened with show() never qualifies. */
+export const EDITOR_POPOVER = '[data-ov-layer][role="dialog"][aria-modal="false"][popover="auto"]:popover-open:not(dialog)';
+
 /**
  * Opens every menu, popover and dialog a screen offers, one at a time, and hands each to `read` while it is up, scoped
  * to the layer (`data-audit-scope`). Used by tests/dialog-submit-rules, so every layer is reached the way a person reaches it.
@@ -114,8 +117,11 @@ export async function walkLayers(browser: LayerWalkBrowser, screens: Array<[wher
   const itemSelector = (item: string) => `[...document.querySelector('[data-ov-layer]')?.querySelectorAll('[role=menuitem], button, a[href]') ?? []].find((el) => el.checkVisibility() && (el.getAttribute('aria-label') || el.textContent || '').replace(/\\s+/g, ' ').trim() === ${JSON.stringify(item)})`;
   // Closes what is open; returns false when the screen has to be opened again.
   const close = async (url: string): Promise<boolean> => {
+    const editor = await evaluate<boolean>(`!!document.querySelector('${EDITOR_POPOVER}')`);
     await escape();
-    if ((await evaluate<{ open: boolean }>(OVERLAY_AFTER)).open) {
+    const after = await evaluate<{ open: boolean; back: boolean }>(OVERLAY_AFTER);
+    if (editor && (after.open || !after.back)) throw new Error("Escape must dismiss the editor popover and restore focus to its trigger");
+    if (after.open) {
       await evaluate("[...document.querySelector('[data-ov-layer]')?.querySelectorAll('button') ?? []].find((el) => /^(取消|关闭|Cancel|Close)$/.test((el.getAttribute('aria-label') || el.textContent || '').trim()))?.click()");
       await pause(300);
     }

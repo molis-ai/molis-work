@@ -1,5 +1,5 @@
 import { forgetAutomationOffers, forgetAutomationPreferences } from "./automation-recommender/index.js";
-import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
+import { homeInstallationDirectory } from "./effective-plugin-manifests.js";
 import { forgetPartitionPlatformRecords } from "./partition-platform-services.js";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { existsSync } from "node:fs";
@@ -100,7 +100,8 @@ async function removeIfEmpty(directory: string): Promise<boolean> {
 
 export function declaredProjectOwners(home: string): ProjectDeletedOwner[] {
   const declared: DeclaredOwner[] = [
-    ...installedPluginDeclarations(home).flatMap((entry): DeclaredOwner[] => {
+    ...[...homeInstallationDirectory(home).values()].flatMap((entry): DeclaredOwner[] => {
+      if (entry.record?.state === "uninstalled" && !entry.record.retain_private_data) return [];
       const manifest = entry.manifest;
       const partition = manifest?.databases?.partition;
       if (!manifest || !partition) return [];

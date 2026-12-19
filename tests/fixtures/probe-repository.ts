@@ -8,9 +8,6 @@ import { fileURLToPath } from "node:url";
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const PROBE = "plugins/native/probe";
-const GENERATED = ["apps/local-host/src/plugin-registry.generated.ts", "apps/workbench/src/builtin-plugins.ts"];
-const MANIFESTS = ["apps/local-host/package.json", "apps/workbench/package.json", "package.json"];
-
 /** A copy of the checkout without its Git data; on macOS a clone of each file (APFS), elsewhere a copy-on-write copy where the disk can. */
 function copyRepository(target: string) {
   mkdirSync(target);
@@ -57,15 +54,11 @@ export function prepareProbe(scratch: string) {
   const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
   const before = digests(repository, tracked);
   cpSync(path.join(root, "examples/probe-plugin"), path.join(repository, PROBE), { recursive: true });
-  run(repository, process.execPath, ["scripts/generate-plugin-registry.mjs"]);
   run(repository, "pnpm", ["install", "--offline", "--frozen-lockfile=false", "--config.confirmModulesPurge=false"]);
   const changed = [...digests(repository, tracked)].filter(([file, digest]) => before.get(file) !== digest).map(([file]) => file).sort();
-  assert.deepEqual(changed, [...GENERATED, ...MANIFESTS, "pnpm-lock.yaml"].sort(),
-    "outside the probe's package only the generator's two files, the three manifests and the lockfile change");
-  run(repository, process.execPath, ["scripts/generate-plugin-registry.mjs", "--check"]);
+  assert.deepEqual(changed, ["pnpm-lock.yaml"], "adding a workspace plugin changes no Host, workbench, or root package file");
   const initial = path.join(scratch, "initial.json");
   build(repository, PROBE);
-  for (const project of ["apps/workbench", "apps/local-host"]) build(repository, project);
   buildProbe(repository, initial);
   return { initial, repository };
 }

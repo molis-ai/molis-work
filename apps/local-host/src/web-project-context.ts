@@ -1,9 +1,10 @@
+import { PREINSTALLED_PACKAGES } from "./preinstalled-packages.js";
 import { requireSynchronous, type ActionCallContext, type ActionReference, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
-import { effectivePluginManifests, pluginReachDirectory, shippedDeclaration } from "./effective-plugin-manifests.js";
+import { effectivePluginManifests, pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { currentProjectPluginState } from "./project-plugins.js";
 import { partitionUiDirectory, type ProjectPageRoute } from "./page-routes.js";
 import { observeReviewSettlements } from "./review-settlement-events.js";
@@ -13,6 +14,7 @@ import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { molisWorkHostProjectReference, type MolisWorkProjectRuntime } from "./project-host.js";
 import { projectPluginEpoch } from "./project-catalog.js";
 import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
+import { memberPermissionRecorder } from "./project-plugin-ports.js";
 import type { ContextualHttpPorts } from "./contextual/contextual-http.js";
 import { webSurfaceSession } from "./web-sessions.js";
 import type { ResolvedWebBoardOptions } from "./web-types.js";
@@ -23,7 +25,7 @@ import { projectPluginJudge } from "./project-action-availability.js";
 import { isHostedPlatformPart } from "./platform-part-routes.js";
 import { matchingActions } from "./local-host-types.js";
 import type { ReadArtifactDisplay } from "./artifact-display-words.js";
-import { hasStoredPackage } from "./installed-release.js";
+import { hasPackage } from "./installed-release.js";
 import { projectFixtureEntries } from "./home-side.js";
 import { servicePermission } from "./permission-host.js";
 import { projectActionLocaleReaders } from "./web-capabilities.js";
@@ -70,7 +72,7 @@ export function readProjectUi(context: ProjectRequestContext) {
 }
 
 /** The services every project plugin surface is given: the unified action client, the Home, its plugins and settled reviews. */
-type ProjectPluginServices = Pick<ProjectPluginHttpPorts, "dependencyCheck" | "actions" | "homeDirectory" | "observeReviewSettlements" | "observeContinuations" | "servicePermits">;
+type ProjectPluginServices = Pick<ProjectPluginHttpPorts, "dependencyCheck" | "actions" | "homeDirectory" | "observeReviewSettlements" | "observeContinuations" | "servicePermits" | "recordBuildMemberPermissions">;
 
 export function projectRequestContext(context: WebRequestContext, options: ResolvedWebBoardOptions): ProjectRequestContext {
   const { localHost, composition, serverOptions } = context;
@@ -87,7 +89,7 @@ export function projectRequestContext(context: WebRequestContext, options: Resol
         const directory = pluginReachDirectory(homeDirectory);
         return [...new Set([...plugins, ...external, ...fixtures.filter(id => {
           const entry = directory.get(id);
-          return !disabled.includes(id) && !shippedDeclaration(entry) && !hasStoredPackage(entry?.record);
+          return !disabled.includes(id) && !PREINSTALLED_PACKAGES.has(id) && !hasPackage(entry?.record);
         })])];
       }
       return [...new Set([...plugins, ...external])];
@@ -182,6 +184,7 @@ export function projectPluginServices({ localHost, hostReference, options, agent
     homeDirectory: serverOptions.homeDirectory,
     dependencyCheck: hostDependencyCheck(localHost.client(hostReference)),
     servicePermits: servicePermission(() => localHost.permissions?.service, options.projectId),
+    recordBuildMemberPermissions: memberPermissionRecorder(localHost, serverOptions.homeDirectory, options.projectId),
   };
 }
 

@@ -2,7 +2,6 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginPlatform, PluginPlatformEntry } from "./plugin-platform.js";
 import { partitionReachesPlugin } from "./effective-plugin-manifests.js";
-import { isPreinstalledDefinition } from "./preinstalled-packages.js";
 import { everyShippedPluginWithoutCatalog, pluginCatalogFor } from "./home-side.js";
 import { projectMembership } from "./project-action-availability.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
@@ -59,6 +58,7 @@ export async function readPartitionMembership<T>(
 export interface PartitionPluginMembershipSet {
   readonly members: ReadonlySet<string>;
   readonly disabled: ReadonlySet<string>;
+  readonly removed: ReadonlySet<string>;
 }
 
 /** Reads a partition's member and disabled plugin UUID sets from the project catalog. */
@@ -95,10 +95,7 @@ export function personalSpaceMembershipOf(
 /** Which of a partition's plugins it enables now, and whether that was read from the catalog at all. */
 export interface PartitionPluginMembers {
   readonly members: readonly string[];
-  /**
-   * Plugins every partition offers that this partition does not run now (the release's preinstalled packages and the Host's fixtures), and
-   * the ones switched off here. A package a person installed elsewhere is not offered here, so it is not listed.
-   */
+  /** Explicitly disabled or removed here, or a stopped Host fixture. */
   readonly off: ReadonlySet<string>;
   /** False when the membership is unknown (`PartitionMembershipRead`): nothing is stopped or disabled because of it. */
   readonly known: boolean;
@@ -107,9 +104,8 @@ export interface PartitionPluginMembers {
 /**
  * The plugins of `entries` (every available installation of the Home, and the Host's fixtures) this partition enables now (`PG-013`,
  * `P0-1 / host-01`): all go through `readPartitionPluginMembershipSet` (`C-09` fail-closed while membership is unknown); personal-scope
- * packages remain active across partitions unless disabled in `partition_plugins`; standalone test fixtures remain enabled. A preinstalled
- * package or fixture that is not a member is off here: its actions are refused by reference (`registerPluginOffHere`); a person's package
- * installed only in another partition is not this partition's at all, so its actions are missing here.
+ * packages remain active across partitions unless disabled in `partition_plugins`. Only an explicit removal, switch or Host fixture
+ * reserves a disabled action here. A package installed only in another partition never publishes its actions here.
  */
 export async function partitionPluginMembers(
   home: string,
@@ -129,10 +125,10 @@ export async function partitionPluginMembers(
   if (read.state === "unknown") {
     return { members: pluginIds.filter(id => fixtures.has(id)), off: new Set(), known: false };
   }
-  const { members: catalogMembers, disabled } = read.value;
+  const { members: catalogMembers, disabled, removed } = read.value;
   const members = pluginIds.filter(id => partitionReachesPlugin(id, entries.get(id)!.definition.manifest,
     catalogMembers, disabled, fixtures.has(id)));
-  const off = new Set([...pluginIds.filter(id => fixtures.has(id) || isPreinstalledDefinition(entries.get(id)!.definition)), ...disabled]);
+  const off = new Set([...fixtures, ...disabled, ...removed]);
   for (const id of members) off.delete(id);
   return { members, off, known: true };
 }

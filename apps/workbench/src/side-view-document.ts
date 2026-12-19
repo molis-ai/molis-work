@@ -5,10 +5,10 @@ import type { ProjectPluginId } from "@molis-ai/molis-work-contracts/modules/pro
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { CONTEXT_TOOLBAR_CLIENT_SCRIPT, COPY_FEEDBACK_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT, DEVICE_PREFERENCES_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MICRO_INTERACTION_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT, SELECT_MENU_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT, renderIconSprite } from "@molis-ai/molis-work-design-system";
 import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
-import { renderWorkbenchDocument, WORKBENCH_UI_SLOTS } from "./document-shell.js";
-import { BUILTIN_PLUGIN_WORKBENCH, pluginSurfaceClients } from "./plugin-workbench.js";
+import { renderWorkbenchDocument } from "./document-shell.js";
+import { pluginSurfaceClients } from "./plugin-workbench.js";
 import { pluginDirectoryFor, sideEntries } from "./plugin-catalog.js";
-import { homeToolKeysScript } from "./home-plugin-navigation.js";
+import { homePluginKeys, homeToolKeysScript } from "./home-plugin-navigation.js";
 import { knowledgeClientTag } from "./settings-knowledge.js";
 import { appearanceClientTag, appearanceHead, type WorkbenchAppearance } from "./appearance-document.js";
 import { renderAppearanceNotice } from "./settings-appearance.js";
@@ -48,21 +48,13 @@ export function renderSideViewDocument(input: SideViewDocumentInput): string | n
   const view = sideEntries(input.enabled, directory).find(entry => entry.plugin_id === input.projectPluginId && entry.view_id === input.viewId);
   if (!view) return renderSideEnableDocument(input, directory);
   const source = input.resolve?.(view);
-  if (input.resolve && !source) return null;
+  if (!source) return null;
   const registered = pluginSurfaceClients().find(entry => entry.plugin_id === view.plugin_id);
   const surfaceClient = source?.projection
     ? { id: view.plugin_id, view_id: view.view_id, plugin_id: view.plugin_id, bundle: view.plugin_id, projection: source.projection }
     : registered && { id: registered.id, view_id: view.view_id, plugin_id: registered.plugin_id, bundle: registered.bundle };
   if (!surfaceClient) return null;
-  let mount = source?.mount;
-  if (!input.resolve) {
-    // The standalone workbench preview has no running partition.
-    const contribution = BUILTIN_PLUGIN_WORKBENCH.find(pack => pack.plugin_uuid === view.plugin_id)
-      ?.contributions.find(item => item.descriptor.contribution_id === view.contribution_id);
-    const surface = contribution?.descriptor.surfaces?.find(item => item.target_slot_id === WORKBENCH_UI_SLOTS.side.slot_id);
-    if (!surface) return null;
-    mount = { contribution_id: view.contribution_id, surface: surface.surface_id, target_slot_id: surface.target_slot_id };
-  }
+  const { mount } = source;
   const framed = renderPluginFrameSurface({
     id: view.plugin_id, title: view.title, hidden: false, bundle: surfaceClient.bundle, mount,
     pluginId: view.plugin_id, producer: source?.producer,
@@ -96,7 +88,7 @@ ${REFLOW_CLIENT_SCRIPT}
 ${FEEDBACK_CLIENT_SCRIPT}
 </script>
     <script>${UI_REQUEST_CLIENT_SCRIPT}${input.appearance ? DEVICE_PREFERENCES_CLIENT_SCRIPT : ""}</script>${appearanceClientTag(input.appearance)}
-    <script>${SIDE_LINKS_SCRIPT}${homeToolKeysScript()}${SIDE_VIEW}((${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})(), (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}));</script>${knowledgeClientTag()}`,
+    <script>${SIDE_LINKS_SCRIPT}${homeToolKeysScript(homePluginKeys(directory))}${SIDE_VIEW}((${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})(), (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}));</script>${knowledgeClientTag()}`,
   });
 }
 
@@ -108,9 +100,7 @@ ${FEEDBACK_CLIENT_SCRIPT}
  */
 function renderSideEnableDocument(input: SideViewDocumentInput, directory: PluginDirectory): string | null {
   if (input.projectId !== PERSONAL_SPACE_PROJECT_ID) return null;
-  // A built-in that has never been enabled here has no running directory entry yet.
-  const entry = directory.find(entry => entry.plugin_id === input.projectPluginId)
-    ?? pluginDirectoryFor().find(entry => entry.plugin_id === input.projectPluginId);
+  const entry = directory.find(entry => entry.plugin_id === input.projectPluginId);
   if (!entry || input.enabled.includes(entry.plugin_id)
     || !entry.ui.views.some(view => view.slot === "side" && view.view_id === input.viewId && view.keys)) return null;
   const view = sideEntries([entry.plugin_id], [entry]).find(side => side.view_id === input.viewId);
@@ -125,7 +115,7 @@ function renderSideEnableDocument(input: SideViewDocumentInput, directory: Plugi
       <div class="side-enable-actions"><button class="mw-btn mw-btn--primary" type="button" data-side-enable-confirm>${escapeHtml(input.translate("workbench.side-view.enable-confirm"))}</button></div>
       <p class="side-enable-error" role="alert" data-side-enable-error hidden></p></main>
     <script>${UI_REQUEST_CLIENT_SCRIPT}</script>
-    <script>${homeToolKeysScript()}${SIDE_ENABLE}(${space}, ${id});</script>`,
+    <script>${homeToolKeysScript(homePluginKeys(directory))}${SIDE_ENABLE}(${space}, ${id});</script>`,
   });
 }
 

@@ -22,6 +22,8 @@ An install is keyed by its manifest UUID. The installation record selects the ap
 
 ## 一次典型调用
 
+预装时，安装记录记下还没有写入同意账本的默认项。写入失败后，下次启动只重试同一份安装仍声明的待办。撤回仍有效，换包和卸载清除旧待办，本人重新安装不会继承它们。
+
 PluginRuntime 使用注入的 repository 和 executor；启动或恢复产生新的 grant context，失败和卸载撤销旧 context。SQLite repository 保存安装事实，private storage 按安装 ID 隔离 opaque string 数据。
 
 ## 从哪里读代码

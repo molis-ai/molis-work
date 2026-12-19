@@ -318,8 +318,8 @@ export class PermissionConsentLedger implements PluginConsentLedger {
 /**
  * The installation record and grants are already saved when this runs. Project installs and the Home consent ledger can be in
  * different databases, so they share no atomic transaction: a ledger failure propagates unchanged and leaves the installation
- * saved without the missing consents. An unavailable Home ledger can therefore fail startup; the next supervisor replay retries
- * the install and the missing ledger writes. This does not roll back the install or grant consent after a failed ledger write.
+ * saved without the missing consents. An ordinary install retries on supervisor replay. A preinstallation marks the outstanding
+ * defaults on its own row before writing. The next reconciliation retries only those defaults through the same ledger rules.
  * A Runtime intentionally composed without a ledger records none.
  */
 export function recordInstallConsents(ledger: PluginConsentLedger | undefined, record: PluginInstanceRecord, grantedBy: PluginConsentGranter, grants: readonly PluginConsentGrant[], at: string): void {

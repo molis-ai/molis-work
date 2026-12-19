@@ -1,5 +1,5 @@
 import { resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
-import { hasStoredPackage } from "./installed-release.js";
+import { hasPackage } from "./installed-release.js";
 import { assertStageInstallation, installedStageIdentity, installedStagePath } from "./installed-stage-identity.js";
 import { ActionError, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TEXT_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -183,7 +183,8 @@ interface DiscoveredDynamicSettingsView extends DynamicPluginSettingsNavItem {
   readonly platform: PluginPlatform;
   readonly dataAction?: ActionDefinition;
   readonly localePacks: PluginLocaleReader | null;
-  readonly hasClient: boolean;
+  /** Whether its package ships a page script; asked only of the settings page that opens (a preinstalled package's is hashed on first ask). */
+  readonly hasClient: () => boolean;
 }
 
 type DiscoveredDynamicSettingsPlugin = DiscoveredDynamicSettingsEntries | DiscoveredDynamicSettingsView;
@@ -271,7 +272,7 @@ async function runningSettingsPlugins(store: LocalProjectDatabase, projectId: st
     platform: PluginPlatform,
     current: () => PluginInstanceRecord | null,
     localePacks: PluginLocaleReader | null,
-    hasClient: boolean,
+    hasClient: () => boolean,
   ) => {
     if (!manifest) return;
     const resolve = manifestWordResolver(localePacks, locale);
@@ -337,9 +338,8 @@ async function runningSettingsPlugins(store: LocalProjectDatabase, projectId: st
       const scope: "home" | "project" = manifest.runtime?.scope === "home" ? "home" : "project";
       if (!shownInProject(record.plugin_id, scope)) continue;
       registered.add(record.install_id);
-      const release = hasStoredPackage(record) ? installedHost?.releaseFor(record.plugin_id) : undefined;
       const localePacks = installationText(record, homeDirectory);
-      const hasClient = Boolean(release?.packaged.code?.clientSha256);
+      const hasClient = () => hasPackage(record) && Boolean(installedHost?.releaseFor(record.plugin_id)?.packaged.code?.clientSha256);
       register(manifest, scope, record, platform, () => platform.runtime.get(record.install_id), localePacks, hasClient);
     }
   }
@@ -503,9 +503,7 @@ async function findInactiveSettingsPlugin(
   const projectParticipation = contextProject ? await composition.withCatalog({ homeDirectory }, catalog => {
     const shown = new Set(catalog.projectPluginMembershipWithRevision(contextProject.project_id).plugins);
     const disabled = new Set(catalog.disabledPartitionPlugins(contextProject.project_id));
-    const removed = new Set(declarations
-      .filter(entry => entry.manifest && catalog.wasProjectPluginRemoved(contextProject.project_id, entry.manifest.plugin_uuid))
-      .map(entry => entry.manifest!.plugin_uuid));
+    const removed = new Set(catalog.projectPluginRemovals(contextProject.project_id));
     return { shown, disabled, removed };
   }).catch(() => null) : null;
   for (const entry of declarations) {
@@ -732,7 +730,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       ? molisWorkHostProjectReference({ databasePath: effectiveContextProject.database_path, projectId: effectiveContextProject.project_id })
       : undefined;
     const panel = runtimePanelView(target.platform, { manifest: target.manifest }, "settings", target.view.view_id);
-    if (!panel || panel.owner.install_id !== target.record.install_id || panel.owner.packaged && !target.hasClient)
+    if (!panel || panel.owner.install_id !== target.record.install_id || panel.owner.packaged && !target.hasClient())
       throw new ActionError("actions.provider_changed", "Settings page unavailable", { text_key: "workbench.web.error.plugin-settings-changed" });
     const { owner, mount } = panel;
     owner.assertCurrent();

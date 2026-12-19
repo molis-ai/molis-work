@@ -28,8 +28,7 @@ import { assertSecretStoreWritable } from "@molis-ai/molis-work-storage";
 import { hostLog } from "../host-log.js";
 import { connectorMcpProviderId } from "../local-provider-permissions.js";
 import { type IntegrationRegistry, type McpServiceOwner, homeIntegrationRegistry } from "../integration-registry.js";
-import { PLATFORM_PLUGIN_REGISTRATIONS } from "../plugin-registry.js";
-import { isPreinstalledRecord } from "../preinstalled-packages.js";
+import { PREINSTALLED_LIST, isPreinstalledRecord } from "../preinstalled-packages.js";
 import { withReadOnlyHomePluginStore } from "../home-plugin-store.js";
 import { readPluginRuntimeRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { PRODUCT_VERSION } from "../product-version.js";
@@ -196,7 +195,7 @@ export function productMcpClientEligible(serviceId: string, owner: McpServiceOwn
 function originalMcpClient(serviceId: string, plugin: string, declaration: string): boolean {
   if (!originalMcpContributions) {
     const contributions = new Map<string, OriginalMcpContribution>();
-    for (const { manifest } of PLATFORM_PLUGIN_REGISTRATIONS) for (const service of manifest.connection_services ?? []) {
+    for (const { manifest } of PREINSTALLED_LIST) for (const service of manifest.connection_services ?? []) {
       const method = service.auth.methods.find(declaredMcpMethod);
       if (method) contributions.set(service.service_id, { plugin_id: manifest.plugin_uuid,
         declaration: mcpDeclarationFingerprint(method) });

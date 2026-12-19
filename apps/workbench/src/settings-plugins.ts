@@ -33,6 +33,7 @@ export function renderPluginTrustSettings({ projectId, chevron, kinds }: { readT
       <div class="mw-settings-section__block plugin-trust-bundled" data-plugin-trust-bundled hidden></div>
       <div class="plugin-trust-preview" data-plugin-trust-preview hidden></div>`,
       renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.settings-plugins.choose-package"), attrs: { "data-plugin-trust-choose": true } }))}
+    <div data-plugin-trust-restore hidden>${section("restore", "workbench.settings-plugins.restorable", list("choices"))}</div>
     ${section("list", "workbench.settings-plugins.installed-plugins", `<p class="mw-settings-section__note" data-plugin-trust-unknown hidden>${uiText("workbench.settings-plugins.personal-space-unknown")}</p>${list("list")}`)}
     ${section("home", "workbench.settings-plugins.plugins-personal-space", `<p class="mw-settings-section__note">${uiText("workbench.settings-plugins.personal-space-scope")}</p>${list("home")}`)}
     <template data-plugin-trust-network>${icon("network")}</template>

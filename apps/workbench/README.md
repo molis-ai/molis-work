@@ -52,7 +52,7 @@ Goal 后台刷新由工作台判断实际正文及祖先窗格的可见性，Goa
 
 ## 本地开发
 
-内置同步集合只在 `BUILTIN_PLUGIN_CATALOG` 登记。Module 项目内容用 `project-sections` 描述符列出公开 owner 身份、资产种类和技术日志命名，不在工作台导入 Module 实现；Host 在既有项目库组合根解析 owner 定义，调用公共 Storage 的事务组装。声明与发现本身不打开库、不授予同步权限。
+插件在自己的 Manifest 中声明同步集合。Module 项目内容用 `project-sections` 描述符列出公开 owner 身份、资产种类和技术日志命名，不在工作台导入 Module 实现；Host 在既有项目库组合根解析 owner 定义，调用公共 Storage 的事务组装。声明与发现本身不打开库、不授予同步权限。
 
 共享控件与交互按[设计指南](../../docs/design/DESIGN.md)选择。改动共享部件先对照 `/__ui/catalog`，达标的通用变体补到[组件板](../../tooling/design-board/README.md)。
 
@@ -133,10 +133,10 @@ Skill 编辑保存即生效（决定 70）：表单的改动只在页面里，�
   - Goal Frame 跨窗口同步只改变相机、块与展开状态没变时，保留正在交互的块和已加载正文，不重复读取 owner；删除或换引用、版本时仍更新并使旧手势失效。安全边界回归见 `tests/security-invariants-pane-messages.test.ts`。
   - 插件市场从 Host 重读项目成员；既有 `molis-work:plugins-changed` 使这份投影失效，过期读取不覆盖新事实。后台命令停止失败通过共同 UiRequest 显示拒绝、结果未知与可复制的诊断编号，不自动重试；真实命令状态及 Coding 的持久投影仍归它们的 owner。列表、任务卡和事件卡共享本页的进行中尝试，重绘不再次提交；成功后的新读取接回 owner 当前命令，不能仅比较命令数量缓存旧参数；停止反馈用公开 Runtime 端口控制隔离子进程，不调用模型。
   - chooser 和插件切换后的 attention 回答只交给原地址与 surface；切换释放旧读取，迟到成功、404 和连接失败不更新新上下文或关闭新订阅。Home 的完整性重试沿同一读取，不另加轮询。
-  - 导航与区域从 Manifest 派生（`BUILTIN_PLUGIN_CATALOG`），不按插件名写分支。
+  - 导航与区域从宿主提供的已安装 Manifest 派生，不按插件名写分支。
   - 公开入口 `src/index.ts` 不转出任何 `@molis-ai/molis-work-plugin-*` 包的名字（含经 `browser-assets` 转出的），没有 `export *`（含 `export type *`、`export * as`）：新增的 helper 不会自动变成公开面，宿主与测试要插件的名字就从该插件的公开入口取。没有文本使用者、只因宿主的声明文件生成必须点名而留在入口的类型只有 `ChooserArrival`、`ProjectSettingsFoldId`、`SideViewDocumentInput` 三个（`tests/workbench-entry-exports.test.ts` 的 RAC-1115 钉住，多一个就要在那里写理由）。平台成果的绘制（`artifactWorkbench`）与工作台自己的目录是工作台的东西，不算转出。
   - 终端用 xterm 的命名空间导入并兼容 default 导出，两种打包形态都能加载；终端的请求走共同 UiRequest，不直接 `fetch`。改 `src/terminal/` 加跑 `node scripts/run-tests.mjs tests/page-terminal.test.ts tests/desktop-tui.test.ts`。
-  - 内置 build 只在各包 `src/registration.ts` 绑定一次：`registration` 只有 Manifest 与工厂（`create`、`package_name`、`factory_export`），同文件的 `workbench` 是插件自己的页面入口（排序、贡献、自己的样式表和页面模块地址）。插件标识来自 Manifest。框内只加载自己的页面模块，编辑器等依赖随模块打包。`builtin-plugins.ts` 的 `BUILTIN_PLUGIN_CATALOG` 由 `node scripts/generate-plugin-registry.mjs` 把两者按包名顺序拼成条目生成，不手改（`pnpm health:check` 跑它的 `--check`），宿主加载时 `catalogProblems`（`apps/local-host/src/plugin-registry.ts`）自检重复的 id 以及指向构建外插件的 `enable_with` 依赖；搜索行与记录行按 Manifest `ui.search_row`/`ui.record_row`、特化样式按 `ui.style_features` 派生（对内置、创作台与已安装插件一视同仁，第 113 批 B1），每个插件仅加载自身客户端包与样式表（`C-10` 独立 `srcdoc` 帧隔离，旧 `ui.embedded_plugins` 跨插件 HTML/客户端注入已彻底移除）。哪些插件是个人插件、连带什么、项目显示哪些，都是宿主的事实：它写在页面视图的 `shown_plugins` 与 `plugin_directory` 各项的 `personal`、`companions` 上，外壳只读这些（W5-02 B1）；没有宿主画页面的测试用 `tests/fixtures/host-plugin-facts.ts` 拿同样的事实。构建期装配第 44B 批起已没有（`tests/builtin-plugin-assembly-gate.test.ts` 的 `APPROVED_BUILD_TIME_EXCEPTIONS` 为空）；内置插件只走 Plugin Runtime 装配，但仍在自己的 `registration` 登记一条（该测试要求每个 Runtime 装配的 id 都有目录条目），所以目录本身不是例外名单；`plugin-catalog.ts` 和 `plugin-workbench.ts` 派生外壳的投影（导航、资源），不派生平台事实。资源 order 保持 CSS 与客户端初始化顺序，不改变 Manifest 的导航 order。公共动作发现与授权仍归 Kernel/Host。
+  - 内置 build 只在各包 `src/registration.ts` 绑定一次：`registration` 只有 Manifest 与工厂（`create`、`package_name`、`factory_export`），同文件的 `workbench` 是插件自己的页面入口（排序、贡献、自己的样式表和页面模块地址）。插件标识来自 Manifest。框内只加载自己的页面模块，编辑器等依赖随模块打包。构建脚本读取各包的声明，生成预装清单和标准包。宿主核对重复标识和指向构建外插件的 `enable_with` 依赖；搜索行与记录行按 Manifest `ui.search_row`/`ui.record_row`、特化样式按 `ui.style_features` 派生（对内置、创作台与已安装插件一视同仁，第 113 批 B1），每个插件仅加载自身客户端包与样式表（`C-10` 独立 `srcdoc` 帧隔离，旧 `ui.embedded_plugins` 跨插件 HTML/客户端注入已彻底移除）。哪些插件是个人插件、连带什么、项目显示哪些，都是宿主的事实：它写在页面视图的 `shown_plugins` 与 `plugin_directory` 各项的 `personal`、`companions` 上，外壳只读这些（W5-02 B1）；没有宿主画页面的测试用 `tests/fixtures/host-plugin-facts.ts` 拿同样的事实。构建期装配第 44B 批起已没有（`tests/builtin-plugin-assembly-gate.test.ts` 的 `APPROVED_BUILD_TIME_EXCEPTIONS` 为空）；内置插件只走 Plugin Runtime 装配，但仍在自己的 `registration` 登记一条（该测试要求每个 Runtime 装配的 id 都有目录条目），所以目录本身不是例外名单；`plugin-catalog.ts` 和 `plugin-workbench.ts` 派生外壳的投影（导航、资源），不派生平台事实。资源 order 保持 CSS 与客户端初始化顺序，不改变 Manifest 的导航 order。公共动作发现与授权仍归 Kernel/Host。
   - 插件的提示词正文与方法正文随插件定义（`PluginDefinition` 的 `prompt_bodies`、`agent_skills`、`methods`）走，不在 `registration` 上；Manifest 只写声明（PG-051）。
   - 界面文字用稳定键，中/英/日三语（`zh`/`en`/`ja`）词包齐全，`pnpm health:check` 失败时按上节「界面文字」定位；控件只用 design-system，不引入系统弹窗或原生下拉。
   - `development: true` 只标明隔离预览，不能当作真实团队接通的证明。

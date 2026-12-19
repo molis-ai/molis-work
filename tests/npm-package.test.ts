@@ -10,7 +10,8 @@ import { fileIndex, headingAnchors, markdownLinks, readMarkdown } from "../scrip
 const exec = promisify(execFile);
 
 test("npm staging packs workspace assets without host binaries or modifying the source manifest", async () => {
-  const { createMolisWorkNpmPackageDirectory } = await import("@molis-ai/molis-work-app-local-host");
+  const { createMolisWorkNpmPackageDirectory, PREINSTALLED_LIST } = await import("@molis-ai/molis-work-app-local-host");
+  const { SHIPPED_REGISTRATIONS } = await import("./fixtures/shipped-registrations.js");
   const temporary = await mkdtemp(path.join(tmpdir(), "molis-work-npm-package-test-"));
   const source = process.cwd();
   const manifestBefore = await readFile(path.join(source, "package.json"));
@@ -38,25 +39,55 @@ test("npm staging packs workspace assets without host binaries or modifying the 
     assert.deepEqual(await readFile(path.join(output, "package.json")), published);
     const { stdout } = await exec("npm", ["pack", "--ignore-scripts", "--json", "--cache", path.join(temporary, "cache")], { cwd: output, maxBuffer: 8 * 1024 * 1024 });
     const [packed] = JSON.parse(stdout);
+    console.info("Packed Molis Work release (bytes)", { archive: packed.size, unpacked: packed.unpackedSize });
     const license = await readFile(path.join(source, "LICENSE"), "utf8");
     const packedLicense = async (prefix: string) => (await exec("tar", ["-xOf", path.join(output, packed.filename), `package/${prefix}LICENSE`])).stdout;
     assert.equal(await packedLicense(""), license); // CSL-03: read the actual npm archive, not only staging.
     const files = new Set<string>(packed.files.map((file: { path: string }) => file.path));
-    // QEA-68: the actual archive carries the YouTube channel tools inside the RSS service of the official integrations package (44B folded the youtube package in; D5-07 the RSS package into the catalog),
-    // without a retired factory or manifest of their own.
-    assert.ok(files.has("node_modules/@molis-ai/molis-work-integration-catalog/dist/services/rss/youtube-channel.js"));
+    // QEA-68: the actual archive ships the RSS channel reader inside its standard package.
+    const release = "node_modules/@molis-ai/molis-work-app-local-host/dist/preinstalled-plugins";
+    assert.ok(files.has(`${release}/preinstalled.json`));
+    assert.ok(SHIPPED_REGISTRATIONS.some(plugin => plugin.package_name === "@molis-ai/molis-work-plugin-goals"));
+    for (const name of new Set(SHIPPED_REGISTRATIONS.map(plugin => plugin.package_name))) {
+      assert.equal(packed.bundled.includes(name), false, name);
+      assert.equal([...files].some(file => file.startsWith(`node_modules/${name}/`)), false, name);
+    }
     assert.equal([...files].some(file => file.startsWith("node_modules/@molis-ai/molis-work-integration-youtube/")), false);
     assert.equal(packed.bundled.includes("@molis-ai/molis-work-integration-web-query"), false);
     assert.equal([...files].some(file => file.startsWith("node_modules/@molis-ai/molis-work-integration-web-query/")), false);
     const extracted = path.join(temporary, "extracted");
     await mkdir(extracted);
     await exec("tar", ["-xf", path.join(output, packed.filename), "-C", extracted]);
+    // npm 11.12.1 redacts UUIDs even in the JSON list of paths. Read the index and every plugin by its real path in the archive.
+    const built = path.join(source, "apps/local-host/dist/preinstalled-plugins");
+    const shippedRoot = path.join(extracted, "package", release);
+    const shippedIndex = await readFile(path.join(shippedRoot, "preinstalled.json"));
+    assert.ok(shippedIndex.equals(await readFile(path.join(built, "preinstalled.json"))), "the archive must ship the exact release index");
+    for (const entry of PREINSTALLED_LIST) {
+      const folder = `${entry.plugin_uuid}/${entry.package_digest}`;
+      for (const file of ["manifest.json", "index.mjs"]) {
+        const from = await readFile(path.join(built, folder, file));
+        const shipped = await readFile(path.join(shippedRoot, folder, file));
+        assert.ok(shipped.equals(from), `${folder}/${file} must ship byte for byte`);
+      }
+    }
     const { stdout: channelResult } = await exec(process.execPath, ["--input-type=module", "--eval", `
-      const channel = await import('@molis-ai/molis-work-integration-catalog');
+      import { readFileSync } from 'node:fs';
+      const directory = './${release}';
+      const { plugins } = JSON.parse(readFileSync(directory + '/preinstalled.json', 'utf8'));
+      const matches = plugins.filter(entry => entry.manifest.integrations?.some(source => source.integration_id === 'youtube-channel'));
+      if (matches.length !== 1) throw new Error("Expected a single channel reader");
+      const [entry] = matches;
+      const channel = await import(directory + '/' + entry.plugin_uuid + '/' + entry.package_digest + '/index.mjs');
+      const activation = await channel.default.start();
+      const { channel_id: id } = await activation.sources['youtube-channel']({}).normalize({
+        channel_id: 'https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv'
+      });
+      const source = entry.manifest.integrations.find(source => source.integration_id === 'youtube-channel');
       console.log(JSON.stringify({
-        id: channel.normalizeYouTubeChannelId('https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv'),
-        url: channel.youtubeChannelFeedUrl('UCabcdefghijklmnopqrstuv'),
-        retired: 'createYoutubeIntegrationPlugin' in channel || 'youtubeIntegrationManifest' in channel
+        id, url: source.setup.target.url_template.replace('{channel_id}', id),
+        retired: 'createYoutubeIntegrationPlugin' in channel || 'youtubeIntegrationManifest' in channel ||
+          plugins.some(plugin => plugin.manifest.connection_services?.some(service => service.service_id === 'youtube'))
       }));
     `], { cwd: path.join(extracted, "package") });
     assert.deepEqual(JSON.parse(channelResult), {
@@ -130,7 +161,6 @@ test("npm staging packs workspace assets without host binaries or modifying the 
         );
       }
     }
-    assert.ok(packed.bundled.includes("@molis-ai/molis-work-plugin-goals"));
     for (const name of packed.bundled) {
       const metadata = JSON.parse(await readFile(path.join(output, "node_modules", name, "package.json"), "utf8"));
       if (name.startsWith("@molis-ai/molis-work-")) {

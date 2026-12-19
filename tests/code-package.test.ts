@@ -49,10 +49,13 @@ const refused = (run: () => unknown, detail: RegExp) => assert.throws(run, (erro
   error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.text_key === "common.error.invalid" && detail.test(JSON.stringify({ message: error.message, details: error.details })));
 
 test("a code package is read into its Manifest, its code and its page, exactly as shipped", () => {
-  const read = readCodePackage(payload({ [PLUGIN_PACKAGE_FILES.entry]: "export default {};\n", [PLUGIN_PACKAGE_FILES.client]: "export default () => {};\n" }));
+  const read = readCodePackage(payload({ [PLUGIN_PACKAGE_FILES.entry]: "export default {};\n", [PLUGIN_PACKAGE_FILES.client]: "export default () => {};\n",
+    [PLUGIN_PACKAGE_FILES.style]: ".counter{color:red}\n" }));
   assert.equal(read.manifest.plugin_uuid, PLUGIN);
   assert.equal(Buffer.from(read.code).toString(), "export default {};\n");
   assert.equal(Buffer.from(read.client!).toString(), "export default () => {};\n");
+  assert.equal(Buffer.from(read.style!).toString(), ".counter{color:red}\n", "its page's stylesheet, as shipped (129-6 ④a)");
+  assert.equal(readCodePackage(payload({ [PLUGIN_PACKAGE_FILES.entry]: "export default {};\n" })).style, undefined, "the stylesheet is optional");
   assert.equal("permissions" in read, false, "the package adds nothing to what its Manifest declares");
 });
 
@@ -65,6 +68,10 @@ test("a code package holding a file its format has no place for, a different man
   refused(() => readCodePackage(shipped), /manifest\.json/);
   refused(() => readCodePackage(payload({ [PLUGIN_PACKAGE_FILES.entry]: "" })), /index\.mjs/);
   refused(() => readCodePackage(payload({ ...entry, [PLUGIN_PACKAGE_FILES.client]: "" })), /client\.mjs/);
+  refused(() => readCodePackage(payload({ ...entry, [PLUGIN_PACKAGE_FILES.style]: "" })), /client\.css/);
+  const latin1 = payload(entry);
+  latin1.files.push({ path: PLUGIN_PACKAGE_FILES.style, content_base64: Buffer.from([0x2e, 0x61, 0xff, 0x7b, 0x7d]).toString("base64") });
+  refused(() => readCodePackage(latin1), /client\.css/);
 });
 
 let home: string;

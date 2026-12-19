@@ -774,9 +774,8 @@ export interface PluginPackageExport {
 - **页面入口**：能力包页的 `POST /api/kit/package-export`（项目里是 `/projects/<id>/api/kit/…`，见第 10 节）。
   - 宿主受保护入口，只认本人，拒插件页面（`pluginPageRequest`）；能力包页的其余动作同在 `/api/kit/` 下。
   - 「导出这个包」在页面里把动作的回答放进能力包文件再存盘；不另开下载路由。
-- **拒绝**：`plugin.export_unavailable`，`details.reason` 三种：
-  - `host_build`：随宿主构建的内置插件，没有可分发的包，只带引用；
-  - `not_content_package`：带运行代码的应用包，只带引用；
+- **拒绝**：`plugin.export_unavailable`，`details.reason` 两种：
+  - `not_content_package`：带运行代码的应用包，只带引用；预装的与本人装的一样（129-6 ⑤a，原来预装插件另答 `host_build`，已删）；
   - `package_missing`：留存的包读不到或验签不过。
 - 内容包白名单不加键。
 

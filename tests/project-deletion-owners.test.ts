@@ -1,3 +1,4 @@
+import { installTestRelease } from "./fixtures/plugin-installations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
@@ -23,6 +24,7 @@ import { FUNCTIONS_STORE_BASELINE, createFunctionsService } from "@molis-ai/moli
 async function withHome<T>(run: (env: { home: string; catalog: Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>; gone: string; kept: string }) => Promise<T>): Promise<T> {
   const directory = await mkdtemp(join(tmpdir(), "molis-project-deletion-"));
   const home = join(directory, "home");
+  installTestRelease(home);
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   try {
     const gone = (await catalog.createProject({ display_name: "要删除的项目", actor_id: "test-user" })).project_id;

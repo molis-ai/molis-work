@@ -18,9 +18,8 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { currentPluginInvocation, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { checkedSourcePresentation, checkedSourcePresentationInput, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { isPreinstalledDefinition } from "./preinstalled-packages.js";
-import { builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
-import { preinstalledIcons, preinstalledRelease } from "./preinstalled-packages.js";
+import { builtinPluginByManifestId } from "./plugin-registry.js";
+import { PREINSTALLED_LIST, isPreinstalledDefinition, preinstalledIcons, preinstalledRelease } from "./preinstalled-packages.js";
 import { openPersonalPlugins } from "./home-side.js";
 import { installedAuthPins } from "./connectors/install-auth.js";
 import { HomeServices } from "./connectors/service-records.js";
@@ -396,7 +395,7 @@ let builtinDeclarations: IntegrationDeclarations | undefined;
 export function builtinIntegrationDeclarations(): IntegrationDeclarationsView & Pick<IntegrationDeclarations, "assertFree"> {
   if (!builtinDeclarations) {
     const declarations = new IntegrationDeclarations(HOST_CORE_CONNECTION_SERVICES);
-    for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) {
+    for (const entry of PREINSTALLED_LIST) {
       const { manifest } = entry;
       if (!hasIntegrationDeclarations(manifest)) continue;
       // The listed package's own words, read from the package as any installation's are.

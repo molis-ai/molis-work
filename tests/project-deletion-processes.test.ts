@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -39,6 +40,13 @@ async function assertDeferred(home: string, ownerId: string, recorded?: string |
     if (recorded !== undefined) assert.equal(recorded, error.message, "the receipt records this owner's deferral");
     return true;
   });
+}
+/** Compare the full snapshots, including bytes, without writing database contents to the CI log on failure. */
+function assertUnchanged(home: string, before: ReturnType<typeof homeBusinessTree>, message: string) {
+  const after = homeBusinessTree(home);
+  const paths = new Set([...Object.keys(before), ...Object.keys(after)]);
+  const changed = [...paths].filter(file => !isDeepStrictEqual(before[file], after[file]));
+  assert.deepEqual(changed, [], message);
 }
 function recorder(id: string) {
   const calls: string[] = [];
@@ -135,7 +143,7 @@ test("RAC-105-A-09: a forwarding stdio with no resident refuses binding and dele
   const deleted = await call("molis_work_v1_project_delete", { project_id: project.project_id, delete_confirmed: true, idempotency_key: "mcp-forwarding-delete" });
   assert.equal(deleted.isError, true, deleted.content[0]?.text);
   assert.match(deleted.content[0]?.text ?? "", /actions.service_unavailable/);
-  assert.deepEqual(homeBusinessTree(home), before, "the forwarding entry has no local Catalog or business fallback");
+  assertUnchanged(home, before, "the forwarding entry has no local Catalog or business fallback");
   assert.equal(existsSync(project.database_path), true);
   assert.deepEqual((await withCatalog({ homeDirectory: home }, catalog => catalog.listRuntimeContextBindings())), []);
   assert.deepEqual((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())), []);
@@ -153,9 +161,9 @@ test("RAC-105-A-07: a real SDK owner refuses Host and Catalog startup; after rel
   t.after(async () => { await held.release(); await host?.close(); });
   const before = homeBusinessTree(home);
   assert.throws(() => { host = new MolisWorkLocalHost({ homeDirectory: home }); }, { code: "storage.owner.busy" });
-  assert.deepEqual(homeBusinessTree(home), before, "a refused Host initializes no business owner");
+  assertUnchanged(home, before, "a refused Host initializes no business owner");
   await assert.rejects(openMolisWorkProjectCatalog({ homeDirectory: home }), { code: "storage.owner.busy" });
-  assert.deepEqual(homeBusinessTree(home), before, "the refused standalone Catalog changes no Home business bytes");
+  assertUnchanged(home, before, "the refused standalone Catalog changes no Home business bytes");
   await held.release();
 
   const deferred = (await withCatalog({ homeDirectory: home }, catalog => catalog.deleteProject(deletion(gone))));
@@ -247,7 +255,7 @@ for (const entry of ["unknown", "technical-link"] as const) test(`RAC-105-A-07: 
       await assertDeferred(home, "memory");
     }
     else await assert.rejects(projectDeletedHooksFor(home).ready(), { code: "storage.owner.invalid" });
-    assert.deepEqual(homeBusinessTree(home), before);
+    assertUnchanged(home, before, "checking runtime ownership leaves every business file unchanged");
     assert.ok(ledger.marker("web-user", marker), "an unresolved runtime never clears ledger history");
     assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.getProject(project.project_id))).project_id, project.project_id);
   } finally { rmSync(file, { force: true }); ledger.close(); await host.close(); }

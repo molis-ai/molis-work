@@ -1,3 +1,4 @@
+import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
 import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -83,7 +84,8 @@ export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view",
   const { state, directory } = await readProjectUi(context);
   const enabled = await shownPlugins(projectId), routePrefix = projectRoutePrefix(options);
   const html = workbenchRenderer.renderSideViewDocument({ projectPluginId: decodeURIComponent(sideView[1]!), viewId: decodeURIComponent(sideView[2]!),
-    projectId, routePrefix, enabled, controlToken, directory,
+    projectId, routePrefix, enabled, controlToken,
+    directory: mergePluginDirectories(directory, pagePluginDirectory(context.serverOptions.homeDirectory)),
     resolve(view) {
       const platform = projectPluginPlatform(state, view.plugin_id), manifest = platform?.supervisor.manifest(view.plugin_id);
       const bound = manifest && runtimePanelView(platform, { manifest }, "side", view.view_id);
@@ -188,9 +190,8 @@ export const projectWriteCheckersRoute: WebRoute<ProjectRuntimeContext> = { id: 
 
 /** The project's installed packages: their pages and calls, each to the package's own sandboxed process (47-1: the platform's). */
 export const installedPluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "installed-plugins", handle: ({ request, response, url, store, options, serverOptions, pluginServices, pluginPorts, composition, controlToken }) =>
-  handleInstalledPluginHttp(request, response, url, { store, artifacts: pluginPorts.artifacts, processItems: pluginPorts.processItems, projectId: options.projectId, homeDirectory: serverOptions.homeDirectory,
-    routePrefix: projectRoutePrefix(options), accountRegistration: composition.accountRegistration, pageCsp: composition.PAGE_CSP, actorId: LOCAL_PERSON_ACTOR_ID, actions: pluginServices.actions,
-    ...(pluginServices.dependencyCheck ? { dependencyCheck: pluginServices.dependencyCheck } : {}) }, controlToken) };
+  handleInstalledPluginHttp(request, response, url, { ...pluginServices, store, artifacts: pluginPorts.artifacts, processItems: pluginPorts.processItems, projectId: options.projectId, homeDirectory: serverOptions.homeDirectory,
+    routePrefix: projectRoutePrefix(options), accountRegistration: composition.accountRegistration, pageCsp: composition.PAGE_CSP, actorId: LOCAL_PERSON_ACTOR_ID }, controlToken) };
 
 /**
  * Project routes use the installation's declaration and the same partition switch as its actions.

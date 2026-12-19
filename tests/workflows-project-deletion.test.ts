@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { installTestRelease } from "./fixtures/plugin-installations.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -84,6 +85,7 @@ test("W5-01-WORKFLOWS-09 a project deleted while its Workflows plugin runs loses
 test("W5-01-WORKFLOWS-09 with no Plugin Runtime in the process the same step clears the deleted project's workflows and runs and leaves the other project's", async t => {
   const directory = await mkdtemp(join(tmpdir(), "workflows-project-deletion-"));
   const home = join(directory, "home");
+  installTestRelease(home);
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   t.after(async () => { catalog.close(); await rm(directory, { recursive: true, force: true }); });
   const gone = (await catalog.createProject({ display_name: "要删除的项目", actor_id: "test-user" })).project_id;

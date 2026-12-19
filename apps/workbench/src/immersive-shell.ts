@@ -2,7 +2,7 @@ import { PLUGIN_MARKET_CATEGORIES, type PluginMarketCategory } from "@molis-ai/m
 import { UI_VIEW_GROUPS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { listArg, t as uiText, icon as glyph, renderButton, renderMenuItem, renderPluginIconImg, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPluginEventRecovery } from "./plugin-event-recovery.js";
-import { builtinPluginDirectory, extendPluginIds, hostSurfaceEntries, islandEntries, pluginMarketCards, railEntries, pluginStageSummaries, type PluginMarketCard } from "./plugin-catalog.js";
+import { extendPluginIds, hostSurfaceEntries, islandEntries, pluginMarketCards, railEntries, pluginStageSummaries, type PluginMarketCard } from "./plugin-catalog.js";
 import type { PluginDirectory } from "./plugin-directory.js";
 import { renderBarCircles, renderToggleGroup } from "@molis-ai/molis-work-design-system";
 import { renderAssistantDock } from "./assistant-dock.js";
@@ -97,7 +97,7 @@ function dependentPlugins(id: string, members: ReadonlySet<string> | readonly st
 export function renderPluginRail(
   primitives: ImmersiveShellPrimitives,
   enabled: readonly string[],
-  directory: PluginDirectory = builtinPluginDirectory(),
+  directory: PluginDirectory = [],
   canManagePlugins = true,
   pinned?: readonly string[],
 ): string {
@@ -200,7 +200,7 @@ export function renderPluginRail(
  * 「全部插件」 and 「自己做一个」, the two ways to get more plugins, at the foot of the plugin panel. The group keeps
  * `data-global-menu`, which the client finds them by.
  */
-export function renderPickerExtend(_primitives: ImmersiveShellPrimitives, enabled: readonly string[], hostSurfaces = false, directory = builtinPluginDirectory()): string {
+export function renderPickerExtend(_primitives: ImmersiveShellPrimitives, enabled: readonly string[], hostSurfaces = false, directory: PluginDirectory = []): string {
   const row = (plugin: { id: string; surface: string; label: string; glyph: PluginIconName }, suffix = "") =>
     renderMenuItem({ label: plugin.label, iconName: plugin.glyph, attrs: { "data-plugin-id": plugin.id, "data-work-surface-open": plugin.surface, role: false } })
       .replace(/<\/button>$/, `${suffix}</button>`);
@@ -319,7 +319,7 @@ const MARKET_CATEGORY_TITLES = {
   automate: "workbench.immersive-shell.category-automate",
 } as const satisfies Record<PluginMarketCategory, string>;
 
-export function renderPluginMarket(primitives: ImmersiveShellPrimitives, directory: PluginDirectory = builtinPluginDirectory()): string {
+export function renderPluginMarket(primitives: ImmersiveShellPrimitives, directory: PluginDirectory = []): string {
   const { readText, icon, escapeHtml } = primitives;
   // Sites a Plugin says it uses in the side panel browser are read before it is added (specs/archive/side-panel D16).
   const sites = (plugin: { sites: readonly string[] }) => plugin.sites.length

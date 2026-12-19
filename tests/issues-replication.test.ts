@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import {openIssuesSyncStore} from "./fixtures/plugin-sync-stores.js";
 import assert from "node:assert/strict";
 // Exercise the public owner and shared discovery without a plugin-specific Host assembly path.
@@ -9,7 +10,6 @@ import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-s
 import { type AggregateReplicaContext } from "@molis-ai/molis-work-module-sync-replication";
 import type { SyncEvent } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import {issuesManifest} from "@molis-ai/molis-work-plugin-issues";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 
 const caller = {
   actor_id: "alice", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
@@ -17,7 +17,7 @@ const caller = {
 };
 
 test("Issue declares its owner projection and Runtime collection instead of a private database opener", () => {
- const entry=BUILTIN_PLUGIN_CATALOG.find(row=>row.manifest.plugin_uuid===issuesManifest.plugin_uuid);
+ const entry=PAGE_REGISTRATIONS.find(row=>row.manifest.plugin_uuid===issuesManifest.plugin_uuid);
  assert.ok(entry);assert.equal(entry.sync,undefined);
  const collection=entry.manifest.sync!.collections.find(row=>row.id==='issues')!;
  assert.equal(collection.schema_version,1);assert.deepEqual(collection.tracking?.[0]?.where,[{column:'submitter_id',op:'eq',value:{actorId:true}}]);

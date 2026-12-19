@@ -2,7 +2,7 @@ import { ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
 import { artifactReferenceUiContribution, artifactBrowserUiContribution } from "./artifacts/index.js";
 import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { BUILTIN_PLUGIN_WORKBENCH, type BuiltinPluginWorkbenchPack } from "./plugin-workbench.js";
+import { PLATFORM_FRAME_PACKS, type PlatformFramePack } from "./plugin-workbench.js";
 import { createArtifactWorkbenchRenderer } from "./artifact-ui.js";
 
 export { WORKBENCH_UI_SLOTS, renderWorkbenchDocument } from "./document-shell.js";
@@ -14,7 +14,7 @@ import { WORKBENCH_UI_SLOTS } from "./document-shell.js";
  * the five workbench slots, and every surface is mounted in the slot its contribution declares (W5-06): no
  * surface→slot table and no per-plugin mount adapter lives here.
  */
-export function createWorkbenchUiHost(packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH): UiHost {
+export function createWorkbenchUiHost(packs: readonly PlatformFramePack[] = PLATFORM_FRAME_PACKS): UiHost {
   const host = new UiHost({ slots: Object.values(WORKBENCH_UI_SLOTS) });
   host.register(ownedContribution(artifactReferenceUiContribution, ARTIFACTS_PROVIDER_ID));
   host.register(ownedContribution(artifactBrowserUiContribution, ARTIFACTS_PROVIDER_ID));

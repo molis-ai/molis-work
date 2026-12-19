@@ -414,15 +414,20 @@ function trustedMount(root: HTMLElement, plugin: string) {
 }
 
 /**
- * A code package's page names its own `client.mjs`: the one module its frame imports, on this Host only. Any other page has none, and a
- * page naming another origin's address is refused rather than loaded.
+ * A code package's page names its own files: its `client.mjs`, the one module its frame imports, and its `client.css`, the one sheet of its
+ * own the frame links, both on this Host only. Any other page has none, and a page naming another origin's address is refused rather than loaded.
  */
-function codeClientModule(page: unknown): string | undefined {
-  const value = page && typeof page === "object" ? page as { mode?: unknown; client?: unknown } : null;
-  if (value?.mode !== "code" || typeof value.client !== "string") return undefined;
-  const resolved = new URL(value.client, location.origin);
-  if (resolved.origin !== location.origin || resolved.username || resolved.password) throw new Error("Invalid installed view");
-  return resolved.href;
+function codePageFiles(page: unknown): { module?: string; style?: string } {
+  const value = page && typeof page === "object" ? page as { mode?: unknown; client?: unknown; style?: unknown } : null;
+  if (value?.mode !== "code") return {};
+  const own = (address: unknown) => {
+    if (typeof address !== "string") return undefined;
+    const resolved = new URL(address, location.origin);
+    if (resolved.origin !== location.origin || resolved.username || resolved.password) throw new Error("Invalid installed view");
+    return resolved.href;
+  };
+  const module = own(value.client), style = own(value.style);
+  return { ...(module ? { module } : {}), ...(style ? { style } : {}) };
 }
 
 /**
@@ -490,9 +495,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const pageRoutes = page?.pageRoutes ?? pack.pageRoutes;
   const content = framePage(root);
   const editor = staticFrame && settingsSlot && content?.editor?.identity.plugin_id === pack.plugin_id ? content.editor : undefined;
-  const clientModule = staticFrame ? undefined : content?.module
-    ? new URL("/assets/molis-work-plugins/" + encodeURIComponent(pack.bundle) + ".js", location.origin).href
-    : codeClientModule(page ?? host.page?.() ?? null);
+  const code = staticFrame ? {} : codePageFiles(page ?? host.page?.() ?? null);
+  const clientModule = code.module;
   const surfaces = await surfacesRead;
   scope.assertCurrent();
   if (accountTransition().preparing) throw new Error("Account is switching");
@@ -947,7 +951,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (root.dataset.expanded === "false" && childExpanded !== "false") port.postMessage({ type: "collapse" });
   }), root, { attributes: true, attributeFilter: ["data-expanded"] });
   scope.listen(document, "molis-work:model-ready", () => { state(); port.postMessage({ type: "model-ready" }); });
-  bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, clientModule, content), channel.port2, async () => ({
+  bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, clientModule, content, code.style), channel.port2, async () => ({
     initial: content?.query ? project(await readFrameData(root, route, grant.page_id, businessScope, { input: content.request })) : content?.initial,
     ...(staticFrame ? { static: true, settingsForm: editor?.form } : {}),
     interactionClaimSecret: interactionGate.claimSecret,

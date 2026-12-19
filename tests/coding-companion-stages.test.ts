@@ -18,8 +18,9 @@ import {
   PREINSTALLED_LIST,
   projectPluginPlatform,
   projectPluginPlatforms,
+  readRuntimeStageData,
   releaseProjectPlugins,
-  renderProjectRuntimeStages,
+  renderPartitionPluginStages,
   seedDemoBoard,
 } from "@molis-ai/molis-work-app-local-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -100,9 +101,14 @@ async function openedCoding(html: readonly string[], store: LocalProjectDatabase
 }
 
 const stageOf = (html: readonly string[], surface: string) => html.find(item => item.includes(`data-work-surface="${surface}"`)) ?? "";
+/** The stages the project page draws, the one way for every plugin (129-6 ④a): each shown plugin's, framed from its package. */
+async function stagesFor(state: State, store: LocalProjectDatabase, shown: readonly string[]) {
+  const prepared = await readRuntimeStageData(state, shown, () => assert.fail("a page with no route owner reads no stage data"));
+  return renderPartitionPluginStages(state, store, prepared.entries, { views: prepared.views, drawn: [] });
+}
 test("RAC-433 C-10 Coding's stage draws only its own isolated page and never splices another plugin's HTML into its frame", async () => {
   await withProject(async (store, state) => {
-    const { html, surfaces, unavailable } = renderProjectRuntimeStages(state, store, { shown: SHOWN, drawn: [] });
+    const { html, surfaces, unavailable } = await stagesFor(state, store, SHOWN);
     assert.deepEqual(unavailable, []);
     assert.equal(new Set(surfaces.map(item => item.contribution_id)).size, 3, "one stage for each of the three plugins");
     const coding = await openedCoding(html, store, state);
@@ -116,7 +122,7 @@ test("RAC-433 C-10 Coding's stage draws only its own isolated page and never spl
 });
 
 // The two 129-2 browser tests exercise the mounted controls, words, and companion hooks inside each real frame.
-test("RAC-434 Git and Diff each get an isolated, deferred browser module, including Diff without Git", async () => {
+test("RAC-434 Git and Diff each get an isolated, deferred page framed from its own package, including Diff without Git", async () => {
   await withProject(async (store, state) => {
     const moduleOf = (html: readonly string[], name: string) => {
       const surface = builtinPluginUuid(name), stage = stageOf(html, surface);
@@ -126,16 +132,18 @@ test("RAC-434 Git and Diff each get an isolated, deferred browser module, includ
       assert.doesNotMatch(stage, /data-plugin-document|data-platform-content|data-coding-companion|data-git-browser/);
       const source = /<script type="application\/json" data-plugin-initial>([\s\S]*?)<\/script>/u.exec(stage);
       assert.ok(source);
-      assert.equal(JSON.parse(source[1]!).module, true);
+      // Its page code is its package's, named by the page the Host hands out for its own installation (129-6 ④a), not a workbench bundle.
+      assert.equal(JSON.parse(source[1]!).module, undefined);
+      assert.ok(stage.includes(`data-installed-plugin="${surface}" data-plugin-page-source="/plugins/${surface}?frame=workbench&amp;installation=`));
       const client = /data-plugin-client="([^"]+)"/u.exec(stage);
       assert.ok(client);
       return client[1];
     };
-    const { html } = renderProjectRuntimeStages(state, store, { shown: SHOWN, drawn: [] });
+    const { html } = await stagesFor(state, store, SHOWN);
     const git = moduleOf(html, "git"), diff = moduleOf(html, "diff");
     assert.notEqual(git, diff);
     const shown = ["coding", "diff"].map(builtinPluginUuid);
-    const without = renderProjectRuntimeStages(state, store, { shown, drawn: [] }).html;
+    const without = (await stagesFor(state, store, shown)).html;
     assert.equal(moduleOf(without, "diff"), diff);
     assert.equal(stageOf(without, builtinPluginUuid("git")), "", "a plugin the project does not show draws no stage");
   });
@@ -144,7 +152,7 @@ test("RAC-434 Git and Diff each get an isolated, deferred browser module, includ
 test("RAC-435 an embedded plugin that is not running leaves its place in Coding's page empty; the page and the other embedded plugins still draw", async () => {
   await withProject(async (store, state) => {
     const stopped = withContribution(state, (pluginId, real) => pluginId === "920e5488-c8d1-41dc-a336-5bcfd3581a69" ? undefined : real);
-    const { html } = renderProjectRuntimeStages(stopped, store, { shown: SHOWN, drawn: [] });
+    const { html } = await stagesFor(stopped, store, SHOWN);
     const coding = await openedCoding(html, store, stopped);
     assert.match(coding, /data-coding-files-face/, "Coding's own files face still draws");
     assert.doesNotMatch(coding, /data-git-browser|data-git-results/, "Git's places are empty");
@@ -158,7 +166,7 @@ test("RAC-436 an embedded surface that fails leaves its place empty and the page
       if (pluginId !== "920e5488-c8d1-41dc-a336-5bcfd3581a69" || !contribution) return real;
       return { ...contribution, views: (contribution.views ?? []).map(view => ({ descriptor: { ...view.descriptor, surfaces: [] } })) };
     });
-    const { html, unavailable } = renderProjectRuntimeStages(failing, store, { shown: SHOWN, drawn: [] });
+    const { html, unavailable } = await stagesFor(failing, store, SHOWN);
     const coding = await openedCoding(html, store, failing);
     assert.doesNotMatch(coding, /data-git-browser|data-git-results/, "Git's places are empty");
     assert.match(coding, /data-coding-files-face/, "Coding's own files face still draws");
@@ -170,7 +178,7 @@ test("RAC-436 an embedded surface that fails leaves its place empty and the page
 test("RAC-437 a companion whose page is not there gets the unavailable shell with the reason, not a stage the Host made up", async () => {
   await withProject(async (store, state) => {
     const missing = withContribution(state, (pluginId, real) => pluginId === "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb" ? undefined : real);
-    const { html, unavailable, surfaces } = renderProjectRuntimeStages(missing, store, { shown: SHOWN, drawn: [] });
+    const { html, unavailable, surfaces } = await stagesFor(missing, store, SHOWN);
     assert.equal(stageOf(html, builtinPluginUuid("diff")), "");
     assert.deepEqual(unavailable.map(stage => stage.surface), [builtinPluginUuid("diff")]);
     assert.ok(unavailable[0]!.reason.length > 0);
@@ -181,9 +189,8 @@ test("RAC-437 a companion whose page is not there gets the unavailable shell wit
 
 // RAC-438 / B27G-08: who in the Host reaches Coding or a companion. Each module specifier of each file (static and type
 // imports, re-exports, and literal import() or require() anywhere in the file) that names one of those packages, any subpath, or a
-// relative path into its directory; the one allowed edge is the generated registry to the package's own ./registration.
+// relative path into its directory; even the package registration is build-only.
 const CODING_PACKAGES = ["coding", "git", "diff", "files"] as const;
-const REGISTRY = "plugin-registry.generated.ts";
 function hostSources(dir: string): Array<[string, string]> {
   return (readdirSync(dir, { recursive: true }) as string[]).filter(file => /\.(?:ts|mts)$/.test(file))
     .map(file => [file.split("\\").join("/"), readFileSync(join(dir, file), "utf8")] as [string, string]);
@@ -196,40 +203,36 @@ function codingPluginEdges(files: ReadonlyArray<readonly [string, string]>, host
       for (const name of CODING_PACKAGES) {
         const named = spec === `@molis-ai/molis-work-plugin-${name}` || spec.startsWith(`@molis-ai/molis-work-plugin-${name}/`)
           || relativeTarget === `plugins/native/${name}` || Boolean(relativeTarget?.startsWith(`plugins/native/${name}/`));
-        if (named && !(file === REGISTRY && spec === `@molis-ai/molis-work-plugin-${name}/registration`)) edges.push(`${file}:${line} ${spec}`);
+        if (named) edges.push(`${file}:${line} ${spec}`);
       }
     }
   }
   return edges;
 }
 
-test("B27G-08 a companion reached from any Host subdirectory, by any import form, is caught; the registry's edge and other modules pass", () => {
-  const registry: [string, string] = [REGISTRY, 'import { registration as gitRegistration } from "@molis-ai/molis-work-plugin-git/registration";\n'];
-  assert.deepEqual(codingPluginEdges([registry, ["deep/nested/other.ts", 'import y from "./local.js";\n']]), []);
-  const caught = (text: string, file = "deep/nested/leak.ts") => codingPluginEdges([registry, [file, text]]);
+test("B27G-08 a companion reached from any Host subdirectory, by any import form, is caught; unrelated modules pass", () => {
+  const registry: [string, string] = ["assembly.ts", 'import { registration as gitRegistration } from "@molis-ai/molis-work-plugin-git/registration";\n'];
+  assert.deepEqual(codingPluginEdges([registry]), ["assembly.ts:1 @molis-ai/molis-work-plugin-git/registration"]);
+  assert.deepEqual(codingPluginEdges([["deep/nested/other.ts", 'import y from "./local.js";\n']]), []);
+  const caught = (text: string, file = "deep/nested/leak.ts") => codingPluginEdges([[file, text]]);
   assert.deepEqual(caught('import { codingManifest } from "@molis-ai/molis-work-plugin-coding";\n'), ["deep/nested/leak.ts:1 @molis-ai/molis-work-plugin-coding"]);
   assert.deepEqual(caught('import type { GitState } from "@molis-ai/molis-work-plugin-git";\n'), ["deep/nested/leak.ts:1 @molis-ai/molis-work-plugin-git"]);
   assert.deepEqual(caught('export { diffLines } from "@molis-ai/molis-work-plugin-diff/contract";\n'), ["deep/nested/leak.ts:1 @molis-ai/molis-work-plugin-diff/contract"]);
   assert.deepEqual(caught('export async function later() { return import("@molis-ai/molis-work-plugin-files"); }\n'), ["deep/nested/leak.ts:1 @molis-ai/molis-work-plugin-files"]);
   assert.deepEqual(caught('const diff = () => require("@molis-ai/molis-work-plugin-diff/registration");\n'), ["deep/nested/leak.ts:1 @molis-ai/molis-work-plugin-diff/registration"]);
   assert.deepEqual(caught('import { x } from "../../../../../plugins/native/git/src/index.js";\n', "a/b/leak.ts"), ["a/b/leak.ts:1 ../../../../../plugins/native/git/src/index.js"]);
-  assert.deepEqual(caught('import { registration } from "@molis-ai/molis-work-plugin-git/registration";\n', "deep/registry-copy.ts"), ["deep/registry-copy.ts:1 @molis-ai/molis-work-plugin-git/registration"], "only the generated registry has the allowed edge");
+  assert.deepEqual(caught('import { registration } from "@molis-ai/molis-work-plugin-git/registration";\n', "deep/registry-copy.ts"), ["deep/registry-copy.ts:1 @molis-ai/molis-work-plugin-git/registration"], "registration is build-only");
   assert.deepEqual(caught('const text = "import(\\"@molis-ai/molis-work-plugin-git\\")"; // @molis-ai/molis-work-plugin-diff\n'), [], "a string or a comment is not an import");
 });
 
 test("RAC-438 the Host has no file of its own for Coding: coding-surface.ts is gone, Coding is no hybrid, and only the supervisor starts the companions", async () => {
   assert.equal(existsSync(join(repoRoot, "apps/local-host/src/coding-surface.ts")), false);
   const dir = join(repoRoot, "apps/local-host/src");
-  // Since PG-067 the supervisor starts a companion from its registration's factory, and the Host reaches that registration
-  // only through the generated registry (#1299 PR-B4): no other Host file names Coding or a companion's package. Every file under the Host's
-  // src/, at any depth, read from its syntax tree. Files (BL-616, RAC-2530) retired in batch 06: not even the registry names it.
-  const host = hostSources(dir);
-  assert.deepEqual(codingPluginEdges(host), [], "the registry's ./registration is the Host's only edge to Coding and its companions");
-  const [, registryText] = host.find(([file]) => file === REGISTRY) ?? assert.fail("the generated registry is among the Host's files");
-  const registryEdges = new Set((parseImports(REGISTRY, registryText, { deep: true }) as Array<{ spec: string }>).map(({ spec }) => spec));
+  assert.deepEqual(codingPluginEdges(hostSources(dir)), [], "no source or registration edges in the Host");
+  const { PAGE_REGISTRATIONS } = await import("./fixtures/shipped-registrations.js");
   for (const name of CODING_PACKAGES) {
-    const reached = registryEdges.has(`@molis-ai/molis-work-plugin-${name}/registration`);
-    assert.equal(reached, name !== "files", name === "files" ? "the registry no longer reaches the retired Files" : `the registry reaches ${name}`);
+    const included = PAGE_REGISTRATIONS.some(entry => entry.package_name === "@molis-ai/molis-work-plugin-" + name);
+    assert.equal(included, name !== "files", name);
   }
   // The supervisor starts the release's exact packages in the confined ExtensionHost (129-6, C-10).
   await withProject(async (_store, state) => {
@@ -269,8 +272,10 @@ test("RAC-2682 the actual route owner alone supplies metadata. An unavailable ma
           get render(): never { reads++; throw new Error("renderer accessed"); },
         })) };
       });
-      const result = renderProjectRuntimeStages(wrapped, store, {
-        shown: SHOWN, drawn: [], page_owner: owner, stage_data: {
+      // Each shown plugin's stage as its running instance declares it, placed the one way (129-6 ④a); the stage reads are given, not made.
+      const entries = SHOWN.map(id => ({ manifest: projectPluginPlatform(wrapped, id)!.supervisor.manifest(id)! }));
+      const result = renderPartitionPluginStages(wrapped, store, entries, {
+        drawn: [], page_owner: owner, stage_data: {
           [owner]: { presentation: { title: "Actual owner" } },
           [git]: { presentation: { title: "Foreign" } },
         },

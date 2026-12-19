@@ -174,6 +174,8 @@ export const bindSideContext = ({ panel, tools }: { panel: HTMLElement; tools: H
     const id = message.command?.request_id;
     if (!currentOwner() || typeof id !== "string" || !id || pending.has(id)) return;
     pending.set(id, { entry, source: event.source as Window });
+    // What the person pressed in the column is answered in the page: the keyboard goes with it, as no page can take it itself.
+    if (event.data.focus === true && document.activeElement === frameOf(entry)) owner!.querySelector<HTMLElement>("iframe[data-plugin-frame]")?.focus();
     owner!.dispatchEvent(new CustomEvent("molis:side-context-command", { bubbles: true, detail: message }));
   });
   watch();

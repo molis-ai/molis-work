@@ -3,6 +3,7 @@ import type {
   FixedVersionCommandApi,
   FixedVersionRecord,
   RecordFixedVersionInput,
+  ReferencedArtifactContent,
 } from "@molis-ai/molis-work-contracts/modules/artifacts";
 
 import { createHash } from "node:crypto";
@@ -10,6 +11,7 @@ import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { artifactContentDigest, artifactContentSize, canonicalArtifactJson, normalizeArtifactPayload } from "./content.js";
 import { artifactErrors } from "./errors.js";
+import { libraryBodyUuid } from "./library-bodies.js";
 import { libraryFields, nonNegativeInteger, normalizedDigest, normalizedMetadata, positiveInteger, requiredText } from "./validation.js";
 
 /** What a registration is checked against: whether it is the 成果库 (which also records origin and title), and how an owner reads. */
@@ -43,6 +45,8 @@ export function normalizeRegistration<R extends FixedVersionRecord>(
   }
 
   const ownerActorId = ownerOf(input, scope, actorId, readOwner);
+  // A 成果 is a reference to its body (batch 111-3b); only a process item keeps its content in its row.
+  if (library && input.content?.kind !== "reference") throw artifactErrors.content_invalid("Library version must reference its body", { key: "common.error.invalid" });
 
   let payload: FixedVersionRecord["payload"] = null;
   let contentRef: string | null = null;
@@ -83,11 +87,7 @@ export function normalizeRegistration<R extends FixedVersionRecord>(
     }
   }
 
-  // A version its owner keeps is the owner's version: the 成果库 indexes it under the owner's UUID and never makes up another. Content that
-  // was not there when it was registered (a restored bundle's `unavailable://` placeholder) points at no one's version.
-  if (input.content.kind === "reference" && input.content.available !== false && input.version_uuid !== undefined && input.version_uuid !== contentRef) {
-    throw artifactErrors.content_invalid("Owner-kept artifact version UUID mismatch", { key: "common.error.invalid" });
-  }
+  if (input.content.kind === "reference") assertReferenceNamesItsBody(input.version_uuid, contentRef!, input.content.available, projectId, library);
   // A version the 成果库 stores itself is named by what it is: the same line, version and content give the same UUID on every device, so
   // two devices that registered it apart agree without a second step. Different content under the same version is refused anyway.
   const versionUuid = input.version_uuid === undefined ? derivedVersionUuid(library, artifactId, version, digest) : assetUuidOf(input.version_uuid);
@@ -137,9 +137,40 @@ function ownerOf(input: Pick<RecordFixedVersionInput, "owner_actor_id">, scope: 
   return owner;
 }
 
+/** The placeholder a restored bundle registers for content it did not bring; see `apps/local-host/src/work-assets.ts`. */
+const UNAVAILABLE_CONTENT = "unavailable://";
+
+/**
+ * What a reference may name. In the 成果库 every version is a reference to its body (batch 111-3b), so the reference names that body and nothing
+ * else: the owner's own version (an owner-kept one, indexed under the owner's UUID, never another), the body the 成果库 keeps itself for this
+ * version in this project, or, for content that was not there when it was registered, the `unavailable://` placeholder, which points at no one's
+ * version. Anything else (another version's asset, a plugin's asset, the body of another project, a file locator) is refused. A process item
+ * keeps its own rule: when it names a version UUID and is available, it names that version.
+ */
+function assertReferenceNamesItsBody(versionUuid: unknown, contentRef: string, available: ReferencedArtifactContent["available"], projectId: string, library: boolean): void {
+  if (!library) {
+    if (available !== false && versionUuid !== undefined && versionUuid !== contentRef) {
+      throw artifactErrors.content_invalid("Owner-kept artifact version UUID mismatch", { key: "common.error.invalid" });
+    }
+    return;
+  }
+  const placeholder = available === false && contentRef.startsWith(UNAVAILABLE_CONTENT);
+  const named = available !== false && typeof versionUuid === "string"
+    && (contentRef === versionUuid || contentRef === libraryBodyUuid(projectId, versionUuid));
+  if (!placeholder && !named) throw artifactErrors.content_invalid("Library reference names no body of this version", { key: "common.error.invalid" });
+}
+
 function assetUuidOf(value: unknown): string {
   if (!isAssetUuid(value)) throw artifactErrors.content_invalid("Invalid artifact version UUID", { key: "common.error.invalid" });
   return value;
+}
+
+/**
+ * The UUID a version the 成果库 stores itself is registered under, when the registration names none: its line, version and content's digest. A
+ * library-kept version names its body by this UUID before it is registered (an import puts the body first), so the import works it out here.
+ */
+export function libraryVersionUuid(artifactId: string, version: number, digest: string): string {
+  return derivedVersionUuid(true, artifactId, version, digest);
 }
 
 function derivedVersionUuid(library: boolean, artifactId: string, version: number, digest: string): string {

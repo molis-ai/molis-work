@@ -7,9 +7,10 @@ import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { logPreviewFailure } from "./host-log.js";
 import { ActionError, pinProvider, isArtifactReferrersAction, platformErrorKind, objectLinkAt, type ActionReference, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { BlobHandle } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import {
-  ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, artifactsErrors, documentErrors, matchArtifactBrowserRoute, artifactsActions as artifactsContract, artifactVersionPath, importedFileOf, openArtifactOriginal,
-  type ArtifactFileImport, type ArtifactImportResult, type SubjectArtifactEmbed,
+  ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, artifactsErrors, documentErrors, matchArtifactBrowserRoute, artifactsActions as artifactsContract, artifactVersionPath, importedFileOf,
+  type ArtifactFileImport, type ArtifactImportResult, type KeptOriginal, type SubjectArtifactEmbed,
 } from "@molis-ai/molis-work-module-artifacts";
 import { artifactWorkbench } from "@molis-ai/molis-work-app-workbench";
 import { artifactProducerSources, artifactContinuers, continuerReadsFile, type ArtifactTypeDeclaration } from "./artifact-type-registry.js";
@@ -41,6 +42,11 @@ export interface ArtifactHttpContext {
   readonly homeDirectory: string;
   /** The person's 成果库 actions for one import that comes with a file the Host received (`ActionCallContext.original_file`). */
   readonly offeredActions: (file: HostOfferedOriginalFile) => BoundActionClient;
+  /**
+   * An imported version's original over the inline size, which the 成果库 keeps as its own asset (batch 111-3b), opened for the person through the
+   * one asset reader (C-11, `openLibraryOriginal`); the version is one the person's `browser` read just answered.
+   */
+  readonly openOriginal: (version: ArtifactVersionRecord, original: Pick<KeptOriginal, "mime" | "sha256" | "size_bytes">, signal: AbortSignal) => Promise<BlobHandle>;
   /** A type owner's actions, bound with the permissions its preview declares (A4). */
   readonly ownerActions?: (permissions: readonly string[]) => BoundActionClient;
   /** The person's placement reading (`placement:read` only): where a pinned object that is no longer here was moved to. */
@@ -297,12 +303,13 @@ export function createLocalArtifactHttp() {
           supported_types: IMPORTED_DOCUMENT_READ_TYPES });
         assertSupportedImportVersion(view.selected);
         const file = importedFileOf(view.selected);
-        const stream = file?.stored ? await openArtifactOriginal(context.homeDirectory, context.projectId, file.stored) : null;
-        if (!file || (file.stored && !stream)) throw artifactsErrors.file_missing("Artifact file missing", { key: "workbench.artifact-library-http.no-file" });
+        if (!view.selected || !file) throw artifactsErrors.file_missing("Artifact file missing", { key: "workbench.artifact-library-http.no-file" });
+        // An original over the inline size is the version's own asset, opened for the person; a missing or different one refuses the download.
+        const original = file.stored ? await context.openOriginal(view.selected, { mime: file.mime, ...file.stored }, responseAbortSignal(response)) : null;
         response.writeHead(200, { "content-type": file.mime, "cache-control": "no-store", "x-content-type-options": "nosniff",
           "content-security-policy": "default-src 'none'; sandbox",
           "content-disposition": `${file.inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.filename)}` });
-        if (file.stored) await pipeline(stream!, response); else response.end(file.bytes);
+        if (file.stored) await pipeline(original!.stream(), response); else response.end(file.bytes);
         return true;
       }
       if (route.kind === "export") {

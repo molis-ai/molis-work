@@ -5,26 +5,25 @@ import type { InteractionQuestionView } from "@molis-ai/molis-work-contracts/pla
 import { renderInteractionQuestion, t, type MwSubtaskConversationLabels } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingComposerLabels } from "../composer-labels.js";
 import { hostRequest } from "./main/request.js";
-import type { CodingWorkbenchHost } from "./workbench.js";
-
+import type { CodingHost } from "./main/host.js";
 import { roleNames, subtaskWord as say } from "./subtask-words.js";
+import type { Lifetime } from "./types.js";
+
 const labels = (): MwSubtaskConversationLabels => ({ back: say("back"), close: say("close"), loading: say("loading"), readFailed: say("read-failed"), retry: say("retry"), latest: say("latest"), messages: say("messages"), children: say("children"), unread: say("unread"), working: say("working"), actionFailed: say("action-failed"), unknown: say("unknown"), check: say("check") });
-const targetOf = (input: Readonly<Record<string, string>>) => {
-  if (!input.session || !input.run || !input.child) throw new Error(say("unavailable"));
-  return JSON.stringify([input.session, input.run, input.child]);
-};
 const pathOf = (target: string) => {
   const [session, run, child] = (JSON.parse(target) as string[]).map(encodeURIComponent);
   return `/sessions/${session}/runs/${run}/subagents/${child}/conversation`;
 };
 
-/** Same registered Coding contribution, on an independent page grant in the existing task float. */
-export function mountCodingSubtask(host: CodingWorkbenchHost): void {
-  const task = host.view.task!, lifetime = host.mountPluginClient(host.root);
-  if (!lifetime) return;
-  const root = host.root as HTMLElement;
-  const content = root.ownerDocument.createElement("div"); content.style.height = "100%";
-  root.replaceChildren(content); root.style.cssText = "height:100%;min-height:0";
+/** Which subtask's conversation is on show: the session and round that handed it out, and the subtask. */
+export interface SubtaskAddress { readonly session: string; readonly run: string; readonly child: string }
+export interface SubtaskRecord {
+  /** Shows a subtask's conversation, or none; the same one goes on as it is. */
+  show(address: SubtaskAddress | null): void;
+}
+
+/** The shared subtask conversation inside one of the conversation's record tabs (91-4): its steps, what it writes and its approvals. While it is on show the workbench bar's words go to it alone; the conversation has the bar again once it leaves. */
+export function subtaskRecord(host: CodingHost, lifetime: Lifetime, content: HTMLElement, leave: () => void): SubtaskRecord {
   const questions = createSubtaskQuestions({
     drafts: host.drafts, interaction: host.interaction, text: say,
     render: (question: AgentPendingQuestion & { view?: InteractionQuestionView }) => question.view && renderInteractionQuestion(question.view),
@@ -37,7 +36,7 @@ export function mountCodingSubtask(host: CodingWorkbenchHost): void {
     parent: { target: "", title: say("parent") },
     get details() { return [...questions.remember(target, JSON.stringify(conversation.child.child_run), conversation.questions), ...(conversation.approvals.length ? [{ id: "approvals:" + JSON.stringify(conversation.approvals), title: say("approvals"), content: { text: "" }, expanded: true }] : [])]; },
   });
-  const composerLabels = codingComposerLabels(t.text, /Mac/i.test(navigator.platform));
+  const composerLabels = { ...codingComposerLabels(t.text, /Mac/i.test(navigator.platform)), input: say("input") };
   const source = createAgentSubtaskSource({
     drafts: host.drafts, labels: composerLabels, text: say,
     read: async (target, signal) => present(target, await hostRequest<AgentSubagentConversation>(host, lifetime, pathOf(target), { signal })),
@@ -53,21 +52,29 @@ export function mountCodingSubtask(host: CodingWorkbenchHost): void {
   const handle = createSubtaskConversation(content, { get labels() { return labels(); }, source, mountDetail: (element, view, detail, submit) => {
     if (!detail.id.startsWith("approvals:")) return questions.mount(element, view, detail, submit);
     const run = JSON.parse(view.binding) as { run_id: string }, controller = new AbortController();
-    void host.reviews.show(element, { runIds: [run.run_id] }, { signal: controller.signal }).catch(() => {
+    void Promise.resolve(host.showReviews?.(element, [{ run_id: run.run_id }], null, null, undefined, { lifetime, signal: controller.signal })).catch(() => {
       if (!controller.signal.aborted) element.textContent = say("read-failed");
     });
     return { destroy: () => controller.abort() };
-  }, onBack: () => task.close(), onClose: () => task.close() });
-  let target = targetOf(task.input), openTicket = 0;
+  }, onBack: leave, onClose: leave, input: "bar" });
+  let shown = "", openTicket = 0;
   const open = () => {
-    if (!lifetime.visible) return;
+    if (!shown || !lifetime.visible) return;
     const ticket = ++openTicket;
     delete content.dataset.subtaskLive;
-    void handle.open(target).finally(() => {
-      if (lifetime.alive && lifetime.visible && ticket === openTicket) content.dataset.subtaskLive = "ready";
-    });
+    void handle.open(shown).finally(() => { if (lifetime.alive && ticket === openTicket) content.dataset.subtaskLive = "ready"; });
   };
-  lifetime.own(task.subscribe(input => { const next = targetOf(input); if (next !== target) { target = next; open(); } }));
-  lifetime.whenVisible(() => { open(); return () => { openTicket++; delete content.dataset.subtaskLive; handle.close(); }; });
+  const stop = () => { openTicket++; delete content.dataset.subtaskLive; handle.close(); };
+  lifetime.whenVisible(() => { open(); return stop; });
   lifetime.own(() => handle.destroy());
+  return {
+    show(address) {
+      const next = address ? JSON.stringify([address.session, address.run, address.child]) : "";
+      if (next === shown) return;
+      if (shown) stop();
+      shown = next;
+      content.hidden = !next;
+      open();
+    },
+  };
 }

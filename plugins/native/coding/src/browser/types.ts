@@ -1,4 +1,3 @@
-import type { FailureFacts } from "../failure-words.js";
 import type { UiClientScope, UiClientTranslate, UiFailureSteps } from "@molis-ai/molis-work-contracts/platform/ui";
 
 export type Translate = UiClientTranslate;
@@ -37,7 +36,7 @@ export interface PagePorts {
   readonly current: () => string;
   readonly status: (text: StatusMessage, isError?: boolean) => void;
   /** Reads the session on show again. */
-  readonly refresh: () => Promise<void>;
+  readonly refresh: () => Promise<unknown>;
 }
 
 /** The shared receipt of the workbench (`host.receipts`): a link from a step or a bubble to the receipt Coding's conversation drew. */
@@ -53,9 +52,3 @@ export type ShowReviews = (
 
 /** A model-facing explanation of a failure: what it was, and what to do. */
 export interface FailureExplanation { readonly title: string; readonly hint: string }
-
-/** The page's timeline (src/timeline.ts): how it draws one run's steps, and what it says about a failure. */
-export interface TimelineApi {
-  renderGroup(target: HTMLElement, activity: readonly unknown[], run: { readonly ref: { readonly run_id: string }; readonly phase: string; readonly activity: readonly unknown[] }, live: boolean): unknown;
-  explainFailure?(input: FailureFacts): FailureExplanation | null;
-}

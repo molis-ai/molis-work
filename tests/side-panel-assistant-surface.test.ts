@@ -9,7 +9,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, reviewText } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
+
 import type { HostSurfaceAction, HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
@@ -25,6 +27,11 @@ import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
+
+/** A browser card's summary on a site, in the words the card carries. */
+const onSite = (site: string, action: string) => [reviewText("workbench.assistant-review.surface.on-site"), " ", site, " · ", reviewText(`workbench.assistant-review.surface.browser.${action}`)];
+const detailOf = (document: AgentReviewDocument) => document.kind === "tool-operation" ? document.fields.find(field => field.key === "detail")?.value_text : undefined;
+const summaryOf = (document: AgentReviewDocument) => document.kind === "tool-operation" ? document.summary_text : undefined;
 
 /*
  * The Assistant drives the side panel's browser through Molis's own wiring (specs/archive/side-panel P5): a business round gets
@@ -136,16 +143,17 @@ test("from a blank page the Assistant looks, then opens a site and clicks only a
     const opening = await f.pending();
     assert.equal(opening.document.kind, "tool-operation");
     // A navigation is reviewed under the site it opens (the SDK's destination scope), so the card names that site.
-    assert.match(opening.document.summary, /在 https:\/\/example\.com 打开网址/u);
-    assert.ok(opening.document.fields?.some(field => field.value === "打开 https://example.com/"), JSON.stringify(opening.document));
+    assert.deepEqual(summaryOf(opening.document), onSite("https://example.com", "navigate"));
+    assert.deepEqual(detailOf(opening.document), [reviewText("workbench.assistant-review.surface.navigate"), " ", "https://example.com/"], JSON.stringify(opening.document));
     assert.equal(f.page.looks(), 1, "looking did not wait for anyone");
     assert.deepEqual(f.page.done, [], "nothing happens on the page before approval");
     await f.queue.respond({ review_id: opening.review_id, version: opening.reference.version, decision: "approve", actor_id: "web-user" });
 
     const click = await until(() => f.queue.list("board", "pending").find(row => row.review_id !== opening.review_id), "the click's review");
     assert.equal(click.document.kind, "tool-operation");
-    assert.match(click.document.summary, /在 https:\/\/example\.com 点击页面/u);
-    assert.ok(click.document.fields?.some(field => field.value === "点击页面上的位置（10, 20）"), JSON.stringify(click.document));
+    assert.deepEqual(summaryOf(click.document), onSite("https://example.com", "pointer"));
+    assert.deepEqual(detailOf(click.document), [reviewText("workbench.assistant-review.surface.pointer-click"), " ",
+      reviewText("workbench.assistant-review.surface.page-position", { x: "10", y: "20" })], JSON.stringify(click.document));
     assert.equal(f.page.done.length, 1);
     await f.queue.respond({ review_id: click.review_id, version: click.reference.version, decision: "approve", actor_id: "web-user" });
 
@@ -175,11 +183,11 @@ test("T405-S4-01 SDK node approvals name the original owner's target, preserve t
       const sent = await f.send("双击准确字段");
       const pending = await f.pending();
       assert.equal(pending.document.kind, "tool-operation");
-      const detail = pending.document.fields?.find(field => field.label === "详情")?.value ?? "";
+      const detail = detailOf(pending.document);
       assert.deepEqual([...new Set(described)], [node], "the SDK's node token is described by this session's original owner");
-      if (outcome === "unavailable") assert.match(detail, /目标已不可用/u);
-      else assert.equal(detail, "双击「准确字段」");
-      assert.doesNotMatch(detail, /错误坐标诱饵|（0, 0）/u);
+      if (outcome === "unavailable") assert.deepEqual(detail, [reviewText("workbench.assistant-review.surface.node-unavailable")]);
+      else assert.deepEqual(detail, [reviewText("workbench.assistant-review.surface.pointer-double"), " ", "准确字段"]);
+      assert.doesNotMatch(JSON.stringify(detail), /错误坐标诱饵|"0"/u);
       assert.deepEqual(f.page.done, [], "no input before approval");
       if (outcome === "stop") {
         await f.service.control(sent.work.work_id, { kind: "stop" });
@@ -263,7 +271,7 @@ test("a site the person allowed is acted on without asking; a blocked one is not
     const opening = await f.pending();
     assert.equal(opening.document.kind, "tool-operation");
     // example.com is allowed, yet leaving the blank page still asks: the page it leaves keeps its own tightening.
-    assert.match(opening.document.summary, /在 https:\/\/example\.com 打开网址/u, "leaving the blank page still asks");
+    assert.deepEqual(summaryOf(opening.document), onSite("https://example.com", "navigate"), "leaving the blank page still asks");
     await f.queue.respond({ review_id: opening.review_id, version: opening.reference.version, decision: "approve", actor_id: "web-user" });
     await until(async () => (await f.service.read(first.work.work_id)).work.state === "completed", "the first round");
     assert.equal(f.queue.list("board", "pending").length, 0);
@@ -298,7 +306,7 @@ test("a site allowed before the runtime started asks again as soon as the person
     await f.send("再点一下");
     const asked = await f.pending();
     assert.equal(asked.document.kind, "tool-operation");
-    assert.match(asked.document.summary, /在 https:\/\/example\.com 点击页面/u);
+    assert.deepEqual(summaryOf(asked.document), onSite("https://example.com", "pointer"));
     assert.equal(f.page.done.length, 1, "nothing happens before the person answers");
   } finally { await f.close(); }
 });
@@ -316,7 +324,7 @@ test("waiting on the page is not asked about; the next real action still is", { 
     const sent = await f.send("等页面加载好再点 Learn more");
     const click = await f.pending();
     assert.equal(click.document.kind, "tool-operation");
-    assert.match(click.document.summary, /点击页面/u, "the first card is the click, not the wait");
+    assert.deepEqual(summaryOf(click.document), onSite("https://example.com", "pointer"), "the first card is the click, not the wait");
     assert.deepEqual(f.page.done, [{ what: "wait", ms: 50 }], "the wait ran without a card");
     await f.queue.respond({ review_id: click.review_id, version: click.reference.version, decision: "approve", actor_id: "web-user" });
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "completion");

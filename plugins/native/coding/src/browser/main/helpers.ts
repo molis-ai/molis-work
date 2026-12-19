@@ -19,9 +19,33 @@ export function phaseRing(phase: string): string {
   return rings[phase] || "idle";
 }
 
+/**
+ * A session is "on show" from the moment it is opened until its tab closes or it is archived. Going back to the directory on a
+ * narrow screen does not end it: the faces there describe the session the person just left.
+ */
+export function onShow(page: Page): boolean {
+  return page.s.sessionOnShow && Boolean(page.s.current);
+}
+
 /** The conversation follows the newest round while the reader has not scrolled away. */
 export function following(page: Page): boolean {
   return page.s.follow.state === "following";
+}
+
+/**
+ * Runs a change to the conversation without moving what the reader is at: following, the newest line stays in view; read back, the part at
+ * the top of the view keeps its place. This is the one owner of the shift (overflow-anchor is none here; a WebView may have no scroll
+ * anchoring). Everything is measured before the change; only the part that is held is measured after it.
+ */
+export function holdPlace(page: Page, change: () => void): void {
+  const { s, turns } = page, pin = !s.reportRun && following(page);
+  const top = pin || s.reportRun ? 0 : turns.getBoundingClientRect().top, below = (node: Element) => node.getBoundingClientRect().bottom > top;
+  // The round first, then its part: a part of a round the browser skips would have to be laid out to be measured.
+  const block = pin || s.reportRun ? undefined : [...turns.querySelectorAll(":scope > [data-run]")].find(below), held = block && ([...block.children].find(below) ?? block);
+  const before = held?.getBoundingClientRect().top ?? 0;
+  change();
+  if (pin) s.follow.pin();
+  else if (held?.isConnected) turns.scrollTop += held.getBoundingClientRect().top - before;
 }
 
 /** Draws the Host's review cards for some rounds in a container, for as long as the session stays on show. */

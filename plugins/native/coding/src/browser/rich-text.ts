@@ -18,11 +18,53 @@ const NOTICE_KEYS = {
 // Prologue emits these display labels for compacted context. Removing them only affects presentation.
 const COMPACTION_LABELS = /^(?:[^\S\n]*\[(?:retained|historical) [^\]\n]*\][^\S\n]*\n?)+/;
 
-/** A digest opening has its own round record. Leave the original text and fingerprint untouched. */
-export function turnHtml(turn: { kind: string; text: string; notice?: AgentTurnView["notice"] }, opening: boolean) {
+/**
+ * Where the last block of `text` that can still change starts, looking from `from` (a place this returned before). A blank line outside
+ * a code fence closes what came before it, unless the next line goes on with a list (or may yet, once it is typed out) or is indented
+ * under one. `whole`: outside a fence there is raw HTML or a link's definition, whose meaning reaches across paragraphs.
+ */
+function openFrom(text: string, from: number): { readonly open: number; readonly whole: boolean } {
+  let at = from, open = from, fence = "", indent = 0, blank = false, whole = false;
+  while (at < text.length) {
+    const next = text.indexOf("\n", at), line = text.slice(at, next < 0 ? text.length : next);
+    const [, lead = "", mark = "", rest = ""] = /^(\s*)(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
+    if (!fence) {
+      whole ||= /^ {0,3}(?:<[a-z!/?]|\[[^\]\n]+\]:)/i.test(line);
+      if (blank && /^(?!(?:[-*+]|\d+[.)]?)(?:\s|$))\S/.test(line)) open = at;
+      if (mark && !(mark[0] === "`" && rest.includes("`"))) { fence = mark; indent = lead.length; }
+    } else if (mark[0] === fence[0] && mark.length >= fence.length && lead.length <= indent + 3 && !rest.trim()) fence = "";
+    blank = !fence && !line.trim();
+    if (next < 0) break;
+    at = next + 1;
+  }
+  return { open, whole };
+}
+
+/**
+ * The rich text of a reply as it is being written: a paragraph that is closed is parsed once and kept, and each time only the open end is
+ * parsed again, so a long reply costs no more per update than a short one. A finished reply is drawn whole (`renderRichText`). So is one
+ * with raw HTML or a link's definition in it: what those say reaches across paragraphs.
+ */
+export function writtenHtml(): (text: string) => string {
+  let closed = "", html = "", whole = false;
+  return text => {
+    if (!text.startsWith(closed)) { closed = html = ""; whole = false; }
+    const found = whole ? null : openFrom(text, closed.length);
+    if (!found || found.whole) { whole = true; return renderRichText(text); }
+    const { open } = found;
+    if (open > closed.length) { html += renderRichText(text.slice(closed.length, open)); closed = text.slice(0, open); }
+    return html + renderRichText(text.slice(open));
+  };
+}
+
+/**
+ * A turn's rich text. A digest opening has its own round record: it is left as text. `write` draws a reply still being written
+ * (`writtenHtml`); without it the turn is drawn whole.
+ */
+export function turnHtml(turn: { kind: string; text: string; notice?: AgentTurnView["notice"] }, opening: boolean, write: (text: string) => string = renderRichText) {
   if (opening) return "";
   const text = turn.kind === "notice" && !turn.text && turn.notice ? codingText(NOTICE_KEYS[turn.notice]) : turn.text;
-  return renderRichText(turn.kind === "assistant" ? text.replace(COMPACTION_LABELS, "") : text);
+  return write(turn.kind === "assistant" ? text.replace(COMPACTION_LABELS, "") : text);
 }
 
 export function reportHtml(report: { title: string; body_markdown: string; run_id: string }) {

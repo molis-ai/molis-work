@@ -7,6 +7,7 @@ import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { codingSdkRuntime, codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 import { cogniaModelResponse, planningResponse } from "./fixtures/cognia-model-response.js";
 import { readyWithin } from "./fixtures/continuation-ready.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { HOST_AGENT_CONTINUATION_READY_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 const configuration = { intent: "execute", workspace_id: "work", provider_id: "fixture", model_id: "fixture" };
@@ -184,8 +185,8 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   release.resolve(); await finished;
   const board = (await fixture.adapter.read(execution)).step_board!;
   assert.deepEqual(board.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "succeeded"]]);
-  const persisted = body<{ taskboard_plans: { board: typeof board }[] }>(await fixture.call("/sessions/A/taskboard"));
-  assert.deepEqual(persisted.taskboard_plans.map(item => item.board), [board]);
+  const persisted = body<{ round_plans: { board: typeof board }[] }>(await fixture.call("/sessions/A"));
+  assert.deepEqual(persisted.round_plans.map(item => item.board), [board]);
   const evaluation = `/sessions/A/runs/${execution.run_id}/steps/user-1`;
   body(await fixture.call(evaluation, { action: "accepted", taskboard_id: board.taskboard_id, board_version: board.version, expected_revision: 0, notes: "Verified inserted evidence." }));
   const path = `/sessions/A/runs/${execution.run_id}/report`, saved = body<{ report: { body_markdown: string; steps: { board: typeof board; verdicts: Record<string, { status: string }> } }; reference: ArtifactReference }>(await fixture.call(path, {}));
@@ -228,11 +229,12 @@ test("200 materials refuse a new delivery without committing receipts; removing 
   fixture.answerModel(async () => cogniaModelResponse("DELIVERED_FIXED_TEXT"));
   const delegated = body<Delegated>(await fixture.call("/sessions/A/delegations", { title: "Report", task: "Produce fixed reports." })), target = delegated.session.session_id;
   const firstRun = await start(fixture, target, "Fixed report 0");
-  const firstRef = body<{ reference: ArtifactReference }>(await fixture.call(`/sessions/${target}/runs/${firstRun.run_id}/report`, {})).reference;
+  const first = body<{ report: unknown; reference: ArtifactReference }>(await fixture.call(`/sessions/${target}/runs/${firstRun.run_id}/report`, {})), firstRef = first.reference;
   const template = fixture.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, firstRef)!;
   const references: Piece[] = [pick(firstRef, "Fixed report 0")];
   for (let index = 1; index < 200; index++) {
-    const seeded = fixture.artifacts.commands.registerVersion({
+    // The 成果库 row holds no body (Coding keeps its report itself), so the seeds carry the saved report's body, which the 成果库 keeps for them.
+    const seeded = (await keepLibraryVersion(fixture.home, fixture.artifacts, {
       project_id: DEMO_PROJECT_ID,
       artifact_id: `coding-report-seed-${index}`,
       version: 1,
@@ -246,8 +248,8 @@ test("200 materials refuse a new delivery without committing receipts; removing 
       title: `Fixed report ${index}`,
       media_type: template.media_type,
       origin: template.origin,
-      content: { kind: "inline", payload: template.payload },
-    }).artifact;
+      payload: first.report,
+    })).artifact;
     references.push(pick({ version_uuid: seeded.version_uuid }, `Fixed report ${index}`));
   }
   body(await fixture.call("/sessions/A", { materials: references }, "PATCH"));

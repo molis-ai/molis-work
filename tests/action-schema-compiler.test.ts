@@ -333,3 +333,14 @@ test("conditional fields survive projection and nullable containers still check 
   assert.equal(actionSchemaAccepts(array("integer"), array("string")), false);
   assert.equal(actionSchemaAccepts(array("number"), array("integer")), true);
 });
+
+// 62-4B-1d (decision 90): a refused input names the fields that broke which rule as data, so no reader parses the message to find them.
+test("a refused input carries which fields broke which rule in its details, paths and keywords only, never the values", () => {
+  const schema = { type: "object", required: ["title"], properties: { title: { type: "string" }, count: { type: "integer", maximum: 3 } } } as ActionSchema;
+  let refused: unknown;
+  try { assertActionInput(schema, { count: 9 }); } catch (error) { refused = error; }
+  assert.ok(refused instanceof ActionError && refused.code === "actions.input_invalid");
+  const fields = refused.details?.fields as { path: string; rule: string }[];
+  assert.deepEqual([...fields].sort((a, b) => a.path.localeCompare(b.path)), [{ path: "/", rule: "required" }, { path: "/count", rule: "maximum" }]);
+  assert.ok(fields.every(field => Object.keys(field).sort().join() === "path,rule"), "nothing of what was sent");
+});

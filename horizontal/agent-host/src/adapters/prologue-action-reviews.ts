@@ -1,6 +1,6 @@
 import { reusableInput } from "./prologue-exact-permission.js";
 import type { Effect, EffectOrigin, PolicySnapshot } from "@prologue/sdk";
-import type { GatewayRefusalRecorder } from "./prologue-action-gateway.js";
+import { refusalOf, type GatewayRefusalRecorder } from "./prologue-action-gateway.js";
 import { actionReads } from "./prologue-gateway-declared.js";
 import { ActionError, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONNECTOR_MCP_PROVIDER_PREFIX } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -67,7 +67,7 @@ export class PrologueActionReviews {
   async noteRefusedQuery(callId: string | undefined, reference: ExactActionReference, input: unknown, error: ActionError): Promise<void> {
     const account = error.details?.account;
     if (typeof account === "string") this.#refusedQueries.add(reviewProposalVersion([reference, input, account]));
-    await this.refused(callId, error.code, error.kind).catch(() => undefined);
+    await this.refused(callId, refusalOf(error)).catch(() => undefined);
   }
 
   async prepare(origin: EffectOrigin | undefined, tool: string, args: unknown, view: ActionView, input: unknown, client: AgentActionClient, reversible = false): Promise<void> {

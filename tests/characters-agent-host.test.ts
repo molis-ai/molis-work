@@ -1,6 +1,10 @@
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
-import { declaredPrompts, agentPrompt, declarationsOf, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { declaredPrompts, agentPrompt, declarationsOf, guidanceEntry, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { projectGuidancePrompt } from "@molis-ai/molis-work-service-prompts";
+
+/** The project layer every round of the fixture's project carries. */
+const PROJECT_LAYER = projectGuidancePrompt([guidanceEntry("project")]);
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AgentHost, emptyCapabilityMatrix, subagentExecution, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
@@ -18,11 +22,11 @@ function fixture() {
     manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base", "reader"], host_tools: ["read-file", "search"] }],
       characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
     prompts: [agentPrompt("base", "base", { layer: "base" }), agentPrompt("reader", "reader", { layer: "role" })],
-    project_prompts: [resolvedPrompt("project", "project")], resolveCharacter: () => character, readCharacter: () => character };
+    resolveCharacter: () => character, readCharacter: () => character };
   const request: AgentStartRequest = { session: { runtime_id: "probe", session_id: "s" }, project_id: "board", plugin_id: "caller", install_id: "i", actor_id: "user",
     task: "Read the repository.", role_id: "reader", directory: { canonical_path: "/tmp/ws", realpath_verified: true }, character: { kind: "personal", character_id: "profile" } };
   const captured: AgentStartRequest[] = []; let cancelled = 0, widen = false, previous: AgentFrozenCharacter | null = null;
-  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService(), projectGuidance: async () => [guidanceEntry("project")] });
   host.register({ descriptor: { runtime_id: "probe", display_name: "Probe", provider_version: "1", supports_action_tools: true, capabilities: { ...emptyCapabilityMatrix(), "run.start": "supported", skills: "supported" } },
     async readSession(session: AgentSessionRef) { return { session, owner: { project_id: "board", plugin_id: "caller", install_id: "i", actor_id: "user" }, title: "Read", runs: [], latest_run: previous ? { ref: { run_id: "r0", session_id: "s" }, frozen: { character: previous } } : null } as never; },
     async start(input: AgentStartRequest) {
@@ -43,7 +47,7 @@ test("Host freezes the authoritative Character instructions separately from decl
   f.request.role = { role_id: "forged", execution: "operate", prompts: [resolvedPrompt("forged", "forged")], host_tools: ["run-command"] };
   const result = await f.host.start("probe", f.request, f.authority);
   const role = f.captured[0]!.role!;
-  assert.deepEqual(role.prompts.map(p => p.body), ["base", "reader", "project"]);
+  assert.deepEqual(role.prompts.map(p => p.body), ["base", "reader", PROJECT_LAYER]);
   assert.equal(role.character_instructions, f.character.instructions);
   assert.equal(f.captured[0]!.task, f.request.task); assert.deepEqual(result.frozen.host_tools, ["read-file"]);
   assert.equal(result.frozen.execution, "read-only"); assert.deepEqual(result.frozen.character, f.character);
@@ -57,7 +61,7 @@ test("no Character preserves ordinary execution and never calls the source resol
   f.authority.resolveCharacter = () => { throw new Error("should not resolve"); };
   const result = await f.host.start("probe", f.request, f.authority);
   assert.equal(result.frozen.character, undefined); assert.deepEqual(result.frozen.host_tools, ["read-file", "search"]);
-  assert.deepEqual(f.captured[0]!.role!.prompts.map(p => p.body), ["base", "reader", "project"]);
+  assert.deepEqual(f.captured[0]!.role!.prompts.map(p => p.body), ["base", "reader", PROJECT_LAYER]);
   assert.equal(f.captured[0]!.role!.character_instructions, undefined);
 });
 
@@ -206,7 +210,7 @@ test("ROLE-07 ROLE-08: the role guard is carried to dispatch; turning the role o
   const result = await f.host.start("probe", f.request, f.authority), history = structuredClone(result.frozen);
   const prompts = f.captured[0]!.role!.prompts;
   assert.equal(prompts.find(prompt => prompt.prompt_id === "reader")?.body, "reader");
-  assert.deepEqual(prompts.filter(prompt => prompt.position === "after_character").map(prompt => prompt.prompt_id), ["project"]);
+  assert.deepEqual(prompts.filter(prompt => prompt.position === "after_character").map(prompt => prompt.prompt_id), ["project-guidance"]);
   assert.deepEqual(prompts.filter(prompt => prompt.position === "round_tail").map(prompt => prompt.prompt_id), ["reply-language"]);
   assert.ok(dispatchGuard); await dispatchGuard();
   f.authority.resolveCharacter = () => { throw new Error("Character disabled"); };

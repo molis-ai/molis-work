@@ -1511,14 +1511,20 @@ test("UPP-21 sweep does not stop an instance with pending start waiters, and sto
   assert.deepEqual(failing.instances(), []);
 }));
 
-// UPP-05: batch 107's six partition plugins keep one library per partition, so their business code has no `project_id` filter left.
-test("UPP-05 the six partition plugins' code never narrows its own tables by project_id", async () => {
-  const { readdirSync } = await import("node:fs");
-  const files = (directory: string): string[] => readdirSync(directory, { withFileTypes: true })
-    .flatMap(entry => entry.isDirectory() ? files(join(directory, entry.name)) : /\.(ts|mjs|js)$/u.test(entry.name) ? [join(directory, entry.name)] : []);
-  const found = ["pages", "ppt", "form", "dataset", "lingguang", "workflows"].flatMap(plugin => files(join("plugins/native", plugin, "src")))
-    .filter(file => /\bproject_id\s*(=|IN)\s*[?(]/iu.test(readFileSync(file, "utf8")));
-  assert.deepEqual(found, []);
+// UPP-05, G3 (decisions 66 and 88 D13): a plugin's library is one partition's, so no shipped plugin keeps a `project_id` in a table of its own.
+// Read from the tables its declaration really makes; a query that still narrowed by that column could not be prepared over them.
+test("UPP-05 S-partition-isolation no shipped plugin's partition library has a project_id column", () => {
+  const libraries = PLATFORM_PLUGIN_REGISTRATIONS.flatMap(({ package_name, manifest }) => manifest.databases?.partition ? [{ package_name, declared: manifest.databases.partition }] : []);
+  assert.ok(libraries.length > 0, "the shipped plugins declare partition libraries");
+  for (const { package_name, declared } of libraries) {
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec(declared.schema);
+      const columns = db.prepare("SELECT m.name AS table_name, c.name AS column_name FROM sqlite_schema m, pragma_table_info(m.name) c WHERE m.type = 'table'").all();
+      assert.ok(columns.length > 0, `${package_name} makes tables`);
+      assert.deepEqual(columns.filter(row => row.column_name === "project_id").map(row => row.table_name), [], package_name);
+    } finally { db.close(); }
+  }
 });
 
 test("F-hc2-18: releasing a partition while refresh is in flight leaves zero leaked instances or failure records", { timeout: 60_000 }, async t => {

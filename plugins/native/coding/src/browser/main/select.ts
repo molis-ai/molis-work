@@ -7,6 +7,9 @@ import { controls } from "./controls.js";
 import { renderDirectory } from "./directory.js";
 import { renderGoalFace } from "./goals.js";
 import { resetWindow, showReviews } from "./helpers.js";
+import { stopBoard } from "./board.js";
+import { stopLive } from "./live.js";
+import { forgetRecords, talkPlace } from "./records.js";
 import type { Page } from "./page.js";
 import { readCurrent } from "./read.js";
 import { closeReport, showReport } from "./report.js";
@@ -24,7 +27,9 @@ export function leaveSession(page: Page, flush = true) {
   for (const name of s.choiceDialogs) q<HTMLDialogElement>("[data-coding-" + name + "-dialog]").close();
   closeReport(page);
   if (s.current) {
-    s.offsets.set(s.current, turns.scrollTop);
+    // Left while it followed its newest line, it follows again; else it comes back to what was being read, a record over it or not.
+    const at = talkPlace(page);
+    if (at === null) s.offsets.delete(s.current); else s.offsets.set(s.current, at);
     if (flush) void draft.flush().catch(error => status(page, { error }));
   }
   void showReviews(page, q("[data-coding-host-reviews]"), []);
@@ -39,20 +44,22 @@ export function leaveSession(page: Page, flush = true) {
     form.ix?.destroy();
     form.remove();
   }
+  stopLive(page);
+  stopBoard(page);
+  forgetRecords(page);
   resetWindow(page);
   cooperationUi.reset();
 }
 
 /** Puts the page on a session: everything shown belongs to the one before until the first read of this one draws. */
 export async function select(page: Page, id: string) {
-  const { host, q, root, s } = page, { changeReview, draft, taskboard } = page.refs;
+  const { host, q, root, s } = page, { changeReview, draft } = page.refs;
   host.revealTask?.();
   root.dataset.codingResults = "false";
   root.dataset.codingDetail = "true";
   s.sessionOnShow = true;
   // The same session back on show (its tab reopened): the directory's faces read from what is already held.
   if (id === s.current) {
-    taskboard.refreshOutline();
     renderGoalFace(page);
     return s.selectionTask;
   }
@@ -70,7 +77,6 @@ export async function select(page: Page, id: string) {
   s.checkpointLoading = false;
   s.checkpointKey = "";
   s.statusKey = "";
-  taskboard.loading(id);
   q("[data-coding-checkpoints-list]").replaceChildren();
   q("[data-coding-checkpoints-status]").textContent = uiText.text("coding.checkpoints.loading");
   q("[data-coding-commands]").querySelectorAll(":scope > .coding-command").forEach(node => node.remove());

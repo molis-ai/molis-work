@@ -96,7 +96,7 @@ node scripts/run-tests.mjs tests/feed-native-plugin.test.ts tests/feed-goal-prom
   - 连同本地历史删除来源时，只删没有任何项目的 Material 或拉取收据引用的加密正文；数不清引用（有项目库读不出来）就一律保留。
   - 停用、改绑、内容变化或撤权后撤下建议，历史保留；外部内容是不可信输入。
   - 外部私密账号 Feed 条目读取边界（A2 `U-01`）：同一分区内的其他插件读取外部私密账号的 Feed 条目时，**不适用同域默认放行（`scope_default`）**，必须在 Manifest 中显式声明 Feed 读取权限并经 `UnifiedPermissionService` 放行。
-- 改动后必跑：`node scripts/run-tests.mjs tests/feed-contract.test.ts tests/feed-item-actions.test.ts tests/feed-capture-scenes.test.ts tests/feed-connectors.test.ts tests/feed-goal-promotion.test.ts tests/feed-goal-promotion-authority.test.ts tests/feed-promote-mcp.test.ts tests/feed-promote-reader.test.ts tests/feed-native-plugin.test.ts tests/mcp-action-settings.test.ts tests/feed-inbox-lifecycle.test.ts tests/feed-local-history-delete.test.ts tests/feed-inbox-pages-loop.test.ts tests/local-web-actions.test.ts tests/feed-source-actions.test.ts tests/feed-inbox-scene-runtime.test.ts tests/feed-inbox-schedule-error-model.test.ts`
+- 改动后必跑：`node scripts/run-tests.mjs tests/feed-contract.test.ts tests/feed-item-actions.test.ts tests/feed-capture-scenes.test.ts tests/feed-connectors.test.ts tests/feed-goal-promotion.test.ts tests/feed-goal-promotion-authority.test.ts tests/feed-promote-mcp.test.ts tests/feed-promote-reader.test.ts tests/feed-native-plugin.test.ts tests/mcp-action-settings.test.ts tests/feed-inbox-lifecycle.test.ts tests/feed-local-history-delete.test.ts tests/feed-inbox-pages-loop.test.ts tests/local-web-actions.test.ts tests/feed-source-actions.test.ts tests/feed-inbox-scene-runtime.test.ts tests/feed-inbox-schedule-error-model.test.ts tests/security-invariants-plugin-installations.test.ts`
 - 相关手册：[docs/modules/feed.md](../../../docs/modules/feed.md)、[skills/molis-plugin-dev/integrations.md](../../../skills/molis-plugin-dev/integrations.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
 ## 存储层（`src/store/`）
@@ -134,7 +134,7 @@ node scripts/run-tests.mjs tests/feed-native-plugin.test.ts tests/feed-goal-prom
 
 来源用哪个账号是本人在平台上按来源绑定的（`connectors.plugin_slot.record.bind`，槽即服务、记录即来源；T-121），Feed 不在来源配置里写连接 id、凭据引用或 token 引用；换账号是先断开（`feed.sources.disconnect`，清游标并释放绑定）再选。新建账号来源时，`feed.sources.add_account` 读取 Home 目录中登记的 `kind: "source"` 集成，包括外装集成。服务号对应账号槽，集成号指定拉取驱动。新建来源后由本人选择账号。连接的使用位置由平台的 `connectors.plugin_slot.usages` 报，Feed 不另报。
 
-Feed 主区声明通用 `data-frame-assets-input` / `data-frame-assets-next-input`，使冷启动内容选择器经 owner 的分页舞台读取全部元数据（包含归档），而普通列表继续使用当前筛选；不把完整正文、材料或全量元数据塞回页面快照。
+Feed 视图在 Manifest 声明 `stage_data.frame_assets` 并由舞台查询按 `UiStageProjection.frame_assets` 返回分页元数据，使冷启动内容选择器经 owner 的分页舞台读取全部元数据（包含归档），而普通列表继续使用当前筛选；不把完整正文、材料或全量元数据塞回页面快照。
 
 需要发请求的无账号来源由服务声明 `setup`。Feed 经 `services.sourcePull.connector` 取目录、校验配置、发起拉取。正文引用先写运行，再登记持有。手动同步每次重新拉取，已收内容不重复添加。定时同步按计划时间识别同一次拉取，已完成的直接返回结果。中断后，下次拉取前核对保留引用，回收多余正文后重新取数。暂停、改配置、删除、取消或提供方撤回后不得追加结果。
 

@@ -1,6 +1,7 @@
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionSchema, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { ReviewNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 
 // Git's actions as Coding calls them (git-plugin-contract-design §2(d), batch 109-2): by id and version, with the fields Coding reads. A
 // writer's worktree, its integration and the repository read belong to Git; Coding's Manifest depends on Git as optional, so every call
@@ -82,7 +83,7 @@ export interface WriterIntegrationResult {
   source: WriterIntegrationSource | null;
   outcome: "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "unknown";
   files: readonly { path: string; before_text: string | null; after_text: string | null }[];
-  failure_reason?: string;
+  failure?: ReviewNotice;
   requested_at: string;
   decided_by: string | null;
   decided_at: string | null;

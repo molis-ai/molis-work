@@ -15,7 +15,7 @@ import { codingActions, codingActionControl, type CodingBeforeWrite } from "./ro
 import { bodyOf, savedActions, savedSkills, mcpSelection, mcpSources } from "./route-selections.js";
 import { filled, nextConfiguration, text } from "./run-inputs.js";
 import { codingRunForDisplay, codingSessionUsage, savedDigestUsage, SESSION_PAGE, summariesFingerprint } from "./session-window.js";
-import { codingTaskBoardPlans, stepVerdictKey } from "./taskboard.js";
+import { codingRoundPlans, stepVerdictKey } from "./round-plans.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView, type AgentStepAmendment } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -135,7 +135,7 @@ const ROUTES: RouteMaker[] = [
       if (!ref || snapshot.recovery || snapshot.checkpoint_busy) throw codingErrors.invalid("Original execution needs reconciliation", { key: "coding.server.check-original-first" });
       const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
       if (!isTerminalAgentPhase(run.phase)) throw codingErrors.invalid("Step review requires a settled round", { key: "coding.server.rate-after-turn" });
-      const entry = codingTaskBoardPlans(context, record.session_id, [run]).find(entry => entry.board);
+      const entry = codingRoundPlans(context, record.session_id, [run]).find(entry => entry.board);
       const board = entry?.board, node = board?.nodes.find(node => node.id === request.params.stepId);
       if (!board || !node || entry?.board_error || !node.reports.length) throw codingErrors.invalid("Step has no report to review", { key: "coding.server.step-no-report" });
       if (body.taskboard_id !== board.taskboard_id || body.board_version !== board.version) throw codingErrors.invalid("Step report changed before review", { key: "coding.server.step-report-changed" });
@@ -191,7 +191,7 @@ const ROUTES: RouteMaker[] = [
         const state = snapshot.recovery ? "reconcile-required" : queuedView?.waiting_for === "work" ? "queued" : last ? sessionState(last) : "idle";
         const updated = { ...record, state };
         const compactRequested = context.services?.storage?.get(`compact-next:${record.session_id}`) === "1";
-        return { saved_history:codingSavedHistoryPage(execution,projectId,record.session_id,undefined,Number(request.query?.window??20)), session: { ...updated, queued: queuedView, queued_inputs: snapshot.queued_inputs, priority, checkpoint_busy: snapshot.checkpoint_busy === true, goal_title: updated.goal_id ? execution.goalTitles.known(updated.goal_id) ?? null : null }, runs: shown, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, runs, execution.locale), taskboard_plans: codingTaskBoardPlans(context, record.session_id, runs), draft, question_drafts,input_revision, budget, materials, skills, configuration, action_tools, mcp_tools, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision, checkpoint_busy: snapshot.checkpoint_busy === true,
+        return { saved_history:codingSavedHistoryPage(execution,projectId,record.session_id,undefined,Number(request.query?.window??20)), session: { ...updated, queued: queuedView, queued_inputs: snapshot.queued_inputs, priority, checkpoint_busy: snapshot.checkpoint_busy === true, goal_title: updated.goal_id ? execution.goalTitles.known(updated.goal_id) ?? null : null }, runs: shown, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, runs, execution.locale), round_plans: codingRoundPlans(context, record.session_id, runs), draft, question_drafts,input_revision, budget, materials, skills, configuration, action_tools, mcp_tools, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision, checkpoint_busy: snapshot.checkpoint_busy === true,
           run_count: snapshot.runs.length, runs_offset: offset,
           ...(size === undefined ? {} : { earlier_fingerprint: earlierFingerprint, ...(request.query?.earlier === earlierFingerprint ? {} : { earlier }) }),
           usage_total: codingSessionUsage([...earlier.map(summary => summary.usage), ...runs.map(run => run.usage)], savedDigestUsage(a.context, record.session_id)),
@@ -208,19 +208,6 @@ const ROUTES: RouteMaker[] = [
       }
     });
   },
-  // A live round, as it happens: answers as soon as it changes from what the page holds (or after the wait).
-  (a) => {
-    const { route } = a;
-    return route("coding.live", async (request, _api, execution, beforeWrite) => {
-      const record = selected(a, request, execution);
-      if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution", { key: "coding.server.session-no-run" });
-      const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
-      const since = typeof request.query?.since === "string" && request.query.since ? request.query.since : null;
-      const wait = Math.min(Math.max(Math.trunc(Number(request.query?.timeout ?? 20_000)) || 0, 0), 25_000);
-      const result = await codingActions(a.context, beforeWrite).invoke(agent.waitRun, [session, { session_id: session.session_id, run_id: text(request.params.runId, "coding.field.run", 200) }, since, wait]);
-      return { version: result.version, runs: (await a.writeChecks.attach(session.session_id, await runsWithCards(a.context, record, [withRound(a.context, result.view)], beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]))).map(run => codingRunForDisplay(run, execution.locale)) };
-    });
-  },
   // Scrolling back reads earlier rounds a page at a time, with what the timeline shows beside them.
   (a) => {
     const { context, route } = a;
@@ -228,16 +215,16 @@ const ROUTES: RouteMaker[] = [
       const record = selected(a, request, execution);
       if (request.query?.history_before !== undefined && request.query.before !== undefined) throw codingErrors.invalid("Invalid history range", { key: "common.error.invalid" });
       if (request.query?.history_before !== undefined) {
-        return { saved_history: codingSavedHistoryPage(execution, a.projectId, record.session_id, request.query.history_before, Number(request.query?.limit ?? 20)), runs: [], runs_offset: 0, subagents: [], taskboard_plans: [] };
+        return { saved_history: codingSavedHistoryPage(execution, a.projectId, record.session_id, request.query.history_before, Number(request.query?.limit ?? 20)), runs: [], runs_offset: 0, subagents: [], round_plans: [] };
       }
       if (!record.runtime_session_id) {
         if (request.query?.before !== undefined) {
           const before = request.query.before === "" ? Number.NaN : Number(request.query.before);
           const limit = Number(request.query?.limit ?? SESSION_PAGE);
           if (!Number.isSafeInteger(before) || before !== 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw codingErrors.invalid("Invalid history range", { key: "common.error.invalid" });
-          return { runs: [], runs_offset: 0, run_count: 0, subagents: [], taskboard_plans: [] };
+          return { runs: [], runs_offset: 0, run_count: 0, subagents: [], round_plans: [] };
         }
-        return { saved_history: codingSavedHistoryPage(execution, a.projectId, record.session_id, undefined, Number(request.query?.limit ?? 20)), runs: [], runs_offset: 0, subagents: [], taskboard_plans: [] };
+        return { saved_history: codingSavedHistoryPage(execution, a.projectId, record.session_id, undefined, Number(request.query?.limit ?? 20)), runs: [], runs_offset: 0, subagents: [], round_plans: [] };
       }
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
@@ -245,23 +232,7 @@ const ROUTES: RouteMaker[] = [
       if (!Number.isSafeInteger(before) || before < 0 || before > snapshot.runs.length || !Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw codingErrors.invalid("Invalid history range", { key: "common.error.invalid" });
       const offset = Math.max(0, before - limit);
       const runs = await a.writeChecks.attach(session.session_id, await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset, before).map(ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view)))), beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]));
-      return { runs: runs.map(run => codingRunForDisplay(run, execution.locale)), runs_offset: offset, run_count: snapshot.runs.length, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, runs, execution.locale), taskboard_plans: codingTaskBoardPlans(context, record.session_id, runs) };
-    });
-  },
-  // The whole session's TaskBoard: rounds that ran a confirmed plan or dispatched subagents are read in full, the rest
-  // come as summaries, since the board shows none of their detail.
-  (a) => {
-    const { context, summaries, route } = a;
-    return route("coding.taskboard", async (request, _api, execution, beforeWrite) => {
-      const record = selected(a, request, execution);
-      if (!record.runtime_session_id) return { runs: [], subagents: [], taskboard_plans: [] };
-      const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
-      const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
-      const light = await summaries.read(session.session_id, snapshot.runs, ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view)));
-      const tasked = snapshot.runs.filter((_, index) => light[index]!.frozen.text_materials.some(material => material.subject?.kind === "coding_plan" && material.subject.id === record.session_id)
-        || ["coordinator", "writers"].includes(light[index]!.frozen.role_id));
-      const full = await Promise.all(tasked.map(ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view))));
-      return { runs: light, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, full, execution.locale), taskboard_plans: codingTaskBoardPlans(context, record.session_id, full) };
+      return { runs: runs.map(run => codingRunForDisplay(run, execution.locale)), runs_offset: offset, run_count: snapshot.runs.length, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, runs, execution.locale), round_plans: codingRoundPlans(context, record.session_id, runs) };
     });
   },
   (a) => {
@@ -320,23 +291,9 @@ const ROUTES: RouteMaker[] = [
         const later = await Promise.all(snapshot.runs.slice(index + 1).map(entry => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, entry]).then(view => withRound(a.context, view))));
         if (!planContinuesAfterTalk(run, later)) throw codingErrors.invalid("Only the latest round can resume", { key: "coding.server.continue-latest" });
       }
-      const reviews = await codingActions(a.context, beforeWrite).invoke(agent.readRunReviews, [session, ref]);
-      // A receipt that cannot be read is reported as such, never skipped: the continuation must not overstate what ran.
-      const commands = await Promise.all((run.command_outputs ?? []).map(async command => {
-        try { return { call_id: command.call_id, output: await codingActions(context, beforeWrite).invoke(agent.readCommandOutput, [session, { run_id: ref.run_id, call_id: command.call_id }]) }; }
-        catch { return { call_id: command.call_id, output: null }; }
-      }));
-      const plan = run.step_board && !run.step_board.terminal ? codingTaskBoardPlans(context, record.session_id, [run]).find(entry => entry.board && entry.revision) : undefined;
-      // A round that dispatched subtasks hands them on as facts; unreadable is said, never read as "none". A plan's
-      // subtasks count from every round of that plan, newest first: one finished two rounds ago must not be sent again.
-      const planRuns = plan && run.step_board
-        ? (await Promise.all(snapshot.runs.map(each => each.run_id === ref.run_id ? run : codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, each]).then(view => withRound(a.context, view)))))
-          .filter(each => each.step_board?.taskboard_id === run.step_board!.taskboard_id && each.step_board.plan === run.step_board!.plan).reverse()
-        : [run];
-      const withChildren = planRuns.filter(each => ["coordinator", "writers"].includes(each.frozen.role_id));
-      const subagents = withChildren.length
-        ? await Promise.all(withChildren.map(each => codingActions(a.context, beforeWrite).invoke(agent.listSubagents, [session, each.ref]))).then(lists => lists.flat(), () => null) : [];
-      const next = codingContinuation({ number: index + 1, run, reviews, commands, plan_unfinished: Boolean(plan), subagents });
+      const plan = run.step_board && !run.step_board.terminal ? codingRoundPlans(context, record.session_id, [run]).find(entry => entry.board && entry.revision) : undefined;
+      // How the round goes on and what it shows; what the stopped round did, the Host states itself when the round starts (`resume: "from-stop"`).
+      const next = codingContinuation({ number: index + 1, run, plan_unfinished: Boolean(plan) });
       // A plan run in parallel goes on in parallel; any other plan continues as one execution round.
       return { ...next, continued_from: run.ref, ...(plan?.plan?.confirmed ? { intent: next.intent === "parallel" ? "parallel" : "execute",
         plan_revision: plan.plan.revision, plan_version_uuid: plan.plan.confirmed.version_uuid, continue_plan_of: run.ref.run_id } : {}) };

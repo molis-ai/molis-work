@@ -109,8 +109,11 @@ test("RAC-2360 RAC-2362 RAC-496 Feed's partition declaration owns the complete c
       if (table === "feed_items") {
         const provider = current.columns.find(column => column.name === "provider");
         assert.ok(provider, "Feed stores the provider alongside the source label");
-        assert.equal(current.checks.length, historical.checks.length + 1);
-        assert.deepEqual({ ...current, columns: current.columns.filter(column => column !== provider),
+        // 91B-2: an ignored item keeps where it was, so undoing the ignoring puts it back (a column, its CHECK, and the table's CHECK).
+        const ignored = current.columns.filter(column => column.name === "ignored_from" || column.name === "ignored_attention_json");
+        assert.deepEqual(ignored.map(column => column.name), ["ignored_from", "ignored_attention_json"]);
+        assert.equal(current.checks.length, historical.checks.length + 3);
+        assert.deepEqual({ ...current, columns: current.columns.filter(column => column !== provider && !ignored.includes(column)),
           checks: current.checks.filter(check => historical.checks.includes(check)) }, expected);
       } else assert.deepEqual(current, expected, `complete independent Feed schema for ${table}`);
     }

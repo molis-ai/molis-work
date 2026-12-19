@@ -40,10 +40,10 @@ import { managementGoals } from "./goal-management-caller.js";
 import { watchSettlements } from "./fixtures/settlements.js";
 import { presentActivity, TOOL_ACTIVITY_VERBS } from "../apps/local-host/dist/assistant/assistant-service.js";
 import { workReference } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
-import { projectPrompts } from "../apps/local-host/dist/project-guidance-actions.js";
+import { projectGuidanceEntries } from "../apps/local-host/dist/project-guidance-actions.js";
 import { actionKey } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import { feedbackFor, GATEWAY_FEEDBACK } from "../horizontal/agent-host/dist/gateway-feedback.js";
-import { HOST_GOVERNED_TOOLS, capabilityInput, gatewayProblem, readableInput } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
+import { HOST_GOVERNED_TOOLS, capabilityInput, gatewayProblem, inputFields } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
 import { withObservedSdk, type ObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { observeRoundCatalog, roundEvent, roundMaterial, roundParts, roundPointers } from "./fixtures/round-parts.js";
@@ -616,7 +616,7 @@ test("CPK-07: the activity table names only Agent tools — by the tool set's na
 test("approval values use the page language for lists, including nested fields", () => {
   const tags = ["A, B", "C"];
   for (const locale of ["en", "zh", "ja"] as const) inAssistantPage(locale, () => {
-    const fields = readableInput({}, { tags, details: { tags } });
+    const fields = inputFields({}, { tags, details: { tags } });
     assert.deepEqual(fields.map(field => field.value), [format.list.text(tags), format.list.text(tags)]);
   });
 });
@@ -625,7 +625,7 @@ test("activity and review read in the person's terms", () => {
   const titles = new Map([["fixture.notes.write", { title: "Save a note", provider: "Notes" }]]);
   assert.deepEqual(presentActivity([
     { call_id: "r", name: "reasoning", target: "", state: "completed", summary: "推理", at: null },
-    { call_id: "a", name: "change-capability", target: "fixture.notes.write", state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", error_code: "EFFECT_NOT_AUTHORIZED", at: null },
+    { call_id: "a", name: "change-capability", activity_kind: "capability-change", target: "fixture.notes.write", state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", error_code: "EFFECT_NOT_AUTHORIZED", at: null },
     { call_id: "b", name: "find-capabilities", target: "Notes", state: "completed", summary: "find-capabilities", at: null },
   ], titles), [
     { call_id: "a", verb: "change", target: "Notes · Save a note", provider: "Notes", state: "failed", capability_id: "fixture.notes.write", reason: "not-authorized", error_code: "EFFECT_NOT_AUTHORIZED" },
@@ -636,8 +636,9 @@ test("activity and review read in the person's terms", () => {
     { call_id: "d", name: "change-capability", target: "fixture.notes.write", state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", output: "EFFECT_NOT_AUTHORIZED: This effect is denied; only an authorized effect may be dispatched. Policy blocked it: the decision was \"rule-ask\"", error_code: "EFFECT_NOT_AUTHORIZED", ended_by: "person-declined", at: null },
     { call_id: "c", name: "change-capability", target: "fixture.notes.write", state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", output: "EFFECT_NOT_AUTHORIZED: Hook \"h\" blocked \"change-capability\": actions.input_invalid: 输入不符合能力合同：/text type", error_code: "actions.input_invalid", at: null },
   ] as never, titles).map(item => [item.call_id, item.reason ?? null, item.detail?.slice(0, 20)]), [["d", "declined", "This effect is denie"], ["c", null, "Hook \"h\" blocked \"ch"]]);
-  assert.deepEqual(readableInput({ properties: { title: { title: "标题" } } }, { title: "Q4", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Line one" }] }, { type: "paragraph", content: [{ type: "text", text: "Line two" }] }] } }),
-    [{ label: "标题", value: "Q4" }, { label: "正文", value: "Line one\nLine two" }]);
+  assert.deepEqual(inputFields({ properties: { title: { title: "标题" } } }, { title: "Q4", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Line one" }] }, { type: "paragraph", content: [{ type: "text", text: "Line two" }] }] } }),
+    [{ key: "title", label_text: ["标题"], value: "Q4", subject: true },
+      { key: "body", label_text: [{ owner: "workbench", key: "workbench.assistant-review.field.body" }], value: "Line one\nLine two" }]);
 });
 
 test("the Assistant combines its folder reads with the gateway and still checks each grant", { timeout: 30_000 }, async t => {
@@ -1259,7 +1260,7 @@ test("APR-08/11: stopping after the SDK permit but before ActionService invocati
       const receipt = inAssistantPage("zh", () => f.queue.receipt(pending.review_id));
       return receipt?.effect_error ? receipt : undefined;
     }, "the SDK's original not-dispatched receipt");
-    assert.equal(refused.effect_error, pageText("zh")("workbench.prologue.error.not-run"));
+    assert.deepEqual(refused.effect_error?.text, { owner: "workbench", key: "workbench.prologue.error.not-run" });
     assert.equal(refused.effect_uncertain, undefined);
     assert.deepEqual(f.calls, []);
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
@@ -1815,7 +1816,7 @@ test("an owner's refusal is stored as its code under the call id before it cross
   const order: string[] = [];
   const client = { discover: async () => [view], invoke: async () => { throw new ActionError("todo.item_locked", "这条待办正被别人改"); } };
   const { executors } = prologueActionGateway({ client, operate: true } as never, 65_000, undefined, undefined, undefined,
-    async (callId, code) => { order.push(`stored ${callId} ${code}`); });
+    async (callId, refusal) => { order.push(`stored ${callId} ${refusal.code}`); });
   await assert.rejects(Promise.resolve(executors["change-capability"]!({ callId: "call-7", args: { capability_id: "fixture.notes.write", provider_id: view.provider.provider_id, input: { text: "x" } } } as never)
     .catch(error => { order.push(`thrown ${error.code}`); throw error; })), (error: any) => error.code === "HOST_RESPONSE_INVALID");
   assert.deepEqual(order, ["stored call-7 todo.item_locked", "thrown HOST_RESPONSE_INVALID"]);
@@ -2753,9 +2754,10 @@ test("a change held for review names an object another work made by the title th
 });
 
 test("a review names common fields in words even when the plugin gave them no title (seen: “markdown” on a Pages edit)", () => {
-  const fields = readableInput({ type: "object", properties: { markdown: { type: "string", description: "正文的 Markdown 写法（标题、列表、表格、引用、代码块都可以），由 Pages 转换成文档" }, folder_id: { type: "string" } } },
+  const fields = inputFields({ type: "object", properties: { markdown: { type: "string", description: "正文的 Markdown 写法（标题、列表、表格、引用、代码块都可以），由 Pages 转换成文档" }, folder_id: { type: "string" } } },
     { markdown: "# 周报", folder_id: "f1" });
-  assert.deepEqual(fields.map(field => field.label), ["正文", "文件夹"]);
+  assert.deepEqual(fields.map(field => field.label_text), [[{ owner: "workbench", key: "workbench.assistant-review.field.markdown" }],
+    [{ owner: "workbench", key: "workbench.assistant-review.field.folder_id" }]]);
   assert.deepEqual(actionFieldLabelSource("markdown"), { label: "正文", defaultKey: "markdown" });
   assert.deepEqual(actionFieldLabelSource("markdown", { title: "正文" }), { label: "正文" }, "an author's matching wording remains the author's text");
   assert.deepEqual(actionFieldLabelSource("__proto__"), { label: "__proto__" });
@@ -2777,23 +2779,20 @@ test("PEQ-01: the project layer of a project work is the project's guidance, rea
     await management.invoke(projectGuidanceActions.add, { kind: "constraint", content: "保留源文件。", reason: "项目边界", confirmation_summary: "用户确认", idempotency_key: "add" });
     const settled = watchSettlements(host);
 
-    const [layer] = await projectPrompts(host, workReference(work));
-    assert.equal(layer?.prompt_id, "project-guidance"); assert.match(layer!.body, /保留源文件/);
+    const contents = async (reference: Parameters<typeof projectGuidanceEntries>[1]) => (await projectGuidanceEntries(host, reference)).map(entry => entry.content);
+    assert.deepEqual(await contents(workReference(work)), ["保留源文件。"]);
     assert.deepEqual(settled.map(row => [row.capability_id, (row as { path?: unknown }).path, row.actor_id, row.ok]), [["projects.guidance.read", undefined, "web-user", true]], "one platform action, no typed capability");
 
     settled.length = 0; removed = true;
-    const [kept] = await projectPrompts(host, workReference(work));
-    assert.match(kept!.body, /保留源文件/, "without Goals the work keeps its project layer: the guidance is the platform's");
+    assert.deepEqual(await contents(workReference(work)), ["保留源文件。"], "without Goals the work keeps its project layer: the guidance is the platform's");
     assert.deepEqual(settled.map(row => [row.capability_id, row.ok]), [["projects.guidance.read", true]]);
     const personal = molisWorkHostProjectReference({ databasePath: join(home, "personal.db"), projectId: PERSONAL_SPACE_PROJECT_ID });
     await ensureProjectRoot(host, personal);
     const own = { ...work, scope: { kind: "project" as const, project_id: personal.project_id }, project_ref: personal };
-    assert.deepEqual(await projectPrompts(host, workReference(own)), [], "personal space starts without the other partition's guidance");
+    assert.deepEqual(await contents(workReference(own)), [], "personal space starts without the other partition's guidance");
     const personalGuidance = managementGoals(host.actionClient(personal, false), PERSONAL_SPACE_PROJECT_ID);
     await personalGuidance.invoke(projectGuidanceActions.add, { kind: "constraint", content: "保留个人草稿。", reason: "个人空间", confirmation_summary: "本人确认", idempotency_key: "personal-add" });
-    const [personalLayer] = await projectPrompts(host, workReference(own));
-    assert.match(personalLayer!.body, /保留个人草稿/u);
-    assert.doesNotMatch(personalLayer!.body, /保留源文件/u);
+    assert.deepEqual(await contents(workReference(own)), ["保留个人草稿。"], "and its own guidance only");
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -3059,11 +3058,11 @@ test("capability inputs keep their declared shape, refusals explain bad input, a
   assert.match((await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write" }))?.why ?? "", /^actions\.reference_invalid: Invalid input, not a permission problem/);
   // The card: the retry key and the confirmation flag stay in 完整参数 only; every other field is on the card, an unnamed one under its own key,
   // so what the person approves is never hidden (user 2026-11-13, for every plugin's actions).
-  const card = readableInput({ type: "object", properties: { text: { type: "string", title: "内容" }, idempotency_key: { type: "string" }, user_confirmed: { type: "boolean" }, x_ref_9: { type: "string" } } },
+  const card = inputFields({ type: "object", properties: { text: { type: "string", title: "内容" }, idempotency_key: { type: "string" }, user_confirmed: { type: "boolean" }, x_ref_9: { type: "string" } } },
     { text: "会后发纪要", idempotency_key: "k-1", user_confirmed: true, x_ref_9: "abc", connection_id: null,
       note: "", metadata: {}, recipients: [], settings: { alias: "", user_confirmed: false } });
   assert.deepEqual(card.map(field => field.value), ["会后发纪要", "abc", "null", '""', "{}", "[]", '""']);
-  assert.equal(card[0]!.label, "内容");
+  assert.deepEqual(card[0]!.label_text, ["内容"], "the plugin's own title for the field");
   assert.equal(card.some(field => field.value === "k-1" || field.value === "是"), false);
 });
 

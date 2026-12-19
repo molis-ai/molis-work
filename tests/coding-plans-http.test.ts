@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ServerResponse } from "node:http";
 import { serveNativeHttp } from "./fixtures/native-http.js";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, closeHomeExtensionHost, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, closeHomeExtensionHost, handleProjectPluginHttp, openProjectVersionStores, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { ProcessItemsModule, createProcessItemReplication } from "@molis-ai/molis-work-module-artifacts";
 import { agentHostCapabilities as agent, type AgentStartRequest, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -87,6 +87,8 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
   const home = mkdtempSync(join(tmpdir(), "coding-plans-")), dbPath = join(home, "board.db");
   let activeHome = home;
   await seedConfiguredModels(home); seedDemoBoard(dbPath); let store = new LocalProjectDatabase(dbPath);
+  // Reading a saved report back asks the Home's permission service, as every Host has one (S-asset-bytes).
+  const resident = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   const sessions = codingSessions(home, DEMO_PROJECT_ID);
   for (const id of ["app", "other"]) { await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: id, runtime_id: "prologue", at: new Date().toISOString() }); await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, id, `sdk-${id}`, new Date().toISOString()); }
   const content = { title: "修复运费边界", steps: [{ title: "核对 shipping.mjs", acceptance: "10000 分免运费，9999 分收 500 分" }], blockers: "", change_reason: "" };
@@ -288,29 +290,26 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal((await request(`/plan?version_uuid=${fixed.confirmed.version_uuid}&revision=2`)).status, 400, "unconfirmed revisions are not fixed plans");
     assert.equal((await request(`/plan?version_uuid=${fixed.confirmed.version_uuid}&revision=1`)).status, 200, "matching confirmed revision remains readable");
     const board = (await request()).body;
-    assert.equal(board.taskboard_plans.length, 2);
-    assert.deepEqual(board.taskboard_plans[0].plan, fixed, "TaskBoard resolves the original confirmed plan instead of the new draft");
-    assert.equal(board.taskboard_plans[1].plan.revision, 3);
-    assert.equal(board.taskboard_plans[1].run_id, runs.at(-1)!.ref.run_id);
+    assert.equal(board.round_plans.length, 2);
+    assert.deepEqual(board.round_plans[0].plan, fixed, "TaskBoard resolves the original confirmed plan instead of the new draft");
+    assert.equal(board.round_plans[1].plan.revision, 3);
+    assert.equal(board.round_plans[1].run_id, runs.at(-1)!.ref.run_id);
     assert.equal((await request("/plan", "POST", {content:{...adjusted,blockers:"等待产品确认"}})).status, 200);
     const childRun=runs.at(-1)!;childRun.phase="failed";
     assert.equal((await request("/runs/"+childRun.ref.run_id+"/subagents/child", "POST", {action:"needs-work",notes:"需要补充负数用例",expected_revision:0})).status,200);
     const changed=(await request()).body;
     assert.equal(changed.plan.revision,4);assert.equal(changed.plan.content.blockers,"等待产品确认");
-    assert.deepEqual(changed.taskboard_plans,board.taskboard_plans,"a blocked next draft and failed parent never rewrite the executed plans");
+    assert.deepEqual(changed.round_plans,board.round_plans,"a blocked next draft and failed parent never rewrite the executed plans");
     assert.equal(changed.runs.at(-1).phase,"failed");
     assert.equal(changed.subagents.at(-1).children[0].verdict.status,"needs-work");
     assert.equal(changed.subagents.at(-1).children[0].state,"completed","user rework is distinct from original execution state");
     await server.release(store);store.close();store = new LocalProjectDatabase(dbPath);
     const reopened=(await request()).body;
-    assert.deepEqual(reopened.taskboard_plans,changed.taskboard_plans);assert.deepEqual(reopened.subagents,changed.subagents);
+    assert.deepEqual(reopened.round_plans,changed.round_plans);assert.deepEqual(reopened.subagents,changed.subagents);
     const unreadable=makeRun("lost-plan","builder");unreadable.frozen.text_materials=[{material_id:"lost",title:"lost",subject:{kind:"coding_plan",id:"app"},read_revision:"999",source_version_uuid:"342aff9b-3894-5477-8d17-13cacc38716f"},{material_id:"foreign",title:"foreign",subject:{kind:"coding_plan",id:"other"},read_revision:"1",source_version_uuid:"accd7fd8-21b9-5fc8-b5c3-9f6a5b630a36"}];runs.push(unreadable);
-    const lost=(await request()).body.taskboard_plans.at(-1);
+    const lost=(await request()).body.round_plans.at(-1);
     assert.equal(lost.run_id,"lost-plan");assert.equal(lost.revision,999);assert.equal(lost.plan,null);assert.match(lost.error,/不能替代/);
-    assert.equal((await request()).body.taskboard_plans.length,3,"foreign plan references do not expose another session's plan");
-    const whole=(await request("/taskboard")).body;
-    assert.equal(whole.runs.length,runs.length,"the whole session's TaskBoard lists every round");assert.ok(whole.runs.every((run:any)=>run.light&&run.frozen.directory.canonical_path));
-    assert.deepEqual(whole.taskboard_plans.map((entry:any)=>entry.run_id),(await request()).body.taskboard_plans.map((entry:any)=>entry.run_id),"only rounds that ran a plan are read in full, and none is missed");
+    assert.equal((await request()).body.round_plans.length,3,"foreign plan references do not expose another session's plan");
     runs.push(makeRun("labelled","reader","[retained assistant run:3-8qod6]\n结论：边界已核对。"));
     const labelled=(await request()).body.runs.find((run:any)=>run.ref.run_id==="labelled").turns.find((turn:any)=>turn.kind==="assistant");
     assert.ok(!("html" in labelled));
@@ -323,7 +322,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.ok(!("html" in stacked));
     const stackedView = turnHtml(stacked, false);
     assert.doesNotMatch(stackedView,/retained|historical/);assert.match(stackedView,/结论：见 \[附注\] 一节/);
-    assert.equal((await request("", "GET", undefined, "other")).body.taskboard_plans.length,0);
+    assert.equal((await request("", "GET", undefined, "other")).body.round_plans.length,0);
     assert.equal(starts[0].text_materials![0].source_version_uuid, fixed.confirmed.version_uuid);
     assert.notEqual(starts[1].text_materials![0].source_version_uuid, fixed.confirmed.version_uuid);
     const firstRun=runs.find(run=>run.ref.run_id==="execute-1")!;
@@ -350,7 +349,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.deepEqual(firstRun.step_board,originalBoard,"human rework never rewrites SDK success or report history");
     const verdict=response.body.verdict;
     await server.release(store);store.close();store=new LocalProjectDatabase(dbPath);
-    const assessed=(await request()).body.taskboard_plans.find((entry:any)=>entry.run_id==="execute-1");
+    const assessed=(await request()).body.round_plans.find((entry:any)=>entry.run_id==="execute-1");
     assert.deepEqual(assessed.verdicts["step-1"],verdict);assert.equal(assessed.plan.revision,1);assert.equal((await request()).body.plan.revision,4);
     const reportPath = "/runs/execute-1/report";
     const previewReport = (await request(reportPath)).body;
@@ -426,6 +425,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     try { await server.close(); await server.release(store); }
     finally {
       store.close();
+      await resident.close();
       await closeHomeExtensionHost(home);
       rmSync(home, { recursive: true, force: true });
     }

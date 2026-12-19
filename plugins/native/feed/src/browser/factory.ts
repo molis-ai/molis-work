@@ -143,25 +143,6 @@ export default function feedClient(host: FeedHost): void {
           if (dirty && control) { control.value = field.value; if (control instanceof HTMLInputElement && field instanceof HTMLInputElement) control.checked = field.checked; }
           if (control && field === focus) nextFocus = control;
         }
-        for (const details of replacement.querySelectorAll<HTMLDetailsElement>("[data-feed-task-details]")) {
-          const old = previous.querySelector<HTMLDetailsElement>(`[data-feed-task-details="${details.dataset.feedTaskDetails}"]`);
-          if (old) details.open = old.open;
-        }
-        const runtimeDelete = previous.querySelector<HTMLDetailsElement>(".source-runtime-actions details");
-        const nextRuntimeDelete = replacement.querySelector<HTMLDetailsElement>(".source-runtime-actions details");
-        if (runtimeDelete && nextRuntimeDelete) {
-          if (runtimeDelete.textContent === nextRuntimeDelete.textContent) nextRuntimeDelete.replaceWith(runtimeDelete);
-          else nextRuntimeDelete.open = runtimeDelete.open;
-        }
-        const tab = previous.querySelector<HTMLElement>('[data-source-detail-tab][aria-selected="true"]')?.dataset.sourceDetailTab;
-        if (tab) {
-          for (const button of replacement.querySelectorAll<HTMLElement>("[data-source-detail-tab]")) {
-            const active = button.dataset.sourceDetailTab === tab;
-            button.classList.toggle("is-active", active);
-            button.setAttribute("aria-selected", String(active));
-          }
-          for (const panel of replacement.querySelectorAll<HTMLElement>("[data-source-detail-panel]")) panel.hidden = panel.dataset.sourceDetailPanel !== tab;
-        }
       }
       // Keep the disclosure, its Add control, and the inline form while rows/configuration refresh beneath them.
       const menu = page.q("[data-feed-source-menu]"), nextMenu = page.q("[data-feed-source-menu]", next);

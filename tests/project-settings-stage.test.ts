@@ -177,7 +177,7 @@ test("settings documents use Codex title, card, and row rhythm instead of Linear
   // POLISH-29: the settings title is the 24px step, the same on every page; the text column is 760px with its left edge fixed.
   assert.match(settings, /h1 \{ margin: 0; font-size: 24px;/);
   assert.match(PROJECT_SETTINGS_PAGE_STYLES, /:is\(body\.project-preferences-page, \.settings-stage\) \.settings-content \{[^}]*background: var\(--page\)/);
-  assert.match(PROJECT_SETTINGS_PAGE_STYLES, /html\[data-resolved-theme="dark"\] :is\(body\.project-preferences-page, \.settings-stage\) \.settings-content \{ box-shadow: none; \}/);
+  assert.match(PROJECT_SETTINGS_PAGE_STYLES, /html\[data-resolved-theme="dark"\] :is\(body\.project-preferences-page, \.settings-stage\) \.settings-content \{ background: var\(--paper\); box-shadow: none; \}/);
   assert.match(PROJECT_SETTINGS_PAGE_STYLES, /html\[data-resolved-theme="dark"\] :is\(body\.project-preferences-page, \.settings-stage\) \.settings-content > :is\(\.settings-document, \.appearance-document\) \{ background: transparent; \}/);
   assert.match(settings, /\.settings-content > :is\([^)]+\) \{[^}]*max-width: 760px;[^}]*margin-inline: 0;[^}]*background: transparent;/);
   assert.match(workbench, /\.settings-content > :is\([^)]+\) \{[^}]*max-width: 760px;[^}]*margin-inline: 0;[^}]*background: transparent;/);
@@ -254,7 +254,7 @@ test("project guidance keeps runtime notes on the title hint instead of the page
       runs: [],
       out_rules: [],
     },
-  } as MolisWorkWebView, { entries: [], inactive_entries: [], proposals: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" });
+  } as MolisWorkWebView, { entries: [], inactive_entries: [], proposals: [], revisions: [] });
   assert.match(html, /id="guidance-title">项目说明/);
   assert.match(html, /settings-heading-title[\s\S]*id="guidance-title"/);
   assert.match(html, /class="mw-hint"/);
@@ -302,7 +302,7 @@ test("91-0b settings navigation ships scope switch, project settings filter, mol
     policy_bindings: [],
     events: [],
     feed: { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] },
-  } as MolisWorkWebView, { entries: [], inactive_entries: [], proposals: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" });
+  } as MolisWorkWebView, { entries: [], inactive_entries: [], proposals: [], revisions: [] });
   assert.match(projectHtml, /class="mw-toggle-group settings-scope-switch"/);
   assert.match(projectHtml, /href="\/settings\/appearance\?project=project-1"[^>]*>全局</);
   assert.match(projectHtml, /data-settings-nav-filter/);

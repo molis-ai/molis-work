@@ -135,7 +135,7 @@ git diff --check
   另外，围栏的尾 LF 不再强加，这是本项的目的。
 - 证据：
   - `tests/plugin-sdk-rich-text.test.ts`（B27SRC-01、02：spec 表与更多容器、行尾样本，同文异行尾的两个围栏，原始 HTML 与缩进代码，语言与正文作数据，NUL／`&#0;`，清洗、GFM、两处差异）
-  - `tests/plugin-sdk-subpaths.test.ts`、`tests/coding-rich-html.test.ts` PG062-07、`tests/plugin-sample.e2e.test.ts`（B27SRC-03：peer 一致、Coding 页面包不带解析器、离线安装能加载 `/highlight`，不装 peer 时 `/rich-text` 报 `ERR_MODULE_NOT_FOUND`）
+  - `tests/plugin-sdk-subpaths.test.ts`、`tests/coding-rich-html.test.ts` PG062-07、`tests/plugin-sample.e2e.test.ts`（B27SRC-03：peer 一致、Coding 页面包不带服务端的消毒库（91-4 起页面自己画正在跟随的那一轮，带 SDK 浏览器版解析器）、离线安装能加载 `/highlight`，不装 peer 时 `/rich-text` 报 `ERR_MODULE_NOT_FOUND`）
   - `tests/code-incremental-colour.test.ts`（B27SRC-04）
   - `tests/code-scale.e2e.test.ts` B27SRC-05：9 万字符 LF、CRLF、CR 三份，渲染出的 HTML 与 Coding 分片着色都逐字读回、显示 1823 行同高；一个单独 CR 先到、LF 后到也不出现重行。
   - 消费者回归 `tests/code-incremental.e2e.test.ts`、`tests/assistant-text-html.e2e.test.ts`、`tests/code-diff-reader.e2e.test.ts`、`tests/feed-rich-content.test.ts` 均通过（B27SRC-06）。

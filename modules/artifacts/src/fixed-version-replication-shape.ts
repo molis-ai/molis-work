@@ -3,12 +3,14 @@ import type { ArtifactIdentityRecord, ArtifactVersionRecord, FixedVersionRecord 
 import { splitFields } from '@molis-ai/molis-work-plugin-sdk';
 import { isAssetUuid } from '@molis-ai/molis-work-contracts/platform/asset-ref';
 import { canonicalArtifactJson, artifactContentDigest, artifactContentSize, normalizeArtifactMetadata, normalizeArtifactPayload } from './content.js';
+import { isLibraryKeptVersion } from './library-bodies.js';
 import { normalizeRegistration } from './registration.js';
+import { normalizedDigest } from './validation.js';
 import type { ArtifactReplicationContext } from './replication.js';
 
 /**
- * The bundle as it is stored and carried inline. `format` tells this encoding apart from the attached one in sync-content.ts:
- * two values of one field, chosen by size, not a version. Neither moves on its own.
+ * The bundle as it is stored: process items carry their content in it, 成果 their references. `format` tells it apart from the encoding a 成果库
+ * line travels in, its bodies as attachments (sync-content.ts): two values of one field, not a version. Neither moves on its own.
  */
 export const ARTIFACT_INLINE_ENCODING = { format: 1 } as const;
 
@@ -41,6 +43,10 @@ function requiredObject<F extends string>(value: unknown, fields: readonly F[]):
 }
 function text(value: unknown): void {
   if (typeof value !== 'string' || !value.trim() || value !== value.trim() || value.length > 1024) fixedVersionInvalid('Invalid fixed version identifier');
+}
+/** A digest exactly as the 成果库 records one, so the row read back is the row that was sent. */
+function canonicalDigest(value: unknown): boolean {
+  try { return normalizedDigest(value, 'content_digest') === value; } catch { return false; }
 }
 function timestamp(value: unknown): void {
   if (typeof value !== 'string' || value.length > 40 || !Number.isFinite(Date.parse(value))) fixedVersionInvalid('Invalid fixed version timestamp');
@@ -75,9 +81,18 @@ export function splitFixedVersionBundle<R extends FixedVersionRecord>(
     if (record.supersedes_version !== null && (typeof record.supersedes_version !== 'number' || !versions.has(record.supersedes_version))) fixedVersionInvalid('Superseded version missing');
     previous = record.version; versions.add(record.version);
     if (record.scope !== 'personal') fixedVersionInvalid('Team versions cannot be synced');
-    if (record.content_kind !== 'inline' || record.content_ref !== null) fixedVersionInvalid('Fixed version lacks inline content');
-    const serialized = canonicalArtifactJson(normalizeArtifactPayload(record.payload));
-    if (record.content_digest !== artifactContentDigest(serialized) || record.size_bytes !== artifactContentSize(serialized)) fixedVersionInvalid('Fixed version digest or size mismatch');
+    if (library) {
+      // A 成果 travels only as a row whose body the 成果库 keeps itself, the body beside it (`sync-content.ts`), checked against this digest and
+      // size when it arrives. Owner-kept rows never enter this journal, and the `unavailable://` placeholder of a restored bundle does not travel.
+      if (!keptByLibrary(record as unknown as FixedVersionRecord, context.projectId) || record.payload !== null || !canonicalDigest(record.content_digest)
+        || !Number.isSafeInteger(record.size_bytes) || Number(record.size_bytes) < 1) {
+        fixedVersionInvalid('Invalid library-kept version');
+      }
+    } else {
+      if (record.content_kind !== 'inline' || record.content_ref !== null) fixedVersionInvalid('Fixed version lacks inline content');
+      const serialized = canonicalArtifactJson(normalizeArtifactPayload(record.payload));
+      if (record.content_digest !== artifactContentDigest(serialized) || record.size_bytes !== artifactContentSize(serialized)) fixedVersionInvalid('Fixed version digest or size mismatch');
+    }
     normalizeArtifactMetadata(record.metadata); timestamp(record.created_at);
     if (typeof record.availability !== 'string' || typeof record.lifecycle_state !== 'string'
       || !['available', 'unavailable'].includes(record.availability) || !['active', 'archived'].includes(record.lifecycle_state)) fixedVersionInvalid('Invalid fixed version state');
@@ -129,15 +144,28 @@ export function mergeFixedVersionExtras<R extends FixedVersionRecord>(
 export function validateFixedVersionBundle<R extends FixedVersionRecord>(input: unknown, context: ArtifactReplicationContext, library: boolean): PortableVersionBundle<R> {
   return splitFixedVersionBundle<R>(input, context, library).bundle;
 }
-/** The ordinary owner registration validator and importer consume exactly the same fields. */
+/**
+ * A 成果库 row that keeps its body in the store (batch 111-3b): the only 成果 this journal carries. Its body is not in the row; it is an
+ * attachment of the line's sync event and is kept before the row is applied.
+ */
+function keptByLibrary(version: Pick<FixedVersionRecord, 'version_uuid' | 'content_kind' | 'content_ref'>, projectId: string): boolean {
+  return typeof version.version_uuid === 'string' && isLibraryKeptVersion({ ...version, project_id: projectId });
+}
+/**
+ * The ordinary owner registration validator and importer consume exactly the same fields: a 成果 as the reference to its kept body, a process
+ * item with its content.
+ */
 export function fixedVersionRegistration(version: Omit<FixedVersionRecord, 'project_id'>, projectId: string, library: boolean) {
   const presentation = version as Omit<ArtifactVersionRecord, 'project_id'>;
+  const content = library
+    ? { kind: 'reference' as const, content_ref: version.content_ref!, digest: version.content_digest, size_bytes: version.size_bytes }
+    : { kind: 'inline' as const, payload: version.payload };
   return {
     project_id: projectId, version_uuid: version.version_uuid, artifact_id: version.artifact_id, version: version.version,
     actor_id: version.created_by, owner_actor_id: version.owner_actor_id,
     artifact_type_id: version.artifact_type_id, schema_version: version.schema_version,
     producer: { plugin_id: version.producer_plugin_id, binding_signature: version.producer_binding_signature },
-    content: { kind: 'inline' as const, payload: version.payload }, metadata: version.metadata,
+    content, metadata: version.metadata,
     scope: 'personal' as const, expected_digest: version.content_digest, supersedes_version: version.supersedes_version,
     ...(library ? { origin: presentation.origin, title: presentation.title, media_type: presentation.media_type, trace: presentation.trace } : {}),
   };

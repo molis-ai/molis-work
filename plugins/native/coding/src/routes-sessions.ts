@@ -3,7 +3,7 @@ import { codingSessionEntry, codingSessionSubject } from "./session-source.js";
 import { readCodingSessions } from "./session-observation.js";
 import { sessionTitleFor } from "./session-title.js";
 import { characterSelection, characterSkillSelection, saveCharacter } from "./characters.js";
-import { materialSelection, resolveMaterials, resolveSupplementMaterials, savedMaterials } from "./materials.js";
+import { checkMaterials, materialSelection, resolveSupplementMaterials, savedMaterials } from "./materials.js";
 import { planForExecution } from "./plans.js";
 import { type Capabilities, type CodingActivation, runCoalescedRead, selected } from "./route-activation.js";
 import { codingActions, codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
@@ -369,7 +369,7 @@ const ROUTES: RouteMaker[] = [
           // A wait is already a business write. Refuse unreadable selections before creating its Session or queue item;
           // the queued round reads these same references again with its authority when it can actually start.
           const materials = materialSelection(body.materials ?? savedMaterials(context, record.session_id));
-          await resolveMaterials(context, materials, codingActionControl(beforeWrite));
+          await checkMaterials(context, materials, codingActionControl(beforeWrite));
           const session = record.runtime_session_id ? { runtime_id: record.runtime_id, session_id: record.runtime_session_id }
             : await codingActions(context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { title: record.title }]);
           if (!record.runtime_session_id) await execution.sessions.setRuntimeSession(beforeWrite, projectId, record.session_id, session.session_id, new Date().toISOString());

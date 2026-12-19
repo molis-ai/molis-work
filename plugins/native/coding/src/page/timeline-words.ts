@@ -20,7 +20,6 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     "command-stop": "coding.call.command-stop",
     compact: "coding.call.compact",
     continue: "coding.call.continue",
-    correct: "coding.call.correct",
     subagent: "coding.field.subtask",
     dispatch: "coding.call.dispatch",
     edit: "coding.call.edit",
@@ -37,6 +36,15 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     think: "coding.call.think",
     write: "coding.call.write",
     "find-symbol": "coding.call.find-symbol",
+    "board-open": "coding.call.board-open",
+    "board-plan": "coding.call.board-plan",
+    "board-wait": "coding.call.board-wait",
+    context: "coding.call.context",
+    "find-tools": "coding.call.find-tools",
+    submit: "coding.call.submit",
+    suggest: "coding.call.suggest",
+    "mcp-list": "coding.call.mcp-list",
+    "mcp-read": "coding.call.mcp-read",
   } as const;
   const DOING = {
     ask: "coding.call.ask.doing",
@@ -48,7 +56,6 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     "command-stop": "coding.call.command-stop.doing",
     compact: "coding.call.compact.doing",
     continue: "coding.call.continue.doing",
-    correct: "coding.call.correct.doing",
     subagent: "coding.call.subagent.doing",
     dispatch: "coding.call.dispatch.doing",
     edit: "coding.call.edit.doing",
@@ -65,14 +72,21 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     think: "coding.call.think.doing",
     write: "coding.call.write.doing",
     "find-symbol": "coding.call.find-symbol.doing",
+    "board-open": "coding.call.board-open.doing",
+    "board-plan": "coding.call.board-plan.doing",
+    "board-wait": "coding.call.board-wait.doing",
+    context: "coding.call.context.doing",
+    "find-tools": "coding.call.find-tools.doing",
+    submit: "coding.call.submit.doing",
+    suggest: "coding.call.suggest.doing",
+    "mcp-list": "coding.call.mcp-list.doing",
+    "mcp-read": "coding.call.mcp-read.doing",
   } as const;
   const COUNT: Partial<Record<keyof typeof VERB | "other", string>> = {
     ask: "coding.call.ask.count",
-    "board-report": "coding.call.board-report.count",
     "command-output": "coding.call.command-output.count",
     "command-stop": "coding.call.command-stop.count",
     compact: "coding.call.compact.count",
-    correct: "coding.call.correct.count",
     dispatch: "coding.call.dispatch.count",
     edit: "coding.call.edit.count",
     glob: "coding.call.glob.count",
@@ -88,11 +102,13 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     steer: "coding.call.steer.count",
     write: "coding.call.write.count",
     "find-symbol": "coding.call.find-symbol.count",
+    "mcp-read": "coding.call.mcp-read.count",
   };
   type CallKind = {
     readonly key: keyof typeof VERB | "other";
     readonly icon: string;
-    readonly tally: "targets" | "calls" | "";
+    /** How a run of them is counted; `aside` is the AI's own housekeeping (its board, its tools), which the process line leaves to its rows. */
+    readonly tally: "targets" | "calls" | "" | "aside";
     readonly verb: string;
     readonly doing: string;
   };
@@ -113,8 +129,17 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     "dispatch-subagent": kind("dispatch", "workflow"),
     "await-subagents": kind("await-subagents", "clock", ""),
     "steer-subagent": kind("steer", "workflow"),
-    "board-read": kind("board-read", "list", ""),
-    "board-report": kind("board-report", "list"),
+    "board-read": kind("board-read", "list", "aside"),
+    "board-open": kind("board-open", "list", "aside"),
+    "board-plan": kind("board-plan", "list", "aside"),
+    "board-report": kind("board-report", "list", "aside"),
+    "board-wait": kind("board-wait", "clock", "aside"),
+    "context-remaining": kind("context", "clock", "aside"),
+    "find-tools": kind("find-tools", "search", "aside"),
+    "submit-result": kind("submit", "list", "aside"),
+    "suggest-action": kind("suggest", "zap", "aside"),
+    "list-mcp-resources": kind("mcp-list", "list", "aside"),
+    "read-mcp-resource": kind("mcp-read", "file"),
     "start-command": kind("start-command", "terminal"),
     "command-output": kind("command-output", "terminal"),
     "command-stop": kind("command-stop", "terminal"),
@@ -122,7 +147,6 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     "session-send": kind("session-send", "share"),
     // The Host's own activities, by the ids it gives them; the words come from the keys.
     compaction: kind("compact", "clock"),
-    "tool-call-repair": kind("correct", "circle-alert"),
     "continue-writing": kind("continue", "sparkles", ""),
     "sleep-wait": kind("sleep", "clock"),
     "model-switch": kind("model-switch", "sparkles"),
@@ -137,7 +161,7 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
   const other = (name: string): CallKind =>
     ({ key: "other", icon: "activity", tally: "calls", verb: name, get doing() { return uiText.text("coding.call.other.doing", { name }); } });
   /** "读取 4 个文件" / "Files read: 4" for a run of one kind; a kind that is not counted is just its verb. */
-  const tally = (entry: CallKind, count: number) => entry.tally === "" ? entry.verb
+  const tally = (entry: CallKind, count: number) => entry.tally === "" || entry.tally === "aside" ? entry.verb
     : readText(COUNT[entry.key]!, { count, name: entry.verb });
   const explainFailure = (input: FailureFacts) => explainCodingFailure(input, readText);
   /**

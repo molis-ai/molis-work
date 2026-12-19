@@ -3,7 +3,6 @@ import { pluginStudioAgentPort, registerPluginStudioAgent } from "./plugin-studi
 import { pluginStudioSandboxFor } from "./plugin-studio-sandbox.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { prologueModelConfiguration } from "@molis-ai/molis-work-service-agent-host";
-import { withToolAttempt } from "@molis-ai/molis-work-service-observation";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { composeAgentHost, workspaceRefFor, type AgentHostComposition, type AgentHostCompositionOptions } from "./agent-host-composition.js";
 import { QUESTION_CARD_TYPES, hostReferenceKinds } from "./agent-question-surfaces.js";
@@ -15,6 +14,7 @@ import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./projec
 import type { ModelProviderStore } from "./model-provider-store.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { homePrompts } from "./agent-definitions/instructions.js";
+import { flushPendingOfferedSkills, withSkillToolAttempt } from "./agent-definitions/skill-round-records.js";
 import { recordMemoryUsage, registerMemoryHost } from "./memory/memory-host.js";
 import { registerAgentSessionsProjectDeletion } from "./agent-sessions-project-deletion.js";
 import { memoryRuntime } from "./memory/memory-runtime.js";
@@ -73,11 +73,24 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         memoryUsage: receipt => recordMemoryUsage(localHost, receipt),
         // Each round's work records, bound to its session's owner and the call that started it (observation-collection contract-design §4).
         // Every session is owned by a partition; the Assistant's personal work by the personal space.
-        observeRun: ({ owner, call_id }) => localHost.observation?.sink("agent").bind({ kind: "background", entry: "agent", actor_id: owner.actor_id,
-          project_id: owner.project_id,
-          install_id: owner.install_id, ...(call_id ? { call_id } : {}) }),
+        observeRun: ({ owner, call_id }) => {
+          const recorder = localHost.observation?.sink("agent").bind({ kind: "background", entry: "agent", actor_id: owner.actor_id,
+            project_id: owner.project_id,
+            install_id: owner.install_id, ...(call_id ? { call_id } : {}) });
+          if (!recorder || !call_id) return recorder;
+          let flushed = false;
+          return {
+            record(fact) {
+              recorder.record(fact);
+              if (!flushed && fact.fact === "agent.run" && fact.stage === "started" && fact.work?.run_id) {
+                flushed = true;
+                flushPendingOfferedSkills(storageHome, call_id, fact.work.run_id, recorder, fact.subjects);
+              }
+            },
+          };
+        },
         // What a round's tool attempt calls is recorded under that attempt (63-1).
-        toolAttempt: withToolAttempt,
+        toolAttempt: withSkillToolAttempt,
         storageOwner,
         // The question types every surface that shows a run's questions can draw (specs/ai-interaction-experience D8).
         questionTypes: QUESTION_CARD_TYPES,

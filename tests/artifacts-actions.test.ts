@@ -11,7 +11,8 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_ACTIONS, ARTIFACT_ACTION_PERMISSIONS, ARTIFACTS_PROVIDER_ID, artifactsActions as a, type ArtifactImportResult } from "@molis-ai/molis-work-module-artifacts";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
+import { openAssetBlobStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
+import { withBody } from "./fixtures/artifacts.js";
 import { withConnectorConnections, projectActionAvailability, artifactActionProvider } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
@@ -208,7 +209,10 @@ for (const stop of ["withdraw", "cancel"] as const) test(`Artifact imports stay 
         release.resolve(); await rejected;
         const rows = runtime.artifacts.query.listArtifacts("project");
         assert.equal(rows.length, 1); assert.equal(rows[0]!.artifact_id, result.artifact_id);
-        assert.equal((runtime.artifacts.query.getArtifactVersion("project", result)!.payload as Record<string, unknown>).content, "Fast document");
+        const saved = runtime.artifacts.query.getArtifactVersion("project", result)!;
+        assert.equal((withBody(home, saved).payload as Record<string, unknown>).content, "Fast document");
+        // The late import keeps no body either (batch 111-3b): the only asset is the saved version's.
+        assert.deepEqual(openAssetBlobStore(home).bytesByOwner().map(row => [row.owner, row.bytes]), [["system.artifacts", saved.size_bytes]]);
       } finally {
         clearTimeout(timer); controller.abort(); release.resolve();
         await Promise.allSettled([pending, rejected, ...(fast ? [fast] : [])]); dispose();

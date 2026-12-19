@@ -17,7 +17,7 @@ const requestOf = (run: RunView): string => roundTask(run);
 function ruleDraft(_page: Page, run: RunView): string {
   const asked = requestOf(run).trim(), answer = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text || "";
   const points = answer.split("\n").map(line => line.replace(/^[#>*\-\s\d.、]+/, "").replace(/[*`]/g, "").trim()).filter(line => line.length > 4).slice(0, 5);
-  const files = [...new Set(run.activity.filter(item => ["edit", "write"].includes(item.name) && item.state === "completed" && item.target).map(item => item.target))];
+  const files = [...new Set(run.activity.filter(item => item.activity_kind === "file-change" && item.state === "completed" && item.target).map(item => item.target))];
   return [asked, "", ...points.map(point => "- " + point), "", uiText.text("coding.commit.files"), ...files.map(file => "- " + file)].join("\n").trim();
 }
 

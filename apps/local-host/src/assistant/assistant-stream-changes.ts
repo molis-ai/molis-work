@@ -49,6 +49,11 @@ export function streamChanges(source: AssistantRunSource, objects: AssistantWork
         if (tail.entries.some((item, i) => item.skill?.status === "succeeded" && !old[tail.from + i]?.skill)) {
           return { snapshot: true, refreshObjects: false };
         }
+        // While multiple approvals wait in the same phase, settling or adding one
+        // changes tool activity without leaving `awaiting-review`; refresh the reviews list.
+        if (current.phase === "awaiting-review") {
+          return { snapshot: true, refreshObjects: false };
+        }
         changes.push({ type: "activity-upsert", tail });
       }
     }

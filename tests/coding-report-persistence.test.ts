@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { ArtifactsModule } from "@molis-ai/molis-work-module-artifacts";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, registeredBuiltinText, runWithLocale, runWithRegisteredText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { reportHtml } from "../plugins/native/coding/dist/browser/rich-text.js";
 import { CODING_REPORT_TYPE, codingManifest, codingReportPreview } from "@molis-ai/molis-work-plugin-coding";
 import { agentHostCapabilities as agent, agentTextMaterialContent, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -21,6 +21,8 @@ function shownReport(body: { report: Parameters<typeof reportHtml>[0] }) {
 // specs/ai-interaction-experience AC-09 (Coding's report): the report opens from its fixed versions, with or without a runtime.
 test("AC-09: formal report routes freeze real Artifact versions, distinguish missing/failed evidence, and reopen without a runtime", async () => {
   const dir = mkdtempSync(join(tmpdir(), "coding-report-"));
+  // Reading a kept report back asks the Home's permission service, as every Host has one (S-asset-bytes).
+  const residentHost = new MolisWorkLocalHost({ homeDirectory: dir, completeText: null, membersWithoutCatalog: "every shipped plugin" });
   const dbPath = join(dir, "board.db"); seedDemoBoard(dbPath);
   let store = new LocalProjectDatabase(dbPath);
   let api = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
@@ -73,7 +75,7 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
     return { status: res.status, body: await res.json() };
   };
   try {
-    await loadCodingClient();
+    loadCodingClient();
     assert.equal((await request("other", "failed", "POST")).status, 400);
     assert.equal((await request("app", "pending", "POST")).status, 400);
     assert.equal((await request("missing-session", "failed", "POST")).status, 404);
@@ -100,14 +102,17 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
     assert.equal(saves[0].status, 200); assert.deepEqual(saves[0], saves[1]);
     const saved = saves[0].body;
     assert.equal(saved.version, 1);
-    assert.equal(api.query.getLineVersion(DEMO_PROJECT_ID, "coding-report:app:failed", 1)!.version_uuid, saved.reference.version_uuid);
+    // The report is a version of its session, fixed at this round: the 成果库 lists it as Coding keeps it.
+    const kept = api.query.getArtifactVersion(DEMO_PROJECT_ID, saved.reference)!;
+    assert.deepEqual(kept.origin, { kind: "pinned", subject: { kind: "coding_session", id: "app" }, revision: "failed" });
+    const versions = () => api.query.listArtifactVersions(DEMO_PROJECT_ID, kept.artifact_id).length;
     assert.deepEqual(saved.report.frozen.character, run.frozen.character);
     assert.match(saved.report.body_markdown, /旧角色/); assert.match(saved.report.body_markdown, /保存时间：2026-09-21T00:00:00Z/);
     assert.doesNotMatch(shownReport(saved), /<script>/);
     run.frozen.character.instructions = "来源改变后的新要求";
 
     assert.equal(api.query.listArtifacts(DEMO_PROJECT_ID, { artifact_type_id: CODING_REPORT_TYPE }).length, 1);
-    assert.equal(api.query.listArtifactVersions(DEMO_PROJECT_ID, "coding-report:app:failed").length, 1);
+    assert.equal(versions(), 1);
     run.turns[1]!.text = "不同的后续内容";
     assert.deepEqual((await request("app", "failed", "POST")).body, saved);
     await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close();
@@ -121,10 +126,10 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
     api.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", ...saved.reference });
     const archived = await request("app", "failed", "POST");
     assert.equal(archived.status, 400, "never regenerate over an unavailable saved artifact");
-    assert.equal(api.query.listArtifactVersions(DEMO_PROJECT_ID, "coding-report:app:failed").length, 1);
+    assert.equal(versions(), 1);
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
-    await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(dir, { recursive: true, force: true });
+    await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); await residentHost.close(); rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -212,7 +217,7 @@ test("RCPT-341–343: the report's 补充要求 keeps the ledger's fact, the AI'
     // RCPT-343: given to a later model, the report is a material (a data resource with its source), and inside it the
     // same words are still quoted.
     const record = api.query.getArtifactVersion(DEMO_PROJECT_ID, saved.reference);
-    const preview = codingReportPreview(record)!;
+    const preview = codingReportPreview(record, saved.report)!;
     const material = agentTextMaterialContent({ material_id: saved.reference.version_uuid, title: preview.title, text: preview.body_markdown,
       source_version_uuid: saved.reference.version_uuid });
     assert.deepEqual(JSON.parse(material.split("\n")[0]!), { title: preview.title, version_uuid: saved.reference.version_uuid }, "RCPT-343 a material with its source");

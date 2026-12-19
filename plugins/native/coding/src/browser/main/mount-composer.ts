@@ -1,12 +1,15 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
-import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { mountInputEditor } from "./input-editor.js";
 import { codingDraft } from "../draft.js";
 import { composerModels } from "../composer-model.js";
 import { cooperationClient } from "../cooperation.js";
 import { inputReceipts } from "../input-receipts.js";
 import { stepReports } from "../steps.js";
-import { subagentCards } from "../subagent-cards.js";
+import { subagentGroups } from "../subagents.js";
+import { planProgress } from "../plan-progress.js";
+import { codingUsageSummary } from "../../usage.js";
+import { openChild } from "./board.js";
 import { usageMeter } from "../usage-meter.js";
 import { writerIntegration } from "../writer-integration.js";
 import { codingMentions } from "../mentions.js";
@@ -47,22 +50,20 @@ function mountDraft(page: Page) {
   });
 }
 
-/** The round's side of the page: reports of a step, the subagents' cards, the usage meter and the model controls. */
+/** The round's side of the page: its plan and the reports of a step, its subtasks in the results panel, the usage meter and the model controls. */
 function mountRoundParts(page: Page) {
-  const { readText, host, lifetime, q, refs, root, s } = page;
+  const { readText, host, lifetime, q, refs, s } = page;
   refs.integrations = writerIntegration({ lifetime, translate: readText, q, api: s.ports.api, reviews: (box, workspace) => showReviews(page, box, [], null, workspace), status: s.ports.status });
   refs.stepReports = stepReports({ ...s.ports, prepareRework: reason => refs.plans.prepareStepRework(reason), receipts: host.receipts });
-  refs.subagentCards = subagentCards({
-    openConversation: (session, run, child) => host.view.openTask({ session, run, child }),
-    ...s.ports, timeline: refs.timeline, roleName: id => s.ROLE_NAMES[id] || id || "Agent", showReviews: (container, found, sid) => showReviews(page, container, found, sid),
-    sessionId: () => s.runtimeSessionId, parentLive: run => !isTerminalOrReconcilingAgentPhase(run.phase), prefill: text => prefill(page, text, true),
-    openInPanel: childId => {
-      root.dataset.codingResults = "true";
-      const row = root.querySelector<HTMLDetailsElement>('[data-coding-subagents] details[data-child="' + CSS.escape(childId) + '"]');
-      if (!row) return;
-      row.open = true;
-      row.scrollIntoView({ block: "center" });
-      row.querySelector("textarea")?.focus({ preventScroll: true });
+  refs.planProgress = planProgress({ ...s.ports, roleLabel: id => s.ROLE_NAMES[id], openStep: (runId, stepId) => refs.stepReports.open(s.current, runId, stepId), from: node => refs.inputReceipts.from(node), word: state => host.receipts.step(state) });
+  refs.subagents = subagentGroups({
+    openConversation: (_session, run, child) => openChild(page, run, child),
+    ...s.ports, roleName: id => s.ROLE_NAMES[id] || id || "Agent", openIntegration: refs.integrations.open, usageSummary: usage => codingUsageSummary(usage, readText),
+    explainFailure: child => refs.timeline.explainFailure(child),
+    prepareRework: async (id, runId, child, notes) => {
+      if (s.current !== id) return;
+      const instruction = uiText.text("coding.rework.instruction", { subagent: child.subagent_id, run: runId, path: child.workspace_path ?? "", task: child.task, notes });
+      await refs.draft.append(id, text => text.trim() ? text + "\n\n" + instruction : instruction, uiText.text("coding.rework.saved-not-added"));
     },
   });
   refs.usageMeter = usageMeter(s.ports);

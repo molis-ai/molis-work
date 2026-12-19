@@ -207,7 +207,7 @@ host.openItem(host.pluginId, article.id, article.title)
 - **预览**：每个产出类型有 `preview`，指向本 Manifest 里用 `defineArtifactPreviewAction` 定义的预览查询，并用 `bindArtifactPreview` 绑定处理器（Runtime 要求 Manifest 声明的动作都有处理器）。
 - **固定与比较**：对象可以当场固定成新一版的类型写 `pin`，指向 `defineArtifactPinAction` 定义的命令，且只对一种对象（`subject_kinds` 恰好一个）；写了 `pin` 就必须同时写 `compare`（`defineArtifactCompareAction` 的查询），成果库才能告诉人「原文已改」。
 - **固定版本由插件自己存**（第 111 批，[发布与引用设计稿](../../specs/unified-partition-plugins/publish-and-reference.md)）：`pin` 的处理器读出对象此刻的内容，交给 `services.fixedVersions.fix({ object_kind, object_id, artifact_type_id, schema_version, title, content })`。平台算摘要：内容和最新一版相同就答那一版（`created: false`）；不同就按新的版本编号先存正文、再在插件自己的库里记一行（平台自有的 `molis_fixed_versions` 表，插件自己的 SQL 读写不到），然后告诉成果库。不要往对象自己的行上写成果编号或版本号，固定也不改对象的修订号。返回给调用方的是版本编号 `{ version_uuid }`。
-- **读回固定版本**：预览、比较、另存的处理器拿到的成果库记录若是插件自存的（`content_kind: "reference"`），内容不在记录里；把 `uuid => services.fixedVersions.readJson(uuid, artifactTypeId)` 作为最后一个参数传给 `bindArtifactPreview`、`bindArtifactCompare`、`bindArtifactContinue`，它们会读出内容再交给处理器。自己的版本列表、对比用 `list`、`latest`、`open`。
+- **读回固定版本**：成果库的记录一律是引用（`content_kind: "reference"`），内容不在记录里，预览、比较、另存的处理器拿到的也一样；把 `uuid => services.fixedVersions.readJson(uuid, artifactTypeId)` 作为最后一个参数传给 `bindArtifactPreview`、`bindArtifactCompare`、`bindArtifactContinue`，它们会读出内容再交给处理器。自己的版本列表、对比用 `list`、`latest`、`open`。
 - **引用一版一律用版本编号**：别处保存或传递某一版时只存 `ArtifactReference`（`{ version_uuid }`），链接写 `/artifacts/versions/<uuid>`；成果线编号和第几版只用于分组和显示。
 - **继续**：能从一版成果新建对象的插件，用动作的 `intake.accepts` 声明 `kind: "artifact"` 和具体 `artifact_types`，并兑现动作的业务写入。
 - **导入文件**：继续入口在该 `accepts` 条目的 `file` 中声明可读扩展名和已保存的正文要求。匹配结果决定哪些入口可见，执行时仍需动作授权。
@@ -223,7 +223,7 @@ host.openItem(host.pluginId, article.id, article.title)
 作者从 `@molis-ai/molis-work-plugin-sdk` 导入 `definePlugin` / `pollingSource` 及公开类型，在 `start(context)` 中使用 `context.services`：
 
 - `storage`：字符串 get/set/delete，仅自身安装数据；同空间已启用的插件都拿得到，每次调用问权限服务 `storage:private`（本机写，按同空间默认放行，第 113 批 P3）。支持的 Host 还提供可选 `compareAndSet(key, expected, value)`，原子地按旧值更新；null 表示仅在 key 不存在时创建。冲突返回 false 且不写入。需要此能力的插件须检查方法是否存在，不能用 get/set 模拟；它不是跨 key 事务或团队同步。
-- `artifacts`：同步 publish 个人内容、按 id + version read；Host 按安装实例自动注册到共同动作 Kernel，绑定项目、用户、生产者并检查实时 grant。通过 Artifact type/schema 互通，不要求指定哪个插件生产；这类私有 SDK 动作不导出成普通 MCP 工具。
+- `artifacts`：只读。`read` 按版本编号给记录，`content` 给正文，`listConsumable` 列出能消费的版本；固定成果经 `fixedVersions.fix`。Host 按安装实例自动注册到共同动作 Kernel，绑定项目、用户、生产者并检查实时 grant。通过 Artifact type/schema 互通，不要求指定哪个插件生产；这类私有 SDK 动作不导出成普通 MCP 工具。
 - `ui` 管理贡献和刷新。常规页面在 `start` 返回的 `views` 中列出，宿主填写 `plugin_id`。显式调用 `services.ui.register` 和 `unregister` 需要声明并获授 `ui:register`，只能登记清单中的自身贡献。正常安装后，动作以外的变化可用 `services.ui.invalidate(target)` 通知，无需另申请登记权限。[创作台沙箱](../../apps/local-host/src/plugin-studio-sandbox.ts)只在有 `ui:register` 时提供 `services.ui`。
   - 命令成功后自动通知 `invalidates` 声明的主题，默认是 `self`。写入影响索引时加上 `search`。可用 `result_subject` 指明宿主需核验读取权限的对象。没有页面的插件也能通知声明的聚合视图。
   - 客户端用 `host.onRefresh` 订阅，按当前页面授权重新读取。省略 `subjects` 表示发布分区内的整个主题，删除对象后也适用。见[客户端生命周期](UI-PLATFORM.md#原生客户端生命周期)。
@@ -297,7 +297,7 @@ Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs
 
 - 删项目由平台做，插件不被通知、不跑自己的代码：项目的插件实例先停掉，再由分区的主人把整个库连同 `-journal`、`-wal`、`-shm` 删掉（`apps/local-host/src/project-deleted-owners.ts`）；删除开始之前开始的调用此后被拒，不会把库建回来（S-18）。确认框里这一行的文字与先后写在 `databases.partition.deletion`（`label`、`order`）；不写时是「{插件名} 在这个项目里的数据」。
 - 跨分区的移动与复制经平台搬运：源分区 `exportRecord` 出记录，目标分区 `putRecord` 放进去，移动再由源分区 `removeCarried` 按版本删掉；中途失败平台回滚（placement 合同，S-partition-isolation 不放宽）。
-- 固定版本经 `services.fixedVersions`（`artifact:write`）存在插件自己的分区库里（平台自有表），正文在 Home 的存放处；对象经平台移到别的分区时，平台把它的固定版本记录一起搬到目标分区的库，正文改归目标分区。[发布与引用第 5、6 步](../../specs/unified-partition-plugins/publish-and-reference.md)要等 Coding 执行报告和本人导入文件都切换后，才删除旧的正文写入接口。分区库一律运行在 SQLite WAL + `synchronous=NORMAL`；成果移到别的分区之后，成果库比对时向平台的放置服务问它现在在哪里（答「已移走」）。
+- 固定版本经 `services.fixedVersions`（`artifact:write`）存在插件自己的分区库里（平台自有表），正文在 Home 的存放处；对象经平台移到别的分区时，平台把它的固定版本记录一起搬到目标分区的库，正文改归目标分区。[发布与引用第 5、6 步](../../specs/unified-partition-plugins/publish-and-reference.md)已删掉旧的正文写入接口（`services.artifacts.publish`、`head`、`readOwn`），成果库的版本一律是引用。分区库一律运行在 SQLite WAL + `synchronous=NORMAL`；成果移到别的分区之后，成果库比对时向平台的放置服务问它现在在哪里（答「已移走」）。
 
 装好的代码包同样用 `databases.partition`，经 `context.services.database` 拿到同一份库、同一套检查（S-91）；代码在 ExtensionHost 的 worker 里，`transaction` 的语句经库桥按步在宿主那边、这个插件自己的连接上跑（`apps/local-host/src/extension-host/host-adapters.ts`）。
 
@@ -448,7 +448,7 @@ The person’s project page can collect a full `source_context` from each visibl
 
 一个入口需要多个主区时，列出 `stage_surfaces` 中的表面名。通过 `host.openView({ surface, id })` 打开指定主区，它在自己的框里显示并取得焦点；左侧目录仍按插件列出条目（见[工作台目录](#workbench-directory)）。预览随标签关闭而释放，重新打开时从当前安装的声明创建新框。
 
-用 `stage_data.frame_assets` 声明素材列表的首次查询参数（无参数时写 `{}`，参数名必须在 `input` 或 `read_input` 中）。声明后，其他页面可以在来源页未打开时选择它提供的素材。读操作按 `UiStageProjection` 返回 `frame_assets.items` 与可选的下一页输入 `next_input`。每次使用都向原安装重新读取，来源标识由工作台签发。连接选择器只接受本页最近一次读取中 `connection_slots` 提供的 `slot_id` 与 `record_key` 组合。
+用 `stage_data.frame_assets` 声明素材列表的首次查询参数（无参数时写 `{}`，参数名必须在 `input` 或 `read_input` 中）。声明后，其他页面可以在来源页未打开时选择它提供的素材；跨插件读取素材列表与正文同样受统一权限服务（UPS）与 `U-01` 约束（须具备来源动作所需读取权限且未被拒绝，声明 `frame_assets` 本身不授予跨插件读取权）。读操作按 `UiStageProjection` 返回 `frame_assets.items` 与可选的下一页输入 `next_input`。每次使用都向原安装重新读取，来源标识由工作台签发。连接选择器只接受本页最近一次读取中 `connection_slots` 提供的 `slot_id` 与 `record_key` 组合。
 
 使用 `host.frameAssets.readBlock(target, signal)` 读取跨页引用。对象查询在 `frame_reading` 提供 `body`、`source`、`time`、`empty` 和可选的 `original`（链接与标签）。授权的页面只收到这些展示字段。成果引用按指定的 `version_uuid` 返回译好的类型名称、版号和可见内容。导入文档只在来源为有效的 HTTP(S) 地址时返回 `source_url`。本地路径、原件和私有元数据不会随引用发送。
 
@@ -1026,7 +1026,7 @@ Pages 的 prepareImport 是 Host 注入端口：公共 MaterialDocumentReader �
 
 旧 Work 会话及其交接同步已随 SC-4 移除，当前 Host 个人空间同步目录里不再有「工作会话与交接」集合；外部 AI 会话由 `horizontal/sessions` 在本机管理、原文不落库也不进入个人空间同步目录。
 
-成果与过程项的固定版本是平台集合（`PLATFORM_SYNC_COLLECTIONS` 的 `artifacts` 主人，`store:'library'|'process'`），属于分区主库平台表（`partition-platform`），不是插件绑定。成果和过程项由原 Artifacts Module 的同一个版本引擎处理，但分别勾选，使用各自的表、日志与游标；过程项不进入成果库。Host 完整解码并通过 owner 的纯校验，但**从不创建目标分区**：分区只由目录集合建立，目标分区未到时这条内容记为暂时不可用、等目录同步后自动重试。同版本正文不同、跨项目身份与迟到撤权拒绝。恢复固定计划、变更集等内容不安装、启用或执行生产者，也不继承批准。此集合不包括插件私有草稿或 Work 会话。
+成果与过程项的固定版本是平台集合（`PLATFORM_SYNC_COLLECTIONS` 的 `artifacts` 主人，`store:'library'|'process'`），属于分区主库平台表（`partition-platform`），不是插件绑定。成果和过程项由原 Artifacts Module 的同一个版本引擎处理，但分别勾选，使用各自的表、日志与游标；过程项不进入成果库。过程项带着内容同步；成果库只同步自己保存正文的版本（本人导入的文件、从工作资产包还原的版本），正文和超过 6 MB 的导入原件作为这条同步事件的附件；主人自存的版本成果库不同步，另一台设备上的成果库从主人重建（主人的记录见下一段）。Host 完整解码并通过 owner 的纯校验，但**从不创建目标分区**：分区只由目录集合建立，目标分区未到时这条内容记为暂时不可用、等目录同步后自动重试。同版本正文不同、跨项目身份与迟到撤权拒绝。恢复固定计划、变更集等内容不安装、启用或执行生产者，也不继承批准。此集合不包括插件私有草稿或 Work 会话。
 
 插件自存的固定版本（`molis_fixed_versions`）由平台另外同步，插件不用声明：每个这样的插件有一个平台集合 `@fixed_versions`，随「成果及固定版本」这一个选择一起开关，后装的插件自动加入。每条记录的正文作为附件走；对象移到别的项目后，另一台设备上的记录和正文跟着走，不重新下载。
 
@@ -1134,7 +1134,7 @@ await caller.beforeEffect(); // 写业务记录之前
 
 删项目时插件不被通知，也不跑自己的代码：平台在同一轮里先停掉它经 `services.background` 在这个项目里受理的执行和登记的作业（control 的 signal 中止，结果与失败都不交付），再删它的这个项目的数据，中间不 await。
 
-每个分区一份的数据在 Manifest 声明 `databases.partition`（统一 WAL + `synchronous=NORMAL`）：删项目时平台在项目的插件实例停掉之后删掉这份库文件，插件不提供清除代码。成果发布与固定统一经 `services.artifacts` 门控完成（原 `pinned_rows` 已随 `SLIM-05.1` 退役）。确认框的 `label` 可以写 `{ key: "插件键前缀.project-deletion.data" }`，在自己的默认语言文件里提供无参单行短句；原文和词条都必须非空、不超过 200 字符，不含控制字符或换行。项目只是关闭时，项目实例随项目停。不经 `services.background`、自己在内存里另起的工作删项目时没有人去停，所以等模型或外部服务的工作要经它受理或登记。
+每个分区一份的数据在 Manifest 声明 `databases.partition`（统一 WAL + `synchronous=NORMAL`）：删项目时平台在项目的插件实例停掉之后删掉这份库文件，插件不提供清除代码。成果的固定经 `services.fixedVersions`，读取经 `services.artifacts`（`read` 给记录，`content` 给正文）；原 `pinned_rows` 已随 `SLIM-05.1` 退役。确认框的 `label` 可以写 `{ key: "插件键前缀.project-deletion.data" }`，在自己的默认语言文件里提供无参单行短句；原文和词条都必须非空、不超过 200 字符，不含控制字符或换行。项目只是关闭时，项目实例随项目停。不经 `services.background`、自己在内存里另起的工作删项目时没有人去停，所以等模型或外部服务的工作要经它受理或登记。
 
 非流式路由的 bytes 默认作为附件。PluginRouteResponse 可显式给 disposition 为 inline 或 attachment；Host 只保留 image/png、image/jpeg、image/webp，其他 MIME 强制 octet-stream 附件。nosniff、sandbox、no-store 始终由 Host 设置，插件不能覆盖。HTTP 项目来自已核对存在且显示该插件的路径，query/body 不授予身份。
 
@@ -1210,8 +1210,8 @@ Draw it with the SDK rather than by hand. Both helpers below come from `@molis-a
   - A task that waits, failed, is held, is being checked or was skipped says so in one word.
   - The board carries no totals, results or buttons.
 
-Only a task's `title` is the AI's words (`title_from`); everything else is what the Host observed. A field the board lacks is left out, never guessed. Do not ask the model to fill the board in. A running task's `attempt` names the session, the round and the commands it ran, and these identify its record:
-- **A conversation:** open it with `createSubtaskConversation`.
+Only a task's `title` is the AI's words (`title_from`); everything else is what the Host observed. A field the board lacks is left out, never guessed. Do not ask the model to fill the board in. A running task's `attempt` names the session, the round, the commands it ran and the files it wrote (`checkpoints`, each the checkpoint a write was recorded under; the round's `turn_changes` give the path and digest), all from the runtime's own receipts, and these identify its record:
+- **A conversation:** open it with `createSubtaskConversation`, in a tab of the conversation it belongs to. Pass `input: "bar"` so the workbench's one input speaks to it while that tab is open.
 - **A script:** read its commands through `AgentBackgroundCapability`.
 
 A person's change to a round's plan (`agent.collaboration.revise`) applies to the graph as it is now. It carries no version; the step's own state decides whether the change is allowed (decision 88 D6).

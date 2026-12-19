@@ -3,6 +3,7 @@ import type { SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { KeptImage } from "./images.js";
 import type {
+  AgentActivityKind,
   AgentFrozenSkill,
   AgentMaterialChecklistItem,
   AgentMaterialDeliveryMode,
@@ -83,6 +84,7 @@ export interface TurnView {
 export interface ActivityView {
   readonly call_id: string;
   readonly name: string;
+  readonly activity_kind?: AgentActivityKind;
   readonly target: string;
   readonly state: string;
   readonly sequence?: number;
@@ -93,7 +95,7 @@ export interface ActivityView {
 /** A question the model asked and nobody has answered (src/routes-sessions.ts writes it). */
 export interface PendingQuestion {
   readonly pending_id: string;
-  readonly pending_revision: number;
+  readonly pending_revision?: number;
   readonly sequence?: number;
   readonly view?: InteractionQuestionView;
   readonly answerable?: boolean;
@@ -109,7 +111,7 @@ export type QuestionRun = Pick<RunView, "ref" | "phase" | "awaiting_input">;
 export interface ChangeView {
   readonly turn: number;
   readonly sequence: number;
-  readonly files: { path: string; byte_length: number; digest: string; checkpoint_id: string }[];
+  readonly files: readonly { path: string; byte_length: number; digest: string; checkpoint_id: string }[];
 }
 
 export interface CommandRef { readonly run_id: string; readonly call_id: string }
@@ -129,6 +131,8 @@ export interface CommandReceipt {
 
 /** The setup a round was frozen with: what it was allowed to use. */
 export interface FrozenSetup {
+  /** Whether the round could write: `read-only` or `workspace-write`. */
+  readonly execution?: string;
   /** Pictures the round was sent with (A3): names and references only; the bytes are read back through the session's route. */
   readonly image_materials?: readonly { readonly material_id: string; readonly title: string; readonly media_type: string }[];
   readonly model_id: string;
@@ -155,7 +159,7 @@ export interface FrozenSetup {
     readonly delivered_chars?: number;
     readonly overflow_materials?: readonly AgentMaterialChecklistItem[];
   }[];
-  readonly compaction?: { readonly above_tokens: number; readonly version: number };
+  readonly compaction?: { readonly above_tokens: number };
   readonly model_context?: { readonly window_tokens?: number };
   /** The prompts the round was composed with; `project` ones are the project's own instructions (the rules menu's first group). */
   readonly prompts?: readonly { readonly prompt_id: string; readonly hash: string; readonly layer: string; readonly user_revision?: number }[];
@@ -172,7 +176,7 @@ export interface RunView {
   readonly ref: { readonly run_id: string };
   /** How Coding put the round's text together, when Coding started it (rounds.ts). */
   readonly round?: import("../../rounds.js").CodingRound;
-  readonly original_input?: { readonly text: string; readonly written_by: string };
+  readonly original_input?: { readonly ref?: { readonly input_id: string }; readonly text: string; readonly written_by: string };
   readonly phase: string;
   /** For developers; the person reads `stop_category` and `model_failure` (`explainFailure`). */
   readonly stop_reason?: string;
@@ -182,7 +186,7 @@ export interface RunView {
   readonly turns: TurnView[];
   readonly activity: ActivityView[];
   readonly awaiting_input?: readonly PendingQuestion[];
-  readonly turn_changes?: ChangeView[];
+  readonly turn_changes?: readonly ChangeView[];
   readonly command_outputs?: readonly CommandOutput[];
   readonly frozen: FrozenSetup;
   readonly usage: AgentRunUsage;
@@ -203,6 +207,8 @@ export interface RunView {
   readonly started_at?: string | null;
   readonly ended_at?: string | null;
   readonly code_revision?: string | null;
+  /** The after-write checks whose receipts the round holds (write-checks.ts). */
+  readonly write_checks?: readonly import("../../write-checks.js").CodingWriteCheck[];
   /** Set on the summary of a round the page has not opened. */
   readonly light?: boolean;
   readonly fingerprint?: string;
@@ -266,10 +272,14 @@ export interface SessionData extends UsageData {
     readonly runtime_session_id: string;
     readonly queued_inputs?: readonly import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInput[];
     readonly queued?: QueuedRound | null;
+    /** The Host is taking in a request for a round: it has none to show yet. */
+    readonly submitting?: boolean;
     readonly priority?: boolean;
     readonly goal_title?: string;
   };
   readonly runs: RunView[];
+  /** The session's rounds could not be read: `runs` says nothing about them. */
+  readonly unreadable?: true;
   readonly earlier?: RunView[];
   readonly earlier_fingerprint?: string;
   readonly recovery_required?: boolean;
@@ -286,7 +296,7 @@ export interface SessionData extends UsageData {
   readonly question_drafts?: Readonly<Record<string, unknown>>;
   readonly draft?: string;
   readonly plan?: PlanDraft | null;
-  readonly taskboard_plans?: readonly PlanEntry[];
+  readonly round_plans?: readonly PlanEntry[];
   readonly subagents?: readonly SubagentGroup[];
   readonly error?: string;
 }
@@ -374,10 +384,8 @@ export interface Overlap {
   readonly paths: readonly string[];
 }
 
-/** `GET /sessions/<id>/runs/<run>/continuation`: how the Host would go on from where a round stopped. */
+/** `GET /sessions/<id>/runs/<run>/continuation`: how a round goes on from where it stopped; the Host states what it did when the next round starts. */
 export interface ContinuationRead {
-  readonly material_notice_offsets?: readonly number[];
-  readonly task?: string;
   readonly intent: string;
   readonly plan_revision?: number;
   readonly plan_version_uuid?: string;

@@ -300,7 +300,7 @@ test("SAI-06/08: a decision with uncertain delivery cannot establish automatic l
   queue.request({ review_id: "uncertain", reference: { owner: { kind: "agent-review", project_id: BOARD, plugin_id: PLUGIN, install_id: "install" }, id: "uncertain", version: "proposal-1" }, project_id: BOARD, plugin_id: PLUGIN,
     run: { run_id: "run-s1", session_id: "s1" }, kind: "command", requested_at: AT, document });
   queue.registerDecisionHandler("uncertain", async (input, commit) => {
-    await commit(); return queue.deliveryFailed(input.review_id, "Original owner did not confirm acceptance");
+    await commit(); return queue.deliveryFailed(input.review_id, { code: "actions.delivery_unknown", text_key: "workbench.agent-review.error.delivery-unknown" });
   }, { permission: permissionOf(document) });
   const result = await queue.respond({ review_id: "uncertain", version: "proposal-1", decision: "approve", actor_id: "alice", remember: "permanent" }, { async beforeEffect() {}, assertCurrent() {} });
   assert.ok(result.delivery_error); assert.equal(result.status, "approved", "the original decision is retained for reconciliation");

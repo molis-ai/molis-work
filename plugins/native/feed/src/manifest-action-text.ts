@@ -31,6 +31,7 @@ export const ACTION_TEXT = {
   "feed.items.inbox": ["feed.actions.items-inbox.title", "feed.actions.items-inbox.description"],
   "feed.items.disposition": ["feed.actions.items-disposition.title", "feed.actions.items-disposition.description"],
   "feed.items.restore": ["feed.actions.items-restore.title", "feed.actions.items-restore.description"],
+  "feed.items.undo_ignore": ["feed.actions.items-undo-ignore.title", "feed.actions.items-undo-ignore.description"],
   "feed.items.promote": ["feed.actions.items-promote.title", "feed.actions.items-promote.description"],
   "feed.sources.register": ["feed.actions.sources-register.title", "feed.actions.sources-register.description"],
   "feed.sources.add_account": ["feed.actions.sources-add-account.title", "feed.actions.sources-add-account.description"],

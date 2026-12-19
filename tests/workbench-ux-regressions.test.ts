@@ -578,6 +578,148 @@ test("R3-2 plugin-membership patchTiles reorders existing tiles across zones in 
   assert.equal(pageReads, reads + 1, "a later frame is read");
 });
 
+test("plugin-membership resets followedSeq on reset so new-epoch directory frames are not dropped after transient fetch failure or in-flight read", async () => {
+  const makeTile = (id: string, available = false) => {
+    const tile = new TestElement("div");
+    tile.className = available ? "plugin-rail-tile is-available" : "plugin-rail-tile";
+    tile.dataset.pluginTile = id;
+    const item = new TestElement("button");
+    item.className = "plugin-rail-item";
+    item.setAttribute("data-work-surface-open", id);
+    const label = new TestElement("span");
+    label.textContent = id;
+    item.append(label);
+    const ops = new TestElement("span");
+    ops.className = "plugin-rail-ops";
+    tile.append(item, ops);
+    return tile;
+  };
+  const makeRailDoc = (nodes: TestElement[]) => {
+    const body = new TestElement("body");
+    body.dataset.projectPluginRevision = "rev-1";
+    const container = new TestElement("div");
+    container.className = "plugin-rail-items";
+    container.append(...nodes);
+    body.append(container);
+    return { body, container };
+  };
+
+  const live = makeRailDoc([makeTile("alpha"), makeTile("beta")]);
+  let nextDoc = makeRailDoc([makeTile("alpha"), makeTile("beta", true)]);
+  const readers = new Set<{ frame: (event: { seq: number; kind: string; partition_id?: string | null }) => void }>();
+  const streamKey = JSON.stringify(["molis-work-events", undefined, "/api/events"]);
+  const streams = new Map([[streamKey, { readers, rendered: new Set(), catchUp() {}, start() {}, stop() {}, reconnect() {} }]]);
+  let pageCursor = "00000000-0000-0000-0000-000000000002:2";
+  let pageReads = 0;
+  let nextRequest: (() => Promise<string>) | null = null;
+  const toasts: unknown[] = [];
+
+  const doc = {
+    body: live.body,
+    querySelector: (selector: string) => {
+      if (selector === ".plugin-rail-items") return live.container;
+      if (selector === 'meta[name="molis-work-event-cursor"]') return { content: "00000000-0000-0000-0000-000000000001:40" };
+      return null;
+    },
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    createElement: (tag: string) => new TestElement(tag),
+    importNode: (node: TestElement, deep: boolean) => node.cloneNode(deep),
+    dispatchEvent: () => true,
+  };
+
+  const membershipCtx: Record<string, unknown> = {
+    document: doc,
+    window: { molisShellStreams: streams, addEventListener() {}, removeEventListener() {} },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    CustomEvent: class {
+      type: string;
+      detail?: unknown;
+      constructor(type: string, detail?: unknown) { this.type = type; this.detail = detail; }
+    },
+    DOMParser: class {
+      parseFromString() {
+        return {
+          body: nextDoc.body,
+          querySelector: (s: string) => s === ".plugin-rail-items" ? nextDoc.container : s === 'meta[name="molis-work-event-cursor"]' ? { content: pageCursor } : null,
+          querySelectorAll: () => [],
+        };
+      }
+    },
+    molisWorkRequest: async () => {
+      pageReads++;
+      if (nextRequest) {
+        const run = nextRequest;
+        nextRequest = null;
+        return run();
+      }
+      return "<html></html>";
+    },
+    t: { text: (key: string) => key },
+  };
+  membershipCtx.globalThis = membershipCtx;
+  const factory = runInNewContext("(" + PLUGIN_MEMBERSHIP_FACTORY_SCRIPT + ")", membershipCtx);
+  factory({ projectId: "proj-1", route: (p: string) => p, translate: (k: string) => k, showToast: (msg: unknown) => toasts.push(msg) });
+  const sseFrame = [...readers][0]?.frame;
+  assert.ok(sseFrame);
+
+  // 1. Host restarts (new epoch, low seq) and the immediate reset follow() fails transiently.
+  nextRequest = async () => { throw new Error("host restarting"); };
+  sseFrame!({ seq: 1, kind: "reset" });
+  await settle();
+  await settle();
+  assert.equal(pageReads, 1);
+  assert.equal(toasts.length, 1);
+
+  // Next external directory change in the new epoch has seq 2 (< old epoch's 40): must NOT be dropped.
+  sseFrame!({ seq: 2, kind: "directory", partition_id: "proj-1" });
+  await settle();
+  await settle();
+  assert.equal(pageReads, 2, "new-epoch directory frame after failed reset must trigger follow()");
+  assert.equal(live.container.children[1]?.classList.contains("is-available"), true, "removed plugin updated after new-epoch directory frame");
+
+  // Echo dedup still works within the new epoch.
+  sseFrame!({ seq: 2, kind: "directory", partition_id: "proj-1" });
+  await settle();
+  await settle();
+  assert.equal(pageReads, 2, "same-epoch seq already followed is skipped");
+
+  // 2. A pre-reset in-flight follow() finishing after reset must not clobber followedSeq with old-epoch high seq.
+  const inflight = Promise.withResolvers<string>();
+  let failResetFollow = false;
+  pageCursor = "00000000-0000-0000-0000-000000000002:99";
+  nextRequest = () => inflight.promise;
+  sseFrame!({ seq: 3, kind: "directory", partition_id: "proj-1" });
+  await settle();
+  assert.equal(pageReads, 3);
+
+  // Reset arrives while seq 3 read is still in-flight, and the reset's follow-up fetch fails transiently.
+  failResetFollow = true;
+  sseFrame!({ seq: 1, kind: "reset" });
+  nextRequest = async () => {
+    if (failResetFollow) {
+      failResetFollow = false;
+      throw new Error("still restarting");
+    }
+    return "<html></html>";
+  };
+  inflight.resolve("<html></html>");
+  await settle();
+  await settle();
+  await settle();
+  assert.equal(pageReads, 4);
+
+  // Now a low-seq frame in epoch 3 (seq 2 < stale 99) must still trigger follow().
+  pageCursor = "00000000-0000-0000-0000-000000000003:2";
+  nextDoc = makeRailDoc([makeTile("alpha"), makeTile("beta")]);
+  sseFrame!({ seq: 2, kind: "directory", partition_id: "proj-1" });
+  await settle();
+  await settle();
+  assert.equal(pageReads, 5, "stale in-flight pre-reset read did not clobber reset followedSeq");
+  assert.equal(live.container.children[1]?.classList.contains("is-available"), false);
+});
+
 // ---------------------------------------------------------------------------
 // 3. Tab-group rename Enter commit + IME composition guards (all 3 inputs)
 // ---------------------------------------------------------------------------

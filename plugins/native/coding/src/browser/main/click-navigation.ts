@@ -2,7 +2,7 @@ import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle } from "../session-title.js";
 import { loadArtifacts } from "./artifacts.js";
-import { showBoard, onShow } from "./board.js";
+import { openChild, openTask, showBoard } from "./board.js";
 import type { ClickRule } from "./click-types.js";
 import { shut } from "./composer-state.js";
 import { chooseIntent } from "./configuration.js";
@@ -10,26 +10,21 @@ import { controls } from "./controls.js";
 import { renderDirectory } from "./directory.js";
 import { renderGoalFace } from "./goals.js";
 import type { Page } from "./page.js";
+import { backToTalk, closeRecord, openRecord, showRecord } from "./records.js";
 import { readCurrent } from "./read.js";
 import { confirmRules } from "./rules.js";
 import { select, create } from "./select.js";
 
 /** Brings a face to the directory column: each face shows its own panel; under the files face the embedded Git shows its changes too. */
 async function openFace(page: Page, target: HTMLButtonElement) {
-  const { directory, host, s } = page, { taskboard } = page.refs, face = target.dataset.codingFace || "";
+  const { directory, host } = page, face = target.dataset.codingFace || "";
   host.onDirectoryFace?.(face);
   directory.dataset.codingCurrentFace = face;
   directory.querySelector<HTMLElement>("[data-coding-artifact-directory]")!.hidden = face !== "artifacts";
   directory.querySelector<HTMLElement>("[data-coding-goal-face]")!.hidden = face !== "goals";
   page.refs.filesFace.show(face === "files");
   directory.querySelectorAll("[data-coding-face]").forEach(button => button.setAttribute("aria-pressed", String(button === target)));
-  directory.querySelector(".mw-dir__label")!.textContent = face === "taskboard" ? uiText.text("coding.face.taskboard") : face === "goals" ? uiText.text("coding.face.goals") : face === "artifacts" ? uiText.text("coding.face.artifacts") : face === "files" ? uiText.text("coding.face.files") : uiText.text("coding.face.sessions");
-  if (face === "taskboard") {
-    taskboard.showOutline();
-    if (s.current) await readCurrent(page);
-  } else {
-    taskboard.hideOutline();
-  }
+  directory.querySelector(".mw-dir__label")!.textContent = face === "goals" ? uiText.text("coding.face.goals") : face === "artifacts" ? uiText.text("coding.face.artifacts") : face === "files" ? uiText.text("coding.face.files") : uiText.text("coding.face.sessions");
   if (face === "goals") renderGoalFace(page);
   if (face === "artifacts") await loadArtifacts(page);
 }
@@ -47,16 +42,15 @@ function usePrompt(page: Page, target: HTMLButtonElement) {
   input.setSelectionRange(input.value.length, input.value.length);
 }
 
-/** The projected links work before the full directory read arrives. ⌘/Ctrl-click opens the session beside this pane. */
+/**
+ * The projected rows work before the full directory read arrives. ⌘/Ctrl- and middle-click never get here: the shell opens the session in a
+ * tab behind (the manifest's `record_row`); beside this pane one is opened from 工作区与目标, or from its tab's own menu.
+ */
 async function openSession(page: Page, target: HTMLButtonElement, event: MouseEvent) {
   const { host, s } = page;
   event.preventDefault();
   const id = target.dataset.codingSession || "", session = s.state.sessions.find(item => item.session_id === id);
   const title = session ? sessionTitle(session) : (target.querySelector(".coding-session-title,strong,.mw-dir-row__title")?.textContent || "").trim();
-  if ((event.metaKey || event.ctrlKey) && host.openBeside) {
-    host.openBeside(CODING_PLUGIN_ID, id, title);
-    return;
-  }
   host.openItem(CODING_PLUGIN_ID, id, title);
   await select(page, id);
 }
@@ -74,17 +68,6 @@ async function startSession(page: Page, target: HTMLButtonElement, event: MouseE
     controls(page);
   }
   input.focus();
-}
-
-/** Expanding from the directory brings the session's main area back on a narrow screen, where the two take turns. */
-async function expandBoard(page: Page) {
-  const { host, q, root, s } = page;
-  if (!s.current || !onShow(page)) return;
-  host.revealTask?.();
-  root.dataset.codingDetail = "true";
-  showBoard(page, true);
-  await readCurrent(page);
-  q("[data-coding-board]").focus({ preventScroll: true });
 }
 
 export const NAVIGATION_CLICKS: readonly ClickRule[] = [
@@ -125,12 +108,13 @@ export const NAVIGATION_CLICKS: readonly ClickRule[] = [
     renderDirectory(page);
   }],
   ["[data-coding-face]", openFace],
-  ["[data-coding-view]", async (page, target) => {
-    const open = target.dataset.codingView === "board";
-    showBoard(page, open);
-    if (open && page.s.current) await readCurrent(page);
-  }],
-  ["[data-coding-board-expand]", expandBoard],
+  ["[data-tasks-glance]", showBoard],
+  ["[data-coding-record-path] [data-record-tab]", page => backToTalk(page)],
+  ["[data-coding-records] [data-record-tab]", (page, target) => showRecord(page, target.dataset.recordTab!)],
+  ["[data-coding-record-close]", (page, target) => closeRecord(page, target.dataset.codingRecordClose!)],
+  ["[data-coding-record-task]", (page, target) => openTask(page, target.dataset.codingRecordTask!)],
+  ["[data-run] [data-coding-child-conversation]", (page, target) => openChild(page, target.closest<HTMLElement>("[data-run]")!.dataset.run!, target.dataset.codingChildConversation!)],
+  ["[data-coding-plan-record]", (page, target) => openRecord(page, { kind: "plan", run: target.dataset.codingPlanRecord! }, target.dataset.title!)],
   ["[data-coding-goal-face-visit]", (page, target) => {
     const surface = page.host.surfaceFor?.("goal");
     if (target.dataset.goalId && surface) page.host.openItem(surface, target.dataset.goalId, target.dataset.goalTitle || "");

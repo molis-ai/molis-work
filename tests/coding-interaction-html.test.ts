@@ -8,12 +8,11 @@ import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlu
 import { stepRow, skillLine } from "../plugins/native/coding/dist/browser/run-parts.js";
 import type { InteractionOperationView, InteractionQuestionView, InteractionStepRow } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderInteractionOperation, renderInteractionQuestion } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { CODING_NEXT_STEP, codingManifest, codingRouteActions } from "@molis-ai/molis-work-plugin-coding";
+import { codingManifest, codingRouteActions } from "@molis-ai/molis-work-plugin-coding";
 import { actionCardView, type ActionCard } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionLocale, ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentHostCapabilities as agent, type AgentRunOffer, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { pagePack } from "./fixtures/page-text.js";
 import { pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -21,7 +20,6 @@ import { seedConfiguredModels } from "./fixtures/configured-models.js";
 // specs/archive/repository-anti-corruption PG-062 (C7, plugin half), slice 4b: Coding's round questions, its suggestions' cards and the
 // row beside its composer use the public SDK with the data returned by the route.
 // The server here runs no Coding route hooks, so nothing else could have drawn them.
-const HAN = /[一-鿿]/u;
 const WRITE: ActionView = { capability_id: "fixture.notes.write", operation: "command",
   provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true },
   action: { title: "Save a note", description: "Store a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
@@ -55,7 +53,7 @@ test("PG062-11, PG062-12: Coding renders localized cards and steps from page dat
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "app", "sdk", "2026-10-23T00:00:00Z");
   const runs = [
     run("ask", "awaiting-input", { awaiting_input: [question], offers: [offer] }),
-    run("fixed", "reconcile-required", { activity: [{ call_id: "w1", name: "edit", target: "src/a.ts", state: "completed", summary: "", at: null }] } as Partial<AgentRunView>),
+    run("fixed", "reconcile-required", { activity: [{ call_id: "w1", name: "edit", activity_kind: "file-change", target: "src/a.ts", state: "completed", summary: "", at: null }] } as Partial<AgentRunView>),
     // SKL-11: a round the person named one catalog Skill for, that read a second one by itself (and the named one again: said once).
     run("skilled", "completed", { skill_reads: [{ ref: skillRef("notes"), name: "会议纪要" }, { ref: skillRef("weekly"), name: "周报 <b>" }],
       frozen: { ...run("x", "completed").frozen, skills: [
@@ -111,25 +109,20 @@ test("PG062-11, PG062-12: Coding renders localized cards and steps from page dat
       assert.match(cardMarkup, /Save &lt;b&gt;this&lt;\/b&gt; note/); assert.doesNotMatch(cardMarkup, /<b>this/, "the card is escaped");
       assert.deepEqual(fixed.cards, [], "a round without suggestions has no cards");
       // SKL-11, SKL-01: the Skills a round used, one line above its reply — the person's first, then what the AI read by itself, each
-      // said once with who chose it; the role's own Skills are not picks. A round that ended without any says so; a live one says nothing yet.
+      // said once with who chose it; the role's own Skills are not picks. A round that used none says nothing (POLISH-19), as the Assistant's.
       const skilled = page.runs.find(entry => entry.ref.run_id === "skilled")!;
       assert.deepEqual(lineNames(skills(skilled)), locale === "zh" ? [["0", "会议纪要 · 你点名的"], ["1", "周报 &lt;b&gt; · 自动选的"]] : [["0", "会议纪要 · named by you"], ["1", "周报 &lt;b&gt; · picked by AI"]], `the line (${locale})`);
       assert.match(skills(skilled), /data-skill-round="skilled"/);
       const carried = JSON.parse(skills(skilled).match(/data-skill-picks="([^"]*)"/)![1]!.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")) as Array<{ ref: unknown; picked: string }>;
       assert.deepEqual(carried.map(pick => [pick.ref, pick.picked]), [[skillRef("notes"), "named"], [skillRef("weekly"), "auto"]], "the line carries the exact references the panel opens with");
       const plain = page.runs.find(entry => entry.ref.run_id === "plain")!;
-      assert.deepEqual(lineNames(skills(plain)), [["", locale === "zh" ? "选一个" : "Choose one"]], "an ended round that used none offers to choose one");
-      assert.match(skills(plain), locale === "zh" ? /这一轮没用技能/ : /No skill was used this turn/);
-      for (const live of [ask, fixed]) assert.equal(live.skill_picks, undefined, "a round that is not over and has read none says nothing yet");
-      // PG062-12: each round's row: the waiting round's question and card, the ended round's own follow-ups in Coding's words.
+      for (const none of [plain, ask, fixed]) assert.equal(none.skill_picks, undefined, none.ref.run_id);
+      assert.equal(skills(plain), "", "a round that used none, ended or not, says nothing");
+      // PG062-12: each round's row: the waiting round's question and card. What follows an ended round is on its own card alone (91-4).
       assert.equal(card!.card_id, "card-offer-1");
       assert.deepEqual(ids(stepRow(ask.next_steps)), [NEXT_STEP.choose("p1", "pick", "retry"), NEXT_STEP.choose("p1", "pick", "fail"), NEXT_STEP.run("card-offer-1")],
-        `the question's options, then the card that waits; a live round has no follow-ups yet (${locale})`);
-      assert.deepEqual(ids(stepRow(fixed.next_steps)), [CODING_NEXT_STEP.recover("fixed"), CODING_NEXT_STEP.changes("fixed")]);
-      if (locale === "en") {
-        assert.match(stepRow(fixed.next_steps), /Check and continue/); assert.match(stepRow(fixed.next_steps), /View changes/);
-        assert.doesNotMatch(stepRow(fixed.next_steps).replace(/<[^>]*>/g, ""), HAN, "the English page gets an English row");
-      } else assert.match(stepRow(fixed.next_steps), /核对并继续/);
+        `the question's options, then the card that waits (${locale})`);
+      assert.equal(stepRow(fixed.next_steps), "");
     }
     assert.notEqual(drawnIn.zh, drawnIn.en, "the language is the page's");
 
@@ -149,11 +142,4 @@ test("PG062-11, PG062-12: Coding renders localized cards and steps from page dat
     await new Promise<void>(resolve => server.close(() => resolve()));
     await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(home, { recursive: true, force: true });
   }
-});
-
-test("PG062-13: Coding words its own follow-ups, not the workbench's dictionary", () => {
-  // Coding words its own follow-ups: the workbench's dictionary no longer carries them for it.
-  const platform = pagePack("workbench", "en").messages;
-  assert.equal(Object.hasOwn(platform, "coding.round.changed-files"), false);
-  assert.equal(pagePack("coding", "en").messages["coding.round.changed-files"], "Files this turn changed");
 });

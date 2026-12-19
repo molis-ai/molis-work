@@ -34,12 +34,13 @@ const sha256 = (value: string) => createHash("sha256").update(value).digest("hex
  * batch 113 BM-59..67), where it came from, and a fingerprint of all of it, so receiving can tell the version the person looked at from
  * one that changed since. Where it came from is kept as the item's `artifact_source`, shown beside the copy, not written into its text.
  */
-export function shelfCopyOf(record: Pick<FixedVersionRecord, "producer_plugin_id" | "payload" | "version_uuid">, document: ResultDocument,
+export function shelfCopyOf(record: Pick<FixedVersionRecord, "producer_plugin_id" | "content_digest" | "version_uuid">, document: ResultDocument,
   project: { project_id: string; project_path: string }): ShelfArtifactPreview {
   if (document.reference.version_uuid !== record.version_uuid) throw shelfErrors.invalid("Artifact document version does not match the request", { key: "common.error.invalid" });
   const reference = { version_uuid: record.version_uuid };
+  // The version's content is told by the digest its record keeps, whether its body is in the record or kept as an asset (batch 111-3b).
   const source = { project_id: project.project_id, project_path: project.project_path, reference,
-    producer_plugin_id: record.producer_plugin_id, content_hash: sha256(JSON.stringify(record.payload)) };
+    producer_plugin_id: record.producer_plugin_id, content_hash: sha256(record.content_digest) };
   const text = document.markdown;
   return { title: document.title, text, source, fingerprint: sha256(JSON.stringify({ title: document.title, text, source })) };
 }

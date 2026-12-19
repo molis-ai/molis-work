@@ -12,8 +12,7 @@ import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const escapeHtml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const renderer = goalsRenderers.document({ eventReviewVersion: id => `review-${id}`, translate: t.text, escapeHtml, icon,
-  formatDate: value => value ?? "", renderStatus: status => status, renderVisibleGoalStatus: item => item.display_status,
-  sectionHeading: (_icon, title, description = "") => "<header>" + escapeHtml(t.text(title)) + escapeHtml(t.text(description)) + "</header>" });
+  formatDate: value => value ?? "", renderStatus: status => status, renderVisibleGoalStatus: item => item.display_status });
 const context: GoalsDocumentContext = { activeGoalId: null, decisionCount: 0,
   relatedWorkHtml: "", artifactHtml: "", coverageHtml: "" };
 const item = (): GoalsDocumentItem => ({

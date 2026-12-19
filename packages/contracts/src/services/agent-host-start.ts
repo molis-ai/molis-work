@@ -144,11 +144,48 @@ export interface AgentImageMaterial {
   media_type: string;
 }
 
+/**
+ * A piece the person picked for a round in the shared picker (materials-ui-contract §2): its exact reference and the title they saw it
+ * by. Only the reference is read; a title is never the material.
+ */
+export interface AgentPickedMaterial {
+  ref: MaterialRef;
+  title: string;
+}
+
+/** The most pieces one round takes from the person's picks. */
+export const AGENT_PICKED_MATERIALS_MAX = 200;
+/** How many picks travel with their text; the rest go as one on-demand list, each pinned to the revision checked at the start. */
+export const AGENT_INLINE_PICKS_MAX = 30;
+/** One inline pick's text, so its envelope stays under the runtime's 20,000 for a text resource; the rest is read on demand. */
+export const AGENT_PICK_TEXT_CHARS = 12_000;
+/** A pick past the inline ones is only checked: `knowledge.read` reads no less than this. */
+export const AGENT_PICK_HEAD_CHARS = 200;
+
+/** One pick, as the person's page and the Host both name it: the same reference is the same pick. */
+export const agentPickedMaterialKey = (ref: MaterialRef): string => JSON.stringify([ref.subject.kind, ref.subject.id, ref.pin, ref.range ?? null]);
+
+/**
+ * A pick the round could not read, listed in `details.failed_materials` of `agent.material_unreadable`, so the page can name it and let
+ * the person drop or replace it without losing the draft or the other picks. `index` is its place in `AgentStartInput.materials`, `key`
+ * its `agentPickedMaterialKey`. `changed`: a live pick whose file changed after the person picked it. `error_code` is the reader's own.
+ */
+export interface AgentUnreadableMaterial {
+  index: number;
+  key: string;
+  title: string;
+  failure_kind: "not_found" | "forbidden" | "changed" | "unavailable";
+  error_code?: string;
+  version_uuid?: string;
+}
+
 /** Default SDK inline budget including the source header (R8, §9 Q1). Long originals can travel by reference. */
 export const AGENT_TEXT_MATERIAL_CHARS = DEFAULT_ASSISTANT_BUDGETS.untrustedChars;
 /** R8 protocol catalog: maximum size of the round text reader's material identifier. */
 export const AGENT_TEXT_MATERIAL_ID_CHARS = 240;
 export const AGENT_INLINE_MATERIAL_TITLE_CHARS = 2_000;
+/** The Host's record of a stopped round, given to the round that resumes it (`resume: "from-stop"`): this, then that round's run id. */
+export const STOPPED_ROUND_MATERIAL_PREFIX = "stopped-round-";
 
 const inlineMaterialHeader = (material: AgentTextMaterial) => JSON.stringify(material.source_version_uuid !== undefined
   ? { title: material.title, version_uuid: material.source_version_uuid }
@@ -651,6 +688,12 @@ interface AgentStartInputFields extends MaterialNotices {
   original_input?: import("./agent-inputs.js").AgentOriginalInputDraft;
   /** Reuse the original input of this exact Run in the same Session, without creating a new personal statement. */
   continued_from?: import("./agent-host-runtime.js").AgentRunRef;
+  /**
+   * `from-stop`: this round goes on from where `continued_from` (required, and ended) stopped. The Host gives the round its own record
+   * of that round as one English data material (`STOPPED_ROUND_MATERIAL_PREFIX` + its run id) and a fixed instruction on using it;
+   * the task stays the caller's words and never carries the record.
+   */
+  resume?: "from-stop";
   action_tools?: ExactActionReference[];
   /**
    * Instead of one tool per action, the Host's gateway — find the actions in scope, run a read, or request a change (held for review,
@@ -694,6 +737,14 @@ interface AgentStartInputFields extends MaterialNotices {
   /** Refused unless the selected model is marked as taking a reasoning effort. */
   reasoning_effort?: AgentReasoningEffort;
   text_materials?: AgentTextMaterial[];
+  /**
+   * The pieces the person picked for this round, by exact reference, at most `AGENT_PICKED_MATERIALS_MAX`. The Host reads each as the
+   * round starts, under the caller's own authority and never wider (`AgentStartAuthority.materialReaders`), and adds them to
+   * `text_materials`; one it cannot read refuses the round with `agent.material_unreadable` before anything is sent.
+   */
+  materials?: AgentPickedMaterial[];
+  /** Where the read picks go in `text_materials`: before its entry at this index (absent: before all of them). */
+  materials_at?: number;
   /** Images for the model to see in this Run; refused when the selected model is marked as not seeing images. */
   image_materials?: AgentImageMaterial[];
   /**

@@ -81,7 +81,7 @@ try {
   }
   assert.ok(collected, "an unknown effect keeps notification provenance without retaining the stopped caller");
   await runtime.start(install.install_id);
-  queue.settle(request.review_id, { ok: false, error: "Owner verified no write" });
+  queue.settle(request.review_id, { ok: false, error: { code: "actions.execution_failed", text_key: "workbench.agent-review.error.effect-failed" } });
   assert.equal(events.at(-1).recipient, null, "the restarted installation does not inherit its old activation's notification");
   assert.equal(events.at(-1).payload.workspace_id, "main", "workspace invalidation still has its actual operation target");
   await composition.dispose();

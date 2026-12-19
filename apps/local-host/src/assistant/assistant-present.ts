@@ -9,7 +9,7 @@ import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions
 import { directoryKey, roundMaterialId } from "./assistant-method-materials.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { AGENT_TOOLS, ROUND_TEXT_READER } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentRecoveryReport, AgentRunView, AgentStopCategory, AgentToolActivity, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActivityKind, AgentRecoveryReport, AgentRunView, AgentStopCategory, AgentToolActivity, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { failedStep } from "./activity-failure.js";
 import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -211,8 +211,13 @@ const HOST_ACTIVITY_VERBS: Readonly<Record<string, string>> = {
   subagent: "child", compaction: "compact", approval: "approval",
 };
 const ACTIVITY_VERBS: Readonly<Record<string, string>> = { ...TOOL_ACTIVITY_VERBS, ...HOST_ACTIVITY_VERBS };
-/** Plan-step tools (reading, reporting and progressing the step a round holds), by the tool set's origin, not by name. */
-const PLAN_STEP_TOOLS: ReadonlySet<string> = new Set(AGENT_TOOLS.filter(entry => entry.origin === "plan-step").flatMap(entry => [entry.name, entry.runtime_name ?? entry.name]));
+/**
+ * Sub-task traffic, messages to other sessions, the board and the plan step a round holds: not the assistant's own steps. The panel
+ * gets their words with the subagent / board surface (43-1), not as raw tool names.
+ */
+const NOT_OWN_STEPS: ReadonlySet<AgentActivityKind> = new Set(["subagent", "message", "board", "plan-step"]);
+/** A business capability read, changed or offered as a button: named by its provider and title, not by a tool. */
+const CAPABILITY_STEPS: ReadonlySet<AgentActivityKind> = new Set(["capability-read", "capability-change", "suggest"]);
 
 function readTarget(id: string | undefined, materials?: StoredRound["materials"]) {
   if (!id) return "";
@@ -233,13 +238,10 @@ function readTarget(id: string | undefined, materials?: StoredRound["materials"]
 export function presentActivity(activity: readonly AgentToolActivity[], titles: CapabilityTitles | undefined, ended = false, materials?: StoredRound["materials"]): AssistantActivity[] {
   return activity.flatMap(item => {
     if (item.name === "reasoning" || item.name === "context-remaining") return [];
-    // Sub-task traffic, messages to other sessions and task-board steps are not the assistant's own steps: the panel gets
-    // their words with the subagent / board surface (43-1), not as raw tool names.
-    if (item.name === "dispatch-subagent" || item.name === "await-subagents" || item.name === "steer-subagent"
-      || item.name === "session-send" || item.name.startsWith("board-") || PLAN_STEP_TOOLS.has(item.name)) return [];
+    if (item.activity_kind && NOT_OWN_STEPS.has(item.activity_kind)) return [];
     const source = item.name === ROUND_TEXT_READER;
     const verb = item.skill ? "skill" : source ? "read" : desktopVerb(item, ACTIVITY_VERBS[item.name] ?? item.name);
-    const isCapability = !source && (verb === "read" || verb === "change" || verb === "suggest");
+    const isCapability = !source && !item.skill && item.activity_kind !== undefined && CAPABILITY_STEPS.has(item.activity_kind);
     const named = isCapability ? titles?.get(item.provider_id ? actionKey({ capability_id: item.target, provider_id: item.provider_id }) : item.target) : undefined;
     const target = item.skill ? item.skill.name ?? "" : source ? readTarget(item.read_material_id, materials) : isCapability ? (named ? `${named.provider} · ${named.title}` : "") : item.target;
     // Sent and not finished: it may have happened, so it is neither done nor a failure to retry.

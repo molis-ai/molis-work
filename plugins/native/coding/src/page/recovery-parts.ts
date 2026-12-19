@@ -1,6 +1,6 @@
 import { activeLeafSteps } from "../active-steps.js";
 import { materialLabel } from "../material-labels.js";
-import { languageRow } from "./code-intelligence-parts.js";
+import { languageRow, missingLanguages } from "./code-intelligence-parts.js";
 import type {
   AgentMaterialChecklistItem,
   AgentMaterialDeliveryMode,
@@ -11,6 +11,7 @@ import {
   renderCodingRoundMaterials,
   renderAlert,
   renderEnvChecklist,
+  listArg,
   type MwCodingRoundMaterialItem,
   type MwEnvCheckRowOptions,
   t as uiText,
@@ -252,9 +253,10 @@ function worktreeRows(readiness: CodingEnvironmentFacts): MwEnvCheckRowOptions[]
   return rows;
 }
 
-function environmentRows(readiness: CodingEnvironmentFacts) {
-  const rows = [gitReadinessRow(readiness), ...readiness.languages.map(languageRow), ...worktreeRows(readiness)];
-  return { rows, attentionCount: rows.filter(row => row.recovery !== undefined).length };
+/** A language with no tool is a limit of the round, not something that waits on the person: it is named, and counts for nothing here. */
+function environmentRows(readiness: CodingEnvironmentFacts, languages: boolean) {
+  const git = gitReadinessRow(readiness), worktrees = worktreeRows(readiness);
+  return { rows: [git, ...(languages ? readiness.languages.map(languageRow) : []), ...worktrees], attentionCount: [git, ...worktrees].filter(row => row.recovery !== undefined).length };
 }
 
 /**
@@ -263,20 +265,22 @@ function environmentRows(readiness: CodingEnvironmentFacts) {
  */
 export function environmentAttention(readiness: CodingEnvironmentReadinessInput | null | undefined): number {
   if (!readiness?.workspace_id) return 0;
-  return readiness.status === "unavailable" ? 1 : environmentRows(readiness).attentionCount;
+  return readiness.status === "unavailable" ? 1 : environmentRows(readiness, false).attentionCount;
 }
 
-export function buildEnvironmentChecklistHtml(readiness: CodingEnvironmentReadinessInput | null | undefined): string {
+/** `languages: false` leaves them out, for a round that has its own record of what it could understand. */
+export function buildEnvironmentChecklistHtml(readiness: CodingEnvironmentReadinessInput | null | undefined, { languages = true }: { readonly languages?: boolean } = {}): string {
   if (!readiness || !readiness.workspace_id) return "";
   if (readiness.status === "unavailable") return renderAlert({
     title: uiText.text("coding.env.unavailable"), body: uiText.text("coding.env.unavailable-detail"), tone: "warning",
     actions: [{ label: uiText.text("coding.env.retry"), variant: "secondary", attrs: { "data-coding-env-action": "retry" } }],
   });
-  const { rows, attentionCount } = environmentRows(readiness);
+  const { rows, attentionCount } = environmentRows(readiness, languages), limits = languages ? missingLanguages(readiness) : [];
   return renderEnvChecklist({
     title: uiText.text("coding.env.title"),
-    statusLabel: attentionCount > 0 ? uiText.text("coding.env.status.attention", { count: attentionCount }) : uiText.text("coding.env.status.ready"),
-    statusTone: rows.some(row => row.state === "failed") ? "blocked" : attentionCount > 0 ? "attention" : "done",
+    statusLabel: attentionCount > 0 ? uiText.text("coding.env.status.attention", { count: attentionCount })
+      : limits.length ? uiText.text("coding.code-intel.not-ready", { languages: listArg(limits) }) : uiText.text("coding.env.status.ready"),
+    statusTone: rows.some(row => row.state === "failed") ? "blocked" : attentionCount > 0 ? "attention" : limits.length ? "quiet" : "done",
     rows,
     footer: {
       title: uiText.text("coding.env.footer.title"),
@@ -295,15 +299,16 @@ function wasMaterialContinuedRead(
 /** A round's materials as the card lists them: the ones sent with the task, and the ones the envelope had no room for. */
 function roundMaterials(run: CodingRoundMaterialsRunInput) {
   const raw = run.frozen?.text_materials || [];
-  const inline = raw.filter(item => !item.material_id.startsWith("coding-materials-overflow"));
-  const overflow = raw.find(item => item.material_id.startsWith("coding-materials-overflow"))?.overflow_materials || [];
+  // The picks past the inline ones travel as one list the Host made (`overflow_materials`): its rows are the materials, not the list.
+  const inline = raw.filter(item => !item.overflow_materials);
+  const overflow = raw.find(item => item.overflow_materials)?.overflow_materials || [];
   return { inline, overflow };
 }
 
-/** How many materials the round took in: the number of rows on its materials card. */
-export function roundMaterialCount(run: CodingRoundMaterialsRunInput): number {
+/** How many materials the round took in (the rows on its materials card), and of how many it was given only the beginning and never read on. */
+export function roundMaterialTally(run: CodingRoundMaterialsRunInput): { readonly count: number; readonly clipped: number } {
   const { inline, overflow } = roundMaterials(run);
-  return inline.length + overflow.length;
+  return { count: inline.length + overflow.length, clipped: inline.filter(item => item.delivery === "clipped" && !wasMaterialContinuedRead(run.activity, item)).length };
 }
 
 export function buildRoundMaterialsHtml(run: CodingRoundMaterialsRunInput): string {

@@ -94,7 +94,7 @@ test("the Dock and the contextual service see one set: same offers and keys, the
       assert.deepEqual(item.offers, offers.filter(offer => ["inbox.done", "inbox.dismiss"].includes(offer.offer_id))
         .map(({ offer_id, recommendation_key }) => ({ offer_id, recommendation_key })));
       const done = offers.find(offer => offer.offer_id === "inbox.done")!;
-      assert.deepEqual(judgment.suggested_behavior_ids, [done.recommendation_key], "the rule's pick is the service's key for 做完了");
+      assert.deepEqual(judgment.suggested_behavior_ids, [done.recommendation_key], "the rule's pick is the service's key for 标记已处理");
     }
     const recommended = (await actions.invoke(homeActions.recommendations, {})).judgments;
     assert.deepEqual(recommended.map(judgment => judgment.judgment_id).sort(), judged.judgments.map(judgment => judgment.judgment_id).sort());
@@ -106,11 +106,11 @@ test("the Dock and the contextual service see one set: same offers and keys, the
     const done = offers.find(offer => offer.offer_id === "inbox.done")!;
     const { availability: _availability, ...offer } = done;
     const ran = await actions.invoke(homeActions.execute, { subject: { kind: "inbox_entry", id: attentionEntryKey(target) }, request_id, offer });
-    assert.equal(ran.title, "做完了");
+    assert.equal(ran.title, "标记已处理");
     // The person's handling is the platform's record; the owner's rows are not written (S-attention-handling).
     const dispositions = new AttentionDispositions(runtime.store.db);
     assert.equal(feed.getInboxEntry(reference.project_id, target.entry_id).status, target.status, "the owner's row is as it was");
-    assert.equal(dispositions.get(reference.project_id, target.owner_plugin_uuid, target.entry_id)?.status, "done", "the platform records 做完了");
+    assert.equal(dispositions.get(reference.project_id, target.owner_plugin_uuid, target.entry_id)?.status, "done", "the platform records 标记已处理");
     assert.equal(dispositions.get(reference.project_id, entries[1]!.owner_plugin_uuid, entries[1]!.entry_id), null, "only the chosen item changed");
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });

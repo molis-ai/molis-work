@@ -259,6 +259,45 @@ class ProgressTest(unittest.TestCase):
         self.assertEqual(mapped[b['anchor']]['s'], '待核实')
         self.assertIn('4301', mapped[b['anchor']]['prs'])
 
+    def test_multiple_partial_receipts_preserve_and_deduplicate_distinct_notes(self):
+        a = item('127', '2', '`127-2` · 提示词')
+        a['display'] = {'code': '127-2', 'aliases': ['127-2a', '127-2c']}
+        batch = {'id': '127', 'items': [a], 'nodes': []}
+        baseline = {'batch-127-item-2': {'s': '部分合入', 'prs': [4000], 'note': '基线底座已合'}}
+        receipts = [
+            {
+                'number': 4401,
+                'title': 'feat(127-2): 角色模板',
+                'branch': 'lane/127-2a',
+                'mergedAt': '2026-12-18T01:00:00Z',
+                'body': '<!-- delivery\nitem: 127-2\nstatus: partial\nparts: 127-2a\nnote: 角色模板已合\n-->',
+            },
+            {
+                'number': 4402,
+                'title': 'feat(127-2): 插件词条',
+                'branch': 'lane/127-2c',
+                'mergedAt': '2026-12-18T02:00:00Z',
+                'body': '<!-- delivery\nitem: 127-2\nstatus: partial\nparts: 127-2c\nnote: 插件词条已合\n-->',
+            },
+            {
+                'number': 4403,
+                'title': 'fix(127-2): 重复备注不重复拼',
+                'branch': 'lane/127-2c-dup',
+                'mergedAt': '2026-12-18T03:00:00Z',
+                'body': '<!-- delivery\nitem: 127-2\nstatus: partial\nnote: 角色模板已合\n-->',
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / STATUS_FILE
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(baseline, ensure_ascii=False), encoding='utf-8')
+            mapped = progress_for(tmp, [batch], (), {4000, 4401, 4402, 4403}, merged_receipts=receipts)
+        row = mapped[a['anchor']]
+        self.assertEqual(row['s'], '部分合入')
+        self.assertEqual(row['prs'], ['4000', '4401', '4402', '4403'])
+        self.assertEqual(row['parts'], ['127-2a', '127-2c'])
+        self.assertEqual(row['note'], '基线底座已合；角色模板已合；插件词条已合')
+
 
 if __name__ == '__main__':
     unittest.main()

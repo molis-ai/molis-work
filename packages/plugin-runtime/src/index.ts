@@ -147,7 +147,8 @@ export class PluginRuntime implements PluginRuntimeApi {
    * any other definition (S-34, S-75). A first install holds every permission its Manifest declares and the consents installing the
    * application gives (`preinstallConsents`, recorded as `host_build`; one revoked is never given again). A replacement is the same
    * installation (`preinstalledReplacement`): its id, generation, install time, state and kept-data choice stay, its grants become what
-   * the new Manifest declares. An uninstalled installation stays uninstalled (only the person installs it again). Nothing starts.
+   * the new Manifest declares. An uninstalled installation stays uninstalled (only the person installs it again), and an installation no
+   * release's list made (no `package_source: "release"`) is someone else's package, never replaced (S-75). Nothing starts.
    */
   installPreinstalled(given: PluginDefinition): PluginLifecycleReceipt {
     const definition = platformDefinition(given), manifest = definition.manifest;
@@ -159,6 +160,9 @@ export class PluginRuntime implements PluginRuntimeApi {
     assertOwnedNames(manifest, this.options.owners);
     const installId = installIdentity(manifest), current = this.repository.get(installId);
     if (current?.state === "uninstalled") throw pluginErrors.state_invalid("A preinstalled plugin the person uninstalled stays uninstalled", { key: "workbench.plugin-runtime.error.not-installed" });
+    if (current && current.package_source !== "release") {
+      throw pluginErrors.id_namespace_conflict(`Plugin ${manifest.plugin_uuid} is another package's installation; the release never replaces it`, { key: "workbench.plugin-runtime.error.already-included" });
+    }
     if (current && current.execution !== "sandbox") throw pluginErrors.definition_conflict("Cannot change the execution boundary of an installed plugin", { key: "common.error.invalid" });
     const digest = pluginManifestDigest(manifest), now = this.now();
     if (current && current.package_digest === definition.package_digest && current.manifest_digest === digest) {

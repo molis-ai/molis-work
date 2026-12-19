@@ -100,6 +100,16 @@ test("129-6 S-75 a definition with the listed UUID and package digest but anothe
   assert.equal(h.runtime.installPreinstalled(listed).install.state, "installed");
 });
 
+test("129-6 S-75 the release never replaces an installation its list did not make: another package on a UUID it later ships stays as it is", () => {
+  const later = "3e9c2a71-5d84-4b0f-9a6e-7c1d2b3e4f50", owners = ownersOf(), h = observed(owners);
+  // A person's package installed before any release listed the UUID; then a release lists its own package of that UUID.
+  const own = install(h.runtime, later, "someone").install;
+  const listed = listedPackage(definition(manifest(later, "host-label")));
+  owners.list(listed);
+  h.refused(() => h.runtime.installPreinstalled(listed));
+  assert.deepEqual(h.runtime.get(own.install_id), own, "the person's installation is untouched");
+});
+
 test("PSD-04 S-reserved-host-prefix no package installs under the platform's own prefix system., not even one a release would list", () => {
   const owners = ownersOf(), h = observed(owners);
   // 44B: the platform's own parts are `system.*`, which the Host mounts itself (Shelf, `shelf-part.ts`) and never installs; no package

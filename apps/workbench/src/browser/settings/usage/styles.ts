@@ -1,16 +1,15 @@
 /** Lives in the usage module, never the shared settings stylesheet. */
 const styles = `
 .usage-page { min-width:0; container:usage / inline-size; font-variant-numeric:tabular-nums; }
-.usage-page .settings-heading, .usage-line, .usage-plot figcaption, .usage-popular li {
+.usage-line, .usage-plot figcaption, .usage-popular li {
   display:flex; align-items:center; justify-content:space-between; gap:10px 18px;
 }
-.usage-page .settings-heading { margin-bottom:22px; }
-.usage-page .settings-heading p, .usage-page p, .usage-page h2 { margin:0; }
-.usage-page .settings-heading p, .usage-page .usage-note, .usage-page small, .usage-page .usage-rate,
+.usage-page :where([data-usage-body], .usage-editor) :is(p, h2) { margin:0; }
+.usage-page .usage-note, .usage-page small, .usage-page .usage-rate,
 .usage-page .usage-plot, .usage-page dt { font-size:12px; color:var(--muted); line-height:1.65; font-weight:400; }
 .usage-page small { display:block; }
 .usage-page .usage-note { margin:6px 0; }
-.usage-page > .usage-note { margin-top:14px; }
+.usage-page [data-usage-body] { margin-top:24px; }
 .usage-page h2 { font-size:16px; font-weight:var(--weight-title,600); }
 .usage-page .settings-segmented, .usage-line { flex-wrap:wrap; max-width:100%; }
 .usage-filter { margin-bottom:18px; }
@@ -26,7 +25,7 @@ const styles = `
 .usage-days i { width:100%; max-width:56px; background:var(--accent); border-radius:4px 4px 1px 1px; opacity:.68; }
 .usage-days button:is(:hover,:focus-visible) i { opacity:1; }
 .usage-days button:focus-visible { outline:2px solid var(--accent); outline-offset:-1px; }
-.usage-page section { margin-top:24px; min-width:0; }
+.usage-page [data-usage-body] section { margin-top:24px; min-width:0; }
 .usage-page table { margin-top:10px; border-collapse:collapse; width:100%; font-size:13px; }
 .usage-page :is(th,td) { padding:12px 10px; border-bottom:1px solid var(--line); text-align:right; vertical-align:top; white-space:nowrap; }
 .usage-page th { font-weight:500; }

@@ -2091,6 +2091,7 @@
     "workbench.settings-help.evaluation.how": "每道题在一个临时环境里做，用你选的模型，做完按事先写好的几条判对错；判不了的单列，你可以改判。",
     "workbench.settings-help.evaluation.scope": "题目、结果和改过的分数只存在这台电脑，不上传，也不跟着同步走。做题时，题目和材料会发给你选的模型。",
     "workbench.settings-usage.title": "用量和费用",
+    "workbench.settings-usage.show": "显示用量统计",
     "workbench.settings-usage.help-what": "查看本机的模型用量、费用、缓存节省和常用工具。",
     "workbench.settings-usage.help-how": "选时间和项目查看明细。模型没填单价时，可在这一页补上，之后也能在模型设置里改。",
     "workbench.settings-usage.help-scope": "只用这台电脑上仍保留的真实工作记录。每次实际发出的请求都算，重试和备用模型分开计，重复保存同一份成果只算一次交付。",

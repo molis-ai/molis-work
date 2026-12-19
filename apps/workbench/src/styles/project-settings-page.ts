@@ -30,14 +30,9 @@ export const PROJECT_SETTINGS_PAGE_STYLES = `${SETTINGS_DOCUMENT_STYLES}
   :is(body.project-preferences-page, .settings-stage) .settings-content > p.mw-loading[data-settings-loading] { opacity: 0; animation: mw-loading-in var(--dur-hover) var(--ease-quint) var(--dur-move) both; }
   :root:not([data-craft-still]) :is(body.project-preferences-page, .settings-stage) .settings-content > [data-settings-panel] { animation: craft-fade-in var(--dur-hover) var(--ease-quint); }
   html[data-resolved-theme="dark"] :is(.project-preferences-page, .settings-stage) :is(.settings-section:not(.mw-settings-section), .guidance-settings-list, .guidance-advanced-list, .diagnostics-summary, .launcher-section) { box-shadow: inset 0 1px 0 var(--edge-highlight); }
-  :is(.project-preferences-page, .settings-stage) :is(.settings-page-heading, .settings-heading) + .mw-settings-section { margin-top: 0; }
   :is(.project-preferences-page, .settings-stage) .settings-body { display: block; overflow: visible; min-height: 0; padding: 0; }
-  :is(.project-preferences-page, .settings-stage) :is(.settings-page-heading, .settings-heading, .guidance-page-header) { max-width: none; margin: 0 0 24px; padding: 0; border: 0; }
   :is(.project-preferences-page, .settings-stage) :is(.guidance-page-header) { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
   :is(.project-preferences-page, .settings-stage) .settings-page-heading, :is(.project-preferences-page, .settings-stage) .settings-heading { display: block; }
-  :is(.project-preferences-page, .settings-stage) :is(.settings-page-heading, .settings-heading, .guidance-page-header) h1 { margin: 0; font-size: 24px; font-weight: var(--weight-title, 600); line-height: 1.3; letter-spacing: -.02em; }
-  :is(.project-preferences-page, .settings-stage) :is(.settings-page-heading, .settings-heading, .guidance-page-header) p { max-width: 72ch; margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
-  :is(.project-preferences-page, .settings-stage) .settings-heading-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
   :is(.project-preferences-page, .settings-stage) .settings-section { margin: 0 0 12px; padding: 0 16px; border: 1px solid var(--line); border-radius: var(--r-card, 12px); background: var(--paper); }
   /* A titled section: the title sits outside and its rows are the card (settings-rows.ts). */
   :is(.project-preferences-page, .settings-stage) .settings-section.mw-settings-section { margin: 0 0 32px; padding: 0; border: 0; border-radius: 0; background: none; }
@@ -57,6 +52,9 @@ export const PROJECT_SETTINGS_PAGE_STYLES = `${SETTINGS_DOCUMENT_STYLES}
   body.settings-page .settings-navigation--codex .settings-nav-body > a svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
   .setting-number { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 12px; }
   .project-name-form input { width: 220px; min-width: 0; }
+  .project-scene-link { display: block; color: inherit; text-decoration: none; border-radius: var(--r-row); }
+  .project-scene-link:hover { background: var(--nav-hover); }
+  .project-scene-link svg { width: 14px; height: 14px; color: var(--muted); }
   .project-missing-plugin .mw-setting-row__copy > strong { overflow-wrap: anywhere; }
   :is(.project-preferences-page, .settings-stage) :is(input:not([type=checkbox]):not([type=radio]):not(.mw-input):not([data-settings-nav-filter]), select:not(.mw-select), textarea:not(.mw-textarea)) { max-width: 100%; min-height: var(--control-h, 32px); padding: 6px 10px; border: 1px solid var(--control-input, var(--line-strong)); border-radius: var(--r-control, 8px); background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; box-shadow: none; }
   :is(.project-preferences-page, .settings-stage) select:not(.mw-select) { padding-right: 32px; }
@@ -127,6 +125,9 @@ export const PROJECT_SETTINGS_PAGE_STYLES = `${SETTINGS_DOCUMENT_STYLES}
   :is(.project-preferences-page, .settings-stage) :is(.guidance-history, .guidance-inactive) > :not(summary) p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
   :is(.project-preferences-page, .settings-stage) .settings-footnote { margin: 12px 0 0; }
   :is(.project-preferences-page, .settings-stage) .mw-btn { min-height: 32px; }
+  @media (max-width: 760px), (pointer: coarse) {
+    :is(.project-preferences-page, .settings-stage) .mw-settings-help-btn { min-width: 44px; min-height: 44px; }
+  }
   :is(.project-preferences-page, .settings-stage) [data-planning-search] { width: 100%; }
   @media (max-width: 760px) {
     :is(body.project-preferences-page, .settings-stage) { --control-h: 44px; }

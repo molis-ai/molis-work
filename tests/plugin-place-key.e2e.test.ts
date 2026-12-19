@@ -483,12 +483,17 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
   const id = await browser.evaluate<string>("document.querySelector('[data-titlebar-tabs] [data-item-id=CORE]').dataset.tabId");
   const root = `[data-pane-tab="${id}"]`;
   const frame = await pluginFrameBrowser(t, browser, plugin, undefined, `${root} > iframe[data-plugin-frame="${plugin}"]`);
+  await frame.clientReady();
   await frame.waitFor("window.pageHost?.scope.visible && selected.includes('CORE')");
   await browser.evaluate(`window.beforeMove = document.querySelector('${root}'); window.grant = beforeMove.dataset.pluginPage`);
-  // An editing probe in the real opaque document, including a composition and a non-empty scroll range.
+  // Use a live Goals form. Its input listener marks an edit dirty, so a visibility refresh defers
+  // reselecting the stored Goal and publishing its saved title while this draft is being edited.
   await frame.evaluate(`(() => {
-    window.editor = document.body.appendChild(document.createElement('textarea'));
-    editor.style.cssText = 'position:fixed;top:10px;left:10px;width:150px;height:60px;z-index:2147483647';
+    const form = document.body.appendChild(document.createElement('form'));
+    form.dataset.liveForm = 'place-key-editor';
+    form.style.cssText = 'position:fixed;top:10px;left:10px;width:150px;height:60px;z-index:2147483647';
+    window.editor = form.appendChild(document.createElement('textarea'));
+    editor.style.cssText = 'width:100%;height:100%';
     editor.value = '草稿\\n'.repeat(30);
     window.compositions = [];
     editor.addEventListener("compositionstart", () => compositions.push("start"));
@@ -496,7 +501,7 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
     window.savedHost = pageHost;
   })()`);
   // A real press puts the focus in the frame: a cross-origin frame cannot take it with focus() alone.
-  await frame.click("textarea");
+  await frame.click('[data-live-form="place-key-editor"] textarea');
   await frame.evaluate("editor.setSelectionRange(0,0)");
   const compose = async () => {
     await frame.frameCommand("Input.imeSetComposition", { text: "wen", selectionStart: 3, selectionEnd: 3 });
@@ -505,6 +510,7 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
   await compose();
   await frame.waitFor("compositions.length === 2");
   assert.deepEqual(await frame.evaluate("compositions"), ["start", "文"]);
+  assert.equal(await frame.evaluate("editor.form.dataset.liveDirty"), "true", "Goals observed the actual composition as an unsaved edit");
   await frame.evaluate("editor.setSelectionRange(4,6); editor.scrollTop = 31");
   const editing = () => frame.evaluate("[savedHost === pageHost, pageHost.placeKey, editor.value, editor.selectionStart, editor.selectionEnd, editor.scrollTop, document.activeElement === editor]");
   const before = await editing();

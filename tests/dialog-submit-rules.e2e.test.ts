@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { pluginSurfaceClients } from "@molis-ai/molis-work-app-workbench";
+import { releasePage } from "./fixtures/release-pages.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { walkLayers } from "./fixtures/layer-walk.js";
@@ -96,11 +96,14 @@ async function setUp(t: TestContext) {
     void command("Page.handleJavaScriptDialog", { accept: event.type === "beforeunload" }, session).catch(() => undefined);
   }));
   // Each plugin runs in its own isolated frame: its dialogs are read and pressed there (the walk reads the shell and the frame).
-  const views: Record<string, View> = Object.fromEntries(await Promise.all(DETAILS.map(builtinPluginUuid).filter((id) => pluginSurfaceClients().some((client) => client.id === id))
-    .map(async (id) => [id, await pluginFrameBrowser(t, browser, id)])));
+  const views = new Map(await Promise.all(DETAILS.map(async name => {
+    const id = builtinPluginUuid(name);
+    assert.ok(releasePage(id).client, name + " ships the page whose dialogs the walk audits");
+    return [id, await pluginFrameBrowser(t, browser, id)] as const;
+  })));
   const viewFor = (path: string) => {
     const id = new URL(path, origin).searchParams.get("openPlugin");
-    return id ? views[id] : undefined;
+    return id ? views.get(id) : undefined;
   };
   const content = async (path: string) => {
     const child = viewFor(path); if (!child) return null;
@@ -128,12 +131,13 @@ async function setUp(t: TestContext) {
 }
 
 /** Opens a dialog by pressing the selectors in turn (each once it is shown), as a person would, and reads it while it is open. */
-async function readDirect({ command, sessionId, navigate, origin }: Browser, view: View, [where, path, steps]: [string, string, string[]], read: Read) {
+async function readDirect({ command, sessionId, navigate, origin }: Browser, view: View | undefined, [where, path, steps]: [string, string, string[]], read: Read) {
+  assert.ok(view, where + ": the plugin frame is part of the walk");
   const { evaluate, waitFor } = view;
   await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
   await command("Page.bringToFront", {}, sessionId);
+  await view.clientReady();
   await waitFor("document.readyState === 'complete' && !!document.querySelector('[data-work-surface]')", 20_000);
-  await pause(1500);
   for (const [index, selector] of steps.entries()) {
     if (index === steps.length - 1) await evaluate(OVERLAY_BEFORE);
     // An open record takes the whole plugin page (36A-3): a row of its list is reached by going back first.
@@ -343,7 +347,7 @@ test("VUX-29: Tab and Shift+Tab go round inside every modal dialog of the projec
   const read = focusLoop(browser, seen, leaks);
   try {
     await walkLayers(browser, screens, names, new Set(), read, (line) => t.diagnostic(line), MORE_VERBS);
-    for (const one of direct) await readDirect(browser, viewFor(one[1])!, one, read);
+    for (const one of direct) await readDirect(browser, viewFor(one[1]), one, read);
   } finally { await requests.stop(); }
   t.diagnostic(`dialogs: ${seen.dialogs.length}; Tab presses: ${seen.presses}`);
   for (const line of seen.dialogs) t.diagnostic(line);
@@ -380,7 +384,7 @@ test("VUX-29: a dialog's submit sent twice goes out once, and a refused submit k
   const audit = await submitAudit(browser);
   try {
     await walkLayers(browser, screens, names, new Set(), audit.read, (line) => t.diagnostic(line), MORE_VERBS);
-    for (const one of direct) await readDirect(browser, viewFor(one[1])!, one, audit.read);
+    for (const one of direct) await readDirect(browser, viewFor(one[1]), one, audit.read);
   } finally { await audit.stop(); }
   const { result } = audit;
   t.diagnostic(`dialogs submitted: ${result.submitted}; refused with something typed: ${result.refusedWithInput}`);

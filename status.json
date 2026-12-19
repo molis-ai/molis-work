@@ -1,6 +1,6 @@
 {
   "revision": "4f54a3eb221ae09da329491b280c5374fadb7a00",
-  "generatedAt": "2026-12-19T16:00:40Z",
+  "generatedAt": "2026-12-19T16:06:01Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -9955,6 +9955,10 @@
     {
       "number": 3502,
       "title": "fix(desktop): macOS 重排后让三个窗口按钮回到顶栏中线"
+    },
+    {
+      "number": 3505,
+      "title": "fix(workbench): 设置正文对齐助理输入框，统一全局和空间设置布局"
     }
   ]
 }

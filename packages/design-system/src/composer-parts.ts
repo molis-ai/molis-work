@@ -1,4 +1,5 @@
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import type { ComposerControl } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { escapeHtml, icon, renderButton, type MwComposerAiLabels, type MwComposerLabels, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ComposerChoice } from "./composer-rules.js";
 import { renderMenu, renderMenuGroup, renderMenuItem } from "./primitives/overlay.js";
@@ -59,7 +60,22 @@ function commandItem(command: ComposerMenuCommand, at: number): string {
 /** A source by its plugin and its own name; one named as the plugin itself (待办 · 待办) is named once. */
 const sourceName = (source: ComposerMenuSource) => source.provider === source.title ? source.title : `${source.provider} · ${source.title}`;
 
-export function renderComposerAddMenu(labels: MwComposerLabels, parts: { files: boolean; sources?: readonly ComposerMenuSource[] | "unavailable" | "parent"; commands: readonly ComposerMenuCommand[] }): string {
+// Keep the host's actions together above sources, whose number can change while the menu is open.
+function addControls(controls: readonly ComposerControl[]): string {
+  const actions = controls.filter(one => one.kind !== "select").map(one => renderMenuItem({
+    label: one.label, disabled: Boolean(one.disabled), attrs: { "data-composer-control": one.id, title: one.kind === "button" ? one.title : undefined },
+    ...(one.kind === "toggle" ? { checked: one.on } : one.icon ? { iconName: one.icon } : {}),
+  })).join("");
+  const choices = controls.filter(one => one.kind === "select").map(one => renderMenuGroup({
+    label: one.label, items: one.options.map(option => renderMenuItem({
+      label: option.label, checked: one.value === option.value, disabled: Boolean(one.disabled || option.disabled),
+      attrs: { "data-composer-control": one.id, "data-composer-option": option.value },
+    })).join(""),
+  })).join("");
+  return (actions ? renderMenuGroup({ items: actions }) : "") + choices;
+}
+
+export function renderComposerAddMenu(labels: MwComposerLabels, parts: { files: boolean; sources?: readonly ComposerMenuSource[] | "unavailable" | "parent"; commands: readonly ComposerMenuCommand[]; controls?: readonly ComposerControl[] }): string {
   const files = parts.files ? renderMenuGroup({ items: renderMenuItem({ label: labels.files, iconName: "paperclip", description: labels.filesHint, attrs: { "data-composer-files": "" } }) }) : "";
   const sources = parts.sources === undefined ? line(labels.searching)
     : parts.sources === "parent" ? renderMenuGroup({ items: renderMenuItem({ label: labels.add, iconName: "package", attrs: { "data-composer-parent-sources": "" } }) })
@@ -67,7 +83,7 @@ export function renderComposerAddMenu(labels: MwComposerLabels, parts: { files: 
       renderMenuItem({ label: sourceName(source), iconName: "package", attrs: { "data-composer-source": String(index) } })).join("") });
   const adding = parts.commands.map((command, at) => ({ command, at: command.at ?? at })).filter(({ command }) => command.add !== false);
   const commands = adding.length ? renderMenuGroup({ label: labels.adding ?? labels.commands, items: adding.map(({ command, at }) => commandItem(command, at)).join("") }) : "";
-  return renderMenu({ items: files + sources + commands });
+  return renderMenu({ items: files + addControls(parts.controls ?? []) + sources + commands });
 }
 
 /**

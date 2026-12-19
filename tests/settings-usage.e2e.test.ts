@@ -159,23 +159,64 @@ test("75-A: the model form keeps an edited template price, clears it on request 
     await page.command("Page.navigate", { url: home.origin + "/settings/models?new=1&template=" + template });
     await page.wait(`document.readyState === "complete" && document.querySelector("[data-model-template=${template}]")?.getAttribute("aria-pressed") === "true"`);
     await page.evaluate("molisWorkBindModelSettings.prepare()");
+    await page.click("[data-model-options-toggle]");
+    await page.wait("document.querySelector('[data-price-reference]')?.checkVisibility()");
   };
-  const version = "document.querySelector('[data-model-detail]').dataset.modelUpdated";
+  const detail = "document.querySelector('[data-model-detail]')";
+  const version = `${detail}?.dataset.modelUpdated`;
+  const prices = () => home.web.get<ModelPriceChoice[]>("/api/settings/models?prices=1");
   const save = async () => {
+    const provider = await page.evaluate<string>(`${detail}.dataset.modelDetail`);
     const previous = await page.evaluate<string>(version);
     await page.click("[data-model-save]");
-    await page.wait(`${version} && ${version} !== ${JSON.stringify(previous)} && !document.querySelector('[data-model-settings]').hasAttribute('aria-busy')`);
-    return home.web.get<ModelPriceChoice[]>("/api/settings/models?prices=1");
+    // Saving a new provider returns to the list. Reopen that exact provider to read the persisted price.
+    if (!previous) await page.click(`[data-model-provider="${provider}"]`);
+    await page.wait(`${version} && ${version} !== ${JSON.stringify(previous)} && ${detail}.dataset.modelDetail === ${JSON.stringify(provider)}
+      && !document.querySelector('[data-model-settings]').hasAttribute('aria-busy')`);
+    return prices();
   };
   await open("minimax");
   assert.equal(await page.evaluate("document.querySelector('[data-price-amount=cache_read]').value"), "0.42");
+  await page.fill("[data-price-amount=input]", "invalid");
+  await page.click("[data-model-price] summary");
+  await page.click("[data-model-options-toggle]");
+  await page.click("[data-model-save]");
+  await page.wait("document.activeElement.matches('[data-price-amount=input]') && document.activeElement.checkVisibility()");
+  assert.deepEqual(await prices(), [], "an invalid price opens both folds without saving a provider");
   await page.fill("[data-price-amount=input]", "2.4");
   await page.fill("[data-price-amount=cache_write]", "0");
-  assert.deepEqual((await save())[0]?.price, { currency: "CNY", input: 2.4, output: 8.4, cache_read: 0.42, cache_write: 0 });
+  await page.click("[data-model-choose]");
+  await page.click("[data-model-resume]");
+  assert.equal(await page.evaluate("document.querySelector('[data-price-amount=input]').value"), "2.4");
+  const [saved] = await save();
+  assert.ok(saved);
+  assert.deepEqual(saved.price, { currency: "CNY", input: 2.4, output: 8.4, cache_read: 0.42, cache_write: 0 });
+  await page.click("[data-model-options-toggle]");
   await page.click("[data-model-price] summary");
   assert.equal(await page.evaluate("document.querySelector('[data-price-amount=cache_write]').value"), "0");
+  await page.fill("[data-price-amount=input]", "7");
+  await page.click("[data-model-provider-remove]");
+  await page.wait("document.querySelector('[data-model-undo-remove]')?.checkVisibility()");
+  assert.deepEqual(await prices(), []);
+  await page.click("[data-model-undo-remove]");
+  await page.wait(`${detail}?.dataset.modelDetail === ${JSON.stringify(saved.provider_id)} && ${version}`);
+  assert.deepEqual((await prices())[0]?.price, saved.price, "undo restores the saved price, including zero, without the unsaved edit");
+  await page.click("[data-model-options-toggle]");
+  await page.click("[data-model-price] summary");
+  assert.equal(await page.evaluate("document.querySelector('[data-price-amount=input]').value"), "2.4");
   await page.click("[data-price-clear]");
-  assert.equal((await save())[0]?.price, undefined);
+  const [cleared] = await save();
+  assert.ok(cleared);
+  assert.equal(cleared.price, undefined);
+
+  // A price filled in from Usage while this form is open must survive a stale save.
+  const price = { currency: "USD", input: 1, output: 3 };
+  await home.web.post("/api/settings/models/" + cleared.provider_id + "/price", {
+    model_id: cleared.model_id, protocol: cleared.protocol, updated_at: cleared.updated_at, price,
+  });
+  await page.click("[data-model-save]");
+  await page.wait("document.querySelector('[data-model-status][data-failed]')?.textContent");
+  assert.deepEqual((await prices())[0]?.price, price);
 
   await open("deepseek");
   assert.equal(await page.evaluate("document.querySelector('[data-price-amount=input]').value"), "1");

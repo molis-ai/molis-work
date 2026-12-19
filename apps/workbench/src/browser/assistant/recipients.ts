@@ -53,8 +53,9 @@ export function createRecipients({
   if (typeof sendTo.showPopover === "function") sendTo.popover = "manual";
   island.append(sendTo);
   const sendToOpen = () => sendTo.matches(":popover-open");
-  // The tag that names the receiver; a new conversation has none, and 更多 holds the way in (composer.ts controlsNow).
-  const sendToTag = () => compose.querySelector<HTMLElement>("[data-composer-receiver]") ?? compose.querySelector<HTMLElement>("[data-composer-more]");
+  // The ＋ menu is gone by the time its action opens this picker. Anchor to its opener.
+  const receiverTag = () => compose.querySelector<HTMLElement>("[data-composer-receiver]");
+  const sendToTag = () => receiverTag() ?? compose.querySelector<HTMLElement>("[data-composer-add]");
   const ago = (iso: string) => {
     const at = Date.parse(iso || ""), minutes = Math.round((at - Date.now()) / 60000);
     if (!Number.isFinite(at)) return "";
@@ -184,7 +185,7 @@ export function createRecipients({
   }
   function openSendTo() {
     if (sendToOpen()) { closeSendTo(true); return; }
-    const tag = compose.querySelector<HTMLElement>("[data-composer-receiver], [data-composer-control=to]");
+    const tag = sendToTag();
     if (!tag || typeof sendTo.showPopover !== "function") return;
     if (!paintSendTo()) return;
     // Rises from the tag: its left edge under the tag's, as wide as the mockup's 300px, inside the window's 16px gutter.
@@ -204,7 +205,7 @@ export function createRecipients({
     items[event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (at + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
   });
   document.addEventListener("pointerdown", (event) => {
-    if (sendToOpen() && event.target instanceof Element && !sendTo.contains(event.target) && !sendToTag()?.contains(event.target)) closeSendTo(false);
+    if (sendToOpen() && event.target instanceof Element && !sendTo.contains(event.target) && !receiverTag()?.contains(event.target)) closeSendTo(false);
   }, { capture: true, signal: session.signal });
   window.addEventListener("resize", () => closeSendTo(false), { signal: session.signal });
 

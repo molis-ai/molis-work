@@ -347,7 +347,7 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
     const signals = new SignalsModule(fromProjectConnection(feedDb)), actions = typedActionClient(new ActionService());
     const dispose = actions.registerProvider({ provider: { provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", title: "Feed", kind: "plugin", project_id: DEMO_PROJECT_ID }, definitions: FEED_SOURCE_ACTIONS,
       handlers: createFeedSourceHandlers(DEMO_PROJECT_ID, { feed: () => feed, sources: () => sources, connectorSync: () => connectorSync }) });
-    const context: ActionCallContext = { ...caller, validate_authority: () => { if (!allowed) throw new ActionError("actions.revoked", "Revoked"); } };
+    const context: ActionCallContext = { ...caller, validate_authority: () => { if (!allowed) throw new ActionError("actions.revoked", "Revoked", { text_key: "common.error.forbidden" }); } };
     const snapshot = () => ({ feed: feed.snapshot(DEMO_PROJECT_ID), signals: signals.query.list(DEMO_PROJECT_ID, source.source_id),
       checkpoint: feedDb.prepare("SELECT cursor_json, state, attempt, retry_at, last_error_code, updated_at FROM listener_instances WHERE source_id = ?").get(source.source_id),
       deliveries: feedDb.prepare("SELECT * FROM listener_deliveries WHERE source_id = ?").all(source.source_id),

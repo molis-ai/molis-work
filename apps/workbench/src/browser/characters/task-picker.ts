@@ -66,7 +66,7 @@ class TaskRolePicker {
       // The composer menu closes before this module first loads. Return to its visible
       // opener, or to the role button in Details if the work is open there.
       const detail = this.island.querySelector<HTMLElement>("[data-assistant-role-picker]");
-      (detail?.getClientRects().length ? detail : this.island.querySelector<HTMLElement>("[data-composer-more]"))?.focus({ preventScroll: true });
+      (detail?.getClientRects().length ? detail : this.island.querySelector<HTMLElement>("[data-composer-add]"))?.focus({ preventScroll: true });
     });
     this.dialog.addEventListener("click", event => {
       const control = (event.target as Element | null)?.closest<HTMLButtonElement>("[data-task-role-act]");

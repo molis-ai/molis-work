@@ -1,4 +1,4 @@
-import { motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { GOALS_PLUGIN_ID } from "../identity.js";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { FEED_PAGE_SIZE } from "../contract/feed-page.js";
@@ -13,11 +13,6 @@ const ENTRY = "[data-feed-entry-id]";
 const SEARCH_PAUSE_MS = 250;
 
 const still = () => document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches;
-/** The animations under `box` have run (or were cut short); a stuck one does not hold the list. */
-async function settled(box: Element): Promise<void> {
-  const motions = box.getAnimations({ subtree: true }).map(motion => motion.finished.then(() => undefined, () => undefined));
-  if (motions.length) await Promise.race([Promise.all(motions), new Promise<void>(resolve => setTimeout(resolve, motionDuration() * 3))]);
-}
 /** The list's filter controls (search is read on input, these on change). */
 export const FILTER_FIELDS = "[data-feed-source-filter],[data-feed-type-filter],[data-feed-time-filter],[data-feed-status-filter],[data-feed-sort]";
 
@@ -220,7 +215,7 @@ export function feedStage(page: FeedPage) {
       else q<HTMLElement>('[data-feed-quick][aria-pressed="true"]')?.focus({ preventScroll: true });
     };
     if (list && window.molisReflow && !still()) window.molisReflow(list, change); else change();
-    if (list) await settled(list);
+    if (list) await waitForMotion(list);
   };
   /** Undo puts the message back where it was (in Feed, saved, made a Goal, waiting in the Inbox), and the keyboard back on it. */
   const unignore = async (itemId: string) => {

@@ -9,6 +9,7 @@ const uiText = globalThis.t;
 export function showNote(page: PagesPage, text: string, isError?: boolean, externalRevision?: number) {
   const { note } = page;
   if (!note) return;
+  delete note.dataset.autosaveFailure;
   if (externalRevision === undefined) delete note.dataset.externalRevision;
   else note.dataset.externalRevision = String(externalRevision);
   // While the open body cannot be shown, clearing other notes leaves this one: the page is read-only for that reason.
@@ -23,6 +24,7 @@ export function noteFailure(page: PagesPage, error: unknown, fallback: string, s
   if (page.lifetime?.signal?.aborted || isAbort(error)) return;
   showNote(page, fallback, true);
   if (page.note) molisWorkRequest.show(page.note, error, fallback, steps);
+  return page.note;
 }
 
 /** The shared box (host.confirmBox): with a run function the request goes out inside it and a refusal is said there. */

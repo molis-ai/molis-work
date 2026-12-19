@@ -14,7 +14,7 @@ const ASSISTANT_GLYPHS: readonly PluginIconName[] = ["file", "note", "image", "z
  * The resident Assistant: its conversation (the conversation column, as wide as the input, under one line that names what is
  * talked about; the information column to its right, over the card stack: specs/screen-polish §4「底栏第十三版」) and the platform's composer (unified-input K3), drawn here as its first screen so
  * nothing moves when the island mounts it: who the next message goes to, the text, ＋ and send. Where to go lives at the bar's
- * left and search in the project menu (and ⌘K); the project list uses the same Dock. Who the next message goes to is the tag beside ＋.
+ * left and search in the project menu (and ⌘K); the project list uses the same Dock. The panel header names the conversation.
  */
 export function renderAssistantDock(primitives: { readText(value: string): string; icon(name: PluginIconName): string }): string {
   const { icon } = primitives;
@@ -22,6 +22,7 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
   const key = (attr: string, glyph: PluginIconName, label: string, more = "", inside = "") => `<button class="dock-window-action" type="button" ${attr} aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${more}>${icon(glyph)}${inside}</button>`;
   const add = uiText.text("workbench.composer.next-boundary");
   return `<div class="bar-center mw-capsule" data-assistant-island>
+      <span class="work-line-paper" aria-hidden="true"></span>
       <section class="assistant-panel" id="assistant-panel" data-assistant-panel aria-label="${uiText("workbench.assistant-dock.assistant")}" hidden>
         <template data-assistant-glyphs>${ASSISTANT_GLYPHS.map((name) => `<span data-glyph="${name}">${icon(name)}</span>`).join("")}</template>
         <div class="assistant-body">
@@ -108,9 +109,9 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
       <div class="assistant-context-strip" data-assistant-context-strip role="group" hidden></div>
       <div class="assistant-next-row" data-assistant-next-row hidden></div>
       <div class="assistant-popover assistant-notices" id="assistant-notices" data-assistant-notices role="group" aria-label="${uiText("workbench.assistant-dock.needs-attention")}" hidden></div>
-      <div class="assistant-composer" data-assistant-composer data-composer-next="${escapeHtml(add)}">
+      <div class="assistant-composer" data-assistant-composer data-composer-tools-in-add data-composer-next="${escapeHtml(add)}">
         <button class="assistant-answer" type="button" data-assistant-answer hidden></button>
-        ${renderComposer({ kind: "ai", labels: assistantComposerLabels(uiText.text, true), placeholder: uiText.text("workbench.assistant-island.say") })}
+        ${renderComposer({ kind: "ai", labels: assistantComposerLabels(uiText.text, true, "conversations"), placeholder: uiText.text("workbench.assistant-island.say") })}
       </div>
     </div>`;
 }

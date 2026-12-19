@@ -1,7 +1,6 @@
 import { loadGoals, closeCreate, closeMore, closeMove } from "./menus.js";
 import { reportFocus } from "./context.js";
 import { bindClick } from "./click.js";
-import { enqueueSave, draftOf } from "./editor.js";
 import { movePage, queueSave } from "./document.js";
 import { bindListKeyboard, listFailed, renderList } from "./list.js";
 import { noteFailure } from "./notes.js";
@@ -36,15 +35,7 @@ function bindFields(page: PagesPage) {
     renderList(page);
   });
   goalSelect?.addEventListener("change", () => {
-    if (!page.sel) return;
-    const draft = draftOf(page);
-    if (!draft) return;
-    page.sel = { ...page.sel, goal_id: goalSelect.value };
-    void enqueueSave(page, draft, { goal_id: goalSelect.value })
-      .catch((error) => {
-        page.dirty = true;
-        noteFailure(page, error, uiText.text("pages.error.save"));
-      });
+    if (page.sel) queueSave(page, goalSelect.value);
   });
 }
 

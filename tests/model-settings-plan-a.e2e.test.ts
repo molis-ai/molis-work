@@ -44,6 +44,12 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
   await open("?new=1&template=deepseek");
   assert.equal(await evaluate("document.querySelector('.model-advanced').open"), false, "高级 starts folded");
   assert.match(await evaluate<string>("document.querySelector('[data-model-key-field]').textContent"), /platform\.deepseek\.com/, "the key field says where to get one");
+  assert.equal(await evaluate("document.querySelector('[data-connection-progress]').checkVisibility()"), false,
+    "direct save does not promise a connection check");
+  assert.equal(await evaluate("document.querySelector('[data-model-options-toggle]').getAttribute('aria-expanded')"), "false");
+  assert.equal(await evaluate("document.querySelector('[data-model-window]').checkVisibility()"), false);
+  assert.equal(await evaluate(`Math.abs(document.querySelector('[data-model-api-key]').getBoundingClientRect().left -
+    document.querySelector('[data-model-id]').getBoundingClientRect().left) <= 1`), true, "the two main fields align");
   await shot("1-draft-1440-light-zh");
   await setValue("[data-model-base-url]", standIn.baseUrl);
 
@@ -57,6 +63,7 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
       step: document.querySelector('[data-connection-progress]').dataset.state, focus: document.activeElement === key }; })()`),
   { invalid: "true", under: true, role: "alert", said: true, kept: true, step: "failed", focus: true });
   assert.deepEqual(await providers(), []);
+  assert.equal(await evaluate("document.querySelector('[data-connection-progress]').checkVisibility()"), true);
   await shot("2-key-refused-1440-light-zh");
 
   // Changing the key clears what was said about the old one.
@@ -78,10 +85,16 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
   // not a number of tokens is said and nothing is sent.
   const field = (name: string) => `[data-model-rows] [data-model-${name}]`;
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(field("window"))}).value`), "1M");
+  await click("[data-model-options-toggle]");
+  await waitFor("document.querySelector('[data-model-window]').checkVisibility()");
+  await shot("draft-model-options");
   await setValue(field("window"), "many");
+  await click("[data-model-options-toggle]");
+  assert.equal(await evaluate("document.querySelector('[data-model-window]').checkVisibility()"), false);
   await setValue("[data-model-api-key]", good);
   await click("[data-model-save-check]");
   await waitFor("/最大窗口要填 token 数/.test(document.querySelector('[data-model-status]').textContent)");
+  assert.equal(await evaluate("document.querySelector('[data-model-window]').checkVisibility()"), true, "validation opens the folded parameters");
   assert.equal(await evaluate(`document.activeElement === document.querySelector(${JSON.stringify(field("window"))})`), true);
   assert.deepEqual(await providers(), []);
   await setValue(field("window"), "256k"); await setValue(field("compact"), "96");
@@ -95,6 +108,10 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
   const id = ((await providers())[0] as { provider_id: string }).provider_id;
   const [model] = ((await providers())[0] as { models: { context_tokens?: number; compact_at_percent?: number }[] }).models;
   assert.deepEqual([model!.context_tokens, model!.compact_at_percent], [256_000, 80]);
+  assert.equal(await evaluate("document.querySelector('[data-model-provider]').dataset.modelProvider"), id);
+  assert.match(await evaluate<string>("document.querySelector('[data-model-provider]').textContent"), /连接正常/);
+  await click("[data-model-provider]");
+  await waitFor("document.querySelector('.model-facts')");
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(field("window"))}).value`), "256K", "shown back as it was typed");
   for (const [width, lang, mode] of [[1440, "zh", "light"], [1024, "en", "light"], [390, "zh", "dark"], [390, "en", "light"]] as const) {
     await size(width); await scheme(mode);
@@ -109,11 +126,22 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
     assert.equal(page.overflow, false, `no horizontal scrolling at ${width}`);
     assert.deepEqual(page.cut, [], `every fact is read whole at ${width} (${lang}): a narrow card stacks its rows instead of cutting the value`);
     assert.equal(page.leaked, false, "the key is nowhere in the page");
-    // Keep the controls on one line, the model options below and the price editor clear of both.
-    const row = await evaluate<{ first: number[]; tops: number[]; firstBottom: number; flagsTop: number; flagsBottom: number; flags: number; priceTop: number }>(`(() => {
+    assert.equal(await evaluate("document.querySelector('[data-model-window]').checkVisibility()"), false);
+    await shot(`4-saved-${width}-${mode}-${lang}`);
+    await click("[data-model-options-toggle]");
+    await waitFor("document.querySelector('[data-model-window]').checkVisibility()");
+    const overflow = () => evaluate(`[document.documentElement, ...document.querySelectorAll('.model-options, .model-row, [data-model-price]')]
+      .filter(n => n.scrollWidth > (n === document.documentElement ? innerWidth : n.clientWidth + 1))
+      .map(n => [n.className, n.scrollWidth, n.clientWidth])`);
+    assert.deepEqual(await overflow(), [], `expanded parameters fit at ${width} (${lang})`);
+    await click("[data-model-price] summary");
+    await waitFor("document.querySelector('[data-price-amount=input]').checkVisibility()");
+    assert.deepEqual(await overflow(), [], `expanded prices fit at ${width} (${lang})`);
+    // The first line stays aligned above the five parameters and their separate price editor.
+    const row = await evaluate<{ first: number[]; tops: number[]; firstBottom: number; flags: number; flagsTop: number; flagsBottom: number; priceTop: number }>(`(() => {
       const row = document.querySelector('[data-model-row]'), box = (node) => node.getBoundingClientRect();
-      const first = [row.querySelector('[data-model-id]'), row.querySelector('[data-model-test]'), row.querySelector('[data-model-remove]'), row.querySelector('[data-model-enabled]').closest('.mw-switch')].map(box);
-      const flags = [...row.querySelectorAll(':scope > .model-row > .model-row-flag')].map(box);
+      const first = [row.querySelector('[data-model-id]'), row.querySelector('[data-model-test]'), row.querySelector('[data-model-remove]'), row.querySelector('[data-model-enabled]').closest('.mw-switch'), row.querySelector('[data-model-options-toggle]')].map(box);
+      const flags = [...row.querySelectorAll('.model-parameters > .model-row-flag')].map(box);
       return { flags: flags.length, first: first.map((b) => Math.round(b.top + b.height / 2)), tops: first.slice(0, 3).map((b) => Math.round(b.top)),
         firstBottom: Math.max(...first.map((b) => b.bottom)), flagsTop: Math.min(...flags.map((b) => b.top)),
         flagsBottom: Math.max(...flags.map((b) => b.bottom)), priceTop: box(row.querySelector('[data-model-price] summary')).top };
@@ -123,7 +151,6 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
     assert.equal(row.flags, 5, "the model controls remain together above the price editor");
     assert.ok(row.flagsTop >= row.firstBottom - 1, `the secondary settings sit under the first line at ${width} (${lang})`);
     assert.ok(row.priceTop >= row.flagsBottom - 1, `the price editor sits below the model controls at ${width} (${lang})`);
-    await shot(`4-saved-${width}-${mode}-${lang}`);
     await evaluate("document.querySelector('.model-list').scrollIntoView({ block: 'start' })");
     await shot(`4-saved-models-${width}-${mode}-${lang}`);
   }
@@ -157,6 +184,10 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
   await click("[data-model-discard]");
   await waitFor("!document.querySelector('[data-model-key-error]') && document.querySelector('[data-model-key-field]').hidden");
   await click("[data-model-add]");
+  await click("[data-model-row]:last-child [data-model-options-toggle]");
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-model-row]')].map(row =>
+    [row.querySelector('[data-model-window]').checkVisibility(), row.querySelector('[data-model-options-toggle]').getAttribute('aria-expanded')])`),
+  [[false, "false"], [true, "true"]], "each model has its own parameters");
   await evaluate(`(() => { const field = [...document.querySelectorAll('[data-model-rows] [data-model-id]')].at(-1);
     field.value = 'deepseek-other'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await click("[data-model-save-check]");

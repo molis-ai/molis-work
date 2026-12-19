@@ -31,7 +31,10 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
   const repository = new SqlitePluginRuntimeRepository(db);
   const installed = repository.get(current.plugin_uuid)!, diffInstall = repository.get(currentDiff.plugin_uuid)!;
   for (const [entry, record] of [[current, installed], [currentDiff, diffInstall]] as const) {
-    const previous = { ...entry.manifest, name: entry.manifest.name + " (earlier build)" };
+    // The old Diff install predates the change in its port name. A new install would reject that spelling.
+    const previous = entry === currentDiff
+      ? JSON.parse(JSON.stringify(entry.manifest).replaceAll("git-changeset", "git_changeset"))
+      : { ...entry.manifest, name: entry.manifest.name + " (earlier build)" };
     repository.save({ ...record, package_digest: "0".repeat(64), manifest_digest: pluginManifestDigest(previous) }, previous);
   }
   let failing = true;
@@ -53,9 +56,9 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
   try {
     const base = `/projects/${projectId}`;
     // The project's running instance keeps the plugin's lifecycle (batch 109); the Home's install row keeps its durable fields.
-    const lifecycle = (installId: string) => existingPartitionPluginHost(root)?.platform("4195638c-0ef3-4d89-9f95-e97baad5e8c8", projectId)?.installRecords.get(installId);
-    const ordinaryRetry = `${base}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/restart`;
-    const retry = quarantined ? `${base}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/release-quarantine` : ordinaryRetry;
+    const plugin = `${base}/api/plugins/${installed.plugin_id}`;
+    const ordinaryRetry = `${plugin}/restart`;
+    const retry = quarantined ? `${plugin}/release-quarantine` : ordinaryRetry;
     // The page says it in the platform's words for a failed start or a quarantine, not the message the start threw (12-05 security review).
     const open = async () => {
       const page = await request(base);
@@ -63,11 +66,16 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
       return page.text();
     };
     let page = await open();
-    assert.equal(lifecycle(installed.install_id)?.state, "crashed");
+    const platform = existingPartitionPluginHost(root)?.platform(installed.plugin_id, projectId);
+    assert.ok(platform);
+    const lifecycle = () => platform.runtime.get(installed.install_id);
+    assert.equal(lifecycle().package_digest, current.package_digest);
+    assert.equal(lifecycle().installation_generation, installed.installation_generation);
+    assert.equal(lifecycle().state, "crashed");
     if (quarantined) {
       for (let attempt = 1; attempt <= 3; attempt++) {
         page = await open();
-        assert.equal(lifecycle(installed.install_id)?.recovery_count, attempt);
+        assert.equal(lifecycle().recovery_count, attempt);
       }
     }
     assert.doesNotMatch(page, /fixture startup failure/);
@@ -79,22 +87,44 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
     // A failed start is the system's stop, kept in the partition instance's memory (user decision 2026-11-28, batch 109-3): the page above
     // says it, and the Home's install row keeps recording only the installation.
     assert.equal(repository.get(installed.install_id)!.state, "installed");
-    assert.equal(lifecycle(installed.install_id)?.state, quarantined ? "quarantined" : "crashed");
+    assert.equal(lifecycle().state, quarantined ? "quarantined" : "crashed");
     failing = false;
     const recovered = await request(retry, "POST", {});
     assert.equal(recovered.status, 200, await recovered.text());
     const record = repository.get(installed.install_id)!;
     assert.equal(record.state, "installed", "running is the instance's state, not the install row's");
-    assert.equal(lifecycle(installed.install_id)?.state, "running");
-    assert.equal(lifecycle(installed.install_id)?.recovery_count, 0);
+    assert.equal(lifecycle().state, "running");
+    assert.equal(lifecycle().recovery_count, 0);
     // Coding ships with the Host, so the restored install comes back with the Host's content and its grants.
     assert.equal(record.package_digest, current.package_digest);
     assert.equal(record.manifest_digest, current.manifest_digest);
+    assert.equal(record.installation_generation, installed.installation_generation);
     assert.deepEqual(record.grants, installed.grants);
-    assert.equal((await request(`${base}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/release-quarantine`, "POST", {})).status, 409);
-    assert.equal(lifecycle(installed.install_id)?.state, "running");
+    assert.equal((await request(`${plugin}/release-quarantine`, "POST", {})).status, 409);
+    assert.equal(lifecycle().state, "running");
     await recoveredCodingPage(projectId, request);
-    const diffResponse = await request(`${base}/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state`);
+    // A later crash of the active instance must go through the same supervisor and authorized recovery route.
+    failing = true;
+    await platform.runtime.reportCrash(installed.install_id);
+    await assert.rejects(platform.runtime.recover(installed.install_id), { code: "plugin.executor_failed", kind: "invalid", text_key: "workbench.project-plugin-stages.start-failed" });
+    const failed = await platform.supervisor.restart(installed.plugin_id);
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.code, "plugin.executor_failed");
+    assert.equal(lifecycle().state, "crashed");
+    if (quarantined) {
+      await assert.rejects(platform.runtime.recover(installed.install_id), { code: "plugin.quarantined", kind: "invalid", text_key: "workbench.project-plugin-stages.quarantined" });
+      assert.equal(lifecycle().state, "quarantined");
+      assert.equal((await request(ordinaryRetry, "POST", {})).status, 409);
+    }
+    assert.equal((await request(retry, "POST", {}, false)).status, 403);
+    failing = false;
+    const restarted = await request(retry, "POST", {});
+    assert.equal(restarted.status, 200, await restarted.text());
+    assert.equal(lifecycle().state, "running");
+    assert.equal(lifecycle().recovery_count, 0);
+    assert.equal(lifecycle().installation_generation, installed.installation_generation);
+    assert.deepEqual(lifecycle().grants, installed.grants);
+    const diffResponse = await request(`${base}/api/plugins/${diffInstall.plugin_id}/state`);
     assert.equal(diffResponse.status, 200, await diffResponse.text());
     // Diff, also shipped with the Host, moves up from its old install in the same way.
     assert.equal(repository.get(diffInstall.install_id)!.package_digest, currentDiff.package_digest);

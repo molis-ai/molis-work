@@ -1,6 +1,6 @@
 import { renderFullChange } from "./agent-review-diff.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { escapeHtml, icon, renderButton, renderMenu, renderMenuItem, renderStateRing, say as sayOwned, t as uiText, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, renderButton, renderReturnBar, renderMenu, renderMenuItem, renderStateRing, say as sayOwned, t as uiText, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 
 const LIST_WORD = { now: "workbench.work-line.list-now", next: "workbench.work-line.list-next", done: "workbench.work-line.list-done" } as const;
@@ -154,12 +154,16 @@ export const EARLIER_AFTER = 8;
  */
 export function renderWorkLine(line: { readonly slot: string; readonly before?: string; readonly after?: string }): string {
   const open = uiText.text("workbench.work-line.open-conversation"), idle = uiText.text("workbench.work-line.state-idle");
+  const back = renderReturnBar({
+    back: uiText.text("workbench.settings-return.go-back-now"), body: "", inactive: true, label: uiText.text("workbench.settings-directory.where-came"),
+    stay: uiText.text("workbench.settings-return.cancel-auto"),
+  });
   return `<div class="work-line" data-work-line role="region" aria-label="${uiText("workbench.work-line.foot")}"><div class="work-line-row">${line.before ?? ""}`
-    + `<div class="work-line-slot" data-work-line-slot><div class="work-pop" id="work-pop" data-work-pop role="region" tabindex="-1" aria-label="${uiText("workbench.work-line.lists")}" hidden>`
+    + `<div class="work-line-slot" data-work-line-slot>${back}<div class="work-line-input"><div class="work-pop" id="work-pop" data-work-pop role="region" tabindex="-1" aria-label="${uiText("workbench.work-line.lists")}" hidden>`
     + `<div class="work-stack" data-work-stack role="region" aria-label="${uiText("workbench.work-line.stack")}" aria-live="polite"></div><div class="work-pop-lists" data-work-overview></div></div>${line.slot}`
     + `<button type="button" class="mw-capsule__state" data-work-state data-state="idle" aria-expanded="false" aria-controls="work-pop" aria-label="${escapeHtml(idle)}" title="${escapeHtml(idle)}">${icon("clock")}</button>`
     + `<div class="work-keys" data-work-keys><button type="button" class="work-expand" data-dialog-open aria-expanded="false" aria-controls="assistant-panel" aria-label="${escapeHtml(open)}" title="${escapeHtml(open)}">${icon("chevron-up")}<i class="work-expand-dot" data-work-expand-dot hidden></i></button></div></div>`
-    + `${line.after ?? ""}</div></div>`;
+    + `</div>${line.after ?? ""}</div></div>`;
 }
 
 /** The circle's glyph and words: how many wait, else how many are under way; `checking` is said after them while the line is being read again. */

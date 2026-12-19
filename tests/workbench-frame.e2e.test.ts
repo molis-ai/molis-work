@@ -293,15 +293,18 @@ test("the input is one row while the words fit, and the last line of a page is r
   await b.command("Input.insertText", { text: "Move the entry to the east gate" }, b.sessionId);
   await b.settle();
   assert.equal((await b.box(".mw-capsule")).height, rest.height, "a short sentence stays on the row");
-  assert.deepEqual(await b.evaluate(`(() => {
-    const menu = getComputedStyle(document.querySelector('.mw-bar-circle:not([hidden])'));
-    return ['[data-work-state]', '.work-expand', '[data-composer-add]', '[data-composer-send]'].filter(selector => {
-      const key = document.querySelector('.work-line-slot ' + selector);
-      if (!key) return true;
-      const style = getComputedStyle(key);
-      return ['width', 'height', 'borderRadius', 'boxShadow'].some(prop => style[prop] !== menu[prop]);
-    });
-  })()`), [], "the input uses the work line's round menu keys");
+  assert.ok(await b.evaluate(`(() => {
+    const at = selector => document.querySelector('.work-line-slot ' + selector);
+    const [clock, field, expand, add, send] = ['[data-work-state]', 'textarea', '.work-expand', '[data-composer-add]', '[data-composer-send]'].map(at);
+    const menu = document.querySelector('.mw-bar-circle:not([hidden])');
+    const rect = el => el.getBoundingClientRect(), center = el => rect(el).top + rect(el).height / 2;
+    return !at('[data-composer-more], .mw-composer__to') && rect(clock).width === rect(menu).width
+      && getComputedStyle(clock).boxShadow === getComputedStyle(menu).boxShadow
+      && Math.abs(rect(field).left - rect(clock).right - 12) < 1
+      && [field, expand, add, send].every(el => Math.abs(center(el) - center(menu)) < 1)
+      && [expand, add].every(el => rect(el).width === rect(menu).width && getComputedStyle(el).boxShadow === 'none')
+      && send.innerText.trim() === '发送' && rect(send).height === rect(menu).height;
+  })()`), "clock, draft and actions share the menu buttons' center line, with only send emphasized");
   // A sentence that fitted the desktop has to wrap when the same window becomes narrow.
   await b.setViewport(320, 800);
   await b.settle();
@@ -436,6 +439,84 @@ test("opening a plugin beside the current page from search gives the keyboard ba
   await b.waitFor("document.activeElement.matches('input[type=search]')");
   await b.key("Escape");
   await b.waitFor(`document.activeElement.matches('${menu}')`);
+});
+
+test("the directory switch clears the native window buttons even in a narrow window", sandboxTimeout, async t => {
+  const b = await open(t, 672, 660);
+  if (!b) return;
+  const toggle = "[data-directory-toggle]";
+  assert.ok((await b.box(toggle)).left < 20, "a browser has no window buttons in the page");
+  await b.command("Page.addScriptToEvaluateOnNewDocument", { source: "globalThis.molisWorkNativeDesktop = true" }, b.sessionId);
+  await b.reloadPage();
+  await b.waitFor("document.querySelector('[data-titlebar-tabs] .tab-home')");
+  for (const width of [1120, 760, 460, 761]) {
+    await b.setViewport(width, 660);
+    const button = await b.box(toggle);
+    const home = await b.box("[data-titlebar-tabs] .tab-home");
+    assert.ok(button.left >= 88, `${width}px: the switch starts at ${button.left}px, inside the window controls`);
+    assert.ok(home.left >= button.right && home.width > 0, "the home tab follows the switch");
+    assert.ok(Math.abs((button.top + button.bottom - home.top - home.bottom) / 2) <= 1, "the switch and tab share a center line");
+  }
+});
+
+test("the focused split pane clears the native controls when it fills a narrow window", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.command("Page.addScriptToEvaluateOnNewDocument", { source: "globalThis.molisWorkNativeDesktop = true" }, b.sessionId);
+  await b.reloadPage();
+  await b.waitFor("document.querySelector('[data-titlebar-tabs] .tab-home')");
+  await b.plugin(TODO);
+  await b.plugin(PAGES);
+  await b.click("[data-layout-open]");
+  await b.click('[data-layout-split="right"]');
+  for (const side of ["right", "bottom"]) {
+    if (side === "bottom") {
+      await b.click("[data-layout-open]");
+      await b.click('[data-layout-action="turn"]');
+    }
+    const pane = side === "right" ? "[data-tab-pane]:not([data-at-start])" : "[data-tab-pane]:not([data-at-top])";
+    await b.waitFor(`document.querySelectorAll('[data-tab-pane]').length === 2 && document.querySelectorAll('${pane}').length === 1`);
+    await b.click(pane + " .tab-item-trigger");
+    await b.waitFor(`document.querySelector('${pane}.is-focused')`);
+    await b.setViewport(460, 800);
+    await b.settle();
+    const toggle = await b.box("[data-directory-toggle]"), tab = await b.box(pane + " .tab-item");
+    assert.ok(tab.width > 0 && tab.left >= toggle.right, `${side} pane overlaps the directory switch`);
+    assert.ok(Math.abs((toggle.top + toggle.bottom - tab.top - tab.bottom) / 2) <= 1, `${side} pane has a different center line`);
+    await b.click("[data-directory-toggle]");
+    assert.equal(await b.evaluate("document.querySelector('[data-workspace]').dataset.directory"), "over");
+    await b.key("Escape");
+    await b.setViewport(1440, 900);
+    await b.settle();
+  }
+});
+
+test("zoom across the compact breakpoint remeasures the buttons after the header changes height", sandboxTimeout, async t => {
+  const b = await open(t, 896, 660);
+  if (!b) return;
+  await b.command("Page.addScriptToEvaluateOnNewDocument", { source: `
+    globalThis.molisWorkNativeDesktop = true;
+    globalThis.__TAURI__ = { window: { getCurrentWindow: () => ({
+      label: "main", isFullscreen: async () => false, onResized: async () => () => {},
+      emitTo: async (target, event) => {
+        if (target === "main" && event === "molis:titlebar-resized") {
+          globalThis.remeasured = globalThis.molisWorkMeasureTitlebar();
+        }
+      },
+    }) } };` }, b.sessionId);
+  await b.reloadPage();
+  await b.waitFor("document.querySelector('[data-titlebar-tabs] .tab-home')");
+  // WebKit can apply the new page zoom before laying out the new CSS viewport.
+  for (const [zoom, width] of [[1.5, 747], [1.25, 896]]) {
+    await b.evaluate(`globalThis.remeasured = null; globalThis.molisWorkMeasureTitlebar(${zoom})`);
+    await b.setViewport(width, 660);
+    await b.settle();
+    const button = await b.box("[data-directory-toggle]");
+    const measurement = await b.evaluate<[number, number] | null>("globalThis.remeasured");
+    assert.ok(measurement, "the completed layout asks the native window to measure again");
+    const [height, scale] = measurement;
+    assert.ok(Math.abs(height * scale / 2 - (button.top + button.bottom) * zoom / 2) <= 1);
+  }
 });
 
 test("at every width the bar's parts keep clear of each other", sandboxTimeout, async t => {

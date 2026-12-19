@@ -14,7 +14,8 @@ import { busy, sendable, type Composer, type ComposerBasics, type Status } from 
 
 export function firstScreen(c: ComposerBasics, text: string): MwComposerOptions {
   const { options, ai, labels } = c;
-  const common = { text, mentions: Boolean(options.mentions), add: Boolean(options.attachments || options.commands?.length || c.offersSources), ...(options.controls ? { controls: options.controls } : {}),
+  const common = { text, mentions: Boolean(options.mentions), add: Boolean(options.attachments || options.commands?.length || c.offersSources || (c.toolsInAdd && options.controls?.length)),
+    ...(!c.toolsInAdd && options.controls ? { controls: options.controls } : {}),
     ...(options.voice ? { voice: options.voice } : {}) };
   if (!ai) return { kind: "plain", labels, ...common };
   const receiver = ai.receiver?.();
@@ -75,12 +76,12 @@ function shownState(c: Composer) {
  * The words take no more than the one row's line. Measured as that row, so the answer does not change with where the words are
  * now; only where the page sheet lays it out (`--composer-row`), elsewhere any word is past rest.
  */
-function oneLine({ shell, field }: Composer) {
+function oneLine({ shell, field, toolsInAdd }: Composer) {
   if (!field.value || field.value.includes("\n")) return !field.value;
   if (!getComputedStyle(shell).getPropertyValue("--composer-row")) return false;
   const was = shell.hasAttribute("data-rest"), top = field.scrollTop;
   if (!was) shell.setAttribute("data-rest", "");
-  const fits = field.scrollHeight <= field.clientHeight + 2;
+  const fits = (!toolsInAdd || field.clientWidth >= 48) && field.scrollHeight <= field.clientHeight + 2;
   if (!was) { shell.removeAttribute("data-rest"); field.scrollTop = top; }
   return fits;
 }
@@ -215,13 +216,19 @@ function draw(c: Composer, controls: boolean, rest: boolean) {
   const end = next.querySelector<HTMLElement>(".mw-composer__end")!;
   for (const button of end.querySelectorAll<HTMLButtonElement>("[data-composer-send]")) button.disabled = !sendable(c);
   end.querySelector<HTMLButtonElement>("[data-composer-stop]")?.toggleAttribute("disabled", c.stopping);
-  if (end.outerHTML !== c.painted) {
+  const actionsChanged = end.outerHTML !== c.painted;
+  if (actionsChanged) {
     const current = shell.querySelector<HTMLElement>(".mw-composer__end")!;
     if (c.open && current.contains(c.open)) c.close(true);
     c.painted = end.outerHTML;
     updateActions(current, end, c.field);
   }
   if (controls) { c.close(); shell.querySelector(".mw-composer__start")!.replaceWith(next.querySelector(".mw-composer__start")!); }
+  // The first paste can reveal the delivery arrow. Measure again with the actual space left for the draft.
+  if (c.toolsInAdd && (actionsChanged || controls) && c.field.value && atRest(c) !== rest) {
+    shell.toggleAttribute("data-rest", !rest);
+    window.molisFit?.(c.field);
+  }
   notice(c);
   strip(c);
   chip(c);

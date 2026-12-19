@@ -15,6 +15,7 @@ import {
   LocalProjectDatabase,
   MolisWorkLocalHost,
   openProjectVersionStores,
+  PREINSTALLED_LIST,
   projectPluginPlatform,
   projectPluginPlatforms,
   readRuntimeStageData,
@@ -228,19 +229,21 @@ test("RAC-438 the Host has no file of its own for Coding: coding-surface.ts is g
   assert.equal(existsSync(join(repoRoot, "apps/local-host/src/coding-surface.ts")), false);
   const dir = join(repoRoot, "apps/local-host/src");
   assert.deepEqual(codingPluginEdges(hostSources(dir)), [], "no source or registration edges in the Host");
-  const { PREINSTALLED_LIST } = await import("@molis-ai/molis-work-app-local-host");
   const { PAGE_REGISTRATIONS } = await import("./fixtures/shipped-registrations.js");
   for (const name of CODING_PACKAGES) {
     const included = PAGE_REGISTRATIONS.some(entry => entry.package_name === "@molis-ai/molis-work-plugin-" + name);
     assert.equal(included, name !== "files", name);
   }
+  // The supervisor starts the release's exact packages in the confined ExtensionHost (129-6, C-10).
   await withProject(async (_store, state) => {
     const records = projectPluginPlatforms(state).flatMap(platform => platform.runtime.list());
-    for (const id of [codingManifest.plugin_uuid, "920e5488-c8d1-41dc-a336-5bcfd3581a69", "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb"]) {
+    for (const id of SHOWN) {
       const record = records.find(row => row.plugin_id === id) ?? assert.fail(`${id} is started by the supervisor`);
-      const listed = PREINSTALLED_LIST.find(entry => entry.plugin_uuid === id);
-      assert.ok(listed);
-      assert.deepEqual([record.execution, record.package_digest, record.package_source], ["sandbox", listed.package_digest, "release"]);
+      const listed = PREINSTALLED_LIST.find(entry => entry.plugin_uuid === id) ?? assert.fail(`${id} is listed by the release`);
+      assert.equal(record.execution, "sandbox", `${id} runs in the ExtensionHost`);
+      assert.equal(record.package_source, "release");
+      assert.equal(record.package_digest, listed.package_digest);
+      assert.equal(record.manifest_digest, listed.manifest_digest);
     }
   });
 });

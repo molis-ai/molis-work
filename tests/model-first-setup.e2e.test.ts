@@ -78,6 +78,12 @@ test("no model → settings → template → a failing check saves nothing → a
   // 4. The stand-in plays the provider: point the template at it and offer a key it rejects.
   await setValue("[data-model-base-url]", standIn.baseUrl);
   await setValue("[data-model-api-key]", wrongKey);
+  // When the kept question wraps beside the return control, the settings must scroll clear of the input.
+  const edges = await evaluate<{ form: number; input: number }>(`(() => ({
+    form: document.querySelector('[data-model-settings]').closest('[data-settings-stage-body]').getBoundingClientRect().bottom,
+    input: document.querySelector('[data-assistant-island]').getBoundingClientRect().top
+  }))()`);
+  assert.ok(edges.form <= edges.input, `the settings end at ${edges.form}, above the input at ${edges.input}`);
   await click("[data-model-save-check]");
   await waitFor("document.querySelector('[data-model-status]')?.hasAttribute('data-failed')", 15_000);
   const failure = await evaluate<{ text: string; live: string | null; visible: boolean; key: string; base: string; open: string | undefined }>(`(() => {
@@ -146,12 +152,146 @@ test("no model → settings → template → a failing check saves nothing → a
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?settings=models` }, sessionId));
   await waitFor("document.querySelector('[data-cover-chip=settings]') && document.querySelector('[data-model-provider]')", 10_000);
   assert.equal(await evaluate("document.querySelector('[data-model-detail-empty]')"), null);
+  await click("[data-model-provider]");
+  await waitFor("document.querySelector('[data-model-detail]')");
+  await click(".model-advanced > summary");
   await setValue("[data-model-name]", "改了名字");
   await click("[data-model-save]");
   await waitFor("/连接检查通过|已保存/.test(document.querySelector('[data-model-status]')?.textContent || '')", 10_000);
   assert.equal(await evaluate("document.querySelector('[data-model-status]').textContent.includes('连接检查通过')"), false, "a rename is not a connection check");
   assert.equal(standIn.requests.length, 2);
   assert.equal(await evaluate("document.querySelector('[data-cover-chip]')?.dataset.coverChip"), "settings", "a second provider or a rename does not send the person anywhere");
+});
+
+test("分组选择支持免密钥接入、保留草稿、手动配置、管理和撤销移除", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, sessionId, evaluate, waitFor, navigate, click, origin } = browser;
+  const saved = async () => (await (await fetch(origin + "/api/settings/models")).json()).providers;
+  const visible = (selector: string) => waitFor(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`, 10_000);
+  const shot = async (name: string) => {
+    if (!shouldSaveReviewScreenshots()) return;
+    const dir = reviewEvidenceUrl("first-model-setup/");
+    await mkdir(dir, { recursive: true });
+    await writeFile(new URL(name + ".png", dir),
+      Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
+  };
+  const resize = (width: number) => command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 500 }, sessionId);
+  await resize(1280);
+  await navigate(() => command("Page.navigate", { url: origin + "/settings/models" }, sessionId));
+  await visible("[data-model-template=ollama]");
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.model-templates')].map(group =>
+    [...group.querySelectorAll('[data-model-template]')].map(b => b.dataset.modelTemplate))`),
+  [["anthropic", "openai", "deepseek", "minimax", "qwen", "kimi", "glm", "openrouter", "gemini"],
+    ["ollama", "lm-studio"], ["anthropic-compatible", "openai-compatible"]]);
+  assert.equal(await evaluate(`[...document.querySelectorAll('.model-option svg[data-brand]')].every(svg =>
+    svg.getBBox().width > 0 && getComputedStyle(svg).stroke === 'none')`), true, "brand shapes render without the line icons' outline");
+  await shot("grouped");
+  const scheme = (value: string) => command("Emulation.setEmulatedMedia", { features: [
+    { name: "prefers-color-scheme", value }, { name: "prefers-reduced-motion", value: "reduce" },
+  ] }, sessionId);
+  await scheme("dark");
+  await waitFor("document.documentElement.dataset.resolvedTheme === 'dark'");
+  await shot("grouped-dark");
+  await scheme("light");
+  await waitFor("document.documentElement.dataset.resolvedTheme === 'light'");
+  for (const width of [820, 390, 320]) {
+    await resize(width);
+    assert.equal(await evaluate(`[...document.querySelectorAll('[data-model-template]')].every(b =>
+      b.getBoundingClientRect().width >= 44 && b.getBoundingClientRect().height >= 44 && b.scrollWidth <= b.clientWidth + 1)
+      && document.documentElement.scrollWidth <= innerWidth`), true, `choices fit at ${width}`);
+    if (width === 390) await shot("grouped-phone");
+  }
+  await resize(1280);
+  await evaluate("document.querySelector('[data-model-template=ollama]').focus()");
+  const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+  await command("Input.dispatchKeyEvent", { ...enter, type: "keyDown", text: "\r", unmodifiedText: "\r" }, sessionId);
+  await command("Input.dispatchKeyEvent", { ...enter, type: "keyUp" }, sessionId);
+  await visible("[data-model-id]");
+  assert.equal(await evaluate(`document.activeElement.matches('[data-model-id]') &&
+    document.querySelector('[data-model-no-key]').checked && !document.querySelector('[data-model-api-key]').checkVisibility()`), true);
+  await shot("local");
+  const localModelId = "qwen3:8b-R&D";
+  await evaluate(`(() => { const field = document.querySelector('[data-model-id]'); field.value = ${JSON.stringify(localModelId)};
+    field.dispatchEvent(new Event('input', { bubbles:true })); })()`);
+  await click("[data-model-add]");
+  await visible("[data-model-row]:nth-child(2) [data-model-id]");
+  assert.equal(await evaluate("document.activeElement.matches('[data-model-row]:nth-child(2) [data-model-id]')"), true);
+  await click("[data-model-row]:nth-child(2) [data-model-options-toggle]");
+  await click("[data-model-row]:nth-child(2) [data-model-remove]");
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('[data-model-rows] [data-model-id]'), field => field.value)"), [localModelId]);
+  assert.equal(await evaluate("document.activeElement === document.querySelector('[data-model-id]')"), true, "focus returns to the remaining model");
+  await click("[data-model-choose]");
+  await visible("[data-model-resume]");
+  assert.equal(await evaluate("document.activeElement.dataset.modelTemplate"), "ollama");
+  await click("[data-model-resume]");
+  await click("[data-model-choose]");
+  await click("[data-model-template=openai]");
+  await visible("[data-model-status][data-failed]");
+  assert.equal(await evaluate("document.querySelector('[data-model-id]').value"), localModelId, "switching does not silently lose the draft");
+  assert.deepEqual(await saved(), []);
+  await click("[data-model-save]");
+  await visible("[data-model-provider]");
+  const [local] = await saved();
+  assert.equal(local.auth_mode, "none");
+  assert.equal(local.models[0].model_id, localModelId);
+  assert.equal(await evaluate("document.querySelector('[data-model-provider] .model-provider-name small').textContent"),
+    localModelId, "the list displays the saved model ID verbatim, including the ampersand");
+  assert.match(await evaluate<string>("document.querySelector('[data-model-provider]').textContent"), /Ollama[\s\S]*qwen3:8b[\s\S]*未检查/);
+  await shot("configured");
+  await click("[data-model-choose]");
+  await click("[data-model-add-provider]");
+  await visible("[data-model-name]");
+  assert.equal(await evaluate("document.activeElement.matches('[data-model-name]')"), true);
+  assert.deepEqual(await evaluate("Array.from(document.querySelector('[data-model-api-format]').options, o => o.value)"),
+    ["anthropic-messages", "openai-chat-completions", "openai-images", "gemini-images", "typesafe"]);
+  await shot("manual");
+  await click("[data-model-discard]");
+  await visible("[data-model-provider]");
+  assert.deepEqual(await saved(), [local], "cancelling a new provider leaves the saved one unchanged");
+  await click("[data-model-provider]");
+  await visible("[data-model-back]");
+  await click("[data-model-back]");
+  await visible("[data-model-provider]");
+  assert.equal(await evaluate("document.activeElement.dataset.modelProvider"), local.provider_id);
+  await click("[data-model-provider]");
+  await visible("[data-model-provider-remove]");
+  await click("[data-model-provider-remove]");
+  await visible("[data-model-undo-remove]");
+  assert.deepEqual(await saved(), []);
+  await click("[data-model-undo-remove]");
+  await visible("[data-model-detail]");
+  const [restored] = await saved();
+  assert.equal(restored.provider_id, local.provider_id);
+  assert.equal(restored.auth_mode, "none");
+  assert.deepEqual(restored.models, local.models);
+
+  // Manual TypeSafe connections can use the service default without adding a model.
+  await click("[data-model-back]");
+  await visible("[data-model-choose]");
+  await click("[data-model-choose]");
+  await click("[data-model-add-provider]");
+  await visible("[data-model-name]");
+  const manualId = await evaluate<string>("document.querySelector('[data-model-detail]').dataset.modelDetail");
+  await evaluate(`(() => {
+    for (const [name, value] of Object.entries({name:"判定服务", "base-url":"https://judge.example.test/v1",
+      "api-format":"typesafe", "api-key":"stand-in-judge-key"})) {
+      const field = document.querySelector('[data-model-' + name + ']');
+      field.value = value;
+      field.dispatchEvent(new Event('input', { bubbles:true }));
+      field.dispatchEvent(new Event('change', { bubbles:true }));
+    }
+  })()`);
+  await click("[data-model-save]");
+  await visible(`[data-model-provider="${manualId}"]`);
+  const manual = (await saved()).find((entry: { provider_id: string }) => entry.provider_id === manualId);
+  assert.equal(manual.api_format, "typesafe");
+  assert.deepEqual(manual.models, [], "the Host can resolve its default without a fabricated ID");
+  await click(`[data-model-provider="${manualId}"]`);
+  await visible("[data-model-add]");
+  assert.equal(await evaluate("document.querySelector('[data-model-api-format]').value"), "typesafe");
+  assert.equal(await evaluate("document.querySelector('[data-model-rows] [data-model-id]')"), null);
+  assert.equal(await evaluate("document.documentElement.outerHTML.includes('stand-in-judge-key')"), false);
 });
 
 test("the templates fit a phone: they wrap, nothing scrolls sideways, and a chosen template fills the form", { timeout: 60_000 }, async t => {
@@ -168,6 +308,7 @@ test("the templates fit a phone: they wrap, nothing scrolls sideways, and a chos
   await waitFor("document.querySelector('[data-model-template=openai-compatible]')?.getAttribute('aria-pressed') === 'true'");
   assert.equal(await evaluate("document.querySelector('[data-model-api-format]').value"), "openai-chat-completions");
   assert.equal(await evaluate("document.querySelector('[data-model-base-url]').value"), "", "a generic format leaves the address to the person");
+  assert.equal(await evaluate("document.activeElement.hasAttribute('data-model-base-url')"), true);
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   if (shouldSaveReviewScreenshots()) {
     const shot = reviewEvidenceUrl("first-model-setup/"); await mkdir(shot, { recursive: true });

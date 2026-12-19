@@ -49,7 +49,7 @@ export function createLocalFeedSourceScheduler(db: SqliteDatabase, projectId: st
 // This fixture runs without a Plugin Runtime installation, but uses the same record key and connector owner's store as one.
 function accountTarget(source: FeedSourceRecord) {
   const serviceId = connectorSlotOf(source);
-  if (serviceId === null) throw pluginErrors.integration_unavailable(`来源 ${source.source_id} 没有可用的账号集成`);
+  if (serviceId === null) throw pluginErrors.integration_unavailable(`Source ${source.source_id} has no account integration`, { key: "common.error.unavailable" });
   const scopeId = pluginBindingScope({ install_id: "feed-library-fixture", project_id: source.project_id, record_key: source.source_id });
   return { scopeId, pluginId: FEED_PLUGIN_ID, slotId: serviceId, serviceId };
 }
@@ -80,7 +80,7 @@ export function createLocalFeedConnectorSync(db: SqliteDatabase, projectId: stri
     const account = store.binding(scopeId, pluginId, slotId);
     return account?.service_id === serviceId && store.state(account) === "connected" ? account : null;
   });
-  const missingAccount = () => feedErrors.connector_failed("这个来源还没有选好可用的账号连接");
+  const missingAccount = () => feedErrors.connector_failed("Source account is disconnected", { key: "feed.error.account-disconnected" });
   return new FeedConnectorSync({
     feed, acquireSync: feedSourceSyncLease(db),
     connectionAuthority(source) {
@@ -94,7 +94,7 @@ export function createLocalFeedConnectorSync(db: SqliteDatabase, projectId: stri
           return;
         }
         if (!current || current.connection_id !== original.connection_id || current.updated_at !== original.updated_at || current.credential_ref !== original.credential_ref) {
-          throw feedErrors.source_connection_changed("账号连接已断开或改变，请重新确认来源账号后拉取");
+          throw feedErrors.source_connection_changed("Source account binding changed during pull", { key: "feed.error.source-connection-changed" });
         }
       };
     },

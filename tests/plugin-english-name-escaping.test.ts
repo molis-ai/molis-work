@@ -12,9 +12,12 @@ const HOSTILE = '</script><img src=x onerror="alert(1)">';
 
 /** The publisher's title enters the shell through the Host's directory. */
 function hostileDirectory() {
-  return runWithLocale("en", () => pagePluginDirectory().map(entry => entry.plugin_id === builtinPluginUuid("todo")
-    ? { ...entry, name: HOSTILE, ui: { ...entry.ui, views: entry.ui.views.map(view => ({ ...view, title: HOSTILE })) } }
-    : entry));
+  const directory = runWithLocale("en", () => pagePluginDirectory());
+  const todo = directory.find(entry => entry.plugin_id === builtinPluginUuid("todo"));
+  assert.ok(todo?.ui.views.some(view => view.slot === "navigator"));
+  return directory.map(entry => entry === todo
+    ? { ...entry, name: HOSTILE, ui: { ...entry.ui, views: entry.ui.views.map(view => view.slot === "navigator" ? { ...view, title: HOSTILE } : view) } }
+    : entry);
 }
 
 test("RAC-1727 RAC-2732-1 the shell's title data cannot terminate its inert JSON block", () => {

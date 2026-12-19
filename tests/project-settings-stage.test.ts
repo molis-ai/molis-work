@@ -200,7 +200,7 @@ test("switching a settings category resets the stage body to the top", () => {
   });
   const current = panel("[data-settings-panel]"), plugin = panel("[data-work-surface]");
   const form = panel("[data-settings-panel]", {});
-  const body = { scrollTop: 100, scrollLeft: 10, children: [panel("[data-settings-return-bar]"), plugin, panel("[data-settings-panel]"), form, current] };
+  const body = { scrollTop: 100, scrollLeft: 10, children: [plugin, panel("[data-settings-panel]"), form, current] };
   const {showSettingsPanel} = browserModule("shell/settings-directory", {document,
     requestAnimationFrame(fn: () => void) { frame = fn; }, molisCraft: { turn(node: object, back: boolean) { assert.equal(node, current); turns.push(back); } },
   });

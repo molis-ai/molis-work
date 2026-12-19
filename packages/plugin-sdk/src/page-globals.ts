@@ -283,7 +283,7 @@ export type ComposerDelivery = { readonly [Mode in AgentSteerMode]: { available:
 export type ComposerControl =
   | { kind: "select"; id: string; label: string; options: readonly { value: string; label: string; disabled?: boolean }[]; value: string; disabled?: boolean; change?(value: string): void }
   | { kind: "toggle"; id: string; label: string; on: boolean; disabled?: boolean; change?(on: boolean): void }
-  | { kind: "button"; id: string; label: string; title?: string; disabled?: boolean; run(): void };
+  | { kind: "button"; id: string; label: string; icon?: PluginIconName; title?: string; disabled?: boolean; run(): void };
 
 /**
  * A `/` command. `keywords` are other words that find it (an English name, a synonym). `add: false` keeps it out of ＋, whose menu

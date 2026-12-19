@@ -236,9 +236,9 @@ test("CUI-17: Esc only closes the menu, the queue waits for a real next round, a
     assert.ok(await browser.evaluate(`(() => {
       const button = document.querySelector('[data-assistant-composer] [data-composer-send]');
       const label = button.querySelector('[data-slot=button-label]');
-      const rect = label.getBoundingClientRect();
+      const rect = label.getBoundingClientRect(), target = button.getBoundingClientRect();
       return label.innerText === button.title && rect.width >= label.scrollWidth - 1
-        && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= button.getBoundingClientRect().top;
+        && rect.left >= target.left && rect.right <= target.right && rect.top >= target.top && rect.bottom <= target.bottom;
     })()`), "show the selected interrupt action in full before submission");
     await key(browser, "Enter");
     await browser.waitFor(ready);
@@ -256,6 +256,8 @@ test("CUI-19: touch targets stay clear and a press on Add cannot become Stop or 
   const gate = Promise.withResolvers<void>();
   const browser = await sendBrowser(t, true, [], { held: gate.promise }, chrome);
   if (!browser) return;
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
+  await browser.waitFor("document.querySelector('.work-line-slot [data-composer-add]')?.checkVisibility()");
   const { posts, close } = await trace(browser);
   const { evaluate, waitFor, command, sessionId } = browser;
   const send = "document.querySelector('[data-assistant-composer] [data-composer-send]')";
@@ -270,9 +272,9 @@ test("CUI-19: touch targets stay clear and a press on Add cannot become Stop or 
       requestAnimationFrame(() => requestAnimationFrame(() => {
         const entries = [];
         const bounds = document.querySelector('[data-assistant-composer]').getBoundingClientRect();
-        for (const [name, selector] of Object.entries({ field: 'textarea', add: '[data-composer-add]', receiver: '[data-composer-receiver]',
-          reset: '[data-tag-remove]', more: '[data-composer-more]', send: '[data-composer-send]', menu: '[data-compose-menu-toggle]', stop: '[data-composer-stop]' })) {
-          const el = document.querySelector('[data-assistant-composer] ' + selector);
+        for (const [name, selector] of Object.entries({ field: 'textarea', add: '[data-composer-add]', clock: '[data-work-state]', expand: '[data-dialog-open]',
+          send: '[data-composer-send]', menu: '[data-compose-menu-toggle]', stop: '[data-composer-stop]' })) {
+          const el = document.querySelector((name === 'clock' || name === 'expand' ? '.work-line-slot ' : '[data-assistant-composer] ') + selector);
           if (!el?.checkVisibility()) continue;
           const { left, top, width: w, height: h } = el.getBoundingClientRect();
           const x = left + w / 2, y = top + h / 2;
@@ -282,10 +284,19 @@ test("CUI-19: touch targets stay clear and a press on Add cannot become Stop or 
         }
         resolve(Object.fromEntries(entries));
       })))`);
-    for (const name of ["field", "add", "receiver", "reset", "send", "menu", ...(running ? ["stop"] : []), ...(touch ? ["more"] : [])]) {
+    assert.equal(await evaluate("!!document.querySelector('[data-assistant-composer] :is(.mw-composer__to, [data-composer-more])')"), false);
+    for (const name of ["field", "add", "clock", "expand", "send", "menu", ...(running ? ["stop"] : [])]) {
       const box = boxes[name];
       assert.ok(box?.hit && box.x - box.w / 2 >= 0 && box.x + box.w / 2 <= width && (!touch || box.w >= 44 && box.h >= 44), `${width} ${name}: ${JSON.stringify(box)}`);
-      if (!["field", "receiver", "reset"].includes(name)) assert.ok(box.round, `${width} ${name} has a round target`);
+      if (!["field", "send", "menu"].includes(name)) assert.ok(box.round, `${width} ${name} has a round target`);
+      if (name !== "field") assert.ok(Math.abs(box.y - boxes.send!.y) < 1, `${width} ${name} shares the action row`);
+    }
+    const { send, menu, add, expand } = boxes;
+    assert.ok(Math.abs(send!.x + send!.w / 2 - menu!.x + menu!.w / 2) < 1, `${width} the two send targets share an edge`);
+    assert.ok(expand!.x + expand!.w / 2 <= add!.x - add!.w / 2, `${width} expand and add stay separate`);
+    if (width > 760) {
+      const left = await evaluate<number>("(() => { const r = document.querySelector('.mw-bar-circle:not([hidden])').getBoundingClientRect(); return r.top + r.height / 2; })()");
+      assert.ok(Math.abs(left - boxes.clock!.y) < 1, `${width} the clock aligns with the outer buttons`);
     }
     return boxes.send!;
   };
@@ -293,6 +304,8 @@ test("CUI-19: touch targets stay clear and a press on Add cannot become Stop or 
     await putInput(browser, "核对进度");
     await browser.click("[data-assistant-composer] [data-composer-send]");
     await waitFor(`${CURRENT_WORK} && ${ready} && ${stop}`);
+    // The project clock is available on the closed bar. In the panel its place is the conversation's own task board.
+    if (await evaluate("document.querySelector('[data-assistant-panel-close]')?.checkVisibility()")) await browser.click("[data-assistant-panel-close]");
     await putInput(browser, "补充两份账单");
     const positions = new Map<number, Awaited<ReturnType<typeof check>>>();
     for (const width of widths) positions.set(width, await check(width, true));
@@ -316,7 +329,9 @@ test("CUI-19: touch targets stay clear and a press on Add cannot become Stop or 
     assert.equal(result.rounds[0]!.phase, "completed");
     assert.equal(posts.length, 2); assert.equal(posts[1]!.text, "补充两份账单");
     assert.equal(posts[1]!.steer_run_id, undefined);
-    assert.ok(await evaluate(`${field}.getBoundingClientRect().width > 240`));
+    assert.ok(await evaluate(`${field}.getBoundingClientRect().width >= 44 && !document.querySelector('[data-assistant-composer] .mw-composer__to')`));
+    await putInput(browser, "再验一段长草稿，单独一行写不下时，文字应该有整条输入栏的空间。");
+    await waitFor(`${field}.getBoundingClientRect().width > 240 && ${field}.scrollHeight <= ${field}.clientHeight + 2`);
   } finally { gate.resolve(); close(); }
 });
 

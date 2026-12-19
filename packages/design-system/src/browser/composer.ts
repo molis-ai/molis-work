@@ -39,7 +39,7 @@ interface Parts { drafts: ComposerDrafts; menus: ComposerMenus; sender: Composer
 
 const mount: ComposerMount = (root, options, { state, edits, onRemoval }, composition) => {
   instances.get(root)?.();
-  const life = new AbortController(), basics = composerBasics(options);
+  const life = new AbortController(), basics = composerBasics(options, root.hasAttribute("data-composer-tools-in-add"));
   if (!root.querySelector(".mw-composer")) root.innerHTML = renderComposer(firstScreen(basics, ""));
   const shell = root.querySelector<HTMLElement>(".mw-composer")!;
   const c = composerState(basics, root, life.signal, shell.id ||= `mw-composer-${++count}`);
@@ -215,6 +215,16 @@ function wire(c: Composer, { drafts, menus, sender }: Parts, files: HTMLInputEle
     if (data.composerMore !== undefined) return void target.setAttribute("aria-expanded", String(target.getAttribute("aria-expanded") !== "true"));
     if (data.composerControl) {
       const control = options.controls?.find((one) => one.id === data.composerControl);
+      if (c.toolsInAdd) {
+        c.close(true);
+        if (!control || control.disabled) return;
+        if (control.kind === "select") {
+          const option = control.options.find(one => one.value === data.composerOption);
+          if (option && !option.disabled && option.value !== control.value) control.change?.(option.value);
+          return;
+        }
+        if (control.kind === "toggle") return control.change?.(!control.on);
+      }
       if (control?.kind === "toggle") { const on = target.getAttribute("aria-pressed") !== "true"; target.setAttribute("aria-pressed", String(on)); control.change?.(on); }
       if (control?.kind === "button") { control.run(); shell.querySelector("[data-composer-more]")?.setAttribute("aria-expanded", "false"); }
     }
@@ -258,7 +268,9 @@ function wire(c: Composer, { drafts, menus, sender }: Parts, files: HTMLInputEle
     else if (c.typed) { c.close(); c.typed = ""; }
     c.paint();
   }, { signal });
-  document.addEventListener("pointerdown", (event) => { if (c.open && !shell.contains(event.target as Node)) c.close(); }, { capture: true, signal });
+  document.addEventListener("pointerdown", (event) => {
+    if (c.open && (!shell.contains(event.target as Node) || (c.toolsInAdd && event.target === field && !c.typed && !c.mention))) c.close();
+  }, { capture: true, signal });
 }
 
 globalThis.molisComposerProgram ??= mount;

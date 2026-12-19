@@ -132,6 +132,25 @@ function renderReader(label: string, list: string, detail: string, reading: bool
 
 When you use the list container or the multi-select bar, add `style_features: ["list-stage"]` to the Manifest's `ui` so the page frame loads the styles of these two components. This page needs no directory declaration. The component shows content by pane width and `view`; opening and going back hook into the page's existing navigation. For continuous sorting you may use `mode: "split"`; a narrow window still needs the current `view`. Only the separate `renderStageDetailBar`, if you choose it, produces its back button. When multi-select is supported, reuse the selection count the page already computes; the batch bar and the list do not keep separate copies.
 
+### Selecting multiple items in a list
+
+Give the list `role="listbox" aria-multiselectable="true"` and each row `role="option"` and a stable record key. Bind once when the page mounts. After replacing, sorting or filtering rows, call `refreshSelection()`. It removes hidden, disabled and missing records from the same selection set, updates the rows and calls `onChange` to refresh the batch actions.
+
+```ts
+import { bindListboxSelection } from "@molis-ai/molis-work-plugin-sdk/ui"
+
+const selected = new Set<string>()
+const refreshSelection = bindListboxSelection(list, {
+  signal: host.scope.signal, selected,
+  keyOf: row => row.dataset.recordId!,
+  open: id => openRecord(id),
+  onChange: rows => updateBatchActions(rows),
+})
+refreshSelection()
+```
+
+Space toggles a row, Shift selects a range, ⌘/Ctrl adds to the selection and Escape clears it. A click or Enter calls `open`. Omit it in a picker to toggle selection instead. Pass the row button selector as `action` so Left and Right can move focus between the row and its button. The page handles button clicks. Pass a checkbox selector as `checkbox` to mirror the selection. After removing a row, you can use `await waitForMotion(list)` from the SDK’s `/browser` module to let nearby rows settle before redrawing. Canceling an animation leaves the write result unchanged.
+
 ### Navigation only when needed
 
 The workbench has one directory on the left. It lists only the plugin of the page in front; in split view, several plugins each get a group. A plugin does not draw the directory. It only declares one read-only action that says "which entries are there", and the workbench draws it as one uniform column of text, for built-in and installed plugins alike. When there are no suitable entries, do not declare it; the directory then shows only the plugin's name, and clicking it opens the main page.

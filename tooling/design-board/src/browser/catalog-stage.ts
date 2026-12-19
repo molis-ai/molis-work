@@ -1,6 +1,9 @@
 /// <reference lib="dom" />
 // The board's live specimens for a list and its open item: the stage at its three widths, the bar for several selected rows,
 // and rows that change places. Presentation only: nothing here is the product's own wiring.
+import { bindListboxSelection } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { catalogBrowserSay as say } from "./catalog-say.js";
+
 type Reflow = (list: Element, change: () => void) => void;
 const reflow = (list: Element, change: () => void) => {
   const run = (globalThis as typeof globalThis & { molisReflow?: Reflow }).molisReflow;
@@ -45,32 +48,29 @@ function wireStages(): void {
 function wireSelection(): void {
   for (const demo of document.querySelectorAll<HTMLElement>("[data-select-demo]")) {
     const list = demo.querySelector<HTMLElement>('[role="listbox"]'), bar = demo.querySelector<HTMLElement>("[data-selection-bar]");
-    const count = demo.querySelector<HTMLElement>("[data-selection-count]"), sentence = demo.dataset.selectDemoCount ?? "{n}";
     if (!list || !bar) continue;
-    const options = () => [...list.querySelectorAll<HTMLElement>('[role="option"]')];
-    let anchor = 0;
-    const draw = () => {
-      const chosen = options().filter(option => option.getAttribute("aria-selected") === "true").length;
-      for (const option of options()) option.classList.toggle("is-selected", option.getAttribute("aria-selected") === "true");
-      if (count && chosen) count.textContent = sentence.split("{n}").join(String(chosen));
-      bar.hidden = chosen === 0;
+    const count = bar.querySelector<HTMLElement>("[data-selection-count]");
+    const rows = [...list.querySelectorAll<HTMLElement>('[role="option"]')];
+    const keyOf = (row: HTMLElement) => row.dataset.selectKey!;
+    const selected = new Set(rows.filter(row => row.getAttribute("aria-selected") === "true").map(keyOf));
+    const refresh = bindListboxSelection(list, {
+      selected, keyOf,
+      onChange(picked) {
+        for (const row of rows) row.classList.toggle("is-selected", selected.has(keyOf(row)));
+        if (count && picked.length) count.textContent = say("workbench.catalog-board.st.select-count", { n: picked.length });
+        bar.hidden = !picked.length;
+      },
+    });
+    const clear = () => {
+      const first = rows.find(row => selected.has(keyOf(row)));
+      selected.clear();
+      refresh();
+      first?.focus();
     };
-    const set = (pick: (option: HTMLElement, at: number) => boolean) => { options().forEach((option, at) => option.setAttribute("aria-selected", String(pick(option, at)))); draw(); };
-    list.addEventListener("click", (event) => {
-      const option = (event.target as Element).closest<HTMLElement>('[role="option"]'), all = options();
-      if (!option) return;
-      const at = all.indexOf(option);
-      if (event.shiftKey) { const [from, to] = [Math.min(anchor, at), Math.max(anchor, at)]; set((other, index) => other.getAttribute("aria-selected") === "true" || (index >= from && index <= to)); return; }
-      anchor = at;
-      option.setAttribute("aria-selected", String(option.getAttribute("aria-selected") !== "true"));
-      draw();
+    bar.querySelector("[data-selection-clear]")?.addEventListener("click", clear);
+    bar.addEventListener("keydown", event => {
+      if (event.key === "Escape") { event.preventDefault(); clear(); }
     });
-    demo.addEventListener("keydown", (event) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a") { event.preventDefault(); set(() => true); }
-      else if (event.key === "Escape") set(() => false);
-    });
-    demo.addEventListener("click", (event) => { if ((event.target as Element).closest("[data-selection-clear]")) { set(() => false); list.focus(); } });
-    draw();
   }
 }
 

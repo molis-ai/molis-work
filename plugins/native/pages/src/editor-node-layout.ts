@@ -160,12 +160,13 @@ export function taskNodeView(node: Node, view: EditorView, getPos: () => number 
   const box = document.createElement("input");
   box.type = "checkbox";
   box.checked = Boolean(node.attrs.checked);
-  box.addEventListener("mousedown", (event) => {
-    event.preventDefault();
+  box.addEventListener("mousedown", keepFocus);
+  // The browser toggles the input just before click. Dispatch once, after that native toggle.
+  box.addEventListener("click", (event) => {
     const pos = getPos();
-    if (pos == null) return;
-    const tr = flipTaskAt(view.state, pos);
-    if (tr) view.dispatch(tr);
+    const tr = view.editable && pos != null ? flipTaskAt(view.state, pos) : null;
+    if (!tr) { event.preventDefault(); return; }
+    view.dispatch(tr);
   });
   const content = document.createElement("div");
   content.className = "pages-task-content";

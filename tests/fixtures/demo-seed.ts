@@ -76,7 +76,7 @@ async function acceptSampleRequirements(
   items: readonly GoalsDemoAcceptanceRequest[],
 ): Promise<void> {
   if (!items.length) return;
-  const assertCurrent = () => { if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "示例项目的宿主已关闭"); };
+  const assertCurrent = () => { if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Demo project host closed", { text_key: "common.error.unavailable" }); };
   const person = await projectReviewPerson({ host, project }, undefined, assertCurrent);
   const caller = { ...person, actor_id: DEMO_ACTOR };
   const { capability_id } = acceptanceActions.decide;

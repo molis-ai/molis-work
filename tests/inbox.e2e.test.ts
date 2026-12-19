@@ -90,6 +90,14 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   await waitFor("document.querySelector('[data-inbox-batch-count]').textContent === '已选 2 条'");
   await press("a", "KeyA", 65, 2);
   await waitFor("document.querySelector('[data-inbox-batch-count]').textContent === '已选 4 条'");
+  // A search narrows the batch too. Clearing the search cannot put unseen entries back into that batch.
+  await search(second);
+  assert.deepEqual(await shownTitles(), [second]);
+  await search("");
+  assert.deepEqual(await shownTitles(), order);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-inbox-row][aria-selected=true]')].map(row => row.dataset.frameAssetTitle)"), [second]);
+  assert.equal(await evaluate("document.querySelector('[data-inbox-batch-count]').textContent"), "已选 1 条");
+  await evaluate("document.querySelector('[data-inbox-row][aria-selected=true]').focus()");
   await press("Escape", "Escape", 27);
   await waitFor("document.querySelector('[data-inbox-batch]').hidden && !document.querySelector('[data-inbox-row][aria-selected=true]')");
   assert.equal(handled(first), "open");

@@ -74,7 +74,7 @@ function tasks() {
 
 /** The product's one input (styles/capsule-composer.ts), with what stands over its words and who it goes to when that is not the Assistant's new conversation. */
 function input(options: { readonly over?: string; readonly to?: string } = {}): string {
-  return `<div class="bar-center mw-capsule" data-assistant-island>${options.over ?? ""}<div class="assistant-composer">${renderComposer({ kind: "ai", labels: assistantComposerLabels(uiText.text, true),
+  return `<div class="bar-center mw-capsule" data-assistant-island>${options.over ?? ""}<div class="assistant-composer" data-composer-tools-in-add>${renderComposer({ kind: "ai", labels: assistantComposerLabels(uiText.text, true, "conversations"),
     placeholder: uiText.text("workbench.assistant-island.say"), ...(options.to ? { receiver: { label: options.to, icon: "sparkles", open: true } } : {}) })}</div></div>`;
 }
 

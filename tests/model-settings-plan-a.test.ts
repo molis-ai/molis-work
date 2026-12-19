@@ -71,6 +71,22 @@ test("ASC-60 a draft asks for one key and says where to get it; what its templat
   assert.doesNotMatch(advanced(blank), /data-model-base-url|data-model-api-format/, "each field is drawn once");
 });
 
+test("列表区分未检查、当前可连接、检查失败和检查后已更改的配置", () => {
+  const overview = (last_check?: ModelProviderHealth["last_check"]) => render({
+    providers: [provider()], selected_provider_id: null,
+    health: [{ provider_id: "alpha-1", status: "ready", detail: "", last_check }],
+  });
+  const at = "2026-11-06T10:08:00.000Z";
+  assert.match(overview(), /未检查/);
+  assert.match(overview({ at, outcome: "connected", current: true }), /连接正常/);
+  assert.match(overview({ at, outcome: "failed", code: "model_provider.key_rejected", current: true }), /检查未通过/);
+  for (const outcome of ["connected", "failed"] as const) {
+    const changed = overview({ at, outcome, current: false });
+    assert.match(changed, /未检查/);
+    assert.doesNotMatch(changed, /连接正常|检查未通过/);
+  }
+});
+
 test("ASC-61 a saved provider reads as four plain rows: its key, whether it answers and when, what it can do, who uses it", () => {
   const second = provider({ provider_id: "alpha-2", display_name: "Alpha 备用", credential_ref: "connector-connection:alpha:token" });
   const page = (last?: ModelProviderHealth["last_check"], selected = "alpha-1") => render({
@@ -84,7 +100,7 @@ test("ASC-61 a saved provider reads as four plain rows: its key, whether it answ
   const facts = never.slice(never.indexOf('class="mw-card model-facts"'), never.indexOf("</article>"));
   assert.deepEqual([...facts.matchAll(/<strong>([^<]+)<\/strong><span>/g)].map((match) => match[1]), ["用的密钥", "连得上吗", "能做什么", "谁在用"]);
   assert.match(facts, /<strong>Alpha 密钥<\/strong>/, "the key by its connection's name, never its value");
-  assert.match(facts, /还没检查过 · 下次保存时检查/, "never verified is not shown as verified");
+  assert.match(facts, /data-mw-state="idle"[\s\S]*?未检查/, "direct save does not claim a connectivity check");
   assert.match(facts, /用 a、b 等 3 个模型/);
   assert.match(facts, /默认模型：没指定模型的地方都用它/, "the first provider that can run is the default");
   assert.match(facts, /同一把密钥也给 Alpha 备用 用/, "a key two providers share says so");

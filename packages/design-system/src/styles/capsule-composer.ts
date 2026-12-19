@@ -17,13 +17,14 @@ const BOX = `${IN} > .mw-composer__box`;
 const DOCK = ".mw-capsule";
 const ROWS = ":is(.assistant-context-strip, .assistant-next-row)";
 const REST = `${IN}[data-rest]`;
+const ASSISTANT = ".assistant-composer[data-composer-tools-in-add] > .mw-composer";
 /** Three rows where narrow; a page in front names who the words go to at its own top, so its input stays one line (the person's choice, 91-4). */
-const PHONE = `${BOX}:not([data-receiver="page"] *):has(.mw-composer__to, .mw-btn-group, .work-item-pill:not([hidden]))`;
+const PHONE = `${BOX}:not([data-receiver="page"] *):has(.mw-composer__to, .mw-btn-group:not([data-composer-tools-in-add] *), .work-item-pill:not([hidden]))`;
 /** A page in front is who the words go to, and its one choice is the only one: that needs no 更多 to hold it. */
 const LONE = `[data-receiver="page"] ${IN}:has(.mw-composer__controls > .mw-select-picker:only-child)`;
 
 export const CAPSULE_COMPOSER_STYLES = `
-  :is(${DOCK}, .work-line-slot) { --capsule-pad: 9px; --capsule-h: 38px; --capsule-gap: 8px; --bar-circle-size: var(--capsule-h); --capsule-radius: calc(var(--capsule-h) / 2); }
+  :is(${DOCK}, .work-line-row) { --capsule-pad: 9px; --capsule-h: 38px; --capsule-gap: 8px; --bar-circle-size: var(--capsule-h); --capsule-radius: calc(var(--capsule-h) / 2); }
   ${DOCK} { --capsule-state: 0px; --capsule-key: 0px; position: relative; min-width: 0; border-radius: 22px; background: var(--paper); box-shadow: var(--lift-2); transition: box-shadow var(--dur-hover) var(--ease-quint); }
   ${DOCK}:not([data-child-record]):has(> .assistant-composer > .mw-composer[data-rest]):not(:has(> ${ROWS}:not([hidden]))) { border-radius: calc(var(--capsule-radius) + var(--capsule-pad)); }
   ${DOCK}:has(${BOX}:focus-within) { box-shadow: 0 0 0 1.35px color-mix(in srgb, var(--accent) 50%, transparent), 0 5px 24px -7px color-mix(in srgb, var(--accent) 18%, transparent); }
@@ -94,7 +95,7 @@ export const CAPSULE_COMPOSER_STYLES = `
   /* The trailing keys keep their full width. The receiver name can yield room, the hit targets cannot. */
   ${IN} .mw-composer__end { grid-area: 7 / 8; min-width: max-content; margin-inline: var(--capsule-gap) 0; gap: var(--capsule-gap); }
   ${BOX} :is(.mw-tag, .mw-tag button, .work-item-pill, .work-item-pill button, .mw-upload .mw-btn, .mw-cmdchip .mw-btn) { border-radius: var(--capsule-radius); }
-  /* Keep the delivery group and its two independent targets. Neither key shares an edge. */
+  /* Pages and the subtask composer use separate circles for each action. */
   ${IN} .mw-composer__end > .mw-btn-group { gap: var(--capsule-gap); }
   .mw-capsule__state, .work-line-slot .work-expand,
   ${BOX} :is([data-composer-more], [data-composer-add], [data-composer-send], [data-compose-menu-toggle], [data-composer-stop]) {
@@ -109,6 +110,47 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${IN} .mw-composer__end:has([data-composer-mode]) { margin-top: calc(1lh + 4px); }
   ${IN} [data-composer-mode] > svg { display: block; }
   ${IN} [data-composer-mode] > [data-slot=button-label] { position: absolute; bottom: calc(100% + 4px); inset-inline-end: 0; white-space: nowrap; pointer-events: none; }
+  /* Conversation titles stay in the header. Give the words a little more room beside the clock. */
+  ${ASSISTANT}[data-rest] > .mw-composer__box > .mw-composer__text { padding-inline: 12px; }
+  .work-line-slot:has([data-composer-tools-in-add]) .work-expand,
+  ${ASSISTANT} > .mw-composer__box [data-composer-add] {
+    background: transparent; box-shadow: none;
+    &:is(:hover, [aria-expanded="true"]):not(:disabled) { background: var(--control-fill-hover); color: var(--ink); box-shadow: none; }
+  }
+  ${ASSISTANT} > .mw-composer__box [data-composer-add] > svg { width: 20px; height: 20px; }
+  ${ASSISTANT} .mw-composer__start .mw-compose__menu:has([data-composer-control]) { right: 0; left: auto; }
+  /* A single raised action with two hit targets. Keep the menu anchored to the composer. */
+  ${ASSISTANT} .mw-composer__end {
+    --send-width: 53px; --delivery-width: 34px; --send-inset: 16px;
+    > .mw-btn-group { gap: 0; }
+    :is([data-composer-send], [data-compose-menu-toggle]) {
+      --joined-radius: 0; --r-control: var(--capsule-radius);
+      display: inline-flex; justify-content: center; align-items: center; border-radius: var(--capsule-radius);
+      box-shadow: none; font-size: 13px; font-weight: 550; line-height: 1; white-space: nowrap;
+      &:not(:disabled) { background: var(--ink); color: var(--paper); }
+      &:is(:hover, [aria-expanded="true"]):not(:disabled) { color: var(--paper); background: color-mix(in srgb, var(--ink) 85%, var(--paper)); box-shadow: none; }
+    }
+    [data-composer-send] {
+      width: auto; min-width: var(--send-width); padding-inline: var(--send-inset);
+      > [data-slot=button-label] { white-space: nowrap; }
+      &.mw-btn--icon-only:not([data-loading]) > svg { display: none; }
+      &.mw-btn--icon-only:not([data-loading]) > .mw-sr-only { position: static; width: auto; height: auto; margin: 0; clip: auto; }
+    }
+    .mw-btn-group > [data-composer-send] { min-width: var(--send-width); padding-inline-end: calc(var(--send-inset) - 5px); }
+    [data-compose-menu-toggle] {
+      width: var(--delivery-width); min-width: var(--delivery-width); padding-inline-end: 3px;
+      > svg { width: 15px; height: 15px; }
+      &::before { content: ""; position: absolute; inset-inline-start: 0; width: 1px; height: 15px; background: currentColor; opacity: .26; }
+    }
+  }
+  @container mw-composer (min-width: 481px) {
+    ${ASSISTANT} .mw-composer__end:has([data-composer-mode]) { margin-top: 0; }
+    ${ASSISTANT} .mw-composer__end [data-composer-mode] > svg { display: none; }
+    ${ASSISTANT} .mw-composer__end [data-composer-mode] > [data-slot=button-label] { position: static; }
+  }
+  @container mw-composer (max-width: 480px) {
+    ${ASSISTANT} .mw-composer__end [data-composer-mode] > [data-slot=button-label] { color: var(--ink); }
+  }
   /* The receipt chip above the words (specs/ai-input-receipts §4.1): shown only while a question waits; its words are what the next Send does and one click switches it. */
   .assistant-composer > .assistant-answer {
     display: inline-flex; align-items: center; max-width: calc(100% - 24px); height: 27px; margin: 10px 12px 0; padding: 0 10px; border: 0; border-radius: 99px; background: var(--control-fill-hover); color: var(--ink-soft);
@@ -119,13 +161,16 @@ export const CAPSULE_COMPOSER_STYLES = `
   .mw-capsule__state { position: absolute; z-index: 2; left: var(--capsule-pad); bottom: var(--capsule-pad);
     &[data-state="wait"] { background: color-mix(in srgb, var(--amber) 11%, var(--paper)); color: var(--amber); } &[data-state="run"] { background: var(--accent-soft); color: var(--accent); }
   }
-  ${DOCK}:has(> .mw-capsule__state) { --capsule-state: var(--capsule-h); }
+  ${DOCK}:has(> .mw-capsule__state:not([hidden])) { --capsule-state: var(--capsule-h); }
   /* A finger: 44px targets, in the same height. */
   @media (max-width: 600px), (pointer: coarse) {
-    :is(${DOCK}, .work-line-slot) { --capsule-pad: 6px; --capsule-h: 44px; }
+    :is(${DOCK}, .work-line-row) { --capsule-pad: 6px; --capsule-h: 44px; }
     ${DOCK} > .assistant-next-row .mw-ix-steps { --mw-ix-step-h: 44px; }
     ${BOX} > .mw-composer__text > .mw-composer__input:not(#mw-composer) { min-height: 44px; padding-block: 10px; font-size: 16px; }
     ${REST} > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { height: 44px; max-height: 44px; }
+    ${ASSISTANT}[data-rest] > .mw-composer__box > .mw-composer__text { padding-inline: 7px; }
+    ${ASSISTANT} .mw-composer__end { --send-width: 48px; --delivery-width: 44px; --send-inset: 12px; }
+    ${ASSISTANT} .mw-menu__item { min-height: 44px; }
     /* The receiver and its reset are two distinct touch targets. Neither may reach into the words. */
     ${IN} .mw-composer__to .mw-tag:has([data-composer-receiver]):has([data-tag-remove]) { min-width: calc(2 * var(--capsule-h)); }
     ${LONE} .mw-composer__controls .mw-select-picker__trigger { height: 44px; min-height: 44px; }
@@ -134,7 +179,7 @@ export const CAPSULE_COMPOSER_STYLES = `
   /* Leave the whole line for a draft. The receiver and More sit together above the bottom row,
      where the circle, conversation key, attachment and split send keep their own touch targets. */
   @media (max-width: 600px) {
-    :is(${DOCK}, .work-line-slot) { --capsule-gap: 4px; }
+    :is(${DOCK}, .work-line-row) { --capsule-gap: 4px; }
   }
   /* The side menus can leave less room on a tablet than on a phone. Fit the actual composer. */
   @container mw-composer (max-width: 480px) {
@@ -147,6 +192,13 @@ export const CAPSULE_COMPOSER_STYLES = `
     ${PHONE} .mw-composer__more { grid-area: 7 / 5; margin-block-end: var(--capsule-gap); }
     ${PHONE} .mw-composer__start > .mw-compose__anchor { grid-area: 8 / 3; }
     ${PHONE} .mw-composer__end { grid-area: 8 / 4 / 9 / -1; justify-content: flex-end; margin-inline: 0; }
+  }
+  @container mw-composer (max-width: 370px) {
+    ${ASSISTANT}[data-rest] > .mw-composer__box > .mw-composer__text { padding-inline: 5px; }
+  }
+  /* The return shares the line. Only the text area shrinks when it appears, never the Send target. */
+  @container work-input (max-width: 370px) {
+    ${ASSISTANT} .mw-composer__end { --send-width: 44px; --send-inset: 8px; }
   }
   /* While a turn runs the choice cannot change, and its stop and send need the room: what is left of it there is the lock. */
   @container mw-composer (max-width: 600px) {

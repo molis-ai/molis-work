@@ -178,7 +178,8 @@ test("CUI-17/18: switching away during a failed save keeps the unsent fields on 
       input.value = ${JSON.stringify(text)};
       input.dispatchEvent(new Event("input", { bubbles: true }));
     })()`);
-    await click("[data-assistant-composer] .mw-composer__to [data-tag-remove]");
+    await click("[data-assistant-composer] [data-composer-add]");
+    await click("[data-assistant-composer] [data-composer-control=new]");
     const first = await barrier.next();
     await waitFor(`!${CURRENT_WORK} && !${field}`);
     await barrier.drop(first);

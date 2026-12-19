@@ -189,7 +189,7 @@ async function openReceiver({ click, evaluate, waitFor }: EventBrowser) {
   // A new conversation names nobody in the input. More opens the same menu.
   if (await evaluate(`${TAG}?.checkVisibility()`)) await click("[data-assistant-composer] [data-composer-receiver]");
   else {
-    await click("[data-assistant-composer] [data-composer-more]");
+    await click("[data-assistant-composer] [data-composer-add]");
     await click("[data-assistant-composer] [data-composer-control=to]");
   }
   await waitFor(`${SEND_TO}?.matches(':popover-open')`, 15_000);

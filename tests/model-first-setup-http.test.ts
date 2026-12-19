@@ -78,7 +78,8 @@ test("没有模型时设置页给出一键模板；模板只预填地址、格�
     assert.equal((empty.match(/data-model-template=/g) ?? []).length, MODEL_PROVIDER_TEMPLATES.length, "每个模板一个按钮，没有别的");
     for (const template of MODEL_PROVIDER_TEMPLATES) if (template.base_url !== "") assert.ok(!empty.includes(new URL(template.base_url).host), `${template.template_id}: 页面数据只带显示名，厂商地址留在宿主`);
     assert.match(empty, /data-model-add-provider/, "空状态下仍可以手填一个");
-    assert.match(empty, /还没有配置供应商/);
+    for (const label of ["云端供应商", "本机模型", "兼容接口", "手动配置"]) assert.ok(empty.includes(label), label);
+    assert.doesNotMatch(empty, /data-model-detail=|data-model-provider-remove/, "选择供应商前没有正在编辑的表单");
     assert.ok(MODEL_PROVIDER_TEMPLATES.some((t) => t.api_format === "anthropic-messages") && MODEL_PROVIDER_TEMPLATES.some((t) => t.api_format === "openai-chat-completions"), "Prologue 支持的两种格式都有模板");
     // 模板只写供应商现行文档列出的名字和地址：停用的名字在一键流程里要到保存时才被发现，太晚。
     const retired = new Set(["deepseek-chat", "deepseek-reasoner"]);

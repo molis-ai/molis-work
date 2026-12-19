@@ -34,7 +34,7 @@ export const MODEL_SETTINGS_STYLES = `
 .model-option .model-mark,.model-option > svg,.model-option .mw-choice__check { position:absolute; pointer-events:none; z-index:1; }
 .model-option .model-mark { left:var(--inset); width:var(--mark); height:var(--mark); }
 .model-option > svg,.model-option .mw-choice__check { right:var(--inset); width:15px; color:var(--faint); }
-.model-templates .model-option .mw-choice { width:100%; min-width:0; min-height:58px; height:auto; justify-content:flex-start; padding:10px calc(var(--inset) + 20px) 10px calc(var(--inset) + var(--mark) + var(--gap)); border-radius:0; gap:0; background:transparent; color:var(--ink); font-size:14px; font-weight:500; line-height:1.4; box-shadow:none; }
+.model-templates .model-option .mw-choice { width:100%; min-width:0; min-height:58px; height:auto; justify-content:flex-start; padding:10px calc(var(--inset) + 20px) 10px calc(var(--inset) + var(--mark) + var(--gap)); border-radius:0; gap:0; background:transparent; color:var(--ink); font-size:15px; font-weight:500; line-height:1.4; box-shadow:none; }
 .model-option .mw-choice__label { white-space:normal; overflow-wrap:anywhere; min-width:0; }
 .model-option .mw-choice:hover:not([aria-pressed=true]):not([aria-current=true]) { background:var(--nav-hover); box-shadow:none; }
 .model-option .mw-choice:active { transform:none; background:var(--nav-active); }
@@ -53,7 +53,7 @@ export const MODEL_SETTINGS_STYLES = `
 .model-provider-row:hover { background:var(--nav-hover); }
 .model-provider-row:focus-visible { outline-offset:-3px; }
 .model-provider-row > svg { color:var(--faint); }
-.model-provider-name { flex:1; min-width:0; font-size:14px; font-weight:500; }
+.model-provider-name { flex:1; min-width:0; font-size:15px; font-weight:500; }
 .model-provider-name,.model-provider-name small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .model-provider-name small { margin-top:3px; font-size:12px; font-weight:400; color:var(--muted); }
 .model-provider-row .mw-status { max-width:44%; white-space:normal; text-align:right; overflow-wrap:anywhere; }
@@ -62,7 +62,6 @@ export const MODEL_SETTINGS_STYLES = `
 .model-provider-detail-head .mw-check-row { white-space:nowrap; }
 .model-provider-detail-head h2 { margin:0; flex:1 1 auto; overflow-wrap:anywhere; font-size:20px; font-weight:var(--weight-title,600); }
 [data-model-draft] .model-provider-detail-head { margin-bottom:6px; }
-[data-model-draft] h2 { font-size:22px; }
 [data-model-draft] .model-mark { width:28px; height:28px; }
 .model-provider-detail .model-instruction { margin:0 0 20px; font-size:13px; }
 .model-form .mw-settings-section__rows { padding-inline:18px; }
@@ -88,7 +87,7 @@ export const MODEL_SETTINGS_STYLES = `
 @container model-page (min-width:571px) {
   .model-form .model-field:has(> label[for]) { grid-template-columns:minmax(108px,26%) minmax(0,1fr); column-gap:12px; align-items:center; }
   .model-form .model-field > label[for] { font-size:13px; font-weight:500; }
-  .model-form .model-field:has(> label[for]) > :not(label) { grid-column:2; justify-self:start; }
+  .model-form .model-field > label[for] ~ :not(label) { grid-column:2; justify-self:start; }
   .model-form .model-field:has(> label[for]) + .model-field,.model-form [data-model-key-area]:has(> :not([hidden])) + .model-list { border-top:1px solid var(--line); padding-top:16px; }
   .model-form [data-model-key-area][hidden] + .model-list { padding-top:0; border:0; }
 }

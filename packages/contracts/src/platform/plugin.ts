@@ -46,6 +46,7 @@ export { PLATFORM_ID_PREFIX, pluginRouteBase, stageOpeningView, contributionPoli
 import type { PluginDeployment, PluginManifest } from "./plugin-manifest.js";
 export type { PluginRouteRequest, PluginRouteStreamLine, PluginExecutionControl, PluginRouteResponse, PluginRouteBinding } from "./plugin-routes.js";
 import type { PluginRouteBinding } from "./plugin-routes.js";
+import type { PluginConsentGrant } from "./plugin-trust.js";
 
 /** The provider id the Host registers its plugin install service under (installing, and importing Skills as a package): one name, shared by the Host and the AI kit's reporter table (`services/kit`). */
 export const PLUGIN_INSTALL_PROVIDER_ID = "plugin-install";
@@ -85,6 +86,8 @@ export interface PluginInstanceRecord {
    * withdrawn (`plugin.package_withdrawn`); a Home package that went missing stays `plugin.package_missing`.
    */
   package_source?: "release";
+  /** Defaults this release installation still needs to record in the consent ledger. Only the ledger can authorize them. */
+  pending_preinstall_consents?: readonly PluginConsentGrant[];
 }
 
 /** Bind a source to the current connection and settings without restarting the plugin. */

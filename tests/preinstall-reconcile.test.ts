@@ -11,7 +11,9 @@ import { pluginManifestDigest, SqlitePluginRuntimeRepository } from "@molis-ai/m
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { installedPluginDeclaration, installedPluginDeclarations, homeInstallationDirectory } from "../apps/local-host/dist/effective-plugin-manifests.js";
 import { perPartitionPlugins } from "../apps/local-host/dist/partition-plugin-host.js";
-import { ASSISTANT_STORE_NAME, AssistantStore, existingPartitionPluginHost, installHostUiText, MolisWorkLocalHost, openHomePluginStore, pagePluginDirectory, pluginPackageText, pluginInstallActions, pluginInstallRecords, PREINSTALLED_LIST, preinstallPlan } from "@molis-ai/molis-work-app-local-host";
+import { DIFF_PLUGIN_ID } from "@molis-ai/molis-work-plugin-diff";
+import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-initialization.js";
+import { ASSISTANT_STORE_NAME, AssistantStore, ensurePreinstalled, HomeConsentLedger, existingPartitionPluginHost, installHostUiText, MolisWorkLocalHost, openHomePluginStore, pagePluginDirectory, pluginPackageText, pluginInstallActions, pluginInstallRecords, PREINSTALLED_LIST, preinstallPlan } from "@molis-ai/molis-work-app-local-host";
 
 installHostUiText();
 
@@ -50,6 +52,45 @@ test("129-6 a preinstalled package the release no longer lists is withdrawn; a H
 const listed = PREINSTALLED_LIST;
 const homeRows = (home: string) => pluginInstallRecords(existingPartitionPluginHost(home)!.installDb()).list();
 const declared = (manifest: PluginManifest) => manifest.permissions.map(item => item.permission).sort();
+
+test("129-6 a failed preinstall ledger write retries on the next launch, never after a revocation", { timeout: 120_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "preinstall-ledger-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  prepareMemoryHome(home);
+  const ledger = new HomeConsentLedger(home), record = ledger.record;
+  let attempts = 0;
+  ledger.record = entry => {
+    if (entry.plugin_id === DIFF_PLUGIN_ID) {
+      attempts += 1;
+      if (attempts === 1) throw new Error("Ledger unavailable on first install");
+    }
+    return record(entry);
+  };
+  const open = () => {
+    const { db } = openHomePluginStore(home);
+    try {
+      ensurePreinstalled({ key: db, db, home, consents: ledger });
+      const records = pluginInstallRecords(db);
+      assert.deepEqual(records.list().map(row => row.plugin_id).sort(), listed.map(item => item.plugin_uuid).sort(), "other packages still install");
+      return records.get(DIFF_PLUGIN_ID)!;
+    } finally { db.close(); }
+  };
+  const first = open();
+  assert.equal(attempts, 1);
+  assert.deepEqual(ledger.consents(DIFF_PLUGIN_ID), [], "an installation alone does not authorize the default");
+  const next = open();
+  assert.equal(next.installation_generation, first.installation_generation);
+  assert.equal(attempts, 2);
+  const defaults = ledger.consents(DIFF_PLUGIN_ID);
+  const before = defaults.find(row => row.subject === "before<-system.materials:before");
+  assert.ok(before && before.granted_by === "host_build" && before.revoked_at === null);
+  assert.ok(defaults.some(row => row.kind === "default_group" && row.revoked_at === null));
+  const revoked = ledger.revoke(before.consent_id, new Date().toISOString());
+  assert.ok(revoked?.revoked_at);
+  open();
+  assert.equal(attempts, 2, "a completed ledger write does not replay");
+  assert.deepEqual(ledger.consents(DIFF_PLUGIN_ID).filter(row => row.subject === before.subject), [revoked]);
+});
 
 test("129-6 a Home's first launch installs every listed package with what it declares; a relaunch changes nothing", { timeout: 120_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "preinstall-home-"));

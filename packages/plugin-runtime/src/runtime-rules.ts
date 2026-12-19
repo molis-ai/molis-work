@@ -117,7 +117,8 @@ export function startedInstall(record: PluginInstanceRecord, at: string, recover
 }
 
 export function cloneRecord(record: PluginInstanceRecord): PluginInstanceRecord {
-  return { ...record, grants: [...record.grants] };
+  return { ...record, grants: [...record.grants],
+    ...(record.pending_preinstall_consents && { pending_preinstall_consents: record.pending_preinstall_consents.map(grant => ({ ...grant })) }) };
 }
 
 /** The Runtime owns both stores; these lookups add no state and keep the same refusal at every lifecycle entry. */

@@ -22,6 +22,8 @@ An install is keyed by its manifest UUID. The installation record selects the ap
 
 ## A typical call
 
+When the application preinstalls a package, its installation row records which defaults still need a ledger entry. If the ledger write fails, the next launch retries only those defaults that the same installation and current release still declare. The pending list grants nothing. The ledger respects previous revocations. A manual reinstall never inherits the list.
+
 PluginRuntime uses an injected repository and executor. A start or recovery produces a new grant context, and a failure or an uninstall revokes the old context. The SQLite repository stores install facts, and private storage isolates opaque string data by install ID.
 
 ## Where to read the code

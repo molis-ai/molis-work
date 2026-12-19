@@ -1,5 +1,5 @@
 import { documentExtensions } from "@molis-ai/molis-work-contracts/services/material-formats";
-import { escapeHtml, icon, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, mountPluginStage, renderButton, renderSelectionBar } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { TEMPLATE_CARDS } from "../template-cards.js";
 
 const uiText = globalThis.t;
@@ -67,7 +67,7 @@ export function mountPagesWorkbench(root: HTMLElement): void {
         ${icon("search")}
         <input class="mw-input" data-pages-search type="search" autocomplete="off" placeholder="${uiText("pages.list.search")}" aria-label="${uiText("pages.list.search")}">
       </label>
-      <div class="mw-empty" data-pages-empty>
+      <div class="mw-empty" data-pages-empty hidden>
         <span class="mw-empty__mark">${icon("note")}</span>
         <strong>${uiText("pages.list.empty")}</strong>
         <p>${uiText("pages.list.empty-hint")}</p>
@@ -80,19 +80,28 @@ export function mountPagesWorkbench(root: HTMLElement): void {
       <p class="pages-placement-line" data-placement-target></p>
       <p class="pages-search-empty" data-pages-search-empty hidden>${uiText("pages.list.no-match")}</p>
       <div data-pages-rows role="treegrid" aria-multiselectable="true" aria-label="${uiText("pages.doc.name")}"></div>
+      <p class="pages-note is-error" data-pages-list-note role="alert" hidden></p>
+      ${renderSelectionBar({ count: "", label: uiText.text("pages.list.picked-label"), clearLabel: uiText.text("pages.list.clear"), hidden: true, attrs: { "data-pages-selection": "" },
+        actions: [
+          renderButton({ label: uiText.text("pages.folder.move"), icon: "folder", variant: "ghost", size: "sm", attrs: { "data-pages-move-picked": "", "aria-haspopup": "true", "aria-expanded": "false" } }),
+          renderButton({ label: uiText.text("pages.star.add"), icon: "star", variant: "ghost", size: "sm", attrs: { "data-pages-star-picked": "" } }),
+          renderButton({ label: uiText.text("pages.action.delete"), icon: "trash", variant: "ghost", size: "sm", attrs: { "data-pages-delete-picked": "" } }),
+        ].join("") })}
     </div>
     <div class="plugin-stage-workspace" data-pages-stage-workspace data-floating-stage hidden>
       <div class="plugin-stage-detail-bar">
         <button class="plugin-stage-back" type="button" data-pages-back aria-label="${uiText("pages.doc.back")}" title="${uiText("pages.doc.back")}">${icon("chevron-right")}</button>
-        <h1 data-pages-editor-title>${uiText("pages.doc.name")}</h1>
-        <span data-pages-editor-status></span>
-        <span data-placement-slot data-placement-saved="off"></span>
+        <div class="plugin-stage-about">
+          <h1 data-pages-editor-title>${uiText("pages.doc.name")}</h1>
+          <span data-pages-editor-status role="status" aria-live="polite"></span>
+          <span data-placement-slot data-placement-saved="off"></span>
+        </div>
         <div class="pages-editor-tools">
-          <button class="mw-btn mw-btn--ghost pages-chrome-icon" type="button" data-pages-comments-open aria-label="${uiText("pages.comments.label")}" title="${uiText("pages.comments.label")}">${icon("message")}</button>
+          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-comments-open aria-label="${uiText("pages.comments.label")}" title="${uiText("pages.comments.label")}">${icon("message")}</button>
           <button class="mw-btn mw-btn--ghost" type="button" data-pages-promote data-pages-artifact-bar title="${uiText("pages.version.save-hint")}">${uiText("pages.version.save")}</button>
-          <button class="mw-btn mw-btn--ghost pages-chrome-icon" type="button" data-pages-compare-versions hidden aria-label="${uiText("pages.version.compare")}" title="${uiText("pages.version.compare")}">${icon("git-compare")}</button>
-          <button class="mw-btn mw-btn--ghost pages-chrome-icon" type="button" data-pages-star-editor aria-label="${uiText("pages.star.add")}" title="${uiText("pages.star.add")}">${icon("star")}</button>
-          <button class="mw-btn mw-btn--ghost pages-chrome-icon" type="button" data-pages-more aria-expanded="false" aria-haspopup="true" aria-label="${uiText("pages.action.more")}" title="${uiText("pages.action.more")}">${icon("more")}</button>
+          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-compare-versions hidden aria-label="${uiText("pages.version.compare")}" title="${uiText("pages.version.compare")}">${icon("git-compare")}</button>
+          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-star-editor aria-label="${uiText("pages.star.add")}" title="${uiText("pages.star.add")}">${icon("star")}</button>
+          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-more aria-expanded="false" aria-haspopup="true" aria-label="${uiText("pages.action.more")}" title="${uiText("pages.action.more")}">${icon("more")}</button>
           <div class="mw-menu pages-more-menu" data-pages-more-menu hidden>
             <label class="pages-more-field" data-pages-team-control hidden>${uiText("pages.realtime.id")}
               <input class="mw-input" data-pages-share-id readonly>
@@ -116,7 +125,7 @@ export function mountPagesWorkbench(root: HTMLElement): void {
         <input class="pages-title" data-pages-title data-plain-field data-draft-kept autocomplete="off" placeholder="${uiText("pages.doc.untitled")}">
         <div class="pages-editor-host" data-pages-editor data-draft-kept></div>
       </div>
-      <p class="pages-note" data-pages-note hidden></p>
+      <p class="pages-note" data-pages-note role="status" hidden></p>
     </div>
     ${renderVersionDiffDialog()}
     <dialog class="mw-dialog mw-dialog--form creative-confirm" data-pages-confirm>
@@ -124,7 +133,7 @@ export function mountPagesWorkbench(root: HTMLElement): void {
         <div class="mw-form__body"><p data-confirm-text></p><div class="mw-field__error" role="alert" hidden></div></div>
         <div class="mw-form__footer">
           <button class="mw-btn mw-btn--ghost" value="cancel">${uiText("pages.action.cancel")}</button>
-          <button class="mw-btn mw-btn--primary" value="ok" data-confirm-ok>${uiText("pages.action.delete")}</button>
+          <button class="mw-btn mw-btn--danger" value="ok" data-confirm-ok>${uiText("pages.action.delete")}</button>
         </div>
       </form>
     </dialog>

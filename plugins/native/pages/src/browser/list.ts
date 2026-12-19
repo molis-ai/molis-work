@@ -1,6 +1,6 @@
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { chosen, paintPicked, reportFocus, togglePicked } from "./context.js";
+import { chosen, paintPicked, paintSelectionBar, reportFocus, togglePicked } from "./context.js";
 import { ICON, make } from "./dom.js";
 import { closeMove, openMove } from "./menus.js";
 import type { PagesPage } from "./page.js";
@@ -17,9 +17,9 @@ type ActiveCell = {
 };
 const activeCells = new WeakMap<PagesPage, ActiveCell>();
 
-const fixedCell = (_page: PagesPage, record: PagesRecord) => {
+const fixedCell = (record: PagesRecord) => {
   if (!(record.fixed_ordinal > 0)) return null;
-  const node = make("span", "mw-status mw-status--plain mw-entry-status mw-status--done");
+  const node = make("span", "mw-status mw-status--plain mw-entry-status mw-status--quiet");
   node.dataset.mwState = "saved";
   node.textContent = uiText.text("pages.version.pinned-number", { version: record.fixed_ordinal });
   return node;
@@ -34,7 +34,7 @@ const actionCell = (button: HTMLButtonElement) => {
 
 const renderRow = (page: PagesPage, record: PagesRecord, level: 1 | 2) => {
   const { folders } = page;
-  const item = make("article", "mw-stage-item pages-doc-row creative-artifact-row");
+  const item = make("article", "mw-stage-item pages-doc-row");
   item.setAttribute("role", "row");
   item.setAttribute("aria-level", String(level));
   item.setAttribute("aria-selected", String(chosen(page, record.id)));
@@ -59,9 +59,8 @@ const renderRow = (page: PagesPage, record: PagesRecord, level: 1 | 2) => {
   leading.append(mark, title);
   const meta = make("span", "plugin-stage-meta");
   meta.textContent = formatDirectoryDate(record.updated_at, uiText);
-  row.append(leading, meta);
-  const fixed = fixedCell(page, record);
-  if (fixed) row.append(fixed);
+  const fixed = fixedCell(record);
+  row.append(leading, ...(fixed ? [fixed] : []), meta);
   primaryCell.append(row);
   const actions = make("span", "pages-row-actions");
   actions.setAttribute("role", "none");
@@ -153,7 +152,7 @@ const folderActions = (_page: PagesPage, folder: { readonly id: string }) => {
     node.innerHTML = ICON(icon);
     return actionCell(node);
   };
-  wrap.append(button("pagesFolderNew", uiText.text("pages.folder.new-here"), "plus"), button("pagesFolderRename", uiText.text("pages.folder.rename"), "edit"), button("pagesFolderDelete", uiText.text("pages.folder.delete"), "x"));
+  wrap.append(button("pagesFolderNew", uiText.text("pages.folder.new-here"), "plus"), button("pagesFolderRename", uiText.text("pages.folder.rename"), "edit"), button("pagesFolderDelete", uiText.text("pages.folder.delete"), "trash"));
   return wrap;
 };
 
@@ -226,7 +225,19 @@ export const toggleFolder = (page: PagesPage, key: string) => {
   setFolderOpen(page, fold, fold.dataset.folderOpen !== "true");
 };
 
-/** Composite treegrid keyboard navigation: arrows move across rows/cells and expand/collapse folders; Space picks documents; Tab enters and leaves once. */
+/** Shift: the documents from the last one picked by itself (or from `from`) to this one, and no others. */
+export const pickTo = (page: PagesPage, to: HTMLElement, from = to) => {
+  const rows = visibleRows(page.rowsEl).filter((row) => row.dataset.pageId);
+  const last = page.picked.has(page.pickAnchor) ? rows.find((row) => row.dataset.pageId === page.pickAnchor) : undefined;
+  const start = rows.indexOf(last ?? from), end = rows.indexOf(to);
+  page.pickAnchor = rows[start]!.dataset.pageId!;
+  page.picked.clear();
+  for (const row of rows.slice(Math.min(start, end), Math.max(start, end) + 1)) page.picked.add(row.dataset.pageId!);
+  paintPicked(page);
+  reportFocus(page);
+};
+
+/** Composite treegrid keyboard navigation: arrows move across rows/cells and expand/collapse folders; Space picks documents, Shift with the arrows picks a range; Tab enters and leaves once. */
 export const bindListKeyboard = (page: PagesPage) => {
   page.rowsEl.addEventListener("focusin", (event) => {
     const button = (event.target as Element | null)?.closest<HTMLButtonElement>("button");
@@ -260,7 +271,15 @@ export const bindListKeyboard = (page: PagesPage) => {
     if (rowIndex < 0 || column < 0) return;
     event.preventDefault();
     if (key === "ArrowDown" || key === "ArrowUp") {
-      const next = rows[rowIndex + (key === "ArrowDown" ? 1 : -1)];
+      const step = key === "ArrowDown" ? 1 : -1;
+      if (event.shiftKey && row.dataset.pageId) {
+        let at = rowIndex + step;
+        while (rows[at] && !rows[at]!.dataset.pageId) at += step;
+        pickTo(page, rows[at] ?? row, row);
+        buttonInColumn(rows[at], 0)?.focus();
+        return;
+      }
+      const next = rows[rowIndex + step];
       buttonInColumn(next, column)?.focus();
       return;
     }
@@ -312,14 +331,15 @@ export const visibleRecords = (page: PagesPage) => {
 
 export const renderList = (page: PagesPage) => {
   const top = page.list?.scrollTop || 0;
-  const moving = page.movingId;
-  const group = moving && page.rowsEl.querySelector('[data-pages-move][aria-expanded="true"]')?.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId;
-  const destination = moving && page.moveMenu?.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.pagesMoveTo : undefined;
+  const moving = page.movingIds, choosing = moving.length > 0;
+  const group = choosing && page.rowsEl.querySelector('[data-pages-move][aria-expanded="true"]')?.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId;
+  const destination = choosing && page.moveMenu?.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.pagesMoveTo : undefined;
   const focus = paintList(page);
   if (page.list) page.list.scrollTop = top;
   focus?.focus({ preventScroll: true });
-  if (moving) {
-    const triggers = [...page.els("[data-pages-move]")].filter(node => node.dataset.pagesMove === moving && !node.closest("[hidden]"));
+  if (choosing) {
+    const triggers = [...page.els('[data-pages-move-picked][aria-expanded="true"], [data-pages-move]')]
+      .filter(node => ("pagesMovePicked" in node.dataset || node.dataset.pagesMove === moving[0]) && !node.closest("[hidden]"));
     const trigger = triggers.find(node => node.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId === group) ?? triggers[0];
     if (trigger) {
       openMove(page, trigger, moving, false);
@@ -333,6 +353,8 @@ export const renderList = (page: PagesPage) => {
 
 const paintList = (page: PagesPage) => {
   const { rowsEl, empty, searchEmpty } = page;
+  const known = new Set(page.records.map((record) => record.id));
+  for (const id of page.picked) if (!known.has(id)) page.picked.delete(id);
   const hadFocus = rowsEl.contains(document.activeElement);
   const shown = visibleRecords(page);
   const searching = Boolean(page.query.trim());
@@ -354,6 +376,9 @@ const paintList = (page: PagesPage) => {
     if (unfiled.length) rowsEl.append(renderFold(page, "", uiText.text("pages.folder.unfiled"), unfiled, !closed.has("")));
   }
   const button = restoreTabStop(page);
+  paintSelectionBar(page);
+  // The picked rows may have moved, or gone: the workbench's bar for them follows.
+  if (page.picked.size || page.focusShown?.granularity === "objects") reportFocus(page);
   return hadFocus ? button : undefined;
 };
 

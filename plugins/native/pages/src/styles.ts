@@ -24,21 +24,19 @@ export const PAGES_STYLES = `
   [data-pages="workbench"] .pages-block-ghost { position: fixed; }
   .pages-stage-chrome { pointer-events: auto; }
   .pages-workspace {
-    --pages-gutter: 76px;
+    /* The room beside the text for a block's handle. It follows the pane, not the window. */
+    --pages-gutter: clamp(24px, 6cqi, 64px);
     display: flex; flex-direction: column; gap: 0;
     flex: 1; min-height: 0; overflow: auto;
     background: var(--content-paper, var(--paper));
     color: var(--content-ink, var(--ink));
   }
   [data-pages-stage-workspace] { background: var(--content-paper, var(--paper)); }
-  [data-pages="directory"] :is(.pages-search, [data-pages-empty], [data-pages-rows], [data-pages-search-empty]) { max-width: 36rem; }
   [data-pages="directory"] .pages-search { width: min(36rem, 100%); margin: 0 0 16px; box-sizing: border-box; }
-  body.immersive-workbench [data-pages="directory"] .mw-stage-entry,
-  body.immersive-workbench .plugin-stage-shell[data-expanded="true"] [data-pages="directory"] .mw-stage-entry,
-  body.immersive-workbench .plugin-stage-shell[data-expanded="true"] [data-pages="directory"] .mw-stage-entry:has(.plugin-stage-kind) {
-    grid-template-columns: minmax(0, 1fr) max-content;
-  }
-  [data-pages="directory"] .plugin-stage-meta { font-variant-numeric: tabular-nums; color: var(--faint); }
+  /* Name, fixed version, date: the date keeps one column down the list whether or not a version is named. */
+  body.immersive-workbench [data-pages="directory"] .mw-stage-entry { grid-template-columns: minmax(0, 1fr) max-content minmax(5rem, max-content); column-gap: 16px; }
+  [data-pages="directory"] .mw-entry-status { grid-column: 2; }
+  body.immersive-workbench [data-pages="directory"] .mw-stage-entry .plugin-stage-meta { display: block; grid-column: 3; text-align: end; font-variant-numeric: tabular-nums; color: var(--muted); }
   .pages-create {
     display: inline-flex; align-items: stretch; position: relative;
     border-radius: 8px;
@@ -55,7 +53,7 @@ export const PAGES_STYLES = `
     min-width: 196px;
   }
   .pages-title {
-    display: block; width: min(46rem, calc(100% - 48px)); margin: 48px auto 4px;
+    flex: none; display: block; box-sizing: border-box; width: min(46rem, calc(100% - 48px)); margin: 48px auto 4px;
     padding: 0 24px 0 var(--pages-gutter); border: 0; border-radius: 0; background: transparent;
     color: var(--content-ink, var(--ink)); font-size: 40px; line-height: 1.2; font-weight: 600;
     letter-spacing: -0.03em;
@@ -79,7 +77,7 @@ export const PAGES_STYLES = `
   }
   .pages-editor-host .ProseMirror {
     min-height: 12rem; padding: 4px 24px 120px var(--pages-gutter);
-    color: var(--content-ink, var(--ink)); font-size: 13px; line-height: 1.7;
+    color: var(--content-ink, var(--ink)); font-size: 15px; line-height: 1.75;
     caret-color: var(--content-ink, var(--ink));
     white-space: pre-wrap; overflow-wrap: break-word;
   }
@@ -137,9 +135,9 @@ export const PAGES_STYLES = `
     content: attr(data-placeholder); color: var(--faint); pointer-events: none; float: left; height: 0;
     font-weight: inherit;
   }
-  .pages-editor-host .ProseMirror h1 { font-size: 1.55em; line-height: 1.3; font-weight: 600; letter-spacing: -0.02em; margin: 1.35em 0 0.4em; }
-  .pages-editor-host .ProseMirror h2 { font-size: 1.22em; line-height: 1.35; font-weight: 600; margin: 1.2em 0 0.35em; }
-  .pages-editor-host .ProseMirror h3 { font-size: 1.05em; line-height: 1.4; font-weight: 600; margin: 1.05em 0 0.3em; }
+  .pages-editor-host .ProseMirror h1 { font-size: 24px; line-height: 1.3; font-weight: 600; letter-spacing: -0.02em; margin: 1.35em 0 0.4em; }
+  .pages-editor-host .ProseMirror h2 { font-size: 20px; line-height: 1.35; font-weight: 600; margin: 1.2em 0 0.35em; }
+  .pages-editor-host .ProseMirror h3 { font-size: 17px; line-height: 1.4; font-weight: 600; margin: 1.05em 0 0.3em; }
   .pages-editor-host .ProseMirror ul, .pages-editor-host .ProseMirror ol { margin: 0 0 0.7em; padding-left: 1.5em; }
   .pages-editor-host .ProseMirror li { margin: 0.15em 0; }
   .pages-editor-host .ProseMirror li > p { margin: 0; }
@@ -151,7 +149,10 @@ export const PAGES_STYLES = `
   .pages-editor-host .ProseMirror ol ol { list-style: lower-alpha; }
   .pages-editor-host .ProseMirror ol ol ol { list-style: lower-roman; }
   .pages-editor-host .ProseMirror li::marker { color: var(--muted); }
+  /* A checkbox stands where the text starts; only a list inside another steps in. */
+  .pages-editor-host .ProseMirror .pages-task-list { padding-left: 0; list-style: none; }
   .pages-editor-host .ProseMirror .pages-task-list .pages-task-list { padding-left: 1.5em; }
+  .pages-editor-host .ProseMirror :is(.pages-task-content, .pages-quote) > :last-child { margin-bottom: 0; }
   .pages-editor-host .ProseMirror a, .pages-editor-host .ProseMirror .pages-link {
     color: var(--ink-soft);
     text-decoration: underline;
@@ -253,10 +254,10 @@ export const PAGES_STYLES = `
     border: 1px solid var(--line); background: var(--paper); color: var(--ink);
     font: inherit; font-size: 11px; font-weight: 600; line-height: 20px;
     display: grid; place-items: center;
-    transition: transform 130ms var(--ease-quint), border-color 130ms var(--ease-quint);
+    transition: border-color var(--dur-hover, 130ms) var(--ease-quint);
   }
   .pages-tone::before { content: "A"; }
-  .pages-tone:hover { transform: scale(1.12); border-color: var(--line-strong); }
+  .pages-tone:hover { border-color: var(--line-strong); }
   .pages-tone:focus-visible { outline: none; box-shadow: var(--focus-stroke); }
   .pages-tone.is-on { border-color: var(--ink); }
   .pages-editor-host .ProseMirror code {
@@ -285,21 +286,14 @@ export const PAGES_STYLES = `
   .pages-slash:not([hidden]), .pages-pop:not([hidden]), .pages-more-menu:not([hidden]), .pages-block-menu:not([hidden]), .pages-create-menu:not([hidden]) {
     animation: craft-drop var(--dur-move) var(--ease-quint);
   }
-  .pages-note {
-    position: absolute; left: 50%; bottom: 22px; z-index: 8;
-    margin: 0; padding: 8px 16px; border-radius: 8px;
-    background: var(--action); color: var(--action-ink);
-    font-size: 12px; transform: translateX(-50%);
-    max-width: min(420px, calc(100% - 32px)); text-align: center;
-    box-shadow: var(--shadow-soft);
-  }
-  .pages-note.is-error { background: var(--red); color: var(--paper); }
+  /* What went wrong, or what to know, has its own line at the foot: it never lies over what is being written. */
+  .pages-note { flex: none; margin: 0; padding: 8px 24px 12px; font-size: 12px; line-height: 1.6; text-align: center; color: var(--muted); overflow-wrap: anywhere; &.is-error { color: var(--red); } }
+  [data-pages-list-note] { padding-inline: 12px; text-align: start; }
   /* A document asked for that cannot be read (gone, not allowed): its place says so, with only the way back to the list. */
   [data-pages-stage-workspace][data-missing] :is([data-pages-pane="editor"], .pages-editor-tools, [data-pages-editor-status]) { display: none; }
-  [data-pages-stage-workspace][data-missing] .pages-note { position: static; margin: 48px auto 0; transform: none; }
-  .plugin-stage-detail-bar [data-pages-delete] { margin-left: 0; }
-  [data-pages-stage-workspace] .plugin-stage-detail-bar { flex-wrap: nowrap; background: transparent; }
-  [data-pages-stage-workspace] .plugin-stage-detail-bar > h1 { color: var(--muted); font-weight: var(--weight-title, 600); }
+  [data-pages-stage-workspace][data-missing] .pages-note { margin-block-start: 48px; font-size: 13px; }
+  [data-pages-stage-workspace] .plugin-stage-detail-bar { background: transparent; }
+  [data-pages-stage-workspace] .plugin-stage-about > h1 { flex: 0 1 auto; color: var(--muted); }
   .pages-editor-tools {
     display: flex; align-items: center; gap: 4px; margin-left: auto; position: relative; flex: none;
   }
@@ -315,22 +309,19 @@ export const PAGES_STYLES = `
   .pages-more-menu .mw-select, .pages-more-menu .mw-select-picker, .pages-more-menu .pages-folder-select {
     width: 100%; max-width: none; min-width: 0; flex: none;
   }
-  .pages-more-menu [data-pages-delete] { color: var(--red); }
-  [data-pages-star-editor].is-on, .pages-star.is-on { color: var(--amber, var(--ink)); }
+  /* A star is a mark, not a warning: filled in the ink of the page. */
+  :is([data-pages-star-editor], .pages-star).is-on { color: var(--ink); svg { fill: currentColor; } }
   .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }
   .pages-search-empty { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
   .pages-placement-line { margin: 2px 0 10px; }
   [data-pages-empty]:not([hidden]) ~ .pages-placement-line { display: none; }
-  .pages-chrome-icon { width: 28px; min-width: 28px; height: 28px; padding: 0; display: grid; place-items: center; }
-  .pages-chrome-icon svg { width: 14px; height: 14px; }
   .pages-doc-row {
-    display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch;
-    position: relative; border-radius: 8px;
+    display: flex; align-items: center; border-radius: 8px;
     transition: background-color 130ms var(--ease-quint),
       box-shadow 130ms var(--ease-quint);
   }
   .pages-doc-cell { flex: 1 1 auto; min-width: 0; display: flex; }
-  .pages-doc-row > .pages-doc-cell > .mw-stage-entry { flex: 1; min-width: 0; width: 100%; padding-right: 56px; background: transparent; }
+  .pages-doc-cell > .mw-stage-entry { flex: 1; min-width: 0; width: 100%; background: transparent; }
   body.immersive-workbench [data-pages="directory"] .pages-doc-row:hover {
     background: var(--nav-hover);
     box-shadow: var(--lift-1);
@@ -340,12 +331,8 @@ export const PAGES_STYLES = `
     background: var(--nav-active);
     box-shadow: none;
   }
-  /* Picked together with ⌘ / Ctrl or Space for the context actions (compare, combine): marked apart from the open one. */
-  body.immersive-workbench [data-pages="directory"] .pages-doc-row.is-picked,
-  body.immersive-workbench [data-pages="directory"] .pages-doc-row.is-picked:has(.mw-stage-entry.is-selected) {
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    box-shadow: inset 2px 0 0 var(--accent);
-  }
+  /* Picked together with ⌘ / Ctrl, Shift or Space, for the bar at the foot and the context actions. */
+  body.immersive-workbench [data-pages="directory"] .pages-doc-row.is-picked { background: var(--nav-active); box-shadow: none; }
   body.immersive-workbench [data-pages="directory"] .pages-doc-row:is(.is-selected, [aria-selected="true"]) .mw-stage-entry,
   body.immersive-workbench [data-pages="directory"] .pages-doc-row:hover .mw-stage-entry {
     background: transparent;
@@ -364,26 +351,8 @@ export const PAGES_STYLES = `
   }
   .pages-doc-mark svg { width: 14px; height: 14px; }
   .pages-doc-row.is-dragging { opacity: .45; }
-  .pages-doc-row.creative-artifact-row { display: flex; align-items: center; }
-  body.immersive-workbench .pages-doc-row.creative-artifact-row > .pages-doc-cell > .mw-stage-entry { flex: 1 1 auto; min-width: 0; width: 100%; padding-right: 8px; }
-  .creative-artifact-act {
-    display: inline-flex; align-items: center; flex: none; height: 28px; max-width: 28px;
-    margin-right: 4px; padding: 0; overflow: hidden; border: 0; border-radius: 6px;
-    background: transparent; color: var(--muted); cursor: pointer;
-    transition: background-color var(--dur-hover, 130ms) var(--ease-quint), color var(--dur-hover, 130ms) var(--ease-quint);
-  }
-  .creative-artifact-act svg { width: 14px; height: 14px; flex: none; margin: 0 8px; }
-  .creative-artifact-act span { overflow: hidden; white-space: nowrap; font-size: 12px; line-height: 28px; padding-right: 8px; }
-  .creative-artifact-act:hover, .creative-artifact-act:focus-visible {
-    max-width: 11rem; color: var(--ink); background: var(--nav-hover);
-  }
-  .pages-doc-row:has(.creative-artifact-act:hover) .pages-row-act,
-  .pages-doc-row:has(.creative-artifact-act:focus-visible) .pages-row-act { opacity: 0; }
-  @media (prefers-reduced-motion: reduce) { .creative-artifact-act { transition: none; } }
-  .pages-row-actions {
-    position: absolute; right: 36px; top: 50%; transform: translateY(-50%);
-    display: flex; align-items: center; flex: none; z-index: 1;
-  }
+  /* The row's own buttons have their place after the date, so nothing gives way when they appear. */
+  .pages-row-actions { display: flex; align-items: center; justify-content: flex-end; flex: none; min-width: 24px; padding-inline-end: 8px; }
   .pages-row-act-cell { display: inline-flex; align-items: center; }
   .pages-row-act {
     flex: none; width: 24px; height: 24px; margin: 0; padding: 0;
@@ -396,7 +365,6 @@ export const PAGES_STYLES = `
   .pages-doc-row:hover .pages-row-act, .pages-doc-row:focus-within .pages-row-act,
   .pages-row-act.is-on, .pages-row-act:focus-visible,
   .pages-row-act[aria-expanded="true"] { opacity: 1; } @media (hover: none) { .pages-row-act { opacity: 1; } }
-  .pages-doc-row:hover .plugin-stage-meta, .pages-doc-row:focus-within .plugin-stage-meta { opacity: 0; }
   .pages-row-act:hover { color: var(--ink); background: var(--nav-hover); }
   .pages-move-menu:not([hidden]) {
     position: fixed; z-index: 40; inset: unset; margin: 0;
@@ -405,6 +373,14 @@ export const PAGES_STYLES = `
   .pages-folder-group { margin-block-end: 12px; }
   body.immersive-workbench [data-pages="directory"] .pages-folder-group .pages-doc-row > .pages-doc-cell > .mw-stage-entry {
     padding-inline-start: 24px;
+  }
+  /* A narrow pane: the version and the date go under the name they belong to. */
+  @container plugin-stage (max-width: 560px) {
+    body.immersive-workbench [data-pages="directory"] .mw-stage-entry { grid-template-columns: max-content minmax(0, 1fr); gap: 0 8px; }
+    [data-pages="directory"] .mw-stage-leading { grid-column: 1 / -1; }
+    body.immersive-workbench [data-pages="directory"] .mw-stage-entry .plugin-stage-meta { grid-column: 1; margin-inline-start: 26px; }
+    [data-pages="directory"] .mw-entry-status { grid-column: 2; grid-row: 2; justify-self: start; }
+    [data-pages-selection] .mw-btn [data-slot="button-label"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   }
   @container plugin-stage (min-width: 761px) {
     .pages-folder-group { margin-block-end: 16px; }
@@ -514,7 +490,6 @@ export const PAGES_STYLES = `
     animation: none;
   }
   .pages-editor-host .ProseMirror-focused .ProseMirror-gapcursor { display: block; }
-  @keyframes pages-caret { to { visibility: hidden; } }
   .pages-native-drop {
     border-color: var(--ink-soft) !important; border-radius: 2px;
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-soft) 18%, transparent);
@@ -681,7 +656,7 @@ export const PAGES_STYLES = `
   .pages-icon-pick:hover { background: var(--nav-hover); color: var(--ink); }
   .pages-icon-pick:focus-visible { outline: none; box-shadow: var(--focus-stroke); }
   .pages-icon-pick.is-on { border-color: var(--ink); color: var(--ink); }
-  .pages-task-list { list-style: none; padding-left: 0; margin: 0 0 0.7em; }
+  .pages-task-list { margin: 0 0 0.7em; }
   .pages-task-item, li.pages-task-item { display: flex; gap: 8px; align-items: flex-start; }
   .pages-task-item input[type="checkbox"] { margin-top: 0.4em; accent-color: var(--ink-soft); }
   .pages-task-item.is-checked .pages-task-content { color: var(--muted); text-decoration: line-through; }
@@ -704,7 +679,7 @@ export const PAGES_STYLES = `
     user-select: none;
   }
   .pages-code-language {
-    height: 22px; padding: 0 4px; border: 0; border-radius: 5px; cursor: pointer;
+    width: auto; height: 22px; padding: 0 4px; border: 0; border-radius: 5px; cursor: pointer;
     background: transparent; color: var(--muted);
     font: inherit; font-size: 11px; letter-spacing: 0.01em;
   }
@@ -801,15 +776,16 @@ export const PAGES_STYLES = `
   .pages-calendar-grid span.is-on {
     background: color-mix(in srgb, var(--ink-soft) 16%, transparent); color: var(--ink); font-weight: 600;
   }
-  @media (max-width: 760px) {
-    .pages-workspace { --pages-gutter: 36px; }
-    .pages-title, .pages-editor-host { width: calc(100% - 32px); }
-    .pages-title { margin-top: 24px; font-size: 32px; }
+  @container plugin-stage (max-width: 760px) {
+    .pages-title { margin-top: 24px; font-size: 30px; }
     /* It is in ⋯ as well; the room goes to where the document is and what can be done with it. */
     [data-pages-artifact-bar] { display: none; }
-    .pages-block-handle { width: 44px; }
-    .pages-block-handle [data-pages-grip] { display: grid; }
     .pages-editor-host .ProseMirror .pages-columns { grid-template-columns: 1fr !important; }
+  }
+  /* A phone: the text takes the pane, and the gutter holds the grip alone. "/" still inserts a block. */
+  @container plugin-stage (max-width: 560px) {
+    .pages-title, .pages-editor-host { width: calc(100% - 16px); }
+    .pages-block-handle { width: 22px; [data-pages-plus] { display: none; } }
   }
   @media (prefers-reduced-motion: reduce) {
     [data-pages="workbench"] *,

@@ -3,6 +3,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
+import { pageText } from "./fixtures/page-text.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
@@ -12,6 +13,8 @@ import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
 const chrome = sharedGoalChrome();
+/** Nothing waits to be stored: the save line says so for a moment, then falls silent. */
+const stored = "[undefined, 'saved'].includes(document.querySelector('[data-pages-editor-status]').dataset.mwState)";
 
 test("Pages exports and prints the current draft, headings and dated cards while a save is pending", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
@@ -99,7 +102,7 @@ test("Pages exports and prints the current draft, headings and dated cards while
     assert.deepEqual(await browser.evaluate("window.printed"), ["计划 & 复盘", "计划 & 复盘", "新增一项"]);
     await browser.evaluate("dispatchEvent(new Event('afterprint'))");
   } finally { await browser.evaluate("window.releaseSave?.()"); }
-  await frame.waitFor("document.querySelector('[data-pages-editor-status]').dataset.mwState === 'saved'");
+  await frame.waitFor(stored);
 });
 
 test("Pages: a meeting template opens in the editor, pins a version and shares its document with the comments frame", { timeout: 90_000 }, async t => {
@@ -286,7 +289,7 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
     await waitFor(`(${parent})?.draft_text===${JSON.stringify(short)}`);
     assert.equal(await pages.evaluate(`(${child}).draft_text`), short);
     await evaluate("window.releaseBudgetSaves()");
-    await pages.waitFor("document.querySelector('[data-pages-editor-status]').textContent==='已保存'");
+    await pages.waitFor(stored);
     await waitFor(`(${parent})?.object?.id===${JSON.stringify(a.id)} && !(${parent}).unsaved && !('draft_text' in (${parent}))`);
     const savedVersion = await evaluate<number>(`(${parent}).object.version`);assert.ok(savedVersion > a.version);
     await pages.evaluate(`document.querySelector('button[data-page-id="${b.id}"]').click()`);
@@ -398,6 +401,116 @@ test("Pages writing surface keeps the title, body and hovered paragraph unframed
   assert.notEqual(await evaluate(`getComputedStyle(document.querySelector('${first}')).backgroundColor`), bare.fill, "the selected paragraph stays highlighted");
 });
 
+test("91B-3 Pages: several documents are picked and handled together, a failed save is retried in place, and nothing lies over the text or the list", { timeout: 100_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { projectId, homeDirectory, command, sessionId, origin } = browser;
+  const id = builtinPluginUuid("pages"), text = pageText("en", "pages");
+  const { click, evaluate, frameCommand, waitFor } = await pluginFrameBrowser(t, browser, id);
+  const paragraph = (words: string) => ({ type: "paragraph", content: [{ type: "text", text: words }] });
+  const inStore = <T>(run: (store: ReturnType<typeof openPagesStore>) => T): T => {
+    const store = openPagesStore(homeDirectory, projectId!);
+    try { return run(store); } finally { store.close(); }
+  };
+  const { folder, docs } = inStore(store => ({ folder: store.createFolder({ title: "Launch" }),
+    docs: ["Alpha", "Beta", "Gamma", "Delta"].map(title => store.create({ title, body: { type: "doc", content: [paragraph(title + " first line"),
+      { type: "task_card", attrs: { title: "Lamp quote", description: "", status: "todo", due: "2026-12-24" } }] } })) }));
+  const named = (title: string) => docs.find(doc => doc.title === title)!.id;
+  const row = (title: string) => `[data-folder-id=""] button[data-page-id="${named(title)}"]`;
+  const open = async (path = "") => {
+    await browser.navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}${path}`)}` }, sessionId));
+    await waitFor(path ? "document.querySelector('.ProseMirror')?.textContent.includes('first line')" : `document.querySelector(${JSON.stringify(row("Alpha"))})?.checkVisibility()`);
+  };
+  const press = async (key: string, code: number, modifiers = 0) => {
+    for (const type of ["rawKeyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, modifiers }, sessionId);
+  };
+  const seen = (selector: string) => `document.querySelector(${JSON.stringify(selector)}).checkVisibility()`;
+  const bar = "[data-pages-selection]", picks = () => evaluate("[...document.querySelectorAll('.pages-doc-row.is-picked strong')].map(title => title.textContent).sort()");
+  const refuse = (on: boolean) => browser.evaluate(on ? `{ const original = window.fetch; window.allowPages = () => { window.fetch = original; };
+      window.fetch = async (input, init) => (init?.method || input.method) === 'POST' && new URL(input.url || input, location.href).pathname.includes('/${id}/pages/')
+        ? new Response(JSON.stringify({ error: 'fixture refusal' }), { status: 503, headers: { 'Content-Type': 'application/json' } }) : original(input, init); }` : "window.allowPages()");
+  await browser.setViewport(1440, 900);
+  await open();
+  assert.ok(await evaluate<number>(`document.querySelector('[data-pages-rows]').getBoundingClientRect().width`) >= 940, "the list takes the page's own measure");
+
+  // Shift with the arrows picks a range and gives it back; Escape lets go of all of it.
+  const order = await evaluate<string[]>(`[...document.querySelectorAll('[data-folder-id=""] [data-page-id] strong')].map(title => title.textContent)`);
+  await evaluate(`document.querySelector(${JSON.stringify(row(order[0]!))}).focus()`, undefined, "person");
+  await press("ArrowDown", 40, 8); await press("ArrowDown", 40, 8);
+  assert.deepEqual(await picks(), order.slice(0, 3).sort());
+  await press("ArrowUp", 38, 8);
+  assert.deepEqual(await picks(), order.slice(0, 2).sort());
+  assert.equal(await evaluate("document.querySelector('[data-selection-count]').textContent"), text("pages.list.picked", { count: 2 }));
+  await press("Escape", 27);
+  assert.deepEqual([await picks(), await evaluate(seen(bar))], [[], false]);
+
+  // Two in hand: the workbench's own bar for them stands clear of this one.
+  const pick = (title: string) => evaluate(`document.querySelector(${JSON.stringify(row(title))}).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }))`);
+  await pick("Alpha"); await pick("Beta");
+  await browser.waitFor("document.querySelector('.mw-ctx')?.checkVisibility()");
+  const ours = await evaluate<number[]>(`(r => [r.top, r.bottom])(document.querySelector('${bar}').getBoundingClientRect())`);
+  const frameTop = await browser.evaluate<number>(`document.querySelector('iframe[data-plugin-frame="${id}"]').getBoundingClientRect().top`);
+  const theirs = await browser.evaluate<number[]>("(r => [r.top, r.bottom])(document.querySelector('.mw-ctx').getBoundingClientRect())");
+  assert.ok(theirs[0]! >= ours[1]! + frameTop || theirs[1]! <= ours[0]! + frameTop, `${theirs} lies over ${ours} in a frame at ${frameTop}`);
+
+  // A refusal is said in the list, where the person is. Escape in the folder menu closes that menu alone.
+  await refuse(true);
+  await click("[data-pages-star-picked]");
+  await waitFor(seen("[data-pages-list-note]"));
+  assert.equal(await evaluate("document.querySelector('[data-pages-list-note]').textContent"), "fixture refusal");
+  await refuse(false);
+  await click("[data-pages-star-picked]");
+  await waitFor(`document.querySelectorAll('[data-folder-id="starred"] [data-page-id] strong').length === 2 && !${seen("[data-pages-list-note]")}`);
+  await click("[data-pages-move-picked]");
+  await waitFor(seen("[data-pages-move-menu]"));
+  await press("Escape", 27);
+  await waitFor(`!${seen("[data-pages-move-menu]")}`);
+  assert.equal(await evaluate(seen(bar)), true);
+  await click("[data-pages-move-picked]");
+  await click(`[data-pages-move-to="${folder.id}"]`);
+  await waitFor(`document.querySelectorAll('[data-folder-id="${folder.id}"] button[data-page-id]').length === 2`);
+  assert.deepEqual(inStore(store => store.list().filter(doc => doc.folder_id === folder.id && doc.starred).map(doc => doc.title).sort()), ["Alpha", "Beta"]);
+  await click("[data-pages-delete-picked]");
+  await waitFor("document.querySelector('[data-pages-confirm]').open");
+  assert.deepEqual(await evaluate("[document.querySelector('[data-confirm-text]').textContent, document.querySelector('[data-confirm-ok]').matches('.mw-btn--danger')]"), [text("pages.list.delete-confirm", { count: 2 }), true]);
+  await click("[data-confirm-ok]");
+  await waitFor(`!${seen(bar)} && document.querySelectorAll('[data-pages-rows] button[data-page-id]').length === 2`);
+  assert.deepEqual(inStore(store => store.list().map(doc => doc.title).sort()), ["Delta", "Gamma"]);
+
+  // A save that failed says so beside the title and goes again from there; why stands under the text, not over it.
+  const save = "document.querySelector('[data-pages-editor-status]').dataset.mwState";
+  await open(`&openItem=${named("Gamma")}`);
+  assert.equal(await evaluate(save), undefined, "nothing is said about saving while there is nothing to save");
+  await refuse(true);
+  await click(".ProseMirror > p");
+  await frameCommand("Input.insertText", { text: "More. " });
+  await waitFor(`${save} === 'failed' && ${seen("[data-pages-note]")}`);
+  assert.equal(await evaluate("document.querySelector('[data-pages-note]').getBoundingClientRect().top >= document.querySelector('.pages-workspace').getBoundingClientRect().bottom"), true);
+  await refuse(false);
+  await click("[data-save-retry]");
+  await waitFor(`${save} === 'saved' && !${seen("[data-pages-note]")}`);
+  assert.match(JSON.stringify(inStore(store => store.get(named("Gamma")).body)), /More\. /);
+
+  // A task card is edited with the platform's own choice and date.
+  await click(".pages-card--task");
+  await click(".pages-pop [data-mw-select-trigger]");
+  await click('[data-mw-select-option="2"]');
+  assert.deepEqual(await evaluate("[document.querySelector('.pages-pop input[type=date]').value, document.querySelector('.pages-pop .mw-date-clear').checkVisibility()]"), ["2026-12-24", true]);
+  await click(".pages-pop .mw-btn--primary");
+  await waitFor("document.querySelector('.pages-card--task').classList.contains('is-done')");
+
+  // The handle keeps beside its paragraph, inside the pane, as the pane changes size.
+  await click(".ProseMirror > p");
+  for (const width of [1440, 820, 600, 390]) {
+    await browser.setViewport(width, 860);
+    await waitFor(width === 1440 ? "innerWidth > 1300" : `innerWidth <= ${width}`);
+    const at = `(() => { const handle = document.querySelector('.pages-block-handle').getBoundingClientRect(), line = document.querySelector('.ProseMirror > p').getBoundingClientRect();
+      return { beside: handle.left >= 0 && line.left - handle.right >= 2 && line.left - handle.right <= 15 && Math.abs(handle.top - line.top) <= 4, over: document.documentElement.scrollWidth > innerWidth }; })()`;
+    await waitFor(`(${at}).beside`);
+    assert.deepEqual(await evaluate(at), { beside: true, over: false }, `at ${width}px`);
+  }
+});
+
 test("Pages linking a goal after a failed autosave keeps the edited title and body on reopen", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
@@ -428,7 +541,7 @@ test("Pages linking a goal after a failed autosave keeps the edited title and bo
     await frame.click(".ProseMirror > p");
     await command("Input.insertText", { text: "还没保存的进展" }, sessionId);
     await frame.waitFor(`${status} === 'failed'`);
-    await frame.waitFor("document.querySelector('.pages-note').checkVisibility()");
+    await frame.waitFor("document.querySelector('[data-pages-note]').checkVisibility()");
   } finally { await browser.evaluate("window.restorePageSave()"); }
   await frame.click("[data-pages-more]");
   await frame.click(".pages-more-field [data-mw-select-trigger]");
@@ -437,7 +550,7 @@ test("Pages linking a goal after a failed autosave keeps the edited title and bo
   const read = () => frame.evaluate(`[document.querySelector('[data-pages-title]').value, document.querySelector('.ProseMirror').textContent, ${goal}.value]`);
   const expected = ["周报修订版", "还没保存的进展", target];
   assert.deepEqual(await read(), expected);
-  assert.equal(await frame.evaluate("document.querySelector('.pages-note').checkVisibility()"), false);
+  assert.equal(await frame.evaluate("document.querySelector('[data-pages-note]').checkVisibility()"), false);
   await browser.navigate(() => command("Page.navigate", { url }, sessionId));
   await frame.waitFor(`${goal}?.options.length > 1 && document.querySelector('.ProseMirror')`);
   assert.deepEqual(await read(), expected);
@@ -481,7 +594,7 @@ test("Pages linking and unlinking a goal alone preserve the order saved by anoth
         await browser.waitFor("!!window.releaseGoal");
         store.update(doc.id, { body: { ...before.body, content }, read_version: before.version });
       } finally { await browser.evaluate("window.releaseGoal?.()"); }
-      await frame.waitFor("document.querySelector('[data-pages-editor-status]').dataset.mwState === 'saved'");
+      await frame.waitFor(stored);
       const saved = store.get(doc.id);
       assert.equal(saved.goal_id, option ? target : "");
       assert.deepEqual(saved.body.content, content);
@@ -519,7 +632,7 @@ test("Pages checklist clicks keep the box and text in step before the pointer le
   for (const checked of [true, false]) {
     await frame.click(box);
     assert.deepEqual(await state(), { checked, strike: checked });
-    await frame.waitFor("document.querySelector('[data-pages-editor-status]').dataset.mwState === 'saved'");
+    await frame.waitFor(stored);
     await open();
     assert.deepEqual(await state(), { checked, strike: checked });
   }
@@ -543,7 +656,7 @@ for (const width of [1440, 390]) {
     await evaluate(`(() => { const title = document.querySelector('[data-pages-title]'); title.value = '项目讨论记录'; title.dispatchEvent(new InputEvent('input', {bubbles:true})); })()`);
     await click('[data-pages-editor] .ProseMirror');
     await command("Input.insertText", { text: "今天讨论了动作服务的使用流程，下一步需要验证真实执行。" }, sessionId);
-    await waitFor("document.querySelector('[data-pages-editor-status]').textContent === '已保存'");
+    await waitFor(stored);
     await evaluate(`(() => { const editor = document.querySelector('[data-pages-editor] .ProseMirror'); editor.focus(); const range = document.createRange(); range.selectNodeContents(editor); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); document.dispatchEvent(new Event('selectionchange')); })()`);
     // The writing actions are the context toolbar's: 更多 lists every action for the selection, 总结 among them.
     await browser.waitFor("document.querySelectorAll('.mw-ctx:not([hidden]) .mw-btn[data-key]').length > 0");
@@ -560,7 +673,7 @@ for (const width of [1440, 390]) {
       assert.doesNotMatch(JSON.stringify(page.body), /整理后的文稿/, "candidate requires user confirmation");
     } finally { store.close(); }
     await evaluate(`[...document.querySelectorAll('.pages-pop button')].find(button => button.textContent.trim() === "插到后面").click()`);
-    await waitFor("document.querySelector('[data-pages-editor] .ProseMirror').textContent.includes('整理后的文稿') && document.querySelector('[data-pages-editor-status]').textContent === '已保存'");
+    await waitFor("document.querySelector('[data-pages-editor] .ProseMirror').textContent.includes('整理后的文稿') && " + stored);
     const saved = openPagesStore(homeDirectory, projectId!);
     const savedPage = (() => {
       try {
@@ -595,7 +708,7 @@ for (const width of [1440, 390]) {
     const other = openPagesStore(homeDirectory, projectId!);
     try { const page = other.list()[0]!; other.update(page.id, { title: "另一窗口的新标题" }); } finally { other.close(); }
     await evaluate(`(() => { const title = document.querySelector('[data-pages-title]'); title.value = '当前未保存的草稿'; title.dispatchEvent(new InputEvent('input', {bubbles:true})); })()`);
-    await waitFor("document.querySelector('[data-pages-editor-status]')?.dataset.mwState === 'saved'");
+    await waitFor(stored);
     assert.equal(await evaluate("document.querySelector('[data-pages-note]')?.textContent ?? ''"), "");
     assert.equal(await evaluate("document.querySelector('[data-pages-title]').value"), "当前未保存的草稿");
     // Nothing is left unsaved, so 返回 closes the document (a refused save used to keep it open).

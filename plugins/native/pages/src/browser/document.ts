@@ -4,6 +4,7 @@ import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { statusOf } from "./dom.js";
 import { adoptSaved, draftOf, enqueueSave, fillEditor, remember, setDraftKept, storeDocument } from "./editor.js";
 import { loadList, readDocuments } from "./library.js";
+import { followWrite } from "./save-line.js";
 import { readTeamPage } from "./shared.js";
 import { noteFailure, showNote } from "./notes.js";
 import type { PagesVersionChoice, PagesVersionDiffResult } from "../version-diff.js";
@@ -20,8 +21,10 @@ export async function save(page: PagesPage): Promise<PagesRecord | null> {
   page.saveTimer = 0;
   const draft = draftOf(page);
   if (!draft) return null;
+  const waiting = page.dirty, write = enqueueSave(page, draft);
+  if (waiting) followWrite(page, write);
   try {
-    const saved = await enqueueSave(page, draft);
+    const saved = await write;
     if (page.editRev === draft.version && !page.saveTimer) {
       page.dirty = false;
       if (page.note?.dataset.autosaveFailure) showNote(page, "");
@@ -30,29 +33,31 @@ export async function save(page: PagesPage): Promise<PagesRecord | null> {
     return saved;
   } catch (error) {
     page.dirty = true;
-    page.statusEl.textContent = uiText.text("pages.error.save"); page.statusEl.dataset.mwState = "failed";
+    if (!waiting) followWrite(page, write);
     setDraftKept(page, false);
     throw error;
   }
+}
+
+/** A save nobody waits for. Why it was refused stays on the note line until one goes through. */
+export function saveQuietly(page: PagesPage) {
+  void save(page).catch((error) => {
+    const note = noteFailure(page, error, uiText.text("pages.error.save"));
+    if (note) note.dataset.autosaveFailure = "true";
+  });
 }
 
 /** A goal choice flushes typing immediately, so its response acknowledges the same draft. */
 export function queueSave(page: PagesPage, goalId?: string) {
   if (page.unshowable || page.roomReadOnly) return;
   if (goalId !== undefined) page.pendingGoalId = goalId;
-  page.statusEl.textContent = uiText.text("pages.status.saving"); page.statusEl.dataset.mwState = "saving";
   page.editRev += 1;
   page.dirty = true;
+  page.autosave?.markDirty();
   publishContext(page);
   clearTimeout(page.saveTimer);
-  const flush = () => {
-    void save(page).catch((error) => {
-      const note = noteFailure(page, error, uiText.text("pages.error.save"));
-      if (note) note.dataset.autosaveFailure = "true";
-    });
-  };
-  if (goalId !== undefined) flush();
-  else page.saveTimer = setTimeout(flush, 400);
+  if (goalId !== undefined) saveQuietly(page);
+  else page.saveTimer = setTimeout(() => saveQuietly(page), 400);
 }
 
 export async function persist(page: PagesPage) {
@@ -151,14 +156,6 @@ export async function toggleStar(page: PagesPage, id: string) {
   if (!record) return;
   await saveOpen(page, id);
   await page.api("POST", pageTail(id), { starred: !record.starred });
-  await readDocuments(page, [id]);
-}
-
-export async function movePage(page: PagesPage, id: string, folderId: string) {
-  const record = page.records.find((item) => item.id === id);
-  if (!record || (record.folder_id || "") === folderId) return;
-  await saveOpen(page, id);
-  await page.api("POST", pageTail(id), { folder_id: folderId });
   await readDocuments(page, [id]);
 }
 

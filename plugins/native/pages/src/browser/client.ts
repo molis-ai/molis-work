@@ -4,6 +4,7 @@ import { bindEvents } from "./events.js";
 import { bindImport } from "./import.js";
 import { bindLanding } from "./landing.js";
 import { createPage } from "./page.js";
+import { unwatchSave } from "./save-line.js";
 import { mountPagesWorkbench, renderPagesComments } from "./workbench.js";
 import type { PagesHost, PagesEditorApi } from "./types.js";
 
@@ -23,7 +24,7 @@ export function pagesClient(host: PagesHost, Editor: PagesEditorApi) {
   bindContext(page);
   bindLanding(page);
   page.lifetime = host.mountPluginClient?.(page.bench);
-  page.lifetime?.signal?.addEventListener("abort", () => page.closeRoom?.(), { once: true });
+  page.lifetime?.signal?.addEventListener("abort", () => { page.closeRoom?.(); unwatchSave(page); }, { once: true });
   bindDocument(page);
   bindImport(page);
   bindEvents(page);

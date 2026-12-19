@@ -1,11 +1,11 @@
 {
   "revision": "bc06fc6ceda763b90d47f32fc61881fc5bd74b1b",
-  "generatedAt": "2026-12-19T08:20:52Z",
+  "generatedAt": "2026-12-19T08:22:19Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 2,
+    "active": 3,
     "next": 0,
-    "ready": 4,
+    "ready": 3,
     "design": 12,
     "check": 0,
     "paused": 1
@@ -13,13 +13,13 @@
   "groups": {
     "active": [
       "75-A",
-      "91-4"
+      "91-4",
+      "127-5"
     ],
     "next": [],
     "ready": [
       "62-4B-1",
       "91B-3",
-      "127-5",
       "129-6"
     ],
     "design": [
@@ -6632,15 +6632,23 @@
       "batch": "127",
       "title": "开发手册与提示词、文案实际行为对齐",
       "kind": "文档治理",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3477",
+        "3478",
+        "3479"
+      ],
+      "openPrs": [
+        "3477",
+        "3478",
+        "3479"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3477 lane/127-5-skills、#3478 lane/127-5-platform、#3479 lane/127-5-horizontal",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

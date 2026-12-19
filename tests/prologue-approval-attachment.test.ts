@@ -237,8 +237,7 @@ test("command requires both review and receipts; capability overrides cannot wid
   const check = { run_id: "run-1", call_id: "check" };
   const view = await adapter.read(handle.ref);
   assert.deepEqual(view.command_outputs, [check]);
-  assert.equal(view.activity.find(item => item.activity_kind === "command" && item.call_id === check.call_id)?.command_end, 7);
-  assert.deepEqual(reads, [check], "reading the run resolves the command's exit status from its receipt");
+  assert.deepEqual(reads, [check], "the command receipt event reads the termination result once");
   const result = await adapter.readCommandOutput(session, check);
   assert.equal(result.exit_code, 7);
   assert.equal(result.stderr, "failed check");

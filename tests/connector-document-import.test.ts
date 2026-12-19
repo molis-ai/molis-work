@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ArtifactsModule, createArtifactsSchema, type ArtifactsSqliteDatabase } from "@molis-ai/molis-work-module-artifacts";
-import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { openAssetBlobStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { importLocalArtifactDocument } from "../apps/local-host/dist/artifact-document-import.js";
 
@@ -47,7 +47,8 @@ test("document import reads only the selected account, preserves provenance and 
       assert.deepEqual(calls, ["Bearer fixture-account-b", "Bearer fixture-account-b"]);
       const saved = artifacts.query.getArtifactVersion("board", imported)!;
       assert.equal(saved.metadata.connection_id, b!.connection_id);
-      const before = artifacts.query.listArtifacts("board");
+      const before = artifacts.query.listArtifacts("board"), kept = openAssetBlobStore(home).bytesByOwner();
+      assert.deepEqual(kept.map(row => [row.owner, row.partition_id]), [["system.artifacts", "board"]], "the version's body is the 成果库's asset (batch 111-3b)");
       reflect = true;
       await assert.rejects(importLocalArtifactDocument({ ...input, connection_id: b!.connection_id }, ports),
         error => !String(error).includes("fixture-account-b"));
@@ -69,6 +70,7 @@ test("document import reads only the selected account, preserves provenance and 
       } finally { release.resolve(); }
       await rejected;
       assert.deepEqual(artifacts.query.listArtifacts("board"), before, "connection changes during the final asynchronous guard must not commit");
+      assert.deepEqual(openAssetBlobStore(home).bytesByOwner(), kept, "nor keep a body");
       beforeSave = undefined;
       const c = withConnectorConnections(home, store => store.createToken({ serviceId: "notion", displayName: "C", token: "fixture-account-c" }));
       revokeAtMetadata = true;
@@ -77,6 +79,7 @@ test("document import reads only the selected account, preserves provenance and 
       await assert.rejects(importLocalArtifactDocument({ ...input, connection_id: c.connection_id }, guardedPorts), { code: "artifacts.document.connection_revoked" });
       assert.equal(calls.length, count + 1, "disconnect after metadata prevents the following body request");
       assert.deepEqual(artifacts.query.listArtifacts("board"), before);
+      assert.deepEqual(openAssetBlobStore(home).bytesByOwner(), kept);
     });
   } finally { db.close(); rmSync(home, { recursive: true, force: true }); }
 });

@@ -125,7 +125,7 @@ export type { ActionSubject, ActionSubjectContext } from "@molis-ai/molis-work-c
 export type { ActionExecutionContext, ActionExecutionPolicy, ActionResultView, ActionResultPresentation, ActionDefinition, ActionCallContext, ActionHandlerBinding, ActionSceneDefinition, ActionSceneHandlerBinding,
   ActionSceneReference, ActionSceneBinding, ActionSceneTargetDefinition, ActionSceneTarget, ActionSceneConfigureOptions, ActionSceneClient } from "@molis-ai/molis-work-contracts/platform/actions";
 export type {
-  PluginManifest, PluginContribution, PluginAccountReader, AccountIdentity, PluginSource, PluginLimitsDeclaration, PluginFileHandlerDeclaration, PluginDefinition, PluginStartContext, PluginArtifactClient, PluginArtifactPublishInput, PluginConsumableFilter, PluginConsumableVersion, PluginPrivateStorage,
+  PluginManifest, PluginContribution, PluginAccountReader, AccountIdentity, PluginSource, PluginLimitsDeclaration, PluginFileHandlerDeclaration, PluginDefinition, PluginStartContext, PluginArtifactClient, PluginConsumableFilter, PluginConsumableVersion, PluginPrivateStorage,
   PluginUiClient, PluginHostServices, PluginActionClient, PluginActionDirectory,
   PluginDatabase, PluginDatabaseReader, PluginDatabaseTransaction, PluginDatabaseDeclaration, PluginSqlValue, PluginSqlRow,
   PluginJournalReader, PluginJournalWriter, PluginJournalEvent, PluginJournalAppend,
@@ -284,20 +284,20 @@ export type { FragmentOffersInput, FragmentActionOffer, FragmentOfferChoice, Fra
 
 /**
  * 成果库 helpers for a type your plugin produces (declared in the manifest's `artifacts.produces`): preview a version as a file,
- * pin the current object as a new version (`nextPinnedVersion` numbers it), compare a version with its object, start new work
+ * pin the current object as a new version (kept with `services.fixedVersions.fix`), compare a version with its object, start new work
  * from a version, list your objects that link to one, and name your objects behind the link kinds you declare (`artifacts.links`,
  * the caller chooses how many ids to send per call).
  */
 export {
   defineArtifactPreviewAction, bindArtifactPreview,
-  defineArtifactPinAction, nextPinnedVersion,
+  defineArtifactPinAction,
   defineArtifactCompareAction, bindArtifactCompare, sameArtifactFields, objectOrMissing,
   defineArtifactContinueAction, bindArtifactContinue,
   defineArtifactReferrersAction, linkedArtifactVersion, linksToArtifactVersion,
   defineArtifactLinkSubjectsAction,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 export type {
-  ArtifactPreviewInput, ArtifactPinInput, ArtifactPinResult, ArtifactLineHead, ArtifactCompareInput, ArtifactCompareResult, ArtifactCompareState,
+  ArtifactPreviewInput, ArtifactPinInput, ArtifactPinResult, ArtifactCompareInput, ArtifactCompareResult, ArtifactCompareState,
   ArtifactContinueInput, ArtifactContinueResult, ArtifactReferrersInput, ArtifactReferrer, ArtifactReferrersResult,
   ArtifactLinkSubjectsInput, ArtifactLinkSubject, ArtifactLinkSubjectsResult,
 } from "@molis-ai/molis-work-contracts/platform/actions";

@@ -12,6 +12,8 @@ import { feedPresentationRecords } from "./store/presentation.js";
 import { SourcesModule } from "./store/sources.js";
 import { assembleFeedApplication } from "./application-assembly.js";
 import { feedItemRecord } from "./application-projection.js";
+import { feedArtifactPreviewHandler } from "./artifact-preview.js";
+import { FEED_CAPTURE_ARTIFACT_TYPE_ID } from "./identity.js";
 import { createFeedContentHandlers } from "./content-actions.js";
 import { actionClientOf, createRuntimeItemStaging, createRuntimeJudgmentTriggers, createRuntimeSceneRuntime } from "./runtime-judgments.js";
 import { createFeedInboxHandlers } from "./inbox-actions.js";
@@ -62,9 +64,8 @@ const WAKE_SENSITIVE = new Set([
 /**
  * Feed as a Plugin Runtime plugin, one instance per project (specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §11).
  * The application owns its runtime and demo facts. Its tables are the plugin's own library, its Inbox
- * entries are Attention's (`services.attention`), its links to Goals the Context Ledger's, what its out rules capture the 成果库's
- * (`services.artifacts.join`, in the same commit), its journal the project's, and its retained
- * bodies are read through the platform (`services.sourcePull.evidence`). Writes happen only inside `createFeedWriter`'s commit.
+ * entries are Attention's (`services.attention`), its links to Goals the Context Ledger's, what its out rules capture is kept
+ * as fixed versions after the commit (`services.fixedVersions`), its journal is the project's, and its retained bodies are read through the platform (`services.sourcePull.evidence`). Writes happen only inside `createFeedWriter`'s commit.
  */
 export function createFeedPlugin(): PluginDefinition {
   return { manifest: feedManifest,
@@ -73,14 +74,14 @@ export function createFeedPlugin(): PluginDefinition {
     // No start-time check of every declared permission: each platform service asks the permission service when it is used (batch 113 P3),
     // so a pull the person has not allowed (or turned off) is refused on its own and the rest of Feed runs.
     const projectId = context.project_id, services = context.services;
-    const database = services?.database, attention = services?.attention, contextLedger = services?.contextLedger, artifacts = services?.artifacts;
+    const database = services?.database, attention = services?.attention, contextLedger = services?.contextLedger, fixedVersions = services?.fixedVersions;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "Feed runs only inside a project", { text_key: "common.error.forbidden" });
-    if (!database || !attention || !contextLedger || !artifacts) throw new ActionError("actions.unredeemed", "Feed requires the partition database, attention, context ledger and artifacts", { text_key: "common.error.unavailable" });
+    if (!database || !attention || !contextLedger || !fixedVersions) throw new ActionError("actions.unredeemed", "Feed requires the partition database, attention, context ledger and fixed versions", { text_key: "common.error.unavailable" });
     // The capture scene's judgments, Home's and the Inbox's: the platform's scene client, judgment ledger and action directory.
     const scenes = services?.scenes, judgments = services?.judgments, directory = services?.actions?.directory;
     if (!scenes || !judgments || !directory) throw new ActionError("actions.unredeemed", "Feed requires scenes, judgments and the action directory", { text_key: "common.error.unavailable" });
     const judgmentServices = { scenes, judgments, directory };
-    const ports = createFeedRuntimePorts({ projectId, database, attention, contextLedger, artifacts });
+    const ports = createFeedRuntimePorts({ projectId, database, attention, contextLedger });
     const evidenceBodies = services?.sourcePull?.evidence;
     // A body that is gone, or that cannot be read, is unavailable and never makes the item unreadable; a call that is cancelled or no longer allowed fails.
     const hydrate: FeedHydrate = async item => {
@@ -101,7 +102,7 @@ export function createFeedPlugin(): PluginDefinition {
     assembled = feed;
     // Rebuild Feed's own `overview_rows` inside the same WAL commit that changes its scheduled pulls.
     ports.summarizeWith(transaction => writeFeedRunRows(overviewRows(transaction), feed, projectId, Date.now()));
-    const writer = createFeedWriter(database, ports, services.ui, application);
+    const writer = createFeedWriter(database, ports, services.ui, { feed: application, versions: fixedVersions });
     const syncDue = () => syncFeedDue(services?.due, feed, projectId);
     const commitSource = <T>(caller: ActionExecutionContext, operation: () => T) => writer.commit(caller, operation, syncDue);
     const sceneRuntime = createRuntimeSceneRuntime({ projectId, services: judgmentServices, feed, hydrate, staging, commit: (caller, body) => writer.commit(caller, body) });
@@ -183,6 +184,7 @@ export function createFeedPlugin(): PluginDefinition {
     const presentationRecords = feedPresentationRecords(ports.sql);
     const bindings: ActionHandlerBinding[] = [
       ...createFeedPresentationHandlers(projectId, presentationRecords, new SourcesModule(ports.sql).query),
+      feedArtifactPreviewHandler(versionUuid => fixedVersions.readJson(versionUuid, FEED_CAPTURE_ARTIFACT_TYPE_ID)),
       ...createFeedContentHandlers(feed, projectId, hydrate, subjects ? async (subject, caller) => (await resolveActionSubject(subjects, caller, subject)).context : undefined, sourceCategories),
       ...createFeedRunsHandlers(projectId, { feed: () => feed }), ...createFeedQueryHandlers(feed, projectId, { hydrate, authStatus: connector ? () => runtimeConnectorStatus(connector) : later("connection status"), linkedContext,
         stage: { sourceCatalog: connector ? () => feedSourceCatalog(connector) : noVocabulary, recommendations: sceneRuntime.selection.recommendations,
@@ -271,7 +273,7 @@ export function createFeedPlugin(): PluginDefinition {
         return {};
       },
       onEvent: (_event, delivery) => { delivery.beforeEffect(); watch.changed(); }, actions: [
-      ...feedPublicationHandlers(projectId, feed, writer, services.fixedVersions!),
+      ...feedPublicationHandlers(projectId, feed, writer, fixedVersions),
       ...writer.writing(FEED_PROJECT_ACTIONS.filter(definition => !own.has(idOf(definition))), mine.filter(binding => !own.has(idOf(binding))),
         capabilityId => { if (WAKE_SENSITIVE.has(capabilityId)) syncDue(); }),
       // These handlers use the same writer at each of their own commit points.

@@ -4,6 +4,7 @@ import {
   isFixedArtifact, objectOrMissing, type ActionDefinition, type ActionHandlerBinding,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
+import type { PluginArtifactClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePublishedKind, publishedCopyId } from "@molis-ai/molis-work-plugin-sdk";
 import { IMAGES_PLUGIN_ID, type ImageJob } from "./contract.js";
 import { imagesErrors } from "./error.js";
@@ -47,11 +48,19 @@ function checkedRecipe(value: Recipe) {
 
 const open = (job: ImageJob) => ({ surface: IMAGES_PLUGIN_ID, id: job.id, title: job.prompt });
 
-export function bindImagePublications(service: ImagesService, projectId: string, fixed: PluginFixedVersionsClient): ActionHandlerBinding[] {
+export function bindImagePublications(service: ImagesService, projectId: string, fixed: PluginFixedVersionsClient,
+  artifacts: Pick<PluginArtifactClient, "read" | "content">): ActionHandlerBinding[] {
+  // A picture Images fixed is read from its own store. One restored from a work-assets bundle is kept by the 成果库 as bytes (batch 111-3b), and
+  // Images reads it there (`artifact:read`), as the version it produced.
   const readPicture = async (uuid: string) => {
-    const handle = fixed.open(uuid);
-    const bytes = await handle.bytes();
-    return checkedImage(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), handle.info.media_type);
+    if (fixed.get(uuid)) {
+      const handle = fixed.open(uuid);
+      const bytes = await handle.bytes();
+      return checkedImage(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), handle.info.media_type);
+    }
+    const record = artifacts.read({ version_uuid: uuid }), bytes = await artifacts.content({ version_uuid: uuid });
+    if (!record || !(bytes instanceof Uint8Array)) throw new ActionError("actions.input_invalid", "Expected fixed image bytes", { text_key: "images.error.fixed-version-required" });
+    return checkedImage(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), "media_type" in record ? record.media_type : "");
   };
   const picture = (value: unknown): ReturnType<typeof checkedImage> => {
     if (!value || typeof value !== "object" || !("bytes" in value) || !Buffer.isBuffer(value.bytes))

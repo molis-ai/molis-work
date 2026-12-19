@@ -3,17 +3,18 @@ import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
+import { keepCodingReport } from "./fixtures/coding-kept-report.js";
+import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { codingResultDocument } from "@molis-ai/molis-work-plugin-coding/contract";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import type { PluginActionClient, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pinnedArtifact } from "./fixtures/artifacts.js";
-import { installProducers } from "./fixtures/installed-producers.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { person } from "./fixtures/home-runtime.js";
 import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 /**
@@ -27,17 +28,12 @@ const OWNER = "web-user";
 const shelfPermission = shelfManifest.permissions.filter(row => row.permission === "artifact:read").map(({ reason_text: _shelfWords, ...row }) => ({ ...row, reason: "读取成果" }));
 const refused = (code: string) => (error: unknown) => { assert.equal((error as { code?: string }).code, code); return true; };
 
+/** Coding keeps a fixed report as it does when the person saves one; its first use starts it in the project. */
 async function seed(home: TestHome, project: TestProject) {
-  return home.host.withProject(project.reference, owner => {
-    const release = installProducers(owner.store.db, { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", artifact_types: ["coding.report.v1"] });
-    try {
-      const { artifact } = owner.artifacts.commands.registerVersion({ ...pinnedArtifact("已固定的原报告"), project_id: project.project_id, actor_id: OWNER, artifact_id: "coding-report:session-a:run-1", version: 1,
-        artifact_type_id: "coding.report.v1", schema_version: 1,
-        producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
-        content: { kind: "inline", payload: { title: "已固定的原报告", run_id: "run-1", source: { session_id: "session-a" }, body_markdown: BODY } } });
-      return { version_uuid: artifact.version_uuid };
-    } finally { release(); }
-  });
+  const list = codingManifest.actions!.find(action => action.capability_id === "coding.reports.list")!;
+  await home.host.actionClient(project.reference).invoke(person([...list.action.permissions], project.project_id), list, {});
+  return keepCodingReport(home.home, project.project_id, () => home.host.permissions?.service,
+    { session_id: "session-a", run_id: "run-1", title: "已固定的原报告", body_markdown: BODY }, { owner: OWNER });
 }
 
 /** A plugin installed in the project through the real executor, with the declaration and grants given, and the action client the platform bound for it. */

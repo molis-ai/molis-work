@@ -1,4 +1,4 @@
-import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { ARTIFACT_REFERENCE_SCHEMA, type FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { bindActionHandler, type ActionCallContext, type ActionHandlerBinding, type ActionMetadata, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE, CODING_CHANGESET_TYPE, parseCodingChangeSet, type TextDiff } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -43,7 +43,7 @@ export const diffActions = {
 export const DIFF_ACTIONS = Object.values(diffActions);
 export function diffActionHandlers(context: PluginStartContext): ActionHandlerBinding[] {
   return [
-    bindActionHandler(diffActions.state, (input, caller) => stateFor(caller, readState(context, input))),
+    bindActionHandler(diffActions.state, async (input, caller) => stateFor(caller, await readState(context, input))),
     bindActionHandler(diffActions.compare, ({ before, after }) => compareTexts(before, after)),
   ];
 }
@@ -52,15 +52,27 @@ function stateFor(caller: ActionCallContext, view: DiffView): DiffState {
   const { display: _display, ...facts } = view;
   return { view: facts };
 }
-function readState(context: PluginStartContext, input: InferActionInput<typeof stateInput>): DiffView {
+/**
+ * A fixed version's content: a process item carries it in its record; a 成果's record holds none (its owner keeps the body, or the 成果库 does,
+ * batch 111-3b), so it is read for this call through `services.artifacts.content`, under the same checks as the record.
+ */
+async function contentOf(context: PluginStartContext, record: FixedVersionRecord): Promise<unknown> {
+  if (!("origin" in record)) return record.payload;
+  const artifacts = context.services?.artifacts;
+  if (!artifacts) throw diffErrors.invalid("Artifact content is unavailable", { key: "diff.error.choose-change" });
+  return await artifacts.content({ version_uuid: record.version_uuid });
+}
+
+async function readState(context: PluginStartContext, input: InferActionInput<typeof stateInput>): Promise<DiffView> {
   if (input.reference) {
     try {
       const record = context.services?.artifacts?.read(input.reference);
       if (!record || ![DIFF_CHANGESET_TYPE, CODING_CHANGESET_TYPE].includes(record.artifact_type_id) || record.schema_version !== (record.artifact_type_id === DIFF_CHANGESET_TYPE ? DIFF_CHANGESET_SCHEMA_VERSION : 1)
         || record.availability !== "available" || record.lifecycle_state !== "active") throw diffErrors.invalid("Pinned diff is unavailable or incompatible", { key: "diff.error.choose-change" });
-      if (record.artifact_type_id === CODING_CHANGESET_TYPE) return compareRunChangeSet({ content: parseCodingChangeSet(record.payload),
+      const content = await contentOf(context, record);
+      if (record.artifact_type_id === CODING_CHANGESET_TYPE) return compareRunChangeSet({ content: parseCodingChangeSet(content),
         source_plugin_id: record.producer_plugin_id, content_version: record.version }, undefined, input.change_index ?? 0);
-      return compareChangeSet({ content: record.payload, source_plugin_id: record.producer_plugin_id, content_version: record.version });
+      return compareChangeSet({ content, source_plugin_id: record.producer_plugin_id, content_version: record.version });
     } catch { throw diffErrors.invalid("Cannot read the pinned diff", { key: "diff.error.choose-change" }); }
   }
   const inputs = context.services?.inputs;
@@ -68,19 +80,19 @@ function readState(context: PluginStartContext, input: InferActionInput<typeof s
     try {
       const record = inputs.read("changeset");
       if (!record || record.availability !== "available") return emptyDiff("change-set");
-      return compareRunChangeSet({ content: parseCodingChangeSet(record.payload), source_plugin_id: record.producer_plugin_id, content_version: record.version }, undefined, input.change_index ?? 0);
+      return compareRunChangeSet({ content: parseCodingChangeSet(await contentOf(context, record)), source_plugin_id: record.producer_plugin_id, content_version: record.version }, undefined, input.change_index ?? 0);
     } catch { throw diffErrors.invalid("Cannot read the pinned run changes", { key: "diff.error.keep-conversation" }); }
   }
   if (inputs?.selectedGroup() === "git-change-set") {
     try {
       const record = inputs.read("git-changeset");
       if (!record || record.availability !== "available" || record.lifecycle_state !== "active") return emptyDiff("git-change-set");
-      return compareChangeSet({ content: record.payload, source_plugin_id: record.producer_plugin_id, content_version: record.version });
+      return compareChangeSet({ content: await contentOf(context, record), source_plugin_id: record.producer_plugin_id, content_version: record.version });
     } catch { throw diffErrors.invalid("Cannot read the pinned Git changes", { key: "diff.error.choose-change" }); }
   }
   if (inputs?.selectedGroup() !== "snapshots") return chooseSnapshots();
-  const records = [inputs.read("before"), inputs.read("after")];
-  return compareSnapshots(records.filter(record => record?.availability === "available").map(record => ({
-    content: record!.payload, source_plugin_id: record!.producer_plugin_id, content_version: record!.version,
-  })));
+  const records = [inputs.read("before"), inputs.read("after")].filter(record => record?.availability === "available");
+  return compareSnapshots(await Promise.all(records.map(async record => ({
+    content: await contentOf(context, record!), source_plugin_id: record!.producer_plugin_id, content_version: record!.version,
+  }))));
 }

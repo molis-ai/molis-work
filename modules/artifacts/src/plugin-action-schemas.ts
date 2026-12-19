@@ -16,11 +16,14 @@ const fixedFields = { version_uuid: uuid, artifact_id: id, version, project_id: 
   availability: { enum: ["available", "unavailable"] }, unavailable_reason: nullable(text), lifecycle_state: { enum: ["active", "archived"] },
   supersedes_version: nullable(version), created_by: id, created_at: text, archived_at: nullable(text), archived_by: nullable(text) } as const;
 /** Where a 成果 came from: a pinned work object or an imported file (artifact-positioning A1). */
-export const origin = { oneOf: [
+const origin = { oneOf: [
   object({ kind: { const: "pinned" }, subject: object({ kind: id, id }), revision: id }),
   object({ kind: { const: "imported" }, file_name: id }),
 ] } as const;
 /** A process item (A2): exchange data between plugins, without a place in the 成果库. */
 export const processRecord = object(fixedFields);
-/** A 成果: what people keep and cite, with its origin, title, media type and the process items it came from. */
-export const record = object({ ...fixedFields, origin, title: id, media_type: id, trace: array(reference) });
+/**
+ * A 成果: what people keep and cite, with its origin, title, media type and the process items it came from. Its row is a reference to its body
+ * (batch 111-3b); `payload` holds that body only where one version was read with it.
+ */
+export const record = object({ ...fixedFields, content_kind: { const: "reference" }, origin, title: id, media_type: id, trace: array(reference) });

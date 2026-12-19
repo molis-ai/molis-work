@@ -1,6 +1,6 @@
 {
   "revision": "bb7ae2d5218d58a5cda4dbfdba24c8f8198e15ad",
-  "generatedAt": "2026-12-19T20:12:31Z",
+  "generatedAt": "2026-12-19T20:14:44Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -5218,26 +5218,14 @@
       "group": "active",
       "prs": [
         "3514",
-        "3499",
-        "3504",
-        "3506",
-        "3508",
-        "3509",
-        "3511",
-        "3512"
+        "3516"
       ],
       "openPrs": [
-        "3499",
-        "3504",
-        "3506",
-        "3508",
-        "3509",
-        "3511",
-        "3512"
+        "3516"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3499 lane/91b-3-form、#3504 lane/91b-3-dataset、#3506 lane/91b-3-ppt、#3508 lane/91b-3-images、#3509 lane/91b-3-lingguang、#3511 lane/91b-3-jelly、#3512 lane/91b-3-diff。此前八个插件打磨一起合入；余下 Cognia、Git 先出可点的样稿",
+      "note": "开放 PR：#3516 fix/91b-3-base-sheet-and-readonly。此前八个插件打磨一起合入；余下 Cognia、Git 先出可点的样稿",
       "waiting": [],
       "partial": [],
       "externalPrereqs": [],

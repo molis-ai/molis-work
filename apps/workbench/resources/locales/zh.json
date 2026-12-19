@@ -2572,6 +2572,8 @@
     "workbench.personal-tasks.another-plugin": "其他插件",
     "workbench.import.importing-count-name-recognizing-text-takes-moment": "正在导入 {at} / {count}：{name}（识别文字要一会儿）",
     "workbench.import.warning-media-original-only": "音视频只保存原件，不转写正文。AI 助理只能看到它的文件名。",
+    "workbench.settings-assistant.execution-reminders": "执行提醒",
+    "workbench.settings-assistant.execution-reminders-invalid": "执行提醒的设置不完整或数值超出范围。",
     "workbench.settings-assistant.report-schedule": "个人报告安排",
     "workbench.settings-assistant.report-effect": "选择准备时间。自动生成报告需单独委托。",
     "workbench.settings-assistant.report-enabled": "使用这个报告安排",

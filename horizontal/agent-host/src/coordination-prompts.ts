@@ -40,8 +40,16 @@ export const REJECTED_EDIT = internalPrompt("system:agent-host", "review.revise"
 export const CHECKPOINT = internalPrompt("system:agent-host", "checkpoint-rewind",
   "These Host records concern manual file rewinds outside the model round. The original edit still happened if the original tool receipt says wrote or edited. A restored file has its pre-edit contents. A failed rewind may have changed files. Never repeat an unknown operation automatically. A rejected or cancelled rewind does not reject the original edit. Re-read current files before continuing and recheck previous conclusions. Rewinds only cover listed files. Command, MCP and network effects remain.");
 
+/**
+ * The platform's execution reminders (62-4B-1f): appended at the conversation's tail as the Host's own input, never in the system
+ * part, each from facts the Host recorded itself. Every body says first that it is the platform's, not the person's.
+ */
+export const LIVING_DOCUMENT = internalPrompt("system:agent-host", "reminder.living-document",
+  "Platform notice, not from the person. The file named in the data below grew only by appending on each of its last writes (how many, and its size now in bytes, are there too). If it is a working note or plan you keep, rewrite it in place to what holds now and drop superseded parts; its history stays in the Host's records. If it is ordinary content, ignore this.");
+
 export const COORDINATION_PROMPTS = [
   BOARD_IDS, BOARD_FOCUS, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, GOAL_OPEN, GOAL_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, CHECKPOINT,
+  LIVING_DOCUMENT,
 ];
 
 export function hostNote(prompt: OwnedPrompt, data: unknown) {

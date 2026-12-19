@@ -1,5 +1,6 @@
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import { isModelIdleMinutes } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { isAgentExecutionReminders, type AgentExecutionReminders } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { assistantErrors } from "./assistant-errors.js";
 
 export const LOOKBACK_KEY = "assistant.lookback";
@@ -17,5 +18,10 @@ export function lookbackHours(value: JsonValue): number {
 
 export function modelIdleMinutes(value: unknown): number {
   if (!isModelIdleMinutes(value)) throw assistantErrors.setting_invalid("Invalid model idle timeout", { key: "workbench.settings-assistant.model-idle-invalid" });
+  return value;
+}
+
+export function executionReminders(value: unknown): AgentExecutionReminders {
+  if (!isAgentExecutionReminders(value)) throw assistantErrors.setting_invalid("Invalid execution reminder switches", { key: "workbench.settings-assistant.execution-reminders-invalid" });
   return value;
 }

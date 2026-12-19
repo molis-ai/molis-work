@@ -2,6 +2,7 @@ import { beforeSendFailure, questionDraft, savedDraft } from "./assistant/drafts
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantTaskPage } from "./assistant/subtask-entry.js";
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import { isAgentPeerNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantSubtaskBinding, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { codeOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { needsReceiptCheck, requireSendReceipt } from "./assistant/receipts.js";
@@ -154,7 +155,8 @@ export function assistantWorkSubtaskSource(api: AssistantSubtaskRequest, storage
           ...round.trigger === "subtask-update" ? [] : [
             { id: `${round.run_id}:input`, role: round.written_by === "host" ? "notice" as const : "user" as const, content: { text: round.text } },
           ],
-          ...round.turns.filter(turn => turn.kind !== "user" || turn.steer).map(turn => ({ id: `${round.run_id}:${turn.turn_id}`, role: turn.kind === "user" ? "user" as const : turn.kind === "assistant" ? "assistant" as const : "notice" as const, content: { text: turn.steer?.original?.text ?? (turn.kind === "notice" && !turn.text && turn.notice ? t.text(NOTICE_WORD[turn.notice]) : turn.text) }, ...(turn.steer ? { receipt: t.text(RECEIPT_WORD[turn.steer.state]) } : {}) })),
+          // The platform's own notices (62-4B-1f) carry facts, not words, and are not worded here yet: they are left out.
+          ...round.turns.filter(turn => (turn.kind !== "user" || turn.steer) && (turn.notice === undefined || isAgentPeerNotice(turn.notice))).map(turn => ({ id: `${round.run_id}:${turn.turn_id}`, role: turn.kind === "user" ? "user" as const : turn.kind === "assistant" ? "assistant" as const : "notice" as const, content: { text: turn.steer?.original?.text ?? (turn.kind === "notice" && !turn.text && isAgentPeerNotice(turn.notice) ? t.text(NOTICE_WORD[turn.notice]) : turn.text) }, ...(turn.steer ? { receipt: t.text(RECEIPT_WORD[turn.steer.state]) } : {}) })),
         ]),
         children: original.delegated?.map(child => ({ target: JSON.stringify(["work", child.work_id]), title: child.title })),
         details: [

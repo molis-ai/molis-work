@@ -1,17 +1,28 @@
 import { resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { COORDINATION_PROMPTS, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentRunView, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AgentReviewQueue, COORDINATION_PROMPTS, createPrologueNodeAdapter, modelDispatch } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentRunRef, AgentRunView, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { DEFAULT_AGENT_EXECUTION_REMINDERS, type AgentExecutionReminders } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { compactionAnswer, compactionPath } from "./fixtures/compaction.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 type SystemBlock = { type: string; text: string; cache_control?: unknown };
+
+const until = async <T>(read: () => Promise<T | undefined>, ms = 15_000): Promise<T> => {
+  for (const deadline = Date.now() + ms; ;) {
+    const value = await read();
+    if (value) return value;
+    if (Date.now() > deadline) throw new Error("timed out");
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+};
 
 /**
  * Decision 92 ⑤ (KV-cache prefix, skills/molis-prologue-ai/SKILL.md): what changes from round to round rides at the tail of the
@@ -126,4 +137,113 @@ test("62-4B-1f: the board as a round starts on it rides that round's dynamic tai
   assert.deepEqual(board.tasks[1]!.after, [board.tasks[0]!.id]);
   assert.ok(opening.endsWith(japanese), "the round's own reply language still closes the dynamic part");
   assert.ok(opening.indexOf(focus.body) < opening.indexOf(japanese));
+});
+
+type Wire = { system: SystemBlock[]; messages: Array<{ role: string; content: string | Array<{ type: string; text?: string; id?: string; tool_use_id?: string }> }> };
+
+/**
+ * 62-4B-1f: the platform's execution reminders go in only at the conversation's tail, as the Host's own input after the tool result
+ * that set them off, never into the system part; with the switches off there are none, and the system part is the same bytes either
+ * way (the runtime's `prefixHash` included). The run view shows a reminder by its facts, not by the words the model read.
+ */
+test("62-4B-1f: a reminder rides the conversation's tail after the write that set it off, never the system part; switched off there is none and the system part does not change", { timeout: 30_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "reminder-prefix-")), project = join(home, "project");
+  await mkdir(project);
+  const requests: Wire[] = [], prefixes: string[] = [], selected = new Set<string>(), compactions: string[] = [];
+  let switches: AgentExecutionReminders = { ...DEFAULT_AGENT_EXECUTION_REMINDERS, living_document: { enabled: true, appends: 2, min_bytes: 1 } };
+  const current = { ref: undefined as AgentRunRef | undefined, calls: 0, file: "" };
+  // The file grows by appending three times; the runtime has each write read the file first.
+  const write = (text: string) => cogniaScriptedResponse({ name: "write", input: { path: current.file, text } });
+  const read = () => cogniaScriptedResponse({ name: "read", input: { path: current.file } });
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    // The round's context is compacted along the way: what each compaction is given is kept apart.
+    if (compactionPath(body)) { compactions.push(JSON.stringify(body)); return cogniaModelResponse(compactionAnswer(body)!); }
+    requests.push(body);
+    switch (++current.calls) {
+      case 1: return write("one\n");
+      case 2: case 4: return read();
+      case 3: return write("one\ntwo\n");
+      case 5: return write("one\ntwo\nthree\n");
+      case 6: {
+        // The note is handed over while this call is answered; one more call makes sure it reaches the model.
+        if (switches.living_document.enabled) await until(async () => (await adapter.read(current.ref!)).turns.some(turn => turn.notice === "execution-reminder"));
+        return read();
+      }
+      default: return cogniaModelResponse("Done.");
+    }
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, reviewQueue: queue,
+    app: { appId: "0b7c5f0e-9a43-4d55-a3d1-6f0f6c8e2a91", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), executionReminders: () => switches,
+    observeRun: () => ({ record: fact => { const hash = fact.detail?.prompt_prefix_hash; if (fact.fact === "agent.model_request" && typeof hash === "string") prefixes.push(hash); } }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort" }), resolveCredential: () => "fixture-only" });
+  t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
+  // The person approves every write the round asks for.
+  let approving = true;
+  void (async () => {
+    while (approving) {
+      for (const review of queue.list("board", "pending")) await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "owner" }).catch(() => undefined);
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  })();
+  t.after(() => { approving = false; });
+  const owner = { project_id: "board", plugin_id: "fixture", install_id: "install", actor_id: "owner", directory: { canonical_path: project, realpath_verified: true } };
+  const round = async (file: string): Promise<{ view: AgentRunView; calls: Wire[] }> => {
+    // Each round in a conversation of its own, so the second does not replay the first one's reminder as history.
+    const session = await adapter.createSession({ ...owner, title: file });
+    const from = requests.length;
+    Object.assign(current, { calls: 0, file });
+    const role: NonNullable<AgentStartRequest["role"]> = { role_id: "writer", execution: "text-edit", host_tools: ["read-file", "write"], prompts: [
+      resolvedPrompt("base", "You keep the notes the person asks for.", { layer: "base" }),
+      resolvedPrompt("guidance", "Project guidance: notes stay short.", { layer: "project" }),
+      { ...resolvedPrompt("reply-language", "Reply in English."), position: "round_tail" }],
+      compaction: { above_tokens: 400, prompt: resolvedPrompt("compact", "Keep what the round still needs.", { layer: "base" }) } };
+    // The Host's dispatch, as a round started through it has one: it is told which registered prompts each call used.
+    const handle = await adapter.start({ ...owner, session, role_id: "writer", task: `Keep ${file}`, role },
+      { beforeDispatch: modelDispatch(() => undefined, () => undefined, prompt => { selected.add(`${file}:${prompt.prompt_id}`); return undefined; }) });
+    current.ref = handle.ref;
+    const view = await until(async () => { const read = await adapter.read(handle.ref); return ["completed", "failed", "cancelled", "stopped"].includes(read.phase) ? read : undefined; });
+    return { view, calls: requests.slice(from) };
+  };
+  const on = await round("notes.md");
+  assert.equal(on.view.phase, "completed", on.view.stop_reason);
+  switches = { scope: false, macro: false, repeat_notice: true, living_document: { enabled: false, appends: 2, min_bytes: 1 } };
+  const off = await round("other.md");
+  assert.equal(off.view.phase, "completed", off.view.stop_reason);
+  assert.equal(on.calls.length, 7);
+  assert.equal(off.calls.length, 7);
+
+  const living = COORDINATION_PROMPTS.find(prompt => prompt.prompt_id === "reminder.living-document")!;
+  for (const call of requests) {
+    assert.deepEqual(call.system, requests[0]!.system, "the system part is the same bytes in every call, reminders on or off");
+    assert.ok(!JSON.stringify(call.system).includes(living.body), "never in the system part");
+  }
+  for (const deadline = Date.now() + 5_000; prefixes.length < requests.length && Date.now() < deadline;) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(new Set(prefixes).size, 1, "the runtime's static prefix is the same every time");
+
+  // On: the reminder reached the model once, as the platform's note at the tail, after the write's tool result that set it off.
+  const reminded = on.calls.filter(call => JSON.stringify(call.messages).includes(living.body.slice(0, 40)));
+  assert.deepEqual(reminded.map(call => on.calls.indexOf(call)), [6], "only the call after the note was handed over carries it");
+  const messages = reminded[0]!.messages, at = (match: (text: string) => boolean) => messages.findIndex(message => match(JSON.stringify(message)));
+  const wrote = at(text => text.includes("tool_use") && text.includes("one\\ntwo\\nthree\\n"));
+  const noted = at(text => text.includes(living.body.slice(0, 40)));
+  assert.ok(wrote >= 0 && noted > wrote + 1, "after the tool result of the write that set it off");
+  assert.ok(JSON.stringify(messages[noted]).includes("[app note, not the person's words]"), "labelled as the app's note, not the person's words");
+  const turn = on.view.turns.find(one => one.notice === "execution-reminder");
+  assert.deepEqual([turn?.kind, turn?.text, turn?.reminder], ["notice", "", { kind: "living-document", path: "notes.md", bytes: 14, appends: 2 }]);
+  assert.deepEqual(on.view.frozen.execution_reminders, { ...DEFAULT_AGENT_EXECUTION_REMINDERS, living_document: { enabled: true, appends: 2, min_bytes: 1 } });
+
+  assert.ok(selected.has("notes.md:reminder.living-document"), "the call that carried it used the registered prompt");
+  // What compaction is given labels the reminder as the app's note, never as the person's words.
+  const opening = living.body.slice(0, 40), labelled = JSON.stringify(`[app note, not the person's words]\n{"text":"${opening}`).slice(1, -1);
+  const carried = compactions.filter(text => text.includes(opening));
+  assert.ok(carried.length, "a compaction after the note was read was given it");
+  for (const text of carried) assert.equal(text.split(labelled).length, text.split(opening).length, "every time as the app's note");
+
+  // Off: the same writes, and no reminder at all.
+  assert.ok(off.calls.every(call => !JSON.stringify(call.messages).includes(living.body.slice(0, 40))));
+  assert.ok(!off.view.turns.some(one => one.notice === "execution-reminder"));
+  assert.equal(off.view.frozen.execution_reminders?.living_document.enabled, false);
+  assert.ok(![...selected].some(use => use.startsWith("other.md:reminder.")));
 });

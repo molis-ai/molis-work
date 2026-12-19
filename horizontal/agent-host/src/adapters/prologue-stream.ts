@@ -42,7 +42,10 @@ export type PrologueControlState = AgentControlState;
 /** The event shapes this projection reads. Anything else is left alone. */
 export type PrologueEvent =
   | Extract<ModelEvent, { type: "skill-invoked" }>
-  | { type: "prompt"; role: "system" | "user"; text: string; steerId?: string; source?: "person" | "app" | "peer"; acceptedAtMs?: number; injection?: import("@prologue/sdk").ExactRef<"envelope">; carried?: Extract<ModelEvent, { type: "prompt" }>["carried"]; notice?: AgentTurnView["notice"]; reportedChild?: string; selfUpdate?: true }
+  | { type: "prompt"; role: "system" | "user"; text: string; steerId?: string; key?: string; source?: "person" | "app" | "peer"; acceptedAtMs?: number; injection?: import("@prologue/sdk").ExactRef<"envelope">; carried?: Extract<ModelEvent, { type: "prompt" }>["carried"]; notice?: AgentTurnView["notice"]; reportedChild?: string; selfUpdate?: true;
+      /** Set by the Host's own projection of a platform reminder (prologue-execution-reminders.ts), never by the runtime. */
+      reminder?: AgentTurnView["reminder"] }
+  | Extract<ModelEvent, { type: "repeat-noticed" }>
   | { type: "text-delta"; text: string }
   | { type: "reasoning-delta"; text: string }
   | { type: "tool-call"; call: { id: string; name: string; input?: Record<string, unknown> } }
@@ -636,7 +639,9 @@ const childCallId = (id: string) => `subagent-${id}`;
 
 function applyPrompt(state: PrologueStreamState, event: PrologueEvent, at: string | null): boolean {
   const prompt = event as Extract<PrologueEvent, { type: "prompt" }>;
-  if (prompt.text === "" && !(prompt.source === "peer" && prompt.notice)) return false;
+  // A platform reminder is shown by which one it is and its facts, never by the wording the model read (62-4B-1f).
+  const reminder = prompt.source === "app" && !prompt.text && prompt.notice === "execution-reminder" && prompt.reminder ? prompt.reminder : undefined;
+  if (prompt.text === "" && !(prompt.source === "peer" && prompt.notice) && !reminder) return false;
   closeStreaming(state);
   const report = prompt.source === "peer" && prompt.reportedChild && childCallId(prompt.reportedChild);
   state.turns.push({
@@ -645,10 +650,26 @@ function applyPrompt(state: PrologueStreamState, event: PrologueEvent, at: strin
     kind: prompt.role === "system" ? "system" : prompt.source === "app" || prompt.source === "peer" ? "notice" : "user",
     text: prompt.text,
     ...(prompt.source === "peer" && !prompt.text && prompt.notice ? { notice: prompt.notice, ...(prompt.selfUpdate ? { self_update: true as const } : {}) } : {}),
+    ...(reminder ? { notice: "execution-reminder" as const, reminder: structuredClone(reminder) } : {}),
     at,
     sequence: state.next_sequence++,
     ...steerOf(prompt.role, prompt.steerId),
   });
+  return true;
+}
+
+const REPEAT_KINDS: ReadonlySet<string> = new Set(["repeated-errors", "repeated-calls", "repeated-text"]);
+
+/**
+ * The runtime noted that the round keeps repeating itself (its own `repeat-noticed`, `config.agent.repeatNotice`): the model already
+ * read the runtime's note, so the platform adds none; the run view keeps what repeated and how often, for a page to say so (62-4B-1f).
+ */
+function applyRepeatNoticed(state: PrologueStreamState, event: PrologueEvent, at: string | null): boolean {
+  const noticed = event as Extract<PrologueEvent, { type: "repeat-noticed" }>;
+  if (!REPEAT_KINDS.has(noticed.kind) || !Number.isSafeInteger(noticed.count) || noticed.count < 1) return false;
+  closeStreaming(state);
+  state.turns.push({ turn_id: `repeat-${state.turns.length + 1}`, kind: "notice", text: "", notice: "repeat",
+    repeat: { kind: noticed.kind, count: noticed.count }, at, sequence: state.next_sequence++ });
   return true;
 }
 
@@ -823,6 +844,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   "subagent-started": applySubagent,
   "subagent-ended": applySubagent,
   prompt: applyPrompt,
+  "repeat-noticed": applyRepeatNoticed,
   "reasoning-delta": applyReasoningDelta,
   "text-delta": applyTextDelta,
   "command-receipt": applyCommandReceipt,

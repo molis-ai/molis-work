@@ -405,6 +405,11 @@ interface AgentFrozenStartFields {
   /** The language the round was told to reply in (`AgentStartAuthority.reply_language`); absent when it was told none. */
   reply_locale?: UiLanguageTag;
   /**
+   * The person's execution reminder switches as this round started on them (`agent.execution_reminders`, 62-4B-1f): `repeat_notice` as
+   * the runtime holds it since the Home started it. Absent on a round the runtime started without them.
+   */
+  execution_reminders?: import("./agent-execution-reminders.js").AgentExecutionReminders;
+  /**
    * The repository's own instruction files this round was given, written once after it started from what the runtime packed
    * (specs/coding-harness-optimization/batch12-design.md §3.6): whether the Host trusted the project, and each file's path, the
    * packed length, whether it was cut, and the hash of the packed text. Absent on a round without a directory, on a round from

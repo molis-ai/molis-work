@@ -33,6 +33,8 @@ import { isTerminalAgentPhase, agentTextMaterialContent, type AgentFrozenStart }
 import { agentErrors } from "../errors.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 import { projectPeerNotice } from "./prologue-peer-notices.js";
+import { executionReminders, projectReminder, remindersOn } from "./prologue-execution-reminders.js";
+import { DEFAULT_AGENT_EXECUTION_REMINDERS, isAgentExecutionReminders } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { bindRoundTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
@@ -114,6 +116,8 @@ export interface RunDeps {
   readonly delegations: WorkDelegationStore;
   /** A round's large tool outputs go back to the pool a while after the round ends. */
   readonly roundResources: RoundResourceExpiry;
+  /** The runtime's own repeat notices, as the person's switch stood when the Home started the runtime; absent: the runtime's default (on). */
+  readonly repeatNotice?: boolean;
 }
 
 type Started = Awaited<ReturnType<Runtime["startAgentRun"]>>;
@@ -492,7 +496,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
       parent_run: { session_id: observed.parentSession.id, run_id: observed.parentRun.id },
       attempts: [{ started_at: new Date().toISOString(), task: caller, run_id: childRun.run_id, ...(granted ? { root_ref: granted.rootRef } : {}),
         frozen: { ...input.provenance.frozen, role_id: role.role_id, execution: role.execution,
-          subagent_workspaces: undefined, character: undefined, compaction: undefined, execution_plan: undefined,
+          subagent_workspaces: undefined, character: undefined, compaction: undefined, execution_plan: undefined, execution_reminders: undefined,
           directory: granted ? { canonical_path: granted.path, realpath_verified: true } : undefined,
           host_tools: [...role.host_tools], text_materials: (children.materials.get(role)?.materials ?? []).map(
             ({ material_id, title, delivery }) => ({ material_id, title, delivery })), skills: [], mcp_tools: [], mcp_sources: [], budget: null,
@@ -745,6 +749,8 @@ interface RoundLifecycle {
    */
   readonly stoppedByPerson?: () => void;
   readonly onSettled?: () => void;
+  /** The platform's execution reminders for this round (62-4B-1f); absent when every one is off or the round has no directory. */
+  readonly reminders?: ReturnType<typeof executionReminders>;
 }
 
 /** Single internal lifecycle observer for one round: repair-limit stop, command receipts, and idempotent terminal cleanup. */
@@ -778,6 +784,8 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     }
     void at.extensions?.close().catch(() => undefined);
     void at.codeIntelligence?.close().catch(() => undefined);
+    // Nothing more is computed for the round, and its reminders it never read are taken back (62-4B-1f).
+    void at.reminders?.dispose().catch(() => undefined);
     at.work?.release();
     at.onSettled?.();
     void deps.roundResources.expire(outputs).catch(() => undefined);
@@ -792,6 +800,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
       at.compactionConnection.pending = undefined;
     }
     observeSupplement(event);
+    at.reminders?.observe(event);
     if (event.type === "tool-result" && event.resourceRef) outputs.push(event.resourceRef);
     if (event.type === "command-receipt") {
       const events = deps.state.commandEvents.get(started.run.ref.id) ?? [];
@@ -815,6 +824,35 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     },
     isSettled: () => settled,
   };
+}
+
+/**
+ * The platform's execution reminders of a round that works in a directory (62-4B-1f): each step asks the round, as it is registered
+ * now, whether it may still act; a note goes in at the conversation's tail through the round's own supplement channel; a note it
+ * never read is taken back from the round, or from the session's queue once the round has ended.
+ */
+function roundReminders(deps: RunDeps, input: PrologueStartInput, switches: NonNullable<PrologueStartInput["provenance"]["frozen"]["execution_reminders"]>,
+  started: Started, session: Session, root: { ref: ExactRef<"authorized-root"> }) {
+  const runId = started.run.ref.id;
+  const active = () => {
+    const registered = deps.state.activeRuns.get(runId);
+    if (!registered?.live()) throw agentErrors.review_not_permitted("Run is stopping", { key: "workbench.prologue.error.round-stopping" });
+    return registered;
+  };
+  return executionReminders({
+    switches,
+    assertCurrent: () => { active().assertAuthority(); },
+    readIndex: () => deps.index.read(input.session_id),
+    updateIndex: change => deps.index.update(input.session_id, change),
+    readBytes: (path, offset, length) => deps.effects.host.readBytes({ rootRef: root.ref, path, offset, length }),
+    steer: (text, prompt, reminder) => active().steer(text, prompt, reminder),
+    withdraw: async steerId => {
+      if ((await started.control.withdrawSteer(steerId)).outcome !== "not-found") return;
+      await session.withdrawQueuedInput(steerId).catch((error: unknown) => {
+        if ((error as { code?: string }).code !== "SESSION_INPUT_NOT_QUEUED") throw error;
+      });
+    },
+  });
 }
 
 /** The run and its controls as the adapter sees them; stopping saves the person's intent before the SDK stops the run. */
@@ -843,7 +881,7 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
           } else if (event.type === "failed" && event.error.code === "MODEL_NETWORK_FAILED" && at.idleRun() === started.run.ref.id) {
             listener({ ...event, error: { ...event.error, stop_category: "model-idle" } });
           } else {
-            listener(projectPeerNotice(deps.runtime, at.session.ref, event));
+            listener(projectReminder(deps.index, input.session_id, projectPeerNotice(deps.runtime, at.session.ref, event)));
           }
         }),
       cancel: () => {
@@ -948,6 +986,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
   const idleMinutes = input.provenance.frozen.budget?.max_duration_ms === undefined
     ? deps.options.modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined;
   if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
+  // The person's execution reminder switches, read once for the round and kept with it; repeat notices as the runtime holds them (62-4B-1f).
+  const switches = deps.options.executionReminders?.() ?? DEFAULT_AGENT_EXECUTION_REMINDERS;
+  if (!isAgentExecutionReminders(switches)) throw new RangeError("Invalid executionReminders");
+  input.provenance.frozen.execution_reminders = { ...structuredClone(switches), repeat_notice: deps.repeatNotice ?? DEFAULT_AGENT_EXECUTION_REMINDERS.repeat_notice };
   const ref = state.sessions.get(input.session_id);
   const stopping: { current: Promise<void> | undefined } = { current: undefined };
   const runDone = new AbortController();
@@ -1195,7 +1237,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     accepted = started;
     if (revoked) throw agentErrors.review_not_permitted("Run authority revoked", { key: "workbench.prologue.error.run-revoked" });
     work?.accept(started.run);
-    lifecycle = watchRoundLifecycle(deps, input, { started, session, compactionConnection, projectDirectory: materials.projectDirectory, attemptIndex, actionController, surface, stepBoard: materials.stepBoard, onAborted, actionReviews, work, extensions,
+    const reminders = root && remindersOn(switches) ? roundReminders(deps, input, switches, started, session, root) : undefined;
+    lifecycle = watchRoundLifecycle(deps, input, { started, session, compactionConnection, projectDirectory: materials.projectDirectory, attemptIndex, actionController, surface, stepBoard: materials.stepBoard, onAborted, actionReviews, work, extensions, reminders,
       assertCallerCurrent, ...(work && callerOwn ? { stoppedByPerson: () => {
         if (revoked || !work.endedByPerson()) throw agentErrors.review_not_permitted("Run authority revoked", { key: "workbench.prologue.error.run-revoked" });
         callerOwn();

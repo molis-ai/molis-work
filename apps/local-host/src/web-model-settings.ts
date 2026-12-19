@@ -89,6 +89,7 @@ export async function handleModelSettingsHttp(
       if (typeof body.display_name !== "string" || typeof body.base_url !== "string"
         || !ALL_MODEL_API_FORMATS.includes(String(body.api_format) as ModelApiFormat)
         || typeof body.enabled !== "boolean" || !Array.isArray(body.models)
+        || (body.expected_updated_at !== undefined && typeof body.expected_updated_at !== "string")
         || (body.prompt_cache !== undefined && !["off", "best-effort", "required"].includes(String(body.prompt_cache)))
         || (body.auth_mode !== undefined && !["key", "none"].includes(String(body.auth_mode)))
         || (body.thinking !== undefined && !isModelThinkingMode(body.thinking))
@@ -120,6 +121,7 @@ export async function handleModelSettingsHttp(
         provider_id: providerId, api_key: typeof body.api_key === "string" ? body.api_key.trim() : "",
         connection_id: typeof body.connection_id === "string" ? body.connection_id.trim() : "",
         check_connection: body.check_connection === true,
+        ...(typeof body.expected_updated_at === "string" ? { expected_updated_at: body.expected_updated_at } : {}),
         input: {
           provider_id: providerId, display_name: body.display_name as string, base_url: body.base_url as string,
           api_format: body.api_format as ModelApiFormat, enabled: body.enabled as boolean,

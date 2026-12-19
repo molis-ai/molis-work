@@ -248,7 +248,7 @@ function renderProviderDetail(provider: ModelProviderRecord, model: ModelSetting
     thinking: provider.thinking, auth_mode: provider.auth_mode, models: provider.models,
     connection_id: model.selected_connection_ids?.[provider.provider_id],
   }));
-  return `<div class="model-provider-detail" data-model-detail="${id}" data-model-restore="${restore}"${!draft && hasCredential ? " data-model-saved" : ""}>
+  return `<div class="model-provider-detail" data-model-detail="${id}" data-model-updated="${draft ? "" : p.escape(provider.updated_at)}" data-model-restore="${restore}"${!draft && hasCredential ? " data-model-saved" : ""}>
     <header class="model-provider-detail-head">
       ${p.icon("package")}
       <h2>${p.escape(provider.display_name)}</h2>

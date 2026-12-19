@@ -58,6 +58,8 @@ export function modelSetupOffer(templateId: string | null): {
 export interface ModelProviderSave {
   provider_id: string;
   input: ModelProviderInput;
+  /** Version opened by the model form, including any prices filled from the usage panel. */
+  expected_updated_at?: string;
   /** A key typed on the page, trimmed; empty when none. */
   api_key: string;
   /** A saved connection chosen on the page; empty when none. */
@@ -77,6 +79,9 @@ const modelProviderSetupErrors = defineErrorCodes("model_provider", {
  * without a key is kept as it is: the page says it still needs one, or it is reached without one (`auth_mode: "none"`, D-30).
  */
 function assertSaveable(catalog: MolisWorkProjectCatalog, save: ModelProviderSave) {
+  if (save.expected_updated_at !== undefined && catalog.models.get(save.provider_id)?.updated_at !== save.expected_updated_at) {
+    throw modelProviderSetupErrors.setup_invalid("Provider changed while the model form was open", { key: "workbench.model-price.changed" });
+  }
   if (save.api_key && save.connection_id) throw modelProviderSetupErrors.setup_invalid("Both a connection and a new key were supplied", { key: "workbench.model-provider-setup.choose-saved-connection-enter-new-api-key-not" });
   if (save.check_connection && save.input.models?.some((model) => !model.model_id.trim())) {
     throw modelProviderSetupErrors.setup_invalid("Empty model name", { key: "workbench.model-provider-setup.enter-model-id-model-name-provider-s-documentation" });

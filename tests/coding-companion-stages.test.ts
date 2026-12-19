@@ -15,6 +15,7 @@ import {
   LocalProjectDatabase,
   MolisWorkLocalHost,
   openProjectVersionStores,
+  PREINSTALLED_LIST,
   projectPluginPlatform,
   projectPluginPlatforms,
   releaseProjectPlugins,
@@ -230,13 +231,16 @@ test("RAC-438 the Host has no file of its own for Coding: coding-surface.ts is g
     const reached = registryEdges.has(`@molis-ai/molis-work-plugin-${name}/registration`);
     assert.equal(reached, name !== "files", name === "files" ? "the registry no longer reaches the retired Files" : `the registry reaches ${name}`);
   }
-  // The supervisor starts each shipped built-in from its registration and runs it in the single confined ExtensionHost, as code the
-  // Host owns with no package digest (X-1a, 113-5 ② / C-10).
+  // The supervisor starts the release's exact packages in the confined ExtensionHost (129-6, C-10).
   await withProject(async (_store, state) => {
     const records = projectPluginPlatforms(state).flatMap(platform => platform.runtime.list());
-    for (const id of [codingManifest.plugin_uuid, "920e5488-c8d1-41dc-a336-5bcfd3581a69", "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb"]) {
+    for (const id of SHOWN) {
       const record = records.find(row => row.plugin_id === id) ?? assert.fail(`${id} is started by the supervisor`);
-      assert.deepEqual([record.execution, record.package_digest], ["sandbox", undefined], `${id} runs in the ExtensionHost as the Host's own build, never in the Host process`);
+      const listed = PREINSTALLED_LIST.find(entry => entry.plugin_uuid === id) ?? assert.fail(`${id} is listed by the release`);
+      assert.equal(record.execution, "sandbox", `${id} runs in the ExtensionHost`);
+      assert.equal(record.package_source, "release");
+      assert.equal(record.package_digest, listed.package_digest);
+      assert.equal(record.manifest_digest, listed.manifest_digest);
     }
   });
 });

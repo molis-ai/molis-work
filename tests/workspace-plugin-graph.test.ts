@@ -41,7 +41,7 @@ function capturing(
  * the partition's `PartitionPeers`. Called again on the same directory after `close`, it opens the project again: the peers start in order
  * and Coding joins after.
  */
-async function partition(directory: string, others: readonly PluginDefinition[], coding: PluginDefinition = createCodingPlugin()) {
+async function partition(directory: string, { reader = false, coding = createCodingPlugin() }: { reader?: boolean; coding?: PluginDefinition } = {}) {
   const file = join(directory, "board.db");
   if (!existsSync(file)) {
     await new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }).close();
@@ -56,10 +56,14 @@ async function partition(directory: string, others: readonly PluginDefinition[],
   // catalog, so the test makes it, as the Host's own `openPartition` does for a Host built without one.
   const codingScope = partitionPluginScope(directory, DEMO_PROJECT_ID, CODING_PLUGIN_ID, installIdentity(codingManifest));
   mkdirSync(codingScope.root, { recursive: true });
-  for (const definition of others) {
+  const others = [preinstalledEntry(installs.db, createDiffPlugin()), preinstalledEntry(installs.db, createGitPlugin())];
+  // The test reader is an ordinary sandbox installation with the one grant it needs.
+  if (reader) others.push({ definition: { ...snapshotReaderPlugin(), execution: "sandbox" }, grants: ["artifact:read"] });
+  for (const entry of others) {
+    const { definition } = entry;
     const id = definition.manifest.plugin_uuid;
     started.set(id, await startPartitionPluginInstance(ports, partitionPluginScope(directory, DEMO_PROJECT_ID, id, installIdentity(definition.manifest)),
-      [preinstalledEntry(installs.db, definition)], installs.db, peers));
+      [entry], installs.db, peers));
   }
   const codingInstance = await startPartitionPluginInstance(ports, codingScope, [preinstalledEntry(installs.db, coding)], installs.db, peers);
   started.set(CODING_PLUGIN_ID, codingInstance);
@@ -87,7 +91,7 @@ test("四个插件在真平台上一起起来，没有一个被依赖挡住", as
   const directory = mkdtempSync(join(tmpdir(), "workspace-graph-"));
   try {
     // Every plugin runs as its own (plugin, partition) instance (113-4); each instance's supervisor reports what it started.
-    const instances = await partition(directory, [createDiffPlugin(), createGitPlugin(), snapshotReaderPlugin()]);
+    const instances = await partition(directory, { reader: true });
     const states = instances.platforms.flatMap(platform => platform.supervisor.enabledPluginIds().map(id => platform.supervisor.state(id)!));
     const report = { running: states.filter(state => state.status === "running").map(state => state.plugin_id),
       failed: states.filter(state => state.status === "failed"), blocked: states.filter(state => state.status === "blocked") };
@@ -110,7 +114,7 @@ test("Coding fixed output reaches Diff through the production default binding wi
   let coding: PluginStartContext | undefined;
   // As the Host's assembly starts them: Coding in its own instance of the partition, Git and Diff in its main-library group, the two joined
   // as peers (batch 113 B1). Default wiring applies only between plugins that ship with the Host (W4-03), across the partition's instances too.
-  const open = () => partition(directory, [createGitPlugin(), createDiffPlugin()], capturing(createCodingPlugin(), context => { coding = context; }));
+  const open = () => partition(directory, { coding: capturing(createCodingPlugin(), context => { coding = context; }) });
   let instances = await open();
   const changesetSource = () => instances.platform.wiring.view().plugins.find(plugin => plugin.plugin_id === DIFF_PLUGIN_ID)!.ports.find(port => port.port === "changeset")!.source?.source_plugin_id;
   try {
@@ -143,7 +147,7 @@ test("Coding fixed output reaches Diff through the production default binding wi
 
 test("the default wiring leaves a 成果 version the person gave an input in place, on every project open and when another port is put back", async () => {
   const directory = mkdtempSync(join(tmpdir(), "pinned-input-graph-"));
-  const open = () => partition(directory, [createGitPlugin(), createDiffPlugin()]);
+  const open = () => partition(directory);
   let instances = await open();
   // The project is opened again as the Host opens it: its instances stop, then start again and bind their defaults on their own.
   const reopen = async () => { await instances.close(); instances = await open(); await settled(); };

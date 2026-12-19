@@ -1,6 +1,6 @@
 {
   "revision": "bc06fc6ceda763b90d47f32fc61881fc5bd74b1b",
-  "generatedAt": "2026-12-19T08:22:19Z",
+  "generatedAt": "2026-12-19T08:25:27Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -6639,16 +6639,22 @@
       "prs": [
         "3477",
         "3478",
-        "3479"
+        "3479",
+        "3480",
+        "3481",
+        "3482"
       ],
       "openPrs": [
         "3477",
         "3478",
-        "3479"
+        "3479",
+        "3480",
+        "3481",
+        "3482"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3477 lane/127-5-skills、#3478 lane/127-5-platform、#3479 lane/127-5-horizontal",
+      "note": "开放 PR：#3477 lane/127-5-skills、#3478 lane/127-5-platform、#3479 lane/127-5-horizontal、#3480 lane/127-5-system、#3481 lane/127-5-security、#3482 lane/127-5-readmes",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

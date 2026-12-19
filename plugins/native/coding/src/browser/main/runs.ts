@@ -26,6 +26,11 @@ function welcome(page: Page, all: readonly RunView[], opening: boolean) {
   const { input, q, root, s, turns } = page;
   // One whose rounds could not be read is not an empty one.
   const showWelcome = !all.length && !opening && !s.lastData?.unreadable && !turns.querySelector("[data-coding-saved-history]");
+  // Start at the welcome heading even when the input grows. Follow the tail once the first round arrives.
+  if (showWelcome && !turns.hasAttribute("data-coding-welcoming")) {
+    s.follow.release();
+    turns.scrollTop = 0;
+  } else if (!showWelcome && turns.hasAttribute("data-coding-welcoming") && (opening || all.length)) s.follow.resume();
   turns.toggleAttribute("data-coding-welcoming", showWelcome);
   if (!showWelcome) {
     root.querySelector("[data-coding-welcome]")?.remove();

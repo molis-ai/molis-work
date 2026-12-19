@@ -274,7 +274,7 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
   };
   const handlers = new WeakMap<object, () => void>();
   const stepOf = (error: unknown): string => (named(error) && typeof error.recovery === "string" ? error.recovery : "");
-  const stepControl = (step: string, steps?: UiFailureSteps): UiViewElement | null => {
+  const stepControl = (step: string, surface: "page" | "toast", steps?: UiFailureSteps): UiViewElement | null => {
     const href = step === "open_model_settings" ? "/settings/models" : step === "reconnect" ? "/settings/connectors" : "";
     const run = step === "retry" ? steps?.retry : step === "retry_save" ? steps?.retry_save : step === "check_result" ? steps?.check_result
       : step === "adjust_materials" ? steps?.adjust_materials : undefined;
@@ -284,27 +284,36 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
       : step === "retry_save" ? ports.readText("common.recovery.retry-save") : step === "check_result" ? ports.readText("common.recovery.check-result")
       : ports.readText("common.recovery.adjust-materials");
     const control = ports.createElement(href === "" ? "button" : "a");
-    control.setAttribute("class", "mw-btn mw-btn--secondary mw-btn--sm");
+    control.setAttribute("class", href && surface === "page" ? "mw-btn mw-btn--primary mw-btn--sm" : "mw-btn mw-btn--secondary mw-btn--sm");
     control.setAttribute("data-molis-failure-step", step);
     if (href === "") { control.setAttribute("type", "button"); handlers.set(control, run!); } else control.setAttribute("href", href);
     control.textContent = words;
     return control;
   };
-  const place = (target: UiFailureTarget, error: unknown, fallback?: string, steps?: UiFailureSteps): UiViewElement[] => {
+  const place = (target: UiFailureTarget, surface: "page" | "toast", error: unknown, fallback?: string, steps?: UiFailureSteps): UiViewElement[] => {
     const message = text(error, fallback);
     const id = idOf(error);
-    const step = message === "" ? null : stepControl(stepOf(error), steps);
+    const step = message === "" ? null : stepControl(stepOf(error), surface, steps);
     target.textContent = (id !== "" || step) && message !== "" ? message + " " : message;
-    if (step) target.append(step);
+    // Keep a page's recovery and copy action together below the explanation. A toast
+    // already lays out its controls and removes them individually when it expires.
+    let actions = target;
+    if (step && surface === "page") {
+      const row = ports.createElement("span");
+      row.setAttribute("class", "mw-failure-actions");
+      target.append(row);
+      actions = row;
+    }
+    if (step) actions.append(step);
     if (id === "") return step ? [step] : [];
-    if (step) target.append(" ");
+    if (step) actions.append(" ");
     const button = ports.createElement("button");
     button.setAttribute("type", "button");
     button.setAttribute("class", "mw-btn mw-btn--link mw-btn--sm");
     button.setAttribute("data-molis-call-id", id);
     button.setAttribute("aria-label", ports.readText("common.request-client.copy-diagnostic-id-id", { id: id.slice(0, 8) }));
     button.textContent = label(id);
-    target.append(button);
+    actions.append(button);
     return step ? [step, button] : [button];
   };
 
@@ -336,7 +345,7 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
   const toast = (target: UiToastTarget, error: unknown, fallback?: string, options?: UiToastOptions): void => {
     const state = toasts.get(target) ?? watch(target);
     state.focused = false;
-    state.controls = place(target, error, fallback, options?.steps);
+    state.controls = place(target, "toast", error, fallback, options?.steps);
     state.pausable = state.controls.length > 0;
     if (!state.pausable) state.pointed = false;
     state.live = true;
@@ -363,7 +372,7 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     }, true);
   };
 
-  return { text, show: (target, error, fallback, steps) => { place(target, error, fallback, steps); }, toast, install };
+  return { text, show: (target, error, fallback, steps) => { place(target, "page", error, fallback, steps); }, toast, install };
 }
 
 /**

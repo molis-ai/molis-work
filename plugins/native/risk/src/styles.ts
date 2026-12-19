@@ -4,7 +4,7 @@
  */
 export const RISK_STYLES = `
 [data-risk=workbench] [hidden]{display:none!important}
-.rk{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;padding:16px max(32px,calc((100% - var(--measure-stage,960px)) / 2)) 56px;background:var(--paper);color:var(--ink)}
+.rk{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;padding-block:16px 56px;padding-inline:var(--mw-page-insets,max(32px,calc((100% - var(--measure-stage,960px)) / 2)));background:var(--paper);color:var(--ink)}
 [data-risk-side] .rk{padding:8px 10px 48px}
 .rk-back{margin-bottom:4px}
 .rk .mw-frame{height:auto;background:transparent}
@@ -105,6 +105,6 @@ export const RISK_STYLES = `
 .rk-toasts>*{pointer-events:auto}
 @media (pointer:coarse){.rk-chip__clear{width:44px;height:44px;margin:-10px -2px -10px 0}}
 @container plugin-stage (max-width:959px){.rk-two{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"facts" "main" "side"}}
-@container plugin-stage (max-width:760px){.rk{padding:16px 16px 48px}}
+@container plugin-stage (max-width:760px){.rk{padding-block:16px 48px;padding-inline:var(--mw-page-insets,16px)}}
 @container plugin-stage (max-width:600px){.rk-form__row{grid-template-columns:minmax(0,1fr)}}
 `;

@@ -259,9 +259,10 @@ export const PLUGIN_STAGE_FINISH_STYLES = `
       }
       .mw-stage-entry { height: auto; grid-template-rows: auto; }
       @media (min-width: 761px) {
-        padding: 32px max(32px, calc((100% - 960px) / 2)) 56px;
+        padding-block: 32px 56px;
+        padding-inline: var(--mw-page-insets, max(32px, 50% - 480px));
         > .plugin-stage-chrome {
-          z-index: 5; display: grid; grid: auto auto / minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto;
+          z-index: 5; display: grid; grid: auto auto / minmax(0, 1fr); grid-auto-flow: column;
           gap: 4px 8px; min-height: 40px; margin: 0 0 24px;
           > * { grid-row: 1; }
           &::before, &::after { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -286,6 +287,7 @@ export const PLUGIN_STAGE_FINISH_STYLES = `
       }
       @media (max-width: 760px) {
         padding-top: 16px;
+        padding-inline: var(--mw-page-insets, 24px);
         > .plugin-stage-chrome {
           display: flex; flex-wrap: wrap; gap: 8px; min-height: 0; margin: 0 0 16px;
           &::before { order: -2; flex: 1 0 100%; font-size: 20px; }

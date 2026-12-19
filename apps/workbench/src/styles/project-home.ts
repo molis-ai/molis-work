@@ -11,10 +11,24 @@ export const PROJECT_HOME_STYLES = PRESENTATION_FORM_STYLES + FIRST_PAGE_STYLES 
   .immersive-plugin-stage > .immersive-home, .tab-pane-body > .immersive-home { padding: 0; min-block-size: 0; block-size: 100%; overflow: hidden; display: flex; flex-direction: column; position: relative; }
   /* The first page: one column to read and a margin of sources (the parts and their styles are the SDK's, FIRST_PAGE_STYLES). */
   .immersive-home .home-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 34px clamp(16px, 4vw, 40px) 48px; }
+  /* Keep the reading column over the input even before sources arrive. Use the sheet's
+     right edge so an open directory or side panel only moves it when it would be clipped. */
+  :is(.tab-pane[data-at-start][data-at-end], .tab-workspace-panes[data-focused-only]) .immersive-home .home-scroll {
+    --home-gutter: var(--frame-gap);
+    --home-column: var(--work-line-width);
+    padding-inline: clamp(var(--home-gutter), 100% + var(--stage-end) - (100vw + var(--home-column)) / 2, 100% - var(--home-column) - var(--home-gutter)) var(--home-gutter);
+    /* The SDK puts sources in column 4 on wide pages and below the text in column 2 otherwise.
+       Only create the gap and the margin when that fourth column is actually used. */
+    & > .mw-first-page__grid { grid-template-columns: 0 minmax(0, var(--home-column)); grid-auto-columns: 56px 216px; }
+    @media (max-width: 760px) {
+      --home-column: 100%;
+      padding-inline: max(0px, var(--phone-input-inset) - (100vw - 100%) / 2);
+    }
+  }
   /* The margin's holder is not a box of its own: what the view writes into it stands on the page's grid. */
   .immersive-home .home-margin { display: contents; }
   .home-read-state { margin: 0; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); min-block-size: 0; }
-  .home-read-state:not(:empty) { margin-block-start: 10px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+  .home-read-state:not(:empty) { margin-block-start: 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
   .home-read-state p { margin: 0; }
   .home-groups { min-inline-size: 0; }
   /* What was published to the project is something in it, though none of its own. */

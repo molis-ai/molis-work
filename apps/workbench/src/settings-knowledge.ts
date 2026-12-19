@@ -1,4 +1,4 @@
-import { renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderButton, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readFileSync } from "node:fs";
 
 /**
@@ -13,7 +13,9 @@ export function renderKnowledgeSettings({ projectId }: { readText(text: string):
       <p>${uiText("workbench.settings-knowledge.everything-agents-project-can-find-read-project-s")}</p>
       <p class="knowledge-summary" data-knowledge-summary aria-live="polite">${uiText("workbench.settings-knowledge.loading")}</p></header>
     <p class="settings-form-error" data-knowledge-error role="alert" hidden></p>
-    <p class="knowledge-model-note" data-knowledge-model hidden>${uiText("workbench.settings-knowledge.no-text-model-available-yet-pieces-can-still")} <a href="/settings/models">${uiText("workbench.settings-knowledge.set-up-model")}</a></p>
+    <p class="knowledge-model-note" data-knowledge-model hidden>${uiText("workbench.settings-knowledge.no-text-model-available-yet-pieces-can-still")}
+      <span class="mw-failure-actions">${renderButton({ href: "/settings/models", label: uiText.text("workbench.settings-knowledge.set-up-model") })}</span>
+    </p>
     ${renderSettingsSection({ title: uiText.text("workbench.settings-knowledge.today-s-organizing-allowance"), id: "knowledge-quota-title", className: "settings-section knowledge-quota", body: `
       <div class="knowledge-quota-row">
         <div class="knowledge-quota-copy"><span data-knowledge-quota-text>${uiText("workbench.settings-knowledge.loading")}</span>

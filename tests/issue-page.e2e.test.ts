@@ -146,6 +146,12 @@ test("91B-2 Issues: a screenshot leaves in place, a capture held for a text mode
     throw error;
   }
   assert.equal(await main.evaluate("document.querySelector('[data-issue-flag]').dataset.tone ?? null"), null);
+  assert.ok(await main.evaluate(`(() => {
+    const flag = document.querySelector('[data-issue-flag]'), text = document.createRange();
+    text.selectNodeContents(flag.firstChild);
+    const link = flag.querySelector('a[data-molis-failure-step]').getBoundingClientRect();
+    return link.top - text.getBoundingClientRect().bottom >= 8 && link.right <= flag.getBoundingClientRect().right;
+  })()`), "the settings link clears the explanation and fits in the issue notice");
 
   // 打开模型设置 is a return trip: once a model is saved the settings close onto this capture, and nothing is sent until the person asks.
   await main.click("[data-issue-flag] a[data-molis-failure-step=open_model_settings]");

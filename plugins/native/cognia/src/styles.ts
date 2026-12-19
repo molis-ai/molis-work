@@ -23,8 +23,11 @@ dialog.mw-dialog.cognia-dialog{width:min(680px,calc(100vw - 24px));padding:0;max
 .plugin-stage-shell[data-expanded="false"] .cognia-empty strong { margin-bottom:8px; font-size:15px; font-weight: var(--weight-title, 600); letter-spacing:-.02em; }
 .plugin-stage-shell[data-expanded="false"] .cognia-empty .mw-btn { margin:16px 4px 0; }
 .plugin-stage-shell[data-expanded="false"] .cognia-empty > .mw-empty__mark { margin:0 auto 16px; }
-/* The list has no padding of its own (rows carry 24px), so on phones the page heading takes the same inset. */
-@media (max-width: 760px) { body.immersive-workbench .plugin-stage-shell[data-cognia=workbench][data-expanded="false"] .cognia-list > .cognia-toolbar.plugin-stage-chrome { margin-inline: 24px; } }
 .cognia-model-settings, .cognia-resume { margin:0 24px 8px; }
 .cognia-model-settings { width:fit-content; align-self:flex-start; }
+body.immersive-workbench .plugin-stage-shell[data-cognia=workbench][data-expanded="false"] .cognia-list {
+  padding-inline:var(--mw-page-insets,24px);
+  :is(.cognia-toolbar,.cognia-filters,.cognia-selection,.cognia-row,.cognia-model-note) { padding-inline:0; }
+  :is(.cognia-model-settings,.cognia-resume) { margin-inline:0; }
+}
 `;

@@ -21,14 +21,41 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
   };
   scope.listen(window, "molis-work:ui-environment-changed", () => publish(visible()));
 
+  // A list can share the input's column without being its receiver. Send horizontal
+  // margins only. The draft, its height and the active destination stay private.
+  const input = document.querySelector<HTMLElement>("[data-work-line-slot] .work-line-input");
+  let sentInsets: string | undefined;
+  const align = () => {
+    if (!input || !visible()) return;
+    const pane = frame.closest(".tab-pane");
+    const single = pane?.matches("[data-at-start][data-at-end]") || pane?.closest(".tab-workspace-panes[data-focused-only]");
+    const at = input.getBoundingClientRect(), sheet = frame.getBoundingClientRect();
+    if (!at.width || !sheet.width) return;
+    const inset = innerWidth <= 760 ? Math.max(0, at.left - sheet.left) : 12;
+    const slack = Math.max(inset * 2, sheet.width - at.width);
+    const start = Math.max(inset, Math.min(at.left - sheet.left, slack - inset));
+    const insets = single ? `${start}px ${slack - start}px` : "";
+    if (insets === sentInsets) return;
+    sentInsets = insets;
+    port.postMessage({ type: "page-column", insets });
+  };
+  if (input) scope.whenVisible(signal => {
+    const sizes = new ResizeObserver(align);
+    sizes.observe(frame);
+    sizes.observe(input);
+    window.addEventListener("resize", align, { signal, passive: true });
+    return () => sizes.disconnect();
+  });
+
   return {
     initial: projectedAppearance(),
     visible,
-    reset() { sentRevision = undefined; },
+    reset() { sentRevision = undefined; sentInsets = undefined; },
     publishState(shown: boolean) {
       const theme = Object.fromEntries(["theme", "resolvedTheme", "density", "terminalTheme", "resolvedTerminalTheme", "windowActive"]
         .map(key => [key, document.documentElement.dataset[key] ?? ""]));
       port.postMessage({ type: "state", visible: shown, theme });
+      if (shown) align();
       publish(shown);
     },
     observeState(state: () => void) {

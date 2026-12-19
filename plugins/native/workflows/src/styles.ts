@@ -214,11 +214,10 @@ export const WORKFLOWS_STYLES = `
   }
   [data-workflows="workbench"] .wf-token:hover { border-color: var(--line-strong); color: var(--ink); }
   [data-workflows="workbench"] .wf-token:focus-visible { outline: var(--focus-stroke, 1px solid var(--ink)); outline-offset: 1px; }
-  [data-workflows="workbench"] .wf-readiness { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 12px; }
-  [data-workflows="workbench"] .wf-readiness svg { width: 14px; height: 14px; flex: none; }
+  [data-workflows="workbench"] .wf-readiness { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 12px; line-height: 1.6; }
+  [data-workflows="workbench"] .wf-readiness > svg { width: 14px; height: 14px; flex: none; margin-block-start: calc((1lh - 14px) / 2); }
   [data-workflows="workbench"] .wf-readiness[data-ready="true"] { color: var(--green); }
   [data-workflows="workbench"] .wf-readiness[data-ready="false"] { color: var(--ink-soft); }
-  [data-workflows="workbench"] .wf-readiness a { color: inherit; }
   /* Action steps: which action, and where each of its fields comes from */
   [data-workflows="workbench"] .wf-pop[data-mode="step"] { width: min(420px, calc(100vw - 24px)); }
   [data-workflows="workbench"] .wf-map { display: grid; gap: 8px; }

@@ -12,7 +12,7 @@ import type { AssistantStore } from "./assistant/assistant-store.js";
 import { installedProjectPlugins } from "./effective-plugin-manifests.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
 import { heldInstalls } from "./plugin-holders.js";
-import { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
+import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
 import { declarationText, directoryWordResolver, installationText, platformSurfaceText } from "./ui-text-provider.js";
 

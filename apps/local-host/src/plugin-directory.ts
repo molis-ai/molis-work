@@ -1,6 +1,6 @@
 import { type PluginActiveInstance } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { declarationText, directoryWordResolver, platformSurfaceText, pluginPackageText } from "./ui-text-provider.js";
+import { declarationText, directoryWordResolver, platformSurfaceText } from "./ui-text-provider.js";
 import { pluginTextReader, projectDirectoryWords, type DirectoryWordSource, type PluginDirectory, type PluginDirectoryEntry, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { projectCompanions, type ProjectPluginDeclaration } from "./plugin-registry.js";
 import { effectiveManifestText, effectivePluginManifests, homeInstallationDirectory, installedPluginDeclarations, installedProjectPlugins, projectPluginCatalog, type PluginDeclaration } from "./effective-plugin-manifests.js";
@@ -70,7 +70,7 @@ export function pluginDirectoryMarks(id: string, manifest: Pick<PluginManifest, 
 /** The effective partition declarations as a page's directory: the live release's words, else its installation's package's. */
 export function effectivePageDirectory(projectId: string | undefined, home?: string): PluginDirectoryEntry[] {
   return effectivePluginManifests(projectId, home).filter(manifest => !hostedPart(manifest)).map(manifest => {
-    const reader = effectiveManifestText(manifest, home) ?? pluginPackageText(manifest, home);
+    const reader = effectiveManifestText(manifest, home);
     return { plugin_id: manifest.plugin_uuid,
       ...(isPersonalScopePackage(manifest) ? { home: true as const } : {}), ...projectDirectoryWords(manifest, directoryWordResolver(reader)) };
   });
@@ -84,8 +84,8 @@ const releasePosition = (entry: PluginDeclaration) =>
 /**
  * The directory a Home's pages read (the project list's as well as each project's) and the market lists: every plugin the Home has
  * installed, preinstalled or installed by a person alike, with the same marks, and words from its installation's package. The release's
- * plugins come first in the order its list gives them, then the rest by when they were installed (user decision 2026-12-18). One that
- * was uninstalled is not listed. With no Home, the release's plugins as their rows will be.
+ * plugins come first in the order its list gives them, then the rest by when they were installed (129-6 ③, within the recorded design
+ * 「对所有插件一样」). One that was uninstalled is not listed. With no Home, the release's plugins as their rows will be.
  */
 export function pagePluginDirectory(home?: string): PluginDirectoryEntry[] {
   const catalog = projectPluginCatalog(home);

@@ -16,7 +16,9 @@ import m_running_plugin_text_assert from "node:assert/strict";
 import m_running_plugin_text_test from "node:test";
 import type { PluginManifest as m_running_plugin_text_PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { runningPluginText, type RunningRelease } from "@molis-ai/molis-work-app-local-host";
-import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginManifestDigest, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { openHomePluginStore, pluginPackageText, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
+import { homeWithWordedPackage, listedWord } from "./fixtures/worded-installations.js";
 
 const header = "x-molis-work-page-session";
 async function pageSession(origin: string, path: string) {
@@ -262,5 +264,24 @@ m_running_plugin_text_test("identity 2: no platform, no source, and each durable
   }
   const otherManifest = { ...manifest, plugin_uuid: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" } as m_running_plugin_text_PluginManifest;
   m_running_plugin_text_assert.equal(runningPluginText(platform({ source: { activation: source.activation, manifest: otherManifest } }), release), null, "manifest plugin id");
+});
+
+// A stopped installation's words come only from the package its own install record runs (129-6 ③): the same for a preinstalled plugin
+// and one a person installed, and none from an uninstalled row or from a package a person installed under a UUID the release lists (S-75).
+m_running_plugin_text_test("identity 3: a stopped installation reads only the package its own installed record runs", async t => {
+  const fixture = await homeWithWordedPackage(t);
+  const todo = PREINSTALLED_LIST.find(entry => entry.plugin_uuid === builtinPluginUuid("todo"))!.manifest;
+  const name = (manifest: m_running_plugin_text_PluginManifest) => pluginPackageText(manifest, fixture.home)?.pack("en")?.messages[(manifest.name_text as { key: string }).key];
+  m_running_plugin_text_assert.equal(name(todo), listedWord(todo, "en", "todo.directory.name"));
+  m_running_plugin_text_assert.equal(name(fixture.manifest), fixture.word("en", "worded.name"));
+  const { db } = openHomePluginStore(fixture.home);
+  try {
+    const rows = new SqlitePluginRuntimeRepository(db), worded = rows.get(fixture.manifest.plugin_uuid)!, listed = rows.get(todo.plugin_uuid)!;
+    rows.save({ ...worded, state: "uninstalled", uninstalled_at: worded.installed_at });
+    const { package_source: _release, ...taken } = { ...listed, package_digest: worded.package_digest! };
+    rows.save(taken);
+  } finally { db.close(); }
+  m_running_plugin_text_assert.equal(pluginPackageText(fixture.manifest, fixture.home), null, "an uninstalled row names no words");
+  m_running_plugin_text_assert.equal(pluginPackageText(todo, fixture.home), null, "a person's package under a listed UUID lends it none");
 });
 }

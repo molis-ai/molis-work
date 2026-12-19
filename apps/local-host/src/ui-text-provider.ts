@@ -4,11 +4,10 @@ import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-
 import type { OwnedTextRef, TextArg, UiProjectedLocalePack, UiResourceRow, UiTextProvider } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionError, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BASELINE_REGISTRY } from "@molis-ai/molis-work-design-system";
-import { pluginLocaleReader, readPluginRuntimeRecord, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginLocaleReader, pluginManifestDigest, readPluginRuntimeRecords, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { hasPackage } from "./installed-release.js";
-import { installedManifestMatches } from "./installed-stage-identity.js";
 import { installedDeclaration } from "./plugin-package-store.js";
 import type { PluginDeclaration } from "./effective-plugin-manifests.js";
 import { createTextReader, installUiText, localeMessageArguments, type ManifestTextResolver, platformTextOwner, pluginTextOwner, projectedLocalePack, say, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -17,8 +16,8 @@ import { pluginNameWords, pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTex
 import type { ShelfPart } from "./shelf-part.js";
 import { hostLog } from "./host-log.js";
 import { activeLocale, runWithRegisteredText, textScope, webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
-import { preinstalledRow } from "./preinstalled-packages.js";
-import { HOST_SURFACE_REGISTRATIONS, hostSurfaceByManifestId } from "./host-surfaces.js";
+import { PREINSTALLED_PACKAGES, preinstalledRow } from "./preinstalled-packages.js";
+import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 import { registeredPackageDirectory, registeredPluginLocaleFiles } from "./registered-plugin-files.js";
 
 export { workbenchPlatformText };
@@ -140,6 +139,8 @@ export function platformSurfaceText(manifest: PluginManifest): PluginLocaleReade
 
 type PackagedRow = Pick<PluginInstanceRecord, "plugin_id" | "package_digest" | "manifest_digest">;
 
+const surfaceOf = (pluginId: string) => HOST_SURFACE_REGISTRATIONS.find(surface => surface.manifest.plugin_uuid === pluginId);
+
 /**
  * An installation's words (129-6 ③), the same for every plugin, preinstalled or installed by a person: the language files of the package
  * its row runs (`installedDeclaration`), from the application's folder for a package the release lists and from the Home's store for any
@@ -149,21 +150,48 @@ export function installationText(record: PackagedRow, home = scopedMolisWorkHome
   return hasPackage(record) ? installedDeclaration(record, { home })?.localePacks ?? null : null;
 }
 
+/** The Home's install rows as last read, by the store's data stamp: a page reads many plugins' words, and the rows only once until they change. */
+const rowSnapshots = new WeakMap<object, { readonly stamp: string; readonly rows: ReadonlyMap<string, PluginInstanceRecord> }>();
+
 /**
- * The row a plugin's words are read for: the Home's installation of it, or, where there is none yet (no Home, a Home not reconciled), the
- * row a listed package becomes (`preinstalledRow`).
+ * C-10/C-11, S-75 (S-running-plugin-text): only the installation of this very UUID that is still installed names an owner's words, and
+ * never a package a person installed under a UUID the release lists.
+ */
+const ownsWords = (row: PluginInstanceRecord, pluginId: string): boolean =>
+  row.install_id === pluginId && row.plugin_id === pluginId && row.state !== "uninstalled"
+  && (row.package_source === "release" || !PREINSTALLED_PACKAGES.has(pluginId));
+
+/**
+ * The row a plugin's words are read for: the Home's installation of it (`ownsWords`), or, where the Home has none yet (no Home, a Home not
+ * reconciled), the row a listed package becomes (`preinstalledRow`). A row that is there but names no words gives none.
  */
 function wordsRow(pluginId: string, home: string | undefined): PackagedRow | undefined {
-  const row = home ? withReadOnlyHomePluginStore(home, db => readPluginRuntimeRecord(db, pluginId)) : undefined;
-  return row ?? preinstalledRow(pluginId);
+  const row = home ? withReadOnlyHomePluginStore(home, (db, stamp) => {
+    let kept = rowSnapshots.get(db);
+    if (kept?.stamp !== stamp) rowSnapshots.set(db, kept = { stamp, rows: new Map(readPluginRuntimeRecords(db).map(item => [item.install_id, item])) });
+    return kept.rows.get(pluginId);
+  }) : undefined;
+  if (!row) return preinstalledRow(pluginId);
+  return ownsWords(row, pluginId) ? row : undefined;
 }
+
+/** A Manifest's digest, once per Manifest object (as the build's own registration was matched once): a page asks for the same ones again. */
+const digests = new WeakMap<PluginManifest, string>();
+function digestOf(manifest: PluginManifest): string {
+  let digest = digests.get(manifest);
+  if (digest === undefined) digests.set(manifest, digest = pluginManifestDigest(manifest));
+  return digest;
+}
+const declares = (row: PackagedRow, manifest: PluginManifest | undefined): manifest is PluginManifest =>
+  !!manifest && row.plugin_id === manifest.plugin_uuid && row.manifest_digest === digestOf(manifest);
 
 /** A declaration's words (`PluginDeclaration`): a platform part's own, a plugin's from its installation's package (`installationText`). */
 export function declarationText(entry: Pick<PluginDeclaration, "plugin_id" | "manifest" | "record" | "source">, home = scopedMolisWorkHome()): PluginLocaleReader | null {
-  if (entry.source === "builtin") return entry.manifest ? platformSurfaceText(entry.manifest) : null;
+  if (!entry.manifest) return null;
+  if (entry.source === "builtin") return platformSurfaceText(entry.manifest);
   if (entry.record) return installationText(entry.record, home);
   const row = preinstalledRow(entry.plugin_id);
-  return row && installedManifestMatches(row, entry.manifest) ? installationText(row, home) : null;
+  return row && declares(row, entry.manifest) ? installationText(row, home) : null;
 }
 
 /**
@@ -171,24 +199,25 @@ export function declarationText(entry: Pick<PluginDeclaration, "plugin_id" | "ma
  * whose Manifest this is (`installationText`). A Manifest that merely claims an installed id is not that installation's, and has none.
  */
 export function pluginPackageText(manifest: PluginManifest, home = scopedMolisWorkHome()): PluginLocaleReader | null {
-  if (hostSurfaceByManifestId(manifest.plugin_uuid)) return platformSurfaceText(manifest);
+  if (surfaceOf(manifest.plugin_uuid)) return platformSurfaceText(manifest);
   const row = wordsRow(manifest.plugin_uuid, home);
-  return row && installedManifestMatches(row, manifest) ? installationText(row, home) : null;
+  return row && declares(row, manifest) ? installationText(row, home) : null;
 }
 
 /**
  * A plugin's installed Manifest and its words by its UUID alone, without starting it: the package its installation runs, for as long as
- * that package can be read, the same for every plugin. None for a platform part, or a plugin no installation names.
+ * that package can be read, the same for every plugin (user decision 2026-12-18). None for a platform part, an uninstalled plugin, or a
+ * plugin no installation names.
  */
 export function installedPluginWords(pluginId: string, home = scopedMolisWorkHome()): { readonly manifest: PluginManifest; readonly reader: PluginLocaleReader | null } | null {
-  if (hostSurfaceByManifestId(pluginId)) return null;
+  if (surfaceOf(pluginId)) return null;
   const row = wordsRow(pluginId, home), declared = row && hasPackage(row) ? installedDeclaration(row, { home }) : undefined;
   return declared ? { manifest: declared.manifest, reader: declared.localePacks } : null;
 }
 
 /** A plugin's words by its UUID alone (an action provider's owner): a platform part's own, or the package its installation runs. */
 export function pluginIdText(pluginId: string, home = scopedMolisWorkHome()): PluginLocaleReader | null {
-  const surface = hostSurfaceByManifestId(pluginId);
+  const surface = surfaceOf(pluginId);
   if (surface) return platformSurfaceText(surface.manifest);
   const row = wordsRow(pluginId, home);
   return row ? installationText(row, home) : null;

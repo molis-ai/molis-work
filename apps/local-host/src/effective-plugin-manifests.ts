@@ -18,6 +18,7 @@ import { activeReleaseProfile } from "./active-release-profile.js";
 import { defaultProjectPluginUuids } from "./release-profile.js";
 import { PREINSTALLED_PACKAGES } from "./preinstalled-packages.js";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { pluginPackageText } from "./ui-text-provider.js";
 
 export { onPluginChanged, pluginChanged } from "./plugin-manifest-changes.js";
 
@@ -296,8 +297,8 @@ export function supervisedPluginManifests(supervisor: PluginSupervisor, runtime:
 
 /**
  * An effective Manifest's own language files, from the live release that declared it (`effectivePluginManifests`) or, when cold, the
- * package its installation runs, the same for every plugin. A listed Manifest is shared by every Home, so its installation is read in the
- * Home asked about, never remembered across Homes.
+ * package its installation runs (`pluginPackageText`), the same for every plugin. A listed Manifest is shared by every Home, so its
+ * installation is read in the Home asked about, never remembered across Homes.
  */
 export function effectiveManifestText(manifest: PluginManifest, home?: string): PluginTextReader | null {
   for (const view of views.keys()) {
@@ -312,17 +313,5 @@ export function effectiveManifestText(manifest: PluginManifest, home?: string): 
       return null;
     }
   }
-  const resolvedHome = home ?? scopedMolisWorkHome();
-  if (resolvedHome) {
-    const entry = installedPluginDeclaration(resolvedHome, manifest.plugin_uuid);
-    if (entry?.source === "installed" && entry.record && hasPackage(entry.record)
-      && isAvailableInstallState(entry.record) && installedManifestMatches(entry.record, manifest)) {
-      try {
-        return new PluginPackageStore(resolvedHome).installedDeclaration(entry.record)?.localePacks ?? null;
-      } catch {
-        return null;
-      }
-    }
-  }
-  return null;
+  return pluginPackageText(manifest, home ?? scopedMolisWorkHome());
 }

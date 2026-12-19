@@ -422,7 +422,13 @@
     "pages.list.empty-hint": "Create a page and start writing. Everything stays saved after a refresh.",
     "pages.list.no-match": "No matching pages",
     "pages.list.clear": "Clear selection",
-    "pages.list.delete-confirm": "Delete these {count} pages? This can’t be undone.",
+    "pages.list.delete-confirm": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Delete {count} page? This can’t be undone.",
+        "other": "Delete these {count} pages? This can’t be undone."
+      }
+    },
     "pages.list.picked": "{count} selected",
     "pages.list.picked-label": "For the selected pages",
     "pages.list.search": "Search pages",

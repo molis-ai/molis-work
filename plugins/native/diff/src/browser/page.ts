@@ -21,7 +21,7 @@ const SPLIT_FROM = 680;
  * Open materials brings the file reader alongside the comparison.
  *
  * Two pinned files, a Coding round and a Git change can each have something to compare at once. Until the person chooses, the page
- * shows the one pinned last, since that is what they have just come from; a choice holds while the page is open.
+ * shows the one fixed last, since that is what they have just come from; a choice holds while the page is open.
  */
 export function diffPage(host: Host): void {
   const root = host.root;
@@ -37,6 +37,13 @@ export function diffPage(host: Host): void {
   try { if (localStorage.getItem(LAYOUT_KEY) === "split") layout = "split"; } catch { /* storage refused: start unified */ }
 
   const narrow = () => window.innerWidth < SPLIT_FROM;
+  const paintTools = () => {
+    if (!tools || !shown) return;
+    tools.querySelectorAll<HTMLElement>("[data-diff-layout]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.diffLayout === layout)));
+    const layouts = tools.querySelector<HTMLElement>("[data-diff-layouts]"), copy = tools.querySelector<HTMLElement>("[data-diff-copy]");
+    if (layouts) layouts.hidden = narrow() || !shown.view.rows.length;
+    if (copy) copy.hidden = !patchOf(shown.view);
+  };
   /** Draws what was read. The same comparison in the same layout is left as it is, with the reader's place and the folds they opened. */
   const draw = () => {
     if (!shown) return;
@@ -45,7 +52,7 @@ export function diffPage(host: Host): void {
     if (sources.innerHTML !== switcher) sources.innerHTML = switcher;
     sources.hidden = !switcher;
     const html = drawComparison(shown.view, narrow() ? "unified" : layout, shown.sources);
-    if (html === drawn) return;
+    if (html === drawn) { paintTools(); return; }
     drawn = html;
     body.innerHTML = html;
     body.querySelectorAll<HTMLElement>("[data-change-index]").forEach(button => {
@@ -60,10 +67,7 @@ export function diffPage(host: Host): void {
       tools.className = "mw-diff-tools";
       tools.innerHTML = renderTools();
     }
-    tools.querySelectorAll<HTMLElement>("[data-diff-layout]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.diffLayout === layout)));
-    const layouts = tools.querySelector<HTMLElement>("[data-diff-layouts]"), copy = tools.querySelector<HTMLElement>("[data-diff-copy]");
-    if (layouts) layouts.hidden = narrow() || !shown.view.rows.length;
-    if (copy) copy.hidden = !patchOf(shown.view);
+    paintTools();
     bar.append(tools);
   };
 

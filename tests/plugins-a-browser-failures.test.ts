@@ -900,10 +900,10 @@ test("pages: noteFailure ignores AbortError/aborted lifetime and forwards option
   const mod = runInContext(bundleModule("plugins/native/pages/src/browser/notes.ts"), context) as {
     noteFailure: (page: unknown, error: unknown, fallback: string, steps?: UiFailureSteps) => void;
   };
-  const note = doc.createElement("p");
-  note.hidden = true;
+  const note = doc.createElement("p"), listNote = doc.createElement("p"), workspace = { hidden: false };
+  note.hidden = listNote.hidden = true;
   const controller = new AbortController();
-  const page = { note, unshowable: false, lifetime: { signal: controller.signal, own() {} } };
+  const page = { note, listNote, workspace, unshowable: false, lifetime: { signal: controller.signal, own() {} } };
 
   mod.noteFailure(page, Object.assign(new Error("aborted"), { name: "AbortError" }), "Save failed");
   assert.equal(showCalls.length, 0, "AbortError does not call molisWorkRequest.show");
@@ -916,11 +916,16 @@ test("pages: noteFailure ignores AbortError/aborted lifetime and forwards option
   assert.equal(showCalls.length, 1);
   assert.equal(showCalls[0]!.error, err);
   assert.equal(showCalls[0]!.steps?.retry, retry, "optional UiFailureSteps forwarded to molisWorkRequest.show");
-  assert.equal(note.hidden, false);
+  assert.deepEqual([note.hidden, listNote.hidden], [false, true]);
+
+  workspace.hidden = true;
+  mod.noteFailure(page, err, "Save failed", { retry });
+  assert.equal(showCalls.length, 2);
+  assert.equal(listNote.hidden, false, "with no document open the list says it");
 
   controller.abort();
   mod.noteFailure(page, err, "Save failed", { retry });
-  assert.equal(showCalls.length, 1, "aborted lifetime blocks noteFailure");
+  assert.equal(showCalls.length, 2, "aborted lifetime blocks noteFailure");
 });
 
 test("images: showFailure ignores AbortError and dead scope", () => {

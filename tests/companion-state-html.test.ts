@@ -46,7 +46,7 @@ const source: PluginDefinition & { outputs?: PluginOutputsClient } = {
   async start(context) { assert.ok(context.services?.outputs); source.outputs = context.services.outputs; return { views: [] }; },
 };
 
-type Platform = { invoke<Output>(definition: typeof diffState, caller: Partial<ActionCallContext>, input?: object): Promise<Output>; pickChange(): void; publish(text: string, workspaceId?: string): void; pinBefore(text: string): Promise<void> };
+type Platform = { invoke<Output>(definition: typeof diffState, caller: Partial<ActionCallContext>, input?: object): Promise<Output>; pickChange(): void; publish(text: string, workspaceId?: string): void; pinBefore(text: string): Promise<void>; archiveChange(): Promise<void> };
 
 async function withPlatform(run: (project: Platform) => Promise<void>) {
   const directory = mkdtempSync(join(tmpdir(), "companion-state-html-")), databasePath = join(directory, "project.db");
@@ -83,6 +83,12 @@ async function withPlatform(run: (project: Platform) => Promise<void>) {
           producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", binding_signature: "official-files-binding" },
           payload: snapshot(text) });
         platform.wiring.bindArtifact({ target_plugin_id: DIFF_PLUGIN_ID, target_port: "before", actor_id: ACTOR, version_uuid: artifact.version_uuid });
+      },
+      archiveChange: async () => {
+        const { artifact } = await keepLibraryVersion(directory, artifacts, { ...pinnedArtifact("change"), project_id: DEMO_PROJECT_ID, actor_id: ACTOR, artifact_id: "change", version: 1, ...changeType,
+          producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", binding_signature: "official-files-binding" }, payload: gitChange });
+        platform.wiring.bindArtifact({ target_plugin_id: DIFF_PLUGIN_ID, target_port: "git-changeset", actor_id: ACTOR, version_uuid: artifact.version_uuid });
+        artifacts.commands.archiveVersion({ version_uuid: artifact.version_uuid, project_id: DEMO_PROJECT_ID, actor_id: ACTOR });
       },
     });
   } finally {
@@ -181,5 +187,10 @@ test("91B-3 Diff: every kind of input with content can be read by name, whicheve
     assert.deepEqual(both.view, (await read()).view);
     assert.deepEqual((await read()).view.group, "snapshots", "reading another group selects nothing");
     await assert.rejects(project.invoke(diffState, { permissions: [] }, { group: "git-change-set" }), { code: "actions.forbidden" });
+
+    // A change that has been archived is not offered: the page would open on it and find nothing.
+    await project.archiveChange();
+    const archived = await read({ group: "git-change-set" });
+    assert.deepEqual([told(archived)[2], archived.view.phase], [["git-change-set", false, []], "waiting"]);
   });
 });

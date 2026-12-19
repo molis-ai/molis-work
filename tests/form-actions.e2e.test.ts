@@ -485,6 +485,23 @@ test("91B-3 Form: the results keep the editor's column, the page stays open to t
   const stored = () => web.get<{ form: { description: string; status: string } }>(`${forms}/${form.id}`).then(answer => [answer.form.description, answer.form.status]);
   assert.deepEqual(await stored(), ["Two minutes", "closed"]);
 
+  // New, pressed as a form was still opening: what is typed in that form while the new one is made is stored before it gives way.
+  await evaluate(`(() => { const original = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const answer = await original(url, init);
+      if (init?.method === 'POST' && new URL(url, 'http://plugin.invalid').pathname.endsWith('/forms')) await new Promise(resolve => { window.releaseNew = resolve; });
+      return answer;
+    }, original); document.querySelector('[data-form-new]').click(); })()`);
+  await waitFor("typeof window.releaseNew === 'function'");
+  await evaluate("(box => { box.focus(); box.setSelectionRange(box.value.length, box.value.length); })(document.querySelector('[data-form-description]'))", undefined, "person");
+  await frameCommand("Input.insertText", { text: " or so" });
+  await evaluate("window.releaseNew()");
+  await waitFor("document.querySelector('[data-form-description]').value === ''");
+  assert.deepEqual(await stored(), ["Two minutes or so", "closed"]);
+  await click("[data-form-back]");
+  await click(`[data-form-id="${form.id}"]`);
+  await waitFor("document.querySelector('[data-form-description]').value === 'Two minutes or so'");
+
   // A save that failed says so beside the title and goes again from there; the words stay in the field.
   await evaluate("window.failSaves = true");
   await click("[data-form-description]");

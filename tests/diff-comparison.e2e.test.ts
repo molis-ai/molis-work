@@ -123,5 +123,11 @@ test("91B-3 Diff: the change pinned last is shown, the others are one press away
     assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
     await page.viewport(1440, 900);
     await waitFor("!!document.querySelector('.mw-diff-split')");
+    // In one column already, nothing is redrawn when the room goes: the choice that no longer fits goes all the same.
+    await click("[data-diff-layout=unified]");
+    await waitFor("!document.querySelector('.mw-diff-split')");
+    await page.viewport(390, 844);
+    await waitFor("!document.querySelector('[data-diff-layouts]').checkVisibility()");
+    assert.deepEqual(await words("[data-diff-layout]"), []);
   } finally { await browser.close(); }
 });

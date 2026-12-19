@@ -38,8 +38,11 @@ async function leaveDeck(page: PptPage): Promise<boolean> {
 
 export async function createDeck(page: PptPage): Promise<void> {
   if (!await leaveDeck(page)) return;
+  const left = page.s.editRev;
   const payload = await page.request<Reply>("POST", page.api, {});
   await page.loadList();
+  // Typed on in the deck still open while the new one was made: that is stored before it gives way.
+  if (page.s.editRev !== left && !await leaveDeck(page)) return;
   page.s.slideKey = payload.presentation.slides[0]?.id || "";
   page.fillEditor(payload.presentation);
   page.placed({ verb: "created", title: payload.presentation.title || uiText.text("ppt.deck.untitled"), object: { kind: "presentation", id: payload.presentation.id } });

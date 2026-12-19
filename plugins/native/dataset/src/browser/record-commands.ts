@@ -39,8 +39,11 @@ export async function reload(page: DatasetPage): Promise<void> {
 
 export async function createTable(page: DatasetPage): Promise<void> {
   if (!await leaveEditing(page)) return;
+  const left = page.s.editRev;
   const payload = await page.request<Reply>("POST", page.api, {});
   await page.loadList();
+  // Typed on in the table still open while the new one was made: that is stored before it gives way.
+  if (page.s.editRev !== left && !await leaveEditing(page)) return;
   await page.fillEditor(payload.dataset);
   page.placed({ verb: "created", title: datasetDisplayTitle(payload.dataset), object: { kind: "dataset", id: payload.dataset.id } });
 }

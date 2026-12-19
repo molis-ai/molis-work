@@ -65,8 +65,11 @@ const create: Command = {
   find: on("[data-form-new]", false),
   async run(page) {
     if (!await leaveEditing(page)) return;
+    const left = page.editRev;
     const payload = await page.request<FormAnswer>("POST", "", {});
     await loadList(page);
+    // Typed on in the form still open while the new one was made: that is stored before it gives way.
+    if (page.editRev !== left && !await leaveEditing(page)) return;
     setTab(page, "editor");
     fillEditor(page, payload.form);
     placed({ verb: "created", title: payload.form.title || uiText.text("form.untitled"), object: { kind: "form", id: payload.form.id } });

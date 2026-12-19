@@ -64,9 +64,12 @@ function pinnedOn(context: PluginStartContext, port: string): FixedVersionRecord
   const reference = context.services?.inputs?.reference(port);
   return reference ? context.services?.artifacts?.read(reference) ?? null : null;
 }
+/** Whether a group can show this version: the same condition `readState` puts on it. */
+const shows = (group: DiffInputGroup, record: FixedVersionRecord | null): record is FixedVersionRecord =>
+  record?.availability === "available" && (group !== "git-change-set" || record.lifecycle_state === "active");
 function sourcesOf(context: PluginStartContext): DiffSource[] {
   return (Object.keys(GROUP_PORTS) as DiffInputGroup[]).map(group => {
-    const held = GROUP_PORTS[group].flatMap(port => { const record = pinnedOn(context, port); return record ? [{ port, at: record.created_at }] : []; });
+    const held = GROUP_PORTS[group].flatMap(port => { const record = pinnedOn(context, port); return shows(group, record) ? [{ port, at: record.created_at }] : []; });
     return { group, ready: held.length === GROUP_PORTS[group].length, pinned: held.map(({ port }) => port),
       ...(held.length ? { pinned_at: held.map(({ at }) => at).sort().at(-1)! } : {}) };
   });
@@ -100,14 +103,14 @@ async function readState(context: PluginStartContext, input: InferActionInput<ty
   if (group === "change-set") {
     try {
       const record = read("changeset");
-      if (!record || record.availability !== "available") return emptyDiff("change-set");
+      if (!shows(group, record)) return emptyDiff("change-set");
       return compareRunChangeSet({ content: parseCodingChangeSet(await contentOf(context, record)), source_plugin_id: record.producer_plugin_id, content_version: record.version }, undefined, input.change_index ?? 0);
     } catch { throw diffErrors.invalid("Cannot read the pinned run changes", { key: "diff.error.keep-conversation" }); }
   }
   if (group === "git-change-set") {
     try {
       const record = read("git-changeset");
-      if (!record || record.availability !== "available" || record.lifecycle_state !== "active") return emptyDiff("git-change-set");
+      if (!shows(group, record)) return emptyDiff("git-change-set");
       return compareChangeSet({ content: await contentOf(context, record), source_plugin_id: record.producer_plugin_id, content_version: record.version });
     } catch { throw diffErrors.invalid("Cannot read the pinned Git changes", { key: "diff.error.choose-change" }); }
   }

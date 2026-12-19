@@ -54,9 +54,13 @@ test("P3c: the Coding builder with its role skills can register a wait before th
   const started = await f.start("等外部程序写好 out/report.json 和完成标记。");
   const run = await f.adapter.read(started.ref);
   assert.equal(run.phase, "completed", run.stop_reason);
-  assert.ok(run.frozen.text_materials.some(item => item.material_id === "role-skills" && item.text.includes("background-commands")));
+  assert.ok(run.frozen.text_materials.some(item => item.material_id === "role-skills"));
   assert.equal(f.requests.length, 3);
-  assert.equal((await f.wait())?.state, "waiting");
+  assert.ok(f.requests[0]!.includes("background-commands"), "the builder's wait method reached the model");
+  const wait = await f.wait();
+  assert.ok(wait);
+  assert.equal(wait.state, "waiting");
+  assert.deepEqual(wait.conditions.map(condition => condition.ref), ["molis.file-present"]);
 });
 
 test("PA-17 PA-18: a step waits on a result file — an old file, one without its completion marker or none at all is not it; no model call while it waits; once it is there the step may go on", { timeout: 60_000 }, async t => {

@@ -3,7 +3,7 @@ import { renderWebSearchSection } from "./settings-web-search.js";
 import { renderModelSettingsDocument } from "./settings-models.js";
 import { ACCOUNT_REGISTRATION_BODY, NO_FAVICON_LINK, renderShellEnvironmentBadge } from "./document-shell.js";
 import { renderLanguageHead } from "./language-resource.js";
-import { t as uiText, icon as modelIcon, matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, icon as modelIcon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderBreadcrumb } from "@molis-ai/molis-work-design-system";
 import { SETTINGS_CLIENT_SCRIPT } from "./browser-assets.js";
 import { readFileSync } from "node:fs";
@@ -37,17 +37,8 @@ import { groupedGlobalSettingsSections } from "./settings-sections.js";
 import { withSettingsHelp } from "./settings-help-topics.js";
 import { settingsPageTitle, settingsRowLabel, platformSettingsHelp, platformSettingsPage, settingsSectionPage, type PlatformSettingsPage } from "./platform-settings-registry.js";
 import { FUNCTIONS_SYSTEM_CLIENT_SCRIPT } from "./judgment-rules/bootstrap.js";
-/** The docs page that lists every outbound network class (docs/platform/NETWORK.md), per interface language. */
-const NETWORK_DOC_HREF: Readonly<Record<string, string>> = {
-  zh: "https://github.com/molis-ai/molis-work/blob/main/docs/platform/NETWORK.md",
-  en: "https://github.com/molis-ai/molis-work/blob/main/docs/platform/NETWORK.en.md",
-  // The network reference is published in Chinese and English. Japanese links to its English edition.
-  ja: "https://github.com/molis-ai/molis-work/blob/main/docs/platform/NETWORK.en.md",
-};
-
-function networkDocHrefFor(locale: string): string {
-  return NETWORK_DOC_HREF[matchLocale(locale, Object.keys(NETWORK_DOC_HREF), "en")]!;
-}
+/** The docs page that lists every outbound network class: one English page for every interface language. */
+const NETWORK_DOC_HREF = "https://github.com/molis-ai/molis-work/blob/main/docs/platform/NETWORK.md";
 export interface SettingsRenderPrimitives {
   accountRegistration?: boolean;
   environmentName?(): "dev" | "test" | undefined;
@@ -99,8 +90,8 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
   library: ({ capabilities }) => capabilities?.library() ?? "",
   "judgment-rules": ({ primitives: { readText, escapeHtml } }) => renderFunctionsWorkbench({ primitives: { escape: escapeHtml, text: readText } }),
   // 服务连接, with 网页搜索 as one of its sections.
-  connectors: ({ view, primitives: { readText, escapeHtml, icon, currentLocale } }) => renderConnectorsSettings(view, { readText, escapeHtml, icon,
-    networkDocHref: networkDocHrefFor(currentLocale()), webSearch: renderWebSearchSection(view.web_search) }),
+  connectors: ({ view, primitives: { readText, escapeHtml, icon } }) => renderConnectorsSettings(view, { readText, escapeHtml, icon,
+    networkDocHref: NETWORK_DOC_HREF, webSearch: renderWebSearchSection(view.web_search) }),
   authorizations: ({ view, contextProject }) => renderAuthorizationSettings(view.projects, contextProject?.project_id ?? null, view.show_project_approval_rules),
   history: ({ capabilities }) => capabilities?.history() ?? "",
   projects: ({ view, primitives }) => renderProjectSettings(view, primitives),

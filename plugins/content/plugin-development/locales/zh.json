@@ -32,6 +32,10 @@
     "plugin-development.skill.interface-design.name": "界面设计",
     "plugin-development.skill.interface-design.description": "梳理用户的操作步骤，选择布局和控件，在不同宽度下检查导航、反馈和出错后的恢复方式。",
     "plugin-development.skill.interface-design.when-to-use": "规划页面、制作交互原型或评审难用的界面时。",
-    "plugin-development.skill.interface-design.when-not-to-use": "只改后端代码或服务连接时。"
+    "plugin-development.skill.interface-design.when-not-to-use": "只改后端代码或服务连接时。",
+    "plugin-development.skill.design-system.name": "设计系统",
+    "plugin-development.skill.design-system.description": "从用户正在做的事出发，按共同规则处理构图、组件、外观、交互、界面与验证。",
+    "plugin-development.skill.design-system.when-to-use": "需要界面里布局、组件、外观、文案或状态的具体规则时。",
+    "plugin-development.skill.design-system.when-not-to-use": "只改后端代码或服务连接时。"
   }
 }

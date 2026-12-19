@@ -1527,7 +1527,7 @@ Images 后台执行的后续边界（本片不实现）：当前 `ImagesService.
 
 ## 4. 兼容逻辑清单（§4.1，初稿）
 
-现行兼容政策与保留机制的唯一入口为 [CONTRACT-CHANGES.md](../../../docs/system/CONTRACT-CHANGES.md#当前保留机制)；本节保留历史盘点、原失败及证据，不把旧计数或旧维护步骤当成当前规则。
+现行兼容政策与保留机制的唯一入口为 [CONTRACT-CHANGES.md](../../../docs/system/CONTRACT-CHANGES.md#mechanisms-kept-today)；本节保留历史盘点、原失败及证据，不把旧计数或旧维护步骤当成当前规则。
 
 从文件名就能看出是迁移、旧格式或兼容的文件，共 50 个：
 
@@ -1584,7 +1584,7 @@ Images 后台执行的后续边界（本片不实现）：当前 `ImagesService.
 
 ### 4.1 库与就地补表
 
-2026-10-30 的现行初始化和库 owner 规则已归 [HOME-DATA.md](../../../docs/system/HOME-DATA.md)；版本变更登记已归 [CONTRACT-CHANGES.md「存储版本变更登记」](../../../docs/system/CONTRACT-CHANGES.md#存储版本变更登记)。下方旧迁移与维护事项保留为历史，已被干净重建取代，不再执行；本次迁出不改变真实 Home、Memory 或未完验收状态。
+2026-10-30 的现行初始化和库 owner 规则已归 [HOME-DATA.md](../../../docs/system/HOME-DATA.md)；版本变更登记已归 [CONTRACT-CHANGES.md「存储版本变更登记」](../../../docs/system/CONTRACT-CHANGES.md#storage-version-change-register)。下方旧迁移与维护事项保留为历史，已被干净重建取代，不再执行；本次迁出不改变真实 Home、Memory 或未完验收状态。
 
 
 系统评审修复的项目库 v8 → v9（2026-10-22，`feature/system-review-fixes`，待提交、待维护）：新增 `schedule_action_bindings`，记录闹钟所绑定安装、世代与动作版本。运行时只接受 v9，不补旧表、不推测旧闹钟身份。维护只在备份副本先演练：严格检查 v8、加入现行表、暂停未绑定闹钟、保留原任务与执行历史，明确重新授权后才恢复；拒绝错误版本并保证失败回滚。真实 Home 尚未维护，切换前须按发布维护窗口另行授权。验收与证据归 `specs/archive/system-review-fixes/spec.md` 的 SYS-15-S6。
@@ -1760,7 +1760,7 @@ Images 后台执行的后续边界（本片不实现）：当前 `ImagesService.
   - **原Shelf目录1→2维护（已被干净重建取代）**：现行完整目录结构起点1，原件仍由平台materials.claimOriginal登记。旧转换脚本与演练已删除，不再执行旧目录改写；旧Home整体搬开，新Home不继承旧条目或路径授权，真实重建未开始。
   - **10-17 只读核对**（真实 Home 各库的只读拷贝，读完即删；只读 `user_version` 与 `catalog_meta`、`session_meta` 的版本，不读内容、不碰密钥；真实 Home 跑的是 10-11 构建的安装版 0.2.0）：19 个项目库都是 7，目录库 22、会话库 7，Functions 3，助理、记忆、Form 2，`homeStores()` 登记的其余各库 1，都与基线相符；不符的只有 Pages（真实 1，代码 2）。`plugin-runtime/plugin-runtime.db`、`issues/issues.db`（都是 2）真实 Home 里还没有，新版本第一次打开时按基线新建，不用维护。没有核对的：搜索索引 `search/search.db`（可重建的派生库，版本记在 `search_meta`，不符就重建、不拒绝）和两个 JSON 文件（`feed/secrets.json`、`config/mcp-tools.json`）。
 
-**库版本维护清单的现行入口**：[CONTRACT-CHANGES.md「存储版本变更登记」](../../../docs/system/CONTRACT-CHANGES.md#存储版本变更登记)。门禁只读该处，本文不保留第二张可写登记表；原登记的来源、取消及未验证状态随表保全。
+**库版本维护清单的现行入口**：[CONTRACT-CHANGES.md「存储版本变更登记」](../../../docs/system/CONTRACT-CHANGES.md#storage-version-change-register)。门禁只读该处，本文不保留第二张可写登记表；原登记的来源、取消及未验证状态随表保全。
 **各库版本表（10-08 建立，项目库一行已按 10-10 维护六更新；各个后续候选的现行版本以 `docs/releases/CHECKLIST.md` 和 `node scripts/verify-release-versions.mjs` 的代码核对为准）**：每个库只有一份建库代码，版本不符就拒绝，不就地升级。表里是对应时点的代码版本；真实 Home 目录库已在维护四升至 22，原「仍是 21」为过时状态。I6 Home Runtime 候选 v2 的要求另见 §10.2，不把本表当候选全部库的唯一清单。
 
 | 库 | 版本 | 记在 |
@@ -1772,7 +1772,7 @@ Images 后台执行的后续边界（本片不实现）：当前 `ImagesService.
 | Form、记忆、助理、Pages | 2 | `user_version`（Pages 10-13 由 1 升到 2，真实 Home 还是 1，见上面的维护八） |
 | 连接、Agent 定义、引导、放置、炼金术士工作室、炼金术士搜索库、server、Cognia、Dataset、Images、Jelly、灵光、PPT、Todo、Workflows | 1 | `user_version` |
 
-**保留下来、不算兼容的机制**：现行目的、owner 与边界见 [CONTRACT-CHANGES.md「当前保留机制」](../../../docs/system/CONTRACT-CHANGES.md#当前保留机制)。迁出前的历史标记统计为 9：插件升级声明 5、pdfjs 构建路径 2、产品文案 2；这不是当前扫描结果，不用于门禁放行。
+**保留下来、不算兼容的机制**：现行目的、owner 与边界见 [CONTRACT-CHANGES.md「当前保留机制」](../../../docs/system/CONTRACT-CHANGES.md#mechanisms-kept-today)。迁出前的历史标记统计为 9：插件升级声明 5、pdfjs 构建路径 2、产品文案 2；这不是当前扫描结果，不用于门禁放行。
 
 ## 5. 包级清单（§4.4）
 
@@ -1780,11 +1780,11 @@ W1-18 原排期分三片：事实表；计划「深」11 个和「中」43 个�
 
 ### 5.1 事实表
 
-现行完整 11 列表及列口径已归 [PACKAGE-BOUNDARIES.md「现行包清单」](../../../docs/system/PACKAGE-BOUNDARIES.md#7-现行包清单)，门禁只读该处；包登记仍是 `scripts/workspace-packages.mjs`。原包路径、机器列、人工计划深度、审查及证据切点随表保全，不用生成器的默认待审覆盖。本文保留审查历史与未完成结论，不保留第二张现行表。
+现行完整 11 列表及列口径已归 [PACKAGE-BOUNDARIES.md「现行包清单」](../../../docs/system/PACKAGE-BOUNDARIES.md#7-current-package-inventory)，门禁只读该处；包登记仍是 `scripts/workspace-packages.mjs`。原包路径、机器列、人工计划深度、审查及证据切点随表保全，不用生成器的默认待审覆盖。本文保留审查历史与未完成结论，不保留第二张现行表。
 
 ### 5.2 状态、计划深度与审查
 
-现行判定与人工审查规则已归 [PACKAGE-BOUNDARIES.md「现行包清单」](../../../docs/system/PACKAGE-BOUNDARIES.md#7-现行包清单)。Runtime 以代码中的登记声明或监督器为准，不沿用本节旧时点只看监督器包名的描述。
+现行判定与人工审查规则已归 [PACKAGE-BOUNDARIES.md「现行包清单」](../../../docs/system/PACKAGE-BOUNDARIES.md#7-current-package-inventory)。Runtime 以代码中的登记声明或监督器为准，不沿用本节旧时点只看监督器包名的描述。
 
 原层说明（保留当时的审查依据与待决项）：
 

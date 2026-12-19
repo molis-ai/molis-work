@@ -112,7 +112,7 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 
 - `127-2` 统一了英文平台正文和角色侧重。[`62-1A`](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-1) 按[决定 81](../post-anticorruption-roadmap/reference/decisions.md#decision-81) 和[决定 83](../post-anticorruption-roadmap/reference/decisions.md#decision-83) 切换为自然语言融合工作快照。按[决定 84 R-03](../post-anticorruption-roadmap/reference/decisions.md#decision-84)，收尾核对 `ending-review` 留给 `62-4A` 退役。
 - 平台基础正文与助理、Coding、插件创作台各 Manifest 选定的侧重均为 `reply_language: "none"`。模型将旧快照和新增证据融合，按用户最新纠正改写已失效的计划。Prologue 保护原始要求与插话，优先复用本轮前缀，必要时使用临时会话。新快照以不可信资料原子替换旧快照。
-- Shelf 每次只装配一次 `shelf.preamble`。合成另用共用正文 `shelf.combine`，两个可编辑入口 `shelf.combine.page`、`shelf.combine.full` 分别给出篇幅要求。`shelf.translate.en/zh/ja/ko` 代表四个目标语种，保留各自改写。方法转 Skill 交给 127-3，旧 `shelf.shortcut` 交给 119-3。
+- Shelf 每次只装配一次 `shelf.preamble`。按一骏在 127-5 对账时确认的口径，合成的 `page`、`full` 共用 `shelf.combine` 的改写，翻译的 `en`、`zh`、`ja`、`ko` 共用 `shelf.translate` 的改写。两份改写分别保存与恢复。每次调用从材料的 `option` 读取所选篇幅或目标语言。翻译按所选语种输出。方法正文沿用 127-3 的 Skill，`shelf.shortcut` 交给 119-3。
 - 「项目资料用法」不再写在角色提示词里，做成一份平台 Skill（见 3.14），助理和 Coding 的 Character 都装配它。（原 `board-wait` 拆 Skill 条目已按[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)取消：113 已将全部任务板与等待规则收拢为 `agent-host` 唯一英文提示词，在本批登记为 `internal`；[决定 79](../post-anticorruption-roadmap/reference/decisions.md#decision-79) 新增的父子默认 `board-wait(all, settled)` 攒批与三类早醒规则同样并入该唯一 `internal` 提示词，不重复散落各角色。）
 - ~~Schedule：reader 和 brief 共用的 IMPORTANT 段抽成公共段~~（已按[决定 76](../post-anticorruption-roadmap/reference/decisions.md#decision-76)／[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)取消：`Schedule` 收口为纯后台定时触发器，`125-4` 将整删 `schedule_conversation_turns`、`^IMPORTANT:` 与人用日程对话角色，本批不再为即将退役的 `schedule/src/reply.ts` 与 3 份角色提示词抽公共段或重迁）。
 - Dataset、PPT 正文结尾「以下 JSON 是用户请求数据」和平台的材料声明重复，双通道上线后删掉。
@@ -367,7 +367,7 @@ flowchart TB
 | PRM-06 | 默认正文变了以后，已改写的提示词显示「默认有更新」，可对比、可恢复；改写后 Sessions 的建议缓存失效 |
 | PRM-07 | 提示词编辑、项目上手、Cognia 不再拒存或退回，只给提醒 |
 | PRM-08 | 平台代码不再拿译文前缀做逻辑判断；人设句不再出现中文名或机器 id（评审核对，不写源码正则测试） |
-| PRM-09 | 压缩共用基础正文并保留角色侧重。Shelf 公共前言只注入一次，合并选项各自保留改写。收尾核对由 62-4A 退役 |
+| PRM-09 | 压缩共用基础正文并保留角色侧重。Shelf 公共前言只注入一次。合成两种篇幅共用一份改写，翻译四个目标语种共用另一份，两者互不覆盖。每次请求携带当次所选项。收尾核对由 62-4A 退役 |
 | PRM-10 | 平台词典不写死插件名（交给别处继续除外，归 117-2），`apps/mcp`、`modules/local-collab/public` 与 SDK 的界面文案走词典，无新增二元语言分支；报错出口按编号 → 公共句 → 通用句；未引用的桌面词条由编译器拦，未引用词条与拼编号由翻译检查拦；按 §3.8 验收 |
 | PRM-11 | `AGENTS.md`、开发 Skill、开发手册是英文单份，与代码同批改完，没有过渡头注 |
 | PRM-12 | 官方、创作台生成和第三方插件用同一种方式声明提示词，设置页里看起来没有区别 |

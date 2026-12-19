@@ -1,10 +1,10 @@
 # Building a plugin view
 
-In the repository, use the [shared design guide](../../docs/design/DESIGN.md) for visual and interaction decisions. The steps below work with the installed SDK alone.
+Layer: Contract. This chapter covers the frame, the mount protocol and the host API that a plugin view uses. Design rules (layout, feedback, recovery and how to verify a view) are guidance; they live in the [design guide](../../docs/design/DESIGN.md) and the [interface design Skill](../molis-design-ui/SKILL.md), and this chapter links to them instead of restating them. The steps below work with the installed SDK alone.
 
 ## Choose the interaction
 
-Start with one real record and the task it supports. A reader can open an article, a planner can move an item on a timeline, and a person changing one value can edit it in place. Use a table for comparing records or a form for related inputs that must be validated together. Avoid generating a field for every stored property.
+Start with one real record and the task it supports, then choose the layout for that activity as the design guide's [Composition](../../docs/design/DESIGN.md#composition) section describes. The stored fields do not prescribe the screen.
 
 Take related behaviors from `@molis-ai/molis-work-plugin-sdk/ui`. For example, `renderListDetailStage` provides a list and detail layout in `focus` or `split` mode. The caller owns opening, selection, back and scroll restoration. Set `view` to the current side even in `split` mode, since only one side fits in a narrow pane. Declare `ui.style_features: ["list-stage"]` to load the rules for the stage and `renderSelectionBar`. A detail bar with a back button is a separate helper. For actual settings, `renderSettingRow` supports inline controls and disclosure. A domain-specific canvas can own its own layout. These choices are optional.
 
@@ -30,7 +30,7 @@ On the main surface, reuse the first result. The workbench reads its directory s
 
 A side view uses `host.invokeAction` for its own authorized reads, as in the notes checklist. Settings receive their own initial data. Keep the frame's installation, project and permissions under host control.
 
-Studio’s [sandbox preview](../../horizontal/plugin-studio/src/sandbox-preview-html.ts) provides `host.root`, sandbox actions and limited refresh events. It lacks `host.view`, `host.mount` and `host.scope`. Check initial data, grants and lifecycle on an installed copy in an isolated Home.
+Studio’s sandbox preview provides `host.root`, sandbox actions and limited refresh events. It lacks `host.view`, `host.mount` and `host.scope`. Check initial data, grants and lifecycle on an installed copy in an isolated Home.
 
 ## Settings pages
 
@@ -58,7 +58,7 @@ For a collection, pass the main surface ID and `intent: "open"` to `host.openVie
 
 Use this only when another surface needs to show a plugin-owned object.
 
-1. In `presentation.objects`, use an existing subject or search kind. Declare field keys and roles once, with text references for labels. Map a status field to ring and attention states when relevant; an object in progress (「进行中」「处理中」「收集中」) uses `running`, which spins for as long as it is in progress, on the page and in every form alike (`doing`, the still one, stays with the platform's own surfaces). When the plugin's own word for a state differs from the ring family's (「已接受」 rather than 「已暂停」), give it as `label`, a key of the plugin's own words, so every form and the text form read as the plugin's page does. Choose fields for supported `chip`, `row`, `card` and `peek` forms. A “form” here is a representation of an object, independent of any input fields.
+1. In `presentation.objects`, use an existing subject or search kind. Declare field keys and roles once, with text references for labels. Map a status field to ring and attention states when relevant; an object in progress ("In progress", "Processing", "Collecting") uses `running`, which spins for as long as it is in progress, on the page and in every form alike (`doing`, the still one, stays with the platform's own surfaces). When the plugin's own word for a state differs from the ring family's ("Accepted" rather than "Paused"), give it as `label`, a key of the plugin's own words, so every form and the text form read as the plugin's page does. Choose fields for supported `chip`, `row`, `card` and `peek` forms. A “form” here is a representation of an object, independent of any input fields.
 2. Supply the values reader with `definePresentationValuesAction` and `bindPresentationValuesHandler` from the SDK. Return only permitted fields for requested objects. Keep unavailable data out of the response and include `read_at` for stale values. Reference registered actions, preparing inputs via `input_from` and limiting visibility via `when` as needed. A rendered control carries no authority to execute.
 3. A receiving contribution declares `slots[].accepts_forms` in order from simple to rich. Check `validatePresentationDeclaration` and `presentationFormFields` from the SDK's `/presentation` export. Inspect the fallback when a requested representation is unavailable. Check the actual host slot and action path, including loss of access. In developer mode, compare against `/__ui/catalog?section=presentation-forms`.
 
@@ -71,11 +71,12 @@ A model chooses by `title`, `description`, `effect` and `subject_kinds`. Say wha
 ## Keep the frame contract
 
 - The host provides `molis-work-plugin-base.css`, `mw-*` controls and theme variables in the lazy `srcdoc` frame. Import UI helpers from the SDK. Never import the internal design system or UI host packages. Size the view to its container, including narrow and side slots.
-- **Browser-rendered pages & stage data.** Declare a read-only `user` query in `ui.views[].stage_data` (`action`, optional `object_action`, `input`/`read_input`, and `context: ["creatable_kinds", "artifacts"]`) and render inside `client.mjs` from `host.view.initial` (`data`, `context`) using `mountPluginStage` and `escapeHtml`, rather than returning HTML from a server-side `render()` hook. Refresh or paginate in place with `await host.view.readData({ input, object, signal })` (checking `host.scope.assertCurrent(signal)` before painting and passing failures to `molisWorkRequest.show` / `stepOf(error)`). See [Stage data](../../docs/platform/PLUGIN-DEVELOPMENT.md#舞台的数据).
+- Use the Manifest UUID for surface keys, side views, deep links, settings, board keys and plugin asset URLs. Scope CSS to the plugin’s own classes or data attributes. Render the view title or plugin name in the UI.
+- **Browser-rendered pages & stage data.** Declare a read-only `user` query in `ui.views[].stage_data` (`action`, optional `object_action`, `input`/`read_input`, and `context: ["creatable_kinds", "artifacts"]`) and render inside `client.mjs` from `host.view.initial` (`data`, `context`) using `mountPluginStage` and `escapeHtml`, rather than returning HTML from a server-side `render()` hook. Refresh or paginate in place with `await host.view.readData({ input, object, signal })` (checking `host.scope.assertCurrent(signal)` before painting and passing failures to `molisWorkRequest.show` / `stepOf(error)`). See [Stage data](../../docs/platform/PLUGIN-DEVELOPMENT.md#stage-data).
 - Escape dynamic text and attributes with `escapeHtml` when composing HTML. Pass ordinary unescaped text to helpers that escape labels themselves. Supply only trusted markup to HTML slots. Keep state in the owning plugin and communicate through the host bridge.
-- Refresh in place. Preserve focus, selection, scroll, composition and drafts (avoid losing post-submit typing or prompting resend once a write is confirmed). Use the page draft store and `formDraft` for submit-only fields, or `saveOnDraftFlush` for an editor's pending save through `@molis-ai/molis-work-plugin-sdk/page-drafts`. Scope drafts to the right object and test reload and language changes.
-- Keep required confirmation for irreversible or external effects. For a destructive action use `await host.confirm({ title, body, confirmLabel, cancelLabel, tone: "danger" })`. Cancel means no write. For a reversible change with real undo use `host.showToast(message, { undo })`. Use host UI for dialogs, never `window.confirm`, `alert` or `prompt`.
-- Follow live Agent round progress for your plugin's own sessions via `host.runs.follow` instead of polling `agent.run.wait` (see [Following an Agent round](../../docs/platform/PLUGIN-DEVELOPMENT.md#following-an-agent-round)).
+- Refresh in place and protect the edit as the design guide's [Interaction](../../docs/design/DESIGN.md#interaction) section requires. Use the page draft store and `formDraft` for submit-only fields, or `saveOnDraftFlush` for an editor's pending save through `@molis-ai/molis-work-plugin-sdk/page-drafts`. Scope drafts to the right object and test reload and language changes.
+- Where [Interaction](../../docs/design/DESIGN.md#interaction) keeps a confirmation (irreversible or external effects), use `await host.confirm({ title, body, confirmLabel, cancelLabel, tone: "danger" })` for a destructive action; cancel means no write. For a reversible change with real undo use `host.showToast(message, { undo })`. Use host UI for dialogs, never `window.confirm`, `alert` or `prompt`.
+- Follow live Agent turn progress for your plugin's own sessions via `host.runs.follow` instead of polling `agent.run.wait` (see [Following an Agent turn](../../docs/platform/PLUGIN-DEVELOPMENT.md#following-an-agent-turn)).
 
 ## Objects and host controls in your page
 
@@ -157,4 +158,4 @@ To show a conversation's progress, follow its board with `followConversationBoar
 
 ## Exercise the result
 
-Try the primary task with keyboard and pointer. Check a long title, a narrow pane, light and dark appearance and a reachable last action. Distinguish first use, no matches and read failure with a relevant start, clear or retry action. Fail a save and retry. Check the retained input, visible result and absence of duplicate effects. For [copy](text-and-appearance.md), test the active locales. Report any simulated interactions separately.
+Install the package in an isolated Home and walk the view through the design guide's [Verification](../../docs/design/DESIGN.md#verification) steps and the [interface design Skill](../molis-design-ui/SKILL.md): the primary task, long text, a narrow pane, both appearances, empty and failed states, and a failed save with its retry. For [copy](text-and-appearance.md), test the active locales.

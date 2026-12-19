@@ -570,7 +570,7 @@ IM 持久化候选为消息中的对象引用 JSON 列，每条至多八项，�
 
 ### 17.1 定样与变更决定（2026-11-09）
 
-一骏随后明确选择纠正入口「A：放在更多菜单」，并批准 `format.builder.saved-state` 与 `format.builder.portable` 仅本次可选挂载位字段扩展保持版本 1。IUI-06 可点实物的 24 组布局、8 组核心交互及 8 组补查是定样证据；新合同及实现沿本节和[签包挂载路径](../shared-sources-and-surfaces/spec.md#7-sdk-里共用的校验)继续，仍须实际产品验收。Builder 例外的具体字段、旧数据和签名保护见[合同变更登记](../../docs/system/CONTRACT-CHANGES.md#当前保留机制)。这两项答复不扩大工作台资源许可，原 28 KiB 上限保持。
+一骏随后明确选择纠正入口「A：放在更多菜单」，并批准 `format.builder.saved-state` 与 `format.builder.portable` 仅本次可选挂载位字段扩展保持版本 1。IUI-06 可点实物的 24 组布局、8 组核心交互及 8 组补查是定样证据；新合同及实现沿本节和[签包挂载路径](../shared-sources-and-surfaces/spec.md#7-sdk-里共用的校验)继续，仍须实际产品验收。Builder 例外的具体字段、旧数据和签名保护见[合同变更登记](../../docs/system/CONTRACT-CHANGES.md#mechanisms-kept-today)。这两项答复不扩大工作台资源许可，原 28 KiB 上限保持。
 
 已向一骏提交讨论引用输入、消息对象卡和原“等你处理”弹层增量的可点实物；使用当前 SDK 四形态、IM 页面和组件板实件，示例数据与反馈，不连接真实 Home。当前八项密度的三宽、中英文、深浅色布局共十二组通过，未发现横向溢出；独立设计预审已关闭结果未知误重试及无真实 offer 的动作提示问题。这些仅是设计证据，不能代替生产权限、持久化或本人验收。
 

@@ -149,7 +149,13 @@ export function mount(root: HTMLElement, context?: { search: string }) {
     const box = el("div", "mw-object-row__body prompt-editor");
     const area = el("textarea", "mw-textarea prompt-editor-text");
     area.value = drafts.get(prompt.key) ?? prompt.body;
-    area.addEventListener("input", () => drafts.set(prompt.key, area.value));
+    const editNote = el("p", "settings-muted", say("workbench.settings-prompts.permission-unchanged-note"));
+    editNote.setAttribute("role", "note");
+    editNote.hidden = !drafts.has(prompt.key);
+    area.addEventListener("input", () => {
+      drafts.set(prompt.key, area.value);
+      editNote.hidden = false;
+    });
     area.rows = Math.min(20, Math.max(8, prompt.body.split("\n").length + 1));
     area.setAttribute(
       "aria-label",
@@ -193,7 +199,7 @@ export function mount(root: HTMLElement, context?: { search: string }) {
       });
     });
     actions.append(reset, cancel, save);
-    box.append(area);
+    box.append(area, editNote);
     if (prompt.sync_blocked) {
       const note = fromTemplate("template[data-prompt-sync-note]");
       note.dataset.promptSyncBlocked = prompt.sync_blocked;

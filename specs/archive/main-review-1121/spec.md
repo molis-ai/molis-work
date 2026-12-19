@@ -33,4 +33,4 @@
 | MR21-17 | 账号弹层的触发按钮不再宣告它不是的弹出类型：弹层是不抢焦点的区域（`region`），按钮按展开/收起宣告（`aria-expanded` + `aria-controls`），不写 `aria-haspopup=menu` | 代码；`tests/dialog-submit-rules.e2e.test.ts` VUX-29 仍只把模态层当对话框 |
 | MR21-18 | `molis-work:attention-refresh` 的 `{ reconnected: true }` 写进页面事件登记 | `packages/contracts/src/platform/dom-events.ts` |
 
-D-1 的例外写在 [CONTRACT-CHANGES「当前保留机制」](../../../docs/system/CONTRACT-CHANGES.md#当前保留机制)。没改的 P2 记在 [BL-mr21-review-followups](../../backlog/BL-mr21-review-followups.md)。
+D-1 的例外写在 [CONTRACT-CHANGES「当前保留机制」](../../../docs/system/CONTRACT-CHANGES.md#mechanisms-kept-today)。没改的 P2 记在 [BL-mr21-review-followups](../../backlog/BL-mr21-review-followups.md)。

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { QueuedInput } from "@prologue/sdk";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentExecutionReminderFacts, AgentExecutionReminders } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { LIVING_DOCUMENT, hostNote } from "../coordination-prompts.js";
@@ -35,9 +36,6 @@ export interface ReminderPorts {
 type TurnChanges = Extract<PrologueEvent, { type: "turn-changes" }>;
 type Change = TurnChanges["changes"][number];
 
-/** How much of a file is read at once to hash its earlier bytes. */
-const READ_CHUNK = 1024 * 1024;
-
 /** Whether any reminder of the round is on: one switched off is never computed. */
 export function remindersOn(switches: AgentExecutionReminders): boolean {
   return switches.living_document.enabled;
@@ -54,21 +52,15 @@ export function executionReminders(ports: ReminderPorts) {
 
   /**
    * Whether this write only appended: the file on disk is still exactly what the write left (its digest), and its first bytes, as
-   * long as the file was before, hash to what it was. A file that moved on since, or cannot be read, is not judged an append.
+   * long as the file was before, hash to what it was. The Host reads that part once (each read hashes the whole file for its
+   * digest). A file that moved on since, or cannot be read, is not judged an append.
    */
   const appended = async (change: Change, before: { bytes: number; digest: string }): Promise<boolean> => {
     if (change.byteLength <= before.bytes) return false;
-    const hash = createHash("sha256");
-    for (let offset = 0; offset < before.bytes;) {
-      current();
-      let piece: Awaited<ReturnType<ReminderPorts["readBytes"]>>;
-      try { piece = await ports.readBytes(change.path, offset, Math.min(READ_CHUNK, before.bytes - offset)); }
-      catch { return false; }
-      if (piece.digest !== change.digest || piece.totalBytes !== change.byteLength || piece.bytes.byteLength === 0) return false;
-      hash.update(piece.bytes);
-      offset += piece.bytes.byteLength;
-    }
-    return hash.digest("hex") === before.digest;
+    current();
+    const read = await ports.readBytes(change.path, 0, before.bytes).catch(() => undefined);
+    if (!read || read.digest !== change.digest || read.totalBytes !== change.byteLength || read.bytes.byteLength !== before.bytes) return false;
+    return createHash("sha256").update(read.bytes).digest("hex") === before.digest;
   };
 
   /** A file the round keeps growing only by appending is pointed out once it reaches the person's count and size; then counting starts again. */
@@ -124,4 +116,27 @@ export function projectReminder(index: Pick<SessionIndexStore, "supplement">, se
   if (prompt.role !== "user" || prompt.source !== "app" || !prompt.key) return event;
   const reminder = index.supplement(session, supplementIdentity(prompt.key, prompt.text))?.reminder;
   return reminder ? { ...prompt, text: "", notice: "execution-reminder", reminder: structuredClone(reminder) } : event;
+}
+
+/** The session's queue as the Host reads it here. */
+interface SessionQueue {
+  inputQueue(): Promise<{ readonly queued: readonly QueuedInput[] }>;
+  withdrawQueuedInput(inputId: string): Promise<void>;
+}
+
+/**
+ * The session's queue without the platform's reminders. A reminder a round put in a model call it never got the answer to goes back
+ * to the queue when that round ends (stopped, failed, or closed after the Home stopped under it); it is the platform's note to that
+ * round, not the person's input, so it is taken back wherever the queue is listed or carried into a new round. It is known by the
+ * Host's record of the input (`SupplementContext.reminder`, joined by its key and exact text), never by its wording (decision 90).
+ */
+export async function withoutQueuedReminders(index: Pick<SessionIndex, "supplements">, session: SessionQueue): Promise<QueuedInput[]> {
+  const kept: QueuedInput[] = [];
+  for (const input of (await session.inputQueue()).queued) {
+    if (input.source !== "app" || !input.key || !index.supplements?.[supplementIdentity(input.key, input.text)]?.reminder) { kept.push(input); continue; }
+    await session.withdrawQueuedInput(input.inputId).catch((error: unknown) => {
+      if ((error as { code?: string }).code !== "SESSION_INPUT_NOT_QUEUED") throw error;
+    });
+  }
+  return kept;
 }

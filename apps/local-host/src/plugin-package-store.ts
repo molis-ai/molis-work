@@ -9,7 +9,7 @@ import { isCodePackage, isContentPackage, readKeptPackage, type KeptPackage } fr
 import type { InstalledRelease } from './installed-release.js';
 import { pluginInstallRecords } from './plugin-install-records.js';
 import { withReadOnlyHomePluginStore } from './home-plugin-store.js';
-import { preinstalledEntryOf, preinstalledFile, preinstalledPackageOf, preinstalledRelease } from './preinstalled-packages.js';
+import { isListedPackageDigest, preinstalledEntryOf, preinstalledFile, preinstalledPackageOf, preinstalledRelease } from './preinstalled-packages.js';
 
 export const BUNDLE_FILE = 'bundle.json';
 type StoredPackageIdentity = Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest'>;
@@ -71,6 +71,10 @@ const listedRefusal = () => pluginErrors.package_invalid('A preinstalled package
 export function installedPackage(record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest' | 'package_source'>, options: { readonly home?: string } = {}): InstalledRelease {
   const entry = preinstalledEntryOf(record);
   if (entry) return preinstalledRelease(entry);
+  // S-75: bytes the release lists are that listed package only for its own UUID and Manifest; a row naming them otherwise runs nothing.
+  if (record.package_digest && isListedPackageDigest(record.package_digest)) {
+    throw pluginErrors.package_invalid('Listed package bytes under another UUID or Manifest', { key: 'common.error.invalid' });
+  }
   if (record.package_digest && record.package_source === 'release') {
     throw pluginErrors.package_withdrawn('The release no longer ships this package', { key: 'workbench.plugin-package.error.withdrawn' });
   }

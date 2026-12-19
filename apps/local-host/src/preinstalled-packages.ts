@@ -14,7 +14,8 @@ import { join } from 'node:path';
 import { declaresOnly, PLUGIN_PACKAGE_FILES, pluginErrors, type PluginDefinition, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { isPluginUuid } from '@molis-ai/molis-work-contracts/platform/plugin-identity';
 import { freezeCatalogActions } from '@molis-ai/molis-work-kernel';
-import { assertPluginPackagePath, freezeReleaseManifest, pluginLocaleReader, pluginManifestDigest, type PluginLocaleReader, type PreinstalledPackages } from '@molis-ai/molis-work-plugin-runtime';
+import { assertPluginPackagePath, pluginLocaleReader, pluginManifestDigest, type PluginLocaleReader, type PreinstalledPackages } from '@molis-ai/molis-work-plugin-runtime';
+import { freezeReleaseManifest } from '@molis-ai/molis-work-plugin-runtime/release-manifest';
 import { codePackageFiles, promptBodyPath, readPackagedPrompts, readPackagedSkills, refuseDeclarations } from '@molis-ai/molis-work-plugin-sdk';
 import { PREINSTALLED_PLUGINS_DIRECTORY } from './extension-host/launch.js';
 import { hostLog } from './host-log.js';
@@ -61,6 +62,10 @@ export const PREINSTALLED_LIST: readonly PreinstalledDeclaration[] = readPreinst
 });
 
 const listed = new Map(PREINSTALLED_LIST.map(entry => [entry.plugin_uuid, entry]));
+const listedDigests = new Set(PREINSTALLED_LIST.map(entry => entry.package_digest));
+
+/** Whether these package bytes are a package this release lists, under whatever UUID or Manifest a row names them. */
+export const isListedPackageDigest = (packageDigest: string): boolean => listedDigests.has(packageDigest);
 
 /** The release's list as a Runtime asks it (`PluginOwners.preinstalled`): which UUIDs it ships, and the one package and Manifest of each. */
 export const PREINSTALLED_PACKAGES: PreinstalledPackages = {

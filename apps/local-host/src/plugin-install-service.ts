@@ -256,7 +256,7 @@ export class PluginInstallService {
     }
     if (manifest.presentation !== undefined) assertSurfacePresentation(manifest, await this.presentationCatalog(who.project_id));
     const current = here;
-    const installed = prior?.package_digest ? this.ports.packages.load(manifest.plugin_uuid, prior.package_digest).packaged : undefined;
+    const installed = prior?.package_digest ? this.ports.packages.installed(prior).packaged : undefined;
     const skills = skillInstallPreviews(pkg, installed);
     const locale = caller?.locale ?? activeLocale();
     const agent_prompts = agentPromptInstallPreviews(pkg, installed, locale ?? undefined);
@@ -428,7 +428,7 @@ export class PluginInstallService {
       return result;
     }
     if (prior?.package_digest !== held.priorDigest) throw pluginErrors.preview_unknown("Installed package changed after preview", { key: "workbench.plugin-install.error.preview-changed" });
-    const currentInstalled = prior?.package_digest ? this.ports.packages.load(id, prior.package_digest).packaged : undefined;
+    const currentInstalled = prior?.package_digest ? this.ports.packages.installed(prior).packaged : undefined;
     if ((held.pkg.manifest.methods?.length ?? 0) > 0) {
       // A scene plugin active at preview may have been disabled, uninstalled, or revoked before confirmation.
       const activeScenes = await this.activeSkillScenesFor(runtime_scope, held.project_id, caller?.locale ?? activeLocale() ?? undefined);

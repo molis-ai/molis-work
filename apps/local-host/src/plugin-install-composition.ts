@@ -50,7 +50,7 @@ function skillPackagePorts(home: string, source: ProjectPluginHost, install: Plu
     installed: async (pluginId, scope, projectId) => {
       const rows = scope === "home" ? installedHomePlugins(home) : await installedPluginsInProject(source, projectId);
       const row = rows.find(({ record }) => record.plugin_id === pluginId && record.state !== "uninstalled" && hasStoredPackage(record));
-      return row && packages.load(pluginId, row.record.package_digest).packaged;
+      return row && packages.installed(row.record).packaged;
     },
     activeScenes: (scope, projectId, locale) => activeScopeSkillScenes(source, scope === "home" ? null : projectId, locale) };
 }

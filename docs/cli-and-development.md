@@ -4,7 +4,7 @@
 
 `molis-work home snapshot --to /绝对路径/新目录 [--home /原Home] [--json]` 复制整个 Home；`--home` 省略时沿用产品的 Home 解析。`--to` 必填，目标尚不存在、父目录已存在，且目标与 Home 不能互相包含。参数重复、未知或缺值直接拒绝。成功时 stdout 是 JSON（不加 `--json` 时是路径和数量），失败只向 stderr 写错误并返回 1。
 
-Host 在运行时备份经 Host 在线完成（常驻宿主内部网关 `POST /api/internal/action-service` 的 `home.snapshot`），不必先停服务；Host 未运行时命令取得 Home 写锁离线复制。SQLite 文件用 SQLite 在线备份复制（含已提交 WAL），其余文件用 APFS 克隆（写时复制）并算 SHA-256；复制途中变化的文件先重试，仍变化则拒绝（`host.home_snapshot.changed`）。不复制、恢复时留在原处的只有：不许进快照的凭据（密钥、MCP 客户端凭据、控制令牌、浏览器登录态等）、可再生或可重装的（日志、程序文件与安装记录）、设备同步状态与项目默认位置 `outputs/`、恢复自己用的锁与日志；逐项见 [HOME-DATA 第 7 节](system/HOME-DATA.md#7-备份整个-home-的热备份与恢复)。锁、SQLite 侧车、缓存和 `node_modules` 直接跳过。Host 运行时若助理的运行记录正在写，快照会重拍，几次都拍不到停下的时刻就拒绝。因为密钥不在备份里，备份不是密钥备份，要自己另外保管。
+Host 在运行时备份经 Host 在线完成（常驻宿主内部网关 `POST /api/internal/action-service` 的 `home.snapshot`），不必先停服务；Host 未运行时命令取得 Home 写锁离线复制。SQLite 文件用 SQLite 在线备份复制（含已提交 WAL），其余文件用 APFS 克隆（写时复制）并算 SHA-256；复制途中变化的文件先重试，仍变化则拒绝（`host.home_snapshot.changed`）。不复制、恢复时留在原处的只有：不许进快照的凭据（密钥、MCP 客户端凭据、控制令牌、浏览器登录态等）、可再生或可重装的（日志、程序文件与安装记录）、设备同步状态与项目默认位置 `outputs/`、恢复自己用的锁与日志；逐项见 [HOME-DATA 第 7 节](system/HOME-DATA.md#7-backup-hot-backup-and-restore-of-the-whole-home)。锁、SQLite 侧车、缓存和 `node_modules` 直接跳过。Host 运行时若助理的运行记录正在写，快照会重拍，几次都拍不到停下的时刻就拒绝。因为密钥不在备份里，备份不是密钥备份，要自己另外保管。
 
 输出目录里有 `manifest.json`（`home_directory`、`space_id`、`created_at`，每项 `{path, kind, mode, size, sha256, sqlite}`）和 `data/`。先在目标旁的 `.molis-home-snapshot-<uuid>` 暂存，全部完成后改名发布；目标已存在则拒绝，不覆盖。没有备份的保留期与自动清理，也没有 `snapshots.json`。
 
@@ -135,7 +135,7 @@ specs/molis-work-architecture-reorganization/spec.md
 - 新代码只能通过 public entrypoint 调用其他 owner；禁止 deep import、跨 Module Store 和 App 直写业务数据库。
 - 已建的 package 要有真实实现：不得注册假 Provider、假 Store、UI 入口或伪成功 API；还没建的目标只留在 SSOT 的 `absent` 行。
 - 每个迁移切片同时更新目标 package README 和对应 Module/Service 文档。
-- 文件、类与函数的长度只是评审建议，不设门禁，见 [代码质量与防腐开发规范 §1](system/CODE-QUALITY-AND-ANTICORRUPTION.md#1-单一职责与反过度抽象)「体量参考线」。
+- 文件、类与函数的长度只是评审建议，不设门禁，见 [代码质量与防腐开发规范 §1](system/CODE-QUALITY-AND-ANTICORRUPTION.md#1-single-responsibility-and-no-over-abstraction)「体量参考线」。
 
 ## 对外 MCP
 

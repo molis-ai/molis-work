@@ -12,4 +12,4 @@ The repository gate and plugin author commands supply a list of relative paths a
   - 调用与词包都只读调用方提供的快照。语言文件语法、参数和复数规则来自 SDK。
   - 仓库的翻译问题、动态调用与未引用词条都阻断构建前检查。插件只因缺译或参数不一致被拒，推断出的缺词仅提示。两种策略和识别范围见上方门禁说明。
 - 改动后必跑：`node scripts/run-tests.mjs tests/translation-check.test.ts tests/ui-text-locale-files.test.ts`
-- 相关手册：[界面文字归属](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-界面文字归属决定-97)。
+- 相关手册：[界面文字归属](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-ui-text-ownership-decision-97)。

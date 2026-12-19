@@ -131,6 +131,6 @@ test("RAC-219 the product documents say Sessions is offline and the redo is BL-1
   for (const path of ["PRODUCT.md", "docs/SSOT-MATRIX.md", "docs/system/HOME-DATA.md", "docs/system/GLOSSARY.md", "docs/product-operations/产品介绍.md"]) {
     const document = text(path);
     assert.match(document, /BL-177/u, `${path} points at the redo`);
-    assert.match(document, /下线|作废/u, `${path} says Sessions is offline`);
+    assert.match(document, /下线|作废|taken offline|retired/u, `${path} says Sessions is offline`);
   }
 });

@@ -1,3 +1,4 @@
+import { DEFAULT_AGENT_EXECUTION_REMINDERS, isAgentExecutionReminders } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
 import { GATEWAY_FEEDBACK } from "../gateway-feedback.js";
 import { unconstrainedTextQuestions } from "./prologue-questions.js";
@@ -208,6 +209,10 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   // The board rule needs the boards, and the boards need the runtime: the rule reads them once they exist, and refuses before.
   let checkGoal: ReturnType<typeof goalVerifier> | undefined;
   let boardRule: ((who: { session: import("@prologue/sdk").ExactRef<"session"> }, board: string, action: "read" | "write") => boolean) | undefined;
+  // The runtime's own repeat notices follow the person's switch as it stands now; a change takes effect when the Home next starts it (62-4B-1f).
+  const switches = options.executionReminders?.() ?? DEFAULT_AGENT_EXECUTION_REMINDERS;
+  if (!isAgentExecutionReminders(switches)) throw new RangeError("Invalid executionReminders");
+  const repeatNotice = switches.repeat_notice;
   runtime = await createNodeRuntime(options, effects, (task, signal) => dispatchGuards.exit(() => schedule.run(task, signal)), () => surfaceHost, {
     selectPrompt,
     forRun: runId => state.dispatchChecks.get(runId),
@@ -219,7 +224,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
         if (attempt) (attempt.subagent_nodes ??= {})[childSessionId] = node;
       });
     },
-  }, checks.checkers, memoryAuthority, state.modelRequests, starts, (who, board, action) => boardRule?.(who, board, action) ?? false, sessionsReach(index), input => checkGoal!(input));
+  }, checks.checkers, memoryAuthority, state.modelRequests, starts, (who, board, action) => boardRule?.(who, board, action) ?? false, sessionsReach(index), input => checkGoal!(input), repeatNotice);
   starts.bind(runtime);
   runtime.hooks.register({ id: "molis-question-input", event: "tool-before", blocking: true, handler: unconstrainedTextQuestions });
   // Unified local-tool authority hook (`C-09`, `ai-05`): every local SDK tool (`session-send`, `board-report`, workspace tools, etc.)
@@ -314,7 +319,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const recovery = createPrologueRecovery({ runtime, index, state, checkpoints, observeRun: options.observeRun });
   const readQuestion = questionReader(runtime);
   const port = createNodePort({ runtime, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, mcpLibrary, platformMemory, credentials, stepBoards, conversationBoards, workGraphs, delegations,
-    messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion, roundResources,
+    messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion, roundResources, repeatNotice,
     shutdown: async () => {
       await closeMemoryPolicy?.();
       await closeReceipts();

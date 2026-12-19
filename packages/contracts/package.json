@@ -234,6 +234,10 @@
       "types": "./dist/services/prompt-commands.d.ts",
       "import": "./dist/services/prompt-commands.js"
     },
+    "./services/agent-execution-reminders": {
+      "types": "./dist/services/agent-execution-reminders.d.ts",
+      "import": "./dist/services/agent-execution-reminders.js"
+    },
     "./services/assistant-budgets": {
       "types": "./dist/services/assistant-budgets.d.ts",
       "import": "./dist/services/assistant-budgets.js"

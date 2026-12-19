@@ -221,6 +221,7 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.commit-draft", method: "POST", path: "/sessions/:sessionId/runs/:runId/commit-draft" },
     { route_id: "coding.files", method: "GET", path: "/sessions/:sessionId/files" },
     { route_id: "coding.symbols", method: "GET", path: "/sessions/:sessionId/symbols" },
+    { route_id: "coding.pick", method: "GET", path: "/sessions/:sessionId/pick" },
     { route_id: "coding.compact-next", method: "POST", path: "/sessions/:sessionId/compact" },
     { route_id: "coding.delegations", method: "GET", path: "/sessions/:sessionId/delegations" },
     { route_id: "coding.delegate", method: "POST", path: "/sessions/:sessionId/delegations" },

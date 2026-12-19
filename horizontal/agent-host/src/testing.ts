@@ -2,6 +2,8 @@
 export { commandReceipts, createNodeRuntime } from "./adapters/prologue-node-port.js";
 export { createConversationBoards } from "./adapters/prologue-conversation-board.js";
 export { boardFocus, boardFocusText } from "./adapters/prologue-board-focus.js";
+export { executionReminders, projectReminder, withoutQueuedReminders } from "./adapters/prologue-execution-reminders.js";
+export { supplementIdentity } from "./supplement-context.js";
 export { createRoundState } from "./adapters/prologue-node-kit.js";
 export { createSessionMessages, sessionsReach } from "./adapters/prologue-messages.js";
 export { attachStartedRound, roundHandle, watchRoundLifecycle } from "./adapters/prologue-run.js";

@@ -1048,6 +1048,7 @@
     "coding.palette.no-service": "No language service is installed for this file type.",
     "coding.palette.service-unavailable": "The language service could not return definitions in read-only mode.",
     "coding.palette.unreadable": "This file can’t be read",
+    "coding.palette.folder-unreadable": "This folder can’t be read",
     "coding.palette.usage-hint": "Window share, session usage, budget",
     "coding.palette.workspace-hint": "Which directory the next turn works in",
     "coding.phase.awaiting-input": "Waiting for an answer",
@@ -1800,21 +1801,6 @@
     "coding.turn-changes.rewind-label": "Preview rewinding to before {path} was written",
     "coding.turn-changes.summary": "Can go back to before this write",
     "coding.turn.ask-again": "Ask again",
-    "coding.turn.attached": "Attached {what} (as they were when sent)",
-    "coding.turn.attached-files": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{count} file",
-        "other": "{count} files"
-      }
-    },
-    "coding.turn.attached-folders": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{count} folder",
-        "other": "{count} folders"
-      }
-    },
     "coding.server.invalid-material-offsets": "The material reference does not match the submitted text. Select the material again.",
     "coding.turn.redo-unavailable": "This turn needs its original action or materials confirmed again. Start it again from the original control.",
     "coding.turn.request-unavailable": "The original task for this turn could not be verified. Enter it again.",

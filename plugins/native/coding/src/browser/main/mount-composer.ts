@@ -99,13 +99,14 @@ function mountCooperation(page: Page) {
   });
 }
 
-/** What `@` names in the composer: the workspace's files and their definitions, read through the session on show. */
+/** What `@` names in the composer: the workspace's files, folders and definitions, read through the session on show, and each one chosen as its exact reference. */
 function mountMentions(page: Page) {
   const { readText, s } = page, base = () => "/sessions/" + encodeURIComponent(s.current);
   page.refs.mentions = codingMentions({
     translate: readText, workspace: () => s.workspaceId,
     files: (key, signal) => api(page, base() + "/files?workspace_id=" + encodeURIComponent(key), "GET", undefined, signal),
     symbols: (key, path, signal) => api(page, base() + "/symbols?workspace_id=" + encodeURIComponent(key) + "&path=" + encodeURIComponent(path), "GET", undefined, signal),
+    pick: (key, entry, signal) => api(page, base() + "/pick?workspace_id=" + encodeURIComponent(key) + "&path=" + encodeURIComponent(entry.path) + "&kind=" + entry.kind, "GET", undefined, signal),
   });
 }
 

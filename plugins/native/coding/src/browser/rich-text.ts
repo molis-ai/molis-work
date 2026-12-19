@@ -1,4 +1,4 @@
-import type { AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isAgentPeerNotice, type AgentPeerNotice, type AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderRichText, type RichTextOptions } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { renderCodingReport } from "./cards.js";
@@ -8,7 +8,7 @@ const NOTICE_KEYS = {
   "peer-update": "coding.subtask.notice.peer-update",
   "subagent-input": "coding.subtask.notice.subagent-input",
   "task-unavailable": "coding.subtask.notice.task-unavailable",
-} as const satisfies Record<NonNullable<AgentTurnView["notice"]>, string>;
+} as const satisfies Record<AgentPeerNotice, string>;
 
 /**
  * After the SDK compacts context, earlier replies reach the model labelled "[retained assistant …]" or "[historical … run:…]",
@@ -63,7 +63,7 @@ export function writtenHtml(options: RichTextOptions = {}): (text: string) => st
  */
 export function turnHtml(turn: { kind: string; text: string; notice?: AgentTurnView["notice"] }, opening: boolean, write: (text: string) => string = renderRichText) {
   if (opening) return "";
-  const text = turn.kind === "notice" && !turn.text && turn.notice ? codingText(NOTICE_KEYS[turn.notice]) : turn.text;
+  const text = turn.kind === "notice" && !turn.text && isAgentPeerNotice(turn.notice) ? codingText(NOTICE_KEYS[turn.notice]) : turn.text;
   return write(turn.kind === "assistant" ? text.replace(COMPACTION_LABELS, "") : text);
 }
 

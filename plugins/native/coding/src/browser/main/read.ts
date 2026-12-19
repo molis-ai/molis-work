@@ -172,6 +172,7 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean) 
   if (data.error) status(page, data.error, true);
   const top = s.offsets.get(id);
   if (fresh && top !== undefined) s.follow.restore(top);
+  s.drawn = id;
   renderDirectory(page);
   controls(page);
 }

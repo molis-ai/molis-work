@@ -1,6 +1,6 @@
 {
   "revision": "c5f24e6f590bfe3c72105ecb62cba5f796935df8",
-  "generatedAt": "2026-12-19T17:29:22Z",
+  "generatedAt": "2026-12-19T17:53:33Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -5221,7 +5221,8 @@
         "3506",
         "3508",
         "3509",
-        "3511"
+        "3511",
+        "3512"
       ],
       "openPrs": [
         "3499",
@@ -5229,11 +5230,12 @@
         "3506",
         "3508",
         "3509",
-        "3511"
+        "3511",
+        "3512"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3499 lane/91b-3-form、#3504 lane/91b-3-dataset、#3506 lane/91b-3-ppt、#3508 lane/91b-3-images、#3509 lane/91b-3-lingguang、#3511 lane/91b-3-jelly",
+      "note": "开放 PR：#3499 lane/91b-3-form、#3504 lane/91b-3-dataset、#3506 lane/91b-3-ppt、#3508 lane/91b-3-images、#3509 lane/91b-3-lingguang、#3511 lane/91b-3-jelly、#3512 lane/91b-3-diff",
       "waiting": [],
       "partial": [],
       "externalPrereqs": [],

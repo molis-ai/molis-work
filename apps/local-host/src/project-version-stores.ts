@@ -1,4 +1,4 @@
-import { isLibraryKeptVersion, normalizeArtifactMetadata, projectVersionStores, restoreVersionStores } from "@molis-ai/molis-work-module-artifacts";
+import { isLibraryKeptVersion, normalizeArtifactMetadata, projectVersionStores } from "@molis-ai/molis-work-module-artifacts";
 import type { ArtifactVersionResult, ArtifactsApplicationApi, ProcessItemsApplicationApi, RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectTypeDeclared } from "./declared-types.js";
@@ -64,10 +64,10 @@ export function restoreArtifactVersions(store: LocalProjectDatabase, projectId: 
   });
 }
 
-/** The restore's own 成果库 on this library (`restoreVersionStores`): its `declared` check is the one that takes an uninstalled producer. */
+/** The restore's own pair of version stores on this library: its `declared` check is the one that takes an uninstalled producer. */
 function restoreStores(store: LocalProjectDatabase): ArtifactsApplicationApi {
   const journal = { now: () => new Date().toISOString(), appendEvent: store.appendEvent.bind(store), eventCursor: store.eventCursor.bind(store), declared: projectTypeDeclared(store.db, true) };
-  return restoreVersionStores({ db: store.db, homeOwner: LOCAL_PERSON_ACTOR_ID, ...journal }).artifacts;
+  return projectVersionStores({ db: store.db, homeOwner: LOCAL_PERSON_ACTOR_ID, ...journal }).artifacts;
 }
 
 /** A restored version's body is the 成果库's own in this project, or the placeholder of one the bundle did not bring; never a producer's or inline. */

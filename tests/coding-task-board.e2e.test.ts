@@ -183,7 +183,8 @@ test("each task of one round has a tab of its own, over a report too, and the li
   const here = await page.evaluate<string>("document.querySelector('[data-tab-id][aria-current]').dataset.tabId"), visible = `document.querySelector('iframe[data-plugin-frame="${CODING_PLUGIN_ID}"]').checkVisibility()`;
   await page.evaluate("(document.querySelector('[data-tab-home] button') || document.querySelector('[data-tab-home]')).click()");
   await page.wait("!" + visible, { timeoutMs: 30_000 });
-  await page.evaluate("window.dispatchEvent(new KeyboardEvent('keydown',{key:'\\\\',code:'Backslash',metaKey:true,bubbles:true,cancelable:true}))");
+  // ⌘\ on a Mac, Ctrl+\ elsewhere (side-panel.ts reads the platform): the full suite runs on Linux.
+  await page.evaluate("(()=>{const mac=/Mac|iPhone|iPad|iPod/.test(navigator.platform||'');window.dispatchEvent(new KeyboardEvent('keydown',{key:'\\\\',code:'Backslash',metaKey:mac,ctrlKey:!mac,bubbles:true,cancelable:true}))})()");
   await page.evaluate(`(document.querySelector('[data-tab-id="${here}"] .tab-item-trigger') || document.querySelector('[data-tab-id="${here}"]')).click()`);
   await page.wait(visible, { timeoutMs: 30_000 });
   await frame.waitFor("document.querySelector('[data-coding-tasks-line] [data-tasks-glance]')?.checkVisibility()", 30_000);

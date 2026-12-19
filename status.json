@@ -1,25 +1,22 @@
 {
   "revision": "bb7ae2d5218d58a5cda4dbfdba24c8f8198e15ad",
-  "generatedAt": "2026-12-19T20:14:44Z",
+  "generatedAt": "2026-12-19T20:17:01Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 1,
-    "next": 1,
-    "ready": 2,
+    "active": 0,
+    "next": 0,
+    "ready": 3,
     "design": 12,
     "check": 0,
     "paused": 1
   },
   "groups": {
-    "active": [
-      "91B-3"
-    ],
-    "next": [
-      "91B-4"
-    ],
+    "active": [],
+    "next": [],
     "ready": [
       "62-4B-2",
-      "65-0"
+      "65-0",
+      "91B-3"
     ],
     "design": [
       "118-1",
@@ -5212,20 +5209,17 @@
       "batch": "91B",
       "title": "创作、知识与开发工具十个插件逐个打磨",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
-      "condition": "",
-      "group": "active",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
+      "group": "ready",
       "prs": [
-        "3514",
-        "3516"
+        "3514"
       ],
-      "openPrs": [
-        "3516"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3516 fix/91b-3-base-sheet-and-readonly。此前八个插件打磨一起合入；余下 Cognia、Git 先出可点的样稿",
+      "who": "",
+      "note": "八个插件打磨一起合入；余下 Cognia、Git 先出可点的样稿",
       "waiting": [],
       "partial": [],
       "externalPrereqs": [],
@@ -7100,7 +7094,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 91B-3",
-      "group": "next",
+      "group": "personal",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -9950,6 +9944,10 @@
     {
       "number": 3515,
       "title": "62-4B-2a · Agent 宿主清理：收窄公开入口、代码智能独立成包、大文件按职责拆开、路径函数收拢"
+    },
+    {
+      "number": 3516,
+      "title": "fix(design-system): 插件基础样式回到上限内，只读轮次在窄输入框里始终看得出"
     }
   ]
 }

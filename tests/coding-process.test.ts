@@ -3,11 +3,12 @@ import test from "node:test";
 import { agentToolActivityKind } from "@molis-ai/molis-work-service-agent-host";
 import { roundPrepLine } from "../plugins/native/coding/src/browser/main/prep-fold.js";
 import { groupEntries, replyInHand } from "../plugins/native/coding/src/browser/main/run-entries.js";
+import { turnHtml } from "../plugins/native/coding/src/browser/rich-text.js";
 import type { RunView } from "../plugins/native/coding/src/browser/main/shapes.js";
 import { shownActivity } from "../plugins/native/coding/src/shown-round.js";
 import { createCodingTimeline } from "../plugins/native/coding/src/page/timeline.js";
 import { codingTimelineWords } from "../plugins/native/coding/src/page/timeline-words.js";
-import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 // specs/conversation-execution-ui CUI-10, CUI-16: a round's steps are one line, and the line never covers what went wrong.
 
@@ -93,6 +94,32 @@ test("the steps stand at the place of the first; every word said between them st
   assert.deepEqual([steps.values.map(item => item.call_id), steps.changes.length], [["a", "b", "c"], 1]);
   assert.equal(replyInHand(run)?.turn_id, "done");
   assert.equal(replyInHand({ ...run, turns: run.turns.slice(0, -1) }), undefined, "words with a step after them are not being written any more");
+});
+
+test("62-4B-1: Coding shows the Host's recovery and omission facts in the current page language, in order", () => {
+  const run = round([], { turns: [
+    { turn_id: "cut", kind: "notice", text: "", notice: "recovered", recovered: { operations: [
+      { outcome: "completed", summary: "read a" }, { outcome: "failed", summary: "write b" },
+      { outcome: "not-dispatched", summary: "write c" }, { outcome: "unknown", summary: "check d" },
+    ] } },
+    { turn_id: "private", kind: "notice", text: "", notice: "execution-reminder" },
+    { turn_id: "gap", kind: "notice", text: "", notice: "history-omitted", history: { omitted: 7 } },
+  ] });
+  const visible = groupEntries(run).flatMap(group => group.kind === "turn" ? [group.value] : []);
+  assert.deepEqual(visible.map(turn => turn.turn_id), ["cut", "gap"]);
+  for (const locale of ["en", "ja", "zh"]) {
+    const words = ["workbench", "coding"].map(owner => shippedPagePack(owner, locale));
+    const read = pageTextForPacks(locale, words);
+    const rendered = withPagePacks(locale, words, () => visible.map(turn => turnHtml(turn, false, text => text)));
+    assert.deepEqual(rendered, [[
+      read("common.agent.recovered.notice"),
+      read("common.agent.recovered.operation.completed", { summary: "read a" }),
+      read("common.agent.recovered.operation.failed", { summary: "write b" }),
+      read("common.agent.recovered.operation.not-dispatched", { summary: "write c" }),
+      read("common.agent.recovered.operation.unknown", { summary: "check d" }),
+    ].join("\n"), read("common.agent.history.omitted", { count: 7 })]);
+    assert.ok(rendered[0]!.includes("check d") && rendered[1]!.includes("7"));
+  }
 });
 
 test("what a round could not do is on its line of preparation, the newest round's or not, and never counted among what it could", () => {

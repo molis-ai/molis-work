@@ -59,7 +59,7 @@ function frozen<T>(value: T): T {
   return value;
 }
 
-const listedRefusal = () => pluginErrors.package_invalid('A preinstalled package is part of the application', { key: 'workbench.plugin-package.error.built-in' });
+const listedRefusal = () => pluginErrors.package_invalid('A preinstalled package is part of the application', { key: 'workbench.plugin-package.error.preinstalled' });
 
 /**
  * The package an installation runs, found the one way (129-6): a row running a package the release lists is read from the application's

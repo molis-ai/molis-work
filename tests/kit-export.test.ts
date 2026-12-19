@@ -39,7 +39,7 @@ test("a blank row refuses the whole import at preview and leaves only the earlie
   assert.equal(db.prepare("SELECT body FROM prompt_edit_history WHERE key = ?").get(key)!.body, exact);
 });
 
-test("CPK-06: a content package exports as kept and installs in another Home with the same UUID and package contents; a built-in plugin has no package", { timeout: 180_000 }, async t => {
+test("CPK-06: a content package exports as kept and installs in another Home with the same UUID and package contents; a code package, preinstalled or not, is not exported", { timeout: 180_000 }, async t => {
   const a = await kitHost(t), b = await kitHost(t), publisher = packageAuthor(), bundle = contentBundle(publisher);
   await a.install(bundle);
   const packs = (await a.kit()).packs, content = packs.find(pack => pack.source?.plugin_id === CONTENT_PLUGIN_ID)!;
@@ -50,8 +50,9 @@ test("CPK-06: a content package exports as kept and installs in another Home wit
   assert.equal(installed.plugin_id, file.plugin_id);
   const coding = packs.find(pack => pack.source?.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8")!;
   assert.equal(coding.export.package, false);
+  // 129-6 ⑤a: the same answer as for any code package.
   await assert.rejects(a.invoke(pluginPackageExport, { install_id: coding.source!.install_id }), {
-    code: "plugin.export_unavailable", text_key: "workbench.plugin-package.error.built-in", details: { reason: "host_build" },
+    code: "plugin.export_unavailable", text_key: "workbench.plugin-package.error.content-only", details: { reason: "not_content_package" },
   });
 });
 

@@ -5,6 +5,7 @@ import { projectRuntimeDeclarations } from "../apps/local-host/dist/plugin-regis
 import { isPreinstalledDefinition, isPreinstalledRecord, PREINSTALLED_PACKAGES, preinstalledHasClient, preinstalledRelease } from "../apps/local-host/dist/preinstalled-packages.js";
 import { packageAgentBodies } from "../apps/local-host/dist/installed-agent-bodies.js";
 import { installedPackage, PluginPackageStore } from "../apps/local-host/dist/plugin-package-store.js";
+import { exportablePackage } from "../apps/local-host/dist/installed-release.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -133,7 +134,13 @@ test("129-6 an installation's package is found one way: a listed (UUID, digest) 
       }
     }
     assert.throws(() => new PluginPackageStore(home).keptText(entry!.plugin_uuid, entry!.package_digest), (error: { code?: string; text_key?: string }) =>
-      error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-package.error.built-in");
+      error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-package.error.preinstalled");
+    // 129-6 ⑤a: the kit's and the Skill catalog's export flag follow the export's own rule (`exportablePackage`): a content package the Home
+    // keeps. The listed bytes are never one, even under a content-only Manifest; a code package is not one, wherever it is kept.
+    const contentOnly = { ...entry!.manifest, entrypoints: [] };
+    assert.equal(exportablePackage({ plugin_id: entry!.plugin_uuid, package_digest: entry!.package_digest }, contentOnly), false, "the listed bytes");
+    assert.equal(exportablePackage({ plugin_id: entry!.plugin_uuid, package_digest: "f".repeat(64) }, contentOnly), true, "a content package the Home keeps");
+    assert.equal(exportablePackage({ plugin_id: entry!.plugin_uuid, package_digest: "f".repeat(64) }, entry!.manifest), false, "a code package");
     assert.throws(() => new PluginPackageStore(home).discard(entry!.plugin_uuid, entry!.package_digest), (error: { code?: string }) => error.code === "plugin.package_invalid");
   } finally {
     rmSync(home, { recursive: true, force: true });

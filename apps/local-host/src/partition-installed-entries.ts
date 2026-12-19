@@ -10,16 +10,15 @@ import { installedLocalAccess } from "./installed-local-access.js";
 import { hasPackage, isAvailableInstallState } from "./installed-release.js";
 import type { PartitionPluginEntry } from "./plugin-platform.js";
 import { installedPackage } from "./plugin-package-store.js";
-import { isPreinstalledRecord, isWithdrawnRecord } from "./preinstalled-packages.js";
+import { isWithdrawnRecord } from "./preinstalled-packages.js";
 
 /**
- * An installation every partition runs an entry for: one with a package that is not uninstalled. A package the release preinstalls keeps its
- * entry while its Home row is off or quarantined, as every plugin the partitions run did before it came from the list: the partition's
- * supervisor holds it stopped and is where it is enabled, restarted or released again. A person's package off or quarantined has none: the
- * installed-package host brings it back (R8, C-09).
+ * An installation every partition runs an entry for, the one rule for every plugin (129-6 ⑤a): one with a package whose Home row is
+ * available. One off, quarantined or uninstalled has none: the installed-package host brings it back off, where it is enabled, restarted
+ * or released again (R8, C-09).
  */
 const isPartitionInstallation = (record: PluginInstanceRecord): record is PluginInstanceRecord & { readonly package_digest: string } =>
-  hasPackage(record) && (isPreinstalledRecord(record) ? record.state !== "uninstalled" : isAvailableInstallState(record));
+  hasPackage(record) && isAvailableInstallState(record);
 
 /**
  * The plugins of `home` whose lifecycle each partition keeps, read from its install rows alone, without building an entry: every installation
@@ -57,11 +56,14 @@ export function installedPartitionEntry(record: PluginInstanceRecord & { readonl
 }
 
 /**
- * The entries a library without a Home runs (PG094-CLI-02/03): every available installation of its own install table, read from the
- * application's folder (it keeps no packages), run in the library's confined standalone ExtensionHost.
+ * The entries a library without a Home runs (PG094-CLI-02/03): every installation of its own install table that is not uninstalled, read from
+ * the application's folder (it keeps no packages), run in the library's confined standalone ExtensionHost. Kept as before 129-6 ⑤a: such a
+ * library has no installed-package host, so a row off or quarantined in its table keeps its entry. The overlay keeps stops in memory; a stored
+ * `disabled` would start again, and `quarantined` stays down until it is released (R8, C-09).
  */
 export function standaloneInstalledEntries(installDb: PluginRuntimeDatabase, scopeKey: string): PartitionPluginEntry[] {
-  return pluginInstallRecords(installDb).list().filter(record => record.install_id === record.plugin_id).filter(isPartitionInstallation)
+  return pluginInstallRecords(installDb).list().filter(record => record.install_id === record.plugin_id)
+    .filter((record): record is PluginInstanceRecord & { readonly package_digest: string } => hasPackage(record) && record.state !== "uninstalled")
     .flatMap(record => installedPartitionEntry(record, { host: () => standaloneExtensionHost(scopeKey) }) ?? []);
 }
 

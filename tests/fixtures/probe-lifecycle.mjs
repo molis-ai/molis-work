@@ -135,10 +135,11 @@ async function walk() {
     return { state: record?.state, stored: rows.map(row => row.state), listed: (await overview()).map(row => row.state),
       execution: record?.execution, error: record?.last_error_code, digest: !!record?.manifest_digest };
   };
-  const membership = async method => {
-    const expected_revision = await projectPluginRevision({ get: async path => (await request(path)).body }, projectId);
-    return request(`/api/settings/projects/${projectId}/plugins`, method, { plugin_id: id, expected_revision });
+  const membershipOf = async (project, method) => {
+    const expected_revision = await projectPluginRevision({ get: async path => (await request(path)).body }, project);
+    return request(`/api/settings/projects/${project}/plugins`, method, { plugin_id: id, expected_revision });
   };
+  const membership = method => membershipOf(projectId, method);
   if (mode === "personal") {
     const registry = await homeIntegrationRegistry(home);
     const personal = await withCatalog({ homeDirectory: home }, catalog => catalog.ensurePersonalSpace());
@@ -180,13 +181,15 @@ async function walk() {
     return { route: route.status, code: route.body.code ?? null, actions: (await actions()).map(view => view.capability_id), methods: methods() };
   };
   if (!restart) {
-    // 129-6 ②: a plugin installed in the Home that a project does not run is off there, whichever way it came. The shipped probe is
-    // preinstalled in the Home; the installed one is first installed into another project, then this project turns it on the same way.
-    if (mode === "installed") {
-      const other = await request("/api/settings/projects", "POST", { display_name: "Another project", user_confirmed: true });
-      assert.equal(other.status, 201, JSON.stringify(other.body));
-      await installInto("initial.json", other.body.project.project_id);
-    }
+    // 129-6 ②⑤a: a plugin installed in the Home that a project does not run is off there, whichever way it came. Each probe first runs in
+    // another project, opened there: the installed one is installed into it, the shipped one (preinstalled in the Home) is turned on there.
+    // Then this project turns it on the same way.
+    const other = await request("/api/settings/projects", "POST", { display_name: "Another project", user_confirmed: true });
+    assert.equal(other.status, 201, JSON.stringify(other.body));
+    const elsewhere = other.body.project.project_id;
+    if (mode === "installed") await installInto("initial.json", elsewhere);
+    else assert.equal((await membershipOf(elsewhere, "POST")).status, 200);
+    assert.equal((await request(`/projects/${elsewhere}/`)).status, 200);
     out.before = await visible();
     await enableHere();
     if (browser) {
@@ -374,8 +377,11 @@ async function walk() {
     }
   };
   out.export_enabled = await exported();
-  await running.runtime.stop(install_id);
-  await running.runtime.uninstall(install_id, { retain_private_data: true });
+  // Taken off at the person's settings door, keeping its data, the same for every plugin (129-6 ⑤a): the row names what it takes off.
+  const [offered] = await overview();
+  out.uninstall_offered = !!offered?.uninstall_target;
+  const taken = await request(trust + "/installed/uninstall", "POST", { plugin_id: id, keep_data: true, target: offered?.uninstall_target });
+  assert.equal(taken.status, 200, JSON.stringify(taken.body));
   out.uninstalled = { ...await visible(), state: (await records())[0]?.state };
   await install("updated.json");
   const back = await request(notes);

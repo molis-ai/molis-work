@@ -360,15 +360,7 @@ export function mount(root: HTMLElement) {
     const compact = serviceOnly(plugin),
       status = el("span", compact ? "settings-muted" : "");
     const state = serviceStatus(plugin);
-    status.append(
-      pluginWord(
-        el("span"),
-        plugin.uninstall_target
-          ? "workbench.package-install-card.installed-from-package"
-          : "workbench.package-install-card.ships-with-molis-work",
-      ),
-      " · ",
-    );
+    // An installed row says only its state: where it came from makes no difference once it is installed (129-6 ⑤a, user 2026-12-18).
     status.append(
       pluginWord(
         el("span"),
@@ -479,7 +471,8 @@ export function mount(root: HTMLElement) {
       });
       body.append(retry);
     }
-    // A sandboxed package is switched off, on and taken off in the partition it is installed in (batch 109-3); the Home's own plugins have no such step.
+    // Every installed plugin, preinstalled or not, is switched off, on and taken off in the partition it is installed in (batch 109-3, 129-6 ⑤a);
+    // the Home list has no such step.
     if (plugin.uninstall_target && act !== homeApi) body.append(controls(plugin));
     box.append(summary, body);
     const item = el("li");

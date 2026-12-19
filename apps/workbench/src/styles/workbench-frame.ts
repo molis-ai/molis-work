@@ -73,6 +73,9 @@ ${PAGE} .tab-strip{
 ${STAGE} :is(.tab-workspace,.tab-workspace-panes,.tab-pane){background:none;box-shadow:none;border:0;border-radius:0;overflow:visible}
 ${STAGE} ${SHEET_BODY}{position:relative;isolation:isolate;overflow:visible;border-radius:0;background:none;box-shadow:none}
 ${STAGE} .tab-workspace[data-exclusive]>.tab-workspace-exclusive{position:absolute;inset:0}
+/* The return control can wrap a kept question onto another line. Keep the settings' scroll edge
+   above the measured dock so the last action is reachable without clearing the question. */
+${STAGE} .tab-workspace:is([data-exclusive="settings"],[data-exclusive="project-settings"])>.tab-workspace-exclusive{--foot:var(--dock-h)}
 ${STAGE} ${SHEET_BODY}::before{content:"";position:absolute;z-index:-1;inset:0;border-radius:18px;background:var(--paper);box-shadow:var(--sheet-shadow)}
 ${STAGE} ${SHEET_BODY}>*{border-radius:18px;background:none}
 ${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive){clip-path:inset(-60px -60px 0 -60px)}

@@ -78,6 +78,12 @@ test("no model → settings → template → a failing check saves nothing → a
   // 4. The stand-in plays the provider: point the template at it and offer a key it rejects.
   await setValue("[data-model-base-url]", standIn.baseUrl);
   await setValue("[data-model-api-key]", wrongKey);
+  // When the kept question wraps beside the return control, the settings must scroll clear of the input.
+  const edges = await evaluate<{ form: number; input: number }>(`(() => ({
+    form: document.querySelector('[data-model-settings]').closest('[data-settings-stage-body]').getBoundingClientRect().bottom,
+    input: document.querySelector('[data-assistant-island]').getBoundingClientRect().top
+  }))()`);
+  assert.ok(edges.form <= edges.input, `the settings end at ${edges.form}, above the input at ${edges.input}`);
   await click("[data-model-save-check]");
   await waitFor("document.querySelector('[data-model-status]')?.hasAttribute('data-failed')", 15_000);
   const failure = await evaluate<{ text: string; live: string | null; visible: boolean; key: string; base: string; open: string | undefined }>(`(() => {

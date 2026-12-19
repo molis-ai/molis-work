@@ -15,7 +15,7 @@ import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE
 import { ROUND_TEXT_READER, readTextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { resultSubmissionTool } from "./prologue-result-submission.js";
 import { roundTextReader } from "./prologue-text-reader.js";
-import { addMaterialBytes } from "./prologue-frozen.js";
+import { RUN_MATERIAL_BYTES, addMaterialBytes } from "./prologue-frozen.js";
 import { markDispatchRefusal } from "../inference.js";
 import { bindChildGateway } from "./prologue-child-setup.js";
 import { attachChildTail, childSetup, limitRolelessTools } from "./prologue-child-setup.js";
@@ -862,6 +862,19 @@ function roundReminders(deps: RunDeps, input: PrologueStartInput, switches: NonN
     readIndex: () => deps.index.read(input.session_id),
     updateIndex: change => deps.index.update(input.session_id, change),
     readBytes: (path, offset, length) => deps.effects.host.readBytes({ rootRef: root.ref, path, offset, length }),
+    listDir: async path => (await deps.effects.host.listDir({ rootRef: root.ref, path })).entries,
+    // The step is the board cell the round holds now, its current handling, with the writes the board recorded for it; else the round.
+    step: () => {
+      const at = deps.runtime.boards.attemptOf(started.run.ref);
+      if (!at) return { key: `run:${runId}`, checkpoints: [] };
+      const node = deps.runtime.boards.get(at.board).nodes.find(one => one.id === at.node);
+      return { key: `${at.board.id}:${at.node}:${at.generation}`, checkpoints: (node?.attempts ?? []).filter(attempt => attempt.generation === at.generation)
+        .flatMap(attempt => (attempt.receipts ?? []).flatMap(receipt => receipt.kind === "file" ? [receipt.checkpointId] : [])) };
+    },
+    checkpointPaths: async ids => (await deps.effects.host.listCheckpoints({ rootRef: root.ref }))
+      .filter(checkpoint => ids.includes(checkpoint.checkpointId)).flatMap(checkpoint => checkpoint.paths),
+    // A manifest's texts are previewed within the model-material buffer the Host already keeps (L5-16): never cut, refused over it.
+    previewRewind: (checkpointId, contents) => deps.effects.host.previewRewind({ rootRef: root.ref, checkpointId, ...(contents ? { includeContents: true, maxBytes: RUN_MATERIAL_BYTES.item } : {}) }),
     steer: (text, prompt, reminder) => active().steer(text, prompt, reminder),
     // Only "withdrawn" settles it: a note that went into a call the round never got the answer to is "already-applied" here, yet goes
     // back to the session's queue when the round ends, as does one the ended round no longer holds ("not-found").

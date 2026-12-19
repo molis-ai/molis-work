@@ -54,9 +54,15 @@ export const CHECKPOINT = internalPrompt("system:agent-host", "checkpoint-rewind
 export const LIVING_DOCUMENT = internalPrompt("system:agent-host", "reminder.living-document",
   "Platform notice, not from the person. The file named in the data below grew only by appending on each of its last writes (how many, and its size now in bytes, are there too). If it is a working note or plan you keep, rewrite it in place to what holds now and drop superseded parts; its history stays in the Host's records. If it is ordinary content, ignore this.");
 
+export const SCOPE_REMINDER = internalPrompt("system:agent-host", "reminder.scope",
+  "Platform notice, not from the person. Since the step you are on began, its writes stayed in the modules listed below as step_modules; this turn also wrote in those listed as new_modules. If that belongs to the step, go on. If it is unrelated debt or an extension, note it as its own piece of work (a task on the board when you work on one) and finish this step first. Nothing was blocked.");
+
+export const MACRO_REMINDER = internalPrompt("system:agent-host", "reminder.macro",
+  "Platform notice, not from the person. This turn changed the project's structure, as listed below. Before going on, check: who is the single owner; whether an existing path could be adjusted instead; whether this is a special case or a general primitive; whether an old path can be removed now. Also check yourself whether this is the second mechanism of its kind, glue for a special case, or a change across several flows. If it comes down to a shortcut versus converging, ask the person in plain words. Nothing was blocked.");
+
 export const COORDINATION_PROMPTS = [
   BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, GOAL_OPEN, GOAL_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, CHECKPOINT,
-  LIVING_DOCUMENT,
+  LIVING_DOCUMENT, SCOPE_REMINDER, MACRO_REMINDER,
 ];
 
 export function hostNote(prompt: OwnedPrompt, data: unknown) {

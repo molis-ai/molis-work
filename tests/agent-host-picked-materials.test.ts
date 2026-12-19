@@ -219,7 +219,7 @@ test("62-4B-1a a plugin checks the picks it carries with agent.materials.check: 
 
 test("62-4B-1a a pick says its own changed policy, over the caller's, and keeps its key; a plugin's start and check carry it", async () => {
   const { readers } = readersOf({});
-  // Coding's `@` is the file as it is when the person sends (`read-latest`); its `+` picks are what they picked (`refuse`, C13).
+  // A pick that means the file as it is when the person sends is `read-latest`; one that means what they picked is `refuse` (C13).
   const latest: AgentPickedMaterial = { ...file("c.md", "sha-before"), changed: "read-latest" }, kept = file("d.md", "sha-before");
   const both = await readPickedMaterials([latest, kept], readers, { changed: "refuse", with_text: 2 });
   assert.deepEqual([both.reads.map(read => [read.pick.title, read.revision]), both.failed.map(item => [item.index, item.failure_kind])], [[["c.md", "sha-now"]], [[1, "changed"]]]);
@@ -281,9 +281,9 @@ test("62-4B-1a a picked definition is found through the caller's own symbols rea
   const start = STREAK.indexOf(streakLines(5, 6));
   assert.deepEqual(pickEnvelope(pickedTextMaterial(exact.reads[0]!).text, "materials.read"),
     { ref: found, revision: "sha-1", title: "streak.ts", selection: { start, end: start + streakLines(5, 6).length }, clipped: false, text: streakLines(5, 6) });
-  // Cut short, it reads on in the whole file from its start; the selection says where the lines were.
-  const { range: _range, ...whole } = found;
-  assert.deepEqual(pickEnvelope(pickedTextMaterial(exact.reads[0]!, { pick_chars: 4 }).text, "materials.read").next, { ref: whole, mode: "text" });
+  // Cut short, it reads on by the same reference, range included: the same whole lines, in full, credited to this pick's read.
+  const cut = pickedTextMaterial(exact.reads[0]!, { pick_chars: 4 });
+  assert.deepEqual([pickEnvelope(cut.text, "materials.read").next, cut.delivery], [{ ref: found, mode: "text" }, "clipped"]);
   // Past the inline ones it is checked by its head, and listed with the read that gets the same lines.
   const listed = await readPickedMaterials([symbolPick("sha-1")], readers, { changed: "refuse", with_text: 0 });
   assert.deepEqual(asked.splice(0), ["symbols ws src/streak.ts", "materials head 5+6"]);
@@ -334,7 +334,7 @@ test("62-4B-1a a picked definition is found through the caller's own symbols rea
   assert.deepEqual(asked, []);
 });
 
-test("62-4B-1a a picked folder is read by the materials service as its listing, and its envelope says when the listing stops short", async () => {
+test("62-4B-1a a picked folder is read by the materials service as its listing; one the workspace read stopped short goes as clipped, with nowhere to read on", async () => {
   const folder: MaterialRef = { subject: { kind: "workspace_folder", id: "ws:src/lib" }, pin: { mode: "current", read_revision: "a".repeat(64) } };
   const asked: Array<{ ref: MaterialRef; mode: string }> = [];
   const readers: AgentMaterialReaders = {
@@ -346,7 +346,10 @@ test("62-4B-1a a picked folder is read by the materials service as its listing, 
   };
   const { reads, failed } = await readPickedMaterials([{ ref: folder, title: "src/lib/", changed: "read-latest" }], readers, { changed: "refuse", with_text: 1 });
   assert.deepEqual([failed, asked], [[], [{ ref: folder, mode: "text" }]]);
-  assert.deepEqual(pickEnvelope(pickedTextMaterial(reads[0]!).text, "materials.read"), { ref: folder, revision: "a".repeat(64), title: "lib", truncated: true, clipped: false, text: "nested/\nindex.ts" });
+  const material = pickedTextMaterial(reads[0]!);
+  assert.deepEqual(pickEnvelope(material.text, "materials.read"), { ref: folder, revision: "a".repeat(64), title: "lib", truncated: true, clipped: true, text: "nested/\nindex.ts" },
+    "no `next`: reading it again gives the same listing");
+  assert.deepEqual([reads[0]!.partial, material.delivery], [true, "clipped"], "the round's record says it is not all of the folder");
 });
 
 test("62-4B-1a only a live pick of a plugin's round pins it: a quote leaves its live file readable, a fixed version pins nothing, the Assistant's picks none", async () => {
@@ -400,4 +403,17 @@ test("62-4B-1a a revision no round can name is the pick's own failure, before an
   const { started, start } = probeHost();
   await assert.rejects(start({ materials: [page("long", "过长的版本")] }, readers), { code: "agent.material_unreadable", text_args: { title: "过长的版本" } });
   assert.equal(started.length, 0);
+});
+
+test("62-4B-1a lines no longer in a file that changed since the pick are that pick changed, under either policy", async () => {
+  const shrank: AgentMaterialReaders = {
+    async knowledge() { throw new Error("no piece here is read by knowledge.read"); },
+    // The materials service refuses whole lines that are gone from the file as it is now as that change.
+    async materials() { throw new ActionError("actions.subject_changed", "Line range outside the file as it is now", { text_key: "workbench.materials-stage.error.selection-stale" }); },
+  };
+  const ranged: AgentPickedMaterial = { ref: { subject: { kind: "workspace_file", id: "ws:notes.md" }, pin: { mode: "current", read_revision: "a".repeat(64) }, range: { line: 40, length: 2 } }, title: "notes.md" };
+  for (const changed of ["refuse", "read-latest"] as const) {
+    const { reads, failed } = await readPickedMaterials([ranged], shrank, { changed, with_text: 1 });
+    assert.deepEqual([reads.length, failed.map(item => [item.failure_kind, item.error_code])], [0, [["changed", "actions.subject_changed"]]], changed);
+  }
 });

@@ -155,7 +155,7 @@ export interface AgentPickedMaterial {
   title: string;
   /**
    * What the round does with this pick when its file changed since it was picked, over the request's own (`materials_changed`): a pick
-   * the person named as the file as it is when they send (Coding's `@`) is `read-latest`.
+   * the person named as the file as it is when they send is `read-latest`.
    */
   changed?: AgentPickChangedPolicy;
 }

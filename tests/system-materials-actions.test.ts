@@ -284,11 +284,11 @@ test("62-4B-1a materials.read reads a folder as its listing under the revision o
   await writeFile(join(m.folder, "src", "c.ts"), "");
   const moved = await m.call<MaterialsReadResult>(materialsActions.read, { ref: folder, mode: "head" });
   assert.deepEqual([moved.state, moved.text, moved.read_revision === revision], ["changed", undefined, false]);
-  // Past 200 names the listing stops, and says so.
+  // Every name the workspace read lists goes: the service sets no count of its own, and says `truncated` only when that read stopped short.
   await mkdir(join(m.folder, "many"));
   for (let index = 0; index < 205; index += 1) await writeFile(join(m.folder, "many", `f${String(index).padStart(3, "0")}.txt`), "");
   const many = await m.call<MaterialsReadResult>(materialsActions.read, { ref: { ...folder, subject: { kind: WORKSPACE_FOLDER_SUBJECT_KIND, id: workspaceFileSubjectId(workspace_id, ["many"]) } }, mode: "text" });
-  assert.deepEqual([many.state, many.text!.split("\n").length, many.text!.split("\n").at(-1), many.truncated], ["changed", 200, "f199.txt", true]);
+  assert.deepEqual([many.state, many.text!.split("\n").length, many.text!.split("\n").at(-1), many.truncated], ["changed", 205, "f204.txt", undefined]);
   // A folder is only read as it is now and whole; a file is not a folder, and a folder that is gone is not found.
   await assert.rejects(m.call(materialsActions.read, { ref: { ...folder, range: { line: 1 } }, mode: "head" }), code("actions.input_invalid"));
   await assert.rejects(m.call(materialsActions.read, { ref: { ...folder, pin: { mode: "current", read_revision: "size:3" } }, mode: "head" }), code("actions.input_invalid"));
@@ -306,7 +306,10 @@ test("62-4B-1a materials.read reads a folder as its listing under the revision o
   assert.deepEqual((await m.call<MaterialsReadResult>(materialsActions.read, { ref: file, mode: "head" })).selection, lines.selection, "a check names the same lines");
   const at = async (line: number, length?: number) => (await m.call<MaterialsReadResult>(materialsActions.read, { ref: { ...file, range: { line, ...(length ? { length } : {}) } }, mode: "text" })).text;
   assert.deepEqual([await at(1), await at(4, 3)], ["第一行\r", "fourth"], "one line when no length is given; lines past the end are not there to give");
-  await assert.rejects(m.call(materialsActions.read, { ref: { ...file, range: { line: 5 } }, mode: "text" }), code("actions.input_invalid"));
+  await assert.rejects(m.call(materialsActions.read, { ref: { ...file, range: { line: 5 } }, mode: "text" }), code("actions.input_invalid"), "in the file as picked they were never there");
+  // The file shrank since the pick: the lines are gone because it changed, and that is what the service says, in a check and a read.
+  await writeFile(join(m.folder, "src", "a.ts"), "第一行\r\nsecond");
+  for (const mode of ["head", "text"]) await assert.rejects(m.call(materialsActions.read, { ref: { ...file, range: { line: 4 } }, mode }), code("actions.subject_changed"));
   // A file too long for one read has no whole lines to cut, in a check or a read.
   const long = "资料 🙂 abc\n".repeat(60_000);
   await writeFile(join(m.folder, "long.md"), long);

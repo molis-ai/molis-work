@@ -48,7 +48,7 @@ export type AgentPickRead = {
   title: string;
   partial: boolean;
 } & (
-  /** `truncated`: a folder whose listing stops before the folder ends. */
+  /** `truncated`: a folder whose listing the workspace read stopped short of its end; the read is `partial` then, and goes as clipped. */
   | { via: "materials.read"; selection?: { start: number; end: number }; window?: MaterialsReadWindow; truncated?: true }
   | { via: "knowledge.read"; subject: KnowledgePieceName; total_chars: number; remaining: number; owner_truncated: boolean; end: number }
   | { via: "owner"; subject: ActionSubject; reader: AgentSubjectReader }
@@ -173,8 +173,8 @@ export async function readPickedMaterials(picks: readonly AgentPickedMaterial[],
         // A live pick read before the round is the revision the person picked (`C13`), unless the caller takes the latest (Decision 70).
         if (got.ref.pin.mode === "current" && got.state === "changed" && changed === "refuse") { fail({ failure_kind: "changed" }); continue; }
         read = { via: "materials.read", pick, ref: readRef(found, got.read_revision), revision: got.read_revision, title: got.title || pick.title,
-          partial: Boolean(got.window?.next_cursor || got.window?.start), ...(got.selection ? { selection: got.selection } : {}), ...(got.window ? { window: got.window } : {}),
-          ...(got.truncated ? { truncated: true as const } : {}), ...(withText ? { text: got.text ?? "" } : {}) };
+          partial: Boolean(got.window?.next_cursor || got.window?.start || got.truncated), ...(got.selection ? { selection: got.selection } : {}),
+          ...(got.window ? { window: got.window } : {}), ...(got.truncated ? { truncated: true as const } : {}), ...(withText ? { text: got.text ?? "" } : {}) };
       } else if (readers.knowledge) {
         const max_chars = withText ? options.pick_chars : AGENT_PICK_HEAD_CHARS;
         const got = await readers.knowledge({ subject: pick.ref.subject, ...(max_chars === undefined ? {} : { max_chars }) });
@@ -263,11 +263,12 @@ export function pickedTextMaterial(read: AgentPickText, options: AgentPickMateri
   const clipped = read.partial || dropped > 0, cite = options.cite ? { cite: options.cite } : {}, lines = slice.split("\n");
   const meta = { delivery: clipped ? "clipped" as const : "full" as const, delivered_chars: slice.length };
   if (read.via === "materials.read") {
-    // Whole lines cut short read on in their file, from its start: the selection says where they were.
-    const { range: _range, ...whole } = read.ref, next = read.ref.range ? whole : read.ref;
+    // Where to read on: the same reference (whole lines of a file read in full, by their range), or the window after this one. A folder
+    // listing the workspace read stopped short goes as clipped too, but nothing reads further into it.
+    const readOn = dropped > 0 || Boolean(read.window?.next_cursor || read.window?.start);
     const body = fencedMaterialText({ source: materialsActions.read.capability_id, ref: read.ref, revision: read.revision, title: read.title,
       ...(read.selection ? { selection: read.selection } : {}), ...(read.window ? { window: read.window } : {}), ...(read.truncated ? { truncated: true } : {}), clipped,
-      ...(clipped ? { next: { ref: next, mode: "text", ...(dropped === 0 && read.window?.next_cursor ? { cursor: read.window.next_cursor } : {}) } } : {}), ...cite, lines });
+      ...(readOn ? { next: { ref: read.ref, mode: "text", ...(dropped === 0 && read.window?.next_cursor ? { cursor: read.window.next_cursor } : {}) } } : {}), ...cite, lines });
     return envelope(read, body, { ...meta, total_chars: text.length }, options);
   }
   if (read.via === "knowledge.read") {
@@ -285,11 +286,14 @@ export function pickedTextMaterial(read: AgentPickText, options: AgentPickMateri
 // pick that cannot be read now.
 const FORBIDDEN_CODES: ReadonlySet<string> = new Set(["actions.forbidden", "actions.plugin_permission", "knowledge.scope", "knowledge.excluded"]);
 const NOT_FOUND_CODES: ReadonlySet<string> = new Set(["actions.missing", "knowledge.unknown"]);
+// The reader found the piece moved on from what the reference names (whole lines no longer in its file): the same as a changed pick.
+const CHANGED_CODES: ReadonlySet<string> = new Set(["actions.subject_changed"]);
 function failureOf(error: unknown): Pick<AgentUnreadableMaterial, "failure_kind" | "error_code"> {
   const record = error && typeof error === "object" ? error as { code?: unknown; kind?: unknown; category?: unknown } : undefined;
   const code = typeof record?.code === "string" ? record.code : undefined;
   const kind = typeof record?.kind === "string" ? record.kind : typeof record?.category === "string" ? record.category : code ? platformErrorKind(code) ?? "" : "";
-  const failure_kind = kind === "forbidden" || (code !== undefined && FORBIDDEN_CODES.has(code)) ? "forbidden"
+  const failure_kind = code !== undefined && CHANGED_CODES.has(code) ? "changed"
+    : kind === "forbidden" || (code !== undefined && FORBIDDEN_CODES.has(code)) ? "forbidden"
     // A reader's own `<owner>.not_found` code says the same as the shared kind.
     : kind === "not_found" || (code !== undefined && (NOT_FOUND_CODES.has(code) || code.endsWith(".not_found"))) ? "not_found" : "unavailable";
   return { failure_kind, ...(code ? { error_code: code } : {}) };

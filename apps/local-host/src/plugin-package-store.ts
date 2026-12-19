@@ -174,17 +174,23 @@ export class PluginPackageStore {
     return { pkg, bundle, directory, publishedAt: stats.mtime.toISOString() };
   }
 
-  load(id: string, digest = this.record(id)?.package_digest): InstalledRelease {
-    if (!digest) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
-    const entry = preinstalledPackageOf(id, digest);
+  /**
+   * The package of a UUID: the one with `digest`, or the one its installation row names. A row's package is the release's listed one only when
+   * the row's UUID, package digest and Manifest digest are the list's (`preinstalledEntryOf`). Package bytes asked for by digest are the
+   * listed package when their (UUID, package digest) are, since a package digest is taken over the package's own Manifest too; the third
+   * check is for a row or a definition, which hold their Manifest apart from the bytes.
+   */
+  load(id: string, digest?: string): InstalledRelease {
+    const record = digest === undefined ? this.record(id) : undefined, bytes = digest ?? record?.package_digest;
+    if (!bytes) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
+    const entry = record ? preinstalledEntryOf(record) : preinstalledPackageOf(id, bytes);
     if (entry) return preinstalledRelease(entry);
-    const { pkg, directory, publishedAt } = this.read(id, digest);
-    return packagedRelease(pkg, directory, publishedAt, digest);
+    const { pkg, directory, publishedAt } = this.read(id, bytes);
+    return packagedRelease(pkg, directory, publishedAt, bytes);
   }
 
   releasesOf(id: string): NonNullable<InstalledRelease['packaged']>[] {
-    const digest = this.record(id)?.package_digest;
-    return digest ? [this.load(id, digest).packaged] : [];
+    return this.record(id)?.package_digest ? [this.load(id).packaged] : [];
   }
 
   packageForControl(record: PluginInstanceRecord | undefined): InstalledRelease | undefined {
@@ -230,9 +236,10 @@ export class PluginPackageStore {
   }
 
   skillResource(pluginId: string, skillId: string, resourcePath: string): Uint8Array {
-    const digest = this.record(pluginId)?.package_digest;
+    const record = this.record(pluginId), digest = record?.package_digest;
     if (!digest) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
-    const entry = preinstalledPackageOf(pluginId, digest);
+    // The row's package is the listed one only when all three of its identity are the list's.
+    const entry = preinstalledEntryOf(record);
     if (entry) {
       if (!entry.manifest.methods?.some(skill => skill.skill_id === skillId && skill.resources?.some(resource => resource.path === resourcePath))) {
         throw pluginErrors.package_invalid("Skill resource is not declared", { key: "common.error.invalid" });

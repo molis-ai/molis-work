@@ -1,5 +1,5 @@
 import { codingPrompts, schedulePrompts } from "./fixtures/shipped-prompts.js";
-import { declaredPrompts, agentPrompt, declarationsOf, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { declaredPrompts, agentPrompt, declarationsOf, guidanceEntry } from "./fixtures/agent-prompts.js";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -9,8 +9,8 @@ import { createRequire } from "node:module";
 import {
   AGENT_PROMPT_LAYERS,
   orderPromptsByLayer,
-  promptLayerOf,
-  type AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+  promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { ProjectGuidancePromptEntry } from "@molis-ai/molis-work-service-prompts";
 import type { AgentFrozenRole, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, WORK_POLICIES, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 import { renderCodingIdentity as drawCodingIdentity } from "../plugins/native/coding/dist/browser/cards.js";
@@ -105,21 +105,20 @@ test("SDK 的工具说明里有 Coding 提示词不再重复的三句", async t 
   assert.ok(children.description.includes("never wider") && allowance.includes("never gets"));
 });
 
-function hostFor(projectPrompts?: readonly AgentPromptText[]) {
-  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
+function hostFor(guidance: readonly ProjectGuidancePromptEntry[]) {
+  const read: string[] = [];
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService(),
+    projectGuidance: async projectId => { read.push(projectId); return guidance; } });
   const authority = {
     manifest: codingAgentManifest,
     authorizedDirectories: ["/tmp/ws"],
     prompts: codingPrompts,
-    ...(projectPrompts === undefined ? {} : { project_prompts: projectPrompts }),
   };
-  return { host, authority };
+  return { host, authority, read };
 }
 
-test("项目那一层由宿主补，而且被强制标成 project —— 不管来的人管它叫什么", async () => {
-  const { host, authority } = hostFor([
-    resolvedPrompt("project-guidance", "这个仓库先跑 typecheck", { layer: "role" }),
-  ]);
+test("项目那一层由 Agent Host 按这一轮的项目自己读，排在包的层之后，标成 project", async () => {
+  const { host, authority, read } = hostFor([guidanceEntry("这个仓库先跑 typecheck")]);
   const captured: Array<{ prompt_id: string; layer?: string }> = [];
   const capabilities = Object.fromEntries(
     ["session.create", "session.read", "run.start", "run.observe", "run.control"]
@@ -178,13 +177,11 @@ test("项目那一层由宿主补，而且被强制标成 project —— 不管�
   assert.deepEqual(captured.map((entry) => entry.prompt_id),
     ["coding-base", ...WORK_POLICIES.map(policy => policy.prompt_id), "coding-reader", "project-guidance"],
     "顺序应当是 base → role → project");
-  assert.equal(captured.at(-1)?.layer, "project",
-    "从项目通道来的东西就是项目层，来的人怎么标都不算数");
+  assert.equal(captured.at(-1)?.layer, "project");
+  assert.deepEqual(read, ["board-1"], "读的是这一轮自己的项目，调用方不用带");
 });
 
 test("项目没确认过指引时，这一层是空的而不是塞一句「没有指引」", async () => {
-  const { host, authority } = hostFor();
-  assert.equal("project_prompts" in authority, false);
   // 组合的结果只有包自己那两段——空的项目层不会变成一条指令。
   const layers = projectCodingIdentity({
     frozen: {
@@ -203,7 +200,6 @@ test("项目没确认过指引时，这一层是空的而不是塞一句「没�
   assert.deepEqual(project?.entries, []);
   assert.match(project?.absent_reason ?? "", /还没有确认过项目指引/,
     "空着要说清为什么空，不然读起来像「这里没东西可看」");
-  void host;
 });
 
 test("四层都出现，任务排在最后，而且任务不是包里带的", () => {

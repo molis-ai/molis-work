@@ -32,7 +32,7 @@ async function browserOpening(t: TestContext, { failFirstAsset = false } = {}) {
   const carrierHtml = runWithLocale("zh", () => renderer.renderMolisWorkSettings(settings("appearance")));
   const projectHtml = (partition: typeof project) => runWithLocale("zh", () => renderer.renderMolisWorkProjectSettingsHub(
     { ...view, project: partition, projects: [partition], route_prefix: "/projects/" + encodeURIComponent(partition.project_id) },
-    { entries: [], inactive_entries: [], proposals: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" }, "", undefined, "memory"));
+    { entries: [], inactive_entries: [], proposals: [], revisions: [] }, "", undefined, "memory"));
   const spaceHtml = projectHtml({ project_id: "personal", display_name: "Personal space" }), embeddedHtml = projectHtml(project);
   let requested: string[] = [], firstRead = Promise.withResolvers<void>();
   let memoryAssets = 0;

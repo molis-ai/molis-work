@@ -16,7 +16,8 @@ import { projectRouteControl } from "./plugin-actions-client.js";
 import { webEntryMessage } from "./entry-user-action.js";
 import { handlePluginEventHttp, isPluginEventManagementPath } from "./plugin-event-http.js";
 import { clientPageContext, pluginRouteControl } from "./plugin-route-control.js";
-import { dispatchRuntimePluginRoute } from "./plugin-route-operations.js";
+import { dispatchRuntimePluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
+import { pluginInstallRecords } from "./plugin-install-records.js";
 import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, type ProjectPluginPorts } from "./project-plugins.js";
 import { captureRuntimeStageOwner, projectHomeStageLocation, runtimePanelView } from "./project-plugin-stages.js";
 import { announceProjectOpened } from "./workspace-settings-events.js";
@@ -85,6 +86,13 @@ export async function handleProjectPluginHttp(request: IncomingMessage, response
   if (!platform) {
     const failure = record.partitions?.failure(pluginId);
     if (!failure && !record.partitions?.runs(pluginId)) return false;
+    // Taken off since the project listed it (the person's uninstall lets its instance here go, 129-6 ⑤a): its own routes say it is not
+    // installed, as they do while the instance is still there (`dispatchRuntimePluginRoute`); a lifecycle operation is another handler's.
+    if (!failure && pluginInstallRecords(ports.store.db).get(pluginId)?.state === "uninstalled") {
+      if (PLUGIN_MANAGEMENT_OPERATIONS.has(pluginRoute![2]!)) return false;
+      sendLocalWebRefusal(response, new ActionError("actions.missing", "Plugin is not installed", { text_key: "workbench.installed-plugin.not-found" }));
+      return true;
+    }
     sendLocalWebRefusal(response, new ActionError(failure?.code ?? "actions.plugin_unavailable", "Project plugin is not running", {
       kind: "unavailable", text_key: failure?.text_key ?? (failure ? "workbench.project-plugin-stages.start-failed" : "workbench.project-plugin-stages.plugin-not-running"),
       text_args: failure?.text_args,

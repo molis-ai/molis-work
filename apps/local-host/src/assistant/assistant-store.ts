@@ -14,7 +14,7 @@ import type { AssistantThreadRound } from "./assistant-thread-types.js";
 import { randomUUID } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
 import { AssistantFollowUpRecords } from "./assistant-followups.js";
-import { homeKey, applySqliteBaseline, openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-storage";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { AssistantRelations } from "./assistant-relations.js";
@@ -260,10 +260,9 @@ export class AssistantStore {
     this.noticeReceipts = assistantNoticeReceipts(db);
     this.preferences = new AssistantSettingRecords(db);
     const dbLocation = typeof (db as { location?: () => string | null }).location === "function" ? (db as { location: () => string | null }).location() : null;
-    const rawDbHome = dbLocation && dbLocation !== "" && dbLocation !== ":memory:"
+    const dbHome = dbLocation && dbLocation !== "" && dbLocation !== ":memory:"
       ? (path.basename(path.dirname(dbLocation)) === ASSISTANT_STORE_NAME ? path.dirname(path.dirname(dbLocation)) : path.dirname(dbLocation))
       : undefined;
-    const dbHome = rawDbHome ? homeKey(rawDbHome) : undefined;
     const fallbackPermissions = (): LocalPermissionService => {
       if (this.#ownedPermissions) return this.#ownedPermissions.service;
       const memory = memoryPermissionDatabase();
@@ -602,12 +601,11 @@ export interface SharedAssistantStore {
 
 /** The serving Host and its entry points share one Assistant store and its change notifications. */
 export function assistantStoreFor(home: string): SharedAssistantStore {
-  const canonicalHome = homeKey(home);
   let store: AssistantStore | undefined;
   let closed = false;
   const open = (() => {
     if (closed) throw new Error("Assistant store is closed");
-    return store ??= (registerHomeTables(CONTEXT_LEDGER_HOME_TABLES), new AssistantStore(openHomeBlockDatabase(canonicalHome, ASSISTANT_HOME_TABLES), undefined, () => activePermissionService(canonicalHome) ?? homePermissionServiceFor(canonicalHome)));
+    return store ??= (registerHomeTables(CONTEXT_LEDGER_HOME_TABLES), new AssistantStore(openHomeBlockDatabase(home, ASSISTANT_HOME_TABLES), undefined, () => activePermissionService(home) ?? homePermissionServiceFor(home)));
   }) as SharedAssistantStore;
   open.close = () => {
     closed = true;

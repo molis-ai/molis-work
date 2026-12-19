@@ -1,6 +1,6 @@
 {
   "revision": "09bb654db6f1093c076dcb0d8cff513ff1e9c311",
-  "generatedAt": "2026-12-19T11:34:52Z",
+  "generatedAt": "2026-12-19T11:44:45Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -9965,6 +9965,14 @@
     {
       "number": 3489,
       "title": "fix(pages): 保留关联目标时的草稿，修复导出、清单与编辑器样式回退"
+    },
+    {
+      "number": 3491,
+      "title": "修复主线插件预装与语言包回归，校正 Coding 英文步数"
+    },
+    {
+      "number": 3492,
+      "title": "修复主线审批卡、命令回执和对话框走查的回归测试"
     }
   ]
 }

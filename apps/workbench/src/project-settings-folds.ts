@@ -120,13 +120,15 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
           detail: `<small class="settings-form-error" role="alert" hidden></small>`,
           control: `<input id="project-display-name" name="display_name" type="text" value="${escapeHtml(project.display_name)}" required aria-labelledby="project-display-name-label"><button class="mw-btn mw-btn--secondary" type="submit">${uiText("workbench.project-settings-folds.save-name")}</button>`,
         })}</form>
-        <details class="settings-data-disclosure"><summary><span class="setting-copy"><strong>${uiText("workbench.project-settings-folds.local-data")}</strong><span>${uiText("workbench.project-settings-folds.view-project-id-database-location")}</span></span>${icon("chevron-down")}</summary><dl class="settings-data-list"><div><dt>${uiText("workbench.project-settings-folds.project-id")}</dt><dd>${safe}</dd></div>${project.database_path ? `<div><dt>${uiText("workbench.project-settings-folds.data-file")}</dt><dd>${escapeHtml(project.database_path)}</dd></div>` : ""}</dl></details>` })}
+        <details class="settings-data-disclosure"><summary><span class="setting-copy"><strong>${uiText("workbench.project-settings-folds.local-data")}</strong><span>${uiText("workbench.project-settings-folds.view-project-id-database-location")}</span></span>${icon("chevron-down")}</summary><dl class="settings-data-list"><div><dt>${uiText("workbench.project-settings-folds.project-id")}</dt><dd>${safe}</dd></div>${project.database_path ? `<div><dt>${uiText("workbench.project-settings-folds.data-file")}</dt><dd>${escapeHtml(project.database_path)}</dd></div>` : ""}</dl></details>
+        <a class="project-scene-link" href="${escapeHtml("/projects/" + encodeURIComponent(project.project_id) + "/onboarding?scene")}">${renderSettingRow({
+          name: uiText.text("workbench.scene.title"), control: icon("chevron-right"),
+        })}</a>` })}
       ${renderMissingPlugins(project)}
       ${renderSettingsSection({ className: "settings-section", attrs: { "data-project-runtime": true, "data-runtime-prefix": `/projects/${encodeURIComponent(project.project_id)}`, hidden: true }, body: renderSettingRow({
         name: uiText.text("workbench.project-settings-folds.agent-runtime"), nameAttrs: { id: "project-runtime-label" }, hint: uiText.text("workbench.project-settings-folds.which-runtime-project-s-new-sessions-run-default"),
         detail: `<small class="settings-form-error" role="alert" hidden></small>`, control: `<select id="project-runtime" aria-labelledby="project-runtime-label"></select>`,
       }) })}
-      <section class="settings-section"><a class="mw-btn mw-btn--ghost" href="${escapeHtml("/projects/" + encodeURIComponent(project.project_id) + "/onboarding?scene")}">${uiText("workbench.scene.title")}</a></section>
       ${renderSettingsSection({ title: uiText.text("workbench.project-settings-folds.project-management"), className: "settings-section settings-project-maintenance", body: renderDanger(project.can_delete) })}
       ${renderProjectDeleteDialog(project, primitives)}
     </section>`;

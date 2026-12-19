@@ -79,6 +79,67 @@ test("the directory is closed until asked for, lists what is in front, and is re
   assert.equal(await b.evaluate("document.activeElement?.hasAttribute('data-directory-toggle')"), true);
 });
 
+test("settings line up with the assistant input and leave room for the directory and side tools", sandboxTimeout, async t => {
+  const b = await open(t, 1800, 960);
+  if (!b) return;
+  const current = "[data-settings-stage-body] > [data-settings-panel]:not([hidden])";
+  const aligned = async (selector: string) => {
+    await b.settle();
+    const input = await b.box("[data-assistant-island]"), box = await b.box(selector);
+    assert.ok(input.width > 0 && Math.abs(box.left - input.left) <= 1 && Math.abs(box.right - input.right) <= 1,
+      `${selector} occupies ${box.left}–${box.right}, input occupies ${input.left}–${input.right}`);
+  };
+  await b.click("[data-bar-you]");
+  await b.click('#mw-account-menu [data-directory-open="settings"]');
+  await b.click('[data-directory-panel="settings"] [data-settings-section="models"]');
+  const models = `${current}[data-settings-panel=models] .model-templates--cloud`;
+  await b.waitFor(`document.querySelector('${models}')?.checkVisibility()`);
+  await aligned(models);
+  const desktop = await b.box(models);
+  assert.ok(Math.abs(desktop.left - 560) <= 1 && Math.abs(desktop.right - 1240) <= 1);
+  await b.click('[data-side-tools] [data-side-tool="plugin:system.shelf/side"]');
+  await b.waitFor("document.body.dataset.sideOpen === 'true'");
+  await aligned(models);
+  await b.setViewport(1024, 850);
+  await b.settle();
+  const column = await b.box(models);
+  assert.ok(column.width > 0 && column.left >= (await b.box("[data-plugin-stage]")).left);
+  assert.ok(column.right <= (await b.box("[data-plugin-stage]")).right);
+  await b.setViewport(1800, 960);
+  await b.settle();
+  if (await b.evaluate("document.body.dataset.sideOpen === 'true'")) await b.click('[data-side-tools] [data-side-tool="plugin:system.shelf/side"]');
+  await b.click('[data-directory-panel="settings"] [data-settings-section="kit"]');
+  await b.waitFor(`document.querySelector('${current}[data-settings-panel=kit]')?.checkVisibility()`);
+  await b.settle();
+  const wide = await b.box(`${current}[data-settings-panel=kit]`), input = await b.box("[data-assistant-island]");
+  assert.ok(wide.width > input.width && Math.abs(wide.left + wide.right - input.left - input.right) <= 2);
+
+  await b.click('[data-directory-panel="settings"] [data-settings-section="connections"]');
+  const help = `${current}[data-settings-panel=connections] .mw-settings-help-btn`;
+  await b.waitFor(`document.querySelector('${help}')?.checkVisibility()`);
+  await b.setViewport(390, 850);
+  await b.settle();
+  const target = await b.box(help);
+  assert.ok(target.height >= 44 && target.width >= 44, "the connections help button retains a full touch target");
+  await b.setViewport(1800, 960);
+  await b.settle();
+  await b.click('[data-directory-panel="settings"] [data-settings-section="system.shelf"]');
+  const shelf = await pluginFrameBrowser(t, b, "system.shelf:settings");
+  await shelf.waitFor("document.querySelector('.mw-settings-section')?.checkVisibility()");
+  await b.settle();
+  const frame = await b.box(`${current} iframe`);
+  const group = await shelf.evaluate<{ left: number; right: number }>("document.querySelector('.mw-settings-section').getBoundingClientRect().toJSON()");
+  assert.ok(Math.abs(frame.left + group.left - input.left) <= 1 && Math.abs(frame.left + group.right - input.right) <= 1,
+    "the plugin's own content lines up with the input inside the frame");
+
+  await b.click('[data-plugin-section="settings"] [data-directory-open="project-settings"]');
+  const general = `${current}[data-settings-panel=general] .mw-settings-section`;
+  await b.waitFor(`document.querySelector('${general}')?.checkVisibility()`);
+  await aligned(general);
+  await b.setViewport(390, 850);
+  await aligned(general);
+});
+
 test("several blocks stand beside the work, the oldest folds for room, and the page they stand beside is not loaded again", sandboxTimeout, async t => {
   const b = await open(t);
   if (!b) return;

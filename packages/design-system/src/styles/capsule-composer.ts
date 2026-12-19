@@ -242,9 +242,9 @@ export const CAPSULE_COMPOSER_STYLES = `
   @container work-input (max-width: 370px) {
     ${ASSISTANT} .mw-composer__end { --send-width: 44px; --send-inset: 8px; }
   }
-  /* A running round needs room for the stop and delivery buttons. Its mode is fixed. */
+  /* A running round needs room for the stop and delivery buttons, and its mode is fixed. One that changes no files still says so. */
   @container mw-composer (max-width: 600px) {
-    ${LONE}:has([data-composer-stop]) .mw-composer__controls { display: none; }
+    ${LONE}:has([data-composer-stop]):not([data-notice="readonly"]) .mw-composer__controls { display: none; }
   }
   /* A phone's one line keeps its words: the scene's choices come once the person is in it. */
   @media (max-width: 600px) { ${DOCK}[data-receiver="page"]:not(:focus-within) > ${REST} .mw-composer__more { display: none; } }

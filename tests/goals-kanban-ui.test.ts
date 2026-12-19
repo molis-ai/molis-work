@@ -7,7 +7,10 @@ import type { GoalRelationRecord } from "@molis-ai/molis-work-plugin-goals/contr
 import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 import { currentLocale, tightenServedCss } from "@molis-ai/molis-work-app-local-host";
-import { GOALS_WORKBENCH_STYLESHEET as GOAL_CANVAS_STYLES } from "../plugins/native/goals/src/workbench-styles.js";
+import { workbench } from "@molis-ai/molis-work-plugin-goals/registration";
+
+const GOAL_CANVAS_STYLES = workbench.stylesheet;
+assert.ok(GOAL_CANVAS_STYLES, "the Goals workbench declares a stylesheet");
 
 test("the installed Goals page ships the complete stylesheet including the canvas rules", async () => {
   const served = releasePage(builtinPluginUuid("goals")).style;

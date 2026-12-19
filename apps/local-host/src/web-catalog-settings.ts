@@ -170,7 +170,8 @@ interface DiscoveredDynamicSettingsView extends DynamicPluginSettingsNavItem {
   readonly platform: PluginPlatform;
   readonly dataAction?: ActionDefinition;
   readonly localePacks: PluginLocaleReader | null;
-  readonly hasClient: boolean;
+  /** Whether its package ships a page script; asked only of the settings page that opens (a preinstalled package's is hashed on first ask). */
+  readonly hasClient: () => boolean;
 }
 
 type DiscoveredDynamicSettingsPlugin = DiscoveredDynamicSettingsEntries | DiscoveredDynamicSettingsView;
@@ -258,7 +259,7 @@ async function runningSettingsPlugins(store: LocalProjectDatabase, projectId: st
     platform: PluginPlatform,
     current: () => PluginInstanceRecord | null,
     localePacks: PluginLocaleReader | null,
-    hasClient: boolean,
+    hasClient: () => boolean,
   ) => {
     if (!manifest) return;
     const resolve = manifestWordResolver(localePacks, locale);
@@ -324,9 +325,8 @@ async function runningSettingsPlugins(store: LocalProjectDatabase, projectId: st
       const scope: "home" | "project" = manifest.runtime?.scope === "home" ? "home" : "project";
       if (!shownInProject(record.plugin_id, scope)) continue;
       registered.add(record.install_id);
-      const release = hasPackage(record) ? installedHost?.releaseFor(record.plugin_id) : undefined;
       const localePacks = installationText(record, homeDirectory);
-      const hasClient = Boolean(release?.packaged.code?.clientSha256);
+      const hasClient = () => hasPackage(record) && Boolean(installedHost?.releaseFor(record.plugin_id)?.packaged.code?.clientSha256);
       register(manifest, scope, record, platform, () => platform.runtime.get(record.install_id), localePacks, hasClient);
     }
   }
@@ -719,7 +719,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       ? molisWorkHostProjectReference({ databasePath: effectiveContextProject.database_path, projectId: effectiveContextProject.project_id })
       : undefined;
     const panel = runtimePanelView(target.platform, { manifest: target.manifest }, "settings", target.view.view_id);
-    if (!panel || panel.owner.install_id !== target.record.install_id || panel.owner.packaged && !target.hasClient)
+    if (!panel || panel.owner.install_id !== target.record.install_id || panel.owner.packaged && !target.hasClient())
       throw new ActionError("actions.provider_changed", "Settings page unavailable", { text_key: "workbench.web.error.plugin-settings-changed" });
     const { owner, mount } = panel;
     owner.assertCurrent();

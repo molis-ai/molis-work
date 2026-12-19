@@ -3,12 +3,21 @@
 
 use crate::desktop_config::{ZOOM_MAX, ZOOM_MIN};
 #[cfg(target_os = "macos")]
-use objc2_app_kit::{NSView, NSWindow, NSWindowButton};
+use objc2_app_kit::{
+    NSView, NSViewFrameDidChangeNotification, NSWindow, NSWindowButton, NSWindowStyleMask,
+};
 #[cfg(target_os = "macos")]
-use objc2_foundation::NSPoint;
+use objc2_foundation::{NSNotification, NSNotificationCenter, NSOperationQueue, NSPoint};
 use tauri::{Manager, WebviewWindow};
 
 const DEFAULT_BUTTON_GAP: f64 = 20.0;
+
+// One main window per process. Only AppKit's main thread measures or lays out its buttons.
+#[cfg(target_os = "macos")]
+thread_local! {
+    static MAIN_CENTER: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
+    static LAYOUT_PENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 #[cfg(target_os = "macos")]
 pub fn install(window: &WebviewWindow) {
@@ -52,9 +61,6 @@ pub fn pin_main_traffic_lights(window: &WebviewWindow, zoom: Option<f64>) {
 
 #[cfg(target_os = "macos")]
 fn pin_macos(window: &WebviewWindow, center: Option<f64>) {
-    if window.is_fullscreen().unwrap_or(true) {
-        return;
-    }
     let Ok(ptr) = window.ns_window() else {
         return;
     };
@@ -75,6 +81,47 @@ fn pin_macos(window: &WebviewWindow, center: Option<f64>) {
     pin_inset(ns_window, inset, center);
 }
 
+// AppKit can put the native controls back at their defaults without a resize of
+// either the window or the HTML header. Coalesce those frame changes and wait
+// until AppKit finishes laying out the whole row before restoring it.
+#[cfg(target_os = "macos")]
+fn observe_layout(views: &[&NSView], inset: tauri::utils::config::LogicalPosition) {
+    let update = block2::RcBlock::new(move |note: std::ptr::NonNull<NSNotification>| {
+        if LAYOUT_PENDING.get() {
+            return;
+        }
+        // NSNotificationCenter supplies a live notification for the duration of the callback.
+        let Some(object) = (unsafe { note.as_ref() }).object() else {
+            return;
+        };
+        let Some(window) = object.downcast_ref::<NSView>().and_then(NSView::window) else {
+            return;
+        };
+        LAYOUT_PENDING.set(true);
+        let inset = inset.clone();
+        let restore = block2::RcBlock::new(move || {
+            pin_inset(&window, &inset, None);
+            LAYOUT_PENDING.set(false);
+        });
+        // Both the observed views and the queued block are confined to the main thread.
+        unsafe { NSOperationQueue::mainQueue().addOperationWithBlock(&restore) };
+    });
+    // The app owns a single main window for its lifetime. The notification
+    // centre retains the callback, which does not retain any view or window.
+    for &view in views {
+        view.setPostsFrameChangedNotifications(true);
+        unsafe {
+            let _observer = NSNotificationCenter::defaultCenter()
+                .addObserverForName_object_queue_usingBlock(
+                    Some(NSViewFrameDidChangeNotification),
+                    Some(view),
+                    None,
+                    &update,
+                );
+        }
+    }
+}
+
 // Only accept a visible, single-row header from the page. AppKit uses logical
 // points, so the page zoom applies once and the display scale never does.
 fn titlebar_center(height: f64, zoom: f64) -> Option<f64> {
@@ -88,7 +135,7 @@ fn titlebar_center(height: f64, zoom: f64) -> Option<f64> {
 fn pin_inset(
     ns_window: &NSWindow,
     inset: &tauri::utils::config::LogicalPosition,
-    center: Option<f64>,
+    measured: Option<f64>,
 ) {
     let Some(close) = ns_window.standardWindowButton(NSWindowButton::CloseButton) else {
         return;
@@ -105,29 +152,44 @@ fn pin_inset(
         return;
     };
     let close_rect = NSView::frame(close.as_ref());
+    let half_button = close_rect.size.height / 2.0;
+    let previous = MAIN_CENTER.get();
+    if previous.is_none() {
+        observe_layout(&[close.as_ref(), &title_bar], inset.clone());
+    }
+    // Only the first layout needs the configured inset. Native frame changes
+    // reuse the most recent page measurement, including one made in full screen.
+    let center = measured.or(previous).unwrap_or(inset.y + half_button);
+    MAIN_CENTER.set(Some(center));
+    if ns_window
+        .styleMask()
+        .contains(NSWindowStyleMask::FullScreen)
+    {
+        return;
+    }
     let gap = button_gap(
         close_rect.origin.x,
         NSView::frame(miniaturize.as_ref()).origin.x,
     );
     // AppKit measures button origins from the container's bottom. The
     // button sits at y=0, so that edge is half a button below the center.
-    let title_bar_height = match center {
-        Some(y) => y + close_rect.size.height / 2.0,
-        None => inset.y + close_rect.size.height,
-    };
+    let title_bar_height = center + half_button;
     let mut title_bar_rect = NSView::frame(title_bar.as_ref());
-    title_bar_rect.size.height = title_bar_height;
-    title_bar_rect.origin.y = ns_window.frame().size.height - title_bar_height;
-    NSView::setFrame(title_bar.as_ref(), title_bar_rect);
+    let top = ns_window.frame().size.height - title_bar_height;
+    if title_bar_rect.size.height != title_bar_height || title_bar_rect.origin.y != top {
+        title_bar_rect.size.height = title_bar_height;
+        title_bar_rect.origin.y = top;
+        NSView::setFrame(title_bar.as_ref(), title_bar_rect);
+    }
     for (index, button) in [Some(close), Some(miniaturize), zoom]
         .into_iter()
         .flatten()
         .enumerate()
     {
-        NSView::setFrameOrigin(
-            button.as_ref(),
-            NSPoint::new(inset.x + index as f64 * gap, 0.0),
-        );
+        let origin = NSPoint::new(inset.x + index as f64 * gap, 0.0);
+        if NSView::frame(button.as_ref()).origin != origin {
+            NSView::setFrameOrigin(button.as_ref(), origin);
+        }
     }
 }
 

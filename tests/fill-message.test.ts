@@ -26,7 +26,7 @@ test("VUX-40: fillMessage fills named values once and picks the word that agrees
   assert.equal(fillMessage("{count} items", undefined), "{count} items");
 });
 
-const countPacks = ["zh", "en"].flatMap(locale => [projectedLocalePack(catalogBoardText.pack(locale)!, catalogBoardText.textOwner), pagePack("git", locale)]);
+const countPacks = ["zh", "en"].flatMap(locale => [projectedLocalePack(catalogBoardText.pack(locale)!, catalogBoardText.textOwner), pagePack("git", locale), pagePack("coding", locale)]);
 
 test("VUX-40 FSS-39 QEA-165: Host and browser fill the same whole sentences; every plural form shows its count", () => withPagePacks("en", countPacks, () => {
   const page = { document: { documentElement: {} }, t: undefined as typeof t | undefined };
@@ -35,6 +35,8 @@ test("VUX-40 FSS-39 QEA-165: Host and browser fill the same whole sentences; eve
   for (const read of [t.text, page.t.text]) {
     assert.equal(read("git.commit.staged", { count: 1 }), "Commit 1 staged file…");
     assert.equal(read("git.commit.staged", { count: 2 }), "Commit 2 staged files…");
+    assert.equal(read("coding.process.steps", { count: 1 }), "1 step");
+    assert.equal(read("coding.process.steps", { count: 2 }), "2 steps");
     assert.equal(read("workbench.import.remaining-files", { count: 1 }), "1 file remains. Select Import to continue.");
     assert.equal(read("workbench.import.remaining-files", { count: 2 }), "2 files remain. Select Import to continue.");
     for (const count of [0, 1, 2]) {

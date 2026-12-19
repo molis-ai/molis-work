@@ -13,6 +13,7 @@ import { deferred } from "./fixtures/home-runtime.js";
 
 const candidate = '[data-look-card="folio"] .mw-look-card__pick';
 const proof = "document.querySelector('.mw-look-proof')";
+const canvas = `${proof}.querySelector('.mw-look-proof__canvas')`;
 const pageSkin = "document.documentElement.dataset.uiSkin";
 const shown = "JSON.parse(document.getElementById('ui-environment')?.dataset.selection ?? 'null')?.skin.id";
 const toast = "document.querySelector('[data-toast], [data-molis-host-toast]')";
@@ -310,24 +311,42 @@ test("FSS-28 an old document preparation cannot repaint a newer Home selection",
   assert.equal(await b.evaluate(shown), "pure-studio");
 });
 
-test("FSS-02 FSS-17 FSS-20 the same appearance specimen works at three widths in both languages and themes", { timeout: 150_000 }, async t => {
+test("FSS-02 FSS-17 FSS-20 skin choices and the expandable specimen fit at three widths in three languages and both themes", { timeout: 150_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
   if (!b) return;
   const capture = await issueView(t, b, "batch-16-appearance");
-  for (const width of [1440, 1024, 390]) for (const language of ["zh", "en"]) for (const theme of ["light", "dark"]) {
+  for (const width of [1440, 1024, 390]) for (const language of ["zh", "en", "ja"]) for (const theme of ["light", "dark"]) {
     await b.setViewport(width, width === 390 ? 844 : 900);
     await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: theme }] }, b.sessionId);
     await capture.go(`/locale?lang=${language}&next=%2Fsettings%2Fappearance`);
     await b.waitFor(`document.querySelector(${JSON.stringify(candidate)})?.getClientRects().length`);
-    assert.equal(await b.evaluate("document.documentElement.lang"), language === "en" ? "en" : "zh-CN");
+    assert.equal(await b.evaluate("document.documentElement.lang"), language === "zh" ? "zh-CN" : language);
     assert.equal(await b.evaluate("document.documentElement.dataset.resolvedTheme"), theme);
     assert.equal(await b.evaluate(pageSkin), standard);
     assert.equal(await b.evaluate(`${proof}.getClientRects().length > 0`), true, "the specimen is in the page at every width");
-    assert.equal(await b.evaluate(`getComputedStyle(${proof}.querySelector('.mw-look-proof__canvas')).getPropertyValue('--page').trim()
-      === getComputedStyle(document.documentElement).getPropertyValue('--page').trim()`), true, "the specimen draws the look in use");
+    assert.equal(await b.evaluate(`${canvas}.checkVisibility()`), false, "the sample form starts out of sight");
+    const tops = await b.evaluate<number[]>(`[...document.querySelectorAll('[data-look-card] button')].map(button => Math.round(button.getBoundingClientRect().top))`);
+    assert.equal(tops.length, 4);
+    assert.equal(new Set(tops).size, width === 390 ? 2 : 1, `skin rows at ${width}px in ${language}`);
     assert.equal(await b.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
     await capture.shot(`settings-${width}-${language}-${theme}`);
+
+    await b.evaluate(`${proof}.querySelector('summary').focus()`);
+    // Native <summary> activation needs the full Enter press, including the carriage return.
+    const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+    await b.command("Input.dispatchKeyEvent", { type: "keyDown", ...enter, text: "\r", unmodifiedText: "\r" }, b.sessionId);
+    await b.command("Input.dispatchKeyEvent", { type: "keyUp", ...enter }, b.sessionId);
+    await b.waitFor(`${canvas}.checkVisibility()`);
+    assert.equal(await b.evaluate(`${canvas}.inert`), true);
+    assert.equal(await b.evaluate(`getComputedStyle(${canvas}).getPropertyValue('--page').trim()
+      === getComputedStyle(document.documentElement).getPropertyValue('--page').trim()`), true, "the specimen draws the look in use");
+    const clipped = await b.evaluate(`[...document.querySelectorAll('.appearance-document :is(.mw-settings-section__rows, .mw-toggle, .mw-look-proof__sheet, .mw-look-card__pick)')]
+      .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className)`);
+    assert.deepEqual(clipped, [], `no controls or sample cut off at ${width}px in ${language} / ${theme}`);
+    await b.click(".mw-look-proof > summary");
+    await b.waitFor(`!${canvas}.checkVisibility()`);
   }
+  assert.equal(storedAppearance(b.homeDirectory), undefined, "viewing samples never saves a choice");
 });
 
 test("FSS-20 FSS-35 after switching language the look in use is named in that language", { timeout: 75_000 }, async t => {
@@ -346,6 +365,28 @@ test("FSS-20 FSS-35 after switching language the look in use is named in that la
   assert.equal(await b.evaluate(pageSkin), folio);
   assert.equal(await b.evaluate(title), "In use: Folio · Folio Rounded");
   assert.match(await b.evaluate<string>(label), /Folio Rounded/u);
+  const recommendation = "document.querySelector('[data-appearance-recommendation]').textContent";
+  assert.match(await b.evaluate<string>(recommendation), /Folio Rounded/u);
+
+  await b.click(".mw-look-proof > summary");
+  await b.click('[data-appearance-font="system-sans"]');
+  await b.waitFor("document.documentElement.dataset.uiFont === 'system-sans@1'");
+  await b.click('[data-appearance-mono="system-menlo"]');
+  await b.waitFor("document.documentElement.dataset.uiMono === 'system-menlo@1'");
+  assert.equal(await b.evaluate(title), "In use: Folio · System Sans · Menlo");
+  assert.match(await b.evaluate<string>(recommendation), /Folio Rounded/u, "the recommendation stays independent of a pinned font");
+  await b.click('[data-look-card="warm-atelier"] .mw-look-card__pick');
+  await b.waitFor(`${pageSkin} === 'warm-atelier@1'`);
+  assert.match(await b.evaluate<string>(recommendation), /System Sans/u);
+  assert.deepEqual(await b.evaluate(`[${canvas}.checkVisibility(), ${canvas}.dataset.uiSkin, ${canvas}.dataset.uiFont, ${canvas}.dataset.uiMono]`),
+    [true, "warm-atelier@1", "system-sans@1", "system-menlo@1"]);
+  const saved = JSON.parse(storedAppearance(b.homeDirectory)!.selection_json);
+  assert.deepEqual([saved.font.policy, saved.font.scheme.id, saved.mono.id], ["pinned", "system-sans", "system-menlo"]);
+  await b.click(".appearance-document [data-appearance-restore]");
+  await b.waitFor(`${pageSkin} === '${standard}' && document.documentElement.dataset.uiMono === 'system-sans@1'`);
+  const restored = JSON.parse(storedAppearance(b.homeDirectory)!.selection_json);
+  assert.deepEqual([restored.skin.id, restored.font.policy, restored.mono], ["pure-studio", "follow-skin", null]);
+  assert.equal(await b.evaluate(title), "In use: Pure Studio · System Sans");
 });
 
 test("FSS-17 FSS-68 a trusted language click works during the live Folio fade", { timeout: 50_000 }, async t => {

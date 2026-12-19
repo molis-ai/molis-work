@@ -16,10 +16,7 @@ const skinChoice = (choices: WorkbenchAppearanceChoices, id: string) => choices.
 function drawPickerChoices(root: HTMLElement, current: WorkbenchAppearance): void {
   for (const card of root.querySelectorAll<HTMLElement>("[data-look-card]")) {
     const inUse = card.dataset.lookCard === current.snapshot.skin.id;
-    card.querySelector<HTMLElement>(".mw-look-card__current")!.hidden = !inUse;
-    const button = card.querySelector("button")!;
-    button.setAttribute("aria-pressed", String(inUse));
-    button.toggleAttribute("data-look-in-use", inUse);
+    card.querySelector("button")!.setAttribute("aria-pressed", String(inUse));
   }
   const { selection } = current;
   const fontId = selection.font.policy === "pinned" ? selection.font.scheme.id : "follow";
@@ -30,13 +27,14 @@ function drawPickerChoices(root: HTMLElement, current: WorkbenchAppearance): voi
 }
 
 /**
- * Settings › Interface and language (113 ⑩): a click on a card or a font button puts that choice to use at once, through `apply`; the specimen card
- * draws the look in use. Going back is the toast's undo, or another click.
+ * Settings › Interface and language (113 ⑩): a click on a skin or font applies it immediately. The summary
+ * and its expandable sample follow the same selection. The toast offers undo.
  */
 export function mountAppearancePicker(root: HTMLElement, initial: WorkbenchAppearance, apply: (selection: UiAppearanceSelection) => void) {
   const choices = JSON.parse(root.querySelector("[data-appearance-choices]")!.textContent!) as WorkbenchAppearanceChoices;
   const proof = root.querySelector<HTMLElement>(".mw-look-proof")!, canvas = proof.querySelector<HTMLElement>(".mw-look-proof__canvas")!;
   const title = proof.querySelector<HTMLElement>(".mw-card__description")!;
+  const recommendation = root.querySelector<HTMLElement>("[data-appearance-recommendation]")!;
   const font = (id: string) => choices.fonts.find(font => font.ref.id === id);
   let current = initial;
 
@@ -49,6 +47,9 @@ export function mountAppearancePicker(root: HTMLElement, initial: WorkbenchAppea
 
   function draw(): void {
     drawPickerChoices(root, current);
+    const skin = skinChoice(choices, current.snapshot.skin.id);
+    const recommended = skin && font(skin.recommended_font.id);
+    recommendation.textContent = recommended ? uiText.text("workbench.settings-appearance.recommended-font", { font: recommended.name }) : "";
     const label = name(current.selection);
     title.textContent = uiText.text("workbench.appearance-picker.use-name", { name: label });
     canvas.parentElement?.setAttribute("aria-label", uiText.text("workbench.appearance-picker.specimen-name-picture-not-operable", { name: label }));

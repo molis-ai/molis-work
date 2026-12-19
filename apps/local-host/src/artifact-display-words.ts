@@ -60,7 +60,7 @@ export function readArtifactDisplayFor({ store, localHost, hostReference, homeDi
       // The platform binds every version to its producer's plugin UUID; one bound otherwise is no producer's, and borrows no words (PG-107).
       if (version.producer_binding_signature !== version.producer_plugin_id) return null;
       // A producer that does not run here still names its types in its installation's package's words, the same for every plugin, for as
-      // long as that package can be read (user decision 2026-12-18).
+      // long as that package can be read (user decision 2026-12-18, 129.md 「用户已定」; S-running-plugin-text).
       return await running({ plugin_id: version.producer_plugin_id }) ?? installedPluginWords(version.producer_plugin_id, homeDirectory);
     };
     const sources = new Map<string, Promise<Source | null>>(), words = new Map<string, Words | undefined>();

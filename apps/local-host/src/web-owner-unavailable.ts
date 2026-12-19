@@ -8,7 +8,9 @@ import type { WebRequestContext } from "./web-route-table.js";
 import { htmlLang, readText } from "./web-locale.js";
 import { sendLocalWebRefusal } from "./web-http.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pagePluginDirectory } from "./plugin-directory.js";
+import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
+import { keptPluginDeclarations, pagePluginDirectory } from "./plugin-directory.js";
+import { directoryWordResolver } from "./ui-text-provider.js";
 
 /** GET display projection only. Availability, commands and content routes must use the strict Catalog methods. */
 export function projectPluginMembershipForPage(catalog: MolisWorkProjectCatalog, projectId: string) {
@@ -28,8 +30,12 @@ function partTitle(owner: UnavailableOwner, project: { display_name: string } | 
     try {
       const listed = pagePluginDirectory(home).find(entry => entry.plugin_id === block.plugin_id);
       if (listed?.name) return listed.name;
+      // Not listed (uninstalled with its data kept, say): the name its installation's package still gives, as for every plugin.
+      const kept = home ? keptPluginDeclarations(home)(block.plugin_id) : undefined;
+      if (kept) return pluginNameWords(kept.manifest, directoryWordResolver(kept.text)).name;
     } catch { /* The Home plugin ledger may itself be unreadable: then no plugin's name can be read. */ }
-    // Never its UUID: a plugin whose name cannot be read is called a plugin, whoever made it (user decision 2026-12-18).
+    // Never its UUID: a plugin whose name cannot be read is called a plugin, whoever made it (129-6 ③, within the recorded design
+    // 「对所有插件一样」).
     return uiText.text("workbench.owner-unavailable.block.plugin");
   }
   if (block.kind === "project") return project?.display_name ?? uiText.text("workbench.owner-unavailable.block.project");

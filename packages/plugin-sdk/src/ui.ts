@@ -31,6 +31,7 @@ export { addLocalDays, firstDayOfWeek, localDate } from "./local-date.js";
 export * from "./ui/directory.js";
 export * from "./ui/layout.js";
 export * from "./ui/list-stage.js";
+export { bindListboxSelection, type ListboxSelectionOptions } from "./ui/listbox-selection.js";
 export * from "./ui/notices.js";
 export * from "./ui/charts.js";
 export * from "./ui/composition.js";

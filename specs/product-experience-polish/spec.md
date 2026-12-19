@@ -109,8 +109,17 @@
    - 独立 `kind: "item"` 条目默认聚焦内容，不在每个窗格复制母列表。插件组头可回主页面。
    - **普通点击**：在插件母页（`kind: "plugin"` 组头标签）点击记录行 → **原地打开详情**（不建新标签，组头记住当前记录并压入窗格历史）；在外部入口（首页、搜索 `⌘K`、助理事件卡、引用卡）或已在另一个 `item` 标签内点击 → 在目标插件自动组内打开/激活 `kind: "item"` 标签（无组头先补组头；跨窗格已开则聚焦去重；保留 `opens_items: true` 通用的侧栏速览声明，如 `Risk` 点「展开」再进主区 `item` 标签）。
    - **组合键／中键组内新开标签**：非多选列表的 **`⌘/Ctrl`+点击** 与 **全部列表的鼠标中键（`auxclick`）** 均调用 `openBehind` 在同插件组内后台新开（或去重复用）`kind: "item"` 标签，当前页与列表位置不变；`Alt`+点击或右键「在右侧分屏打开」走 `openBeside`（`< 760px` 降级为当前栏新开）。每行右键 / `···` 菜单提供「在新标签页打开」「在右侧分屏打开」兜底（照顾无中键触控板用户）。补齐分屏窗格内关闭插件组的 6 秒撤销与 `⌘⇧T`。
-   - **多选列表与 APG 键盘交互（结清 `BL-340`）**：凡支持多选的列表（`Pages`、`灵光`、`Todo`、`Cognia`、`Jelly` 日历列表、`Shelf` 及设置 › 项目知识库）统一声明 `aria-multiselectable="true"`，**`⌘/Ctrl`+点击归列表多选不开标签，鼠标中键仍后台新开标签**（守 `PTG-06` / D24 与 `W2-18-PAGES-SOURCES-01`）；升级 `packages/design-system/src/browser/roving-focus.ts` 支持单 `Tab` 停留位、`↑/↓/Home/End`、`Enter` 原地打开、`Space` 切选、`Shift+↑/↓` 与 `Shift+点击` 区间连选、`⌘/Ctrl+A` 全选、`Esc` 清选，选中后显示批量操作和清选入口，可复用 `.mw-selection-bar`；`Pages` 带文件夹分组迁标准 APG `treegrid` 并补齐批量条。
+   - **多选列表与 APG 键盘交互（结清 `BL-340`）**：凡支持多选的列表（`Pages`、`灵光`、`Todo`、`Cognia`、`Jelly` 日历列表、`Shelf` 及设置 › 项目知识库）统一声明 `aria-multiselectable="true"`，**`⌘/Ctrl`+点击归列表多选不开标签，鼠标中键仍后台新开标签**（守 `PTG-06` / D24 与 `W2-18-PAGES-SOURCES-01`）；`packages/design-system/src/browser/roving-focus.ts` 管单 `Tab` 停留位和 `↑/↓/Home/End`。多选列表框通过 SDK 的 `bindListboxSelection` 支持 `Enter` 原地打开、`Space` 切选、`Shift+↑/↓` 与 `Shift+点击` 区间连选、`⌘/Ctrl+A` 全选、`Esc` 清选，选中后显示批量操作和清选入口，可复用 `.mw-selection-bar`；`Pages` 带文件夹分组迁标准 APG `treegrid` 并补齐批量条。
    - 对有独立对象的视图核对 `accepts_objects` 与 `recordRow ?? searchRow`。真实不存在时用已有 `record-gone` 回传更新失效状态。分屏内验关组撤销、恢复与重验权限。按对应模块实测判定 BL-record-gone-from-framed-plugins，不能凭接口存在销账。
+
+<a id="listbox-selection"></a>
+#### UXP-18 · 插件列表的多选与动效完成（BL-listbox-multiselect-sdk）
+
+在 `350be47f70` 上，Todo 与 Inbox 各自处理相同的键鼠操作，Todo、Inbox 与 Feed 各自等待行离开后的动效。91B-3 接入更多列表之前，先在 SDK 统一这两种行为。沿用 91B-2 的交互和视觉，Pages 的树形表格单独处理。
+
+- SDK `/ui` 在 `listbox` 上按稳定的记录键维护插件传入的选中集合。只选当前可用行，刷新或筛选后同步多选状态，方向键能进出行内动作。输入法选词、工作台快捷键和中键开标签仍走原入口。插件保留打开记录、保存草稿、批量业务、失败处理与撤销。组件板用同一入口演示。
+- SDK `/browser` 的 `waitForMotion` 等当前子树的动效完成或取消。没有动效时直接继续，卡住时沿用原来三个移动时长的上限。写入结果和焦点去向由页面决定。
+- SDK 先交付，再分别接入 Todo、Inbox、Feed。用独立 Home 和测试浏览器验证 `node scripts/run-tests.mjs --test-name-pattern=91B-2 tests/todo.e2e.test.ts tests/inbox.e2e.test.ts tests/feed-source-menu-refresh.e2e.test.ts`，另验组件板与 SDK 的取消、重绘和解绑。只验本项，不结清整个 UXP-18。
 
 ---
 

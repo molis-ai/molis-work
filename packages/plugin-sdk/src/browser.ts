@@ -373,6 +373,19 @@ export function contentHtml(markup: string, ownerDocument: Document = document):
 const motionToken = (name: string) => typeof document === "undefined" ? "" : getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 export function motionCurve(name = "--ease-quint", fallback = "ease-out"): string { return motionToken(name) || fallback; }
 export function motionDuration(name = "--dur-move", fallback = 250): number { return durationMs(motionToken(name), fallback); }
+
+/** Let the current movement finish before the next redraw. A cancelled animation has finished moving too.
+ * Keep the list responsive even if a descendant keeps animating past three moves. */
+export async function waitForMotion(box: Element): Promise<void> {
+  const motions = box.getAnimations({ subtree: true });
+  if (!motions.length) return;
+  const finished = Promise.allSettled(motions.map(motion => motion.finished));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>(resolve => { timer = setTimeout(resolve, motionDuration() * 3); });
+  await Promise.race([finished, limit]);
+  clearTimeout(timer);
+}
+
 /**
  * Parent-issued, short-lived, single-use cross-frame interaction credentials (BLIND-22, C-05/C-08).
  *

@@ -102,7 +102,7 @@ None of these block CI. Run them when the change calls for it and say what they 
 
 | Tool | What it shows |
 | --- | --- |
-| `pnpm page-assets:check` (`scripts/gates/page-assets.mjs`) | Static asset sizes per route against `page-asset-budgets.json` (see `docs/cli-and-development.md`, "Page asset size") |
+| `pnpm page-assets:check` (`scripts/gates/page-assets.mjs`) | Static asset sizes per route against `page-asset-budgets.json` (see `docs/cli-and-development.md`, "Page asset sizes") |
 | `node scripts/gates/first-screen.mjs` | First-screen bytes sampled over HTTP from an isolated Home (see `docs/cli-and-development.md`, "First-screen bytes") |
 | `pnpm visual:compare` | Pixel comparison of shared styles and the shell |
 | `node scripts/check-spec-coverage.mjs` | Whether the acceptance criteria of specs in progress have IDs and tests that cite them (`--strict` exits 1 on a problem; `specs/README.md`, "Acceptance IDs") |

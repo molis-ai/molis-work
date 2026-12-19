@@ -17,7 +17,7 @@
 //     the table, and a tree with such a test and no document is the document having been deleted;
 //   - every `.ts` file the code column names in backticks (`path.ts` or `path.ts:12`; the line is not checked) is a tracked file,
 //     written in full from the repository root, and every code symbol attributed directly next to a tracked code path
-//     (e.g. `` `path.ts` 的 `sym` `` or `` `path.ts`（`sym1`、`sym2`） ``) actually appears in that file.
+//     (e.g. `` `path.ts` `sym` `` or `` `path.ts` (`sym1`, `sym2`) ``) actually appears in that file.
 // Not read: whether a named test's body asserts the exact refusal described in prose (that is code review; the gate rules
 // themselves are self-tested in tests/security-invariants-doc.test.ts).
 import { readFileSync, readdirSync } from "node:fs";
@@ -83,8 +83,8 @@ function codeFileContainsSymbol(file, source, symbol) {
 
 /**
  * Extract code symbols directly attributed right after a source file path in the code column:
- *   `` `path.ts` 的 `fnA`、`fnB` ``
- *   `` `path.ts`（`fnA`、`fnB`） ``
+ *   `` `path.ts` (`fnA`, `fnB`) ``
+ *   `` `path.ts` (`fnA` and `fnB`) ``
  *   `` `path.ts` `fnA` ``
  * Prose later in the clause is ignored so non-symbol tokens (HTTP verbs, error codes, config keys) do not false-positive.
  */
@@ -92,20 +92,20 @@ function extractCitedSymbols(codeCell) {
   const out = [];
   const matches = [...codeCell.matchAll(CODE_SYMBOL_PATH)];
   const accept = (raw) => CODE_SYMBOL_IDENT.test(raw) && raw.length >= 3 && !GENERIC_CODE_WORDS.has(raw);
-  const collect = (str, allowDeInside) => {
+  const collect = (str, inParentheses) => {
     const syms = [];
     let pos = 0;
     while (pos < str.length) {
-      const lm = /^(?:\s*(?:的|[、,，/]|与|和|及)\s*|\s+)?`([^`]+)`/.exec(str.slice(pos));
+      const lm = /^(?:\s*(?:[,/]|,?\s*\band\b)\s*|\s+)?`([^`]+)`/.exec(str.slice(pos));
       if (!lm) break;
       const raw = lm[1].trim();
       if (accept(raw)) syms.push(raw);
       pos += lm[0].length;
-      const sep = allowDeInside
-        ? /^\s*(?:的|[、,，/]|与|和|及)\s*/.exec(str.slice(pos))
-        : /^(?:\s*(?:[、,，/]|与|和|及)\s*|\s*（\s*)/.exec(str.slice(pos));
+      const sep = inParentheses
+        ? /^\s*(?:[,/]|,?\s*\band\b)\s*/.exec(str.slice(pos))
+        : /^(?:\s*(?:[,/]|,?\s*\band\b)\s*|\s*\(\s*)/.exec(str.slice(pos));
       if (!sep) break;
-      if (!allowDeInside && sep[0].includes("（")) {
+      if (!inParentheses && sep[0].includes("(")) {
         pos += sep[0].length;
         syms.push(...collect(str.slice(pos), true));
         break;
@@ -121,8 +121,7 @@ function extractCitedSymbols(codeCell) {
     const nextPathStart = i + 1 < matches.length ? matches[i + 1].index : codeCell.length;
     const rest = codeCell.slice(afterStart, nextPathStart);
     let syms = [];
-    if (/^\s*的\s*`/.test(rest)) syms = collect(rest, false);
-    else if (/^\s*（\s*`/.test(rest)) syms = collect(rest.replace(/^\s*（\s*/, ""), true);
+    if (/^\s*\(\s*`/.test(rest)) syms = collect(rest.replace(/^\s*\(\s*/, ""), true);
     else if (/^\s+`/.test(rest)) syms = collect(rest, false);
     for (const sym of syms) out.push({ file, symbol: sym });
   }
@@ -709,7 +708,7 @@ export function securityInvariantProblems(snapshot) {
               if (!coversPrMacos(file, source)) {
                 if (coversNightlyMacos(file, source)) {
                   if (!nightlyMacos) {
-                    problems.push(`${where}: ${id} lists ${file}「${fragment}」 as PR-blocking CI, but it is darwin-only (skipped on Linux) and only covered by a nightly/non-PR macOS job in .github/workflows/ci.yml (gated by \`if:\`); remove the obsolete darwin skip for Linux PR CI, move it to the local column, or explicitly mark it nightly macOS-only (「仅夜间 macOS」 / 「nightly macOS」)`);
+                    problems.push(`${where}: ${id} lists ${file}「${fragment}」 as PR-blocking CI, but it is darwin-only (skipped on Linux) and only covered by a nightly/non-PR macOS job in .github/workflows/ci.yml (gated by \`if:\`); remove the obsolete darwin skip for Linux PR CI, move it to the local column, or explicitly mark it nightly macOS-only ("(nightly macOS only)")`);
                   }
                 } else {
                   problems.push(`${where}: ${id} lists ${file}「${fragment}」 as run by CI, but it is darwin-only (skipped on Linux) and no blocking macOS job in .github/workflows/ci.yml runs ${file}`);
@@ -740,7 +739,7 @@ if (isMainScript(import.meta.url)) {
   if (process.argv.slice(2).join(" ") !== "--report") { console.error("usage: security-invariants.mjs --report"); process.exitCode = 2; }
   else {
     const root = fileURLToPath(new URL("../../", import.meta.url));
-    console.log("| ID | 不变量（拒绝什么） | 代码位置 | 测试（CI 里跑） | 测试（只在本机跑） |\n| --- | --- | --- | --- | --- |");
+    console.log("| ID | Invariant (what is refused) | Code | Tests (run in CI) | Tests (local only) |\n| --- | --- | --- | --- | --- |");
     for (const file of readdirSync(path.join(root, SECURITY_RECORDS)).filter(file => /^S-.*\.md$/.test(file)).sort()) {
       console.log(readFileSync(path.join(root, SECURITY_RECORDS, file), "utf8").split("\n").filter(line => ROW.test(line)).join("\n"));
     }

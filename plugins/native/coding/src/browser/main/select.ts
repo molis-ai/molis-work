@@ -26,12 +26,15 @@ export function leaveSession(page: Page, flush = true) {
   // Materials are picked in the page's one knowledge picker, not a dialog here: the ticket above drops its answer.
   for (const name of s.choiceDialogs) q<HTMLDialogElement>("[data-coding-" + name + "-dialog]").close();
   closeReport(page);
-  if (s.current) {
+  // Only a session that was drawn has a place of its own to keep: chosen and left again before its first read drew, the
+  // conversation still stands where the one before it was, and the place this session was left at last time is kept.
+  if (s.current && s.drawn === s.current) {
     // Left while it followed its newest line, it follows again; else it comes back to what was being read, a record over it or not.
     const at = talkPlace(page);
     if (at === null) s.offsets.delete(s.current); else s.offsets.set(s.current, at);
-    if (flush) void draft.flush().catch(error => status(page, { error }));
   }
+  if (s.current && flush) void draft.flush().catch(error => status(page, { error }));
+  s.drawn = "";
   void showReviews(page, q("[data-coding-host-reviews]"), []);
   s.recoveryLoading = false;
   s.recoveryBusy = false;

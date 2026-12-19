@@ -132,6 +132,14 @@ test("the conversation's words, picture and place are still its own after a subt
   await page.wait(box + " === 'Keep these words, all of them'", { timeoutMs: 30_000 });
   await frame.waitFor(`Math.abs(${turns}.scrollTop - ${place}) <= 40`, 30_000);
   assert.equal(await draft(other), "");
+
+  // Chosen again and left before its first read has drawn, as quick clicks (or a selection the workbench sends once more) do: the
+  // conversation still shows the one before, and the place this one was left at stays its own.
+  await frame.evaluate(`document.querySelector('[data-coding-session="${other}"]').click()`);
+  await page.wait(box + " === ''", { timeoutMs: 30_000 });
+  await frame.evaluate(`for (const item of ${JSON.stringify([id, other, id])}) document.querySelector('[data-coding-session="' + item + '"]').click()`);
+  await page.wait(box + " === 'Keep these words, all of them'", { timeoutMs: 30_000 });
+  await frame.waitFor(`Math.abs(${turns}.scrollTop - ${place}) <= 40`, 30_000);
 });
 
 test("nothing said while a subtask's conversation is not read yet goes to the conversation instead", { timeout: 240_000 }, async t => {

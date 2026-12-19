@@ -25,8 +25,8 @@ import { activeLeafSteps } from "./active-steps.js";
  */
 
 export { HISTORY_DIGEST_MARKER } from "./continuation.js";
-/** Past this share of the window, replaying the session leaves a round too little room for its own work. */
-export const HISTORY_DIGEST_RATIO = 0.6;
+/** Past this share of the window, replaying the session leaves a round too little room for its own work (decisions 70 and 84: 75–80%). */
+export const HISTORY_DIGEST_RATIO = 0.8;
 const LIMIT = 24_000;
 /** Size budget for the selected history that the summary is written from. */
 const MATERIAL_LIMIT = 58_000;
@@ -260,8 +260,6 @@ export async function writeHistoryDigest(runs: readonly CodingRunView[], task: M
 export function nextHistoryMode(latest: AgentRunView | undefined, requested: boolean): { history: "session" | "digest"; reason?: string } {
   if (!latest) return { history: "session" };
   if (requested) return { history: "digest", reason: "你要求整理上下文" };
-  // The verbatim history only grows, so once a round needed the digest, replaying it can never fit again.
-  if (latest.frozen.history === "digest") return { history: "digest", reason: "前面的对话已经整理过" };
   // Replaying the same history would ask for the same compaction again; the digest does not need one.
   if (latest.phase === "failed" && latest.stop_category === "compaction-failed") return { history: "digest", reason: "上一轮整理上下文失败" };
   const window = latest.frozen.model_context?.window_tokens, used = latest.usage.context?.tokens;

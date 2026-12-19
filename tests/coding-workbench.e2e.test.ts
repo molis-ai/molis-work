@@ -163,7 +163,8 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await waitFor(`Boolean(document.querySelector('${coding} [data-coding-new]')?.checkVisibility()) && !document.querySelector('${coding} [data-coding-new]').disabled`);
   await click(`${coding} [data-coding-new]`);
   await b.waitFor(`${CODING_TAKEN} && !document.querySelector('${CODING_COMPOSER} .mw-composer__input').disabled`, 30_000);
-  // K4/UIV-18: @ names this session's workspace files and definitions, and the chosen name goes into the box.
+  // K4/UIV-18, 62-4B-1a: @ names this session's workspace files and definitions; a chosen one goes on the strip as its exact reference,
+  // and its plain name into the box, sent as written and never read back.
   // Type the `@` first (the composer opens its lookup on that keystroke), then the words after it.
   const mention = (value: string) => b.evaluate(`(() => { const node = document.querySelector('${CODING_BOX}'); node.focus();
     node.value = '@'; node.setSelectionRange(1, 1); node.dispatchEvent(new InputEvent('input', { bubbles: true, data: '@', inputType: 'insertText' }));
@@ -173,11 +174,16 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await mention("@note");
   await b.waitFor(`Boolean(${mentionRow("note.txt")})`, 15_000);
   await b.evaluate(`${mentionRow("note.txt")}.click()`);
-  await b.waitFor(`document.querySelector('${CODING_BOX}').value.includes('@note.txt')`, 30_000);
+  await b.waitFor(`document.querySelector('${CODING_BOX}').value === 'note.txt '`, 30_000);
   await mention("@symbols.ts#gre");
   await b.waitFor(`Boolean(${mentionRow("greet")})`, 30_000);
   await b.evaluate(`${mentionRow("greet")}.click()`);
-  await b.waitFor(`document.querySelector('${CODING_BOX}').value.includes('@symbols.ts#greet')`, 30_000);
+  await b.waitFor(`document.querySelector('${CODING_BOX}').value === 'greet '`, 30_000);
+  const strip = `[...document.querySelectorAll('${CODING_COMPOSER} .mw-composer__files .mw-upload')]`;
+  assert.deepEqual(await b.evaluate(`${strip}.map(row => row.querySelector('.mw-composer__name').textContent)`), ["note.txt", "greet"],
+    "each chosen one is on the strip by its exact reference; the box has only its plain name");
+  // Taken off again, so the draft below starts empty.
+  while (await b.evaluate<number>(`${strip}.length`)) await b.evaluate(`document.querySelector('${CODING_COMPOSER} [data-composer-remove]').click()`);
   await b.evaluate(`(() => { const node = document.querySelector('${CODING_BOX}'); node.value = ''; node.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' })); })()`);
   await waitFor(`document.querySelector('${coding} [data-coding-prompt]')`);
   await capture("coding-welcome-desktop");

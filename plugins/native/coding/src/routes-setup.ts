@@ -2,7 +2,7 @@ import { artifactReferenceOf } from "./materials.js";
 import { CODING_PLAN_SCHEMA_VERSION, CODING_PLAN_TYPE } from "./artifacts.js";
 import { savedCharacter, savedCharacterSkills } from "./characters.js";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { workspaceFileIndex, workspaceFileReader } from "./mentions.js";
+import { workspaceFileIndex, workspaceFileReader, workspacePick } from "./mentions.js";
 import { withRound } from "./rounds.js";
 import { parseCodingPlan } from "./plan-content.js";
 import { confirmedPlan, planFromRun, planMaterial, planLine, portableCodingPlan } from "./plans.js";
@@ -17,7 +17,7 @@ import { agentHostCapabilities as agent, type AgentRunView, type AgentMcpServerI
 import { isDeepStrictEqual } from "node:util";
 import { codingErrors, codingRefusalText, codingText } from "./words.js";
 
-/** Coding routes for what the next round takes: materials, action tools, MCP, plans, Characters, and the files named with @. */
+/** Coding routes for what the next round takes: materials, action tools, MCP, plans, Characters, and the files, folders and definitions named with @. */
 
 type RouteMaker = (a: CodingActivation) => PluginRouteBinding | PluginRouteBinding[];
 
@@ -153,7 +153,7 @@ const ROUTES: RouteMaker[] = [
         defaults: catalog.defaults, effective: catalog.effective, character_skill_ids: savedCharacterSkills(context, record.session_id), limits_verified: limited };
     });
   },
-  // The files a person can name with @: read live through the Host's read-only workspace file action, coalesced in-flight with no TTL cache.
+  // The files and folders a person can name with @: read live through the Host's read-only workspace file action, coalesced in-flight with no TTL cache.
   (a) => {
     const { context, fileIndexes, route } = a;
     return route("coding.files", async (request, api, execution, beforeWrite) => {
@@ -169,7 +169,8 @@ const ROUTES: RouteMaker[] = [
       );
     });
   },
-  // The definitions in one file a person can name as "@path#name", read through the same read-only action.
+  // The definitions in one file a person can find by typing "@path#name", read through the same read-only action. Choosing one takes it
+  // from this answer (its revision and lines); nothing typed is kept.
   (a) => {
     const { route } = a;
     return route("coding.symbols", async (request, api, execution) => {
@@ -177,6 +178,19 @@ const ROUTES: RouteMaker[] = [
       const workspaceId = filled(request.query?.workspace_id, "coding.field.workspace");
       const path = filled(request.query?.path, "coding.field.file", true);
       return api.invoke(workspaceReadActions.symbols, { workspace_id: workspaceId, path: path.split("/") });
+    });
+  },
+  // A file or folder chosen with @, as its exact reference (`workspacePick`), read through the same read-only action in an authorized folder.
+  (a) => {
+    const { context, route } = a;
+    return route("coding.pick", async (request, api, execution, beforeWrite) => {
+      selected(a, request, execution);
+      const workspaceId = text(request.query?.workspace_id, "coding.field.workspace", 200);
+      const path = filled(request.query?.path, "coding.field.file", true), kind = request.query?.kind;
+      if (kind !== "file" && kind !== "folder") throw codingErrors.invalid("Unknown kind of workspace entry", { key: "common.error.invalid" });
+      const workspaces = await projectFolders(api!);
+      if (!workspaces.some(entry => entry.workspace_id === workspaceId && entry.realpath_verified)) throw codingErrors.invalid("No authorized project directory selected", { key: "coding.server.authorize-workspace" });
+      return workspacePick(workspaceFileReader(context, codingActionControl(beforeWrite)), workspaceId, path.split("/"), kind);
     });
   },
 ];

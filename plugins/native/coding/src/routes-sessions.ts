@@ -3,7 +3,7 @@ import { codingSessionEntry, codingSessionSubject } from "./session-source.js";
 import { readCodingSessions } from "./session-observation.js";
 import { sessionTitleFor } from "./session-title.js";
 import { characterSelection, characterSkillSelection, saveCharacter } from "./characters.js";
-import { checkPicks, materialSelection, savedMaterials } from "./materials.js";
+import { checkPicks, materialSelection, savedMaterials, worktreeReads, worktreeSplit } from "./materials.js";
 import { planForExecution } from "./plans.js";
 import { type Capabilities, type CodingActivation, runCoalescedRead, selected } from "./route-activation.js";
 import { codingActions, codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
@@ -26,6 +26,8 @@ import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform
 import { agentHostCapabilities as agent, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { noticeFields, requestWords } from "./model-data.js";
+import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { readRound } from "./rounds.js";
 import { searchEntriesPage } from "@molis-ai/molis-work-plugin-sdk";
 
 /** A control for a round this session does not have, or for one that has ended (a second tab answering after the first, AC-08). */
@@ -458,9 +460,13 @@ const ROUTES: RouteMaker[] = [
       if (!run) throw codingRunErrors.run_not_found("Session run not found", { key: "coding.server.run-not-found" });
       const control = await runControl(body, async () => execution.models.list());
       if (control.kind === "steer") {
-        const materials = await checkPicks(context, control.materials, codingActionControl(beforeWrite), 0);
+        // A round in a worktree reads what was named with @ there itself, in a supplement as at its start (`worktreeSplit`).
+        const { read, own } = worktreeSplit(control.materials, readRound(context.services?.storage, run)?.in_worktree === true);
+        const materials = await checkPicks(context, read, codingActionControl(beforeWrite), 0);
+        const send = own.length ? { ...control.send, ...joinMaterialText({ text: control.send.text, ...noticeFields(control.send.material_notice_offsets) }, "\n\n", worktreeReads(own)) }
+          : control.send;
         return { accepted: true, receipt: await context.services!.actions!.invoke(agentInputActions.send,
-          { ...session, run_id: run.run_id, ...control.send, ...(materials.length ? { materials } : {}) }, codingActionControl(beforeWrite)) };
+          { ...session, run_id: run.run_id, ...send, ...(materials.length ? { materials } : {}) }, codingActionControl(beforeWrite)) };
       }
       if (control.kind === "withdraw") return { accepted: true, withdrawn: await context.services!.actions!.invoke(agentInputActions.withdraw, { ...session, run_id: run.run_id, input_id: control.input_id }, codingActionControl(beforeWrite)) };
       const view = await codingActions(context, beforeWrite).invoke(agent.readRun, [session, run]);

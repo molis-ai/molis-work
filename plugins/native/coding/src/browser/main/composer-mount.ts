@@ -170,7 +170,9 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
   // Pictures go with the task of a new round; words sent into a round under way carry none (the round's own were fixed when it began).
   const images = refs.images?.take(input.materials) ?? [];
   if (run && images.length) return { state: "failed", message: readText("coding.images.next-round") };
-  const picks = input.materials.flatMap(item => item.kind === "material" ? [{ ref: item.ref, title: item.title }] : []);
+  // A `+` pick is the revision picked (C13); an `@` names the file as it is when the person sends, so the round takes its latest revision.
+  const picks = input.materials.flatMap(item => item.kind === "material" ? [{ ref: item.ref, title: item.title }]
+    : item.kind === "mention" ? [{ ref: item.ref, title: item.title, changed: "read-latest" as const }] : []);
   // A new round takes the session's own materials too, each once.
   const given: unknown[] = run ? picks : [...s.materialSelections.get(id) ?? []], known = new Set(given.map(selectionMaterialKey));
   if (!run) for (const pick of picks) if (!known.has(selectionMaterialKey(pick))) { known.add(selectionMaterialKey(pick)); given.push(pick); }
@@ -204,7 +206,7 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
     const recovery = stepOf(error);
     const failures = failedMaterialsOf(error);
     const unreadable = input.materials.flatMap((item, index) => {
-      if (item.kind !== "material") return [];
+      if (item.kind === "attachment") return [];
       const key = selectionMaterialKey(item), failed = failures?.find(one => (one.key ?? selectionMaterialKey(given[one.index ?? -1])) === key);
       return failed ? [{ index, reason: failedMaterialWhy(failed) }] : [];
     });

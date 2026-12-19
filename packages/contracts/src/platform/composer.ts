@@ -53,9 +53,13 @@ export const COMPOSER_PICK_OUTPUT_SCHEMA: ActionSchema = closed({
   items: { type: "array", maxItems: 50, items: closed({ ref: MATERIAL_REF_SCHEMA, title: { type: "string", minLength: 1 }, hint: { type: "string", maxLength: 300 } }, ["ref", "title"]) },
 });
 
-/** What a composer hands its mount page on send: an upload the page owns, or a picked reference. */
+/**
+ * What a composer hands its mount page on send: an upload the page owns, a picked reference, or (`mention`) one the page's own `@`
+ * gave (`ComposerOptions.mentions`), handed back to that page only, as its `take` gave it.
+ */
 export type ComposerMaterial =
   | { kind: "attachment"; ref: string; title: string }
+  | { kind: "mention"; ref: MaterialRef; title: string }
   /** `source` is for display only, as `AssistantMaterial.capability` is; the target authorizes by the reference's owner. */
   | { kind: "material"; ref: MaterialRef; title: string; source: { capability_id: string; provider_id: string };
       /** A system-search pick keeps its hit for search.open, including sources that offer only a snippet. */

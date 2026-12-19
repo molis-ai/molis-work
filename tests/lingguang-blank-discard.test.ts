@@ -658,7 +658,7 @@ test("a move of the open spark waits for what is typed, and a save that fails st
     assert.equal(page.store.get("OLD")?.body, "移动前刚写的");
     refuse = true;
     await page.write({ body: "存不上的" });
-    await assert.rejects(Promise.all(page.placementWaits("move", "OLD")));
+    await assert.rejects(Promise.all(page.placementWaits("move", "OLD")), /暂时存不上/);
     assert.equal(page.part("[data-lingguang-body]").value, "存不上的");
   } finally { page.restore(); }
 });

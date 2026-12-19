@@ -4,6 +4,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import {
   OBSERVATION_LINK_KEYS, OBSERVATION_OWNER_SOURCE_CLASSES, OBSERVATION_SERVICE_PREFIXES, type ObservationBackgroundOrigin, type ObservationConditions, type ObservationDetail, type ObservationEntry,
   type ObservationFactInput, type ObservationMissingInput, type ObservationOwner, type ObservationOwnerVersionRef, type ObservationSourceClass, type ObservationSubject,
+  type ObservationModelBilling,
   type ObservationSubjectResolutionStatus,
 } from "@molis-ai/molis-work-contracts/services/observation";
 import { currentToolAttempt, type ToolAttempt } from "./attempt-scope.js";
@@ -23,6 +24,11 @@ export interface ObservationEnvironment {
     subject: { readonly kind: string; readonly id: string; readonly version?: string | number },
     caller?: ActionCallContext,
   ): Promise<ObservationSubjectResolutionStatus> | ObservationSubjectResolutionStatus;
+  /**
+   * The person's model prices as they stand now (75-A): a lookup from one read of the Host's one price table, by a request's protocol and
+   * model name. Absent: every model's billing is `unknown` in a summary.
+   */
+  modelBilling?(): ((target: { readonly protocol: string; readonly model: string }) => ObservationModelBilling) | undefined;
 }
 
 export type Origin = ActionCallContext | ObservationBackgroundOrigin;

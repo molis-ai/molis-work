@@ -1,6 +1,7 @@
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { updateConnectionProgress, type ConnectionProgressState } from "../../service-connection-item.js";
 import type { ModelOptions } from "../page.js";
+import { clearPrice, discardReference } from "./price.js";
 import { modelFields } from "./fields.js";
 import { bindFallback } from "./fallback.js";
 
@@ -19,7 +20,12 @@ const bound = new WeakSet<HTMLElement>();
 export function mount(root: HTMLElement, options: ModelOptions, otherTabs: BroadcastChannel | null) {
   if (bound.has(root)) return;
   bound.add(root);
-  const { find, noKey, credential, snapshotProvider, invalidField } = modelFields(root);
+  const { find, noKey, canPrice, credential, snapshotProvider, invalidField } = modelFields(root);
+  const showPrices = () => {
+    const hidden = !canPrice();
+    for (const editor of root.querySelectorAll<HTMLElement>("[data-model-price]")) editor.hidden = hidden;
+  };
+  showPrices();
   let busy = false;
   let dirty = false;
   const status = (text: string, failed?: boolean, undo?: () => Promise<void>) => {
@@ -92,6 +98,9 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
       return;
     }
     if (target.matches?.("[data-model-api-key], [data-model-connection]")) clearRefusal();
+    if (target.matches("[data-model-id]")) discardReference(target.closest<HTMLElement>("[data-model-row]")!);
+    if (target.matches("[data-model-api-format], [data-model-base-url]")) discardReference(root);
+    target.closest("[data-model-price]")?.querySelector("[data-price-reference]")?.remove();
     markEdited();
     status(globalThis.t.text("workbench.settings-models.unsaved-changes"));
   });
@@ -131,6 +140,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
       input = ids().at(-1)!;
     }
     input.value = id;
+    showPrices();
     markEdited();
     markListed();
     status(globalThis.t.text("workbench.settings-models.added-model-save-use", { model: id }));
@@ -171,6 +181,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
     recheck = undefined;
     edits += 1;
     root.replaceChildren(...replacement.childNodes);
+    showPrices();
     bindFallback(root);
     dirty = false;
   };
@@ -276,6 +287,12 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
       });
     };
     try {
+      if (button.matches("[data-price-clear]")) {
+        const editor = button.closest<HTMLElement>("[data-model-price]")!;
+        clearPrice(editor);
+        editor.querySelector("input")!.dispatchEvent(new Event("input", { bubbles: true }));
+        return;
+      }
       if (button.matches("[data-model-choose]")) return choose(true);
       if (button.matches("[data-model-resume]")) return choose(false);
       if (detail?.hasAttribute("data-model-draft") &&
@@ -289,6 +306,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
       }
       if (button.matches("[data-model-add]")) {
         find("[data-model-rows]").append(find<HTMLTemplateElement>("[data-model-row-template]").content.cloneNode(true));
+        showPrices();
         ids().at(-1)?.focus();
         markEdited();
         return;
@@ -351,13 +369,16 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
         const removedId = provider;
         const restore = JSON.parse(detail.dataset.modelRestore!) as Record<string, unknown>;
         begin();
-        const result = await mutate<{ released_key?: ReleasedKey }>(encodeURIComponent(removedId), undefined, "DELETE");
+        const result = await mutate<{ released_key?: ReleasedKey }>(encodeURIComponent(removedId), {
+          expected_updated_at: detail.dataset.modelUpdated,
+        }, "DELETE");
         if (result.released_key?.connection_id) restore.connection_id = result.released_key.connection_id;
         await refresh();
         status(globalThis.t.text("workbench.settings-models.provider-removed"), false, async () => {
           begin();
           try {
-            await mutate(encodeURIComponent(removedId), restore);
+            // Restore the saved snapshot only while the removed provider is still absent.
+            await mutate(encodeURIComponent(removedId), { ...restore, expected_updated_at: null });
             await refresh("?provider=" + encodeURIComponent(removedId));
             status(globalThis.t.text("workbench.settings-models.saved-next-run-test-model-verify-its-response"));
           } catch (error) {
@@ -394,6 +415,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
         else if (detail.hasAttribute("data-model-draft")) find("[data-model-check-progress]").hidden = true;
         const saved = await mutate<SavedProvider>(encodeURIComponent(provider), {
           ...snapshotProvider(),
+          expected_updated_at: detail.dataset.modelUpdated || undefined,
           check_connection: checking,
         });
         dirty = false;
@@ -484,6 +506,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
       if (field) field.hidden = target.value !== "budget";
     }
     if (target.matches("[data-model-no-key]")) {
+      showPrices();
       const area = find("[data-model-key-area]");
       if (area) area.hidden = target.checked;
       const steps = find("[data-connection-progress]");
@@ -498,6 +521,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
       clearRefusal();
     }
     if (!target.matches("[data-model-api-format]")) return;
+    showPrices();
     const required = find<HTMLOptionElement>("[data-model-prompt-cache] option[value=required]");
     if (required) required.disabled = target.value !== "anthropic-messages";
     if (required?.disabled && required.selected) find<HTMLSelectElement>("[data-model-prompt-cache]").value = "off";

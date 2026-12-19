@@ -12,6 +12,7 @@ export const settingsEntries = {
   crossSpace: "cross-space",
   sync: "sync/entry",
   storage: "storage/entry",
+  usage: "usage/entry",
 } as const;
 export type SettingsEntry = keyof typeof settingsEntries;
 export const settingsPath = (entry: SettingsEntry) => "/assets/molis-work-settings-" + entry + ".js";

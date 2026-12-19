@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { CONNECTOR_MCP_PROVIDER_PREFIX } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { observationActions, type ObservationFactInput } from "@molis-ai/molis-work-contracts/services/observation";
+import { observationActions, type ObservationFactInput, type ObservationModelBilling } from "@molis-ai/molis-work-contracts/services/observation";
 import { withObservationSource, withToolAttempt, type ExitAction, type ExitObservation } from "@molis-ai/molis-work-service-observation";
 import { hostTextGeneration, hostWorkTitler, type HostTextOptions } from "@molis-ai/molis-work-app-local-host";
 import { setLiveObservation } from "../apps/local-host/dist/observation-live.js";
@@ -12,6 +13,7 @@ import { managedTeamReceipt } from "../apps/local-host/dist/team-ai.js";
 import { materialPrompt, promptRequest } from "../apps/local-host/dist/agent-definitions/instructions.js";
 import { ASSISTANT_WORK_TITLE } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
 import { flushPendingOfferedSkills, recordSkillStage } from "../apps/local-host/dist/agent-definitions/skill-round-records.js";
+import { openTestHome } from "./fixtures/test-home.js";
 import { observationHome, person, pluginCaller } from "./fixtures/observation-home.js";
 
 // 63-1: `observation.records.summarize` is the one place work records are counted (specs/observation-collection/design.md §11.2). Each case takes
@@ -152,7 +154,7 @@ test("63-1: one request is one request whether it was seen sent, has its receipt
   const { totals, groups } = await home.summary({ group_by: "model" });
   assert.deepEqual([totals.model.requests, totals.model.outcomes, totals.model.not_sent, totals.model.model_unknown], [3, { succeeded: 2, unknown: 1 }, 1, 1]);
   assert.deepEqual(totals.model.tokens.prompt, { known: 26, reported: 2, estimated: 0, unknown: 1 }, "16 with the cache beside the input, 10 with it inside");
-  assert.deepEqual(totals.model.cost, { by_currency: [{ currency: "USD", amount: 1, requests: 2, estimated: 0 }], unknown: 1 });
+  assert.deepEqual(totals.model.cost, { by_currency: [{ currency: "USD", amount: 1, requests: 2, estimated: 0, estimated_amount: 0 }], unknown: 1, local: 0 });
   assert.deepEqual([totals.model.duration_ms, totals.model.ttft_ms.known], [{ known: 200, reported: 2, estimated: 0, unknown: 1 }, 20]);
   assert.deepEqual(groups.map(group => [group.key, group.model.requests]), [["anthropic-compatible/m1", 2]], "the fourth request's tokens are in the totals and under nobody's name");
 });
@@ -273,7 +275,7 @@ test("63-1: single-call AI (wired callers & hostTextGeneration auto-observation)
   assert.equal(teamGroup.model.requests, 1);
   assert.deepEqual(teamGroup.model.tokens.input, { known: 0, reported: 0, estimated: 0, unknown: 1 }, "unknown usage stays unknown, never 0");
   assert.deepEqual(teamGroup.model.tokens.output, { known: 0, reported: 0, estimated: 0, unknown: 1 });
-  assert.deepEqual(teamGroup.model.cost, { by_currency: [], unknown: 1 });
+  assert.deepEqual(teamGroup.model.cost, { by_currency: [], unknown: 1, local: 0 });
 });
 
 test("63-1: pre-start offered skills carry the round's run_id once started so run/role/prompt summaries count offered accurately", async t => {
@@ -302,4 +304,181 @@ test("63-1: pre-start offered skills carry the round's run_id once started so ru
   assert.equal((await home.summary({ group_by: "role" })).groups.find(g => g.key === "writer")?.skills.offered, 2);
   assert.equal((await home.summary({ group_by: "prompt" })).groups.find(g => g.key === "writer.base")?.skills.offered, 2);
   assert.equal((await home.summary()).totals.skills.offered, 2);
+});
+
+test("75-A: usage statistics count only with the person's own yes, which no other use implies, and turning it off stops them at once", async t => {
+  const home = observationHome(t);
+  await home.report(pluginCaller(A), { fact: `${A}.saved`, outcome: "succeeded" });
+  const off = { code: "observation.use_disabled" }, forbidden = { code: "observation.forbidden" };
+  const uses = async () => (await home.service.invoke(person(), observationActions.settingsGet, {})).uses;
+  assert.deepEqual([(await uses()).statistics, (await uses()).evaluation], [false, true], "off until the person says yes; evaluation being on says nothing of it");
+  await assert.rejects(home.summary({ use: "statistics", all_projects: true }), off);
+  await home.service.invoke(person(), observationActions.settingsSet, { uses: { statistics: true } });
+  assert.equal((await home.summary({ use: "statistics", all_projects: true })).totals.records.rows, 1);
+  // The person's own view: an Agent or a plugin asking for it is refused even while it is on.
+  await assert.rejects(home.summary({ use: "statistics" }, agent()), forbidden);
+  await assert.rejects(home.summary({ use: "statistics" }, pluginCaller(A)), forbidden);
+  await home.service.invoke(person(), observationActions.settingsSet, { uses: { statistics: false } });
+  await assert.rejects(home.summary({ use: "statistics", all_projects: true }), off, "what was counted before is not shown again");
+  assert.equal((await uses()).statistics, false);
+});
+
+test("75-A: a summary bills each model at the person's own price: free on this machine, the cache's saving at its price, no price no amount", async t => {
+  const billing = new Map<string, ObservationModelBilling>([
+    ["anthropic-compatible/priced", { kind: "priced", price: { currency: "USD", input: 4, output: 16, cache_read: 0.5, cache_write: 5 } }],
+    ["openai-compatible/local", { kind: "local" }],
+    ["openai-compatible/unpriced", { kind: "unpriced" }],
+  ]);
+  let reads = 0;
+  const home = observationHome(t, ["p1", "p2"], undefined, { modelBilling: () => { reads += 1; return target => billing.get(`${target.protocol}/${target.model}`) ?? { kind: "unknown" }; } });
+  const receipts = home.layer.sink("agent").bind(agentOrigin());
+  const receipt = (call_id: string, provider: string, model_id: string, detail: Record<string, number | string | boolean>) => receipts.record({ fact: "agent.usage", stage: "inference",
+    outcome: "succeeded", work: { run_id: "run-1" }, conditions: { model: { provider, model_id } }, detail: { call_id, ...detail } });
+  // At the person's price, the provider counting the cache beside the input: a million tokens read from it and a quarter million written.
+  receipt("c1", "anthropic-compatible", "priced", { input_tokens: 100, output_tokens: 10, cache_read_tokens: 1_000_000, cache_write_tokens: 250_000, prompt_includes_cache: false, cost: 1.25, currency: "USD", cost_source: "estimated" });
+  receipt("c2", "anthropic-compatible", "priced", { input_tokens: 50, output_tokens: 5, prompt_includes_cache: false, cost: 0.5, currency: "USD", cost_source: "estimated" });
+  receipt("c3", "openai-compatible", "local", { input_tokens: 70, output_tokens: 7, cache_read_tokens: 20, prompt_includes_cache: true, cost_source: "unknown" });
+  receipt("c4", "openai-compatible", "unpriced", { input_tokens: 80, output_tokens: 8, cache_read_tokens: 40, prompt_includes_cache: true, cost_source: "unknown" });
+  receipt("c5", "openai-compatible", "gone", { input_tokens: 9, output_tokens: 1, cache_read_tokens: 3, prompt_includes_cache: true, cost_source: "unknown" });
+
+  const { totals, groups } = await home.summary({ group_by: "model" });
+  assert.equal(reads, 1, "the prices are read once for the whole summary");
+  // Two estimates at the price; the model on this machine is free, so it is neither an amount nor unknown; the other two are unknown.
+  assert.deepEqual(totals.model.cost, { by_currency: [{ currency: "USD", amount: 1.75, requests: 2, estimated: 2, estimated_amount: 1.75 }], unknown: 2, local: 1 });
+  // 1,000,000 read at 4 − 0.5 saves 3.5; 250,000 written at 5 instead of 4 costs 0.25 more. Without a price the cache's saving is not known.
+  assert.deepEqual(totals.model.cache_saving, { by_currency: [{ currency: "USD", amount: 3.25, requests: 1 }], unpriced: 2 });
+  const by = new Map(groups.map(group => [group.key, group.model]));
+  assert.deepEqual(by.get("anthropic-compatible/priced")!.cache_saving.by_currency, [{ currency: "USD", amount: 3.25, requests: 1 }]);
+  assert.deepEqual([by.get("openai-compatible/local")!.cost.local, by.get("openai-compatible/local")!.cost.unknown, by.get("openai-compatible/local")!.cache_saving.unpriced], [1, 0, 0]);
+  assert.deepEqual([by.get("openai-compatible/unpriced")!.cost.unknown, by.get("openai-compatible/unpriced")!.cache_saving.unpriced], [1, 1]);
+
+  // Without the Host's prices nothing is free and nothing is saved: those numbers are unknown, never zero.
+  const bare = observationHome(t);
+  bare.layer.sink("agent").bind(agentOrigin()).record({ fact: "agent.usage", stage: "inference", outcome: "succeeded", work: { run_id: "run-1" },
+    conditions: { model: { provider: "openai-compatible", model_id: "local" } }, detail: { call_id: "c1", input_tokens: 70, cache_read_tokens: 20, prompt_includes_cache: true } });
+  const plain = (await bare.summary()).totals.model;
+  assert.deepEqual([plain.cost.local, plain.cost.unknown, plain.cache_saving], [0, 1, { by_currency: [], unpriced: 1 }]);
+});
+
+test("75-A: only the retained real requests in live partitions, rechecking consent after the project lookup", async t => {
+  const entered = Promise.withResolvers<void>(), unblock = Promise.withResolvers<void>();
+  let waiting = false;
+  const projects = ["personal", "p1", "p2"];
+  const home = observationHome(t, projects, undefined, { readableProjects: async () => {
+    if (waiting) { waiting = false; entered.resolve(); await unblock.promise; }
+    return projects;
+  } });
+  for (const project_id of [...projects, null]) {
+    const recorder = home.layer.sink("agent").bind({ ...agentOrigin(), project_id });
+    const put = () => recorder.record({
+      fact: "agent.usage", outcome: "succeeded", work: { run_id: "same" }, detail: { call_id: "same", input_tokens: 3 },
+    });
+    put();
+    await withObservationSource("trial", put);
+  }
+  home.layer.flush();
+  projects.pop();
+  const scope = { use: "statistics", all_projects: true, since: "2026-12-01T00:00:00Z", until: "2026-12-01T23:59:59Z" } as const;
+  await home.service.invoke(person(), observationActions.settingsSet, { uses: { statistics: true, evaluation: false } });
+  await assert.rejects(home.summary({ ...scope, use: "evaluation" }), { code: "observation.use_disabled" });
+  await assert.rejects(home.summary({ ...scope, project_id: "p2" }), { code: "observation.forbidden" });
+  const rows = await home.records(scope);
+  const summary = await home.summary({ ...scope, group_by: "project" });
+  assert.equal((await home.summary({ ...scope, include_simulated: true })).totals.model.requests, 3);
+  assert.deepEqual(await home.records({ ...scope, source_classes: ["trial"] }), []);
+  assert.deepEqual((await home.service.invoke(person(), observationActions.settingsGet, {})).statistics_projects, ["p1", "personal"]);
+  assert.equal(rows.length, 3);
+  assert.deepEqual(summary.groups.map(g => g.key).sort(), ["", "p1", "personal"]);
+  assert.equal(summary.totals.model.requests, rows.length);
+  assert.equal(summary.totals.model.tokens.input.known, 9);
+  assert.equal((await home.summary({ ...scope, project_id: "personal" })).totals.model.requests, 1);
+  waiting = true;
+  const reading = home.summary(scope);
+  await entered.promise;
+  await home.service.invoke(person(), observationActions.settingsSet, { uses: { statistics: false } });
+  unblock.resolve();
+  await assert.rejects(reading, { code: "observation.use_disabled" });
+});
+
+test("75-A: no project list is never permission to count every retained project", async t => {
+  const home = observationHome(t, ["p1"], undefined, { readableProjects: async () => undefined });
+  for (const project_id of ["p1", null]) home.layer.sink("agent").bind({ ...agentOrigin(), project_id }).record({
+    fact: "agent.usage", outcome: "succeeded", work: { run_id: "r" }, detail: { call_id: "c1", input_tokens: 40 },
+  });
+  const view = await home.service.invoke(person(), observationActions.settingsSet, { uses: { statistics: true } });
+  assert.deepEqual(view.statistics_projects, []);
+  const all = { all_projects: true, use: "statistics" } as const;
+  assert.equal((await home.records(all)).length, 1);
+  assert.deepEqual((await home.summary({ ...all, group_by: "project" })).groups.map(row => row.key), [""]);
+  await assert.rejects(home.summary({ use: "statistics", project_id: "p1" }), { code: "observation.forbidden" });
+});
+
+test("75-A: day, model and plugin reconcile across midnight and partial cache reports use matching denominators", async t => {
+  const home = observationHome(t, ["p1"], "2026-12-01T23:59:59Z");
+  const records = home.layer.sink("agent").bind({ ...agentOrigin(), install_id: A });
+  const conditions = { model: { provider: "openai-compatible", model_id: "test" } };
+  const work = { run_id: "r" };
+  records.record({ fact: "agent.model_request", work, outcome: "succeeded", conditions, detail: { model_call_id: "1" } });
+  home.at("2026-12-02T00:00:01Z");
+  const put = (id: string, usage: Record<string, string | number | boolean>) => records.record({
+    fact: "agent.usage", work, conditions, outcome: "succeeded", stage: "inference",
+    detail: { call_id: id, prompt_id: "title", prompt_includes_cache: true, ...usage },
+  });
+  put("1", { input_tokens: 80, cache_read_tokens: 20, cost: 3, cost_source: "estimated", currency: "USD" });
+  put("2", { input_tokens: 200, cost: 5, cost_source: "reported", currency: "USD" });
+  put("3", { cache_read_tokens: 100, cost: 4, cost_source: "reported", currency: "CNY" });
+  const day = await home.summary({ group_by: "day", time_zone: "UTC" });
+  assert.deepEqual(day.groups.map(g => [g.key, g.model.requests]), [["2026-12-02", 2], ["2026-12-01", 1]]);
+  const { model } = day.totals;
+  assert.equal(model.inference, 3);
+  assert.deepEqual(model.cost.by_currency, [
+    { currency: "CNY", amount: 4, estimated_amount: 0, estimated: 0, requests: 1 },
+    { currency: "USD", amount: 8, estimated_amount: 3, estimated: 1, requests: 2 },
+  ]);
+  assert.deepEqual([model.tokens.prompt.known, model.tokens.cache_read.known, model.tokens.ordinary.known], [280, 120, 60]);
+  assert.deepEqual([model.tokens.matched_prompt.known, model.tokens.matched_read.known, model.tokens.matched_read.unknown], [80, 20, 2]);
+  assert.equal((await home.summary({ group_by: "prompt" })).groups[0]?.starts, 1);
+  assert.deepEqual((await home.summary({ group_by: "plugin" })).groups.map(g => [g.key, g.model]), [[A, model]]);
+  assert.deepEqual((await home.summary({ group_by: "model" })).groups[0]?.model, model);
+  home.layer.observed(agent(), { ...save, provider_id: CONNECTOR_MCP_PROVIDER_PREFIX + "repository" }, done());
+  home.layer.observed(agent(), save, done());
+  assert.deepEqual((await home.summary({ group_by: "mcp" })).groups.map(g => [g.key, g.actions.calls]), [[CONNECTOR_MCP_PROVIDER_PREFIX + "repository", 1]]);
+});
+
+test("75-A: an estimated read affects only derived fields that use it, and a skill is counted in each partition", async t => {
+  const home = observationHome(t);
+  for (const project of ["p1", "p2"]) {
+    const records = home.layer.sink("agent").bind(agentOrigin(project));
+    const work = { run_id: "shared" };
+    records.record({ fact: "agent.usage", outcome: "succeeded", work, stage: "model", detail: {
+      model_call_id: "call", input_tokens: 60, cache_read_tokens: 10, cache_read_tokens_source: "estimated",
+      cache_write_tokens: 0, prompt_includes_cache: project === "p1",
+    } });
+    records.record({ fact: "agent.skill", outcome: "succeeded", work, stage: "effective", subjects: [{ kind: "skill", id: "plan" }] });
+  }
+  const summary = await home.summary({ group_by: "project", all_projects: true });
+  assert.equal(summary.totals.skills.effective, 2);
+  const tokens = (id: string) => summary.groups.find(row => row.key === id)!.model.tokens;
+  assert.deepEqual([tokens("p1").prompt.reported, tokens("p1").ordinary.estimated, tokens("p1").matched_read.estimated], [1, 1, 1]);
+  assert.deepEqual([tokens("p2").prompt.estimated, tokens("p2").ordinary.reported, tokens("p2").matched_read.estimated], [1, 1, 1]);
+});
+
+test("75-A: the web panel cannot substitute a different use, replay or untimed read, or come from a plugin page", async t => {
+  const home = await openTestHome(t);
+  const post = (body: object, plugin = false) => fetch(home.origin + "/api/observation/summary", {
+    method: "POST", headers: {
+      origin: home.origin, "content-type": "application/json", "x-molis-work-control-token": home.controlToken,
+      "x-molis-work-idempotency-key": randomUUID(), ...(plugin ? { "x-molis-plugin-page": "1" } : {}),
+    }, body: JSON.stringify(body),
+  });
+  const window = { use: "statistics", since: "2026-12-01T00:00:00Z", until: "2026-12-01T23:59:59Z", group_by: "model", all_projects: true };
+  assert.equal((await post(window)).ok, false);
+  await home.web.post("/api/observation/settings/set", { uses: { statistics: true, evaluation: false } });
+  assert.equal((await post(window)).status, 200);
+  assert.equal((await post(window, true)).status, 403);
+  for (const bad of [{ use: "statistics" }, { ...window, use: "lookback" }, { ...window, include_simulated: true }, { ...window, source_classes: ["replay"] }]) {
+    assert.equal((await post(bad)).status, 400);
+  }
+  await home.web.post("/api/observation/settings/set", { uses: { statistics: false } });
+  assert.equal((await post(window)).ok, false);
 });

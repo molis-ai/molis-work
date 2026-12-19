@@ -1,3 +1,6 @@
+import { TEXT_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { priceOf } from "./price.js";
+
 // 1M, 256K, 1,050,000 or 200000: whole tokens, undefined when left empty, NaN when it is none of these.
 const tokensOf = (row: HTMLElement, selector: string) => {
   const field = row.querySelector<HTMLInputElement>(selector);
@@ -21,6 +24,7 @@ export function modelFields(root: HTMLElement) {
   };
   // The key the form would save with: a typed one, else the chosen connection (the saved one when neither).
   const noKey = () => Boolean(find<HTMLInputElement>("[data-model-no-key]")?.checked);
+  const canPrice = () => !noKey() && TEXT_MODEL_API_FORMATS.some(format => format === find<HTMLSelectElement>("[data-model-api-format]")?.value);
   const credential = () => {
     if (noKey()) return {};
     const field = find<HTMLElement>("[data-model-key-field]"),
@@ -42,6 +46,7 @@ export function modelFields(root: HTMLElement) {
       enabled: row.querySelector<HTMLInputElement>("[data-model-enabled]")!.checked,
       reasoning_effort: Boolean(row.querySelector<HTMLInputElement>("[data-model-effort]")?.checked),
       vision: { true: true, false: false }[row.querySelector<HTMLSelectElement>("[data-model-vision]")!.value as "true" | "false"],
+      price: canPrice() ? priceOf(row).price : undefined,
       context_tokens: windowOf(row),
       max_output_tokens: maxOutputOf(row),
       compact_at_percent: row.querySelector<HTMLInputElement>("[data-model-compact]")!.value
@@ -52,6 +57,12 @@ export function modelFields(root: HTMLElement) {
   });
   const invalidField = () => {
     const rows = [...root.querySelectorAll<HTMLElement>("[data-model-rows] [data-model-row]")];
+    if (canPrice()) for (const row of rows) {
+      const { invalid } = priceOf(row);
+      if (!invalid) continue;
+      invalid.closest("details")!.open = true;
+      return [invalid, globalThis.t.text("workbench.model-provider-setup.error.model-price")] as const;
+    }
     return rows
       .map((row): [HTMLInputElement, string] | undefined =>
         Number.isNaN(windowOf(row))
@@ -73,5 +84,5 @@ export function modelFields(root: HTMLElement) {
       )
       .find(Boolean);
   };
-  return { find, noKey, credential, snapshotProvider, invalidField };
+  return { find, noKey, canPrice, credential, snapshotProvider, invalidField };
 }

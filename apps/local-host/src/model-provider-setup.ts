@@ -58,6 +58,8 @@ export function modelSetupOffer(templateId: string | null): {
 export interface ModelProviderSave {
   provider_id: string;
   input: ModelProviderInput;
+  /** A form's version includes prices filled from Usage. Undo requires the provider to be absent (null). */
+  expected_updated_at?: string | null;
   /** A key typed on the page, trimmed; empty when none. */
   api_key: string;
   /** A saved connection chosen on the page; empty when none. */
@@ -72,11 +74,18 @@ const modelProviderSetupErrors = defineErrorCodes("model_provider", {
   connection_unavailable: "invalid",
 });
 
+function assertProviderVersion(catalog: MolisWorkProjectCatalog, id: string, expected: string | null | undefined) {
+  if (expected !== undefined && (catalog.models.get(id)?.updated_at ?? null) !== expected) {
+    throw modelProviderSetupErrors.setup_invalid("Provider changed while the model form was open", { key: "workbench.model-price.changed" });
+  }
+}
+
 /**
  * What a save refuses on its own, before a key is read or becomes a connection. Shared by the check and the commit. A provider saved
  * without a key is kept as it is: the page says it still needs one, or it is reached without one (`auth_mode: "none"`, D-30).
  */
 function assertSaveable(catalog: MolisWorkProjectCatalog, save: ModelProviderSave) {
+  assertProviderVersion(catalog, save.provider_id, save.expected_updated_at);
   if (save.api_key && save.connection_id) throw modelProviderSetupErrors.setup_invalid("Both a connection and a new key were supplied", { key: "workbench.model-provider-setup.choose-saved-connection-enter-new-api-key-not" });
   if (save.check_connection && save.input.models?.some((model) => !model.model_id.trim())) {
     throw modelProviderSetupErrors.setup_invalid("Empty model name", { key: "workbench.model-provider-setup.enter-model-id-model-name-provider-s-documentation" });
@@ -236,7 +245,8 @@ export function commitModelProvider(catalog: MolisWorkProjectCatalog, home: stri
 }
 
 /** Remove a provider; its key stays in its connection, and is named back when nothing uses it any more. */
-export function removeModelProvider(catalog: MolisWorkProjectCatalog, home: string | undefined, providerId: string) {
+export function removeModelProvider(catalog: MolisWorkProjectCatalog, home: string | undefined, providerId: string, expected?: string) {
+  assertProviderVersion(catalog, providerId, expected);
   const previousRef = catalog.models.get(providerId)?.credential_ref;
   const removed = catalog.models.remove(providerId);
   const released = removed ? releasedModelKey(catalog, home, previousRef) : undefined;

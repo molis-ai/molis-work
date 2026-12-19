@@ -110,7 +110,8 @@ export function recordFilters(input: Omit<ObservationQueryInput, "kinds" | "afte
   if (input.source_classes && input.source_classes.length > 0) {
     baseWhere.push(`source_class IN (${input.source_classes.map(() => "?").join(", ")})`);
     baseParams.push(...input.source_classes);
-  } else if (!simulated) {
+  }
+  if (input.use === "statistics" || (!simulated && !input.source_classes?.length)) {
     baseWhere.push(`source_class NOT IN (${SIMULATED_SOURCE_CLASSES.map(() => "?").join(", ")})`);
     baseParams.push(...SIMULATED_SOURCE_CLASSES);
   }
@@ -147,10 +148,7 @@ export async function handleRecordsQuery(
   input: ObservationQueryInput,
 ): Promise<ObservationQueryOutput> {
   // Read the settings and check the use in one borrow, wait for the scope outside it, then borrow again to read the page.
-  const { stored, effectiveUse } = deps.writer.withDatabaseForAction(db => {
-    const stored = readStoredSettings(db);
-    return { stored, effectiveUse: authorizeObservationUse(caller, input.use, stored) };
-  });
+  const effectiveUse = deps.writer.withDatabaseForAction(db => authorizeObservationUse(caller, input.use, readStoredSettings(db)));
   const scope = await authorizeObservationScope(deps.env, caller, input);
   const projFilter = recordsProjectFilter(scope);
 
@@ -162,6 +160,8 @@ export async function handleRecordsQuery(
 
   const flowOwners = resolveFlowOwners(deps.flowOwners);
   const { collected, recording } = deps.writer.withDatabaseForAction(db => {
+    const stored = readStoredSettings(db);
+    authorizeObservationUse(caller, effectiveUse, stored);
     let maxSeenOccurredAt: string | null = null;
     if (input.after_seq !== undefined && input.after_seq > 0) {
       const prevWhere = projFilter.sql ? `WHERE seq <= ? AND ${projFilter.sql}` : "WHERE seq <= ?";
@@ -230,6 +230,7 @@ export async function handleRecordsQuery(
     });
   }
 
+  if (input.resolve_subjects) deps.writer.withDatabaseForAction(db => authorizeObservationUse(caller, effectiveUse, readStoredSettings(db)));
   return {
     records,
     next_seq,
@@ -282,9 +283,11 @@ async function readEvidence(
     });
     return { effectiveUse, rows };
   });
-  for (const projectId of new Set(rows.map(row => row.project_id))) await authorizeRecordProject(deps.env, caller, projectId);
-  if (effectiveUse === "assistant" && rows.some(row => (SIMULATED_SOURCE_CLASSES as readonly string[]).includes(row.source_class))) {
-    throw observationErrors.forbidden("Assistant cannot access simulated evidence", { key: "workbench.observation.error.simulated-evidence" });
+  for (const projectId of new Set(rows.map(row => row.project_id))) await authorizeRecordProject(deps.env, caller, projectId, effectiveUse);
+  if ((effectiveUse === "assistant" || effectiveUse === "statistics") && rows.some(row => (SIMULATED_SOURCE_CLASSES as readonly string[]).includes(row.source_class))) {
+    throw observationErrors.forbidden("This use cannot access simulated evidence", {
+      key: effectiveUse === "assistant" ? "workbench.observation.error.simulated-evidence" : "common.error.forbidden",
+    });
   }
 
   const resolve = subjectResolver(deps, caller);
@@ -299,31 +302,34 @@ async function readEvidence(
     }
   }
 
-  return deps.writer.withDatabaseForAction((db, keys) => records.map(({ row, evidence }) => ({
-    record_id: row.record_id,
-    items: evidence.map((item): ObservationEvidenceItemView => {
-      if (item.ref.kind === "missing") return { role: item.role, status: "missing", reason: item.ref.reason, ref: item.ref };
-      if (item.ref.kind === "owner") return { role: item.role, status: "owner_ref", ref: item.ref, owner_resolvable: owners.get(item)! };
-      // `snapshot`:
-      const hasBlob = db.prepare("SELECT 1 FROM evidence_blobs WHERE digest = ?").get(item.ref.digest) !== undefined;
-      if (!hasBlob) return { role: item.role, status: "missing", reason: "expired", ref: item.ref };
-      try {
-        const text = snapshotText(db, keys, item.ref.digest);
-        if (text === undefined) return { role: item.role, status: "missing", reason: "expired", ref: item.ref };
-        return {
-          role: item.role,
-          status: "available",
-          ref: item.ref,
-          text,
-          media_type: item.ref.media_type,
-          bytes: item.ref.bytes,
-          ...(item.ref.redacted ? { redacted: true as const } : {}),
-        };
-      } catch {
-        return { role: item.role, status: "missing", reason: "not_obtained", ref: item.ref };
-      }
-    }),
-  })), { flushPending: false });
+  return deps.writer.withDatabaseForAction((db, keys) => {
+    authorizeObservationUse(caller, effectiveUse, readStoredSettings(db));
+    return records.map(({ row, evidence }) => ({
+      record_id: row.record_id,
+      items: evidence.map((item): ObservationEvidenceItemView => {
+        if (item.ref.kind === "missing") return { role: item.role, status: "missing", reason: item.ref.reason, ref: item.ref };
+        if (item.ref.kind === "owner") return { role: item.role, status: "owner_ref", ref: item.ref, owner_resolvable: owners.get(item)! };
+        // `snapshot`:
+        const hasBlob = db.prepare("SELECT 1 FROM evidence_blobs WHERE digest = ?").get(item.ref.digest) !== undefined;
+        if (!hasBlob) return { role: item.role, status: "missing", reason: "expired", ref: item.ref };
+        try {
+          const text = snapshotText(db, keys, item.ref.digest);
+          if (text === undefined) return { role: item.role, status: "missing", reason: "expired", ref: item.ref };
+          return {
+            role: item.role,
+            status: "available",
+            ref: item.ref,
+            text,
+            media_type: item.ref.media_type,
+            bytes: item.ref.bytes,
+            ...(item.ref.redacted ? { redacted: true as const } : {}),
+          };
+        } catch {
+          return { role: item.role, status: "missing", reason: "not_obtained", ref: item.ref };
+        }
+      }),
+    }));
+  }, { flushPending: false });
 }
 
 function mergeCoverageEntries(
@@ -390,15 +396,13 @@ export async function handleCoverageGet(
   caller: ActionCallContext,
   input: ObservationCoverageGetInput,
 ): Promise<ObservationCoverageGetOutput> {
-  const stored = deps.writer.withDatabaseForAction(db => {
-    const stored = readStoredSettings(db);
-    authorizeObservationUse(caller, input.use, stored);
-    return stored;
-  });
+  deps.writer.withDatabaseForAction(db => authorizeObservationUse(caller, input.use, readStoredSettings(db)));
   const scope = await authorizeObservationScope(deps.env, caller, input);
   const extraCoverage = resolveExtraCoverage(deps.extraCoverage);
   const flowOwners = resolveFlowOwners(deps.flowOwners);
   return deps.writer.withDatabaseForAction(db => {
+    const stored = readStoredSettings(db);
+    authorizeObservationUse(caller, input.use, stored);
     const covFilter = coverageProjectFilter(scope);
     const recFilter = recordsProjectFilter(scope);
 

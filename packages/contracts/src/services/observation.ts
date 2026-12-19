@@ -261,11 +261,14 @@ export interface ObservationUses {
   readonly evaluation: boolean;
   readonly export: boolean;
   readonly upload: false;
+  /** The person's usage and cost view (75-A). Off until they turn it on. */
+  readonly statistics: boolean;
 }
 export interface ObservationUsesUpdate {
   readonly assistant?: boolean;
   readonly evaluation?: boolean;
   readonly export?: boolean;
+  readonly statistics?: boolean;
 }
 
 /** Automatic retention modes (design §7, OCL-12). Default is `keep` (forever). */
@@ -431,6 +434,8 @@ export interface ObservationCoverageGetOutput {
 export interface ObservationSettingsView {
   readonly recording: ObservationRecordingState;
   readonly uses: ObservationUses;
+  /** Live partitions for invalidating a displayed summary. Empty while statistics are off. */
+  readonly statistics_projects: readonly string[];
   readonly retention: {
     readonly mode: ObservationRetentionMode;
     readonly requirements: readonly ObservationRetentionRequirement[];
@@ -524,12 +529,14 @@ const CLEANUP_SCOPE_SCHEMA = { ...objectSchema({
 }, ["time_range"]), additionalProperties: false } as const;
 const SETTINGS_VIEW_SCHEMA = objectSchema({
   recording: RECORDING_STATE_SCHEMA,
+  statistics_projects: { type: "array", items: token },
   uses: objectSchema({
     lookback: { const: true },
     assistant: { type: "boolean" },
     evaluation: { type: "boolean" },
     export: { type: "boolean" },
     upload: { const: false },
+    statistics: { type: "boolean" },
   }),
   retention: objectSchema({
     mode: { enum: OBSERVATION_RETENTION_MODES },
@@ -670,6 +677,7 @@ export const observationActions = {
           assistant: { type: "boolean" },
           evaluation: { type: "boolean" },
           export: { type: "boolean" },
+          statistics: { type: "boolean" },
         }, []),
         retention_mode: { enum: OBSERVATION_RETENTION_MODES },
         space_reminder_bytes: { type: ["integer", "null"], minimum: 0 },

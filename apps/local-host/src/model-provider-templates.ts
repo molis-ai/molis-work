@@ -29,7 +29,7 @@ interface ModelProviderTemplate {
    * Models whose names the provider keeps stable (aliases), each with the window its documentation promises; the person can change
    * it. Empty when we cannot promise a name: the person types it.
    */
-  models: readonly Required<Pick<ModelRecord, "model_id" | "context_tokens">>[];
+  models: readonly (Required<Pick<ModelRecord, "model_id" | "context_tokens">> & Pick<ModelRecord, "price">)[];
   /** Where the person gets a key: the console and its section, as a stable interface key (no link to follow blind). */
   key_hint: string;
   /** The image model this service offers as a starting choice. Omitted base_url uses the service address. */
@@ -94,11 +94,15 @@ export const MODEL_PROVIDER_TEMPLATES: readonly ModelProviderTemplate[] = [
   { template_id: "openai", display_name: "OpenAI", base_url: "https://api.openai.com/v1", api_format: "openai-chat-completions", models: [],
     image: { api_format: "openai-images", model: "gpt-image-1.5", sizes: ["1024x1024", "1536x1024", "1024x1536", "auto"] },
     key_hint: KEY_HINT.openai! },
-  { template_id: "deepseek", display_name: "DeepSeek", base_url: "https://api.deepseek.com", api_format: "openai-chat-completions", models: [{ model_id: "deepseek-flash", context_tokens: 1_000_000 }],
+  // Editable defaults only, checked 2026-12-19. DeepSeek off-peak (peak is double), MiniMax standard up to 512K.
+  // https://api-docs.deepseek.com/zh-cn/quick_start/pricing/ · https://platform.minimax.cn/docs/pricing/overview
+  { template_id: "deepseek", display_name: "DeepSeek", base_url: "https://api.deepseek.com", api_format: "openai-chat-completions", models: [{ model_id: "deepseek-flash", context_tokens: 1_000_000,
+      price: { currency: "CNY", input: 1, output: 4, cache_read: 0.02 } }],
     key_hint: KEY_HINT.deepseek! },
   // R8 (provider catalog): the settings form and the dev/test environment share MiniMax’s endpoint, protocol and model.
   // MiniMax states up to 1M for M3 and guarantees 512K (minimax.io/models/text/m3, 2026-12-12).
-  { template_id: "minimax", display_name: "MiniMax", base_url: MINIMAX_ANTHROPIC_BASE_URL, api_format: "anthropic-messages", models: [{ model_id: "MiniMax-M3", context_tokens: 512_000 }],
+  { template_id: "minimax", display_name: "MiniMax", base_url: MINIMAX_ANTHROPIC_BASE_URL, api_format: "anthropic-messages", models: [{ model_id: "MiniMax-M3", context_tokens: 512_000,
+      price: { currency: "CNY", input: 2.1, output: 8.4, cache_read: 0.42 } }],
     key_hint: KEY_HINT.minimax! },
   { template_id: "qwen", display_name: "通义千问（阿里云）", display_name_key: DISPLAY_NAME.qwen, base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1", api_format: "openai-chat-completions", models: [],
     key_hint: KEY_HINT.qwen! },

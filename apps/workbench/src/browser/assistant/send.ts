@@ -55,13 +55,14 @@ interface Options {
   api: Api;
   session: Session;
   reload: () => Promise<void>;
+  streaming: () => boolean;
   renderer: ReturnType<typeof createRender>;
   poll: () => void;
 }
 
 export function createSend({
   inPartition, drafts, paintList, showError, readText, getWork, receipts, choices, materials, targeting, heading, scoped, tray,
-  host, editorState, remember, setPanel, conversation, store, api, session, reload, renderer, poll,
+  host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming, renderer, poll,
 }: Options) {
 
   // Only a read-only receipt proving non-delivery admits a retry. The durable
@@ -335,7 +336,9 @@ export function createSend({
           session.problem = problemOf(error);
           error.feedback = "page";
         }
-        if (session.curId) await reload(); else renderer.render();
+        // A refusal is local to this send. An existing stream can stay silent because no round started.
+        if (session.curId && !streaming()) await reload();
+        else renderer.render();
       }
       throw error;
     } finally { poll(); }

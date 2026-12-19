@@ -1,6 +1,6 @@
 {
   "revision": "5a886aa15cda0f3839f213f57e54b6852b2bce7c",
-  "generatedAt": "2026-12-19T13:14:59Z",
+  "generatedAt": "2026-12-19T13:18:49Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -6692,8 +6692,8 @@
       "batch": "127",
       "title": "开发手册与提示词、文案实际行为对齐",
       "kind": "文档治理",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -6702,7 +6702,8 @@
         "3479",
         "3480",
         "3481",
-        "3482"
+        "3482",
+        "3495"
       ],
       "openPrs": [
         "3477",
@@ -6710,11 +6711,12 @@
         "3479",
         "3480",
         "3481",
-        "3482"
+        "3482",
+        "3495"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3477 lane/127-5-skills、#3478 lane/127-5-platform、#3479 lane/127-5-horizontal、#3480 lane/127-5-system、#3481 lane/127-5-security、#3482 lane/127-5-readmes",
+      "note": "开放 PR：#3477 lane/127-5-skills、#3478 lane/127-5-platform、#3479 lane/127-5-horizontal、#3480 lane/127-5-system、#3481 lane/127-5-security、#3482 lane/127-5-readmes、#3495 codex/ship-127-5",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

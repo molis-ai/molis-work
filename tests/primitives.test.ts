@@ -320,13 +320,14 @@ test("primitive controls keep authored states instead of a class dump", () => {
   assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-shell \{[\s\S]*border-radius: var\(--radius-surface/);
   assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-shell \{[\s\S]*grid-template-columns: 48px 240px/);
   assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-shell \{[\s\S]*height: 440px/);
-  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-sidebar--rail \{[^}]*border-right: 1px solid var\(--line\)/);
-  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-sidebar--directory \{[^}]*border-right: 1px solid var\(--line\)/);
+  // Areas part by space and depth, never by a line (decision 101 ⑥): a sidebar draws no edge beside the page.
+  assert.doesNotMatch(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-sidebar--rail \{[^}]*border-right/);
+  assert.doesNotMatch(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-sidebar--directory \{[^}]*border-right/);
   assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-sidebar--rail \.mw-btn \{[^}]*width: 36px/);
   // Soft Workbench (DESIGN.md → Typography): headings carry the 600 title role.
   assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-frame__heading h2 \{[^}]*font-size: 17px; font-weight: var\(--weight-title, 600\)/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-layout-primitives \.mw-sidebar--rail \{[^}]*border-right: 1px solid var\(--line\)/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-layout-primitives \.mw-sidebar--directory \{[^}]*border-right: 1px solid var\(--line\)/);
+  assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-layout-primitives \.mw-sidebar--rail \{[^}]*border-right/);
+  assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-layout-primitives \.mw-sidebar--directory \{[^}]*border-right/);
   assert.match(PRIMITIVE_STYLES, /\.mw-layout-primitives \.mw-sidebar--rail \.mw-btn \{[^}]*width: 36px/);
   assert.match(PRIMITIVE_STYLES, /\.mw-layout-primitives \.mw-frame__heading h2 \{[^}]*font-size: 17px; font-weight: var\(--weight-title, 600\)/);
   assert.ok(html.includes(".mw-catalog-shell {"), "design-board embeds dedicated CATALOG_PRIMITIVE_STYLES");

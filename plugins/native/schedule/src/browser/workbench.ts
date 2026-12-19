@@ -5,8 +5,10 @@ import type { ScheduleListPage } from "../actions.js";
 import type { ScheduleConversationTaskView } from "../tasks.js";
 import type { ScheduleJobView } from "../reminder-management.js";
 import { scheduleWakeupNoteText } from "../wakeup-notes.js";
+import { renderClock } from "./clock.js";
 import { scheduleDate } from "./dom.js";
 import { renderOperationRow, renderOperationDetail, renderOperationRecoveryDialog } from "./operation-ui.js";
+import { renderReschedule } from "./reschedule.js";
 import type { ScheduleHost } from "./types.js";
 
 /** A missing or failed read must never replace a person's list with an empty state. */
@@ -44,7 +46,7 @@ export function scheduleRows(answer: UiPageData, pluginId: string) {
 export function mountScheduleWorkbench(host: ScheduleHost): void {
   const { root } = host, { listBody, details } = rows(host.view.initial, host.pluginId);
   root.dataset.scheduleWorkbench = "";
-  mountPluginStage(root, { label: "Schedule", dataset: "schedule", body: `
+  mountPluginStage(root, { label: uiText.text("schedule.directory.name"), dataset: "schedule", body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-schedule-list>
       <header class="plugin-stage-chrome schedule-stage-chrome">
         <button class="mw-btn mw-btn--ghost tree-create" type="button" data-schedule-new>${icon("plus")}<span>${uiText("schedule.action.new")}</span></button>
@@ -69,7 +71,7 @@ function renderTaskForm(workspaces: string): string {
       <div class="mw-form__body">
         <label class="mw-field"><span class="mw-field__label">${uiText("schedule.form.title")}</span><input class="mw-input" name="title" required autocomplete="off" placeholder="${uiText("schedule.form.title-placeholder")}"></label>
         <label class="mw-field"><span class="mw-field__label">${uiText("schedule.form.instructions")}</span><textarea class="mw-textarea" name="instructions" rows="5" required placeholder="${uiText("schedule.form.instructions-placeholder")}"></textarea><small class="mw-field__hint">${uiText("schedule.form.instructions-hint")}</small></label>
-        <label class="mw-field schedule-time-field"><span class="mw-field__label">${uiText("schedule.form.daily")}</span><input class="mw-input" name="time" type="time" required value="09:00"><small class="mw-field__hint">${uiText("schedule.form.time-hint")}</small></label>
+        <div class="mw-field schedule-time-field"><label class="mw-field__label" for="schedule-daily-time">${uiText("schedule.form.daily")}</label>${renderClock('id="schedule-daily-time" name="time" required aria-describedby="schedule-daily-time-hint"', "09:00")}<small class="mw-field__hint" id="schedule-daily-time-hint">${uiText("schedule.form.time-hint")}</small></div>
         <div class="mw-field schedule-once-field" data-schedule-form-once hidden><span class="mw-field__label">${uiText("schedule.form.once")}</span><p class="schedule-once-at" data-schedule-form-once-at></p><small class="mw-field__hint">${uiText("schedule.form.once-hint")}</small></div>
         <label class="mw-check-row"><input class="mw-check" type="checkbox" name="notify_important" checked><span>${uiText("schedule.form.notify")}</span></label>
         <div class="mw-alert mw-alert--warning" data-schedule-hint="model" role="status" hidden><span>${uiText("schedule.hint.model")} <a href="/settings/models" style="white-space:nowrap">${uiText("schedule.hint.model-link")}</a></span></div>
@@ -86,14 +88,13 @@ function renderTaskForm(workspaces: string): string {
 
 function renderTaskRow(task: ScheduleConversationTaskView): string {
   const status = task.unread ? uiText.text("schedule.status.updated") : task.enabled ? uiText.text("schedule.status.enabled") : uiText.text("schedule.status.paused");
-  const tone = task.unread ? "attention" : task.enabled ? "progress" : "quiet";
   // A task that is off has no next round, whatever time its last wakeup was set for (a one-off task that ran, a paused one).
   const next = task.enabled && task.next_due_at ? `${uiText.text("schedule.label.next")} ${escapeHtml(scheduleDate(task.next_due_at))}` : uiText.text("schedule.label.not-scheduled");
   return `<article class="inbox-stage-item mw-stage-item" data-schedule-item-wrap="${escapeHtml(task.task_id)}">
-    <button class="mw-stage-entry directory-list-row" type="button" role="option" aria-selected="false" tabindex="-1" data-schedule-row data-schedule-kind="task" data-schedule-task-id="${escapeHtml(task.task_id)}" data-schedule-enabled="${task.enabled ? "true" : "false"}">
+    <button class="mw-stage-entry directory-list-row" type="button" role="option" aria-selected="false" tabindex="-1" data-schedule-row data-schedule-kind="task" data-schedule-task-id="${escapeHtml(task.task_id)}" data-schedule-enabled="${task.enabled ? "true" : "false"}"${task.enabled ? "" : " data-dimmed"}>
       <span class="mw-stage-leading"><strong title="${escapeHtml(task.title)}">${escapeHtml(task.title)}</strong></span>
       <span class="mw-entry-source">${(task.repeat === "none" ? uiText("schedule.label.once") : uiText("schedule.label.daily-at", { time: task.clock_label }))} · ${next}</span>
-      <span class="mw-status mw-status--${tone} mw-status--plain mw-entry-status" data-mw-state="${task.unread ? "unread" : task.enabled ? "ready" : "paused"}" data-schedule-row-status>${escapeHtml(status)}</span>
+      <span class="mw-status mw-status--quiet mw-status--plain mw-entry-status" data-mw-state="${task.unread ? "unread" : task.enabled ? "ready" : "paused"}" data-schedule-row-status>${escapeHtml(status)}</span>
     </button>
   </article>`;
 }
@@ -119,11 +120,11 @@ function renderTaskDetail(task: ScheduleConversationTaskView): string {
   const next = enabled && task.next_due_at ? `${uiText.text("schedule.label.next")} ${escapeHtml(scheduleDate(task.next_due_at))}` : uiText.text("schedule.label.not-scheduled");
   const turns = task.turns.map((turn) => {
     const who = turn.kind === "user" ? uiText.text("schedule.turn.instructions") : turn.kind === "assistant" ? uiText.text("schedule.turn.assistant") : uiText.text("schedule.turn.system");
-    const important = turn.important ? `<span class="mw-status mw-status--attention mw-status--plain">${uiText("schedule.turn.important")}</span>` : "";
+    const important = turn.important ? `<span class="mw-status mw-status--quiet mw-status--plain">${uiText("schedule.turn.important")}</span>` : "";
     return `<article class="schedule-turn schedule-turn--${escapeHtml(turn.kind)}"><header><small>${escapeHtml(who)}</small>${important}<time>${escapeHtml(scheduleDate(turn.created_at))}</time></header><p>${escapeHtml(turnText(turn))}</p></article>`;
   }).join("");
   return `<article class="mw-detail mw-reference-detail schedule-task-detail" data-schedule-detail="${escapeHtml(task.task_id)}" hidden>
-    <header class="plugin-stage-detail-bar"><button class="plugin-stage-back" type="button" data-schedule-collapse aria-label="${uiText("schedule.action.back")}" title="${uiText("schedule.action.back")}">${icon("chevron-right")}</button><div class="mw-detail-kicker"><span class="mw-status mw-status--quiet">${(task.repeat === "none" ? uiText("schedule.label.once") : uiText("schedule.label.daily-at", { time: task.clock_label }))}</span><span class="mw-status mw-status--${task.unread ? "attention" : enabled ? "progress" : "quiet"}" data-mw-state="${task.unread ? "unread" : enabled ? "ready" : "paused"}" data-schedule-detail-status>${escapeHtml(status)}</span></div><button class="mw-btn mw-btn--ghost" type="button" data-schedule-task-edit="${escapeHtml(task.task_id)}">${uiText("schedule.action.edit")}</button>${toggle}<button class="mw-btn mw-btn--ghost" type="button" data-schedule-task-delete="${escapeHtml(task.task_id)}" data-stage-danger>${uiText("schedule.action.delete")}</button></header>
+    <header class="plugin-stage-detail-bar"><button class="plugin-stage-back" type="button" data-schedule-collapse aria-label="${uiText("schedule.action.back")}" title="${uiText("schedule.action.back")}">${icon("chevron-right")}</button><div class="mw-detail-kicker"><span class="mw-status mw-status--quiet">${(task.repeat === "none" ? uiText("schedule.label.once") : uiText("schedule.label.daily-at", { time: task.clock_label }))}</span><span class="mw-status mw-status--quiet" data-mw-state="${task.unread ? "unread" : enabled ? "ready" : "paused"}" data-schedule-detail-status>${escapeHtml(status)}</span></div><button class="mw-btn mw-btn--ghost" type="button" data-schedule-task-edit="${escapeHtml(task.task_id)}">${uiText("schedule.action.edit")}</button>${toggle}<button class="mw-btn mw-btn--ghost" type="button" data-schedule-task-delete="${escapeHtml(task.task_id)}" data-stage-danger>${uiText("schedule.action.delete")}</button></header>
     <textarea data-schedule-task-instructions hidden>${escapeHtml(task.instructions)}</textarea><input data-schedule-task-time type="hidden" value="${escapeHtml(task.clock_label)}"${task.repeat === "none" ? ` data-schedule-task-once="${escapeHtml(task.run_at ? scheduleDate(task.run_at) : "")}"` : ""}><input data-schedule-task-notify type="hidden" value="${task.notify_important ? "true" : "false"}">
     <header class="mw-detail-header"><h1>${escapeHtml(task.title)}</h1><p>${next}</p></header>
     <div class="schedule-thread" data-schedule-thread>${turns}</div>
@@ -131,21 +132,24 @@ function renderTaskDetail(task: ScheduleConversationTaskView): string {
   </article>`;
 }
 
-/** One status for an alarm row and its detail: a reminder skipped after a missed time, a running alarm, or a paused one. */
-function jobStatus(job: ScheduleJobView): { text: string; tone: "attention" | "progress" | "quiet"; state: "stale" | "ready" | "paused" } {
+/**
+ * One status for an alarm row and its detail: a reminder skipped after a missed time, a running alarm, or a paused one. Each is said
+ * in quiet words; the ring tells them apart (amber is for what waits on the person, DESIGN.md「Palette」).
+ */
+function jobStatus(job: ScheduleJobView): { text: string; state: "stale" | "ready" | "paused" } {
   // The ring's word is 已过时 (stale), from the platform list: its time is over, and it reads apart from a reminder someone paused.
-  if (job.reminder?.skipped) return { text: uiText.text("schedule.status.skipped"), tone: "quiet", state: "stale" };
-  return job.enabled ? { text: uiText.text("schedule.status.enabled"), tone: "progress", state: "ready" } : { text: uiText.text("schedule.status.paused"), tone: "quiet", state: "paused" };
+  if (job.reminder?.skipped) return { text: uiText.text("schedule.status.skipped"), state: "stale" };
+  return job.enabled ? { text: uiText.text("schedule.status.enabled"), state: "ready" } : { text: uiText.text("schedule.status.paused"), state: "paused" };
 }
 
 function renderScheduleRow(job: ScheduleJobView): string {
-  const { text: status, tone, state } = jobStatus(job);
+  const { text: status, state } = jobStatus(job);
   const when = job.reminder?.skipped ? uiText("schedule.label.was-due") : uiText("schedule.label.next");
   return `<article class="inbox-stage-item mw-stage-item" data-schedule-item-wrap="${escapeHtml(job.job_id)}">
-    <button class="mw-stage-entry directory-list-row" type="button" role="option" aria-selected="false" tabindex="-1" data-schedule-row data-schedule-kind="job" data-schedule-job-id="${escapeHtml(job.job_id)}" data-schedule-enabled="${job.enabled ? "true" : "false"}">
+    <button class="mw-stage-entry directory-list-row" type="button" role="option" aria-selected="false" tabindex="-1" data-schedule-row data-schedule-kind="job" data-schedule-job-id="${escapeHtml(job.job_id)}" data-schedule-enabled="${job.enabled ? "true" : "false"}"${state === "paused" ? " data-dimmed" : ""}>
       <span class="mw-stage-leading"><strong title="${escapeHtml(job.title)}">${escapeHtml(job.title)}</strong></span>
       <span class="mw-entry-source">${when} ${escapeHtml(scheduleDate(job.next_due_at))}</span>
-      <span class="mw-status mw-status--${tone} mw-status--plain mw-entry-status" data-mw-state="${state}" data-schedule-row-status>${escapeHtml(status)}</span>
+      <span class="mw-status mw-status--quiet mw-status--plain mw-entry-status" data-mw-state="${state}" data-schedule-row-status>${escapeHtml(status)}</span>
     </button>
   </article>`;
 }
@@ -153,7 +157,7 @@ function renderScheduleRow(job: ScheduleJobView): string {
 function renderScheduleDetail(job: ScheduleJobView, pluginId: string): string {
   const enabled = job.enabled;
   const reminder = job.reminder;
-  const { text: status, tone, state } = jobStatus(job);
+  const { text: status, state } = jobStatus(job);
   const skipped = Boolean(reminder?.skipped);
   const recurrence = job.recurrence.kind === "interval"
     ? uiText.text("schedule.label.every-seconds", { seconds: Math.round(job.recurrence.interval_ms / 1000) })
@@ -165,16 +169,17 @@ function renderScheduleDetail(job: ScheduleJobView, pluginId: string): string {
   // time it explains, and is read with that box.
   const noteId = `schedule-skipped-note-${escapeHtml(job.job_id)}`;
   const skippedNote = skipped ? `<p class="mw-field__hint schedule-reschedule-note" id="${noteId}" data-schedule-reminder-skipped>${uiText("schedule.job.skipped-note")}</p>` : "";
-  const reschedule = skipped
-    ? `<span class="schedule-reschedule"><input class="mw-input" type="datetime-local" data-schedule-reschedule-at aria-label="${uiText("schedule.field.reschedule-at")}" aria-describedby="${noteId}"></span><button class="mw-btn mw-btn--primary" type="button" data-schedule-reminder-reschedule="${escapeHtml(job.job_id)}">${uiText("schedule.action.reschedule")}</button>${remove}` : "";
+  const reschedule = skipped ? renderReschedule(noteId, escapeHtml(job.job_id)) : "";
+  const rescheduleActions = skipped
+    ? `<button class="mw-btn mw-btn--primary" type="button" data-schedule-reminder-reschedule="${escapeHtml(job.job_id)}">${uiText("schedule.action.reschedule")}</button>${remove}` : "";
   const toggle = skipped ? "" : enabled
     ? `<button class="mw-btn mw-btn--ghost" type="button" data-schedule-enabled-action="false" data-schedule-job-id="${escapeHtml(job.job_id)}">${uiText("schedule.action.pause")}</button>`
     : `<button class="mw-btn mw-btn--secondary" type="button" data-schedule-enabled-action="true" data-schedule-job-id="${escapeHtml(job.job_id)}">${uiText("schedule.action.resume")}</button>`;
   return `<article class="mw-detail mw-reference-detail" data-schedule-detail="${escapeHtml(job.job_id)}" hidden>
-    <header class="plugin-stage-detail-bar"><button class="plugin-stage-back" type="button" data-schedule-collapse aria-label="${uiText("schedule.action.back")}" title="${uiText("schedule.action.back")}">${icon("chevron-right")}</button><div class="mw-detail-kicker"><span class="mw-status mw-status--quiet">${escapeHtml(reminder?.plugin_title ?? job.plugin_id)}</span><span class="mw-status mw-status--${tone}" data-schedule-detail-status data-mw-state="${state}">${escapeHtml(status)}</span></div></header>
+    <header class="plugin-stage-detail-bar"><button class="plugin-stage-back" type="button" data-schedule-collapse aria-label="${uiText("schedule.action.back")}" title="${uiText("schedule.action.back")}">${icon("chevron-right")}</button><div class="mw-detail-kicker"><span class="mw-status mw-status--quiet">${escapeHtml(reminder?.plugin_title ?? job.plugin_id)}</span><span class="mw-status mw-status--quiet" data-schedule-detail-status data-mw-state="${state}">${escapeHtml(status)}</span></div></header>
     <header class="mw-detail-header"><h1>${escapeHtml(job.title)}</h1></header>
     ${reminder ? `<div class="mw-reference-body"><p data-schedule-reminder-text>${escapeHtml(reminder.text)}</p></div>` : ""}
-    <div class="mw-reference-footer">${skippedNote}<div class="mw-detail-actions">${reschedule}${toggle}</div><p class="mw-action-status" data-schedule-action-status role="status" hidden></p></div>
+    <div class="mw-reference-footer">${skippedNote}${reschedule}<div class="mw-detail-actions">${rescheduleActions}${toggle}</div><p class="mw-action-status" data-schedule-action-status role="status" hidden></p></div>
     <div class="mw-reference-body"><section class="mw-detail-context" aria-label="${uiText("schedule.job.alarm")}"><dl>
       ${reminder ? "" : `<div><dt>${uiText("schedule.job.api")}</dt><dd>${escapeHtml(job.capability_id)}</dd></div>
       <div><dt>${uiText("schedule.job.object-key")}</dt><dd>${escapeHtml(job.object_ref)}</dd></div>`}

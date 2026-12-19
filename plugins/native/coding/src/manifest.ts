@@ -1,3 +1,4 @@
+import { skillBodyPath } from "@molis-ai/molis-work-plugin-sdk";
 import { codingPrompts } from "./prompts.js";
 import { codingMethods } from "./skills.js";
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
@@ -82,7 +83,7 @@ export const codingManifest: PluginManifest = {
   market: { category: "develop" },
   memory_scene: "coding",
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   // Parallel writers' worktrees and their integration are Git's (batch 109-2): enabling Coding enables Git with it, and without Git a
   // round writes in the main workspace one step after another.
   dependencies: [{ plugin_uuid: GIT_PLUGIN_ID, enable_with: true, optional: true, reason: "子任务的独立工作树与成果整合由 Git 提供；没有 Git 时各轮在主工作区依次写入",
@@ -148,7 +149,7 @@ export const codingManifest: PluginManifest = {
     subscribes: [{ event_type_id: HOST_AGENT_CONTINUATION_READY_EVENT, type_version: 1 }],
   },
   agent: codingAgentManifest,
-  methods: codingMethods.map(({ body: _body, ...declared }) => ({ ...declared, tools: [...declared.tools] })),
+  methods: codingMethods.map(({ body: _body, ...declared }) => ({ ...declared, tools: [...declared.tools], body: skillBodyPath(declared.skill_id) })),
   databases: { partition: CODING_DATABASE },
   // Its sessions in the list of background work, as rows of the overview table in its own library (`overviewRows`, store.ts).
   overview_projection: { kinds: ["background_task"] },

@@ -382,7 +382,7 @@ export function layoutShellStyles(scope: string): string {
   }
   ${scope} .mw-sidebar--rail {
     width: 48px; padding: 8px 0 12px;
-    background: var(--nav-bg); border-right: 1px solid var(--line);
+    background: var(--nav-bg);
   }
   ${scope} .mw-sidebar--rail .mw-sidebar__body {
     display: flex; flex-direction: column; align-items: center; gap: 4px;
@@ -402,7 +402,6 @@ export function layoutShellStyles(scope: string): string {
   }
   ${scope} .mw-sidebar--directory {
     width: 240px; background: var(--nav-bg, var(--rail));
-    border-right: 1px solid var(--line);
   }
   ${scope} .mw-sidebar__header {
     min-height: 36px; padding: 12px 12px 8px; font-size: 13px; font-weight: var(--weight-title, 600);
@@ -456,7 +455,7 @@ export const PRIMITIVE_PLUGIN_LAYOUT_SHELL_FRAME = `
     .mw-sidebar, .mw-frame { display: flex; flex-direction: column; min-width: 0; height: 100%; }
     .mw-sidebar { overflow: hidden; color: var(--ink); }
     .mw-sidebar--rail, .mw-sidebar--directory {
-      background: var(--nav-bg); border-right: 1px solid var(--line);
+      background: var(--nav-bg);
       .mw-sidebar__body { display: flex; flex-direction: column; overflow: hidden; }
     }
     .mw-sidebar--rail {

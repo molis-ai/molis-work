@@ -65,7 +65,7 @@ export const SKILL_PACK_STYLES = `
   .mw-item__pick > span:nth-child(2) > strong { overflow: visible; white-space: normal; overflow-wrap: break-word; line-height: 1.4; }
   .mw-item__pick > span:nth-child(2) > small { flex: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .mw-item__pick > .mw-item__end { color: inherit; }
-  .mw-list-detail__detail { display: grid; gap: 14px; align-content: start; min-width: 0; padding: 4px 4px 4px 20px; border-left: 1px solid var(--line); }
+  .mw-list-detail__detail { display: grid; gap: 14px; align-content: start; min-width: 0; padding: 4px 4px 4px 24px; }
   .mw-list-detail__detail[hidden] { display: none; }
   /* Only when another entry is chosen; the first view and a reload show the detail at once. */
   .mw-list-detail__detail.is-entering { animation: craft-rise var(--dur-move) var(--ease-quint); }
@@ -80,7 +80,7 @@ export const SKILL_PACK_STYLES = `
   .mw-list-detail__detail > .mw-list-detail__back { display: none; justify-self: start; }
   @container mw-list-detail (max-width: 640px) {
     .mw-list-detail__body { grid-template-columns: minmax(0, 1fr); }
-    .mw-list-detail__detail { padding: 0; border-left: 0; }
+    .mw-list-detail__detail { padding: 0; }
     .mw-list-detail:not([data-detail]) .mw-list-detail__detail { display: none; }
     .mw-list-detail[data-detail] .mw-list-detail__list { display: none; }
     .mw-list-detail__detail > .mw-list-detail__back { display: inline-flex; }

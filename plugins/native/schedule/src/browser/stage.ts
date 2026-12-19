@@ -1,5 +1,6 @@
 import { scheduleRows } from "./workbench.js";
-import { boundRescheduleTime, detailOf } from "./dom.js";
+import { detailOf } from "./dom.js";
+import { keepReschedule, settleReschedule } from "./reschedule.js";
 import type { SchedulePage } from "./page.js";
 import type { RowKind } from "./types.js";
 import { post } from "./request.js";
@@ -15,7 +16,7 @@ const expand = ({ workbench: shell }: SchedulePage, expanded: boolean) => {
 /** The task on screen, for the Assistant and the placement bar (a conversation task is what the Assistant can read). */
 function publishContext(page: SchedulePage, taskId: string | null): void {
   const { workbench } = page;
-  const context: { plugin_id: string; surface_title: string; object?: { kind: string; id: string; title: string } } = { plugin_id: page.host.pluginId, surface_title: "Schedule" };
+  const context: { plugin_id: string; surface_title: string; object?: { kind: string; id: string; title: string } } = { plugin_id: page.host.pluginId, surface_title: uiText.text("schedule.directory.name") };
   if (taskId) context.object = { kind: "schedule_task", id: taskId, title: detailOf(workbench, taskId)?.querySelector("h1")?.textContent?.trim() ?? "" };
   workbench.setAttribute("data-assistant-context", JSON.stringify(context));
 }
@@ -61,14 +62,14 @@ export function select(page: SchedulePage, id: string | null | undefined, kind: 
     row.classList.toggle("is-selected", selected); row.setAttribute("aria-selected", String(selected)); row.tabIndex = selected ? 0 : -1;
   });
   workbench.querySelectorAll<HTMLElement>("[data-schedule-detail]").forEach(detail => { detail.hidden = detail.dataset.scheduleDetail !== id; });
-  if (kind === "job") boundRescheduleTime(detailOf(workbench, id));
+  if (kind === "job") settleReschedule(detailOf(workbench, id));
   const empty = workbench.querySelector<HTMLElement>("[data-schedule-detail-empty]");
   if (empty) empty.hidden = true;
   page.pane.hidden = true;
   expand(page, true);
   publishContext(page, kind === "task" ? id : null);
   // Marking a task read is a courtesy: when it does not go through, nothing the person did is lost.
-  if (kind === "task" && markRead) void post(host, "/tasks/" + encodeURIComponent(id) + "/open", {}, "").catch(() => undefined);
+  if (kind === "task" && markRead) void post(host, "/tasks/" + encodeURIComponent(id) + "/open", {}, "", page.scope).catch(() => undefined);
 }
 
 /** What is open on the page: a row (by its kind and id), the new/edit form, or nothing. */
@@ -127,6 +128,7 @@ async function drawStage(page: SchedulePage, turn: number, openId: string | unde
     list.replaceChildren(...(chrome ? [chrome, ...incoming] : incoming));
     const empty = workspace.querySelector("[data-schedule-detail-empty]");
     const target = moved ? now : { id: openId, kind: openId ? kind : "none" as const };
+    keepReschedule(workspace, nextWorkspace);
     workspace.querySelectorAll("[data-schedule-detail]").forEach(detail => detail.remove());
     nextWorkspace.querySelectorAll("[data-schedule-detail]").forEach(detail => { if (empty) workspace.insertBefore(detail, empty); else workspace.append(detail); });
     list.scrollTop = scrollTop;

@@ -80,7 +80,7 @@ const boardLabel = (say: CatalogSay) => say("workbench.catalog-board.ws.tasks-ti
  */
 function hostBoard(say: CatalogSay): string {
   const now = Date.UTC(2026, 11, 15, 14, 32), self = { kind: "session", relation: "self", session_id: "evening" } as const, ai = "ai" as const;
-  const attempt = (session_id: string) => ({ session_id, commands: [] });
+  const attempt = (session_id: string) => ({ session_id, commands: [], checkpoints: [] });
   const view: AgentConversationBoardView = { session_id: "evening", version: 12, tasks: [
     { id: "notice", generation: 1, title: say("workbench.catalog-board.ws.task-notice"), title_from: ai, state: "done", holder: self, attempt: attempt("evening") },
     { id: "guide", generation: 1, title: say("workbench.catalog-board.ws.task-guide"), title_from: ai, state: "waiting", holder: self, attempt: attempt("evening") },

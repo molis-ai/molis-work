@@ -25,6 +25,7 @@ export type { InvalidateTarget, InvalidateTopic, Page, PageRequest, PluginRefres
 export { inspectDeclarationsOnly } from "./declarations-only.js";
 export { completeContentPackagePayload, parseContentPackage, type ContentPackage } from "./content-package.js";
 export { readPackagedSkills, type PackagedSkillBody, type PackagedSkills } from "./skill-files.js";
+export { skillBodyPath } from "./skill-declarations.js";
 export { promptBodyPath, readPackagedPrompts, type PackagedPrompts } from "./agent-prompt-files.js";
 /** The one refusal of a declaration or package check (`plugin.declaration_invalid`): outside paths quoted and cut short, at most 30 problems listed. */
 export { refuseDeclarations } from "./declaration-problems.js";
@@ -137,7 +138,7 @@ export type { PromptCall, PromptClass, PromptDeclaration, PromptPlaceArg, Prompt
 export type { ArtifactReference, ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 /** Spatial transfer: the places a transfer goes to and what a framed page may say its source looks like (`window.molisCraft.transfer`). */
 export { UI_TRANSFER_ANCHOR_KINDS, UI_TRANSFER_LAYOUTS, UI_TRANSFER_LIMITS } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
-export type { UiTransferAnchor, UiTransferAnchorKind, UiTransferBox, UiTransferLayout, UiTransferLook, UiTransferPoint, UiTransferPull, UiTransferSend, UiTransferTone, UiTransferVisualSnapshot, UiPageTransfer } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
+export type { UiTransferAnchor, UiTransferAnchorKind, UiTransferBox, UiTransferHint, UiTransferLayout, UiTransferLook, UiTransferPoint, UiTransferPull, UiTransferSend, UiTransferTone, UiTransferVisualSnapshot, UiPageTransfer } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 export type { OpenRecordRequest, ToolbarActionEvent, UiIconDeclaration, UiViewToolbarActionDeclaration, UiPluginClientHost, UiClientScope, UiClientTranslate, UiRequest, UiPageContribution, UiContributionDeclaration, UiContributionDescriptor, UiPageActions, UiStageContext, UiStageProjection, UiFrameReading, UiFrameBlock, UiStageArtifact, UiStageArtifactContext, UiSettingsOverview, SettingsPageContext, UiPageData, UiPageQuery, UiPageView, UiPageWorkspaces, UiPageReviewQuery, UiPageReviewOutcome, UiPageReviews, UiPageDrafts, UiPageDialogs, UiPageMessage, UiPageMessages, UiPageFiles, UiTerminalCommand, UiTerminalEvent, UiTerminalView, UiTerminalMountOptions, UiPageTerminal, UiConnectionNeedTarget, UiConnectionNeedOutcome, UiReturnNeed, UiReturnCarry, UiReturnOutcome, UiPageReturns } from "@molis-ai/molis-work-contracts/platform/ui";
 
 import type {

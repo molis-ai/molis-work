@@ -93,6 +93,7 @@ function source(overrides: Partial<FeedUiModel["sources"][number]> = {}): FeedUi
     imported_at: "2026-09-17T00:00:00.000Z",
     updated_at: "2026-09-17T00:00:00.000Z",
     item_count: 0,
+    ignored_count: 0,
     ui_kind: "subscription",
     type_label: "RSS / Atom",
     status_kind: "active",
@@ -485,7 +486,7 @@ test("Gmail source detail opens Connectors with the current project", () => {
     model: model({ sources: [gmail] }),
   });
   assert.match(html, /href="\/settings\/connectors\?connector=gmail&amp;project=project-test"/);
-  assert.match(html, /管理账号连接/);
+  assert.match(html, /在「外部连接」管理账号/);
 });
 
 test("RING-05 Feed pull history separates running, interrupted, failed and completed receipts", () => {
@@ -546,8 +547,9 @@ test("Feed stage list is one timeline and the source menu keeps each source's co
   // RING-05: the menu keeps each source's distinct state in the shared presentation.
   assert.match(github, /<svg[^>]*data-mw-state="connected"/);
   assert.match(sourceMenuRow(workbench, "source-empty"), /<em>0<\/em>/);
+  // 91B-2: amber is the person's turn. A paused source is not, so its mark stays quiet; one that needs the person keeps amber.
   const paused = sourceMenuRow(workbench, "source-paused");
-  assert.match(paused, /class="is-attention"/);
+  assert.match(paused, /class="is-quiet"/);
   assert.match(paused, /<svg[^>]*data-mw-state="paused"/);
   assert.match(sourceMenuRow(workbench, "other"), /<strong>其他<\/strong>/);
   assert.ok(
@@ -575,7 +577,10 @@ test("Feed draws only what its model holds: an inbox-bound entry keeps the stage
   assert.match(detail, /data-feed-entry-persisted="true"/);
   assert.match(detail, /class="mw-stage-entry directory-list-row"/);
   assert.match(detail, /class="mw-stage-leading"/);
-  assert.match(detail, /mw-status mw-status--attention mw-status--plain mw-entry-status/);
+  // 91B-2: an item handed to Inbox waits there, not here, so its mark in Feed is quiet, and the row rests dimmed.
+  assert.match(detail, /mw-status mw-status--quiet mw-status--plain mw-entry-status/);
+  assert.doesNotMatch(detail, /mw-status--attention/);
+  assert.match(detail, /data-dimmed[^>]*data-feed-entry-id="entry-inbox"/);
   assert.match(detail, /已加入 Inbox/);
   assert.doesNotMatch(detail, /feed-entry-chevron|feed-entry-origin|feed-stage-entry-copy/);
   assert.doesNotMatch(detail, /class="feed-list-item/);
@@ -634,12 +639,80 @@ test("The Feed stylesheet keeps every rule whole: no selector list runs into the
     assert.doesNotMatch(prelude, /,\s*$/, `a selector list ends in a comma and swallowed the next rule: ${prelude.slice(-80)}`);
     if (!prelude.startsWith("@")) assert.doesNotMatch(prelude, /@\w/, `a selector swallowed an at-rule: ${prelude.slice(-80)}`);
   }
-  const reading = rules.filter(({ prelude }) => /\.feed-stage-item-detail \.mw-detail$/.test(prelude));
-  assert.equal(reading.length, 1, "the reader's own .mw-detail block");
-  assert.match(reading[0].body, /max-width:\s*700px/);
+  // 91B-2: the article is Feed's own page on the platform's reading measure, not the shared `.mw-detail` card.
+  const reading = rules.filter(({ prelude }) => /\.feed-stage-item-detail \.feed-reader$/.test(prelude));
+  assert.equal(reading.length, 1, "the reader's own .feed-reader block");
+  assert.match(reading[0].body, /max-width:\s*var\(--measure-reading\)/);
+  assert.doesNotMatch(reading[0].body, /box-shadow|border-radius|background/);
+  assert.ok(!rules.some(({ prelude }) => /\.mw-detail\b/.test(prelude)), "no rule of Feed's styles the shared detail card");
   // The reader rises once with the product's shared arrival (DESIGN「Motion」); the Workbench does not animate its frame too.
   assert.match(reading[0].body, /animation:\s*craft-rise var\(--dur-arrive\)/);
   assert.ok(!rules.some(({ prelude }) => prelude.startsWith("@keyframes")), "Feed writes no keyframes of its own");
+});
+
+test("91B-2 a closed Feed row is its source line and title: no summary, a read ring, handled rows dimmed and no amber", () => {
+  const unread = itemEntry({ entry_id: "entry-unread", source_id: "source-a", title: "Unread item" });
+  const read = { ...itemEntry({ entry_id: "entry-read", source_id: "source-a", title: "Read item" }), read: true, summary: "A summary of the read item" };
+  const ignored = { ...itemEntry({ entry_id: "entry-ignored", source_id: "source-a", title: "Ignored item" }), disposition: "archived" };
+  const html = drawFeed({ surface: "workbench", model: model({ sources: [source({ source_id: "source-a" })], entries: [unread, read, ignored] }) });
+  const row = (id: string) => { const start = html.lastIndexOf("<button", html.indexOf(`data-feed-entry-id="${id}"`)); return html.slice(start, html.indexOf("</button>", start)); };
+  for (const id of ["entry-unread", "entry-read", "entry-ignored"]) {
+    assert.doesNotMatch(row(id), /feed-entry-preview|feed-entry-foot/, `${id}: the summary is the reader's, not the closed row's`);
+    assert.match(row(id), /<span class="feed-entry-meta">[\s\S]*class="mw-entry-source"[\s\S]*<time /, `${id}: the state sits on the source line`);
+  }
+  assert.doesNotMatch(html, /没有附加摘要|A summary of the read item<\/span>/);
+  assert.match(row("entry-unread"), /class="mw-status mw-status--quiet mw-status--plain mw-entry-status feed-entry-read"[\s\S]*data-mw-state="unread"/);
+  assert.match(row("entry-read"), /data-mw-state="read"/);
+  assert.doesNotMatch(row("entry-unread") + row("entry-read"), /data-dimmed/);
+  assert.match(row("entry-ignored"), /^<button[^>]*data-dimmed/);
+  assert.doesNotMatch(html, /mw-status--attention/, "nothing in a list of messages is the person's turn");
+  // The tab names the page: the column opens on its source menu, and the list keeps clear of the platform's stage-list rules.
+  assert.doesNotMatch(html, /<h1>Feed<\/h1>/);
+  assert.doesNotMatch(html, /plugin-stage-list|plugin-stage-chrome/);
+});
+
+test("91B-2 the Feed reader is one page on the reading measure, and every visible choice is the platform's select", () => {
+  const reader = drawFeed({ surface: "persisted-detail", model: persistedDetail({ summary: "The lead" }) });
+  assert.match(reader, /^<article class="feed-reader" data-feed-detail="item-1"/);
+  assert.doesNotMatch(reader, /mw-detail|mw-detail-kicker/, "no shared detail card and no kicker repeating the bar and the footer");
+  assert.match(reader, /<header class="feed-reader-head"><h1>[^<]+<\/h1><p>The lead<\/p>/);
+  assert.match(reader, /data-destination-state="feed"/);
+  const pages = drawFeed({ surface: "workbench", model: model({ sources: [source({ source_id: "source-a" })] }) })
+    + drawFeed({ surface: "source-workbench", model: model({ sources: [source({ source_id: "source-a" })] }) });
+  const selects = [...pages.matchAll(/<select\b[^>]*>/g)].map(match => match[0]);
+  assert.ok(selects.length > 0);
+  for (const select of selects) {
+    if (/\bhidden\b/.test(select)) assert.match(select, /aria-hidden="true"/, "a hidden select only holds a value for its menu");
+    else assert.match(select, /class="mw-select"/);
+  }
+  assert.doesNotMatch(pages, /\d+ min<\/option>/, "a frequency is said in the person's language");
+});
+
+test("91B-2 a source's settings read the same in the Feed page's panel and on the source's own page: four titled parts, one save, frequencies in words", () => {
+  const scheduled = source({ schedule: { mode: "interval", enabled: true, interval_minutes: 360, next_pull_at: null }, item_count: 4, ignored_count: 2 });
+  const panel = taskConfigPanel(drawFeed({ surface: "workbench", model: model({ sources: [scheduled] }) }), "source-a");
+  const page = drawFeed({ surface: "source-workbench", model: model({ sources: [scheduled] }) });
+  const titles = (html: string) => [...html.matchAll(/<header class="mw-settings-section__head"><h2[^>]*>([^<]+)<\/h2>/g)].map(match => match[1]);
+  assert.deepEqual(titles(panel), ["来源资料", "拉取计划", "运行", "移除来源"]);
+  assert.deepEqual(titles(page), ["来源资料", "拉取计划", "运行", "移除来源", "最近来自这个来源"], "the page adds what the source brought in lately");
+  // The settings, without the rule page and the add flow that share the panel and are hidden while the settings show.
+  const settingsOf = (html: string) => html.slice(html.indexOf('<div class="feed-source-settings"'), html.includes('data-feed-config-section="rules"') ? html.indexOf('data-feed-config-section="rules"') : html.length);
+  for (const html of [panel, page]) {
+    assert.equal(settingsOf(html).match(/mw-btn--primary/g)?.length, 1, "one primary on the screen: the one save");
+    assert.match(html, /<button class="mw-btn mw-btn--primary" type="button" data-source-config-save data-source-id="source-a" disabled>保存来源设置<\/button>/);
+    assert.doesNotMatch(html, /data-source-schedule-save|data-source-detail-tab|data-feed-config-submit/, "no second save and no tabs");
+    const frequency = html.slice(html.indexOf("<select class=\"mw-select\" data-source-schedule-frequency"), html.indexOf("</select>", html.indexOf("data-source-schedule-frequency")));
+    assert.deepEqual([...frequency.matchAll(/<option value="([^"]+)"( selected)?>([^<]+)</g)].map(match => `${match[1]}${match[2] ? "*" : ""}:${match[3]}`),
+      ["manual:手动拉取", "15:每 15 分钟", "30:每 30 分钟", "60:每小时", "360*:每 6 小时", "720:每 12 小时", "1440:每天"]);
+    assert.match(html, /收到 4 条消息，其中 2 条已忽略/, "the count says it includes the ignored messages the list leaves out");
+    assert.ok(html.indexOf("data-source-runtime-action=\"sync\"") < html.indexOf("data-source-delete="), "removing comes last");
+    assert.match(html, /class="mw-btn mw-btn--danger" type="button" data-source-delete="delete_local_history"/);
+  }
+  // A source an Agent set to another interval keeps it, said in words.
+  const odd = drawFeed({ surface: "source-workbench", model: model({ sources: [source({ schedule: { mode: "interval", enabled: true, interval_minutes: 2880, next_pull_at: null } })] }) });
+  assert.match(odd, /<option value="2880" selected>每 2 天<\/option>/);
+  const english = drawFeed({ surface: "source-workbench", model: model({ sources: [scheduled] }) }, "en");
+  assert.match(english, /<option value="15">Every 15 minutes<\/option><option value="30">Every 30 minutes<\/option><option value="60">Hourly<\/option><option value="360" selected>Every 6 hours<\/option>/);
 });
 
 test("Feed with nothing to show says so: no sources, or a source with no messages, never fabricated rows", () => {

@@ -35,7 +35,7 @@ const view = (over: Partial<AgentRunView> = {}): AgentRunView => ({
   turns: [{ turn_id: "t1", kind: "user", text: "模型收到的整段材料", at: null }, { turn_id: "t2", kind: "assistant", text: "先看 **登录**", at: null }], activity: [], ...over,
 });
 type Step = AgentRunView["activity"][number];
-const step = (call_id: string, state: Step["state"], more: Partial<Step> = {}) => ({ call_id, name: "run-command", target: "node check.mjs", state, summary: "", at: null, ...more }) as Step;
+const step = (call_id: string, state: Step["state"], more: Partial<Step> = {}) => ({ call_id, name: "run-command", activity_kind: "command" as const, target: "node check.mjs", state, summary: "", at: null, ...more }) as Step;
 const held = { ...view(), ...({ round: { request: "修登录", origin_task: "修登录" }, cards: [{ card_id: "c1" }], next_steps: { steps: [] }, code_revision: "abc", retry_wait: { until: "x" },
   awaiting_input: [{ pending_id: "q1", pending_revision: 1, view: { question: "问" } }] } as object) } as Partial<RunView> as RunView;
 

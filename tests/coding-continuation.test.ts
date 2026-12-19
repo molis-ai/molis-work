@@ -11,7 +11,7 @@ const run = (over: Partial<AgentRunView> & { task?: string } = {}) => ({
   frozen: { role_id: "builder" }, turns: [{ turn_id: "u1", kind: "user", text: over.task ?? "修好 streaks 的边界", at: null }],
   activity: [
     { call_id: "c1", name: "read", target: "src/streaks.ts", state: "completed", summary: "", at: null },
-    { call_id: "c2", name: "run-command", target: "npm test", state: "completed", summary: "", at: null },
+    { call_id: "c2", name: "run-command", activity_kind: "command", target: "npm test", state: "completed", summary: "", at: null },
     { call_id: "c3", name: "edit", target: "test/streaks.test.ts", state: "started", summary: "", at: null },
   ],
   command_outputs: [{ call_id: "c2", run_id: "r" }], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [],
@@ -132,7 +132,7 @@ test("并行和协作轮次也能一键继续：列出上一轮子任务的状�
     task: "子任务 A：新增 src/export-json.ts 和测试", continuation_task: { status: "available", text: "子任务 A：新增 src/export-json.ts 和测试" }, state: "completed", result: "两个文件已写好，5/5 通过", workspace_path: "/w/writer-08b7", ...over });
   const next = codingContinuation({ number: 3, run: run({ phase: "failed", stop_reason: "MODEL_NETWORK_FAILED: fetch failed", frozen: { role_id: "writers" } as never }), reviews: [], commands: [],
     subagents: [
-      child({ activity: [{ call_id: "w1", name: "write", target: "src/export-json.ts", state: "completed" }, { call_id: "w2", name: "write", target: "test/export-json.test.ts", state: "completed" }] }),
+      child({ activity: [{ call_id: "w1", name: "write", activity_kind: "file-change", target: "src/export-json.ts", state: "completed" }, { call_id: "w2", name: "write", activity_kind: "file-change", target: "test/export-json.test.ts", state: "completed" }] }),
       child({ subagent_id: "b", task: "子任务 B：新增 src/weekly-rate.ts", continuation_task: { status: "available", text: "子任务 B：新增 src/weekly-rate.ts" }, state: "failed", result: null, error: "TOOL_FAILED", workspace_path: "/w/writer-d7ca" }),
     ] as never });
   assert.equal(next.intent, "parallel", "并行轮次按并行继续");

@@ -4,6 +4,8 @@
 
 主区、来源详情和消息阅读器由 `src/browser/factory.ts` 在各自的隔离框内挂载。页面从 `host.view.initial` 和 `host.view.readData` 取得当前项目的数据，列表、历史、消息材料以各自的游标继续。工作台目录按消息 ID 定位文章。主视图在来源菜单里切换订阅，来源详情使用 `source-workbench`。连接只能使用该次读取的服务和记录组合，跨页阅读只返回展示字段。
 
+列表与阅读页并排，窄窗格一次显示一侧。收起的行只写来源行（来源、已读状态环或去向、时间）和标题，摘要留给阅读页；打开即标为已读，行上的状态环随即转为已读。已有去向（已保存、已转为目标、已加入 Inbox、已忽略）的行带 `data-dimmed`。阅读页按平台阅读版心（`--measure-reading`）排在页面上，不另加卡片。「忽略」立即生效，撤销在工作台提示里（`host.showToast`）；只对仅留在 Feed 的消息给撤销，因为恢复只回到 Feed。在不显示已忽略的视图里，这一行原地离开、邻行补位（`molisReflow`），键盘落到接替的行。搜索在输入停顿 250ms 后读取。
+
 包名：`@molis-ai/molis-work-plugin-feed`。工作区内部包，通过仓库构建和 Host 装配使用。
 
 ## 一次典型调用
@@ -132,7 +134,7 @@ node scripts/run-tests.mjs tests/feed-native-plugin.test.ts tests/feed-goal-prom
 
 来源用哪个账号是本人在平台上按来源绑定的（`connectors.plugin_slot.record.bind`，槽即服务、记录即来源；T-121），Feed 不在来源配置里写连接 id、凭据引用或 token 引用；换账号是先断开（`feed.sources.disconnect`，清游标并释放绑定）再选。新建账号来源时，`feed.sources.add_account` 读取 Home 目录中登记的 `kind: "source"` 集成，包括外装集成。服务号对应账号槽，集成号指定拉取驱动。新建来源后由本人选择账号。连接的使用位置由平台的 `connectors.plugin_slot.usages` 报，Feed 不另报。
 
-Feed 主区声明通用 `data-frame-assets-input` / `data-frame-assets-next-input`，使冷启动内容选择器经 owner 的分页舞台读取全部元数据（包含归档），而普通列表继续使用当前筛选；不把完整正文、材料或全量元数据塞回页面快照。
+Feed 视图在 Manifest 声明 `stage_data.frame_assets` 并由舞台查询按 `UiStageProjection.frame_assets` 返回分页元数据，使冷启动内容选择器经 owner 的分页舞台读取全部元数据（包含归档），而普通列表继续使用当前筛选；不把完整正文、材料或全量元数据塞回页面快照。
 
 需要发请求的无账号来源由服务声明 `setup`。Feed 经 `services.sourcePull.connector` 取目录、校验配置、发起拉取。正文引用先写运行，再登记持有。手动同步每次重新拉取，已收内容不重复添加。定时同步按计划时间识别同一次拉取，已完成的直接返回结果。中断后，下次拉取前核对保留引用，回收多余正文后重新取数。暂停、改配置、删除、取消或提供方撤回后不得追加结果。
 

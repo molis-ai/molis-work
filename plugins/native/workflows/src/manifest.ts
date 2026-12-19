@@ -22,7 +22,7 @@ export const workflowsManifest: PluginManifest = {
   summary: "Connect plugins into a workflow and complete one step at a time.", summary_text: { key: "workflows.directory.summary" },
   market: { category: "automate" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
     { permission: "artifact:write", reason: "将所选内容固定为可发布的版本", reason_text: { key: "workflows.permission.artifact-write.reason" } },
     { permission: "storage:private", reason: "在本机保存工作流程和每次运行的进度", reason_text: { key: "workflows.permission.storage-private.reason" } },

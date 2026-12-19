@@ -14,7 +14,7 @@ export const zh = pageTextForPacks("zh", chinesePagePacks("schedule"));
  */
 export function mountScheduleClient(root: unknown, overrides: Record<string, unknown> = {}) {
   const request = pageRequest({ fetch: (input, init) => globalThis.fetch(input, init as RequestInit), origin: "http://schedule.test", token: () => "t", newKey: () => "k-0000001", readText: zh });
-  const context = createContext({ document: Object.assign(document, { documentElement: {} }), sessionStorage, window: {}, molisWorkRequest: request });
+  const context = createContext({ document: Object.assign(document, { documentElement: {} }), FormData: globalThis.FormData, sessionStorage, window: {}, molisWorkRequest: request });
   runInContext(pageTextScript("zh", "schedule"), context);
   const mount = runInContext(pageClientScript("schedule"), context);
   mount({
@@ -33,7 +33,16 @@ function frame(root: unknown, input: Partial<ScheduleListPage> | null = {}) {
     route: (path: string) => "/projects/p1" + path,
     mountPluginClient(node: unknown) {
       assert.equal(node, root);
-      return { signal: new AbortController().signal, alive: true, own() {} };
+      const controller = new AbortController();
+      return {
+        signal: controller.signal,
+        alive: true,
+        own() {},
+        fetch: (input: string, init: RequestInit) => globalThis.fetch(input, { ...init, signal: init.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal }),
+        assertCurrent(signal?: AbortSignal) {
+          if (controller.signal.aborted || signal?.aborted) throw new DOMException("View closed", "AbortError");
+        },
+      };
     },
     view: { initial, readData: async () => initial },
   };

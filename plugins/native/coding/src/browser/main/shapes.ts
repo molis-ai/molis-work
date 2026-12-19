@@ -3,6 +3,7 @@ import type { SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { KeptImage } from "./images.js";
 import type {
+  AgentActivityKind,
   AgentFrozenSkill,
   AgentMaterialChecklistItem,
   AgentMaterialDeliveryMode,
@@ -83,6 +84,7 @@ export interface TurnView {
 export interface ActivityView {
   readonly call_id: string;
   readonly name: string;
+  readonly activity_kind?: AgentActivityKind;
   readonly target: string;
   readonly state: string;
   readonly sequence?: number;

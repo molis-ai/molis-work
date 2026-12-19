@@ -55,7 +55,7 @@ export const goalsManifest: PluginManifest = {
   summary: "Set goals, propose steps, track progress and link source materials and deliverables. The person decides which proposals to accept.", summary_text: { key: "goals.directory.summary" },
   market: { category: "plan" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   // Every permission is required and written out here. The first four are what its actions ask of the caller
   // (`actionPermissionDeclarations` over `GOALS_ACTIONS`, which `tests/goals-project-database.test.ts` holds
   // this list to); the rest are what Goals asks of the platform's services: its own tables, the journal, Attention, the Context Ledger,

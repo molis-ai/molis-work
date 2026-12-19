@@ -239,6 +239,51 @@ test("a split stands in the top strip: each pane's tabs over its own sheet, clea
   await b.waitFor("document.querySelectorAll('[data-tab-pane][data-at-top]').length === 1");
 });
 
+test("the project home opened beside the work comes back after a reload, with every tab and the split", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.plugin(TODO);
+  await b.plugin(PAGES);
+  await b.click("[data-directory-toggle]");
+  await b.settle();
+  // A lone pane's tabs stand in the title bar; side by side, each pane has its own strip.
+  const read = () => b.evaluate<{ tabs: string[]; shown: string[] }[]>(`[...document.querySelectorAll('[data-tab-pane]')].map(pane => ({
+    tabs: [...document.querySelectorAll('[data-titlebar-tabs][data-chrome-pane="' + pane.dataset.tabPane + '"] [data-tab-id], [data-tab-pane="' + pane.dataset.tabPane + '"] [data-tab-strip] [data-tab-id]')].map(tab => tab.dataset.tabId),
+    shown: [...pane.querySelectorAll('[data-tab-pane-body] > [data-work-surface]')].filter(node => node.getClientRects().length).map(node => node.dataset.workSurface),
+  }))`);
+  const [before] = await read();
+  assert.ok(before!.tabs.length >= 2, `two plugins are open: ${before!.tabs}`);
+  const home = await b.box('[data-directory-list] [data-directory-place="home"]');
+  for (const type of ["mousePressed", "mouseReleased"]) await b.command("Input.dispatchMouseEvent", { type, x: home.left + home.width / 2, y: home.top + home.height / 2, button: "left", clickCount: 1, modifiers: 1 }, b.sessionId);
+  await b.waitFor("document.querySelectorAll('[data-tab-pane]').length === 2");
+  await b.settle();
+  const beside = [before!, { tabs: [], shown: ["home"] }];
+  assert.deepEqual(await read(), beside, "the work keeps its tabs, and the home stands beside it with none");
+  await b.reloadPage();
+  await b.waitFor("document.querySelector('[data-tab-pane]')");
+  await b.settle();
+  assert.deepEqual(await read(), beside);
+});
+
+test("a plugin's page opening the project home with an id leaves no home tab, so a reload keeps the tabs", sandboxTimeout, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
+  if (!b) return;
+  b.observePageClient(TODO, "window.uiForTest = host;");
+  const child = await pluginFrameBrowser(t, b, TODO);
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${TODO}` }, b.sessionId));
+  await child.waitFor("window.uiForTest");
+  // At the home the title bar steps aside, so its tabs are read whether they show or not.
+  const tabs = () => b.evaluate<string[]>("[...document.querySelectorAll('[data-titlebar-tabs] [data-tab-id]')].map(tab => tab.dataset.tabId)");
+  const before = await tabs();
+  assert.equal(before.length, 1, "Todo's own tab");
+  await child.evaluate("uiForTest.openItem('home', 'any', 'Any')");
+  await b.waitFor("document.querySelector('[data-tab-home][aria-current]')");
+  assert.deepEqual(await tabs(), before, "the home shows without a tab of its own");
+  await b.reloadPage();
+  await b.waitFor("document.querySelector('[data-tab-pane]')");
+  assert.deepEqual(await tabs(), before);
+});
+
 test("the input is one row while the words fit, and the last line of a page is readable above the bar", sandboxTimeout, async t => {
   const b = await open(t);
   if (!b) return;
@@ -407,4 +452,43 @@ test("at every width the bar's parts keep clear of each other", sandboxTimeout, 
     assert.ok(circles.left >= 0 && last.right <= width && input.bottom <= height, `${width}: inside the window`);
     assert.ok(await b.evaluate("document.documentElement.scrollWidth <= innerWidth"), `${width}: nothing scrolls sideways`);
   }
+});
+
+test("an unfocused window delivers molis-work:select-item immediately, and aborted direct toasts do not mark elements failed", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.plugin(PAGES);
+  await b.click("[data-directory-toggle]");
+  await b.row("Entry guide");
+  await b.waitFor("document.title.startsWith('Entry guide')");
+  const pages = await pluginFrameBrowser(t, b, PAGES);
+  await pages.waitFor("document.querySelector('.ProseMirror')?.textContent.startsWith('Paragraph 1')");
+
+  // Simulate an unfocused top-level browser window: frame.focus() still makes document.activeElement === frame,
+  // while document.hasFocus() is false in both parent and child.
+  const thanksId = await b.evaluate<string>("document.querySelector('[data-directory-list] button[title=\"Thanks\"]')?.dataset.directoryRow || ''");
+  assert.ok(thanksId, "directory lists Thanks item id");
+  await b.evaluate("document.activeElement?.blur?.(); Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false });");
+  await pages.evaluate("Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false });");
+
+  await b.evaluate(`document.querySelector('[data-tab-panes] [data-work-surface="${PAGES}"]').dispatchEvent(new CustomEvent('molis-work:select-item', { detail: { itemId: ${JSON.stringify(thanksId)}, intent: 'open' } }))`);
+  assert.equal(await b.evaluate(`document.activeElement === document.querySelector('[data-tab-panes] [data-work-surface="${PAGES}"] iframe')`), true, "focus handoff branch ran on unfocused window");
+  await pages.waitFor("document.querySelector('[data-pages-title]')?.value === 'Thanks'");
+
+  // Direct molisWorkRequest.toast calls inside the frame ignore AbortError without setting data-mw-state="failed".
+  const toastStates = await pages.evaluate<{ afterAbort: { state: string | null; errorClass: boolean }; afterError: { state: string | null; errorClass: boolean } }>(`(() => {
+    const el = document.createElement('div');
+    document.body.append(el);
+    try {
+      molisWorkRequest.toast(el, new DOMException('cancelled', 'AbortError'));
+      const afterAbort = { state: el.getAttribute('data-mw-state'), errorClass: el.classList.contains('is-error') };
+      molisWorkRequest.toast(el, new Error('boom'));
+      const afterError = { state: el.getAttribute('data-mw-state'), errorClass: el.classList.contains('is-error') };
+      return { afterAbort, afterError };
+    } finally {
+      el.remove();
+    }
+  })()`);
+  assert.deepEqual(toastStates.afterAbort, { state: null, errorClass: false });
+  assert.deepEqual(toastStates.afterError, { state: "failed", errorClass: true });
 });

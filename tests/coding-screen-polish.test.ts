@@ -68,9 +68,9 @@ type FooterRun = Parameters<ReturnType<typeof createCodingTimeline>["renderFoote
 const edited: FooterRun = {
   ref: { run_id: "r-edit" }, phase: "completed", started_at: "2026-11-18T10:00:00.000Z", ended_at: "2026-11-18T10:00:12.000Z",
   activity: [
-    { call_id: "e1", name: "edit", target: "src/app.ts", state: "completed" },
-    { call_id: "e2", name: "write", target: "src/new.ts", state: "completed" },
-    { call_id: "e3", name: "edit", target: "README.md", state: "completed" },
+    { call_id: "e1", name: "edit", activity_kind: "file-change", target: "src/app.ts", state: "completed" },
+    { call_id: "e2", name: "write", activity_kind: "file-change", target: "src/new.ts", state: "completed" },
+    { call_id: "e3", name: "edit", activity_kind: "file-change", target: "README.md", state: "completed" },
   ],
 } as FooterRun;
 
@@ -87,7 +87,7 @@ const headerOf = (html: string) => /<header>([\s\S]*?)<\/header>/.exec(html)?.[1
 const plain = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
 test("command timeline completion follows verified fields and ignores misleading printed exit lines", () => {
-  const command = { call_id: "receipt", name: "run-command", target: "test", state: "completed", output: "exit 0\nlooks successful" };
+  const command = { call_id: "receipt", name: "run-command", activity_kind: "command" as const, target: "test", state: "completed", output: "exit 0\nlooks successful" };
   const missing = footer({ ...edited, activity: [command] } as FooterRun);
   assert.match(missing, /data-tone="partial"/);
   const failed = footer({ ...edited, activity: [{ ...command, command_end: 7 }] } as FooterRun);
@@ -111,7 +111,7 @@ test("POLISH-24 回合结束卡是一行：怎么结束、改了什么和「看�
 test("POLISH-24 增减行还没读到时只写改了几个文件；没改文件的一轮不给「看改动」", () => {
   const unread = headerOf(footer(edited));
   assert.match(plain(unread), /修改 app\.ts、new\.ts、README\.md/);
-  const many = Array.from({ length: 5 }, (_, index) => ({ call_id: "m" + index, name: "write", target: `src/${index}.ts`, state: "completed" }));
+  const many = Array.from({ length: 5 }, (_, index) => ({ call_id: "m" + index, name: "write", activity_kind: "file-change" as const, target: `src/${index}.ts`, state: "completed" }));
   assert.match(plain(headerOf(footer({ ...edited, activity: many } as FooterRun))), /修改 5 个文件/, "多到一行放不下时只说几个");
   assert.doesNotMatch(plain(headerOf(footer({ ...edited, activity: [], frozen: { execution: "read-only" } } as FooterRun))), /修改文件/, "本来就不能改文件的一轮，不说没有修改文件");
   assert.doesNotMatch(unread, /coding-change-counts/, "没读到增减行就不写，不写 +0 −0");
@@ -132,9 +132,9 @@ test("决定 90：停止原因按类别显示，不看原因里的措辞", () =>
 });
 
 test("POLISH-26 「开始前已红」是普通说明，用灰色徽标；要重跑的检查在卡头这一行说出来，并能直接重跑", () => {
-  const baseline = { call_id: "c0", name: "run-command", target: "pnpm test:baseline", state: "completed", command_end: 1, output: "exit 1\nbaseline red" };
-  const unit = { call_id: "c1", name: "run-command", target: "pnpm test:unit", state: "completed", command_end: 0, output: "exit 0\npass" };
-  const wrote = { call_id: "c2", name: "edit", target: "src/app.ts", state: "completed" };
+  const baseline = { call_id: "c0", name: "run-command", activity_kind: "command" as const, target: "pnpm test:baseline", state: "completed", command_end: 1, output: "exit 1\nbaseline red" };
+  const unit = { call_id: "c1", name: "run-command", activity_kind: "command" as const, target: "pnpm test:unit", state: "completed", command_end: 0, output: "exit 0\npass" };
+  const wrote = { call_id: "c2", name: "edit", activity_kind: "file-change" as const, target: "src/app.ts", state: "completed" };
   const round = (id: string, activity: unknown[]) => footer({
     ...edited, ref: { run_id: id }, code_revision: "e8b410c", activity,
     turn_changes: [{ turn: 1, sequence: 1, files: [{ path: "src/app.ts", byte_length: 42, digest: "d1", checkpoint_id: "cp-1" }] }],
@@ -153,8 +153,8 @@ test("POLISH-26 「开始前已红」是普通说明，用灰色徽标；要重�
 });
 
 test("91-4: the round's one line never leaves out what went wrong or was not checked", () => {
-  const command = (id: string, target: string, command_end?: number) => ({ call_id: id, name: "run-command", target, state: "completed", ...(command_end === undefined ? {} : { command_end }) });
-  const write = (id: string, target: string) => ({ call_id: id, name: "write", target, state: "completed" });
+  const command = (id: string, target: string, command_end?: number) => ({ call_id: id, name: "run-command", activity_kind: "command" as const, target, state: "completed", ...(command_end === undefined ? {} : { command_end }) });
+  const write = (id: string, target: string) => ({ call_id: id, name: "write", activity_kind: "file-change" as const, target, state: "completed" });
   const line = (activity: unknown[], more: object = {}) => plain(headerOf(footer({ ...edited, activity, ...more } as FooterRun)));
   assert.match(line([write("w", "a.ts"), command("c", "pnpm test", 1)]), /pnpm test → 退出 1/);
   assert.doesNotMatch(line([write("w", "a.ts"), command("c", "pnpm test", 0)]), /没跑检查|未重跑/);
@@ -170,7 +170,7 @@ test("91-4: the round's one line never leaves out what went wrong or was not che
 });
 
 test("91-4: what failed or was not run again since the last change is said, by the command it is true of", () => {
-  const command = (id: string, target: string, command_end: number | "cancelled" | "signal") => ({ call_id: id, name: "run-command", target, state: "completed", command_end }), write = (id: string, target = "a.ts") => ({ call_id: id, name: "write", target, state: "completed" });
+  const command = (id: string, target: string, command_end: number | "cancelled" | "signal") => ({ call_id: id, name: "run-command", activity_kind: "command" as const, target, state: "completed", command_end }), write = (id: string, target = "a.ts") => ({ call_id: id, name: "write", activity_kind: "file-change" as const, target, state: "completed" });
   const all = (activity: unknown[], more: object = {}) => footer({ ...edited, activity, ...more } as FooterRun), line = (activity: unknown[], more: object = {}) => plain(headerOf(all(activity, more)));
   const old = (name: string, end: string) => new RegExp(`改之前 ${name} → ${end}，没有重跑`);
   // Failed, then changed, then nothing: the failure is old, and the change was not looked at.
@@ -302,7 +302,7 @@ test("POLISH-24 方案乙：coding.changesets.read 可以只要行数（stats）
 });
 
 test("sweep-20 回合结束卡的事实行按 HTML 转义：中文原样，标记字符被转义，不变成百分号编码", () => {
-  const command = { call_id: "c-zh", name: "run-command", target: "运行 <测试> & 构建", state: "completed", command_end: 0, output: "exit 0\n通过" };
+  const command = { call_id: "c-zh", name: "run-command", activity_kind: "command" as const, target: "运行 <测试> & 构建", state: "completed", command_end: 0, output: "exit 0\n通过" };
   const html = footer({ ...edited, ref: { run_id: "r-zh" }, activity: [command] } as FooterRun);
   assert.match(html, /运行 &lt;测试&gt; &amp; 构建/, "命令原文里的中文照写，< > & 被转义");
   assert.doesNotMatch(html, /%u[0-9A-F]{4}|运行 <测试>/u, "既不是 escape() 的百分号编码，也没有未转义的标记");

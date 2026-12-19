@@ -1,3 +1,4 @@
+import { clock, syncClock } from "./clock.js";
 import { required, showFailure, showMessage } from "./dom.js";
 import type { SchedulePage } from "./page.js";
 import { post, read } from "./request.js";
@@ -31,13 +32,14 @@ function hint(page: SchedulePage): number {
 
 /** Asks what is not set up yet and says it in the form, unless a later opening has taken its place. A failed read says nothing. */
 function readHints(page: SchedulePage, opening: number): Promise<void> {
-  return read<Readiness>(page.host, "/readiness").then(ready => { if (opening === page.hinting) showHints(page, ready); }).catch(() => undefined);
+  return read<Readiness>(page.host, "/readiness", undefined, page.scope).then(ready => { if (opening === page.hinting) showHints(page, ready); }).catch(() => undefined);
 }
 
 /** The form for a new task or an edit. */
 function open(page: SchedulePage, editing: string): void {
   const { workbench } = page;
   page.editingTaskId = editing;
+  syncClock(field(page.form, "time") as HTMLInputElement);
   const heading = workbench.querySelector("[data-schedule-form-title]");
   if (heading) heading.textContent = editing ? uiText.text("schedule.form.edit-title") : uiText.text("schedule.action.new");
   setCreating(page, false);
@@ -83,9 +85,20 @@ function openNew(page: SchedulePage): void {
   field(page.form, "title").focus();
 }
 
+/** The daily time as it is sent (`930` reads `09:30`); one that is not a time of day is said on the box, in the page's words. */
+function settleTime(form: HTMLFormElement): void {
+  const box = field(form, "time") as HTMLInputElement, time = clock(box.value);
+  if (box.disabled) return;
+  if (time) box.value = time;
+  box.setCustomValidity(time ? "" : uiText.text("schedule.error.time-of-day"));
+  syncClock(box);
+}
+
 async function submit(page: SchedulePage): Promise<void> {
   const { form, host } = page;
-  if (page.creating || !form.reportValidity()) return;
+  if (page.creating) return;
+  settleTime(form);
+  if (!form.reportValidity()) return;
   const data = new FormData(form), editing = page.editingTaskId;
   setCreating(page, true);
   showMessage(page.errorEl, "");
@@ -95,9 +108,11 @@ async function submit(page: SchedulePage): Promise<void> {
       instructions: String(data.get("instructions") ?? ""),
       time: String(data.get("time") ?? ""),
       notify_important: data.get("notify_important") === "on",
-    }, uiText.text("schedule.error.save"));
-    form.reset();
-    await refreshStage(page, result.task.task_id, "task");
+    }, uiText.text("schedule.error.save"), page.scope);
+    if (await refreshStage(page, result.task.task_id, "task")) {
+      form.reset();
+      page.editingTaskId = "";
+    }
   } catch (error) {
     showFailure(page.errorEl, error, uiText.text("schedule.error.create"), { retry: () => void submit(page), retry_save: () => void submit(page), check_result: () => void refreshStage(page) });
   } finally {
@@ -111,11 +126,11 @@ function leave(page: SchedulePage): void {
 }
 
 export function wireForm(page: SchedulePage): void {
-  const { form, pane, workbench } = page;
+  const { form, pane, workbench } = page, { signal } = page.scope;
   // A model set up meanwhile (another pane or tab) takes its hint away from a new-task form that is open; the answer is numbered like an opening.
-  document.addEventListener("molis-work:model-ready", () => { if (!pane.hidden && !page.editingTaskId) void readHints(page, ++page.hinting); }, { signal: page.scope.signal });
-  workbench.querySelector("[data-schedule-new]")?.addEventListener("click", () => openNew(page));
-  workbench.querySelectorAll("[data-schedule-create-close]").forEach(button => button.addEventListener("click", () => leave(page)));
-  form.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); leave(page); } });
-  form.addEventListener("submit", event => { event.preventDefault(); void submit(page); });
+  document.addEventListener("molis-work:model-ready", () => { if (!pane.hidden && !page.editingTaskId) void readHints(page, ++page.hinting); }, { signal });
+  workbench.querySelector("[data-schedule-new]")?.addEventListener("click", () => openNew(page), { signal });
+  workbench.querySelectorAll("[data-schedule-create-close]").forEach(button => button.addEventListener("click", () => leave(page), { signal }));
+  form.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); leave(page); } }, { signal });
+  form.addEventListener("submit", event => { event.preventDefault(); void submit(page); }, { signal });
 }

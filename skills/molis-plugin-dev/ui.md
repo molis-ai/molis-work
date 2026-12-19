@@ -48,7 +48,7 @@ Keep the main view usable with the directory closed. Use `renderSelectionBar` fo
 
 The workbench has one directory on its left. It lists only the plugins whose pages are in front and draws every plugin's rows the same way, so a plugin never renders it. Declare a read-only query with `defineDirectoryListAction` and answer it with `bindDirectoryListHandler`: sections of rows in your own order, each row with the object's ID and title. Mark a row `state: "waiting"` or `"running"` only when you know it. Use `opens: "collection"` for a row that opens a collection. Declare nothing when there is nothing useful to list. See the [example](../../docs/platform/PLUGIN-DEVELOPMENT.md#workbench-directory).
 
-For a collection, pass the main surface ID and `intent: "open"` to `host.openView`. To open an independent item owned by this plugin, call `host.openItem(host.pluginId, item.id, item.title)`. The plugin ID and the surface ID serve different purposes. Let the host choose the pane. The directory only provides navigation. An artifact can stay private. Publishing requires both the artifact type in `artifacts.produces` and a `push.kinds` entry. For JSON objects, [definePublishedKind](elements.md#example-a-note-with-an-editable-copy) supplies both declarations and the actions.
+For a collection, pass the main surface ID and `intent: "open"` to `host.openView`. To open an independent item owned by this plugin, call `host.openItem(host.pluginId, item.id, item.title)`. The plugin ID and the surface ID serve different purposes. Let the host choose the pane. Set optional `kind` on each publishable `DirectoryListRow` (matching `push.kinds`) so the personal-space directory offers the pick-for-publish control alongside navigation; an artifact can stay private, and publishing authority still requires `artifacts.produces`, `push.kinds`, and grants. For JSON objects, [definePublishedKind](elements.md#example-a-note-with-an-editable-copy) supplies both declarations and the actions.
 
 ## Object presentation
 
@@ -97,6 +97,26 @@ Show a failure with `molisWorkRequest.show(target, error, fallback, steps)` (or 
 Call the returned `close()` before replacing the target or removing the slot. This also keeps a late failure from replacing the next view. If the current target cannot open, show the error in that slot and keep the surrounding page usable.
 
 For a host control, keep using `host.packageInstall(place, { bundle }, { signal })`, `host.connectionNeed(place, target, { signal })`, `host.view.surfaceSlot(place, { slot_id, subjects })` for a declared slot, or `host.reviews.show(place, query, { signal })`. Leave the element empty. The host tracks its position, draws the controls and handles confirmation. No measurement loop or synthetic click is needed. Abort the request or dispose the slot when finished. A cancellation or an unknown outcome must never trigger an automatic resubmission.
+
+To expose read-only items for cross-page picking or reading, declare `stage_data.frame_assets` / `frame_reading`, read authorized blocks via `host.frameAssets.readBlock`, and paint them with `renderFrameReading` from `@molis-ai/molis-work-plugin-sdk/rich-text` (never hand-render untrusted HTML). For citation hover/pinned previews, reuse `sourcePreviews` and `linkSource` from `@molis-ai/molis-work-plugin-sdk/ui`.
+
+## Show where something went
+
+When something leaves one place for another, the workbench shows it going there. You write nothing for moves through the platform: placing or converting an object, `openBeside`, `openBehind`, `molis:side-open`, handing material to the Assistant, the Shelf, a matter. They fly from the card the person pressed once the platform confirms the change. Mark what counts as one card with `data-mw-transfer-source`; add `data-mw-transfer-title` when its first words are not its name.
+
+Use `host.transfer` only for a move the platform does not make for you: your own write that puts an item in another plugin, a result bound to a plugin downstream, your own composer taking something in, a card crossing your board.
+
+```js
+const { item } = await host.invokeAction({ capability_id: "com.example.notes.notes.file" }, { id });
+// Only after the write succeeded; never for a failure or a cancel.
+host.transfer.send({ from: card, to: { kind: "plugin", plugin_id: item.plugin_id } });
+// Something came in: from a place in the workbench to an element of this page.
+host.transfer.pull({ from: { kind: "shelf" }, to: composer, snapshot: { title: item.title } });
+// A precise place others may land on (`anchor_id: "inbox"`); release it with the element.
+host.scope.own(host.transfer.registerAnchor("inbox", column));
+```
+
+It is a picture, never the record: it returns at once, never throws, and shows nothing with reduced motion, in a hidden page or with no such place on screen, so keep saying what happened in your own words. Do not draw flights inside your frame, open a private channel for them, or call it for navigation, paging or refreshes. The shell draws at most four at once, joins repeats into one with a count, and limits each frame to four a second.
 
 ## Side view lifecycle
 

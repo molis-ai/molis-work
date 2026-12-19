@@ -1,3 +1,4 @@
+import { installAnchoredMenu } from "@molis-ai/molis-work-design-system/browser";
 import { questionEditors } from "./question-editors.js";
 import { pendingMessages } from "./pending.js";
 import { folderQuestion } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -25,7 +26,7 @@ interface Options {
   reaskQuestion: (work: AssistantWork, round: Round, question: Question) => Promise<void>;
   showError: (error: unknown) => void;
   reviews: ReturnType<typeof createReview>;
-  adoptView: (id: string, view: View) => boolean;
+  adoptView: (id: string, view: View, surfaceProblem?: boolean) => boolean;
   poll: () => void;
   render: () => void;
   reload: () => Promise<void>;
@@ -352,20 +353,19 @@ export function createConversation({
           changed = drawReply(bubble, round, turn, live && work.state === "running");
           if (sourcesChanged) sources.markers(bubble, round, true);
         } else if (bubble.dataset.text !== turn.text) { bubble.dataset.text = turn.text; bubble.textContent = turn.text; }
-        put(bubble); receipts.line(thread, node, put, turn, round, work.executor.kind);
-        // The Skills this round used, one line under its first reply (SKL-11; POLISH-19: none used, no line); drawn by the Host, opened by the shell's panel.
-        if (kind === "assistant" && !run.length && round.skills_html && !skillsPut) {
-          skillsPut = true;
-          const line = keyed(node, "data-entry", "skills", () => el("div", "assistant-round-skills"));
-          if (line.dataset.html !== round.skills_html) { line.dataset.html = round.skills_html; line.innerHTML = round.skills_html; }
-          put(line);
+        put(bubble);
+        if (kind === "user") {
+          const sent = session.justSent;
+          const fresh = sent?.work === work.work_id && (turn.steer ? turn.steer.key === "send." + sent.request : round.run_id === sent.run);
+          if (fresh || live) bubble.dataset.fresh = "";
+          if (!bubble.hasAttribute("data-fresh")) folds.observe(bubble);
+          const foldKey = "fold:" + entry.key;
+          const more = [...node.children].find((child): child is HTMLElement => child instanceof HTMLElement && child.dataset.entry === foldKey);
+          if (more) put(more);
         }
+        receipts.line(thread, node, put, turn, round, work.executor.kind);
         if (kind === "assistant") {
-          if (round.materials.length) {
-            const list = sources.list(bubble, round, "sources:" + turn.turn_id, live && work.state === "running" && turn === round.turns.at(-1), changed || sourcesChanged);
-            if (list) put(list);
-          }
-          // Copy, and 「…」: a reply that fell short can be kept as a question of the person's own (63-2b), 设置 › 评测 opening on what the round had.
+          // Keep this pair next to its reply even when a skill or a source list follows it.
           const keys = keyed(node, "data-entry", "copy:" + turn.turn_id, () => {
             const row = el("span", "assistant-reply-keys");
             const btnEl = el("button", "assistant-copy mw-btn mw-btn--ghost mw-btn--sm mw-btn--icon-only");
@@ -374,18 +374,22 @@ export function createConversation({
             btnEl.setAttribute("aria-label", btnEl.title);
             btnEl.append(kit.glyph("copy"));
             btnEl.addEventListener("click", () => copyFrom(btnEl, () => sources.copy(bubble)));
-            row.append(btnEl, replyMore(work.scope.project_id, work.work_id, round.run_id, kit.glyph("more")));
+            row.append(btnEl);
+            addReplyMenu(row, work.scope.project_id, work.work_id, round.run_id, kit.glyph("more"));
             return row;
           });
           put(keys);
-        }
-        if (kind === "user") {
-          const sent = session.justSent;
-          const fresh = sent?.work === work.work_id && (turn.steer ? turn.steer.key === "send." + sent.request : round.run_id === sent.run);
-          if (fresh || live) bubble.dataset.fresh = "";
-          if (!bubble.hasAttribute("data-fresh")) folds.observe(bubble);
-          const more = bubble.nextElementSibling;
-          if (more instanceof HTMLElement && more.dataset.entry === "fold:" + entry.key) put(more);
+          // The Skills this round used, one line under its first reply (SKL-11; POLISH-19: none used, no line); drawn by the Host, opened by the shell's panel.
+          if (!run.length && round.skills_html && !skillsPut) {
+            skillsPut = true;
+            const line = keyed(node, "data-entry", "skills", () => el("div", "assistant-round-skills"));
+            if (line.dataset.html !== round.skills_html) { line.dataset.html = round.skills_html; line.innerHTML = round.skills_html; }
+            put(line);
+          }
+          if (round.materials.length) {
+            const list = sources.list(bubble, round, "sources:" + turn.turn_id, live && work.state === "running" && turn === round.turns.at(-1), changed || sourcesChanged);
+            if (list) put(list);
+          }
         }
         if ((kind === "user" || kind === "host") && carried) { put(carried); carried = null; }
       } else if (!process) {
@@ -445,29 +449,31 @@ export function createConversation({
   return { reset, dispose, refreshSources: sources.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack, EXPIRED_IMAGE, fillFor, releaseQuestions, drawn, bindText };
 }
 
-/** The 「…」 under a reply, with 「存成一道题」 in it. Opening it goes to 设置 › 评测 on this reply, in the workbench's settings where it can. */
-function replyMore(projectId: string, workId: string, runId: string, glyph: Element): HTMLElement {
-  const wrap = document.createElement("span"), key = document.createElement("button"), menu = document.createElement("div");
-  wrap.className = "assistant-reply-more";
-  key.type = "button"; key.className = "assistant-copy mw-btn mw-btn--ghost mw-btn--sm mw-btn--icon-only"; key.setAttribute("aria-haspopup", "menu"); key.setAttribute("aria-expanded", "false");
-  key.title = globalThis.t.text("workbench.assistant-dock.more"); key.setAttribute("aria-label", key.title); key.append(glyph);
-  menu.className = "assistant-reply-menu"; menu.setAttribute("role", "menu"); menu.hidden = true;
-  const item = document.createElement("button");
-  item.type = "button"; item.setAttribute("role", "menuitem"); item.textContent = globalThis.t.text("workbench.settings-evaluation.save-as-question");
-  menu.append(item);
-  // A press anywhere else closes it; the page listens only while it is open.
-  const outside = (event: Event) => { if (!wrap.contains(event.target as Node)) set(false); };
-  const set = (open: boolean) => {
-    menu.hidden = !open; key.setAttribute("aria-expanded", String(open));
-    if (open) { document.addEventListener("pointerdown", outside, true); item.focus(); } else document.removeEventListener("pointerdown", outside, true);
-  };
-  key.addEventListener("click", () => set(menu.hidden));
-  menu.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.preventDefault(); set(false); key.focus(); } });
+/** Save this reply as an evaluation question. The anchored menu owns placement, focus and dismissal. */
+function addReplyMenu(row: HTMLElement, projectId: string, workId: string, runId: string, glyph: Element) {
+  const key = el("button", "assistant-reply-more mw-btn mw-btn--ghost mw-btn--sm mw-btn--icon-only");
+  const menu = el("div", "mw-menu mw-anchored-menu assistant-reply-menu");
+  menu.id = crypto.randomUUID();
+  menu.popover = "auto";
+  menu.setAttribute("role", "menu");
+  key.type = "button";
+  key.title = globalThis.t.text("workbench.assistant-dock.more");
+  key.setAttribute("aria-label", key.title);
+  key.setAttribute("aria-haspopup", "menu");
+  key.setAttribute("aria-expanded", "false");
+  key.dataset.anchoredMenu = "";
+  key.setAttribute("popovertarget", menu.id);
+  key.append(glyph);
+  key.addEventListener("click", installAnchoredMenu, { once: true });
+  // Let the browser dismiss the menu without also dismissing the conversation.
+  menu.addEventListener("keydown", event => { if (event.key === "Escape") event.stopPropagation(); });
+  const item = el("button", "mw-menu__item", globalThis.t.text("workbench.settings-evaluation.save-as-question"));
+  item.type = "button";
+  item.setAttribute("role", "menuitem");
   item.addEventListener("click", () => {
-    set(false);
     const href = new URL("/settings/evaluation?draft=" + encodeURIComponent([projectId, workId, runId].join(":")), location.origin).href;
     if (document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: { href }, cancelable: true }))) location.assign(href);
   });
-  wrap.append(key, menu);
-  return wrap;
+  menu.append(item);
+  row.append(key, menu);
 }

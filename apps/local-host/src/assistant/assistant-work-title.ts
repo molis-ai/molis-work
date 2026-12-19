@@ -3,10 +3,11 @@ import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-p
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
-import { checkText } from "./assistant-service-shared.js";
+import { checkText, workPartition } from "./assistant-service-shared.js";
 import { ASSISTANT_WORK_TITLE } from "../agent-definitions/system-prompts.js";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
+import { hostTextOrigin, observeHostTextUsage } from "../host-text-observation.js";
 import type { WebLocale } from "../web-locale.js";
 
 /** The one structured answer the `assistant.work-title` instruction asks for (CODE-QUALITY §8 R3): the title as its own field. */
@@ -27,7 +28,7 @@ export function renameWork(store: Pick<AssistantStore, "update">, actorId: strin
 export interface DraftedWorkTitle { readonly title: string; readonly kept?: StoredWork["title_kept"] }
 
 /** Asks the text model for a work's title; null when there is no model or the model wrote nothing. */
-export type AssistantWorkTitler = (request: string, control: { locale?: WebLocale; signal: AbortSignal }) => Promise<DraftedWorkTitle | null>;
+export type AssistantWorkTitler = (request: string, control: { locale?: WebLocale; signal: AbortSignal; actorId?: string; projectId?: string | null }) => Promise<DraftedWorkTitle | null>;
 
 /**
  * The Home's titler: the registered `assistant.work-title` instruction (Settings › Prompts) with the reply language, the request as
@@ -36,12 +37,13 @@ export type AssistantWorkTitler = (request: string, control: { locale?: WebLocal
  * structure is kept whole as the title and marked (`kept`), not discarded. A title has no length of its own (decision 91): nothing is cut.
  */
 export function hostWorkTitler(homeDirectory: string, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory })): AssistantWorkTitler {
-  return async (request, { locale, signal }) => {
+  return async (request, { locale, signal, actorId, projectId }) => {
     const generate = generation();
     if (!generate) return null;
     const prompt = materialPrompt(homeDirectory, ASSISTANT_WORK_TITLE, fencedMaterials({ request }, `REQUEST_${randomUUID().replaceAll("-", "")}`), undefined, locale);
+    const onReceipt = observeHostTextUsage(homeDirectory, hostTextOrigin({ ...(actorId ? { actor_id: actorId } : {}), ...(projectId !== undefined ? { project_id: projectId } : {}) }), ASSISTANT_WORK_TITLE.prompt_id);
     const result = await generate(prompt.user, promptRequest(prompt, { signal, maxOutputTokens: "model-window",
-      structured: { name: "work_title", schema: WORK_TITLE_SCHEMA } }));
+      structured: { name: "work_title", schema: WORK_TITLE_SCHEMA }, ...(onReceipt ? { onReceipt } : {}) }));
     result.validateResult();
     signal.throwIfAborted();
     const answer = result.structured as { title?: unknown } | undefined;
@@ -65,7 +67,7 @@ export function titleWork(store: Pick<AssistantStore, "get" | "update">, actorId
     try { now = store.get(actorId, work.work_id); } catch (error) { if (error instanceof ActionError && error.code === "assistant.not_found") return null; throw error; }
     return now.title === work.title && !now.renamed && !now.archived ? now : null;
   };
-  void titler(request, control).then(drafted => {
+  void titler(request, { ...control, actorId, projectId: workPartition(work) }).then(drafted => {
     control.signal.throwIfAborted();
     const now = drafted ? untouched() : null;
     if (drafted && now) store.update(actorId, work.work_id, now.revision, { title: drafted.title, title_kept: drafted.kept }, false);

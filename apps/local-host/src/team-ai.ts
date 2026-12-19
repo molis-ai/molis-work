@@ -3,9 +3,11 @@ import { realpathSync } from "node:fs";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TEAM_ID_HEADER } from "@molis-ai/molis-work-contracts/platform/storage";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
+import type { PrologueAttemptReceipt, PrologueUsageReceipt } from "@molis-ai/molis-work-service-agent-host";
 import type { PersonalAccountLease } from "./personal-auth.js";
-import type { HostTextGeneration } from "./host-complete-text.js";
+import type { HostTextGeneration, HostTextReceipt } from "./host-complete-text.js";
 import { cloudServiceEndpoint } from "./cloud-service-endpoint.js";
+import { hostTextOrigin, observeHostTextUsage, promptIdFromKey } from "./host-text-observation.js";
 import { liveObservation } from "./observation-live.js";
 import { requestTeamJson } from "./team-cloud-request.js";
 import { accountReplicaHome, accountSpace } from "./team-spaces.js";
@@ -91,6 +93,42 @@ export function teamPluginModelHome(home: string) {
   return { directory: memberModelHome(binding.installation, authority), authority };
 }
 
+const UNKNOWN_TOKEN_COUNT = { source: "unknown", tokens: undefined } as const;
+const UNKNOWN_MANAGED_USAGE: PrologueUsageReceipt = {
+  input: UNKNOWN_TOKEN_COUNT,
+  output: UNKNOWN_TOKEN_COUNT,
+  cacheRead: UNKNOWN_TOKEN_COUNT,
+  cacheWrite: UNKNOWN_TOKEN_COUNT,
+  cost: { source: "unknown", amount: undefined, currency: undefined },
+};
+
+/** One completed Team Managed AI receipt with a real attempt entry and unknown usage fields kept `unknown` (never `0`). */
+export function managedTeamReceipt(requestId: string, configuredModel: string): HostTextReceipt {
+  const run_ref = { kind: "run" as const, id: requestId, revision: 1 };
+  const model = configuredModel.trim() || "managed";
+  const attempt: PrologueAttemptReceipt = {
+    run_ref,
+    callId: requestId,
+    sequence: 1,
+    kind: "first",
+    protocol: "team-managed",
+    model,
+    outcome: "completed",
+    target: "primary",
+    usage: UNKNOWN_MANAGED_USAGE,
+  };
+  return {
+    run_ref,
+    state: "completed",
+    configuredModel: model,
+    reportedModels: [],
+    usage: [UNKNOWN_MANAGED_USAGE],
+    attempts: [attempt],
+    protocol: "team-managed",
+    prompt_includes_cache: false,
+  };
+}
+
 export function managedTeamText(home: string): HostTextGeneration | undefined {
   const authority = owners.get(home)?.authority;
   if (!authority) return undefined;
@@ -104,12 +142,24 @@ export function managedTeamText(home: string): HostTextGeneration | undefined {
       AbortSignal.any([signal, options.signal ?? authority.lease.signal]));
     authority.assertCurrent();
     await options.beforeDispatch?.();
-    const receipt = {run_ref: {kind: "run" as const, id: requestId, revision: 1}, state: "completed" as const,
-      configuredModel: typeof reply.configuredModel === "string" ? reply.configuredModel : "managed",
-      reportedModels: [], usage: [], attempts: [], actorUserId: authority.lease.userId, label: reply.label};
+    const fullReceipt = managedTeamReceipt(requestId, typeof reply.configuredModel === "string" ? reply.configuredModel : "managed");
+    const receipt = {
+      run_ref: fullReceipt.run_ref, state: "completed" as const,
+      configuredModel: fullReceipt.configuredModel,
+      reportedModels: fullReceipt.reportedModels, usage: fullReceipt.usage, attempts: fullReceipt.attempts,
+      actorUserId: authority.lease.userId, label: reply.label,
+    };
     recordTeamInference(home, authority.lease.userId, reply.label, requestId, "managed");
-    options.onReceipt?.({...receipt, protocol: "team-managed", prompt_includes_cache: false});
-    return {...receipt, value: reply.text, validateResult: authority.assertCurrent};
+    if (options.onReceipt) {
+      options.onReceipt(fullReceipt);
+    } else {
+      observeHostTextUsage(
+        home,
+        hostTextOrigin({ actor_id: authority.lease.userId, project_id: null, call_id: requestId }),
+        options.prepared ? promptIdFromKey(options.prepared.use.key) : "team-ai.managed",
+      )?.(fullReceipt);
+    }
+    return { ...receipt, value: reply.text, validateResult: authority.assertCurrent };
   };
 }
 

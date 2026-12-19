@@ -9,7 +9,7 @@ import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions
 import { directoryKey, roundMaterialId } from "./assistant-method-materials.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { AGENT_TOOLS, ROUND_TEXT_READER } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentRecoveryReport, AgentRunView, AgentStopCategory, AgentToolActivity, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActivityKind, AgentRecoveryReport, AgentRunView, AgentStopCategory, AgentToolActivity, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { failedStep } from "./activity-failure.js";
 import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -35,7 +35,7 @@ export function stateOf(phase: AgentRunView["phase"] | null | undefined, recover
 }
 
 /** Titles of the capabilities a scope offered at its latest round start, to name them in the activity. */
-export type CapabilityTitles = Map<string, { title: string; provider: string }>;
+export type CapabilityTitles = Map<string, { title: string; provider: string; plugin_id?: string }>;
 export const activityLocale = (work: StoredWork) => JSON.stringify([workPartition(work), activeLocale()]);
 
 /** Scope display names to this language and exact installation. A plain id is sufficient only if unambiguous. */
@@ -47,7 +47,8 @@ export async function activityTitles(ports: AssistantServicePorts, work: StoredW
   catch (error) { hostLog.warn("assistant", "activity_words_unavailable", error); }
   const titles: CapabilityTitles = new Map(), seen = new Set<string>();
   for (const view of views) {
-    const words = { title: labels?.titles.get(view) ?? view.action.title, provider: labels?.providers.get(view) ?? view.provider.title };
+    const words = { title: labels?.titles.get(view) ?? view.action.title, provider: labels?.providers.get(view) ?? view.provider.title,
+      ...(view.provider.plugin_id ? { plugin_id: view.provider.plugin_id } : {}) };
     titles.set(actionKey(actionReference(view)), words);
     if (seen.has(view.capability_id)) titles.delete(view.capability_id);
     else titles.set(view.capability_id, words);
@@ -210,8 +211,13 @@ const HOST_ACTIVITY_VERBS: Readonly<Record<string, string>> = {
   subagent: "child", compaction: "compact", approval: "approval",
 };
 const ACTIVITY_VERBS: Readonly<Record<string, string>> = { ...TOOL_ACTIVITY_VERBS, ...HOST_ACTIVITY_VERBS };
-/** Plan-step tools (reading, reporting and progressing the step a round holds), by the tool set's origin, not by name. */
-const PLAN_STEP_TOOLS: ReadonlySet<string> = new Set(AGENT_TOOLS.filter(entry => entry.origin === "plan-step").flatMap(entry => [entry.name, entry.runtime_name ?? entry.name]));
+/**
+ * Sub-task traffic, messages to other sessions, the board and the plan step a round holds: not the assistant's own steps. The panel
+ * gets their words with the subagent / board surface (43-1), not as raw tool names.
+ */
+const NOT_OWN_STEPS: ReadonlySet<AgentActivityKind> = new Set(["subagent", "message", "board", "plan-step"]);
+/** A business capability read, changed or offered as a button: named by its provider and title, not by a tool. */
+const CAPABILITY_STEPS: ReadonlySet<AgentActivityKind> = new Set(["capability-read", "capability-change", "suggest"]);
 
 function readTarget(id: string | undefined, materials?: StoredRound["materials"]) {
   if (!id) return "";
@@ -232,13 +238,10 @@ function readTarget(id: string | undefined, materials?: StoredRound["materials"]
 export function presentActivity(activity: readonly AgentToolActivity[], titles: CapabilityTitles | undefined, ended = false, materials?: StoredRound["materials"]): AssistantActivity[] {
   return activity.flatMap(item => {
     if (item.name === "reasoning" || item.name === "context-remaining") return [];
-    // Sub-task traffic, messages to other sessions and task-board steps are not the assistant's own steps: the panel gets
-    // their words with the subagent / board surface (43-1), not as raw tool names.
-    if (item.name === "dispatch-subagent" || item.name === "await-subagents" || item.name === "steer-subagent"
-      || item.name === "session-send" || item.name.startsWith("board-") || PLAN_STEP_TOOLS.has(item.name)) return [];
+    if (item.activity_kind && NOT_OWN_STEPS.has(item.activity_kind)) return [];
     const source = item.name === ROUND_TEXT_READER;
     const verb = item.skill ? "skill" : source ? "read" : desktopVerb(item, ACTIVITY_VERBS[item.name] ?? item.name);
-    const isCapability = !source && (verb === "read" || verb === "change" || verb === "suggest");
+    const isCapability = !source && !item.skill && item.activity_kind !== undefined && CAPABILITY_STEPS.has(item.activity_kind);
     const named = isCapability ? titles?.get(item.provider_id ? actionKey({ capability_id: item.target, provider_id: item.provider_id }) : item.target) : undefined;
     const target = item.skill ? item.skill.name ?? "" : source ? readTarget(item.read_material_id, materials) : isCapability ? (named ? `${named.provider} · ${named.title}` : "") : item.target;
     // Sent and not finished: it may have happened, so it is neither done nor a failure to retry.
@@ -251,12 +254,15 @@ export function presentActivity(activity: readonly AgentToolActivity[], titles: 
     // itself failed. Only an actual tool error is a diagnostic in that case.
     const { detail, failure } = item.skill && !item.error_code ? {} : failedStep(item);
     const capability = isCapability && item.target ? { capability_id: item.target } : {};
+    // Where it went, for the page showing this conversation: read out of the plugin into it, or out of it into the plugin.
+    const plugin = named?.plugin_id && state === "completed" ? { kind: "plugin" as const, plugin_id: named.plugin_id } : undefined, here = { kind: "assistant-composer" as const };
+    const hint = plugin && verb === "read" ? { transfer_hint: { from: plugin, to: here } } : plugin && verb === "change" ? { transfer_hint: { from: here, to: plugin } } : {};
     // The folder has a one-turn receipt. It cannot be carried to a successor as a lasting decision.
     const answer = verb === "ask" && item.state === "completed" && !(item.answers?.length === 1 && item.answers[0]?.question_id === PROJECT_FOLDER_QUESTION)
       ? item.answers?.map(({ values }) => values.length === 1 ? values[0] : format.list.text([...values])).filter(Boolean).join("\n")
       : undefined;
     const code = state === "failed" && item.error_code ? { error_code: item.error_code } : {};
-    return [{ call_id: item.call_id, verb, ...(item.child_run ? { child_run: item.child_run, target: "" } : { target }), state, ...capability, ...(named ? { provider: named.provider } : {}),
+    return [{ call_id: item.call_id, verb, ...(item.child_run ? { child_run: item.child_run, target: "" } : { target }), state, ...capability, ...hint, ...(named ? { provider: named.provider } : {}),
       ...(item.skill ? { skill: item.skill } : {}), ...(item.read_material_id ? { read_material_id: item.read_material_id } : {}), ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(failure ? { failure } : {}), ...code, ...(answer ? { answer } : {}),
       ...memoryActivityResult(item),
       ...(item.at ? { at: item.at } : {}), ...(item.sequence !== undefined ? { sequence: item.sequence } : {}) }];

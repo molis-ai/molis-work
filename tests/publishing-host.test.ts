@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { createContext, runInContext } from "node:vm";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, placementActions, placementAttachActions, publishingActions, PUSH_REFERENCE_KIND } from "@molis-ai/molis-work-contracts/services/placement";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -15,7 +16,9 @@ import { goalsActions, GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
 import { PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { PACKAGE_NOTE_KIND, packageNotePermissions, packageNotes, publishingBundle } from "./fixtures/code-package-publishing.js";
+import { pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { createPackageProject, openTestHome, testProjectReference } from "./fixtures/test-home.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 
 const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 
@@ -392,4 +395,425 @@ test("P1-08 moving a published personal item to a project leaves published fixed
   const opened = await me.invoke(publishingActions.open, { project_id: a.project_id, reference_id: referenceId });
   assert.match(opened.file.data, /第一版正文/u, "Project A still opens its published reference cleanly");
   assert.deepEqual(await me.invoke(publishingActions.withdraw, { version_uuid: publishedUuid }), { withdrawn: [a.project_id], unfinished: [] });
+});
+
+const flushTasks = () => new Promise<void>(resolve => setImmediate(resolve));
+
+function clickEvent(target: unknown): Event {
+  const event = new Event("click");
+  Object.defineProperty(event, "target", { value: target });
+  return event;
+}
+
+function publishingRealm(base: Record<string, unknown> & { document: Record<string, unknown> }) {
+  base.document.documentElement ??= { lang: "zh" };
+  const win = Object.assign(new EventTarget(), {
+    innerWidth: 1200,
+    innerHeight: 800,
+    matchMedia: () => ({ matches: true }),
+    document: base.document,
+  });
+  const realm = createContext({
+    window: win,
+    innerWidth: 1200,
+    innerHeight: 800,
+    AbortController,
+    AbortSignal,
+    Event,
+    CustomEvent,
+    fetch: () => new Promise(() => undefined),
+    addEventListener: win.addEventListener.bind(win),
+    removeEventListener: win.removeEventListener.bind(win),
+    dispatchEvent: win.dispatchEvent.bind(win),
+    navigator: { locks: { request: () => new Promise(() => undefined) } },
+    BroadcastChannel: class { addEventListener() {} postMessage() {} close() {} },
+    ...base,
+  });
+  runInContext(pageTextScriptForPacks("zh", [shippedPagePack("workbench", "zh")]), realm);
+  return { realm, win };
+}
+
+test("mountProjectReferences deduplicates concurrent show() loads, syncs live tabs after load, and retries after load failure", async () => {
+  const makeTab = (id: string) => ({ dataset: { systemItem: id }, innerHTML: "" });
+  const runCase = (failFirst: boolean) => {
+    const scripts: Array<{ src: string; onload?: () => void; onerror?: () => void; removed: boolean; remove(): void }> = [];
+    const tabA = makeTab("ref-a"), tabB = makeTab("ref-b");
+    let liveTabs = [tabA];
+    const doc = Object.assign(new EventTarget(), {
+      body: { dataset: { projectId: "proj-1" } },
+      head: { append(node: (typeof scripts)[number]) { scripts.push(node); } },
+      createElement: () => {
+        const node = { src: "", onload: undefined as (() => void) | undefined, onerror: undefined as (() => void) | undefined, removed: false, remove() { node.removed = true; } };
+        return node;
+      },
+      querySelector: (selector: string) => selector === '[data-system-view-owner="reference"]' ? {} : null,
+      querySelectorAll: (selector: string) => selector === '[data-system-owner="reference"]' ? liveTabs : [],
+    });
+    let mountCalls = 0;
+    const synced: Array<Array<{ id: string; root: unknown }>> = [];
+    const { realm } = publishingRealm({
+      document: doc,
+      CustomEvent,
+      setTimeout: () => 0,
+      clearTimeout: () => undefined,
+      molisWorkRequest: async () => ({ references: [] }),
+    });
+    const mod = browserModule("publishing/references", realm);
+    mod.mountProjectReferences({
+      route: (path: string) => path,
+      changed() {},
+      showToast() {},
+      projectId: "proj-1",
+      renderFilePreview: () => "",
+      openCopy() {},
+    });
+    assert.equal(scripts.length, 1, "initial show starts loading publishing bundle once");
+
+    // Tabs change before the async bundle resolves, and a second overlapping show() triggers via system-view-changed.
+    liveTabs = [tabB];
+    doc.dispatchEvent(new CustomEvent("molis-work:system-view-changed", { detail: { active: { owner: "reference", id: "ref-b" } } }));
+    assert.equal(scripts.length, 1, "overlapping show() reuses the in-flight loader");
+
+    const attachClient = () => {
+      realm.molisWorkPublishing = {
+        mountReferencePages: () => {
+          mountCalls += 1;
+          return {
+            sync(tabs: Array<{ id: string; root: unknown }>) { synced.push(tabs); },
+            read() {},
+          };
+        },
+      };
+    };
+    if (failFirst) {
+      scripts[0]!.onerror?.();
+      return { doc, scripts, tabA, tabB, attachClient, getMountCalls: () => mountCalls, synced };
+    }
+    attachClient();
+    scripts[0]!.onload?.();
+    return { doc, scripts, tabA, tabB, attachClient, getMountCalls: () => mountCalls, synced };
+  };
+
+  const ok = runCase(false);
+  await flushTasks();
+  assert.equal(ok.getMountCalls(), 1, "concurrent show() calls must mount reference pages only once");
+  assert.ok(ok.synced.length >= 1);
+  for (const call of ok.synced) {
+    assert.deepEqual(Array.from(call, tab => tab.id), ["ref-b"], "sync must receive live DOM tabs queried after await, not stale tabA");
+    assert.equal(call[0]!.root, ok.tabB);
+  }
+
+  const failed = runCase(true);
+  await flushTasks();
+  assert.equal(failed.tabA.innerHTML, "", "removed tabA is untouched on load failure");
+  assert.match(failed.tabB.innerHTML, /role="alert"/u, "live tabB receives load failure alert");
+  assert.equal(failed.getMountCalls(), 0);
+  // A subsequent show() must retry cleanly instead of staying stuck on a rejected cached promise.
+  failed.doc.dispatchEvent(new CustomEvent("molis-work:system-view-changed", { detail: { active: { owner: "reference", id: "ref-b" } } }));
+  assert.equal(failed.scripts.length, 2, "loader failure clears cached promise so retry loads again");
+  failed.attachClient();
+  failed.scripts[1]!.onload?.();
+  await flushTasks();
+  assert.equal(failed.getMountCalls(), 1);
+  assert.deepEqual(Array.from(failed.synced.at(-1) ?? [], tab => tab.id), ["ref-b"]);
+});
+
+test("mountPublishWindow closing mid-send with a missing target awaits host.changed() before settling and keeps circle & reopen intact", async () => {
+  const item = { kind: "pages_document", id: "doc-1", title: "方案" };
+  const version = { asset_uuid: "ver-1", number: 1, snapshot: { title: "方案" } };
+  const project = { project_id: "proj-a", title: "Project A", turns_on: [] as string[], references: [null] };
+
+  async function startClosedMidSend(changedMode: "pending-reopen" | "reject" | "stale-empty" | "populate-unfinished") {
+    let open = true;
+    let closeCalls = 0;
+    let flow = { state: "choosing", missing: 0 };
+    let sentList: Array<{ subject: { kind: string; id: string }; latest: { version: typeof version }; projects: string[]; unfinished: boolean }> = [];
+    const toasts: Array<{ text: unknown; options?: { action?: { label: string; onClick(): void } } }> = [];
+    const publishDeferred = Promise.withResolvers<unknown>();
+    const changedDeferred = Promise.withResolvers<void>();
+    const root = Object.assign(new EventTarget(), {
+      isConnected: false,
+      innerHTML: "",
+      scrollTop: 0,
+      contains: () => false,
+      querySelector: () => null,
+    });
+    const doc = Object.assign(new EventTarget(), {
+      activeElement: null,
+      querySelector: () => null,
+    });
+    const storage = new Map<string, string>();
+    const { realm } = publishingRealm({
+      document: doc,
+      Event,
+      CustomEvent,
+      AbortController,
+      HTMLElement: class {},
+      CSS: { escape: (value: string) => value },
+      localStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value),
+        removeItem: (key: string) => storage.delete(key),
+      },
+      molisWorkRequest: Object.assign(async () => ({}), { show() {}, text: (error: unknown) => String(error) }),
+      setTimeout,
+      clearTimeout,
+    });
+    const toPublishMod = browserModule("publishing/to-publish", realm);
+    const windowMod = browserModule("publishing/window", realm);
+    const toPublish = toPublishMod.createToPublish(() => undefined);
+    toPublish.put(item);
+    toPublish.tick(project.project_id, true);
+
+    let win!: { draw(): void; opened(): void; closed(): void };
+    win = windowMod.mountPublishWindow(root, {
+      route: (path: string) => path,
+      kinds: () => ["pages_document"],
+      openObject() {},
+      showToast(text: unknown, options?: { action?: { label: string; onClick(): void } }) { toasts.push({ text, options }); },
+      ask: (path: string) => {
+        if (path === "preview") return Promise.resolve({ kinds: ["pages_document"], items: [{ subject: { kind: item.kind, id: item.id }, newest: null, changed: null, newest_in: [] }], projects: [project] });
+        if (path === "publish") return publishDeferred.promise;
+        return Promise.resolve({ targets: [] });
+      },
+      toPublish,
+      sent: () => sentList,
+      flow(next: typeof flow) { flow = next; },
+      isOpen: () => open,
+      reopen() {
+        open = true;
+        win.opened();
+        win.draw();
+      },
+      close() {
+        closeCalls += 1;
+        open = false;
+        win.closed();
+      },
+      changed: () => changedDeferred.promise,
+    });
+    win.opened();
+    await flushTasks();
+
+    // Start sending, then close the publish window while the publish request is still in flight.
+    const sendBtn = { dataset: { publish: "send" }, closest: (selector: string) => selector === "[data-publish]" ? sendBtn : null };
+    root.dispatchEvent(clickEvent(sendBtn));
+    await flushTasks();
+    assert.equal(flow.state, "sending");
+    open = false;
+    win.closed();
+
+    // Publish finishes with one recorded-but-missing target while the window is closed.
+    publishDeferred.resolve({
+      publication: { version, published_at: "2026-12-17T00:00:00.000Z" },
+      targets: [{ partition_id: project.project_id, reference_id: "ref-1", error_code: "placement.project_missing" }],
+    });
+    await flushTasks();
+
+    assert.deepEqual({ ...flow }, { state: "sent", missing: 1 }, `${changedMode}: flow must stay sent with missing=1 until host.changed() settles`);
+    assert.equal(toasts.length, 1);
+    const lookAction = toasts[0]!.options?.action;
+    assert.ok(lookAction, "toast includes a reopen action");
+
+    if (changedMode === "pending-reopen") {
+      // Clicking toast "看看" before host.changed() resolves must NOT close the window.
+      lookAction.onClick();
+      assert.equal(closeCalls, 0, "reopening before host.changed() resolves must keep window open");
+      assert.match(root.innerHTML, /data-publish="deliver"/u, "reopened window shows missing delivery retry");
+      sentList = [{ subject: { kind: item.kind, id: item.id }, latest: { version }, projects: [project.project_id], unfinished: true }];
+      changedDeferred.resolve();
+      await flushTasks();
+      assert.equal(flow.state, "sent", "resolving host.changed() while window is open must not wipe the open result screen");
+    } else if (changedMode === "reject") {
+      changedDeferred.reject(new Error("list failed"));
+      await flushTasks();
+      assert.deepEqual({ ...flow }, { state: "sent", missing: 1 }, "failed host.changed() must retain sent/missing so circle never vanishes");
+      lookAction.onClick();
+      assert.equal(closeCalls, 0, "clicking toast after failed host.changed() must keep window open");
+      assert.match(root.innerHTML, /data-publish="deliver"/u);
+    } else if (changedMode === "stale-empty") {
+      // Simulates personal.ts read() swallowing a network error and leaving sent stale without unfinished=true.
+      changedDeferred.resolve();
+      await flushTasks();
+      assert.deepEqual({ ...flow }, { state: "sent", missing: 1 }, "stale sent without unfinished entry must retain sent/missing");
+      lookAction.onClick();
+      assert.equal(closeCalls, 0, "clicking toast when sent stayed stale must keep window open");
+      assert.match(root.innerHTML, /data-publish="deliver"/u);
+    } else {
+      sentList = [{ subject: { kind: item.kind, id: item.id }, latest: { version }, projects: [project.project_id], unfinished: true }];
+      changedDeferred.resolve();
+      await flushTasks();
+      assert.deepEqual({ ...flow }, { state: "choosing", missing: 0 }, "once host.sent() carries unfinished item, round settles cleanly");
+      assert.equal(toPublish.items().length, 0, "recorded item leaves toPublish after host.changed() populates unfinished");
+      lookAction.onClick();
+      assert.equal(closeCalls, 0, "clicking toast after settlement sees unfinished entry and stays open");
+    }
+  }
+
+  await startClosedMidSend("pending-reopen");
+  await startClosedMidSend("reject");
+  await startClosedMidSend("stale-empty");
+  await startClosedMidSend("populate-unfinished");
+});
+
+test("mountReferencePages ignores stale async rejection when user switched to another version in look() or read()", async () => {
+  const versions = [
+    { version: { asset_uuid: "ver-1", number: 1, snapshot: { title: "方案" } }, published_at: "2026-12-17T00:00:00.000Z" },
+    { version: { asset_uuid: "ver-2", number: 2, snapshot: { title: "方案" } }, published_at: "2026-12-17T01:00:00.000Z" },
+    { version: { asset_uuid: "ver-3", number: 3, snapshot: { title: "方案" } }, published_at: "2026-12-17T02:00:00.000Z" },
+  ];
+  const makeRoot = () => {
+    const partNodes = new Map<string, { innerHTML: string; contains: () => boolean; querySelector: (sel: string) => unknown }>();
+    for (const name of ["head", "strip", "text"]) {
+      partNodes.set(name, { innerHTML: "", contains: () => false, querySelector: () => null });
+    }
+    const h1 = { textContent: "" };
+    const problemNode = { textContent: "" };
+    const root = Object.assign(new EventTarget(), {
+      isConnected: true,
+      parentElement: {},
+      dataset: {} as Record<string, string>,
+      innerHTML: "",
+      querySelector: (selector: string) => {
+        const part = /^\[data-part="(\w+)"\]$/u.exec(selector);
+        if (part) return partNodes.get(part[1]!) ?? null;
+        if (selector === "h1") return h1;
+        if (selector === "[data-reference-problem]") return partNodes.get("text")!.innerHTML.includes("data-reference-problem") ? problemNode : null;
+        return null;
+      },
+    });
+    return { root, partNodes, problemNode };
+  };
+
+  // Race 1: look(ver-2) is slow and rejects AFTER user switched to healthy ver-3.
+  const openCalls = new Map<string, ReturnType<typeof Promise.withResolvers<unknown>>>();
+  const shownProblems: unknown[] = [];
+  const doc = Object.assign(new EventTarget(), { activeElement: null, createElement: () => ({ innerHTML: "" }) });
+  const { realm } = publishingRealm({
+    document: doc,
+    Event,
+    AbortController,
+    molisWorkRequest: Object.assign(async () => ({}), {
+      show(node: { textContent: string }, error: unknown) {
+        shownProblems.push(error);
+        node.textContent = String(error);
+      },
+    }),
+  });
+  const mod = browserModule("publishing/reference", realm);
+  const { root, partNodes } = makeRoot();
+  const pages = mod.mountReferencePages({
+    ask: (path: string, body: { version_uuid?: string }) => {
+      if (path === "reference") return Promise.resolve({ reference: { reference_id: "ref-1", state: "newer_available", version: versions[0]!.version }, versions });
+      if (path === "open") {
+        const deferred = Promise.withResolvers<unknown>();
+        openCalls.set(body.version_uuid!, deferred);
+        return deferred.promise;
+      }
+      return Promise.resolve({});
+    },
+    projectId: "proj-1",
+    renderFilePreview: (file: { data: string }) => `<p>${file.data}</p>`,
+    showToast() {},
+    openCopy() {},
+    open() {},
+    changed() {},
+  });
+
+  pages.sync([{ id: "ref-1", root }]);
+  await flushTasks();
+  openCalls.get("ver-1")!.resolve({ file: { media_type: "text/plain", data: "Body V1" } });
+  await flushTasks();
+  assert.match(partNodes.get("text")!.innerHTML, /Body V1/u);
+
+  const clickLook = (versionUuid: string) => {
+    const button = { dataset: { reference: "look", version: versionUuid }, closest: (sel: string) => sel === "[data-reference]" ? button : null };
+    root.dispatchEvent(clickEvent(button));
+  };
+
+  clickLook("ver-2");
+  await flushTasks();
+  const slowV2 = openCalls.get("ver-2")!;
+  clickLook("ver-3");
+  await flushTasks();
+  openCalls.get("ver-3")!.resolve({ file: { media_type: "text/plain", data: "Body V3" } });
+  await flushTasks();
+  assert.match(partNodes.get("text")!.innerHTML, /Body V3/u);
+
+  // Now the slow ver-2 request fails: it must NOT overwrite healthy ver-3.
+  slowV2.reject(new Error("ver-2 timed out"));
+  await flushTasks();
+  assert.match(partNodes.get("text")!.innerHTML, /Body V3/u, "stale look(ver-2) rejection must not overwrite healthy ver-3");
+  assert.equal(shownProblems.length, 0);
+
+  // Race 2: read() starts loading ver-1 slowly, user switches to ver-2 (succeeds), then read()'s ver-1 rejects.
+  const { root: root2, partNodes: partNodes2 } = makeRoot();
+  openCalls.clear();
+  pages.sync([{ id: "ref-2", root: root2 }]);
+  await flushTasks();
+  const slowReadV1 = openCalls.get("ver-1")!;
+  const lookV2Button = { dataset: { reference: "look", version: "ver-2" }, closest: (sel: string) => sel === "[data-reference]" ? lookV2Button : null };
+  root2.dispatchEvent(clickEvent(lookV2Button));
+  await flushTasks();
+  openCalls.get("ver-2")!.resolve({ file: { media_type: "text/plain", data: "Body V2" } });
+  await flushTasks();
+  assert.match(partNodes2.get("text")!.innerHTML, /Body V2/u);
+
+  slowReadV1.reject(new Error("ver-1 read failed"));
+  await flushTasks();
+  assert.match(partNodes2.get("text")!.innerHTML, /Body V2/u, "stale read(ver-1) rejection must not overwrite healthy ver-2");
+  assert.equal(shownProblems.length, 0);
+});
+
+test("openSent skips anchor.focus() when closing a popover whose anchor is inert or inside an inert proxy", () => {
+  const menus: Array<EventTarget & { style: Record<string, string>; offsetWidth: number; setAttribute(): void; showPopover(): void; remove(): void; querySelector(): null }> = [];
+  const doc = {
+    body: { append(node: (typeof menus)[number]) { menus.push(node); } },
+    createElement: () => Object.assign(new EventTarget(), {
+      className: "",
+      ariaLabel: "",
+      innerHTML: "",
+      style: {} as Record<string, string>,
+      offsetWidth: 100,
+      setAttribute() {},
+      showPopover() {},
+      remove() {},
+      querySelector: () => null,
+    }),
+  };
+  const { realm, win } = publishingRealm({
+    document: doc,
+    Event,
+    AbortController,
+    molisWorkRequest: Object.assign(async () => ({}), { show() {} }),
+  });
+  const mod = browserModule("publishing/sent", realm);
+  const host = { ask: () => new Promise(() => undefined), changed: async () => undefined, showToast() {} };
+  const item = { kind: "pages_document", id: "doc-1", title: "方案" };
+  const makeAnchor = (inert: boolean, insideInert: boolean) => {
+    let focused = 0;
+    return {
+      inert,
+      ownerDocument: { defaultView: win },
+      getBoundingClientRect: () => ({ left: 10, right: 90, bottom: 40, width: 80, height: 24 }),
+      closest: (selector: string) => selector === "[inert]" && insideInert ? {} : null,
+      focus() { focused += 1; },
+      focused: () => focused,
+    };
+  };
+
+  const proxyAnchor = makeAnchor(false, true);
+  mod.openSent(proxyAnchor, item, host);
+  menus.at(-1)!.dispatchEvent(Object.assign(new Event("toggle"), { newState: "closed" }));
+  assert.equal(proxyAnchor.focused(), 0, "anchor inside an inert iframe proxy must not receive focus");
+
+  const directInert = makeAnchor(true, false);
+  mod.openSent(directInert, item, host);
+  menus.at(-1)!.dispatchEvent(Object.assign(new Event("toggle"), { newState: "closed" }));
+  assert.equal(directInert.focused(), 0, "inert anchor must not receive focus");
+
+  const liveAnchor = makeAnchor(false, false);
+  mod.openSent(liveAnchor, item, host);
+  menus.at(-1)!.dispatchEvent(Object.assign(new Event("toggle"), { newState: "closed" }));
+  assert.equal(liveAnchor.focused(), 1, "active non-inert anchor receives focus on close");
 });

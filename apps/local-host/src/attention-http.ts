@@ -148,6 +148,8 @@ export function serveShellEvents(request: IncomingMessage, response: ServerRespo
     if (frame.kind !== "reset" && frame.partition_id !== null && !canReadPartition(frame.partition_id)) return;
     if (frame.kind === "invalidate" && frame.reader_partition_id != null && !canReadPartition(frame.reader_partition_id)) return;
     if (!sourceCurrent() || signal.aborted) return;
+    // A picture dropped for a slow page is not something to read again.
+    if (frame.kind === "transfer_hint" && (behind || response.writableNeedDrain)) return;
     if (behind || response.writableNeedDrain) { behind = { seq: frame.seq, id }; return; }
     response.write(`id: ${id}\nevent: ${frame.kind}\ndata: ${JSON.stringify(frame)}\n\n`);
   });

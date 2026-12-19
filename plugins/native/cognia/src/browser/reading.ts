@@ -12,7 +12,7 @@ const uiText = globalThis.t;
 /** Tells the resident Assistant what the page shows: this page, and the material open in the reader if there is one. */
 export function publishContext(page: CogniaPage): void {
   const { cur } = page;
-  const context: Record<string, unknown> = { plugin_id: page.host.pluginId, surface_title: "Cognia" };
+  const context: Record<string, unknown> = { plugin_id: page.host.pluginId, surface_title: uiText.text("cognia.directory.name") };
   if (cur) context.object = { kind: "cognia_material", id: cur.id, version: cur.revision, title: cur.title };
   page.root.setAttribute("data-assistant-context", JSON.stringify(context));
 }
@@ -69,7 +69,7 @@ function readingHtml(page: CogniaPage, data: Detail): string {
 }
 
 export function readMaterial(page: CogniaPage, id: string, revision?: string | number, signal?: AbortSignal): Promise<Detail> {
-  return page.api<Detail>("/materials/" + encodeURIComponent(id) + (revision ? "?revision=" + revision : ""), undefined, signal);
+  return page.api<Detail>("/materials/" + encodeURIComponent(id) + (revision ? "?revision=" + encodeURIComponent(String(revision)) : ""), undefined, signal);
 }
 
 /** Opens a material (one fixed version when `revision` is given). Only the one opened last takes the reader: an earlier one, or folding, answered late does not. */

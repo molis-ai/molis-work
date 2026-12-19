@@ -1,6 +1,6 @@
 # Integrations, OAuth & MCP
 
-Layer: Contract. This chapter describes what a plugin declares for services, accounts and sources, and what the Host checks and refuses. Repository-only conventions are under [In this repository](#in-this-repository).
+Layer: Contract. This chapter describes what a plugin declares for services, accounts and sources, and what the Host checks and refuses.
 
 ## Services and accounts
 
@@ -153,6 +153,8 @@ Add `runtime: { scope: "home" }` at the top of the Manifest for personal-space i
 - Set `card.credential.exchange.expires_in` to the response field reporting the token lifetime in seconds. The Host keeps the temporary token in memory for that connection only.
 - For `send.encoding: "rfc5322"` supply `to`, optional `cc`, `subject` and `text`. For a reply include the original Message-ID as `in_reply_to` and the service thread identifier. Omit headers and body from the request. The Host builds the plain-text message from the reviewed fields. See [Gmail](../../plugins/official-integrations/catalog/src/services/gmail/actions.ts).
 - Map only codes guaranteeing no delivery in `send.definite_failures`. Call `refuse(code)` for a negative receipt. Other failures after dispatch mean `actions.outcome_unknown`. Never replay a send after authorization, a timeout or an unknown outcome.
+
+<!-- end-public-skill -->
 
 ## In this repository
 

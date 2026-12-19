@@ -13,7 +13,7 @@ For a view, start with [ui.md](ui.md). Identify what the person is doing before 
 
 For a right panel tool, [declare a side view](elements.md#side-views), [handle visibility, position and focus](ui.md#side-view-lifecycle) and try [both sample views](examples.md). Moving an existing tab needs no extra view. To show another object's view or a host control in your page, [reserve a place for it](ui.md#objects-and-host-controls-in-your-page).
 
-The rules below come in three layers. [Contract](#contract-what-the-host-enforces) is what the Host, `molis-work plugin dev`, `plugin pack` and installation enforce or refuse. [Guidance](#guidance-how-to-build-it-well) is craft advice the platform does not enforce. [In this repository](#in-this-repository) binds only code inside the molis-work repository: built-in and official plugins, merge gates and monorepo wiring.
+[Contract](#contract) covers what the Host and CLI check and what a plugin author must uphold. [Guidance](#guidance-how-to-build-it-well) gives design and implementation advice.
 
 ## Read by Topic
 
@@ -26,9 +26,9 @@ The rules below come in three layers. [Contract](#contract-what-the-host-enforce
 | Reference plugin families | [examples.md](examples.md) |
 | External services, OAuth, Feed privacy, remote MCP hints | [integrations.md](integrations.md) |
 
-## Contract: what the Host enforces
+## Contract
 
-The Host, `plugin dev`, `plugin pack` and installation check these rules or refuse what breaks them.
+The CLI and Host validate the Manifest, package structure, permissions and action schemas. You must also preserve the person’s input, check authority before each effect and handle failures, including when the Host cannot observe what your code does.
 
 - **One kind of plugin, one identity.** A plugin is identified by its `manifest.plugin_uuid` alone. Write only the top-level fields of `PluginManifest` (no `kind`, no `version`); packing and installing refuse unknown fields by name. Replacing a plugin under the same UUID does not lock the `databases.partition` schema; a breaking upgrade may ship as a new UUID with `supersedes`.
 - **Lazy startup and services.** Plugins with no startup declarations (for example pages, subscriptions, a partition database, sync, an overview or background work) load lazily on first use and unload when idle. After loading, the Host rechecks authorization for each waiting caller, and a revocation during loading stops the worker. The platform registers services. Accounts belong to the person and survive plugin removal. Supply [service readers](integrations.md) in the worker.
@@ -51,6 +51,11 @@ The Host, `plugin dev`, `plugin pack` and installation check these rules or refu
 - **Fixed versions are yours, named by UUID.** A `pin` handler reads the object as it is now and calls `services.fixedVersions.fix({ object_kind, object_id, artifact_type_id, schema_version, title, content })`. The platform works out the digest (unchanged content answers the newest version, `created: false`), keeps the bytes, records the version in a platform table of your own library and then tells the Artifacts catalog. Anything you store or pass that names one version is an `ArtifactReference` (`{ version_uuid }`), linked as `/artifacts/versions/<uuid>`; line ids and numbers are for display. Cross-space read authority comes solely from the publishing space's record: a synced `AssetRef` never grants read access on its own. Pass `uuid => services.fixedVersions.readJson(uuid, artifactTypeId)` as the last argument of `bindArtifactPreview` / `bindArtifactCompare` / `bindArtifactContinue` so they read your kept content.
 - **Starts, jobs and stop hooks end.** The platform sets no deadline on a plugin's `start`, kept jobs or stop hook and never kills them, so `start` returns or throws, and jobs and long calls pass the abort `signal` on and return once it fires. What closing, switching off and lazy loading each wait for is in [the manual](../../docs/platform/PLUGIN-DEVELOPMENT.md#startup-jobs-and-stopping-must-all-finish).
 
+- **Word lists guard floors, never business flow.** A keyword array or natural-language regex may only make a `C-01`..`C-12` guard stricter (covering the supported UI languages), classify third-party text that has no structured code, or be a one-way veto; comment which. Everything else goes to the model with structured output, or to a structured field written when the fact happens. Never write a sentence and read it back with a regex.
+- **Never alter what the person typed.** Store, send and show it exactly as written: no `slice`, first-line cuts, `maxlength` that eats a paste, stripped prefixes or collapsed whitespace (trimming the ends is fine). When it is too long for a model call, pass it whole as an on-demand material; refuse only at a real platform limit. A title is a separate AI-written, editable field.
+- **Whoever owns the fact decides it.** Do not branch on plugin origin or name. Read limits from the caller or the Manifest and disclose any truncation (`next_cursor` / `omitted`). Get results from models only through tool calls (see Prompts and model calls above); never ask for formatted text and parse it. Store `key` / `code` fields, not display text. Take "today" from the SDK's `localDate` and the week start from `firstDayOfWeek`, never from `toISOString().slice(0, 10)`. Mark any value you keep hardcoded with its reason (a `C-xx` floor, a platform limit, a third-party format, a decided preset).
+- **Fixed versions.** Never write a version number or artifact id onto the object's row, and do not bump its revision for a pin.
+
 ## Guidance: how to build it well
 
 The Host does not check these rules. They are how we recommend building a plugin.
@@ -63,12 +68,10 @@ The Host does not check these rules. They are how we recommend building a plugin
 - **Prompts.** Keep each model-facing prompt in English, one source for every UI language, and never write a language into a body. Put requirements in the prompt and the task in `data`. Use `materials` for evidence and omit it when there is no evidence. Never split an edited body to recover a section. Write no retry loop or model switch of your own. Never infer the cause of a model failure from the provider's message.
 - **Words.** Write each key in full at the call site; never build a key at runtime. Pass lists with `listArg` (or show one with `format.list`) and dates with `dateArg`. Write whole sentences; never concatenate fragments. Read only your own prefix and the public `common.*` keys. Delete a key in every language when its last reference goes. Check the `locale_notes` that `dev` and `pack` print for references to another owner's private keys, unused words and keys built at runtime.
 - **Skills and roles.** Preserve the author's own words in a Skill body and the authored placeholders in its account bindings. Let `agent.work_policies` supply the shared work policies instead of copying them, and name a method in `skills` instead of copying its text. Use the SDK's `skillChoiceRow` for on-demand resource paths.
-- **Word lists guard floors, never business flow.** A keyword array or natural-language regex may only make a `C-01`..`C-12` guard stricter (covering the supported UI languages), classify third-party text that has no structured code, or be a one-way veto; comment which. Everything else goes to the model with structured output, or to a structured field written when the fact happens. Never write a sentence and read it back with a regex.
-- **Never alter what the person typed.** Store, send and show it exactly as written: no `slice`, first-line cuts, `maxlength` that eats a paste, stripped prefixes or collapsed whitespace (trimming the ends is fine). When it is too long for a model call, pass it whole as an on-demand material; refuse only at a real platform limit. A title is a separate AI-written, editable field.
-- **Whoever owns the fact decides it.** Do not branch on plugin origin or name. Read limits from the caller or the Manifest and disclose any truncation (`next_cursor` / `omitted`). Get results from models only through tool calls (see Prompts and model calls above); never ask for formatted text and parse it. Store `key` / `code` fields, not display text. Take "today" from the SDK's `localDate` and the week start from `firstDayOfWeek`, never from `toISOString().slice(0, 10)`. Mark any value you keep hardcoded with its reason (a `C-xx` floor, a platform limit, a third-party format, a decided preset).
-- **Fixed versions.** Never write a version number or artifact id onto the object's row, and do not bump its revision for a pin.
 - **Configurable scenes.** Check the installed directory and nested results after Web configuration, including an unbound position, revocation and a personal name that must stay verbatim.
 - **Work records.** For changes that affect evaluation, learning from corrections or proactive assistance, check the existing actions and receipts first. If they already answer the question, skip extra reporting. Use [optional reporting](elements.md#work-records) for outcomes only the plugin can confirm, such as the saved revision or a later reversal.
+
+<!-- end-public-skill -->
 
 ## In this repository
 

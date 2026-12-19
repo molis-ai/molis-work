@@ -1,6 +1,6 @@
 # Authoring, Packaging & Isolated Testing
 
-Layers: the CLI, packaging and input-schema rules here are Contract (what `molis-work plugin dev`, `pack`, install and the Host do or refuse). Testing and TypeScript advice is Guidance. Repository-only commands and conventions are under [In this repository](#in-this-repository).
+Layers: the CLI, packaging and input-schema rules here are Contract (what `molis-work plugin dev`, `pack`, install and the Host do or refuse). Testing and TypeScript advice is Guidance.
 
 - **External plugin workflow**: `molis-work plugin create` → `plugin dev` → `plugin pack` → `plugin install`. Authors install only `@molis-ai/molis-work-contracts` and `@molis-ai/molis-work-plugin-sdk`.
 - In `plugin dev` output, `pages` lists each `{ contribution_id, surface }` returned by the running plugin. The command does not run the browser module. For a page, install the package in an isolated Home and [exercise the view](ui.md#exercise-the-result).
@@ -41,6 +41,8 @@ The list below is guidance, except where it says what the platform checks.
 - Do not repeat a check the schema makes. Keep what it cannot say: a blank string that has length, two fields that depend on each other, anything that needs the database.
 - With many actions, let a small helper carry the shared parts: `define<Output>()(name, …, input, output)`.
 - An external plugin written in TypeScript keeps its schemas in the `.ts` source and writes `manifest.json` from the plugin definition when it builds. A schema imported from a JSON file has lost its literals, so nothing can be read from it. A plugin written in JavaScript may read its definitions from `manifest.json`; the same check runs before its handlers.
+
+<!-- end-public-skill -->
 
 ## In this repository
 

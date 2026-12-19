@@ -6,9 +6,9 @@ This directory holds the sources of the official declaration-only plugins (`entr
 | --- | --- |
 | `design-accessibility/` | Design and accessibility (BL-165): five Skills, `accessibility-review`, `design-critique`, `design-handoff`, `design-system` and `ux-copy` |
 | `planning-methods/` | Planning and breakdown (batch 41): 37 breakdown methods split by type of work, domain, industry and extra constraint, for the personal assistant. **Built into the system** (see below) |
-| `plugin-development/` | Plugin development, covering how to choose a path, the Manifest, the SDK, external services, plugin views, text and appearance, examples and UI design. Its 8 Skills are built into the system and are manual by default. |
+| `plugin-development/` | Plugin development, covering how to choose a path, the Manifest, the SDK, external services, plugin views, text and appearance, examples and UI design. Its 9 Skills are built into the system and are manual by default. |
 
-The body of `plugin-development/` is maintained only in `skills/` at the repository root. At build time, `scripts/build-bundled-drafts.mjs` reads the original text according to `skill-sources.json` in the package, replaces the original file header with the declared header in a temporary directory, and then hands the result to `packSystemPack` to pack.
+The body of `plugin-development/` comes from `skills/` and `docs/design/DESIGN.md`. Each chapter with a maintainer appendix places `<!-- end-public-skill -->` before that appendix. The pack includes all content up to the marker, or the entire body if there is no appendix. At build time, `scripts/build-bundled-drafts.mjs` reads the original text according to `skill-sources.json` in the package, replaces the original file header with the declared header in a temporary directory, and then hands the result to `packSystemPack` to pack.
 
 Two ways to ship (decided by `pack-content.json`, and `scripts/build-bundled-drafts.mjs` in `pnpm build` packs according to it):
 

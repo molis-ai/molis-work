@@ -4,7 +4,7 @@
 
 [Choose a layout](#composition) · [Workbench frame](#workbench-frame) · [Choose components](#components) · [Color and depth](#appearance) · [Interaction and recovery](#interaction) · [Workbench and plugin flows](#surfaces) · [Verify a change](#verification)
 
-**Layer.** This guide is design guidance for the workbench and for plugin views: the Host does not check layouts or styling, and a custom layout alone is never a reason to reject a plugin. What a plugin view must do (the frame, host dialogs, the SDK and host API) is contract and lives in the [plugin view chapter](../../skills/molis-plugin-dev/ui.md). Material that only binds work inside the molis-work repository, including the product's own surfaces, is under [In this repository](#in-this-repository).
+**Layer.** This guide is design guidance for the workbench and for plugin views: the Host does not check layouts or styling, and a custom layout alone is never a reason to reject a plugin. What a plugin view must do (the frame, host dialogs, the SDK and host API) is contract and lives in the [plugin view chapter](../../skills/molis-plugin-dev/ui.md).
 
 **What to keep.** Preserve agreed behavior, accessible interaction, permissions and the person's data. Confirm them against the relevant task. The [SDK](../../packages/plugin-sdk/src/ui.ts) defines component behavior and [design resources](../../packages/design-system/resources) supply the active theme and density.
 
@@ -164,6 +164,8 @@ The product's own surfaces (Home, creation flows, the work line, Feed, Shelf and
 2. **Check the owner.** Before changing a shared part, inspect `/__ui/catalog` in developer mode. Try `?chapter=workspace`, `?chapter=composition` and `?chapter=language#palette`. [Plugin views](../../skills/molis-plugin-dev/ui.md) use the SDK and host bridge.
 3. **Exercise the path.** Find the object, act, cancel or fail, recover, leave and return. Check relevant locales, long text, empty states, light and dark themes, density, keyboard and touch. Test where the layout actually changes, including short windows when scrolling matters. Inspect all four skins for shared materials. Use an isolated test environment. Report engineering results, sample behavior, actual product observations and personal acceptance separately.
 4. **Review by consequence.** For a blocking finding, identify the broken requirement or the step a person cannot complete. Separate preferences, planned work and regressions, and record stylistic preferences as suggestions.
+
+<!-- end-public-skill -->
 
 ## In this repository
 

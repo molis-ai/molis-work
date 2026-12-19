@@ -24,6 +24,8 @@ Call it as `(message, { key, args }, details?, recovery?)`: an English diagnosti
 
 Try the same failure in each declared language. Verify the code stays the same, the right explanation appears and any unsent edits remain. If a write lost its reply, check what was saved before offering to repeat it.
 
+<!-- end-public-skill -->
+
 ## In this repository
 
 - Official plugins ship `locales/{zh,en,ja}.json`.

@@ -5,7 +5,7 @@ description: Design, prototype, implement or refine Molis Work interfaces and in
 
 # Molis Work interface design
 
-Layer: Guidance. Design choices are craft the Host does not check; the design rules themselves live in [the design guide](../../docs/design/DESIGN.md), and this Skill says where to start and how to work. What a plugin view must do is in the [plugin view chapter](../molis-plugin-dev/ui.md). Repository-only work is under [In this repository](#in-this-repository).
+Layer: Guidance. Design choices are craft the Host does not check; the design rules themselves live in [the design guide](../../docs/design/DESIGN.md), and this Skill says where to start and how to work. What a plugin view must do is in the [plugin view chapter](../molis-plugin-dev/ui.md).
 
 Identify the person's task, the point of friction and the requested deliverable. For discussion, explain tradeoffs. For a prototype, mark simulated behavior. For an authorized change, follow through to verification. Keep a local fix local. For a shared choice, explain the user need, the tradeoff and how to verify it. Keep sample dimensions and page-specific arrangements in the example.
 
@@ -27,6 +27,8 @@ Use a working high-fidelity slice for a substantial change, as [Verification](..
 If `design-taste-frontend` is requested, borrow relevant typography and spacing ideas while keeping the product stack and controls. Use `visualize` for an in-conversation comparison when that is the deliverable, following its display protocol. For a page or catalog change work in its source. Neither tool sets product typography, layout quotas or an extra approval step.
 
 Verify and review as [Verification](../../docs/design/DESIGN.md#verification) describes: run the affected path in isolation, say what was exercised and what remains simulated, and in a review describe the step and its consequence.
+
+<!-- end-public-skill -->
 
 ## In this repository
 

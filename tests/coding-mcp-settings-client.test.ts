@@ -165,8 +165,10 @@ test("Coding srcdoc settings reports a forbidden read without offering an untrus
   }) : answer(500, {}));
   await page.settled();
   assert.equal(page.status.textContent.trim(), text("coding.mcp-config.unreadable") + " " + text("common.error.forbidden"));
-  assert.equal(page.status.children.length, 2);
-  const [step, diagnostic] = page.status.children;
+  assert.equal(page.status.children.length, 1, "the controls share one row below the message");
+  const actions = page.status.children[0]!.children;
+  assert.equal(actions.length, 2);
+  const [step, diagnostic] = actions;
   assert.equal(step?.attrs["data-molis-failure-step"], "reconnect");
   assert.equal(step?.attrs.href, "/settings/connectors");
   assert.equal(step?.textContent, text("common.recovery.reconnect"));

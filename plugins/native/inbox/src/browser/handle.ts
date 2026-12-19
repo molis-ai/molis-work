@@ -1,4 +1,4 @@
-import { isAbort, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, motionDuration, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { inView, isActive, keyOf, still, titleOf, type InboxPage } from "./page.js";
 
@@ -13,12 +13,6 @@ const NOTE: Record<string, [one: string, many: string]> = {
   dismissed: ["inbox.note.dismissed", "inbox.note.dismissed-count"],
   open: ["inbox.note.reopened", "inbox.note.reopened-count"],
 };
-
-/** The animations under `box` have run (or were cut short); a stuck one does not hold the list. */
-async function settled(box: Element): Promise<void> {
-  const motions = box.getAnimations({ subtree: true }).map(motion => motion.finished.then(() => undefined, () => undefined));
-  if (motions.length) await Promise.race([Promise.all(motions), pause(motionDuration() * 3)]);
-}
 
 /**
  * Handling an entry (product-experience-polish §3.2, UXP-09): 「已处理」 and 「忽略」 take effect at once, without asking first, and
@@ -112,7 +106,7 @@ export function installHandle(page: InboxPage): void {
       if (next?.isConnected && !next.closest("[hidden]")) next.focus({ preventScroll: true }); else land(at);
     };
     if (window.molisReflow && !still()) window.molisReflow(list, change); else change();
-    await settled(list);
+    await waitForMotion(list);
   };
 
   page.toggleRow = async (key) => {

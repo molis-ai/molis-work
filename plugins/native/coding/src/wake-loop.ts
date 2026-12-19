@@ -47,7 +47,9 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
     const raw = storage()?.get(noteKey(waitId));
     if (!raw) return undefined;
     const failure = JSON.parse(raw) as Pick<ActionError, "code" | "text_key" | "text_args">;
-    const reason = (failure.text_key && pluginMayNameTextKey(failure.text_key, "coding") ? tryUiText(failure.text_key, failure.text_args) : undefined)
+    // The Host's refusal of picks it could not read (its words are the Host's own) is said in Coding's words for it.
+    const unreadable = failure.code === "agent.material_unreadable" ? tryUiText("coding.material.recovery.title") : undefined;
+    const reason = unreadable ?? (failure.text_key && pluginMayNameTextKey(failure.text_key, "coding") ? tryUiText(failure.text_key, failure.text_args) : undefined)
       ?? tryUiText("coding.server.answer-followup-unknown") ?? failure.code;
     return tryUiText("coding.wait.auto-start-failed", { reason }) ?? reason;
   };

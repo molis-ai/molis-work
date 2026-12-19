@@ -12,12 +12,15 @@ import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlu
 import { agentHostCapabilities as agent, type AgentStartRequest, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, type KnowledgeReadRequest, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { withPickedMaterials } from "@molis-ai/molis-work-service-agent-host";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { codingRunSummary } from "@molis-ai/molis-work-plugin-coding";
 
 // specs/project-knowledge PMAT-18: what the person picks for Coding's next round is pieces of project knowledge, named by their
-// subject, and each is read through `knowledge.read` as the round starts. Coding has no reader of its own by type any more.
+// subject, and each is read through `knowledge.read` as the round starts. Coding has no reader of its own by type any more: it sends
+// the picks with the start, and the Host reads them as Coding's own call (62-4B-1a). This test's Host reads them with the agent-host's
+// own reader (`withPickedMaterials`) from the project's knowledge below.
 
 type Piece = { title: string; text: string; revision: string; refuse?: string };
 const REPORT = artifactSubjectId({ version_uuid: "422cdc12-098e-5d53-b96f-e0261eb1f1cd" });
@@ -34,24 +37,28 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
     ["page:kept", { title: "不给 Agent 用", text: "", revision: "1", refuse: "这份资料被设为不给 Agent 用" }],
   ]);
   const reads: KnowledgeReadRequest[] = [];
+  const answer = (asked: KnowledgeReadRequest): KnowledgeReadResponse => {
+    const subject = asked.subject as ActionSubject;
+    const piece = pieces.get(`${subject.kind}:${subject.id}`);
+    if (!piece) throw new ActionError("knowledge.unreadable", "这份资料现在读不到", { text_key: "common.error.unavailable" });
+    if (piece.refuse) throw new ActionError("knowledge.excluded", piece.refuse, { text_key: "common.error.forbidden" });
+    const text = piece.text.slice(0, asked.max_chars ?? 6_000);
+    return { subject, ref: null, revision: piece.revision, title: piece.title, layer: "original", text, start: 0, end: text.length, start_line: 1, end_line: 1, total_lines: 1,
+      remaining: piece.text.length - text.length, owner_truncated: false, round_chars_left: null };
+  };
+  // The Host's reads at the start, which `reads` records; Coding's own check before it opens anything asks the same pieces below.
+  const readPiece = async (asked: KnowledgeReadRequest): Promise<KnowledgeReadResponse> => { reads.push(asked); return answer(asked); };
   const registered = new WeakSet<object>();
   const knowledge = () => {
     const actions = pluginActions(store, DEMO_PROJECT_ID);
     if (registered.has(actions.registry)) return actions;
     registered.add(actions.registry);
     actions.registry.registerProvider({ provider: { provider_id: KNOWLEDGE_PROVIDER_ID, title: "项目资料", kind: "system" }, definitions: [knowledgeActions.read],
-      handlers: [{ ...knowledgeActions.read, handle: (_caller, input) => {
-        const asked = input as KnowledgeReadRequest; reads.push(asked);
-        const subject = asked.subject as ActionSubject;
-        const piece = pieces.get(`${subject.kind}:${subject.id}`);
-        if (!piece) throw new ActionError("knowledge.unreadable", "这份资料现在读不到");
-        if (piece.refuse) throw new ActionError("knowledge.excluded", piece.refuse);
-        const text = piece.text.slice(0, asked.max_chars ?? 6_000);
-        return { subject, ref: null, revision: piece.revision, title: piece.title, layer: "original", text, start: 0, end: text.length, start_line: 1, end_line: 1, total_lines: 1,
-          remaining: piece.text.length - text.length, owner_truncated: false, round_chars_left: null } satisfies KnowledgeReadResponse;
-      } }] });
+      handlers: [{ ...knowledgeActions.read, handle: (_caller, input) => answer(input as KnowledgeReadRequest) }] });
     return actions;
   };
+  // No pick here is a file of the project's folders, a quote or a snapshot: the materials service is never asked.
+  const readers = { knowledge: readPiece, materials: async (): Promise<never> => assert.fail("a knowledge pick was read through the materials service") };
   const starts: AgentStartRequest[] = []; let created = 0, latest: AgentRunView | undefined;
   const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions: knowledge(), actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
@@ -61,7 +68,7 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
       if (definition.capability_id === agent.listActions.capability_id) return [] as Output;
       if (definition.capability_id === agent.createSession.capability_id) { created++; return { runtime_id: "prologue", session_id: "sdk" } as Output; }
       if (definition.capability_id === agent.startRun.capability_id) {
-        const request = structuredClone((args as [unknown, AgentStartRequest])[1]); starts.push(request);
+        const request = await withPickedMaterials(structuredClone((args as [unknown, AgentStartRequest])[1]), readers); starts.push(request);
         latest = { ref: { session_id: "sdk", run_id: "run" }, phase: "completed", started_at: "2026-11-02T00:00:00Z", ended_at: "2026-11-02T00:00:01Z",
           frozen: { role_id: "reader", execution: "read-only", model_id: "m", directory: { canonical_path: root, realpath_verified: true },
             prompts: [], skills: [], mcp_tools: [], host_tools: [], budget: null, text_materials: (request.text_materials ?? []).map(({ text: _text, ...metadata }) => metadata) },
@@ -90,11 +97,12 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
   const pick = (kind: string, id: string, title = "") => ({ ref: { subject: { kind, id }, pin: pinOf(kind, id) }, title });
   try {
     // A piece its owner refuses, or that is gone, stops the round before anything starts, and says which piece.
-    for (const material of [pick("page", "kept", "不给 Agent 用"), pick("page", "missing", "已删除的页")]) {
+    for (const [material, kind] of [[pick("page", "kept", "不给 Agent 用"), "forbidden"], [pick("page", "missing", "已删除的页"), "unavailable"]] as const) {
       const refused = await start([material]);
       assert.equal(refused.status, 400, JSON.stringify(refused.body));
       assert.deepEqual([refused.body.code, refused.body.text_key, refused.body.text_args.title],
         ["coding.material_unreadable", "coding.error.material-unreadable", material.title]);
+      assert.deepEqual(refused.body.details.failed_materials.map((item: { index: number; failure_kind: string }) => [item.index, item.failure_kind]), [[0, kind]]);
     }
     const title = "原文 {title}\n" + "資料📎".repeat(120);
     const multiple = await start([pick("page", "kept", title), pick("page", "p1", "试用说明"), pick("page", "missing", "已删除的页")]);
@@ -103,6 +111,7 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
       ["coding.material_unreadable", "coding.error.materials-unreadable", title, 2]);
     assert.deepEqual(multiple.body.details.failed_materials.map((item: { index: number; title: string }) => [item.index, item.title]),
       [[0, title], [2, "已删除的页"]]);
+    // Coding checks the picks before it opens anything: no session is made and no round starts.
     assert.deepEqual([created, starts.length], [0, 0]);
     // Malformed, duplicated or too many picks are refused as they are.
     for (const materials of [[{ kind: "page", id: "p1", title: "" }], [{ ref: { subject: { kind: "page", id: "p1" }, pin: { mode: "loose" } }, title: "" }], [pick("page", "p1"), pick("page", "p1")],

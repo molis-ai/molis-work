@@ -144,12 +144,18 @@ export class StudioDrafts {
   async package(buildUuid: string): Promise<{ bundle: PluginPackageBundle; build_ok: boolean }> {
     const draft = this.get(buildUuid), { build } = this.folders(draft.build_uuid);
     const unbuilt = () => studioErrors.package_unbuilt("Package requires a build with manifest and entry", { key: "workbench.plugin-studio.error.build-first" }, { build_uuid: draft.build_uuid });
-    // A successful build replaces the directory in one rename. Paths alone can't distinguish two generations.
+    // Publishing moves the old directory aside before renaming the staged one. The path can briefly be absent.
     const generation = lstatSync(build, { bigint: true, throwIfNoEntry: false });
     if (!generation?.isDirectory()) throw unbuilt();
-    const report = await readFile(join(build, "build-result.json"), "utf8").then(text => JSON.parse(text) as StudioBuildResult, () => null);
-    if (!report || !report.outputs.includes(PLUGIN_PACKAGE_FILES.manifest) || !report.outputs.includes(PLUGIN_PACKAGE_FILES.entry)) throw unbuilt();
     const changed = () => studioErrors.package_changed("Build replaced during packaging", { key: "workbench.plugin-studio.error.package-changed" }, { build_uuid: draft.build_uuid });
+    const assertSameBuild = () => {
+      const current = lstatSync(build, { bigint: true, throwIfNoEntry: false });
+      if (!current?.isDirectory() || current.dev !== generation.dev || current.ino !== generation.ino
+        || current.birthtimeNs !== generation.birthtimeNs) throw changed();
+    };
+    const report = await readFile(join(build, "build-result.json"), "utf8").then(text => JSON.parse(text) as StudioBuildResult, () => null);
+    assertSameBuild();
+    if (!report || !report.outputs.includes(PLUGIN_PACKAGE_FILES.manifest) || !report.outputs.includes(PLUGIN_PACKAGE_FILES.entry)) throw unbuilt();
     const read = async (path: string) => {
       // The build folder is the Host's own; a link is still never followed out of it.
       if (!(await lstat(join(build, path)).catch(() => null))?.isFile()) throw changed();
@@ -167,9 +173,7 @@ export class StudioDrafts {
       const bytes = path === PLUGIN_PACKAGE_FILES.manifest ? Buffer.from(JSON.stringify(manifest, null, 2) + "\n") : await read(path);
       files.push({ path, content_base64: bytes.toString("base64") });
     }
-    const current = lstatSync(build, { bigint: true, throwIfNoEntry: false });
-    if (!current?.isDirectory() || current.dev !== generation.dev || current.ino !== generation.ino
-      || current.birthtimeNs !== generation.birthtimeNs) throw changed();
+    assertSameBuild();
     return { bundle: { payload: { manifest, files } }, build_ok: report.ok };
   }
 

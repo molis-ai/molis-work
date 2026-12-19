@@ -11,7 +11,7 @@ import { pluginErrors, type PluginDefinition, type PluginInstanceRecord, type Pl
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import { ActionError, asActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { ActionService } from '@molis-ai/molis-work-kernel';
-import { openProjectVersionStores } from './project-version-stores.js';
+import type { ProjectVersionStores } from './project-version-stores.js';
 import { partitionRoot } from '@molis-ai/molis-work-module-projects';
 import { PartitionPrivateStorage } from './partition-private-storage.js';
 import { UiHost } from '@molis-ai/molis-work-ui-host';
@@ -36,6 +36,9 @@ const supervisorWords = (state: { readonly text_key?: string; readonly text_args
 
 export interface InstalledPluginHostOptions {
   store: LocalProjectDatabase;
+  /** The project's 成果库 and process items from its runtime, the pair its other writers share: the installed plugins write through it too. */
+  artifacts: ProjectVersionStores['artifacts'];
+  processItems: ProjectVersionStores['processItems'];
   projectId: string;
   homeDirectory: string;
   actorId?: string;
@@ -433,8 +436,7 @@ function standaloneActions(projectId: string): NonNullable<InstalledPluginHostOp
 }
 
 async function openInstalledRegistry(options: InstalledPluginHostOptions, actions: PluginPlatformOptions['actions'], storage: PartitionPrivateStorage): Promise<{ platform: PluginPlatform; actions: PluginPlatformOptions['actions'] }> {
-  const versions = openProjectVersionStores(options.store, undefined, undefined, options.homeDirectory);
-  const state = await ensureProjectPlugins({ store: options.store, ...versions, projectId: options.projectId, actorId: options.actorId ?? 'web-user',
+  const state = await ensureProjectPlugins({ store: options.store, artifacts: options.artifacts, processItems: options.processItems, projectId: options.projectId, actorId: options.actorId ?? 'web-user',
     homeDirectory: options.homeDirectory, actions, ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}),
     ...(options.servicePermits ? { servicePermits: options.servicePermits } : {}), ...(options.routePrefix === undefined ? {} : { routePrefix: options.routePrefix }) });
   if (state.error) throw new ActionError('actions.plugin_unavailable', 'Project plugin platform unavailable', { text_key: 'common.error.unavailable' });
@@ -443,7 +445,7 @@ async function openInstalledRegistry(options: InstalledPluginHostOptions, action
   if (!host) throw new ActionError('actions.plugin_unavailable', 'Partition plugin host was not started', { text_key: 'common.error.unavailable' });
   const platform = createPluginPlatform({
     project_id: options.projectId, actor_id: options.actorId ?? 'web-user', db: options.store.db, journal: options.store,
-    artifacts: versions.artifacts, processItems: versions.processItems, ui: new UiHost(), actions: resolvedActions,
+    artifacts: options.artifacts, processItems: options.processItems, ui: new UiHost(), actions: resolvedActions,
     privateStorageFor: (context, manifest) => storage.forPlugin(context, manifest),
     deleteInstallationData: installId => storage.deleteInstallationData(installId),
     ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}),

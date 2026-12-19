@@ -14,6 +14,7 @@ import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/pl
 import type { MolisWorkRuntimeContextHost } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { projectGuidancePrompt } from "@molis-ai/molis-work-service-prompts";
 
 test("a native runtime uses its first nonempty session signal and ignores another tool's signal", () => {
   const env = { MOLIS_WORK_RUNTIME_ID: "claude-code", CLAUDE_CODE_SESSION_ID: "current", CLAUDE_SESSION_ID: "previous", CODEX_THREAD_ID: "unrelated" };
@@ -103,9 +104,10 @@ test("context handlers preserve a denied binding and hold the catalog open throu
       createError: (code, message, details) => new ActionError(code, message, { details }),
       readGuidance: async () => {
         calls.push("guidance");
-        const guidance = await actions.invoke(projectGuidanceActions.read, {});
+        const guidance = await actions.invoke(projectGuidanceActions.read, {}) as { entries: Parameters<typeof projectGuidancePrompt>[0] };
         if (failGuidance) throw new Error("guidance unavailable");
-        return guidance;
+        // As the Host gives it: the guidance as read, and the text rendered by the one renderer every round's project layer uses.
+        return { guidance, runtime_prompt_prefix: projectGuidancePrompt(guidance.entries) } as never;
       },
       // Each plugin's own resume summary (batch 44 C7); Goals is the one in this project that declares one.
       readResumeSections: async () => {
@@ -135,7 +137,7 @@ test("context handlers preserve a denied binding and hold the catalog open throu
     // Sessions are retired (BL-177): the connection summary no longer reads or reports one.
     assert.equal(Object.hasOwn(presented, "session_registry"), false);
     assert.deepEqual(presented.resume, { sections: [{ plugin_id: goalsManifest.plugin_uuid, plugin: goalsManifest.name, title: "目标", focus: null, next: [] }] });
-    assert.equal(presented.runtime_prompt_prefix, presented.project_guidance.runtime_prompt_prefix);
+    assert.equal(presented.runtime_prompt_prefix, projectGuidancePrompt(presented.project_guidance.entries), "the Runtime is told the text every round's project layer carries");
     assert.deepEqual(fixture.listRuntimeContextBindings(), before);
   } finally {
     await localHost.close();

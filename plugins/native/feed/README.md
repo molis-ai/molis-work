@@ -134,7 +134,7 @@ node scripts/run-tests.mjs tests/feed-native-plugin.test.ts tests/feed-goal-prom
 
 来源用哪个账号是本人在平台上按来源绑定的（`connectors.plugin_slot.record.bind`，槽即服务、记录即来源；T-121），Feed 不在来源配置里写连接 id、凭据引用或 token 引用；换账号是先断开（`feed.sources.disconnect`，清游标并释放绑定）再选。新建账号来源时，`feed.sources.add_account` 读取 Home 目录中登记的 `kind: "source"` 集成，包括外装集成。服务号对应账号槽，集成号指定拉取驱动。新建来源后由本人选择账号。连接的使用位置由平台的 `connectors.plugin_slot.usages` 报，Feed 不另报。
 
-Feed 主区声明通用 `data-frame-assets-input` / `data-frame-assets-next-input`，使冷启动内容选择器经 owner 的分页舞台读取全部元数据（包含归档），而普通列表继续使用当前筛选；不把完整正文、材料或全量元数据塞回页面快照。
+Feed 视图在 Manifest 声明 `stage_data.frame_assets` 并由舞台查询按 `UiStageProjection.frame_assets` 返回分页元数据，使冷启动内容选择器经 owner 的分页舞台读取全部元数据（包含归档），而普通列表继续使用当前筛选；不把完整正文、材料或全量元数据塞回页面快照。
 
 需要发请求的无账号来源由服务声明 `setup`。Feed 经 `services.sourcePull.connector` 取目录、校验配置、发起拉取。正文引用先写运行，再登记持有。手动同步每次重新拉取，已收内容不重复添加。定时同步按计划时间识别同一次拉取，已完成的直接返回结果。中断后，下次拉取前核对保留引用，回收多余正文后重新取数。暂停、改配置、删除、取消或提供方撤回后不得追加结果。
 

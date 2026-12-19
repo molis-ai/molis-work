@@ -27,13 +27,16 @@ export type AgentBoardHolder =
   | { readonly kind: "person"; readonly actor_id: string };
 
 /**
- * The current attempt at a task: the session and round doing it, and the commands that round ran for it, in order (each by the
- * id the runtime's background reader knows it by). A page shows the round, or the command when that is what is running.
+ * The current attempt at a task: the session and round doing it, and what that round did for it, in order, as the runtime's own
+ * receipts record it (never what a model reported). A page shows the round, or the command when that is what is running.
  */
 export interface AgentBoardAttempt {
   readonly session_id: string;
   readonly run_id?: string;
+  /** The commands it ran, each by the id the runtime's background reader knows it by. */
   readonly commands: readonly string[];
+  /** The files it wrote, each by the checkpoint the write was recorded under: the round's `turn_changes` name each file and its digest. */
+  readonly checkpoints: readonly string[];
 }
 
 export interface AgentBoardTask {

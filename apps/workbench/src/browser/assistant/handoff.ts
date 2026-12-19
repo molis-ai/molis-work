@@ -12,7 +12,7 @@ export function withdrawnCard(say: ReadText, summary: string) {
 }
 
 export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel: HTMLElement,
-  switchTo: (id: string | null) => Promise<void>, reload: () => Promise<void>, error: (cause: unknown) => void) {
+  switchTo: (id: string | null) => Promise<void>, reload: () => Promise<void>, error: (cause: unknown) => void, signal?: AbortSignal) {
   const names = {
     request: say("workbench.handoff.request"), later: say("workbench.handoff.later"), history: say("workbench.handoff.history"), decision: say("workbench.handoff.decision"),
     file: say("workbench.handoff.file"), todo: say("workbench.handoff.todo"), correction: say("workbench.handoff.correction"),
@@ -37,7 +37,11 @@ export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel:
     const target = split ? side : end;
     if (box.parentElement !== target) target.append(box);
   };
-  new MutationObserver(place).observe(panel, { attributes: true, attributeFilter: ["data-layout"] });
+  if (!signal?.aborted) {
+    const layout = new MutationObserver(place);
+    layout.observe(panel, { attributes: true, attributeFilter: ["data-layout"] });
+    signal?.addEventListener("abort", () => layout.disconnect(), { once: true });
+  }
   const close = () => { active = false; place(); open.focus({ preventScroll: true }); };
   open.onclick = () => previewHandoff();
   async function previewHandoff(changed = false) {

@@ -138,34 +138,55 @@ export function mountReferencePages(host: ReferencePagesHost) {
       const said = root.querySelector<HTMLElement>("[data-reference-problem]");
       if (said) molisWorkRequest.show(said, problem, t.text("workbench.publishing.could-not-read"));
     };
+    let readSeq = 0;
     const load = async (uuid: string) => {
       if (opened.has(uuid) || versions.find(({ version }) => version.asset_uuid === uuid)?.withdrawn_at) return;
-      opened.set(uuid, await host.ask<Opened>("open", { ...here, version_uuid: uuid }, { signal: life.signal, look: true }));
+      const content = await host.ask<Opened>("open", { ...here, version_uuid: uuid }, { signal: life.signal, look: true });
+      if (versions.find(({ version }) => version.asset_uuid === uuid)?.withdrawn_at) return;
+      opened.set(uuid, content);
     };
     const read = async () => {
+      const seq = ++readSeq;
+      let target = "";
       try {
-        ({ reference, versions } = await host.ask<{ reference: PushReference; versions: PushReferenceVersion[] }>("reference", here, { signal: life.signal, look: true }));
+        const next = await host.ask<{ reference: PushReference; versions: PushReferenceVersion[] }>("reference", here, { signal: life.signal, look: true });
+        if (life.signal.aborted || seq !== readSeq) return;
+        ({ reference, versions } = next);
         // Withdrawn while it was open: its text goes from this page too.
         for (const { version, withdrawn_at } of versions) if (withdrawn_at) opened.delete(version.asset_uuid);
         if (looking && (looking === used() || !versions.some(({ version }) => version.asset_uuid === looking))) looking = "";
         problem = null;
         draw();
-        await load(used());
-        if (looking) await load(looking);
+        if (looking) {
+          try {
+            await load(used());
+          } catch (error) {
+            if (life.signal.aborted) return;
+            if (reference && (looking || used()) === used() && !opened.has(used())) {
+              problem = error;
+              draw();
+              return;
+            }
+          }
+        }
+        target = looking || used();
+        await load(target);
       } catch (error) {
         if (life.signal.aborted) return;
+        if (target ? !reference || (looking || used()) !== target || opened.has(target) : seq !== readSeq) return;
         problem = error;
       }
       draw();
     };
     const look = async (uuid: string) => {
-      looking = uuid === used() ? "" : uuid;
+      const target = uuid || used();
+      looking = target === used() ? "" : target;
       problem = null;
       draw();
       try {
-        await load(uuid || used());
+        await load(target);
       } catch (error) {
-        if (life.signal.aborted) return;
+        if (life.signal.aborted || !reference || (looking || used()) !== target || opened.has(target)) return;
         problem = error;
       }
       draw();

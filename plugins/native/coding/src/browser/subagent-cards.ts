@@ -33,11 +33,9 @@ export interface SubagentCards {
   render(run: CardsRun, group: CardsGroup | undefined): HTMLElement | null;
 }
 
-const WRITES = ["edit", "write"];
-
 const phaseOf = (child: Child) => child.state === "running" ? "running" : child.state === "completed" ? "completed" : child.state === "failed" ? "failed" : "stopped";
 const markOf = (child: Child) => child.state === "running" ? "running" : child.state === "completed" ? "round-ended" : child.state === "failed" ? "failed" : child.state === "reconcile-required" ? "verify" : "stopped";
-const edits = (child: Child) => [...new Set((child.activity || []).filter(item => WRITES.includes(item.name) && item.state === "completed" && item.target).map(item => item.target as string))];
+const edits = (child: Child) => [...new Set((child.activity || []).filter(item => item.activity_kind === "file-change" && item.state === "completed" && item.target).map(item => item.target as string))];
 
 const button = (label: string, action: (button: HTMLButtonElement) => unknown) => {
   const node = el("button", label, "mw-btn mw-btn--ghost");

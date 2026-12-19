@@ -1,4 +1,4 @@
-import { normalizeArtifactMetadata, projectVersionStores, restoreVersionStores } from "@molis-ai/molis-work-module-artifacts";
+import { normalizeArtifactMetadata, projectVersionStores } from "@molis-ai/molis-work-module-artifacts";
 import type { ArtifactVersionResult, ArtifactsApplicationApi, ProcessItemsApplicationApi, RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectTypeDeclared } from "./declared-types.js";
@@ -36,7 +36,7 @@ export function assertRestorableArtifactVersions(assets: readonly RestoredArtifa
 export function restoreArtifactVersions(store: LocalProjectDatabase, projectId: string, assets: readonly RestoredArtifactVersion[]): ArtifactVersionResult[] {
   assertRestorableArtifactVersions(assets);
   const journal = { now: () => new Date().toISOString(), appendEvent: store.appendEvent.bind(store), eventCursor: store.eventCursor.bind(store), declared: projectTypeDeclared(store.db, true) };
-  const { artifacts } = restoreVersionStores({ db: store.db, homeOwner: LOCAL_PERSON_ACTOR_ID, ...journal });
+  const { artifacts } = projectVersionStores({ db: store.db, homeOwner: LOCAL_PERSON_ACTOR_ID, ...journal });
   const brought = new Set(assets.map(asset => `${asset.artifact_id}@${asset.version}`));
   return store.immediate(() => {
     for (const held of artifacts.query.listArtifacts(projectId)) for (const version of artifacts.query.listArtifactVersions(projectId, held.artifact_id)) {
@@ -55,8 +55,9 @@ export function restoreArtifactVersions(store: LocalProjectDatabase, projectId: 
 }
 
 /**
- * The 成果库 and the process items of one open project library. The project's runtime opens them once, and the Host's actions and
- * the plugin platform both write through that pair (D3). Each refuses an undeclared type of a producer the Host holds a Manifest for, and any write by a plugin that is no longer in effect (A7, S-69.1, S-70.4).
+ * The 成果库 and the process items of one open project library. The project's runtime opens them once, and the Host's actions, the
+ * plugin platform and the installed plugins all write through that pair, taken from the runtime (D3); a caller that opens a library
+ * of its own for a read opens a pair with it. Each refuses an undeclared type of a producer the Host holds a Manifest for, and any write by a plugin that is no longer in effect (A7, S-69.1, S-70.4).
  * `home`: where the owners that keep their own versions are asked when one is not found by its UUID.
  */
 export function openProjectVersionStores(store: LocalProjectDatabase, clock: () => Date = () => new Date(), artifactChanged?: (projectId: string) => void, home?: string): ProjectVersionStores {

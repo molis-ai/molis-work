@@ -11,7 +11,7 @@ import { artifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifa
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { agentHostCapabilities as agent, type AgentStartRequest, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { KnowledgeReadRequest, KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, type KnowledgeReadRequest, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { withPickedMaterials } from "@molis-ai/molis-work-service-agent-host";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -37,8 +37,7 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
     ["page:kept", { title: "不给 Agent 用", text: "", revision: "1", refuse: "这份资料被设为不给 Agent 用" }],
   ]);
   const reads: KnowledgeReadRequest[] = [];
-  const readPiece = async (asked: KnowledgeReadRequest): Promise<KnowledgeReadResponse> => {
-    reads.push(asked);
+  const answer = (asked: KnowledgeReadRequest): KnowledgeReadResponse => {
     const subject = asked.subject as ActionSubject;
     const piece = pieces.get(`${subject.kind}:${subject.id}`);
     if (!piece) throw new ActionError("knowledge.unreadable", "这份资料现在读不到", { text_key: "common.error.unavailable" });
@@ -47,10 +46,21 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
     return { subject, ref: null, revision: piece.revision, title: piece.title, layer: "original", text, start: 0, end: text.length, start_line: 1, end_line: 1, total_lines: 1,
       remaining: piece.text.length - text.length, owner_truncated: false, round_chars_left: null };
   };
+  // The Host's reads at the start, which `reads` records; Coding's own check before it opens anything asks the same pieces below.
+  const readPiece = async (asked: KnowledgeReadRequest): Promise<KnowledgeReadResponse> => { reads.push(asked); return answer(asked); };
+  const registered = new WeakSet<object>();
+  const knowledge = () => {
+    const actions = pluginActions(store, DEMO_PROJECT_ID);
+    if (registered.has(actions.registry)) return actions;
+    registered.add(actions.registry);
+    actions.registry.registerProvider({ provider: { provider_id: KNOWLEDGE_PROVIDER_ID, title: "项目资料", kind: "system" }, definitions: [knowledgeActions.read],
+      handlers: [{ ...knowledgeActions.read, handle: (_caller, input) => answer(input as KnowledgeReadRequest) }] });
+    return actions;
+  };
   // No pick here is a file of the project's folders, a quote or a snapshot: the materials service is never asked.
   const readers = { knowledge: readPiece, materials: async (): Promise<never> => assert.fail("a knowledge pick was read through the materials service") };
   const starts: AgentStartRequest[] = []; let created = 0, latest: AgentRunView | undefined;
-  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions: pluginActions(store, DEMO_PROJECT_ID), actorId: "web-user",
+  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions: knowledge(), actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
       if (definition.capability_id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: root }] as Output;
@@ -91,18 +101,18 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
       const refused = await start([material]);
       assert.equal(refused.status, 400, JSON.stringify(refused.body));
       assert.deepEqual([refused.body.code, refused.body.text_key, refused.body.text_args.title],
-        ["agent.material_unreadable", "workbench.agent-host.error.material-unreadable", material.title]);
+        ["coding.material_unreadable", "coding.error.material-unreadable", material.title]);
       assert.deepEqual(refused.body.details.failed_materials.map((item: { index: number; failure_kind: string }) => [item.index, item.failure_kind]), [[0, kind]]);
     }
     const title = "原文 {title}\n" + "資料📎".repeat(120);
     const multiple = await start([pick("page", "kept", title), pick("page", "p1", "试用说明"), pick("page", "missing", "已删除的页")]);
     assert.equal(multiple.status, 400);
     assert.deepEqual([multiple.body.code, multiple.body.text_key, multiple.body.text_args.title, multiple.body.text_args.count],
-      ["agent.material_unreadable", "workbench.agent-host.error.materials-unreadable", title, 2]);
+      ["coding.material_unreadable", "coding.error.materials-unreadable", title, 2]);
     assert.deepEqual(multiple.body.details.failed_materials.map((item: { index: number; title: string }) => [item.index, item.title]),
       [[0, title], [2, "已删除的页"]]);
-    // The session is made before the Host reads the picks; no round starts.
-    assert.deepEqual([created, starts.length], [1, 0]);
+    // Coding checks the picks before it opens anything: no session is made and no round starts.
+    assert.deepEqual([created, starts.length], [0, 0]);
     // Malformed, duplicated or too many picks are refused as they are.
     for (const materials of [[{ kind: "page", id: "p1", title: "" }], [{ ref: { subject: { kind: "page", id: "p1" }, pin: { mode: "loose" } }, title: "" }], [pick("page", "p1"), pick("page", "p1")],
       Array.from({ length: 201 }, (_, index) => pick("page", `p${index}`))]) {
@@ -147,7 +157,7 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
     const page = pieces.get("page:p1")!;
     page.refuse = "不再供 Agent 使用";
     const refused = await request("/runs", "POST", redo);
-    assert.equal(refused.body.code, "agent.material_unreadable");
+    assert.equal(refused.body.code, "coding.material_unreadable");
     assert.equal(refused.body.details.failed_materials[0].failure_kind, "forbidden");
     assert.equal(starts.length, 1, "a stored round cannot bypass a revoked source");
     assert.equal((await request()).body.draft, "保留草稿");

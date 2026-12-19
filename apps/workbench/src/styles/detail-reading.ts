@@ -1,4 +1,4 @@
-/** Shared detail-reading surface styles (used by Inbox, Schedule and Feed detail panels). */
+/** Shared detail-reading surface styles (used by Inbox and Schedule detail panels). */
 export const DETAIL_READING_STYLES = `
   body[data-desktop-shell="true"] .mw-detail { width: min(100%, 920px); margin: 0 auto; padding: 32px; border-radius: 14px; background: var(--paper); box-shadow: var(--lift-1); }
   body[data-desktop-shell="true"] .mw-detail-header { max-width: 76ch; }

@@ -6,12 +6,14 @@ import { agentErrors } from "../errors.js";
 import { freezeAgentRunView, type AgentCommandOutputRef, type AgentRunRef, type AgentRunView, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueApprovalBridge } from "./prologue-approvals.js";
 import type { PrologueAdapterPorts, PrologueControlPort, PrologueModelConfiguration, PrologueRunPort, PrologueRunTiming, PrologueRuntimePort } from "./prologue-ports.js";
+import { commandEndOf } from "./prologue-command-end.js";
 import { observeRun, type RoundObserver, type RunObservationStart } from "./prologue-run-observation.js";
 import {
   ACTIVITY_PREVIEW_CHARS,
   applyRunEvent,
   POST_TERMINAL_EVENTS,
   prologuePhaseOf,
+  replaceActivity,
   withRunFacts,
   type PrologueEvent,
   type PrologueStreamState,
@@ -268,6 +270,7 @@ export class PrologueRunStore {
       // effect was allowed, so the failure is recorded on the run instead.
       if (isAwaitingApproval(event)) void this.#mirror(ref, event);
       this.publish(ref.run_id, true, event.type === "text-delta" || event.type === "reasoning-delta");
+      if (event.type === "command-receipt" && typeof event.callId === "string") void this.#commandEnded(record, event.callId);
       if (event.type === "memory-context") void this.memoryUsage.record(record, this.requireSession(ref.session_id).owner).then(() => this.publish(ref.run_id));
       releaseIfSettled();
     });
@@ -290,6 +293,16 @@ export class PrologueRunStore {
       this.#requests.delete(ref.run_id);
     };
     releaseIfSettled();
+  }
+
+  /** How a command ended comes from its receipt, as a read of the round adds it: who follows the round hears it too. One that cannot be read stays unknown. */
+  async #commandEnded(record: RunRecord, call_id: string): Promise<void> {
+    const { session_id, run_id } = record.view.ref;
+    const receipt = await this.#runtime.readCommandOutput?.(session_id, { run_id, call_id }).catch(() => undefined);
+    const command = record.state.activity.find(item => item.call_id === call_id);
+    if (!receipt || !command) return;
+    replaceActivity(record.state.activity, command, { command_end: commandEndOf(receipt) });
+    this.publish(run_id);
   }
 
   /**

@@ -717,8 +717,7 @@ test("C12, C13, C14: Coding round materials structured failure recovery, mid-rou
   const sid = session.body.session.session_id;
   const missingRef = { version_uuid: "71fb0226-9be3-5470-a455-01cc436db7ab" };
 
-  // C12: unreadable materials return structured failed_materials distinguishing forbidden vs not_found without losing healthy picks;
-  // the Host reads a start's picks (62-4B-1a), so the refusal is its own.
+  // C12: unreadable materials return structured failed_materials distinguishing forbidden vs not_found without losing healthy picks.
   const failedStart = await call<{ code?: string; details?: { failed_materials?: Array<{ title: string; failure_kind: string }> } }>(
     project.project_id,
     `${CODING_PREFIX}/sessions/${sid}/runs`,
@@ -728,7 +727,7 @@ test("C12, C13, C14: Coding round materials structured failure recovery, mid-rou
     },
   );
   assert.equal(failedStart.status, 400);
-  assert.equal(failedStart.body.code, "agent.material_unreadable");
+  assert.equal(failedStart.body.code, "coding.material_unreadable");
   const failures = failedStart.body.details?.failed_materials ?? [];
   assert.equal(failures.length, 2, JSON.stringify(failedStart.body));
   assert.equal(failures.find(f => f.title === "secret-scope.md")?.failure_kind, "forbidden");

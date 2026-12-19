@@ -56,11 +56,14 @@ export function installedPartitionEntry(record: PluginInstanceRecord & { readonl
 }
 
 /**
- * The entries a library without a Home runs (PG094-CLI-02/03): every available installation of its own install table, read from the
- * application's folder (it keeps no packages), run in the library's confined standalone ExtensionHost.
+ * The entries a library without a Home runs (PG094-CLI-02/03): every installation of its own install table that is not uninstalled, read from
+ * the application's folder (it keeps no packages), run in the library's confined standalone ExtensionHost. Such a library has no installed-package
+ * host to bring one back, and its own table keeps each installation's lifecycle: one off or quarantined keeps its entry, and the library's
+ * supervisor holds it, where it is enabled, restarted or released (R8, C-09).
  */
 export function standaloneInstalledEntries(installDb: PluginRuntimeDatabase, scopeKey: string): PartitionPluginEntry[] {
-  return pluginInstallRecords(installDb).list().filter(record => record.install_id === record.plugin_id).filter(isPartitionInstallation)
+  return pluginInstallRecords(installDb).list().filter(record => record.install_id === record.plugin_id)
+    .filter((record): record is PluginInstanceRecord & { readonly package_digest: string } => hasPackage(record) && record.state !== "uninstalled")
     .flatMap(record => installedPartitionEntry(record, { host: () => standaloneExtensionHost(scopeKey) }) ?? []);
 }
 

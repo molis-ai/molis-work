@@ -4,7 +4,9 @@ import { modelReceipts } from "./prologue-model-receipts.js";
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { appliedSupplements, steerNotice } from "./prologue-supplements.js";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, GOAL_OPEN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF, hostNote } from "../coordination-prompts.js";
+import { BOARD_FOCUS, BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, GOAL_OPEN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF, hostNote } from "../coordination-prompts.js";
+import { boardFocus, boardFocusText } from "./prologue-board-focus.js";
+import { conversationBoardPort } from "./prologue-board-view.js";
 import { goalOf } from "./prologue-goals.js";
 import { fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import { ROLE_POINTER } from "../run-prompts.js";
@@ -255,6 +257,18 @@ async function roundBinding(deps: RunDeps, index: SessionIndex, session: Session
 }
 
 /**
+ * The conversation's board as this round starts on it (62-4B-1f), read once and frozen for the round: the role's retry reuses it,
+ * and a change during the round reaches the model as a message or a tool result, never as a new snapshot. The task the round
+ * stands on is marked when it is on this board; an empty board gives nothing.
+ */
+async function roundFocus(deps: RunDeps, session: Session, binding: { readonly board: string; readonly node?: string }): Promise<string | undefined> {
+  const own = await deps.conversationBoards.open(session.ref.id);
+  const view = await conversationBoardPort(deps.runtime, deps.conversationBoards, deps.index).read(session.ref.id);
+  const focus = boardFocus(view, binding.board === own.id ? binding.node : undefined);
+  return focus && boardFocusText(focus);
+}
+
+/**
  * The project's side panel browser, for this session only: its tools join the round and the round is told how to use
  * them. Only a round the Host's trusted caller gave the panel gets it (`side_panel`); a round that may not operate only looks;
  * a page another live round holds is not shared, and the round is told why.
@@ -273,13 +287,15 @@ async function roundSurface(deps: RunDeps, input: PrologueStartInput, index: Ses
 
 /**
  * The round's Character: its instructions (role, methods, guidance), its tools, and the memories chosen for it; and the round's
- * own words for the tail of the dynamic system part (decision 92 ⑤): where the plan stands, why the browser is not this round's,
- * what was rolled back, then the start's own tail with the reply language last. Nothing that changes from round to round goes
+ * own words for the tail of the dynamic system part (decision 92 ⑤): where the plan stands, the task board as the round started
+ * on it, why the browser is not this round's, what was rolled back, then the start's own tail with the reply language last. Nothing that changes from round to round goes
  * into the instructions, so the cached prefix stays byte for byte the same.
  */
 async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, parts: {
   readonly hasTextReader: boolean; readonly rewinds: boolean; readonly methods: readonly InstructionPart[]; readonly childInstructions: string; readonly childNeedsReader: boolean; readonly childRoles: Map<string, ChildRole>;
   readonly surface: Awaited<ReturnType<typeof roundSurface>>; readonly stepBoard: Awaited<ReturnType<typeof roundMaterials>>["stepBoard"]; readonly onBoard: boolean;
+  /** The board snapshot `roundFocus` froze for this round. */
+  readonly focus?: string;
   readonly actionTools: ReturnType<typeof roundGateway>["actionTools"];
   readonly toolOverrides?: ReadonlyMap<string, string>;
   readonly excludedHostTools?: ReadonlySet<string>;
@@ -292,7 +308,8 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   // Child role IDs are content-addressed (deterministic across rounds/restarts), so childInstructions stays in the cached static prefix.
   const additional: InstructionPart[] = [...(onBoard ? [TASKBOARD_PROMPT] : []), ...(parts.childInstructions ? [{ body: parts.childInstructions }] : []), ...parts.methods, ...surfaces];
   if (stepBoard) input.selectPrompt?.(CONFIRMED_PLAN);
-  const dynamic = [...(stepBoard ? [stepBoards.instructions(stepBoard)] : []), ...surface.notices.map(notice => notice.body),
+  if (parts.focus) { input.selectPrompt?.(BOARD_FOCUS); input.selectPrompt?.(MATERIALS_NOTICE); }
+  const dynamic = [...(stepBoard ? [stepBoards.instructions(stepBoard)] : []), ...(parts.focus ? [parts.focus] : []), ...surface.notices.map(notice => notice.body),
     (parts.rewinds ? CHECKPOINT.body : "")].filter(Boolean);
   const roundTail = input.round_tail ?? [];
   const tail = [...dynamic, ...roundTail.map(part => part.body)];
@@ -1094,7 +1111,9 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         "你没有等，直接开始了这一轮").catch(() => undefined);
     }
     const binding = await roundBinding(deps, index, session, onBoard);
-    const roleParts = { hasTextReader: !!reader, rewinds: materials.rewinds, methods, childInstructions, childNeedsReader: childMaterials.size > 0, childRoles, surface, stepBoard: materials.stepBoard, onBoard, actionTools, toolOverrides, excludedHostTools };
+    // Read once, before the role is put together (it may be put together twice), so every model call of the round sees the same bytes.
+    const focus = binding ? await roundFocus(deps, session, binding) : undefined;
+    const roleParts = { hasTextReader: !!reader, rewinds: materials.rewinds, methods, childInstructions, childNeedsReader: childMaterials.size > 0, childRoles, surface, stepBoard: materials.stepBoard, onBoard, focus, actionTools, toolOverrides, excludedHostTools };
     // Packing against the real conversation can displace additional documents. The retry for the same
     // frozen role walks the same largest-first order, so keep each previous resource and receipt once.
     const stagedRoleMaterials = new Set<string>();

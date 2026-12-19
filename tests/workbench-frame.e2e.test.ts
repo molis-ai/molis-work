@@ -438,6 +438,24 @@ test("opening a plugin beside the current page from search gives the keyboard ba
   await b.waitFor(`document.activeElement.matches('${menu}')`);
 });
 
+test("the directory switch clears the native window buttons even in a narrow window", sandboxTimeout, async t => {
+  const b = await open(t, 672, 660);
+  if (!b) return;
+  const toggle = "[data-directory-toggle]";
+  assert.ok((await b.box(toggle)).left < 20, "a browser has no window buttons in the page");
+  await b.command("Page.addScriptToEvaluateOnNewDocument", { source: "globalThis.molisWorkNativeDesktop = true" }, b.sessionId);
+  await b.reloadPage();
+  await b.waitFor("document.querySelector('[data-titlebar-tabs] .tab-home')");
+  for (const width of [1120, 760, 460, 761]) {
+    await b.setViewport(width, 660);
+    const button = await b.box(toggle);
+    const home = await b.box("[data-titlebar-tabs] .tab-home");
+    assert.ok(button.left >= 88, `${width}px: the switch starts at ${button.left}px, inside the window controls`);
+    assert.ok(home.left >= button.right && home.width > 0, "the home tab follows the switch");
+    assert.ok(Math.abs((button.top + button.bottom - home.top - home.bottom) / 2) <= 1, "the switch and tab share a center line");
+  }
+});
+
 test("at every width the bar's parts keep clear of each other", sandboxTimeout, async t => {
   const b = await open(t);
   if (!b) return;

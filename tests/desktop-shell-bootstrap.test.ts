@@ -18,9 +18,13 @@ function bootstrap(native: boolean, initialFullscreen = false) {
     URL,
     Response,
     console: { warn: (...args: unknown[]) => warnings.push(args) },
-    document: { documentElement: { dataset, style: {
-      setProperty: (name: string, value: string) => properties.set(name, value),
-    } } },
+    document: {
+      querySelector: (selector: string) => selector === "header[data-tauri-drag-region]"
+        ? { getBoundingClientRect: () => ({ height: 48 }) } : null,
+      documentElement: { dataset, style: {
+        setProperty: (name: string, value: string) => properties.set(name, value),
+      } },
+    },
     location: { href: "http://localhost:4173/projects/test", origin: "http://localhost:4173",
       replace: (url: string) => navigations.push(url) },
     ...(native ? { molisWorkNativeDesktop: true, __TAURI__: { core: { invoke: async (command: string, args: { url: string }) => {
@@ -33,6 +37,7 @@ function bootstrap(native: boolean, initialFullscreen = false) {
   };
   runInNewContext(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, context);
   return { dataset, properties, warnings, navigations, invocations, accountCalls,
+    measureTitlebar: (context as typeof context & { molisWorkMeasureTitlebar?: (zoom?: number) => [number, number] }).molisWorkMeasureTitlebar,
     accountFetch: (context as typeof context & { molisWorkPersonalAccountFetch?: (path: string, options?: unknown) => Promise<Response> }).molisWorkPersonalAccountFetch,
     openExternal: (context as typeof context & { molisWorkOpenExternalUrl?: (url: string) => Promise<void> }).molisWorkOpenExternalUrl,
     resize: async (value: boolean) => { fullscreen = value; await resized(); } };
@@ -56,6 +61,22 @@ test("native navigation and resize use real fullscreen state for both titlebar s
   assert.deepEqual(page.warnings, []);
 });
 
+test("page zoom changes the titlebar measurement without shrinking the window buttons' safe area", async () => {
+  const page = bootstrap(true);
+  const inset = () => Number.parseFloat(page.properties.get("--desktop-window-safe-inline-start")!);
+  await page.resize(false);
+  for (const zoom of [0.75, 1.25, 1]) {
+    const [height, scale] = page.measureTitlebar!(zoom);
+    assert.equal(height * scale, 48 * zoom);
+    assert.equal(inset() * zoom, 88);
+    await page.resize(true);
+    assert.equal(inset(), 2);
+    await page.resize(false);
+    assert.equal(inset() * zoom, 88);
+    assert.equal(page.measureTitlebar!()[1], zoom, "resizing keeps the current zoom");
+  }
+});
+
 test("ordinary Web does not activate native layout or rewrite navigation", () => {
   // D6-01: without the window mark the script does nothing, even if a page script defines a Tauri-like global.
   const spoofed: Record<string, unknown> = { URL, Response, console: { warn: () => {} }, document: { documentElement: { dataset: {}, style: { setProperty: () => { throw Error("must not run"); } } } },
@@ -68,6 +89,7 @@ test("ordinary Web does not activate native layout or rewrite navigation", () =>
   assert.equal(page.properties.size, 0);
   assert.deepEqual(page.navigations, []);
   assert.equal(page.openExternal, undefined);
+  assert.equal(page.measureTitlebar, undefined);
   assert.equal(page.accountFetch, undefined);
 });
 

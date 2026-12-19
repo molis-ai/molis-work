@@ -55,7 +55,9 @@ test("desktop capability permits the custom title bar to drag its window", () =>
   const mainWindow = TAURI_CONFIG.app?.windows?.find((window) => window.label === "main");
   assert.equal(mainWindow?.titleBarStyle, "Overlay");
   assert.equal(mainWindow?.hiddenTitle, true);
-  assert.deepEqual(mainWindow?.trafficLightPosition, { x: 16, y: 10 });
+  // Start with room for the default 52pt strip and 14pt buttons. The shell
+  // then measures the actual page and button height, including after resize.
+  assert.deepEqual(mainWindow?.trafficLightPosition, { x: 16, y: (52 - 14) / 2 });
 });
 
 test("release version sources agree before packaging", () => {

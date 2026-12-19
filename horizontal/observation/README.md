@@ -22,7 +22,7 @@ The public entry is [src/index.ts](src/index.ts).
 | [src/attempt-scope.ts](src/attempt-scope.ts) | The tool-attempt scope `withToolAttempt`: records inside the scope automatically carry the run and tool ids, and an action issued before the tool ended counts as the tool's however late it ends |
 | [src/failure-class.ts](src/failure-class.ts) | Derives the failure class from the error code and does not read the error text |
 | [src/summary.ts](src/summary.ts) | `observation.records.summarize`: the only place that counts work records, one SQL query per class of totals. The Host supplies rates and local model status for cost and cache savings via `ObservationEnvironment.modelBilling` |
-| [src/report.ts](src/report.ts) | `observation.report`: reporter, prefix, per-call and daily limits, pause short-circuit |
+| [src/report.ts](src/report.ts) | `observation.report`: reporter, prefix, pause short-circuit |
 | [src/read-actions.ts](src/read-actions.ts) | `observation.records.query`, `evidence.get`, `evidence.list`, `coverage.get`: queries, incremental cursors, evidence unsealing, object resolvability checks |
 | [src/management-actions.ts](src/management-actions.ts) | `observation.settings.get/set`, `space.get`, `cleanup.preview/apply`: pause / resume, use switches, retention period and manual cleanup |
 | [src/holds.ts](src/holds.ts) | `observation.holds.put/release/list`: registering and releasing evaluation sample holds, listing them, and computing the effective hold records |
@@ -31,7 +31,7 @@ The public entry is [src/index.ts](src/index.ts).
 | [src/cleanup.ts](src/cleanup.ts) | Manual and automatic expiry cleanup: preview, single-transaction delete, reclaiming unreferenced snapshots, recording `expired` gaps |
 | [src/space.ts](src/space.ts) | Actual usage by record kind + evidence snapshot + project, and the state of the capacity reminder line |
 | [src/management-state.ts](src/management-state.ts) | Pause, use switches, retention period, capacity reminder line and the record state computation in `writer_state` |
-| [src/writer.ts](src/writer.ts) | The queue, write batches, read merging, coverage registration, gaps, the daily quota, the pause gate and unexpected exit |
+| [src/writer.ts](src/writer.ts) | The queue, write batches, read merging, coverage registration, gaps, the pause gate and unexpected exit |
 | [src/evidence.ts](src/evidence.ts) | Evidence snapshots: redaction, HMAC digest, gzip, encryption, reclaiming |
 | [src/keys.ts](src/keys.ts) | The evidence key and the digest key in the Home's key store |
 | [src/lifecycle.ts](src/lifecycle.ts) | Project deletion and clearing plugin data |

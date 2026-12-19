@@ -1,7 +1,5 @@
 import type { Dataset, DatasetPage } from "./types.js";
 
-const uiText = globalThis.t;
-
 /** What the person sees of the open table's state, and what the Assistant is told about it. */
 export function installStatus(page: DatasetPage): void {
   const { el, s, scope } = page;
@@ -13,22 +11,16 @@ export function installStatus(page: DatasetPage): void {
     };
     if (s.selected) {
       context.object = { kind: "dataset", id: s.selected.id, version: s.selected.version, title: el.titleInput.value || s.selected.title };
-      if (s.editRev > s.savedRev || s.saveError) context.unsaved = true;
+      if (page.unsaved()) context.unsaved = true;
     }
     el.bench.setAttribute("data-assistant-context", JSON.stringify(context));
   };
 
-  const stateOf = () => s.saveError ? "failed" : s.saveRun ? "saving" : s.editRev > s.savedRev ? "unsaved" : s.busy ? "running" : "saved";
-  const wordOf = () => s.saveError ? uiText.text("dataset.save.failed") : s.saveRun ? uiText.text("dataset.save.saving") : s.editRev > s.savedRev ? uiText.text("dataset.save.unsaved") : s.busy ? uiText.text("dataset.save.busy") : uiText.text("dataset.save.saved");
-
+  /** What a reload and the Assistant are told about the open table. The save line beside the title paints itself (editor.ts). */
   page.paintStatus = (record: Dataset) => {
     if (!scope.alive) return;
     if (s.selected && s.selected.id === record.id) page.publishContext();
-    const ready = record.status === "ready";
     // The title, description and table save themselves, so a reload (a language switch) loses nothing there, unless a save failed.
     for (const box of el.workspace.querySelectorAll("[data-dataset-kept]")) box.toggleAttribute("data-draft-kept", !s.saveError);
-    el.statusEl.className = "mw-status mw-status--" + (s.saveError ? "blocked" : ready ? "done" : "quiet");
-    el.statusEl.dataset.mwState = stateOf();
-    el.statusEl.textContent = wordOf();
   };
 }

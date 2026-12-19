@@ -7,7 +7,6 @@ import { make } from "./dom.js";
 import { collectAnswers, missingRequired, questionsDiffer } from "./fields.js";
 import type { FormAnswer, FormPage } from "./page.js";
 import { setTab, showFailure, showNote } from "./status.js";
-import { inTurn, pressing } from "./turns.js";
 import type { Translate } from "./types.js";
 
 const uiText = globalThis.t;
@@ -164,7 +163,7 @@ export const loadResults = (page: FormPage, more = false, signal = page.host.sco
 };
 
 /** The preview's 提交: a trial answer, sent once per distinct set of answers. */
-export const submitPreview = (page: FormPage) => pressing(page.previewForm.querySelector<HTMLButtonElement>("[data-form-submit]"), () => inTurn(page, async () => {
+export const submitPreview = (page: FormPage) => page.work.press(page.previewForm.querySelector<HTMLButtonElement>("[data-form-submit]"), () => page.work.inTurn(async () => {
   const { sel } = page;
   if (!sel) return;
   try {
@@ -189,7 +188,7 @@ export const submitPreview = (page: FormPage) => pressing(page.previewForm.query
 }));
 
 /** Answer files picked in 「导入答卷」: what was taken, skipped as already in, or refused, said in one note. */
-export const importAnswers = (page: FormPage, input: HTMLInputElement) => pressing(page.one<HTMLButtonElement>("[data-form-import]"), () => inTurn(page, async () => {
+export const importAnswers = (page: FormPage, input: HTMLInputElement) => page.work.press(page.one<HTMLButtonElement>("[data-form-import]"), () => page.work.inTurn(async () => {
   const { sel } = page;
   const files = [...input.files || []];
   if (!files.length || !sel) return;

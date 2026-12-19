@@ -492,7 +492,7 @@ test("91B-3 Form: the results keep the editor's column, the page stays open to t
   await waitFor(status + ".dataset.mwState === 'failed'");
   const typed = await evaluate<string>("document.querySelector('[data-form-description]').value");
   await evaluate("window.failSaves = false");
-  await click("[data-form-retry-save]");
+  await click("[data-save-retry]");
   await waitFor(status + ".dataset.mwState === 'saved'");
   assert.equal(await evaluate("document.querySelector('[data-form-note]').hidden"), true);
   assert.deepEqual(await stored(), [typed, "closed"]);

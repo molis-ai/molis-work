@@ -1,12 +1,14 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import { followSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { DatasetEditedCell } from "../contract.js";
 import type { Column, Dataset, DatasetPage, Draft, Row, Version } from "./types.js";
 
 const uiText = globalThis.t;
 const sameColumn = (a: Column, b: Column) => a.name === b.name && a.type === b.type;
 type Table = { readonly columns: readonly Column[]; readonly rows: readonly Row[] };
+type Sent = Pick<Draft, "title" | "description"> & Table;
 const cellOf = (row: Row | undefined, columnId: string) => row?.cells?.[columnId] ?? "";
 const sameRow = (a: Row, b: Row) => Object.keys({ ...a.cells, ...b.cells }).every(column => cellOf(a, column) === cellOf(b, column));
 
@@ -32,7 +34,7 @@ const editedCells = (before: Pick<Table, "rows">, after: Table): DatasetEditedCe
  * The table a save leaves on the page: the Host's, with what the person typed while it was in flight drawn over it. A field, column or
  * cell the person changed after sending stays theirs; a column or row they removed meanwhile stays removed; the rest is the Host's.
  */
-const afterSave = (read: Dataset, sent: Draft, now: Draft, saved: Dataset): Dataset => {
+const afterSave = (read: Dataset, sent: Sent, now: Draft, saved: Dataset): Dataset => {
   const columns = itemsAfterSave(sent.columns, {
     server: saved.columns, body: now.columns, readVersion: read.version,
     edited: new Set(editedIds({ columns: sent.columns, rows: [] }, { columns: now.columns, rows: [] })), same: sameColumn, bothChanged: "mine",
@@ -47,14 +49,14 @@ const afterSave = (read: Dataset, sent: Draft, now: Draft, saved: Dataset): Data
   });
   return {
     ...saved, columns, rows,
-    title: now.title !== sent.title ? now.title : saved.title,
+    // The Host keeps a title without its outer spaces; the space just typed before the next word stays in the field.
+    title: now.title !== sent.title || saved.title === sent.title.trim() ? now.title : saved.title,
     description: now.description !== sent.description ? now.description : saved.description,
   };
 };
 
-/** The open table: opening and closing the editor, and saving what has been typed. */
 /** Keep the caret in its cell or column name when a save or a refresh redraws the table. */
-export function redrawKeepingFocus(page: DatasetPage, record: Dataset): void {
+function redrawKeepingFocus(page: DatasetPage, record: Dataset): void {
   const { el } = page;
   const active = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
   const inTable = active && el.tableEl.contains(active) ? active : null;
@@ -72,9 +74,28 @@ export function redrawKeepingFocus(page: DatasetPage, record: Dataset): void {
   if (caret) try { again.setSelectionRange(caret[0], caret[1]); } catch { /* a date or number input has no caret */ }
 }
 
+/** The open table: opening and closing the editor, and saving what has been typed. */
 export function installEditor(page: DatasetPage): void {
   const { el, s, scope } = page;
-  scope.own(() => clearTimeout(s.saveTimer));
+  scope.own(() => { clearTimeout(s.saveTimer); s.autosave?.dispose(); });
+
+  page.unsaved = () => Boolean(s.saveError || s.editRev > s.savedRev);
+
+  page.showSaveFailure = (error) => {
+    page.showFailure(error, uiText.text("dataset.save.failed"));
+    s.saveNote = true;
+  };
+
+  /** The save line of the table now open. 「重试」 on it sends the same edits again. */
+  const watchSave = () => {
+    s.autosave?.dispose();
+    s.autosave = followSave(el.statusEl, {
+      words: { unsaved: uiText.text("dataset.save.unsaved"), saving: uiText.text("dataset.save.saving"), saved: uiText.text("dataset.save.saved"),
+        failed: uiText.text("dataset.save.failed"), retry: uiText.text("dataset.save.retry") },
+      save: () => store(),
+      retry: () => void page.save().catch(page.showSaveFailure),
+    });
+  };
 
   let versionRead = 0, versionCount = 0, versionCursor: string | null = null;
   page.loadVersions = async (id, signal, more = false) => {
@@ -110,15 +131,15 @@ export function installEditor(page: DatasetPage): void {
     page.showNote("", false);
     s.editorSeq++;
     if (s.selected?.id !== record.id) { versionCount = 0; versionCursor = null; }
-    const opening = el.workspace.hidden;
     el.bench.setAttribute("data-expanded", "true");
     el.openError.hidden = true;
     el.workspace.hidden = false;
-    if (opening) page.arrive(el.workspace);
     el.titleInput.value = record.title;
     el.descInput.value = record.description || "";
     s.read = record;
+    watchSave();
     page.remember(record, true);
+    fit();
     await page.loadVersions(record.id);
   };
 
@@ -130,6 +151,8 @@ export function installEditor(page: DatasetPage): void {
     s.saveRun = null;
     s.editorSeq += 1;
     s.selected = s.read = null;
+    s.autosave?.dispose();
+    s.autosave = null;
     el.bench.setAttribute("data-expanded", "false");
     el.workspace.hidden = true;
     // The list stops marking the closed table at once, before any refresh of the list arrives.
@@ -137,7 +160,19 @@ export function installEditor(page: DatasetPage): void {
     page.publishContext();
   };
 
-
+  const fit = () => { for (const field of [el.titleInput, el.descInput]) window.molisFit?.(field); };
+  const drawn = (table: Table) => JSON.stringify([table.columns.map(column => [column.id, column.name, column.type]),
+    table.rows.map(row => [row.id, table.columns.map(column => cellOf(row, column.id))])]);
+  page.bringIn = (record, read = s.read ?? record, sent = read) => {
+    s.read = record;
+    const before = page.readDraft(), next = afterSave(read, sent, before, record);
+    // What came from elsewhere reaches the fields and the cells the person is not typing in.
+    if (next.title !== before.title) el.titleInput.value = next.title;
+    if (next.description !== before.description) el.descInput.value = next.description;
+    if (next.title !== before.title || next.description !== before.description) fit();
+    page.remember(next, false);
+    if (drawn(next) !== drawn(before)) redrawKeepingFocus(page, next);
+  };
 
   // Preserve edits made while the previous request was in flight.
   const drain = async (): Promise<Dataset | null> => {
@@ -162,15 +197,8 @@ export function installEditor(page: DatasetPage): void {
         scope.assertCurrent();
         if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
         s.savedRev = revision;
-        s.read = payload.dataset;
-        const before = page.readDraft(), next = afterSave(read, draft, before, payload.dataset);
-        // What the save kept from elsewhere reaches the fields and the cells the person is not typing in.
-        if (next.title !== before.title) el.titleInput.value = next.title;
-        if (next.description !== before.description) el.descInput.value = next.description;
-        const drawn = (table: Table) => JSON.stringify([table.columns.map(column => [column.id, column.name, column.type]),
-          table.rows.map(row => [row.id, table.columns.map(column => cellOf(row, column.id))])]);
-        page.remember(next, false);
-        if (drawn(next) !== drawn(before)) redrawKeepingFocus(page, next);
+        page.bringIn(payload.dataset, read, draft);
+        if (s.saveNote) page.showNote("");
       } catch (error) {
         if (scope.alive && seq === s.editorSeq && s.selected?.id === savingId) {
           if (s.editRev > revision) continue;
@@ -182,7 +210,8 @@ export function installEditor(page: DatasetPage): void {
     return seq === s.editorSeq ? s.selected : null;
   };
 
-  page.save = () => {
+  /** One save at a time: a press that needs the table stored waits for the one already going out. */
+  const store = () => {
     clearTimeout(s.saveTimer);
     if (s.saveRun) return s.saveRun;
     const run = drain().finally(() => {
@@ -190,7 +219,14 @@ export function installEditor(page: DatasetPage): void {
       if (scope.alive && s.selected) page.paintStatus(s.selected);
     });
     s.saveRun = run;
-    if (s.selected) page.paintStatus(s.selected);
+    return run;
+  };
+
+  page.save = () => {
+    const waiting = page.unsaved();
+    const run = store();
+    // The save line follows this same save; with nothing to store it stays silent.
+    if (waiting) void s.autosave?.flush();
     return run;
   };
 
@@ -198,12 +234,13 @@ export function installEditor(page: DatasetPage): void {
     const seq = s.editorSeq;
     s.editRev += 1;
     s.saveError = null;
+    s.autosave?.markDirty();
     if (s.selected) page.paintStatus(s.selected);
     clearTimeout(s.saveTimer);
     s.saveTimer = setTimeout(() => {
       if (!scope.alive || seq !== s.editorSeq) return;
       void page.save().catch((error: unknown) => {
-        if (scope.alive && seq === s.editorSeq) page.showFailure(error, uiText.text("dataset.save.failed"));
+        if (scope.alive && seq === s.editorSeq) page.showSaveFailure(error);
       });
     }, 400);
   };

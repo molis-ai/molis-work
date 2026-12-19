@@ -87,6 +87,10 @@
       "types": "./dist/page-drafts.d.ts",
       "import": "./dist/page-drafts.js"
     },
+    "./page-work": {
+      "types": "./dist/page-work.d.ts",
+      "import": "./dist/page-work.js"
+    },
     "./skill-ref": {
       "types": "./dist/skill-ref.d.ts",
       "import": "./dist/skill-ref.js"

@@ -1,11 +1,11 @@
 import { itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
+import { followSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { loadResults } from "./results.js";
 import { fillEditor, loadList, remember } from "./list.js";
 import { type FormAnswer, type FormPage, hasUnsaved } from "./page.js";
 import { applySavedQuestions, editedQuestions, questionsFromDom } from "./questions.js";
 import type { FormRecord } from "../contract.js";
-import { ask, paintSave, paintStatus, showFailure, showNote } from "./status.js";
-import { inTurn } from "./turns.js";
+import { ask, paintStatus, showFailure, showNote } from "./status.js";
 import type { FormFailure } from "./types.js";
 
 const uiText = globalThis.t;
@@ -47,7 +47,7 @@ export const showSaveFailure = (page: FormPage, error: unknown) => {
   showFailure(page, error, { scope: "save", fallback: uiText.text("form.save.failed"), steps: {
     check_result: () => {
       if (!page.sel || page.editorSeq !== seq) return;
-      void inTurn(page, () => rereadForm(page)).catch(next => showFailure(page, next, { scope: "save" }));
+      void page.work.inTurn(() => rereadForm(page)).catch(next => showFailure(page, next, { scope: "save" }));
     },
   } });
 };
@@ -104,17 +104,18 @@ export const save = (page: FormPage) => {
   return run;
 };
 
-/** The save line of the form now open. Its own delay never sends anything first (`queueSave` does): it only says a change is waiting. */
+/** The save line beside the title, for the form now open. 「重试」 on it sends the same edits again. */
 export const watchSave = (page: FormPage) => {
   page.autosave?.dispose();
-  page.autosave = window.molisAutosave?.(page.statusEl, () => store(page), { debounceMs: 1000, onStateChange: state => paintSave(page, state) }) ?? null;
-};
-
-/** 「重试」 on the save line: the same edits go out again. */
-export const retrySave = async (page: FormPage) => {
-  page.saveError = null;
-  try { await save(page); }
-  catch (error) { showSaveFailure(page, error); }
+  page.autosave = followSave(page.statusEl, {
+    words: { unsaved: uiText.text("form.save.unsaved"), saving: uiText.text("form.save.saving"), saved: uiText.text("form.save.saved"),
+      failed: uiText.text("form.save.failed"), retry: uiText.text("form.save.retry") },
+    save: () => store(page),
+    retry: () => {
+      page.saveError = null;
+      void save(page).catch((error: unknown) => showSaveFailure(page, error));
+    },
+  });
 };
 
 export const queueSave = (page: FormPage) => {

@@ -24,7 +24,7 @@ export function addColumn(page: DatasetPage, open: Dataset): void {
   page.renderTable(s.selected);
   const columns = el.tableEl.querySelectorAll<HTMLElement>("[data-dataset-column]");
   const last = columns[columns.length - 1] as HTMLElement | undefined;
-  page.arrive(last);
+  page.land(last);
   last?.querySelector<HTMLInputElement>("[data-column-name]")?.select();
   page.queueSave();
 }
@@ -39,7 +39,7 @@ export function addRow(page: DatasetPage, open: Dataset): void {
   page.renderTable(s.selected);
   const rows = el.tableEl.querySelectorAll<HTMLElement>("[data-dataset-row]");
   const last = rows[rows.length - 1] as HTMLElement | undefined;
-  page.arrive(last);
+  page.land(last);
   last?.querySelector<HTMLElement>("[data-cell]")?.focus();
   page.queueSave();
 }
@@ -47,8 +47,7 @@ export function addRow(page: DatasetPage, open: Dataset): void {
 export function openPaste(page: DatasetPage): void {
   const panel = page.el.bench.querySelector<HTMLDetailsElement>(".dataset-panel");
   if (panel) panel.open = true;
-  // The command releases the workspace's inert state before the next frame.
-  page.scope.frame(() => page.el.csvInput.focus());
+  page.el.csvInput.focus();
 }
 
 export function removeColumn(page: DatasetPage, open: Dataset, button: Element): void {

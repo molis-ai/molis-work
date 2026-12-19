@@ -8,9 +8,8 @@ import { closeEditor, fillEditor, loadList } from "./list.js";
 import { type FormAnswer, type FormPage } from "./page.js";
 import { addOptionRow, renderQuestion, usesOptions } from "./questions.js";
 import { loadResults } from "./results.js";
-import { bringIn, queueSave, rereadForm, retrySave, save, showSaveFailure } from "./save.js";
+import { bringIn, queueSave, rereadForm, save, showSaveFailure } from "./save.js";
 import { ask, placed, setTab, showFailure, showNote } from "./status.js";
-import { inTurn, pressing, track } from "./turns.js";
 import type { FormFailure } from "./types.js";
 
 const uiText = globalThis.t;
@@ -27,11 +26,13 @@ const land = (node: Element | null) => { if (node) window.molisCraft?.land(node)
 /**
  * The page's buttons. Each command says which clicked element it answers (`find`, given the click target and the button);
  * the first one that answers runs. A command answers only when it can act (most need an open form). Commands that write or open
- * something run in turn (turns.ts); `here` ones only change what is on the page and run at once, and a `beside` one can take long
- * (a model's answer) and holds nothing else up.
+ * something run in turn (`page.work`); `here` ones only change what is on the page and run at once, and a `beside` one can take long
+ * (a model's answer) and holds nothing else up. One pressed on a form that has been left by its turn is dropped, unless it opens,
+ * starts or leaves one itself (`anywhere`).
  */
 interface Command {
   readonly when?: "here" | "beside";
+  readonly anywhere?: true;
   find(page: FormPage, target: Element, button: HTMLButtonElement): HTMLElement | null;
   run(page: FormPage, found: HTMLElement, target: Element): Promise<void> | void;
 }
@@ -60,6 +61,7 @@ const reload: Command = {
 };
 
 const create: Command = {
+  anywhere: true,
   find: on("[data-form-new]", false),
   async run(page) {
     if (!await leaveEditing(page)) return;
@@ -114,11 +116,13 @@ export const selectForm = async (page: FormPage, id: string, panel = "editor", s
 };
 
 const pick: Command = {
+  anywhere: true,
   find: on("[data-form-id]", false),
   run: (page, found) => selectForm(page, found.dataset.formId!),
 };
 
 const back: Command = {
+  anywhere: true,
   find: on("[data-form-back]", false),
   async run(page) {
     if (!await leaveEditing(page)) return;
@@ -327,11 +331,8 @@ const remove: Command = {
   },
 };
 
-/** 「重试」 on the save line. */
-const saveAgain: Command = { find: on("[data-form-retry-save]"), run: retrySave };
-
-const COMMANDS: readonly Command[] = [saveAgain, reload, create, version, pick, back,
-  { find: on("[data-form-more]", false), run: page => loadList(page, true) },
+const COMMANDS: readonly Command[] = [reload, create, version, pick, back,
+  { anywhere: true, find: on("[data-form-more]", false), run: page => loadList(page, true) },
   { find: on("[data-form-results-more]"), run: page => loadResults(page, true) }, switchTab, addQuestion, addOption, removeOption, moveQuestion,
   removeQuestion, draftWithModel, generate, publish, stopCollecting, fill, exportFill, exportCsv, importFiles, toDataset, remove];
 
@@ -345,10 +346,14 @@ export const onClick = async (page: FormPage, event: MouseEvent) => {
   // A pressed menu item has been answered: its menu closes and the focus goes back to the menu's own button.
   const menu = button.closest<HTMLDetailsElement>(".plugin-stage-more");
   if (menu?.open) { menu.open = false; menu.querySelector("summary")?.focus(); }
-  // Asked again when its turn comes: by then the form can have been closed.
-  const run = async () => { const found = command.find(page, target, button); if (found) await command.run(page, found, target); };
+  // Asked again when its turn comes: by then the form can have been closed, or another opened.
+  const pressedOn = page.sel?.id;
+  const run = async () => {
+    const found = command.anywhere || page.sel?.id === pressedOn ? command.find(page, target, button) : null;
+    if (found) await command.run(page, found, target);
+  };
   try {
-    await (command.when === "here" ? run() : pressing(button, () => command.when === "beside" ? track(page, run) : inTurn(page, run)));
+    await (command.when === "here" ? run() : page.work.press(button, () => command.when === "beside" ? page.work.track(run) : page.work.inTurn(run)));
   } catch (error) {
     const failure = error as FormFailure;
     if (failure.code === "form.conflict") page.saveError = failure;

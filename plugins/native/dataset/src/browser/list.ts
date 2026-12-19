@@ -7,7 +7,7 @@ import type { DatasetPage, Summary } from "./types.js";
 
 const uiText = globalThis.t;
 
-const firstLine = (value: unknown, fallback = "") => String(value || "").trim().split("\n")[0].trim() || fallback;
+const firstLine = (value: string) => value.trim().split("\n")[0]!.trim();
 
 /** The directory of tables: its rows, which one is open, and loading and failing to load it. */
 export function installList(page: DatasetPage): void {
@@ -44,8 +44,9 @@ export function installList(page: DatasetPage): void {
     const columns = record.column_count, rows = record.row_count;
     row.append(
       leading,
+      textCell("plugin-stage-meta dataset-list-about", firstLine(record.description)),
       textCell("plugin-stage-fact", columns ? uiText.text("dataset.list.size", { columns, rows }) : uiText.text("dataset.list.empty-table")),
-      textCell("plugin-stage-meta", firstLine(record.description, formatDirectoryDate(record.updated_at, uiText))),
+      textCell("plugin-stage-meta", formatDirectoryDate(record.updated_at, uiText)),
       fixedCell(record),
     );
     item.append(row);
@@ -54,6 +55,8 @@ export function installList(page: DatasetPage): void {
 
   const paintList = () => {
     el.empty.hidden = s.records.length > 0;
+    if (s.records.some(record => record.fixed_ordinal)) el.rowsEl.dataset.hasFixed = "";
+    else delete el.rowsEl.dataset.hasFixed;
     el.rowsEl.replaceChildren(...s.records.map(listRow));
     if (cursor !== null) {
       const more = document.createElement("button");

@@ -1,7 +1,5 @@
 import type { FormRecord } from "../contract.js";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { AutosaveState } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { make } from "./dom.js";
 import { type FormPage, hasUnsaved } from "./page.js";
 import type { UiFailureSteps } from "@molis-ai/molis-work-contracts/platform/ui";
 
@@ -71,7 +69,7 @@ const paintCollect = (page: FormPage, record: FormRecord) => {
   if (close) close.hidden = !collecting;
 };
 
-/** Collecting, and what a reload or the Assistant is told about unsaved edits. The save line paints itself (`paintSave`). */
+/** Collecting, and what a reload or the Assistant is told about unsaved edits. The save line paints itself (`watchSave`). */
 export const paintStatus = (page: FormPage, record: FormRecord) => {
   const kept = page.bench.querySelector("[data-form-kept]");
   if (kept) {
@@ -80,24 +78,6 @@ export const paintStatus = (page: FormPage, record: FormRecord) => {
   }
   paintCollect(page, record);
   if (page.sel && page.sel.id === record.id) publishContext(page);
-};
-
-/**
- * The save line beside the title, in the platform's five states: nothing at rest, then unsaved, saving (past 250ms), saved (for a
- * moment), or failed with a way to try again in place. Why it failed is on the note line.
- */
-export const paintSave = (page: FormPage, state: AutosaveState) => {
-  const { statusEl } = page;
-  statusEl.className = "mw-status mw-status--plain mw-status--" + (state === "error" ? "blocked" : "quiet");
-  if (state === "idle") { statusEl.removeAttribute("data-mw-state"); statusEl.replaceChildren(); return; }
-  statusEl.dataset.mwState = state === "error" ? "failed" : state === "dirty" ? "unsaved" : state;
-  statusEl.textContent = state === "error" ? uiText.text("form.save.failed") : state === "saving" ? uiText.text("form.save.saving")
-    : state === "dirty" ? uiText.text("form.save.unsaved") : uiText.text("form.save.saved");
-  if (state !== "error") return;
-  const retry = make("button", "mw-btn mw-btn--link", uiText.text("form.save.retry"));
-  retry.type = "button";
-  retry.dataset.formRetrySave = "";
-  statusEl.append(retry);
 };
 
 /** The page's confirmation dialog, through the shared box; resolves true only for its OK button (and, with `run`, once that succeeded). */

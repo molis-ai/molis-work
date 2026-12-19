@@ -1,5 +1,6 @@
 import { mergeDatasetDraftRows } from "../row-merge.js";
-import { required } from "./dom.js";
+import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { required, textCell } from "./dom.js";
 import type { Column, Dataset, DatasetPage, Row, Translate } from "./types.js";
 
 const uiText = globalThis.t;
@@ -123,7 +124,7 @@ export function installTable(page: DatasetPage): void {
       tbody.append(line);
       if (typeof IntersectionObserver === "function") {
         moreObserver = new IntersectionObserver((entries) => {
-          if (s.selected && !s.busy && entries.some((entry) => entry.isIntersecting)) page.showMoreRows();
+          if (s.selected && entries.some((entry) => entry.isIntersecting)) page.showMoreRows();
         });
         moreObserver.observe(line);
       }
@@ -221,14 +222,13 @@ export function installTable(page: DatasetPage): void {
       const row = document.createElement("div");
       row.className = "dataset-version";
       row.dataset.versionId = item.id;
-      const label = document.createElement("span");
-      label.textContent = (item.note || uiText.text("dataset.version.snapshot")) + " · " + item.created_at.slice(0, 19).replace("T", " ");
       const button = document.createElement("button");
       button.type = "button";
       button.className = "mw-btn mw-btn--ghost";
       button.dataset.datasetRollback = "true";
       button.textContent = uiText.text("dataset.version.rollback");
-      row.append(label, button);
+      row.append(textCell("dataset-version-note", item.note || uiText.text("dataset.version.snapshot")),
+        textCell("dataset-version-time", uiText.text("common.generated.formatted", { value: dateArg(item.created_at, "datetime") })), button);
       el.versionsEl.append(row);
     });
   };

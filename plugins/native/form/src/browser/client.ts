@@ -10,7 +10,6 @@ import { formRequest } from "./request.js";
 import { importAnswers, submitPreview } from "./results.js";
 import { queueSave, rereadForm, save } from "./save.js";
 import { draftNote, showFailure, showNote } from "./status.js";
-import { inTurn } from "./turns.js";
 import { mountFormWorkbench } from "./workbench.js";
 import type { FormClientHost } from "./types.js";
 
@@ -49,22 +48,19 @@ const listen = (page: FormPage) => {
   importInput?.addEventListener("change", () => void importAnswers(page, importInput));
   const { host } = page, { signal } = host.scope;
   if (host.onRefresh) host.scope.own(host.onRefresh(event => refreshForm(page, event)));
-  let selection: AbortController | undefined;
   bench.addEventListener("molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ itemId?: string | null; panel?: string; intent?: string; quiet?: boolean }>).detail;
     if (!detail) return;
     const panel = detail.panel === "preview" || detail.panel === "results" || detail.panel === "editor" ? detail.panel : undefined;
     const id = detail.itemId ?? (panel ? page.sel?.id : detail.itemId);
     if (id === undefined) return;
-    selection?.abort();
+    page.work.unchoose();
     if (id === null) { if (page.sel && !hasUnsaved(page) && !page.savePromise) closeEditor(page); return; }
     if (typeof id !== "string" || !id) return;
     event.preventDefault();
     if (page.sel?.id === id && (!panel || page.tab === panel)) return;
-    const mine = selection = new AbortController();
-    const current = AbortSignal.any([signal, mine.signal]);
-    void inTurn(page, async () => { if (!current.aborted) await selectForm(page, id, panel ?? "editor", current); }).catch((error: unknown) => {
-      if (current.aborted) return;
+    void page.work.choose(current => selectForm(page, id, panel ?? "editor", AbortSignal.any([signal, current]))).catch((error: unknown) => {
+      if (signal.aborted) return;
       if (!(detail.quiet || detail.intent === "restore") || statusOf(error) !== 404) showFailure(page, error);
     });
   }, { signal });

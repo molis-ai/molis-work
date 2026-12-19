@@ -12,6 +12,8 @@ For a multi-select listbox, bind `bindListboxSelection` from `/ui` once with `ho
 
 After rows move, `await waitForMotion(list)` from `/browser` lets the current animations finish or stop before a redraw. The page chooses where focus goes and how to undo the action. Use the write result to decide what succeeded.
 
+In an editor that saves by itself, never freeze the page during a write. `createPageWork` from `/page-work` queues writes and openings, leaves a model's answer running beside them, lets a later choice supersede one still being read and shows the wait on the pressed button alone. `followSave` from the same entry keeps the save line: silent at rest, and a failure is retried in place.
+
 ## Mount the page
 
 List the contribution ID in `ui.contributions` and reference it from `ui.views`. Return each `UiPageContribution` once in the `views` array from `start`. Its only field is `descriptor`. The host supplies `plugin_id`. This path needs no `ui:register` grant. For the main page use `kind: "primary-page"` and a `workbench` surface targeting `workbench.main`. The surface format `"declarative-html"` describes the mount. Keep page markup and event handlers in the browser module.

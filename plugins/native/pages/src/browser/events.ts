@@ -3,7 +3,7 @@ import { moveAll } from "./batch.js";
 import { pickedRecords, reportFocus } from "./context.js";
 import { bindClick } from "./click.js";
 import { queueSave } from "./document.js";
-import { bindListKeyboard, listFailed, renderList, visibleRecords } from "./list.js";
+import { bindListKeyboard, listFailed, renderList } from "./list.js";
 import { noteFailure } from "./notes.js";
 import type { PagesPage } from "./page.js";
 import { loadList } from "./library.js";
@@ -33,11 +33,7 @@ function bindFields(page: PagesPage) {
   });
   searchInput?.addEventListener("input", () => {
     page.query = searchInput.value || "";
-    // What the search leaves out is no longer in hand: nothing is done to a document that cannot be seen.
-    const shown = new Set(visibleRecords(page).map((record) => record.id));
-    for (const id of page.picked) if (!shown.has(id)) page.picked.delete(id);
     renderList(page);
-    reportFocus(page);
   });
   goalSelect?.addEventListener("change", () => {
     if (page.sel) queueSave(page, goalSelect.value);

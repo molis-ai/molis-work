@@ -65,7 +65,7 @@ function objectsFocus(page: PagesPage): SurfaceDetail | null {
 export const pickedRecords = (page: PagesPage) => page.records.filter((record) => page.picked.has(record.id));
 
 /** How many are picked and what can be done with them. Gone with the last pick: whoever was on it goes back to the list. */
-export function paintSelectionBar(page: PagesPage) {
+function paintSelectionBar(page: PagesPage) {
   const bar = page.selectionBar;
   if (!bar) return;
   const picked = pickedRecords(page), left = !picked.length && bar.contains(document.activeElement);
@@ -170,7 +170,7 @@ export function bindContext(page: PagesPage) {
   bench.addEventListener("keydown", (event) => {
     // A menu or a dialog takes the key first.
     if (event.key !== "Escape" || !page.picked.size || document.querySelector("dialog[open]")) return;
-    if ([page.moveMenu, page.createMenu].every((menu) => !menu || menu.hidden)) clearPicked(page);
+    if ([page.moveMenu, page.createMenu, page.moreMenu].every((menu) => !menu || menu.hidden)) clearPicked(page);
   });
   page.selectionBar?.addEventListener("animationend", () => { if (page.picked.size > 1) reportFocus(page); });
   document.addEventListener?.("scroll", () => { if (page.picked.size) reportFocus(page); }, true);

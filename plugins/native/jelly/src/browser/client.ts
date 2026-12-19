@@ -749,6 +749,8 @@ export function mountJelly(host: JellyHost): void {
         : call(host, "jelly.item.update", { id: entry.id, patch: { completed } }));
     } catch (error) {
       mark(entry.completed_at);
+      // The read this one stood in for (the month just turned to, for one) is asked for again.
+      void refresh().catch(() => {});
       throw error;
     }
     await refresh();

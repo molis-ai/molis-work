@@ -444,8 +444,17 @@ test("91B-3 Pages: several documents are picked and handled together, a failed s
   await press("Escape", 27);
   assert.deepEqual([await picks(), await evaluate(seen(bar))], [[], false]);
 
-  // Two in hand: the workbench's own bar for them stands clear of this one.
+  // A folded folder keeps nothing in hand: what cannot be seen is not deleted with the rest.
   const pick = (title: string) => evaluate(`document.querySelector(${JSON.stringify(row(title))}).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }))`);
+  const fold = '[data-folder-id=""] [data-pages-folder-toggle]';
+  await pick("Alpha"); await pick("Beta");
+  await click(fold);
+  await waitFor(`!${seen(row("Alpha"))}`);
+  assert.deepEqual([await picks(), await evaluate(seen(bar))], [[], false]);
+  await click(fold);
+  await waitFor(seen(row("Alpha")));
+
+  // Two in hand: the workbench's own bar for them stands clear of this one.
   await pick("Alpha"); await pick("Beta");
   await browser.waitFor("document.querySelector('.mw-ctx')?.checkVisibility()");
   const ours = await evaluate<number[]>(`(r => [r.top, r.bottom])(document.querySelector('${bar}').getBoundingClientRect())`);

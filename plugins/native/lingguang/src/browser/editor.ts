@@ -203,6 +203,8 @@ export function installEditor(page: LingguangPage): void {
       if (s.editorBase === base) page.setSave("failed");
       throw error;
     });
+    // Behind an earlier write, the save line waits for this one too.
+    if (s.saveState !== "saved") s.writing = pending;
     s.saveQueue = pending.catch(() => {}).finally(() => { if (base.submitted === submitted) delete base.submitted; });
     return pending;
   };

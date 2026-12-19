@@ -1,6 +1,6 @@
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { chosen, paintPicked, paintSelectionBar, reportFocus, togglePicked } from "./context.js";
+import { chosen, paintPicked, reportFocus, togglePicked } from "./context.js";
 import { ICON, make } from "./dom.js";
 import { closeMove, openMove } from "./menus.js";
 import type { PagesPage } from "./page.js";
@@ -202,6 +202,12 @@ const restoreTabStop = (page: PagesPage): HTMLButtonElement | undefined => {
   return button;
 };
 
+/** What a search or a folded folder takes out of sight is no longer in hand: nothing is done to a document that cannot be seen. */
+const dropUnseen = (page: PagesPage) => {
+  const seen = new Set(visibleRows(page.rowsEl).map((row) => row.dataset.pageId));
+  for (const id of page.picked) if (!seen.has(id)) page.picked.delete(id);
+};
+
 const setFolderOpen = (page: PagesPage, fold: HTMLElement, open: boolean) => {
   const key = fold.dataset.folderId ?? "";
   if (open) page.closedFolders.delete(key); else page.closedFolders.add(key);
@@ -216,7 +222,11 @@ const setFolderOpen = (page: PagesPage, fold: HTMLElement, open: boolean) => {
   header?.setAttribute("aria-expanded", String(open));
   toggle?.setAttribute("aria-expanded", String(open));
   fold.querySelectorAll<HTMLElement>('[role="row"][aria-level="2"]').forEach((child) => { child.hidden = !open; });
-  if (page.picked.size > 1) reportFocus(page);
+  const held = page.picked.size;
+  if (!held) return;
+  dropUnseen(page);
+  paintPicked(page);
+  if (held > 1) reportFocus(page);
 };
 
 export const toggleFolder = (page: PagesPage, key: string) => {
@@ -353,8 +363,6 @@ export const renderList = (page: PagesPage) => {
 
 const paintList = (page: PagesPage) => {
   const { rowsEl, empty, searchEmpty } = page;
-  const known = new Set(page.records.map((record) => record.id));
-  for (const id of page.picked) if (!known.has(id)) page.picked.delete(id);
   const hadFocus = rowsEl.contains(document.activeElement);
   const shown = visibleRecords(page);
   const searching = Boolean(page.query.trim());
@@ -376,7 +384,8 @@ const paintList = (page: PagesPage) => {
     if (unfiled.length) rowsEl.append(renderFold(page, "", uiText.text("pages.folder.unfiled"), unfiled, !closed.has("")));
   }
   const button = restoreTabStop(page);
-  paintSelectionBar(page);
+  dropUnseen(page);
+  paintPicked(page);
   // The picked rows may have moved, or gone: the workbench's bar for them follows.
   if (page.picked.size || page.focusShown?.granularity === "objects") reportFocus(page);
   return hadFocus ? button : undefined;

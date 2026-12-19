@@ -27,8 +27,8 @@ The layer of work terminals opened per object is removed. The person's entry poi
 The desktop app keeps these existing capabilities:
 
 - Starting the desktop app, hiding on close, restoring the window and reconnecting to the local service.
-- Launch recipes for Codex, Claude Code, OpenCode, Pi, Grok and custom commands.
-- Panel open, quit, reopen and close, Session aliases, project links and the PTY lifecycle.
+- The workbench terminal connects to the local Host, which manages the terminal process through the runtime service.
+- Open, quit, reopen and close the desktop window.
 - The menu bar icon (“Open Molis Work” and “Quit Molis Work”), the theme, and the `NativeLanguage` projection in Chinese, English and Japanese (`native_set_locale` refreshes the menu items, the status title, the tooltip and the Drop Wheel at once; the startup failure page reads the language preference saved in the Home). The menu bar's work capsule is removed: it drew only Goals' content, and because plugins are equals, the shell no longer speaks for one plugin.
 - Version comparison, upgrade install and owned-service configuration repair for the built-in Molis Work Runtime.
 - An explicit permission allowlist for Tauri commands.
@@ -50,7 +50,7 @@ The product has no system-level notifications today: the notification button in 
 | Path | Owns | Does not own |
 | --- | --- | --- |
 | `apps/desktop/src/shell.ts` | The desktop script in the page: in the app's own window, it puts the native layout mark on the page and connects the bridges for the native account, external links and the Shelf | Rendering page business; addresses and server rendering do not tell desktop from browser |
-| `apps/desktop/adapters/tauri/` | Windows, the menu bar, PTY, starting and recovering the local Web service | Module business rules |
+| `apps/desktop/adapters/tauri/` | Windows, the menu bar, starting and recovering the local Web service | Module business rules |
 | `apps/local-host/src/project-catalog-contract.ts` | The current clean v1 contract of the catalog database (the retired `goal_desktop_panels` and `goal_desktop_panel_aliases` are not in the baseline) | The desktop app no longer creates these two tables; current terminal records are held by the platform's `plugin_terminal_panels` |
 | `apps/desktop/src-tauri/` | Cargo/Tauri configuration, permissions and packaged resources | Desktop business source code |
 
@@ -59,7 +59,7 @@ The old `src/desktop/` and `src/web/desktop-shell.ts` are removed; callers use `
 More code notes:
 
 - Terminal records are kept by the platform's terminal service in `apps/local-host/src/plugin-terminal-panels.ts`.
-- The current workbench terminal connection is in `apps/workbench/src/terminal/connection.ts` and connects to `apps/local-host/src/pty-socket.ts`. Tauri still registers native PTY commands; who consumes them and how far IPC can reach them still needs to be checked in practice, and their registration must not stand in for the current flow.
+- The terminal client in `apps/workbench/src/terminal/connection.ts` connects to `apps/local-host/src/pty-socket.ts`. The PTY is managed by `horizontal/runtime-host`.
 - Native desktop text: **never add a language boolean switch (such as the retired `ENGLISH: AtomicBool`)**, and never show people internal words or developer commands such as `宿主`, `Runtime payload` or `pnpm install:local`.
 - The service environment allowlist is `ALLOWED` in `runtime_env.rs`. The 5-minute window for a chosen file is `ADMIT_TTL` in `selected_file.rs`. The one HTTP client to the local service is `loopback_http.rs`. The secret store is `packages/storage/src/adapters/file-secret-store.ts`.
 - When system notifications or app self-update are built, they come in as a controlled adapter under `apps/desktop/adapters/tauri/`; the permission policy and business decisions still belong to the formal owner that calls the adapter.

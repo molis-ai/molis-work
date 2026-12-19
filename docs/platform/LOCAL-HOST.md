@@ -44,7 +44,7 @@ Execution happens only in the resident Web Host. In one Home, exactly one proces
 Calls that are not concurrent run in order within one project (and at Home level), which keeps transactions and their handling in order. The cost: while a handler waits for a model or an outside service, every other operation of that project waits in line. After 20 seconds the Host log records `project_queue_held`, with the action, the project and the number of seconds.
 
 - An action that waits for a model or an outside service, and afterwards only merges its writes locally (or writes no local state), declares `scheduling: "concurrent"` and runs beside the queue.
-- A capability that suspends while it waits (following an Agent turn) declares `operation: "wait"`.
+- A capability that waits for an Agent turn declares `operation: "query"` with `scheduling: "concurrent"`.
 - A concurrent action does not hold the queue. A serial action it calls waits for its turn like any other call and cannot jump ahead while the queue is held. Only a call nested inside a call that already holds the queue runs directly on that queue (waiting behind its own parent would deadlock). The Home-level queue works the same way. A scene run (`runScene`) is a step of the call that triggered it and takes that call's place: a judgment that waits for a model inside a concurrent action does not hold the queue.
 - After the model returns, a concurrent action calls `beforeEffect()` first and then writes, with a three-way merge against its baseline (concurrency on this machine is not refused by a single-person CAS). A call that was cancelled, revoked or disabled writes nothing more. (When Coding starts a turn, it waits for the model to write the history digest; whether the model succeeds or fails, it calls `beforeEffect()` before it starts the turn: `writeHistoryDigest`.)
 - When a concurrent action waits for a judgment on its caller's behalf, it judges only what this call itself produced. It does not drain the shared pending-judgment queue for other producers; otherwise it would judge other people's items with this caller's identity. (Feed's workflow ingestion uses `FeedApplication.ingestItemJudged`, a trial run of rules uses `evaluateItems`, and putting items into Inbox uses `flushPendingInboxJudgments` limited to those items.)
@@ -109,7 +109,8 @@ node scripts/run-tests.mjs tests/local-host.test.ts
 pnpm workspace:check
 pnpm boundary:check
 pnpm typecheck
-pnpm test
 ```
+
+Run the full suite on GitHub Actions.
 
 `tests/local-host.test.ts` pins concurrent discovery, serial capabilities, identity conflicts, several entry points (CLI, MCP, Workbench), idempotent results, a single open, recovery after a restart, and that old entry points cannot construct a Store or Coordinator directly.

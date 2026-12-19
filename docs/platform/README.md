@@ -2,7 +2,7 @@
 
 Molis Work is a local-first plugin base plus many plugins. The platform is this base: one Host per Home, the unified action catalog and grants, the Plugin Runtime, the workbench shell and the shared Prologue AI Runtime. It provides the mechanisms that every Module, service, plugin and app share, but it owns no business facts such as Goals, artifacts, Feed items, actions or sessions: content and facts belong to the plugins, and every fact has exactly one owner (see [SSOT](../SSOT-MATRIX.md)).
 
-- [Plugin Platform](PLUGIN-PLATFORM.md): the Kernel, Plugin Runtime, SDK, signing, grants and provider binding.
+- [Plugin Platform](PLUGIN-PLATFORM.md): the Kernel, Plugin Runtime, SDK, installation identity and digest checks, grants and provider binding.
 - [Plugin development](PLUGIN-DEVELOPMENT.md): to write a complete plugin, see the official Skill [`skills/molis-plugin-dev/`](../../skills/molis-plugin-dev/SKILL.md) (including Host wiring, CLI and integration). This handbook covers running local source, MCP contributions, admitting actions, and creating, developing, packing and installing (`create`, `dev`, `pack`, `install`); packages are identified by UUID and content digest.
 - [Prologue AI handbook](PROLOGUE-AI.md): the only AI handbook, covering bounded single model calls, Agent turns, prompt governance, context design, and evaluation and diagnosis.
 - [Local Host and Host Client](LOCAL-HOST.md): the resident Host process boundary, the serial queue, concurrency declarations, multilingual error output and source partitions.

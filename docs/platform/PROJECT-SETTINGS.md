@@ -4,16 +4,15 @@ Project settings manage the configuration the whole project shares. A project's 
 
 ## Reading from a plugin
 
-Contract: `projectDirectoryActions` (the project's folders) and `projectSettingsCapabilities` (the project's Agent Runtime) in `@molis-ai/molis-work-contracts/modules/projects`.
+The `projectDirectoryActions` contract in `@molis-ai/molis-work-contracts/modules/projects` exposes the project's folders.
 
 | Setting | Capability ID | Returns |
 | --- | --- | --- |
 | The project's folders | `projects.directories.get` | `ProjectDirectories`: `directories` (each a `ProjectWorkspaceRef` plus `access`, `default` and `state`), `source_links`, `instructions`, `revision` |
-| The project's Agent Runtime | `projects.settings.runtime.read` | `string \| null` (the Runtime id; `null` is the Home default) |
 
 Each folder appears exactly once in `directories`. `access` is `read` (read-only) or `read_write` (read-write). Exactly one item has `default: true` (the default working folder, always `read_write`); a project with no local folder has one too (the default location). `state` is `ok`, `missing` (the path cannot be verified) or `not_created` (the default location is not created yet; it is created on first use, reading does not create it, and it lists as empty). `source_links` holds ids only, no paths: which folder on this device matches a folder on another device is stored only on this machine and is not synced. `revision` is the version that was read; send it as `expected_revision` when changing folders.
 
-Reads go through `services.actions`, and whether a call is allowed is asked only of the Unified Permission Service (UPS); the Manifest does not list these reads. The input of `projects.directories.get` is an empty object, and the input of the Runtime read is `[]`: `context.services.actions.invoke(definition, input, control)`. A plugin may check first, read-only, with `context.services.actions.availability(definition)`. A read that UPS does not allow is refused; a read the Host has not assembled returns unavailable. There is no read of all settings, no wildcard grant and no query by arbitrary key. A call takes no project id: the Host answers for the project of the current runtime and never returns another project's folders.
+Reads go through `services.actions`, and whether a call is allowed is asked only of the Unified Permission Service (UPS); the Manifest does not list these reads. Pass an empty object to `projects.directories.get` using `context.services.actions.invoke(definition, input, control)`. A plugin may check first, read-only, with `context.services.actions.availability(definition)`. A read that UPS does not allow is refused; a read the Host has not assembled returns unavailable. There is no read of all settings, no wildcard grant and no query by arbitrary key. A call takes no project id: the Host answers for the project of the current runtime and never returns another project's folders.
 
 ```ts
 import { projectDirectoryActions } from '@molis-ai/molis-work-contracts/modules/projects';
@@ -44,6 +43,8 @@ Changing folders is something the person does in project settings. These actions
 After a switch changes, the catalog records a `project.workspace_access_set` event, and the switch itself is written to UPS. A plugin on a page that needs to link a folder, or to make a folder read-write, uses `host.workspaces.add(path)` (links a folder) or `host.workspaces.setReadWrite(id)` (makes a folder the project already has read-write). The Host shows the request and asks for a real confirmation; see `docs/platform/UI-PLATFORM.md`.
 
 ## The project's Agent Runtime
+
+`projects.settings.runtime.read` in `projectSettingsCapabilities` takes `[]` and returns the Runtime ID or `null` for the Home default. Only the user, Agent, workflow and MCP audiences may call it.
 
 This setting decides which Runtime the project's new sessions, Skills and MCP services run in. The person picks it in “Project settings › General” (setting `projects.runtime`, written through `projects.settings.write`, only by the local person, with `projects:settings`). If nobody picked one, it is the Home default from the platform's Runtime catalog (`defaultAgentRuntime`: the first Runtime in catalog order that can open a session). Reading and resolving are written in one place only: `resolveProjectRuntime(runtimes, pickedId)` (`@molis-ai/molis-work-contracts/services/agent-host`). When the picked Runtime is not in the catalog or cannot open a session, new sessions and the project's Skill and MCP settings are refused. The error names the Runtime and points to project settings; nothing quietly switches to another Runtime. The Characters action catalog is empty as well. Sessions that already exist keep running on the Runtime they were created with. The picker on the settings page appears only when there is more than one Runtime, or when the picked Runtime is unavailable; in the second case the person can pick again or restore the default. UPS decides on reads, and they need no Manifest listing. No plugin can change this choice. For storage, see `docs/system/HOME-DATA.md`.
 

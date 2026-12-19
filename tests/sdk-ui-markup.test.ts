@@ -246,6 +246,8 @@ test("the resume prompt's buttons are renderButton's secondary text buttons, and
   const labels = { body: "Ready & waiting", back: "Back to <Coding>", label: "Return", stay: "Stay in settings" };
   const bar = sdkUi.renderReturnBar(labels);
   assert.equal((bar.match(/<button /gu) ?? []).length, 2);
+  assert.match(bar, /data-return-bar-back[^>]*><svg aria-hidden="true"><use href="#icon-back">/u);
+  assert.match(bar, /data-return-bar-body aria-live="polite">Ready &amp; waiting</u);
   assert.match(bar, /data-return-bar-back[^>]*aria-label="Back to &lt;Coding&gt;"[^>]*aria-description="Ready &amp; waiting"/u);
   assert.match(bar, /aria-label="Stay in settings"[^>]*data-return-bar-stay/u);
   assert.doesNotMatch(bar, /<Coding>/u);

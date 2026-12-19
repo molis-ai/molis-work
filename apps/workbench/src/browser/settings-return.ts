@@ -256,7 +256,11 @@ export function createSettingsReturn(host: SettingsReturnHost): SettingsReturn {
     // End this wait without touching the settings form or interrupting a provider save.
     ready.delete(trip.id);
     owner.drop(trip.id, true);
-    bar.closest("[data-work-line-slot]")?.querySelector<HTMLElement>("[data-work-state]")?.focus({ preventScroll: true });
+    // An open conversation hides the clock. Keep keyboard focus in the same line.
+    const line = bar.closest("[data-work-line-slot]");
+    const state = line?.querySelector<HTMLButtonElement>("[data-work-state]");
+    const target = state?.checkVisibility() ? state : line?.querySelector<HTMLButtonElement>("[data-dialog-open]");
+    target?.focus({ preventScroll: true });
   });
   const claim = (event: Event) => {
     const detail = detailOf(event);

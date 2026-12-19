@@ -195,6 +195,9 @@ export const CAPSULE_COMPOSER_STYLES = `
   }
   @container mw-composer (max-width: 370px) {
     ${ASSISTANT}[data-rest] > .mw-composer__box > .mw-composer__text { padding-inline: 5px; }
+  }
+  /* The return shares the line. Only the text area shrinks when it appears, never the Send target. */
+  @container work-input (max-width: 370px) {
     ${ASSISTANT} .mw-composer__end { --send-width: 44px; --send-inset: 8px; }
   }
   /* While a turn runs the choice cannot change, and its stop and send need the room: what is left of it there is the lock. */

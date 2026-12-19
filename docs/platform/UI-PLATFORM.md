@@ -42,7 +42,7 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 
 主区分屏、移到右栏的对象和 `host.view.embed` 共用[对象挂载调用](../system/CALL-CHAINS.md#对象移位与嵌入)。目标插件的隔离框与调用方的框由同一工作台管理，各有自己的端口与页面授权。独立的[右栏工具页](../system/CALL-CHAINS.md#右栏视图)另有同源文档。两类消息的来源检查见 [S-30](../system/security-invariants/S-30.md)。
 
-`host.returns`（`UiPageReturns`，[草稿与返回](../../specs/draft-and-return/spec.md)）让被缺模型挡住的页面去设置、配好再回来：`go({ kind: "model" }, carry)` 在原处打开模型设置并开一张回程，`arrived()` 给刷新、重建后的页面认领。页面只给需要和只含名字的 `carry`（草稿键、步骤、对象 id），来处由框架宿主（`apps/workbench/src/browser/plugin-frame/returns.ts`）按自己的授权与可信 DOM 写；回程只存在这个标签页的 `sessionStorage`，唯一写入方是外层文档的 `settings-return`（`apps/workbench/src/browser/settings-return.ts`），由它读回需要、在设置顶上画返回条、关覆盖层回到原处，并经 `molis-work:return-claim`／`return-settled` 把结果交给来处，只交一次。普通的设置链接、助理的「继续接入」、原处连接卡的「还不能一键连接」也开回程，前者只把人带回来、不交结果。规则见 `S-return-trip-source`、`S-return-trip-destination`、`S-return-trip-delivery`。
+`host.returns`（`UiPageReturns`，[草稿与返回](../../specs/draft-and-return/spec.md)）让被缺模型挡住的页面去设置、配好再回来：`go({ kind: "model" }, carry)` 在原处打开模型设置并开一张回程，`arrived()` 给刷新、重建后的页面认领。页面只给需要和只含名字的 `carry`（草稿键、步骤、对象 id），来处由框架宿主（`apps/workbench/src/browser/plugin-frame/returns.ts`）按自己的授权与可信 DOM 写；回程只存在这个标签页的 `sessionStorage`，唯一写入方是外层文档的 `settings-return`（`apps/workbench/src/browser/settings-return.ts`）。它读回需要，在底部输入框左侧滑出返回按钮，返回时关闭设置回到原处。点「×」取消当次回程，留在设置并保留输入，已提交的保存继续进行。等待中的页面收到 `not_ready` 和原 `carry`，刷新后不能再认领。回程经 `molis-work:return-claim`／`return-settled` 把结果交给来处，只交一次。普通的设置链接、助理的「继续接入」、原处连接卡的「还不能一键连接」也开回程，前者只把人带回来、不交结果。规则见 `S-return-trip-source`、`S-return-trip-destination`、`S-return-trip-delivery`。
 
 通过 `host.view.surfaceSlot` 接收贡献时，接收方显式开放槽位并声明接受的贡献类型。贡献方声明自己提供的视图、命令与权限。UI Host 校验两边的声明。直接[显示另一个对象](PLUGIN-DEVELOPMENT.md#在页面中显示另一个对象)不需要声明这种槽位。
 

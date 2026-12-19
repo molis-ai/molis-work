@@ -16,7 +16,7 @@ const chrome = sharedGoalChrome();
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
-import { openWork, readWork, sendBrowser } from "./fixtures/assistant-send-journey.js";
+import { openWork, readWork, seedWork, sendBrowser } from "./fixtures/assistant-send-journey.js";
 import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 const SURFACE = builtinPluginUuid("schedule");
@@ -267,6 +267,29 @@ const slot = "[data-work-line-slot]";
 const barSelector = slot + " [data-settings-return-bar]";
 const staySelector = barSelector + " [data-return-bar-stay]";
 
+test("DRT-20 dismissing by keyboard keeps focus on the work line with a conversation open", { timeout: 120_000 }, async t => {
+  const browser = await sendBrowser(t, true, ["schedule"]);
+  if (!browser) return;
+  const work = await seedWork(browser, "你好");
+  const page = await pluginFrameBrowser(t, browser, SURFACE);
+  browser.observePageClient(SURFACE, "window.pageHost = host;");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${SURFACE}` }, browser.sessionId));
+  await browser.surfaceReady(SURFACE);
+  await page.waitFor("window.pageHost?.returns");
+  await openWork(browser, work);
+  await browser.waitFor("document.querySelector('[data-assistant-panel][data-personal-thread]')");
+  await page.evaluate("void pageHost.returns.go({kind:'model'})");
+  await browser.waitFor("document.querySelector('[data-settings-return-bar]') && document.querySelector('[data-assistant-panel]').hidden");
+  await browser.click(slot + " .work-expand");
+  await browser.waitFor("document.querySelector('[data-assistant-panel][data-personal-thread]') && !document.querySelector('[data-work-state]').checkVisibility()");
+  await browser.evaluate("document.querySelector('[data-return-bar-stay]').focus()");
+  await browser.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" }, browser.sessionId);
+  await browser.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, browser.sessionId);
+  await browser.waitFor("!document.querySelector('[data-settings-return-bar]')");
+  assert.ok(await browser.evaluate("document.activeElement.matches('.work-expand') && document.activeElement.checkVisibility()"));
+  assert.equal(await browser.evaluate("document.body.dataset.desktopSurface"), "settings");
+});
+
 test("DRT-20 the return slides in and out within the original line, keeping Send fixed", { timeout: 120_000 }, async t => {
   const at = await open(t, "single");
   if (!at) return;
@@ -361,12 +384,24 @@ test("DRT-20 the return and dismissal share the input width, with no banner in t
   const at = await open(t, "single");
   if (!at) return;
   const { browser, source, go, went, trips } = at;
+  // At these widths the return takes the text area across the compact composer breakpoint.
+  const sendPosition = async (width: number) => {
+    await browser.setViewport(width, 800);
+    await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+    return browser.evaluate<number>("document.querySelector('[data-work-line-slot] [data-composer-send]').getBoundingClientRect().left");
+  };
+  const before = new Map<number, number>();
+  for (const width of [460, 880]) before.set(width, await sendPosition(width));
   await go(source, { kind: "model" }, CARRY);
   await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'waiting'", 15_000);
   await browser.waitFor("document.querySelector('[data-model-settings] [data-model-template]')", 15_000);
   assert.equal(await browser.evaluate("!!document.querySelector('[data-settings-stage-body] [data-return-bar]')"), false);
   assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-back]').getAttribute('aria-label')"), "返回 Schedule");
   assert.match(await browser.evaluate<string>("document.querySelector('[data-return-bar-back]').getAttribute('aria-description')"), /配好模型后自动回去。你写的都还在/u);
+  for (const [width, left] of before) {
+    const expanded = await sendPosition(width);
+    assert.ok(Math.abs(left - expanded) < 1, `Send at ${width}px moved from ${left} to ${expanded}`);
+  }
   await checkInputWidths(browser, "zh");
   const input = "[data-assistant-composer] .mw-composer__input";
   const add = "[data-assistant-composer] [data-composer-add]";

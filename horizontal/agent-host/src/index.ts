@@ -82,7 +82,9 @@ export { JUDGMENT_ANSWER, judgmentInput, judgmentResult, judgmentStructure, type
 export { PARKED_ANSWER, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, RUN_PROMPTS, SKILL_BINDINGS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
 export { attachedImages } from "./run-images.js";
 export { reviewField, reviewText } from "./review-presentation.js";
-export { withPickedMaterials, type AgentMaterialReaders } from "./start-materials.js";
+export { AGENT_PICK_LIMITS, checkPickedMaterials, pickedTextMaterial, pickedTextMaterials, readPickedMaterials, withPickedMaterials,
+  type AgentMaterialReaders, type AgentOwnerRead, type AgentPickFailure, type AgentPickLimits, type AgentPickMaterialOptions, type AgentPickRead, type AgentPickReadOptions,
+  type AgentPickText, type AgentSubjectReader } from "./start-materials.js";
 export type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } from "./round-skills.js";
 export { roleWorksInFolder, type AgentHostWorktree, type AgentProjectGuidance } from "./run-start.js";
 export { emptyCapabilityMatrix } from "./capabilities.js";
@@ -227,8 +229,9 @@ export interface AgentStartAuthority {
    */
   attachmentImage?(ref: import("@molis-ai/molis-work-contracts/platform/project-materials").MaterialRef): Promise<{ media_type: string; bytes: Uint8Array }>;
   /**
-   * Reads the person's picks for the round (`AgentStartInput.materials`) as the caller itself reads them: its own call, grants and
-   * installation, never the round's and never wider. Absent: the caller cannot bring picks, and a start with any is refused.
+   * Reads the person's picks for the round (`AgentStartInput.materials`), and the picks it checks for a later one (`agent.materials.check`),
+   * as the caller itself reads them: its own call, grants and installation, never the round's and never wider. Absent: the caller cannot
+   * bring picks, and a start or check with any is refused.
    */
   materialReaders?: AgentMaterialReaders;
   /** Current runtime grants, resolved by Host; selecting a tool grants nothing. */

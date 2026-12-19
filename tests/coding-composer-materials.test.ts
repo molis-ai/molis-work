@@ -165,7 +165,9 @@ test("QEA-44: a real overlapping round refuses unreadable materials before queue
   assert.equal(before.body.session.runtime_session_id, null);
   assert.equal((await f.call(f.project.project_id, "/api/knowledge/exclude", { subject: picked.ref.subject, excluded: true })).status, 200);
   const refused = await f.call<{ code: string }>(f.project.project_id, waiting.path + "/runs", send);
-  assert.equal(refused.status, 400, JSON.stringify(refused.body)); assert.equal(refused.body.code, "coding.material_unreadable");
+  // The Host checks the picks Coding carries into the wait, as Coding, and refuses them the way a start would.
+  assert.equal(refused.status, 400, JSON.stringify(refused.body)); assert.equal(refused.body.code, "agent.material_unreadable");
+  assert.deepEqual((refused.body as unknown as { details: { failed_materials: Array<{ index: number; failure_kind: string }> } }).details.failed_materials.map(item => [item.index, item.failure_kind]), [[0, "forbidden"]]);
   assert.deepEqual((await waiting.view()).body.session, before.body.session, "no runtime binding, title change, queue or state write on refused send");
   assert.deepEqual((await adapter.projectBoard!.read(f.project.project_id)).items, work.items, "no SDK queue item");
   assert.equal(f.requests.length, 1);
@@ -220,7 +222,7 @@ test("QEA-43: unavailable materials leave no input, and a long personal suppleme
     const id = randomUUID(), refused = await f.call<{ code: string }>(f.project.project_id, s.path + "/control", { kind: "steer", run_id: first.ref.run_id, key: `send.${id}`, mode: "after-run", ...command,
       original_input: { input_id: id, text: command.text, use: "supplement" } });
     assert.equal(refused.status, 400, JSON.stringify(refused.body));
-    assert.equal(refused.body.code, "coding.material_unreadable", JSON.stringify(refused.body));
+    assert.equal(refused.body.code, "agent.material_unreadable", JSON.stringify(refused.body));
   }
   const after = (await s.view()).body;
   assert.deepEqual(after.session.queued_inputs, before.session.queued_inputs);

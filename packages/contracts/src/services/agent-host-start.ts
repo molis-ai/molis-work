@@ -166,6 +166,26 @@ export const AGENT_PICK_HEAD_CHARS = 200;
 export const agentPickedMaterialKey = (ref: MaterialRef): string => JSON.stringify([ref.subject.kind, ref.subject.id, ref.pin, ref.range ?? null]);
 
 /**
+ * What a caller does with a live pick whose source changed after the person picked it, as the materials service reports it (`state:
+ * "changed"`). Each caller declares its own: `refuse` names it as `changed` (Coding, C13); `read-latest` takes the latest revision and pins
+ * the round to it (the Assistant, Decision 70 / S-composer-source-call ④).
+ */
+export type AgentPickChangedPolicy = "refuse" | "read-latest";
+export const AGENT_PICK_CHANGED_POLICIES: readonly AgentPickChangedPolicy[] = ["refuse", "read-latest"];
+
+/**
+ * A plugin's check of picks it carries for a later round (`agent.materials.check`): each read now as the plugin reads it, the first
+ * `inline` with their text as that round will read them, the rest by their head. Nothing is kept but each pick's reader and revision.
+ */
+export interface AgentMaterialsCheckRequest {
+  materials: AgentPickedMaterial[];
+  changed: AgentPickChangedPolicy;
+  inline: number;
+}
+/** Each checked pick as a supplement carries it (`agentInputActions.send` `materials`): its reader and the revision it was read at. */
+export interface AgentMaterialsCheckResult { materials: import("./agent-inputs.js").AgentInputMaterial[] }
+
+/**
  * A pick the round could not read, listed in `details.failed_materials` of `agent.material_unreadable`, so the page can name it and let
  * the person drop or replace it without losing the draft or the other picks. `index` is its place in `AgentStartInput.materials`, `key`
  * its `agentPickedMaterialKey`. `changed`: a live pick whose file changed after the person picked it. `error_code` is the reader's own.
@@ -737,6 +757,8 @@ interface AgentStartInputFields extends MaterialNotices {
   materials?: AgentPickedMaterial[];
   /** Where the read picks go in `text_materials`: before its entry at this index (absent: before all of them). */
   materials_at?: number;
+  /** What the caller does with a live pick whose file changed since it was picked (absent: `refuse`). */
+  materials_changed?: AgentPickChangedPolicy;
   /** Images for the model to see in this Run; refused when the selected model is marked as not seeing images. */
   image_materials?: AgentImageMaterial[];
   /**

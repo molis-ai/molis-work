@@ -1,6 +1,6 @@
 import type { ActionProvider, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { randomUUID } from "node:crypto";
-import type { MaterialPin, MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import type { AgentPickRead } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { EXTERNAL_SESSION_SUBJECT_KIND, SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sessions";
 
@@ -55,9 +55,12 @@ export function formatPageContextLines(context: AssistantContextSnapshot): { tit
 /** The provider id of a bundled plugin alone does not identify its installation. */
 export type SubjectReader = ExactActionReference & Pick<ActionProvider, "kind" | "plugin_install_id" | "plugin_id">;
 
-/** Only the Host records how a selected source was actually read. checkMaterials ignores any such claim from a page. */
+/**
+ * Only the Host records how a selected source was actually read. checkMaterials ignores any such claim from a page. A pick the person
+ * brought with “+” keeps the platform's own record of its read (`readPickedMaterials`), without its text (that is `text`).
+ */
 export type ReadMaterial = AssistantMaterial & { reading?:
-  | { source: "materials"; ref: MaterialRef; pin: MaterialPin["mode"]; selection: boolean; excerpt: boolean }
+  | { source: "picked"; read: AgentPickRead; excerpt: boolean }
   | { source: "subject-owner"; reader: SubjectReader; excerpt: boolean }
   | { source: "search-snippet"; excerpt: boolean }
   | { source: "project-knowledge"; subject: string | { kind: string; id: string }; excerpt: boolean; remaining: number;
@@ -76,9 +79,15 @@ export function sentMaterial(material: ReadMaterial) {
   return { source: isExternalSessionMaterial(material) ? "external-session" : explicit ? "person" : "page",
     kind: material.method?.kind ?? kind, file: chosenFile(material), draft, object, surface: source?.surface, plugin_id: source?.plugin_id, source_title: source?.title,
     ...(material.method?.kind === "skill" ? { ref: material.method.ref } : {}),
-    reading: reading?.source === "materials" ? { source: reading.source, pin: reading.pin, selection: reading.selection, excerpt: reading.excerpt }
+    reading: reading?.source === "picked" ? pickedReading(reading.read, reading.excerpt)
       : reading?.source === "subject-owner" ? { source: reading.source, excerpt: reading.excerpt } : reading, title,
     pages: material.pages, chunks: material.chunks, total_chars: material.total_chars, truncated: material.truncated, text };
+}
+
+/** How a pick was read, said as for any other source: by the materials service (its pin and whether it is a selection), or by its owner. */
+function pickedReading(read: AgentPickRead, excerpt: boolean) {
+  if (read.via === "materials.read") return { source: "materials", pin: read.pick.ref.pin.mode, selection: Boolean(read.selection), excerpt };
+  return { source: read.via === "owner" ? "subject-owner" : "project-knowledge", excerpt };
 }
 
 export function chosenFile(material: AssistantMaterial) {

@@ -20,8 +20,8 @@ function digestNote(page: Page, started: StartedRound | null) {
 }
 
 /**
- * One pick that could not be read: the Host's (`agent.material_unreadable`, `AgentUnreadableMaterial`) when a round starts, or Coding's own
- * (`coding.material_unreadable`) when it checks picks for a queued round, a delegation or a supplement, which also gives its words in `reason`.
+ * One pick that could not be read, as the Host names it (`agent.material_unreadable`, `AgentUnreadableMaterial`) when a round starts or
+ * when it checks picks for a queued round, a delegation, a delivery or a supplement.
  */
 interface FailedMaterialItem {
   readonly index?: number;
@@ -29,7 +29,6 @@ interface FailedMaterialItem {
   readonly version_uuid?: string;
   readonly version?: number;
   readonly title?: string;
-  readonly reason?: string;
   readonly failure_kind?: "not_found" | "forbidden" | "changed" | "unavailable";
 }
 
@@ -52,15 +51,15 @@ export function failedMaterialsOf(error: unknown): readonly FailedMaterialItem[]
       ? error.details as Record<string, unknown>
       : null;
   const list = details && Array.isArray(details.failed_materials) ? details.failed_materials as FailedMaterialItem[] : null;
-  return (code === "agent.material_unreadable" || code === "coding.material_unreadable") && list?.length ? list : null;
+  return code === "agent.material_unreadable" && list?.length ? list : null;
 }
 
-/** Why one pick could not be read, in the page's words: by its kind when it has one, else in the words Coding's own check gave. */
+/** Why one pick could not be read, in the page's words, by its kind. */
 export function failedMaterialWhy(item: FailedMaterialItem): string {
   return item.failure_kind === "not_found" ? uiText.text("coding.material.reason.deleted")
     : item.failure_kind === "forbidden" ? uiText.text("coding.material.reason.forbidden")
     : item.failure_kind === "changed" ? uiText.text("coding.error.material-changed")
-    : item.reason ?? uiText.text("coding.error.material-service");
+    : uiText.text("coding.error.material-service");
 }
 
 function showMaterialRecovery(page: Page, id: string, failures: readonly FailedMaterialItem[] | null, submitted: readonly unknown[] = []) {

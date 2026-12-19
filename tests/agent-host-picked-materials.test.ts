@@ -3,11 +3,12 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, agentPickedMaterialKey, type AgentFrozenRole, type AgentPickedMaterial, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, agentHostCapabilities, agentPickedMaterialKey, type AgentFrozenRole, type AgentMaterialsCheckRequest, type AgentPickedMaterial,
+  type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { KnowledgeReadRequest } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { AgentHost, emptyCapabilityMatrix, type AgentMaterialReaders } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, emptyCapabilityMatrix, pickedTextMaterial, readPickedMaterials, registerAgentHostCapabilities, type AgentMaterialReaders } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
-import { requestData } from "./coding-request-data.js";
+import { pickEnvelope, requestData, requestEnvelope } from "./coding-request-data.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -85,10 +86,11 @@ test("62-4B-1a the Host reads the first 30 picks inline and lists the rest pinne
     [["materials", "text"], ...Array.from({ length: 29 }, () => ["knowledge", AGENT_PICK_TEXT_CHARS]), ["knowledge", AGENT_PICK_HEAD_CHARS], ["materials", "head"]]);
   const folder = materials[1]!;
   assert.deepEqual([folder.title, folder.read_revision, folder.delivery], ["notes.md", "sha-now", "full"]);
-  assert.deepEqual(requestData(folder.text, "materials.read"), { ref: picks[0]!.ref, revision: "sha-now", text: "文件正文", clipped: false });
+  // One header line, then the text exactly as read (62-4B-1a: lines stay countable for citations).
+  assert.deepEqual(pickEnvelope(folder.text, "materials.read"), { ref: picks[0]!.ref, revision: "sha-now", title: "notes.md", clipped: false, text: "文件正文" });
   const long = materials[2]!;
   assert.deepEqual([long.material_id, long.title, long.delivery, long.read_revision], ["page:p1@r-p1", "Title p1", "clipped", "r-p1"]);
-  assert.deepEqual(requestData(long.text, "knowledge.read").next, { subject: { kind: "page", id: "p1" }, expected_revision: "r-p1", offset: AGENT_PICK_TEXT_CHARS });
+  assert.deepEqual(pickEnvelope(long.text, "knowledge.read").next, { subject: { kind: "page", id: "p1" }, expected_revision: "r-p1", offset: AGENT_PICK_TEXT_CHARS });
   assert.deepEqual(long.material_ref, { subject: { kind: "page", id: "p1" }, pin: { mode: "current", read_revision: "r-p1" } }, "a live pick keeps the revision it was read at");
   const list = materials[31]!;
   assert.equal(list.material_id, "selected-materials-overflow@2");
@@ -124,4 +126,90 @@ test("62-4B-1a an unreadable pick refuses the round before the runtime is asked,
   await assert.rejects(start({ materials: [page("ok"), page("ok")] }, readers), { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.materials-duplicate" });
   await assert.rejects(start({ materials: [page("ok")], materials_at: 1 }, readers), { code: "agent.capability_unavailable", text_key: "common.error.invalid" });
   assert.equal(started.length, 0, "no refused start reaches the runtime");
+});
+
+test("62-4B-1a the caller declares what a changed file does, and its own reader, room and citation anchor go in the one envelope", async () => {
+  // `refuse` (Coding, C13) names the file changed since it was picked; `read-latest` (the Assistant, Decision 70) takes the latest and pins it.
+  const { readers } = readersOf({});
+  const picked = [file("c.md", "sha-before")];
+  const refused = await readPickedMaterials(picked, readers, { changed: "refuse", with_text: 1 });
+  assert.deepEqual([refused.reads.length, refused.failed.map(item => [item.index, item.failure_kind])], [0, [[0, "changed"]]]);
+  const latest = await readPickedMaterials(picked, readers, { changed: "read-latest", with_text: 1 });
+  assert.equal(latest.failed.length, 0);
+  const pinned = { subject: { kind: "workspace_file", id: "ws:c.md" }, pin: { mode: "current", read_revision: "sha-now" } };
+  assert.deepEqual([latest.reads[0]!.revision, latest.reads[0]!.ref, latest.reads[0]!.text], ["sha-now", pinned, "文件正文"]);
+  // A plugin declares it with its start; the runtime gets the materials, not the policy.
+  const { started, start } = probeHost();
+  await start({ materials: picked, materials_changed: "read-latest" }, readers);
+  assert.equal(started[0]!.text_materials![0]!.read_revision, "sha-now");
+  assert.equal(Object.hasOwn(started[0]!, "materials_changed"), false);
+
+  // The owner's own reader (how the Assistant reads as the person): whole, named by that reader; a refusal comes back as data with its cause.
+  const reader = { capability_id: "notes.read", provider_id: "notes-provider", kind: "plugin" as const, plugin_id: "notes", plugin_install_id: "notes-1" };
+  const whole = "第一行\r\n第二行\n" + "长".repeat(30_000);
+  const owned: AgentMaterialReaders = { materials: readers.materials, async owner(pick) {
+    if (pick.ref.subject.id === "gone") throw new ActionError("notes.not_found", "Gone", { kind: "not_found", text_key: "common.error.not-found" });
+    return { context: { subject: pick.ref.subject, revision: "n2", title: "笔记", content: pick.ref.subject.id === "long" ? whole : "短笔记", truncated: false, next_cursor: null }, reader };
+  } };
+  const notes = await readPickedMaterials([page("short"), page("long"), page("gone")], owned, { changed: "read-latest", with_text: 3 });
+  assert.deepEqual(notes.failed.map(({ index, failure_kind, error_code, cause }) => [index, failure_kind, error_code, (cause as ActionError).code]), [[2, "not_found", "notes.not_found", "notes.not_found"]]);
+  const [short, long] = notes.reads;
+  assert.deepEqual([short!.via, short!.revision, short!.text], ["owner", "n2", "短笔记"]);
+  // The caller's room and its name for the pick: a short one inline with the caller's citation anchor; a long one whole on demand, never cut.
+  const cite = { first_line: "#ref-abc-1-L1", lines: 1 };
+  const inline = pickedTextMaterial(short!, { material_id: "material-short", material_chars: 20_000, cite });
+  assert.deepEqual([inline.material_id, inline.title, inline.delivery, inline.read_by_range], ["material-short", "笔记", "full", undefined]);
+  assert.deepEqual(pickEnvelope(inline.text, "notes.read"), { subject: { kind: "page", id: "short" }, revision: "n2", title: "笔记", clipped: false, cite, text: "短笔记" });
+  const onDemand = pickedTextMaterial(long!, { material_id: "material-long", material_chars: 20_000 });
+  assert.deepEqual([onDemand.read_by_range, onDemand.delivery], [true, "on-demand"]);
+  assert.equal(pickEnvelope(onDemand.text, "notes.read").text, whole, "past the caller's room it goes whole, by reference");
+  // Its text goes as lines: line N is entry N, a carriage return stays in its line, and nothing leaves the one fenced JSON line (S-13).
+  const { lines } = requestEnvelope(onDemand.text, "notes.read") as Record<string, unknown>;
+  assert.deepEqual((lines as string[]).slice(0, 2), ["第一行\r", "第二行"]);
+  // A read the caller's call stopped fails as that stop, never as a pick that cannot be read.
+  const stop = new AbortController();
+  const stopping: AgentMaterialReaders = { materials: readers.materials, signal: stop.signal,
+    async knowledge() { stop.abort(); throw new DOMException("The call stopped", "AbortError"); } };
+  await assert.rejects(readPickedMaterials([page("p1")], stopping, { changed: "refuse", with_text: 1 }), { name: "AbortError" });
+  // A caller that cuts one pick's text says how much went and where to read on.
+  const cut = pickedTextMaterial(latest.reads[0]!, { pick_chars: 2 });
+  assert.deepEqual(pickEnvelope(cut.text, "materials.read"), { ref: pinned, revision: "sha-now", title: "notes.md", clipped: true, next: { ref: pinned, mode: "text" }, text: "文件" });
+  assert.deepEqual([cut.delivery, cut.total_chars, cut.delivered_chars], ["clipped", 4, 2]);
+});
+
+test("62-4B-1a a plugin checks the picks it carries with agent.materials.check: read as itself, refused as a start is, each reader and revision returned", async () => {
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
+  const kept = new ActionError("knowledge.excluded", "Kept from agents", { kind: "forbidden", text_key: "common.error.forbidden" });
+  const { reads, readers } = readersOf({ p1: { text: "正文" }, kept: { text: "", refuse: kept } });
+  let given: AgentMaterialReaders | undefined = readers;
+  const handlers = new Map<string, Function>();
+  registerAgentHostCapabilities({ register: (definition, handler) => { handlers.set(definition.capability_id, handler); return () => {}; } },
+    { agentHost: () => host, projectId: () => owner.project_id,
+      authority: () => ({ manifest: codingAgentManifest, authorizedDirectories: [], ...(given ? { materialReaders: given } : {}) }) });
+  // The plugin's own call, as the Host issued its caller.
+  const asPlugin = { consumer: "plugin", plugin: { ...owner, assertActive() {}, declaration: {} }, beforeEffect: async () => {}, assertAuthorityCurrent: () => {} };
+  const check = (input: AgentMaterialsCheckRequest) => handlers.get(agentHostCapabilities.checkMaterials.capability_id)!({ project_id: owner.project_id }, input, asPlugin);
+
+  // The first `inline` are read with their text, as the round will read them; the rest by their head.
+  assert.deepEqual(await check({ materials: [page("p1"), file("a.md", "sha-now")], changed: "refuse", inline: 1 }), { materials: [
+    { via: "knowledge.read", ref: { subject: { kind: "page", id: "p1" }, pin: { mode: "current", read_revision: "r-p1" } }, read_revision: "r-p1" },
+    { via: "materials.read", ref: { subject: { kind: "workspace_file", id: "ws:a.md" }, pin: { mode: "current", read_revision: "sha-now" } }, read_revision: "sha-now" },
+  ] });
+  assert.deepEqual(reads.map(([via, input]) => via === "materials" ? [via, (input as { mode: string }).mode] : [via, (input as KnowledgeReadRequest).max_chars]),
+    [["knowledge", AGENT_PICK_TEXT_CHARS], ["materials", "head"]]);
+  // Refused as a start that brings them is: every unreadable pick named, a file changed since it was picked among them.
+  await assert.rejects(check({ materials: [page("p1"), page("kept", "不给 Agent 用"), file("c.md", "sha-before")], changed: "refuse", inline: 30 }), (error: ActionError) => {
+    assert.deepEqual([error.code, error.text_key, error.text_args], ["agent.material_unreadable", "workbench.agent-host.error.materials-unreadable", { title: "不给 Agent 用", count: 2 }]);
+    assert.deepEqual((error.details as { failed_materials: Array<Record<string, unknown>> }).failed_materials.map(item => [item.index, item.failure_kind, Object.hasOwn(item, "cause")]),
+      [[1, "forbidden", false], [2, "changed", false]], "a reader's own error never leaves the Host");
+    return true;
+  });
+  // The caller's own policy decides a changed file.
+  assert.equal((await check({ materials: [file("c.md", "sha-before")], changed: "read-latest", inline: 0 })).materials[0]!.read_revision, "sha-now");
+  assert.deepEqual(await check({ materials: [], changed: "refuse", inline: 0 }), { materials: [] });
+  await assert.rejects(check({ materials: [page("p1"), page("p1")], changed: "refuse", inline: 0 }), { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.materials-duplicate" });
+  // A plugin the Host gave no readers checks nothing: each pick is one that cannot be read now.
+  given = undefined;
+  await assert.rejects(check({ materials: [page("p1")], changed: "refuse", inline: 1 }), (error: ActionError) =>
+    error.code === "agent.material_unreadable" && (error.details as { failed_materials: Array<{ failure_kind: string }> }).failed_materials[0]!.failure_kind === "unavailable");
 });

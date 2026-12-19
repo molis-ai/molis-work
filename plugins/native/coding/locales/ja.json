@@ -616,8 +616,6 @@
     "coding.error.material-invalid": "この資料は使えません。選び直してください。",
     "coding.error.material-limit": "このターンで使う資料は {max} 件まで選べます。選び直してください。",
     "coding.error.material-service": "今はプロジェクトの資料を読み込めません。後でもう一度試すか、選択から外してください。",
-    "coding.error.material-unreadable": "「{title}」を読み込めません（{reason}）。選択から外すか、選び直してください。",
-    "coding.error.materials-unreadable": "「{title}」（{reason}）を含む {count} 件の資料を読み込めません。選択から外すか、選び直してください。",
     "coding.error.mcp-unsupported": "「{name}」は MCP サービスに対応していません。プロジェクト設定で対応するツールを選んでください。",
     "coding.error.memory-source-gone": "この記憶の元のセッションはアーカイブ済みか、現在のプロジェクトから外れています。",
     "coding.error.messages-unsupported": "「{name}」はセッション間のメッセージ送信に対応していません。",

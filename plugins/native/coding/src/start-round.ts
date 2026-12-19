@@ -28,7 +28,7 @@ import { requireLocalPlanningRun } from "./plan-execution.js";
 import { limitsCharacters } from "./runtime-choice.js";
 import type { Capabilities, CodingActivation } from "./route-activation.js";
 import { codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite } from "./route-entry.js";
-import { checkMaterials } from "./materials.js";
+import { checkPicks } from "./materials.js";
 import { skillSelection, mcpSelection, mcpSources, savedActions } from "./route-selections.js";
 import type { CodingExecution } from "./routes.js";
 import { startDelegation } from "./delegation-dispatch.js";
@@ -237,9 +237,9 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const workspaces = await projectFolders(api!);
   const workspace = workspaces.find(entry => entry.workspace_id === body.workspace_id);
   if (!workspace?.realpath_verified) throw codingErrors.invalid("No authorized project directory selected", { key: "coding.server.authorize-workspace" });
-  // The person's picks are checked before anything is opened, created or paid for here (a worktree, a session, a history digest);
-  // the start reads them again under the round's own authority.
-  if (selectedMaterials.length) await checkMaterials(context, selectedMaterials, codingActionControl(beforeWrite));
+  // The person's picks are checked before anything is opened, created or paid for here (a worktree, a session, a history digest): by
+  // their head only, to refuse early, as the start reads them again with their text under the round's own authority.
+  await checkPicks(context, selectedMaterials, codingActionControl(beforeWrite), 0);
   const tree = await chosenWorktree(a, body, workspace.workspace_id, role === "writers", beforeWrite);
   const directory = { canonical_path: tree?.canonical_path ?? workspace.canonical_path, realpath_verified: true };
   if (plan) await requireLocalPlanningRun(api, record, plan, directory.canonical_path);
@@ -305,8 +305,9 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const text_materials: AgentTextMaterial[] = [];
   if (plan) text_materials.push(planMaterial(plan));
   if (goal) text_materials.push(goal.material);
-  // The person's picks go as they are: the Host reads each as the round starts and puts them here, after the plan and the Goal.
-  const picks = selectedMaterials.length ? { materials: selectedMaterials, materials_at: text_materials.length } : {};
+  // The person's picks go as they are: the Host reads each as the round starts and puts them here, after the plan and the Goal. A live
+  // file changed since it was picked is refused, as the person picked that revision (C13).
+  const picks = selectedMaterials.length ? { materials: selectedMaterials, materials_at: text_materials.length, materials_changed: "refuse" as const } : {};
   if (body.executor_material !== undefined) {
     const material = body.executor_material as { material_id?: unknown; title?: unknown; text?: unknown; material_notice_offsets?: unknown } | null;
     if (!material || typeof material.material_id !== "string" || typeof material.title !== "string" || typeof material.text !== "string")

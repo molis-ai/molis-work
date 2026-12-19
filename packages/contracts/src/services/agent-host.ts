@@ -38,7 +38,7 @@ export type {
   AgentSessionLifecycleView,
 } from "./agent-host-runtime.js";
 export { agentTextMaterialContent, onDemandTextMaterial, planTextMaterial, RUN_MATERIAL_BYTES, AGENT_TEXT_MATERIAL_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_REASONING_EFFORTS, isValidStoryPoints, parseAgentRunBudget,
-  AGENT_PICKED_MATERIALS_MAX, AGENT_INLINE_PICKS_MAX, AGENT_PICK_TEXT_CHARS, AGENT_PICK_HEAD_CHARS, agentPickedMaterialKey } from "./agent-host-start.js";
+  AGENT_PICKED_MATERIALS_MAX, AGENT_INLINE_PICKS_MAX, AGENT_PICK_TEXT_CHARS, AGENT_PICK_HEAD_CHARS, AGENT_PICK_CHANGED_POLICIES, agentPickedMaterialKey } from "./agent-host-start.js";
 export type {
   AgentActionReviewControl,
   AgentActionReviewAuthority,
@@ -51,6 +51,9 @@ export type {
   AgentMaterialOrigin,
   AgentImageMaterial,
   AgentPickedMaterial,
+  AgentPickChangedPolicy,
+  AgentMaterialsCheckRequest,
+  AgentMaterialsCheckResult,
   AgentUnreadableMaterial,
   AgentFrozenSkill,
   AgentRoundSkill,

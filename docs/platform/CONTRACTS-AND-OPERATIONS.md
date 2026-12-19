@@ -2,15 +2,17 @@
 
 ## Contracts
 
-`packages/contracts` is the only package that carries public protocols. It exposes types and schemas through the `modules/*`, `services/*` and `platform/*` subpaths. One distributed package does not mean one catch-all protocol: each owner keeps its own API, event and schema version.
+`@molis-ai/molis-work-contracts` is the only package that carries public protocols. It exposes types and schemas through the `modules/*`, `services/*` and `platform/*` subpaths. One distributed package does not mean one catch-all protocol: each owner keeps its own API, event and schema version.
 
-- Before 1.0 there is no legacy data, no migration and no read-time compatibility: contracts and storage read and write only the current v1 values, and no older version is parsed. For the read-compatibility process after the public 1.0 release, see [Contract changes](../system/CONTRACT-CHANGES.md).
+- Before 1.0 there is no legacy data, no migration and no read-time compatibility: contracts and storage read and write only the current v1 values, and no older version is parsed.
 
 ## Observability
 
 There is no tracing: a call's call records and its log lines are matched by the same call id. Each business owner defines what success and failure mean. Secrets and private session content must not enter logs by default.
 
 ## In this repository
+
+For the read-compatibility process after the public 1.0 release, see [Contract changes](../system/CONTRACT-CHANGES.md).
 
 The rules in this section bind only code inside the molis-work repository.
 

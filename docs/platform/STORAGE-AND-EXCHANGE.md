@@ -2,7 +2,7 @@
 
 ## 1. Storage
 
-`packages/storage` provides the technical ports for SQLite (WAL with `synchronous=NORMAL` everywhere and idempotent `CREATE TABLE IF NOT EXISTS` table creation, with no runtime version refusal and no in-place upgrade engine), the filesystem, blobs, transactions, and backup and restore. Home-level persistent tables are gathered into **4 blocks** (`HOME_BLOCKS = ["home", "observation", "search", "sync"]`), plus `projects/catalog.db`, `server/server.sqlite`, each partition's main database `<partition>/molis-work.db` and each partition's plugin databases `<partition>/libraries/<plugin_uuid>.db` (the personal space is at `projects/personal/` and has exactly the same layout as an ordinary project). Each Module and plugin keeps its own Store and schema logically separate; sharing a SQLite process does not allow queries across Stores.
+The storage service provides the technical ports for SQLite (WAL with `synchronous=NORMAL` everywhere and idempotent `CREATE TABLE IF NOT EXISTS` table creation, with no runtime version refusal and no in-place upgrade engine), the filesystem, blobs, transactions, and backup and restore. Home-level persistent tables are gathered into **4 blocks** (`HOME_BLOCKS = ["home", "observation", "search", "sync"]`), plus `projects/catalog.db`, `server/server.sqlite`, each partition's main database `<partition>/molis-work.db` and each partition's plugin databases `<partition>/libraries/<plugin_uuid>.db` (the personal space is at `projects/personal/` and has exactly the same layout as an ordinary project). Each Module and plugin keeps its own Store and schema logically separate; sharing a SQLite process does not allow queries across Stores.
 
 - A plugin database is `<partition>/libraries/<plugin_uuid>.db`, and its file name depends only on the plugin UUID. It uses WAL with `synchronous=NORMAL` and idempotent `CREATE TABLE IF NOT EXISTS` initialization, with no version lock and no upgrade step. It opens lazily by key and closes when idle. The database file and its `-wal`/`-shm` files must never be symbolic links.
 - A Module owns the business meaning of its tables and fields.
@@ -37,11 +37,11 @@ Ownership and sync state are kept apart. `StorageSpace` names a space by `spaceI
 - Switching account or space disconnects old page connections and stops any personal Host that no valid session still uses; the same Home can be opened again only after it has finished closing. The internal MCP gateway must hold the control token of the matching Home, and the personal space must be open in a valid signed-in session. Standalone CLI and MCP still use their configured Home by default and do not follow any browser switch. When a terminal starts, the Host fixes `MOLIS_WORK_HOME`.
 - This is data ownership and access routing for the local product, not a file-access sandbox against the same operating-system user. An external working folder that was linked explicitly is still the person's own file on disk and is not copied into the personal Home.
 
-Space ownership itself does not depend on the sync switch. Incremental cloud sync of the personal space is implemented by `modules/sync-replication` and `apps/sync-worker` (Cloudflare Worker/D1/R2). It is off by default and turns on only after a sync address is configured explicitly and the person consents on each device (see [Sync & Replication](../modules/sync-replication.md) and `apps/sync-worker/README.md`). The personal space partition has the same layout as an ordinary project and is stored under `projects/personal/`. Team spaces and team grants are not implemented yet.
+Space ownership itself does not depend on the sync switch. Incremental cloud sync of Personal Space is off by default and turns on only after a sync address is configured explicitly and the person consents on each device (see [Sync & Replication](../modules/sync-replication.md)). The personal space partition has the same layout as an ordinary project and is stored under `projects/personal/`. Team spaces and team grants are not implemented yet.
 
-## 2. Exchange
+## 2. Exchange (proposed design)
 
-`packages/exchange` does not exist yet (`absent`); what follows is the target design. It provides Envelope, routing, ordering, CAS, ACK, Cursor, Replay, Blob, Quota, Retention and audit. The Server understands only the official Envelope shell and the platform control fields and does not interpret plugin payloads.
+Exchange is a proposed design for teams. It would provide Envelope, routing, ordering, CAS, ACK, Cursor, Replay, Blob, Quota, Retention and audit. The Server understands only the official Envelope shell and the platform control fields and does not interpret plugin payloads.
 
 ```text
 Local Module / Plugin
@@ -62,9 +62,11 @@ When the receiver has no compatible plugin, an opaque Artifact can still be stor
 - A Server Receipt means only the transport result; it does not mean that the local business object was materialized.
 - By default each Team Project uses its own data key; a plugin only declares the share target and implements no cryptography.
 
-Current state: `packages/exchange` is still `absent` (a future generic team Exchange needs its own spec). `modules/sync-replication` has landed as a `slice`: together with `apps/sync-worker` it provides personal cloud sync that is off by default and chosen per collection, plus a private R2 attachment projection (see [Sync & Replication](../modules/sync-replication.md)).
+Personal cloud sync is available by collection and is off by default. See [Sync and Replication](../modules/sync-replication.md).
 
 ## In this repository
+
+Current state: `packages/exchange` is still `absent` (a future generic team Exchange needs its own spec). `modules/sync-replication` has landed as a `slice`: together with `apps/sync-worker` it provides personal cloud sync that is off by default and chosen per collection, plus a private R2 attachment projection (see [Sync & Replication](../modules/sync-replication.md)).
 
 Partition databases are all opened through `openPartitionLibrary` in `packages/storage`. The file name comes from `pluginLibraryPath` in the contracts and `pluginLibraryFile` in storage. Lazy opening by key and closing when idle is `createLibraryPool`; the pool is registered per owning Home and closed together with it by `releaseHeldHomeSqlite`. The old `databases.project`, `partitionLibraryPath` and the dormant upgrade chain (the former `platform-upgrade-stores.ts` / `sqlite-upgrade.ts`) are removed completely.
 

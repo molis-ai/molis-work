@@ -17,7 +17,7 @@ Home plugins' `PluginDatabaseDeclaration` / `PluginDatabase` are exported from `
 
 `ActionCallContext.stage_scene_metadata` is given only by the authenticated Host's actual stage-read entry, and binds that entry, the install generation, the project and the declared scene version. It holds the exact action reference the person has accepted. It exists only so that owner's actual binding can read metadata, and it grants no execution or delegation. Runtime removes it from the plugin's handler, availability and scene-callback views. Only a matching stage `ActionSceneUsage` can carry `function_title`; the fields of ordinary usages do not change. A read returns the snapshot of that moment. A revoke, a replacement or a binding change during the wait is refused, and changes after it returns are re-validated by later reads and by the actual execution.
 
-`PluginOwnerFilesReader/Writer/Client/Declaration` in the same `platform/plugin` subpath express a trusted Home owner's private file tree. `services.ownerFiles` may be absent. A standalone read needs the current action's read permission, and `write(run)` accepts only a synchronous callback and revokes the writer after it exits. The folders and top-level entries are the plugin's own Manifest `owner_files`, and the initialization hook and instance come from the trusted startup entry, never from business parameters.
+`PluginOwnerFilesReader/Writer/Client/Declaration` in the same `platform/plugin` subpath express a trusted Home owner's private file tree. `services.ownerFiles` may be absent. Inside an action, a read needs that action’s read permission. Outside an invocation, the active installation needs the current file grants and `storage:private`. The `write(run)` callback may be synchronous or asynchronous. The writer expires when the callback returns, throws or settles. Every writer call checks authority again. The folders and top-level entries are the plugin's own Manifest `owner_files`, and the initialization hook and instance come from the trusted startup entry, never from business parameters.
 
 `services/account` expresses the Host-private central account adapter and the safe AccountView. The DTOs are generated from the fixed Auth Schema, the central identity is separate from the local actor, and for the operation mapping and environment notes see [the central account service](../../docs/horizontal/account.md).
 
@@ -25,7 +25,17 @@ Home plugins' `PluginDatabaseDeclaration` / `PluginDatabase` are exported from `
 
 Callers import by domain subpath, for example @molis-ai/molis-work-contracts/modules/artifacts or /platform/plugin. The types of the Plugin Manifest are defined here. Parsing (`parsePluginManifest`) and the declaration checks for actions, Agents and Skills (`inspectActionDeclarations` and others, which the kernel also uses at registration) run code, so `@molis-ai/molis-work-plugin-sdk` holds them, and the SDK, the kernel, the runtime and the CLI share the one copy. Running a specific command belongs to the matching owner.
 
-## Where to read the code
+## Integration and boundaries
+
+When a page needs only file extensions, it reads `documentExtensions` from `@molis-ai/molis-work-contracts/services/material-formats`. The image picker reads the display formats and size limits from `@molis-ai/molis-work-contracts/services/conversation-attachments`. Both share the format table and the limits with the server, so a page does not need to initialize a material reader. The server still validates the actual files.
+
+The public subpaths are whatever the `exports` in [package.json](package.json) say. The contracts package has no database or network dependency, and business types are exported by domain subpath.
+
+Workspace dependencies: none. For other runtime dependencies see [package.json](package.json).
+
+## In this repository
+
+### Where to read the code
 
 The public entry point is [src/index.ts](src/index.ts). Production calls use the package name or the subpaths that package.json declares. The links below help you locate the implementation; they are not examples of deep imports.
 
@@ -45,16 +55,6 @@ The public entry point is [src/index.ts](src/index.ts). Production calls use the
 | [src/platform/loopback.ts](src/platform/loopback.ts) | The single copy of local addresses: the checks (`isLoopbackHostname`, `isLoopbackHttpUrl`, `isLoopbackHttpOrigin`, `loopbackHost`, `isPersonalNetworkAddress`; and `isLocalOnlyHostname` for local and LAN names that public DNS does not answer, the only suffix list used when C-04 refuses by name first) and the constructors (`LOOPBACK_BIND_HOST`, `LOOPBACK_HOSTNAMES`, `DEFAULT_HOST_PORT`, `loopbackOrigin(port, { hostname?, scheme? })`); no dependencies, no side effects |
 | [src/platform/local-process.ts](src/platform/local-process.ts) | The C-06 environment variable lists (the `launch` and `redirect` groups, `startupCodeGroup`, `isStartupCodeVariable`) and the environment a local program inherits (`hostChildEnvironment`, `inheritableEnvironment`, `absoluteSearchPath`); no dependencies, no side effects, and the Host and the Agent host share one copy |
 | [package.json](package.json) | The complete public exports |
-
-## Integration and boundaries
-
-When a page needs only file extensions, it reads `documentExtensions` from `@molis-ai/molis-work-contracts/services/material-formats`. The image picker reads the display formats and size limits from `@molis-ai/molis-work-contracts/services/conversation-attachments`. Both share the format table and the limits with the server, so a page does not need to initialize a material reader. The server still validates the actual files.
-
-The public subpaths are whatever the `exports` in [package.json](package.json) say. The contracts package has no database or network dependency, and business types are exported by domain subpath.
-
-Workspace dependencies: none. For other runtime dependencies see [package.json](package.json).
-
-## In this repository
 
 The notes in this section bind only code inside the molis-work repository.
 

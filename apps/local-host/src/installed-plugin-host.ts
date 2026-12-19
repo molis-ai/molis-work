@@ -343,7 +343,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
           continue;
         }
         // A failed partition stop already revoked this provider. Only the partition queue retries that stop.
-        if (here.supervisor.state(pluginId)?.code === 'plugin.revoked' && here.installRecords.get(pluginId)?.state === 'running') continue;
+        if (partitionHost()?.assembly.hasUnfinishedStop(pluginId, projectId)) continue;
         here.supervisor.revoke(pluginId);
         // Its record here stops as a 「停用」 stops it (this partition's lifecycle, the Home row untouched), so nothing reading this partition's
         // records (its roles, its Skills) still finds it running; one never started or already off here is off all the same.

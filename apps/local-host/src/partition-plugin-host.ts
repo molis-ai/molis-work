@@ -795,7 +795,7 @@ export class PartitionPluginHost {
         // Its own instance answers from now on.
         opened.off.get(pluginId)?.();
         opened.off.delete(pluginId);
-        const existing = held ? this.assembly.started(pluginId, partitionId) : undefined;
+        const existing = held && !this.assembly.hasUnfinishedStop(pluginId, partitionId) ? this.assembly.started(pluginId, partitionId) : undefined;
         if (existing) {
           const state = existing.platform.supervisor.state(pluginId);
           const pending = this.incompleteStarts.get(key);
@@ -868,6 +868,7 @@ export class PartitionPluginHost {
       this.incompleteStarts.delete(key);
       const existing = this.assembly.started(pluginId, partitionId);
       const stoppedDisabledOverlay = existing !== undefined
+        && !this.assembly.hasUnfinishedStop(pluginId, partitionId)
         && existing.platform.supervisor.state(pluginId)?.status !== "running"
         && existing.platform.installRecords.get(pluginId)?.state === "disabled";
       const running = !stoppedDisabledOverlay && (held !== undefined || this.assembly.hasActiveOrStarting(pluginId, partitionId));

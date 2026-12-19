@@ -201,7 +201,9 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const memberHere = (row: PluginInstanceRecord) => listedHere(row.plugin_id) || membershipRead && personalRow(row);
   const visible = (row: PluginInstanceRecord) => row.state !== 'uninstalled' && memberHere(row);
   // Membership is read on the Home row first: only a row that is this partition's has its instance's record read, so a pass over the Home's
-  // installations (most of them other partitions' members) does not look each one up among this partition's instances.
+  // installations (most of them other partitions' members) does not look each one up among this partition's instances. The list is the
+  // same as checking each instance's record, except in the brief window while an upgrade moves a package between personal and project
+  // scope: there the Home row's scope decides, as the take-out check in `refreshPublicActions` does.
   const records = () => platform.runtime.list().filter(row => hasPackage(row) && memberHere(row)).map(current).filter(visible).map(own);
   const pendingUninstalls = () => platform.runtime.list().filter(isPendingUninstall);
   const recordFor = (pluginId: string, retryUninstall = false) => {

@@ -49,11 +49,15 @@ export interface PlatformFramePack extends Omit<HostSurfaceRegistration["workben
 /** Only the platform's own framed surfaces register shell renderers and static assets. */
 export function pluginWorkbenchPacks(catalog: readonly HostSurfaceRegistration[] = HOST_FRAMED_SURFACES): PlatformFramePack[] {
   return [...catalog].sort((a, b) => a.workbench.order - b.workbench.order).map(entry => {
-    const { manifest, workbench: { contributions, stylesheet, platformClient } } = entry;
+    const { manifest, workbench: { contributions, stylesheet } } = entry;
+    const platform = HOST_FRAMED_SURFACES.includes(entry);
+    const platformClient = platform ? entry.workbench.platformClient : undefined;
     return { platformClient, stylesheet, plugin_uuid: manifest.plugin_uuid, contributions: contributions.map(contribution => {
       if (declaresOwner(contribution.descriptor)) {
         throw new Error(`${manifest.plugin_uuid}: contribution ${contribution.descriptor.contribution_id} names its own plugin_id; the platform fills it from the Manifest, so remove plugin_id`);
       }
+      // A declared page can supply slots, but only the shell's own surfaces can supply executable renderers.
+      if (!platform) return { descriptor: { ...contribution.descriptor, plugin_id: manifest.plugin_uuid } };
       const owned = ownedContribution(contribution as UiContribution, manifest.plugin_uuid);
       return { ...owned, render: request => drawCatalogText(manifest, () => owned.render!(request)) };
     }) };
@@ -120,7 +124,7 @@ function framedStyles(pack: PlatformFramePack, packs: readonly PlatformFramePack
 }
 
 /** A surface's client: the bundle that carries its factory and its own stylesheet (C-10 frame isolation). */
-export interface PluginSurfaceClient { readonly id: string; readonly plugin_id: string; readonly bundle: string; readonly styles: readonly string[]; readonly module?: boolean }
+export interface PluginSurfaceClient { readonly id: string; readonly plugin_id: string; readonly bundle: string; readonly styles: readonly string[] }
 
 /** Every surface with a client, each pointing at the one bundle that serves it. */
 export function pluginSurfaceClients(packs: readonly PlatformFramePack[] = PLATFORM_FRAME_PACKS): PluginSurfaceClient[] {

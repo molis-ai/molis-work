@@ -70,7 +70,7 @@ test("RAC-1310 a market card says what it brings and what it takes, from the dir
   const related = renderPluginMarket({ readText: value => value, escapeHtml: String, icon }, marked({ [builtinPluginUuid("feed")]: { companions: [builtinPluginUuid("inbox")] } }));
   assert.match(card(related, "feed"), new RegExp(`data-market-needs="${builtinPluginUuid("inbox")}"`), "adding Feed brings Inbox");
   assert.match(card(related, "inbox"), new RegExp(`data-market-needed-by="${builtinPluginUuid("feed")}"`), "removing Inbox takes Feed with it");
-  const plain = renderPluginMarket({ readText: value => value, escapeHtml: String, icon }, marked({}));
+  const plain = renderPluginMarket({ readText: value => value, escapeHtml: String, icon }, pagePluginDirectory().map(entry => ({ ...entry, companions: [] })));
   assert.doesNotMatch(plain, /data-market-needs|data-market-needed-by/, "no companions, no attributes");
 });
 

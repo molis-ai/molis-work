@@ -16,6 +16,7 @@ import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ensureStorageSpace, openAssetBlobStore, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
+import { installTestRelease } from "./fixtures/plugin-installations.js";
 import { measureStorageUse } from "../apps/local-host/dist/web-storage-use.js";
 
 const TODO = builtinPluginUuid("todo"), PAGES = builtinPluginUuid("pages"), GONE = "99999999-9999-4999-8999-999999999999";
@@ -26,6 +27,7 @@ const PERSONAL = partition(PERSONAL_SPACE_PROJECT_ID), PROJECT = partition("proj
 async function fixture(t: TestContext) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-storage-use-")));
   t.after(() => rm(home, { recursive: true, force: true }));
+  installTestRelease(home);
   /** A file of that many bytes. What is in it is nothing SQLite could open, so a measurement that opened a library would fail. */
   const file = async (path: string, bytes: number) => {
     await mkdir(dirname(join(home, path)), { recursive: true });

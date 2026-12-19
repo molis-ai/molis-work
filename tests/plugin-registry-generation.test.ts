@@ -321,7 +321,7 @@ test("repository tools decode a non-ASCII checkout and health checks the target'
   put(INVENTORY_DOC, formatHeader() + "\n");
   execFileSync("git", ["add", "--", INVENTORY_DOC], { cwd: repo });
   const run = (tool: string, ...args: string[]) => spawnSync(process.execPath, [tool, ...args], { cwd: repo, encoding: "utf8" });
-  for (const [file, ...args] of [["check-health-gates.mjs"], ["test-imports.mjs", "the package check"], ["gates/package-inventory.mjs", "the package check"]]) {
+  for (const [file, ...args] of [["check-health-gates.mjs"], ["test-imports.mjs", "--check"], ["gates/package-inventory.mjs", "--check"]]) {
     const result = run("scripts/" + file, ...args);
     assert.equal(result.status, 0, result.stdout + result.stderr);
   }

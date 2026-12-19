@@ -496,9 +496,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const content = framePage(root);
   const editor = staticFrame && settingsSlot && content?.editor?.identity.plugin_id === pack.plugin_id ? content.editor : undefined;
   const code = staticFrame ? {} : codePageFiles(page ?? host.page?.() ?? null);
-  const clientModule = staticFrame ? undefined : content?.module
-    ? new URL("/assets/molis-work-plugins/" + encodeURIComponent(pack.bundle) + ".js", location.origin).href
-    : code.module;
+  const clientModule = code.module;
   const surfaces = await surfacesRead;
   scope.assertCurrent();
   if (accountTransition().preparing) throw new Error("Account is switching");

@@ -4,7 +4,6 @@ import type { FramePack } from "./types.js";
 import { appearanceRef, type AppearanceProjection } from "../appearance-view.js";
 
 interface FramePage extends FramePageSource {
-  readonly module?: boolean;
   readonly styles: readonly string[];
 }
 

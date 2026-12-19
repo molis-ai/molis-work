@@ -79,7 +79,7 @@ test("kanban localizes column labels without translating user titles or adding h
 
 test("Goal momentum canvas keeps each stable Goal id beside its node title", () => {
   // Moved from the retired momentum skin's rule (.momentum-node > small) to the canvas that draws the nodes now.
-  const goalIdRule = GOAL_CANVAS_STYLES.match(/\.goal-canvas-node small \{([^}]*)\}/)?.[1] ?? "";
+  const goalIdRule = GOAL_CANVAS_STYLES.match(/\.goal-canvas-node small\s*\{([^}]*)\}/)?.[1] ?? "";
   assert.match(goalIdRule, /text-overflow:\s*ellipsis/);
   assert.doesNotMatch(goalIdRule, /display:\s*none/);
 });

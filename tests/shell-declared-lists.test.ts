@@ -1,4 +1,4 @@
-import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid, BUILDER_PLUGIN_ID, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 // W5-02 PR-D (PG-073, PG-076): the shell's lists of rows, tab titles, rail order and settings data are what the plugins declare.
@@ -20,6 +20,7 @@ import { defaultShelfDeviceSettings } from "@molis-ai/molis-work-module-shelf";
 import { withPageText } from "./fixtures/page-text.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
+installHostUiText();
 const packs = clientPluginDirectory(pagePluginDirectory()).map(entry => ({ id: entry.id, ...pluginFrameDeclarations(entry) }));
 const pack = (id: string) => packs.find(item => item.id === id);
 
@@ -74,8 +75,8 @@ test("RAC-697 the Host has one route for a plugin's settings page: no plugin is 
   assert.equal(declarations.find(item => item.contribution_id === SHELF_SETTINGS_UI_CONTRIBUTION_ID)?.settings_data_action?.capability_id, "shelf.snapshot");
   assert.equal(manifestSettingsViews(codingManifest)[0]?.settings_data_action, undefined);
   assert.equal(view(builtinPluginUuid("coding"))?.settings_runtimes, true);
-  assert.equal(findPluginSettingsNavItem(builtinPluginUuid("coding"))?.settings_mcp_connections, true);
-  assert.equal(findPluginSettingsNavItem(builtinPluginUuid("coding"))?.settings_runtimes, true);
+  assert.equal(manifestSettingsViews(codingManifest)[0]?.settings_mcp_connections, true);
+  assert.equal(manifestSettingsViews(codingManifest)[0]?.settings_runtimes, true);
   assert.equal(view(SHELF_PLUGIN_ID)?.settings_runtimes, undefined);
   assert.equal(findPluginSettingsNavItem(SHELF_PLUGIN_ID)?.settings_runtimes, false);
 });

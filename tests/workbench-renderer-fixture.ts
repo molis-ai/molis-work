@@ -1,4 +1,3 @@
-import { releasePage } from "./fixtures/release-pages.js";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { frozenGoalsStage, goalParts, goalsFirstPaint } from "./fixtures/goals-stage.js";
 import { withGoalLocale } from "./goals-page-mount.js";
@@ -80,9 +79,9 @@ export async function readFeedFrame(reply: Response, prefix: string, draw = rend
     drawItem(buildFeedReaderUiModel(page, prefix)))) : drawFeedStage(page.data, prefix, draw);
 }
 
-/** The workbench sheet and the sheets the plugins bring themselves (PG-070): the rules a page with every plugin frame loaded has. */
+/** Unminified source rules for selector tests. plugin-styles checks the actual sheets shipped in the frames. */
 export const renderMolisWorkWorkbenchWithPluginStylesheets = (): string => renderMolisWorkWorkbenchStylesheet()
-  + PAGE_REGISTRATIONS.map(({ manifest }) => releasePage(manifest.plugin_uuid).style ?? "").join("")
+  + PAGE_REGISTRATIONS.map(({ workbench }) => workbench.stylesheet ?? "").join("")
   + HOST_FRAMED_SURFACES.map((entry) => pluginOnDemandStylesheet(entry.manifest.plugin_uuid) ?? "").join("");
 
 /** A renderer fixture has no live Host. Supply the same per-installation frame inputs for the owners a test enables. */

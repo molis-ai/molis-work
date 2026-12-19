@@ -109,7 +109,7 @@ test("RAC-706 the tab strip takes a plugin's colour from the page's directory, t
 });
 
 test("RAC-707 the icon inventory on the board keeps the platform surfaces and the Manifests' glyphs", () => {
-  const board = renderMolisWorkPrimitiveCatalog();
+  const board = renderMolisWorkPrimitiveCatalog(undefined, undefined, undefined, undefined, undefined, "all", undefined, pagePluginDirectory());
   const directory = [...pagePluginDirectory(), ...hostSurfaceDirectory()];
   const tabs = clientPluginDirectory(directory);
   assert.ok(board.includes("<strong>成果库</strong><code>package</code>"), "the board pairs the platform surface with its glyph");

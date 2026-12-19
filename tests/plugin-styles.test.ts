@@ -467,10 +467,14 @@ test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state sty
       const frame = renderPluginFrameSurface({
         id: "settings", title: "Settings", pluginId, hidden: false,
         mount: { contribution_id: `${pluginId}.settings`, surface: "settings", target_slot_id: "workbench.settings" },
-        installed: pluginId === externalUuid ? { owner: pluginId, page: `/plugins/${pluginId}` } : undefined,
+        installed: { owner: pluginId, page: `/plugins/${pluginId}` },
         settings: { routePrefix: "", styleFeatures: optIn },
       });
-      assert.deepEqual(frameSheets(frameDocumentFor(frame, pluginId)), [...optIn.map(name => "feature-" + name), pluginId]);
+      const style = `http://127.0.0.1:4173/plugins/${pluginId}/client.css?v=abc&k=def`;
+      const doc = frameDocumentFor(frame, pluginId, [], style);
+      assert.deepEqual(frameSheets(doc), optIn.map(name => "feature-" + name));
+      const own = doc.indexOf(`href="${style.replaceAll("&", "&amp;")}"`);
+      assert.ok(own > doc.indexOf("/feature-resting-state.css"), "the package's own sheet follows all requested platform features");
     }
 
     // 5. Stage features follow the base and precede the page's own sheet.

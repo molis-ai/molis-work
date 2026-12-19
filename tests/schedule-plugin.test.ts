@@ -272,7 +272,9 @@ test("启用 Schedule 后导航出现且没有第二列目录", () => {
   assert.ok(payload, "the dormant frame holds its declared Schedule query");
   const source = JSON.parse(payload);
   assert.equal(source.query, true);
-  assert.equal(source.module, true);
+  assert.equal(Object.hasOwn(source, "module"), false, "the shell cannot select a static client for a package");
+  assert.ok(surface.includes(`data-installed-plugin="${scheduleManifest.plugin_uuid}"`));
+  assert.ok(surface.includes(`data-plugin-page-source="${view.route_prefix}/plugins/${scheduleManifest.plugin_uuid}?frame=workbench"`));
   assert.equal(source.data, undefined);
   assert.doesNotMatch(html, /data-schedule-job-id=|拉一次/, "the shell contains no task or alarm data");
   assert.match(scheduleFirstPaint({ jobs: [job()] }), /data-schedule-job-id="job-1"/);

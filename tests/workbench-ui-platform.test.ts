@@ -13,6 +13,8 @@ import {
 import {
   WORKBENCH_UI_SLOTS,
   createWorkbenchUiHost,
+  HOST_FRAMED_SURFACES,
+  pluginWorkbenchPacks,
   renderWorkbenchDocument,
   renderStagePage,
 } from "@molis-ai/molis-work-app-workbench";
@@ -188,8 +190,12 @@ function surfaceSlotProblems(
   return problems;
 }
 
+function hostWithDeclaredPages() {
+  return createWorkbenchUiHost(pluginWorkbenchPacks([...PAGE_REGISTRATIONS, ...HOST_FRAMED_SURFACES]));
+}
+
 test("T-116 a page is mounted only on its own plugin's contributions: another plugin's contribution id is refused by the host", () => {
-  const host = createWorkbenchUiHost();
+  const host = hostWithDeclaredPages();
   const mountable = host.list().filter(item => (item.surfaces?.length ?? 0) > 0);
   const own = mountable.find(item => item.plugin_id === GOALS_PLUGIN_ID), foreign = mountable.find(item => item.plugin_id !== GOALS_PLUGIN_ID);
   assert.ok(own && foreign, "the workbench host holds Goals' contributions and another plugin's");
@@ -226,7 +232,7 @@ test("RAC-2682 only the route owner can supply page metadata and a dialog does n
 });
 
 test("W5-06 C-10 every surface a Workbench contribution declares names a slot the Workbench host offers (no cross-plugin HTML slots)", () => {
-  const descriptors = createWorkbenchUiHost().list();
+  const descriptors = hostWithDeclaredPages().list();
   assert.deepEqual(surfaceSlotProblems(descriptors), []);
   assert.equal(descriptors.some((descriptor) => descriptor.surfaces?.some((surface) => surface.target_slot_id === "coding.companion-directory")), false);
 
@@ -235,7 +241,7 @@ test("W5-06 C-10 every surface a Workbench contribution declares names a slot th
 });
 
 test("Workbench registers Native Plugin surfaces against stable slots", () => {
-  const descriptors = createWorkbenchUiHost().list();
+  const descriptors = hostWithDeclaredPages().list();
   const goals = descriptors.find(item => item.contribution_id === "io.molis.work.goals.stage");
   assert.deepEqual(goals?.surfaces?.map(surface => [surface.surface_id, surface.target_slot_id]), [
     ["workbench", "workbench.main"], ["create-dialog", "workbench.overlay"],

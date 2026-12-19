@@ -20,7 +20,7 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const sharedUiChrome = sharedGoalChrome();
 import { locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
-import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { AgentReviewQueue, createPrologueNodeAdapter, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -704,16 +704,17 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
     turn = 0; target = undefined;
     const session = await adapter.createSession({ ...owner, role_id: "helper", title: name });
     const run = await adapter.start({ ...owner, session, role_id: role.role_id, role, task: "Search.", budget: { max_turns: 10 } });
-    const seen = new Set<string>(), row = { focusAtCard: "", card: "", decision: "" as string | Error };
+    const seen = new Set<string>(), row = { focusAtCard: "", card: undefined as unknown, decision: "" as string | Error };
     const settled = () => adapter.read(run.ref).then(view => ["completed", "failed", "cancelled", "stopped"].includes(view.phase));
     for (let n = 0; n < 3000 && !await settled(); n++) {
       const review = queue.list(owner.project_id, "pending").find(item => !seen.has(item.review_id));
       if (!review) { await new Promise(resolve => setTimeout(resolve, 10)); continue; }
       seen.add(review.review_id);
       const decision = { review_id: review.review_id, version: review.reference.version, actor_id: "person" };
-      if (/Molis Work|输入文字/u.test(JSON.stringify(review.document))) {
+      if (review.document.kind === "tool-operation" && review.document.tool === "surface-act" &&
+          review.document.summary_text?.some(word => typeof word !== "string" && word.key === "workbench.assistant-review.surface.browser.text")) {
         row.focusAtCard = await focused();
-        row.card = JSON.stringify(review.document);
+        row.card = review.document.fields.find(field => field.key === "detail")?.value_text;
         if (name === "rerender-on-focus") {
           await until(focused, value => value === "q#2", "rerendered field to gain focus");
           row.focusAtCard = await focused();
@@ -735,24 +736,25 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
     return { ...row, fields: await fields() };
   };
 
+  const typed = [reviewText("workbench.assistant-review.surface.input-in-field"), " ", "搜索", ":\n", "Molis Work"];
   for (const delay of [0, 150]) {
     const plain = await scenario("plain", delay);
-    assert.equal(plain.focusAtCard, "q"); assert.match(plain.card, /在「搜索」里输入/u);
+    assert.equal(plain.focusAtCard, "q"); assert.deepEqual(plain.card, typed);
     assert.equal(plain.decision, "approved"); assert.deepEqual(plain.fields, { q: "Molis Work", other: "" }, `delay ${delay}`);
   }
   const moved = await scenario("plain", 0, true);
-  assert.match(moved.card, /在「搜索」里输入/u);
+  assert.deepEqual(moved.card, typed);
   assert.ok(moved.decision instanceof ActionError);
   assert.equal(moved.decision.code, "agent.review_not_permitted");
   assert.equal(moved.decision.text_key, "workbench.prologue.error.focus-changed", "a focus the person moved refuses the approval before any input");
   assert.deepEqual(moved.fields, { q: "", other: "" });
 
   const swapped = await scenario("rerender-on-focus", 0);
-  assert.equal(swapped.focusAtCard, "q#2"); assert.match(swapped.card, /在「搜索」里输入/u);
+  assert.equal(swapped.focusAtCard, "q#2"); assert.deepEqual(swapped.card, typed);
   assert.equal(swapped.decision, "approved"); assert.deepEqual(swapped.fields, { "q#2": "Molis Work", other: "" });
 
   const replaced = await scenario("late-rerender", 0);
-  assert.match(replaced.card, /在「搜索」里输入/u);
+  assert.deepEqual(replaced.card, typed);
   assert.ok(replaced.decision instanceof ActionError);
   assert.equal(replaced.decision.code, "browser.load_failed");
   assert.equal(replaced.decision.text_key, "workbench.computer.error.field", "a field replaced during the wait refuses instead of typing into nothing");
@@ -760,7 +762,7 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
 
   const none = await scenario("no-focus", 0);
   assert.equal(none.focusAtCard, "body");
-  assert.match(none.card, /输入内容或目标无法核对/u); assert.doesNotMatch(none.card, /在当前输入框里输入/u);
+  assert.deepEqual(none.card, [reviewText("workbench.assistant-review.surface.input-unreadable")]);
   assert.notEqual(none.decision, "approved", "a card without a focused field cannot be approved");
   assert.deepEqual(none.fields, { q: "", other: "" });
 });

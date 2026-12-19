@@ -39,6 +39,7 @@ test("npm staging packs workspace assets without host binaries or modifying the 
     assert.deepEqual(await readFile(path.join(output, "package.json")), published);
     const { stdout } = await exec("npm", ["pack", "--ignore-scripts", "--json", "--cache", path.join(temporary, "cache")], { cwd: output, maxBuffer: 8 * 1024 * 1024 });
     const [packed] = JSON.parse(stdout);
+    console.info("Packed Molis Work release (bytes)", { archive: packed.size, unpacked: packed.unpackedSize });
     const license = await readFile(path.join(source, "LICENSE"), "utf8");
     const packedLicense = async (prefix: string) => (await exec("tar", ["-xOf", path.join(output, packed.filename), `package/${prefix}LICENSE`])).stdout;
     assert.equal(await packedLicense(""), license); // CSL-03: read the actual npm archive, not only staging.
@@ -51,16 +52,21 @@ test("npm staging packs workspace assets without host binaries or modifying the 
       assert.equal(packed.bundled.includes(name), false, name);
       assert.equal([...files].some(file => file.startsWith(`node_modules/${name}/`)), false, name);
     }
-    for (const entry of PREINSTALLED_LIST) {
-      const folder = `${release}/${entry.plugin_uuid}/${entry.package_digest}`;
-      assert.ok(files.has(`${folder}/manifest.json`) && files.has(`${folder}/index.mjs`), folder);
-    }
     assert.equal([...files].some(file => file.startsWith("node_modules/@molis-ai/molis-work-integration-youtube/")), false);
     assert.equal(packed.bundled.includes("@molis-ai/molis-work-integration-web-query"), false);
     assert.equal([...files].some(file => file.startsWith("node_modules/@molis-ai/molis-work-integration-web-query/")), false);
     const extracted = path.join(temporary, "extracted");
     await mkdir(extracted);
     await exec("tar", ["-xf", path.join(output, packed.filename), "-C", extracted]);
+    // Check the actual tarball, including long paths, against the files the release built.
+    for (const entry of PREINSTALLED_LIST) {
+      const folder = `${entry.plugin_uuid}/${entry.package_digest}`;
+      for (const file of ["manifest.json", "index.mjs"]) {
+        const from = await readFile(path.join(source, "apps/local-host/dist/preinstalled-plugins", folder, file));
+        const shipped = await readFile(path.join(extracted, "package", release, folder, file));
+        assert.ok(shipped.equals(from), `${folder}/${file} must ship byte for byte`);
+      }
+    }
     const { stdout: channelResult } = await exec(process.execPath, ["--input-type=module", "--eval", `
       import { readFileSync } from 'node:fs';
       const directory = './${release}';
@@ -151,7 +157,6 @@ test("npm staging packs workspace assets without host binaries or modifying the 
         );
       }
     }
-    console.info("Packed Molis Work release (bytes)", { archive: packed.size, unpacked: packed.unpackedSize });
     for (const name of packed.bundled) {
       const metadata = JSON.parse(await readFile(path.join(output, "node_modules", name, "package.json"), "utf8"));
       if (name.startsWith("@molis-ai/molis-work-")) {

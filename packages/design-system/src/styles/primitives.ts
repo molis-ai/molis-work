@@ -28,8 +28,9 @@ const PRIMITIVE_SHELL_EXTRAS = `
   .mw-menu--context { min-width: 220px; }
   .mw-card--tile { border: 0; background: transparent; box-shadow: none; overflow: visible; width: auto; display: block; }
   /* The settings return and the choice to stay are separate targets in one capsule. */
-  .mw-return-bar { display: inline-flex; width: fit-content; min-width: 0; border-radius: 99px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--control-border), var(--lift-1); }
-  .mw-return-bar__actions { display: flex; flex: none; width: max-content; }
+  .mw-return-bar { position: relative; display: inline-flex; width: fit-content; min-width: 0; border-radius: 99px; }
+  .mw-return-bar__paper { position: absolute; inset: 0; border-radius: inherit; background: var(--paper); box-shadow: inset 0 0 0 1px var(--control-border), var(--lift-1); transform-origin: left center; pointer-events: none; }
+  .mw-return-bar__actions { position: relative; display: flex; flex: none; width: max-content; }
   .mw-return-bar__actions > .mw-btn {
     flex: none; gap: 7px; min-width: 0; max-width: 160px; min-height: 40px; padding: 0 11px 0 14px;
     border: 0; border-radius: 22px 0 0 22px; background: none; box-shadow: none; color: var(--ink); font-size: 13px; font-weight: var(--weight-control);

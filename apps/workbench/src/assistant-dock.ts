@@ -22,6 +22,7 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
   const key = (attr: string, glyph: PluginIconName, label: string, more = "", inside = "") => `<button class="dock-window-action" type="button" ${attr} aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${more}>${icon(glyph)}${inside}</button>`;
   const add = uiText.text("workbench.composer.next-boundary");
   return `<div class="bar-center mw-capsule" data-assistant-island>
+      <span class="mw-capsule__paper" aria-hidden="true"></span>
       <section class="assistant-panel" id="assistant-panel" data-assistant-panel aria-label="${uiText("workbench.assistant-dock.assistant")}" hidden>
         <template data-assistant-glyphs>${ASSISTANT_GLYPHS.map((name) => `<span data-glyph="${name}">${icon(name)}</span>`).join("")}</template>
         <div class="assistant-body">

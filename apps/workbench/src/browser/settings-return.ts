@@ -1,4 +1,4 @@
-import type {} from "@molis-ai/molis-work-plugin-sdk";
+import { motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
 import {
   RETURN_TRIP_RULES, createReturnOwner, leaveReturnWindow, needOfAddress, placeOf, returnFrom, returnLanding, returnLink, returnNeed, startReturnWindow,
   type ReturnNeed, type ReturnPlace, type ReturnStatus, type ReturnTrip,
@@ -134,6 +134,41 @@ function paintReturnBar(bar: HTMLElement, trip: ReturnTrip | null, name: string 
   setText(bar.querySelector("[data-return-bar-body]"), hint);
 }
 
+/** Lay out the row once. Only the two backgrounds stretch; the text, caret and keys keep their own shape. */
+function slideReturn(bar: HTMLElement, change: () => void) {
+  const slot = bar.parentElement;
+  const input = slot?.querySelector<HTMLElement>(".mw-capsule__paper");
+  const chip = bar.querySelector<HTMLElement>(".mw-return-bar__paper");
+  if (!slot || !input || !chip || document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    change();
+    return;
+  }
+  const moving = slot.querySelectorAll<HTMLElement>("[data-work-state], .assistant-composer .mw-composer__text, [data-work-keys]");
+  const from = input.getBoundingClientRect().width, shown = chip.getBoundingClientRect().width;
+  const left = Array.from(moving, node => node.getBoundingClientRect().left);
+  const timing = { id: "settings-return", duration: motionDuration(), easing: motionCurve() };
+  change();
+  // Reversing partway through a slide starts from the visible edges, including after a fast dismissal.
+  for (const node of [bar, chip, input, ...moving]) {
+    for (const animation of node.getAnimations()) if (animation.id === timing.id) animation.cancel();
+  }
+  const to = input.getBoundingClientRect().width, width = bar.getBoundingClientRect().width;
+  if (!from || !to || !width) return;
+  const shift = Array.from(moving, (node, i) => left[i] - node.getBoundingClientRect().left);
+  if (bar.inert) bar.animate([{ visibility: "visible" }, { visibility: "visible" }], timing);
+  chip.animate([{ transform: `scaleX(${shown / width})` }, { transform: `scaleX(${bar.inert ? 0 : 1})` }], timing);
+  input.animate([{ transform: `scaleX(${from / to})` }, { transform: "none" }], timing);
+  moving.forEach((node, i) => {
+    const x = shift[i];
+    if (Math.abs(x) < .5) return;
+    const crop = node.matches(".mw-composer__text") && x > 0;
+    node.animate([
+      { translate: x + "px", ...(crop ? { clipPath: `inset(0 ${x}px 0 0)` } : {}) },
+      { translate: "none", ...(crop ? { clipPath: "inset(0)" } : {}) },
+    ], timing);
+  });
+}
+
 export function createSettingsReturn(host: SettingsReturnHost): SettingsReturn {
   const project = host.projectId || "", prefix = host.prefix || "";
   if (!project || window.top !== window) return IDLE;
@@ -199,15 +234,13 @@ export function createSettingsReturn(host: SettingsReturnHost): SettingsReturn {
       : name ? uiText.text("workbench.settings-return.connected-back-name", { name }) : uiText.text("workbench.settings-return.connected"));
   };
   const bar = document.querySelector<HTMLElement>("[data-work-line-slot] [data-return-bar]");
-  const actions = bar?.querySelector<HTMLElement>(".mw-return-bar__actions");
-  if (bar && actions) {
-    // Measure only the intrinsic row. Animating its enclosing clip must not feed back into this measurement.
-    new ResizeObserver(() => bar.style.setProperty("--return-width", actions.getBoundingClientRect().width + "px")).observe(actions);
-  }
   function paint() {
     if (!bar) return;
     const trip = owner.current(coverKind());
-    paintReturnBar(bar, trip, trip && nameOf(trip), Boolean(trip && ready.has(trip.id)));
+    const update = () => paintReturnBar(bar, trip, trip && nameOf(trip), Boolean(trip && ready.has(trip.id)));
+    if (trip ? bar.inert : !bar.inert) slideReturn(bar, update);
+    else update();
+    document.body.toggleAttribute("data-settings-has-return", !!trip && bar.dataset.returnBarState !== "gone");
   }
   bar?.querySelector("[data-return-bar-back]")?.addEventListener("click", () => {
     const trip = owner.current(coverKind());

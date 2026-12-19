@@ -160,16 +160,13 @@ ${BAR} .work-line-slot{grid-column:2;grid-row:1;position:relative;min-width:0;di
 ${BAR} .work-line-input{position:relative;flex:1;min-width:0}
 /* Both controls share the original grid track. The send key stays put as the left edge of the input moves. */
 ${BAR} .mw-return-bar{
-  --travel:340ms;--slide:var(--travel) cubic-bezier(.25,.79,.22,1);
-  flex:none;width:var(--return-width,0px);margin:0 10px 8px 0;overflow:hidden;
-  transition:width var(--slide),margin-right var(--slide),opacity calc(var(--travel) * .45),visibility 0s;
-  & .mw-return-bar__actions{transition:transform var(--slide)}
-  & :is([data-slot=button-label],[data-return-bar-stay]){transition:opacity calc(var(--travel) * .46) ease calc(var(--travel) * .36),translate var(--slide)}
-  & [data-return-bar-back] svg{transition:translate var(--dur-hover)}
+  flex:none;margin:0 10px 8px 0;
+  & .mw-return-bar__actions{transition:opacity ${HOVER},translate var(--dur-move) var(--ease-quint),clip-path var(--dur-move) var(--ease-quint);clip-path:inset(0 round 24px)}
+  & [data-return-bar-back] svg{transition:translate ${HOVER}}
   & [data-return-bar-back]:hover svg{translate:-2px}
-  &[inert]{width:0;margin-right:0;visibility:hidden;opacity:0;pointer-events:none;transition-delay:0s,0s,0s,var(--travel)}
-  &[inert] .mw-return-bar__actions{transform:translateX(-15px)}
-  &[inert] :is([data-slot=button-label],[data-return-bar-stay]){opacity:0;translate:-8px;transition:opacity calc(var(--travel) * .18),translate var(--slide)}
+  &[inert]{position:absolute;left:0;bottom:0;visibility:hidden;pointer-events:none}
+  &[inert] .mw-return-bar__paper{transform:scaleX(0)}
+  &[inert] .mw-return-bar__actions{opacity:0;translate:-8px;clip-path:inset(0 100% 0 0 round 24px)}
 }
 @container work-input (max-width:520px){
   ${BAR} .mw-return-bar [data-return-bar-back]{padding-inline:10px 8px;gap:4px}
@@ -193,7 +190,7 @@ ${BAR} .mw-return-bar{
   }
 }
 @media (max-width:600px),(pointer:coarse){${BAR} .mw-return-bar{margin-bottom:6px}}
-@media (prefers-reduced-motion:reduce){${BAR} .mw-return-bar{--travel:0s; & [data-return-bar-back]:hover svg{translate:none}}}
+@media (prefers-reduced-motion:reduce){${BAR} .mw-return-bar [data-return-bar-back]:hover svg{translate:none}}
 /* With no anchor positioning, keep the conversation key beside the state circle. A fixed offset
    from the right would put it on top of Stop when the delivery menu appears. */
 ${BAR} [data-assistant-island]{--capsule-state:calc(2 * var(--capsule-h) + var(--capsule-gap));--capsule-key:var(--capsule-h)}

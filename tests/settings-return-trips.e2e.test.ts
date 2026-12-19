@@ -272,19 +272,19 @@ test("DRT-20 the return slides in and out within the original line, keeping Send
   if (!at) return;
   const { browser, source, go } = at;
   await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, browser.sessionId);
-  // Hold the browser's actual transitions as the trip opens and ends. Sampling by progress also works on a busy machine.
+  // Pause the actual slide and measure the visible edges, including the state key, at the same points in both directions.
   await browser.evaluate(`(() => {
     // The workbench normally suppresses all CSS motion under WebDriver, even with no OS preference.
     document.documentElement.removeAttribute('data-craft-still');
     const slot = document.querySelector('[data-work-line-slot]'), bar = slot.querySelector('[data-return-bar]');
     const rect = selector => slot.querySelector(selector).getBoundingClientRect();
     window.readLine = () => {
-      const input = rect('[data-assistant-island]'), chip = bar.getBoundingClientRect();
-      return { left: chip.left, right: input.right, input: input.left, width: chip.width, send: rect('[data-composer-send]').left };
+      const input = rect('.mw-capsule__paper'), chip = rect('.mw-return-bar__paper');
+      return { left: chip.left, right: input.right, input: input.left, width: chip.width, state: rect('[data-work-state]').left, send: rect('[data-composer-send]').left };
     };
     window.samples = [];
     new MutationObserver(() => {
-      const slides = bar.getAnimations().filter(a => a.transitionProperty === 'width' || a.transitionProperty === 'margin-right');
+      const slides = slot.getAnimations({subtree:true}).filter(a => a.id === 'settings-return');
       if (!slides.length) return;
       slides.forEach(a => a.pause());
       samples.push([0, .2, .6, 1].map(fraction => {
@@ -310,13 +310,14 @@ test("DRT-20 the return slides in and out within the original line, keeping Send
   await press("Enter");
   await browser.waitFor("!document.querySelector('[data-return-bar]').checkVisibility({visibilityProperty:true})");
   assert.ok(await browser.evaluate("samples.length >= 2"), "dismissing also slides");
-  type FrameMeasure = { left: number; right: number; input: number; width: number; send: number };
+  type FrameMeasure = { left: number; right: number; input: number; width: number; state: number; send: number };
   const { before, samples, after } = await browser.evaluate<{ before: FrameMeasure; samples: FrameMeasure[][]; after: FrameMeasure }>("({before:beforeTrip, samples, after:readLine()})");
   const [opening, closing] = samples;
   assert.ok(opening[0].width < opening[1].width && opening[1].width < opening[2].width && opening[2].width < opening[3].width);
   assert.ok(closing[0].width > closing[1].width && closing[1].width > closing[2].width && closing[2].width > closing[3].width);
   for (const f of samples.flat()) {
     assert.ok(Math.abs(f.left - before.input) < 1 && Math.abs(f.right - before.right) < 1 && Math.abs(f.send - before.send) < 1, JSON.stringify(f));
+    assert.ok(Math.abs((f.state - f.input) - (before.state - before.input)) < 1, "the state key tracks the moving input edge");
     assert.ok(f.input >= f.left + f.width - 1, "the input never covers the return");
   }
   assert.deepEqual(after, before, "the whole input is restored");

@@ -14,6 +14,6 @@ export function renderReturnBar(options: { body: string; back: string; stay: str
     "data-return-bar-stay": "", "data-craft-tip": "", ...(state === "gone" ? { hidden: "" } : {}),
   } });
   return `<div class="${cx("mw-return-bar", options.className)}" data-slot="return-bar" data-return-bar${options.inactive ? " inert" : ""} data-return-bar-state="${state}" role="group" aria-label="${escapeHtml(options.label)}">`
-    + `<div class="mw-return-bar__actions">${back}${stay}</div>`
+    + `<span class="mw-return-bar__paper" aria-hidden="true"></span><div class="mw-return-bar__actions">${back}${stay}</div>`
     + `<span class="mw-sr-only" data-return-bar-body aria-live="polite">${escapeHtml(options.body)}</span></div>`;
 }

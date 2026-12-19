@@ -1,6 +1,6 @@
 {
   "revision": "bfc507da5f891399ad16e767e1b2149f482acd0e",
-  "generatedAt": "2026-12-19T16:59:33Z",
+  "generatedAt": "2026-12-19T17:06:47Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -9954,6 +9954,10 @@
     {
       "number": 3505,
       "title": "fix(workbench): 设置正文对齐助理输入框，统一全局和空间设置布局"
+    },
+    {
+      "number": 3510,
+      "title": "fix(workbench): 缺模型提示移到输入框上方，修复再次发送留白并统一设置按钮间距"
     }
   ]
 }

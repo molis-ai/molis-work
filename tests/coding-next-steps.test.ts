@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { installHostUiText, NEXT_STEP, pluginInteraction, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, NEXT_STEP, pluginInteraction, pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { codingInteractionData, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { InteractionOperationView, InteractionStepRow } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderInteractionOperation } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -26,7 +26,7 @@ const pick = { index: 0, prompt: "先修哪一个？", type: "choice" as const, 
 /** A round as Coding's route answers its page: Coding's round and cards, drawn by the platform in the page's language. */
 async function drawn(round: Run, cards: Card[] = [], locale: ActionLocale = "zh") {
   installHostUiText();
-  const words = registeredBuiltinText(codingManifest);
+  const words = pluginPackageText(codingManifest);
   assert.ok(words);
   const body: Drawn = { runs: [{ ...structuredClone(round), turns: [], cards: structuredClone(cards) }] };
   return (await runWithLocale(locale, () => runWithRegisteredText(words, () => codingInteractionData(body, pluginInteraction)))).runs[0]!;

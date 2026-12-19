@@ -8,9 +8,9 @@ import type { WebRequestContext } from "./web-route-table.js";
 import { htmlLang, readText } from "./web-locale.js";
 import { sendLocalWebRefusal } from "./web-http.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
-import { pagePluginDirectory } from "./plugin-directory.js";
-import { pluginDisplayName } from "./ui-text-provider.js";
+import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
+import { keptPluginDeclarations, pagePluginDirectory } from "./plugin-directory.js";
+import { directoryWordResolver } from "./ui-text-provider.js";
 
 /** GET display projection only. Availability, commands and content routes must use the strict Catalog methods. */
 export function projectPluginMembershipForPage(catalog: MolisWorkProjectCatalog, projectId: string) {
@@ -30,10 +30,13 @@ function partTitle(owner: UnavailableOwner, project: { display_name: string } | 
     try {
       const listed = pagePluginDirectory(home).find(entry => entry.plugin_id === block.plugin_id);
       if (listed?.name) return listed.name;
-    } catch { /* Home plugin ledger may itself be unreadable; fall back to registered manifest text. */ }
-    const builtin = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === block.plugin_id);
-    if (builtin) return pluginDisplayName(builtin.manifest, null);
-    return block.plugin_id;
+      // Not listed (uninstalled with its data kept, say): the name its installation's package still gives, as for every plugin.
+      const kept = home ? keptPluginDeclarations(home)(block.plugin_id) : undefined;
+      if (kept) return pluginNameWords(kept.manifest, directoryWordResolver(kept.text)).name;
+    } catch { /* The Home plugin ledger may itself be unreadable: then no plugin's name can be read. */ }
+    // Never its UUID: a plugin whose name cannot be read is called a plugin, whoever made it (129-6 ③, within the recorded design
+    // 「对所有插件一样」).
+    return uiText.text("workbench.owner-unavailable.block.plugin");
   }
   if (block.kind === "project") return project?.display_name ?? uiText.text("workbench.owner-unavailable.block.project");
   if (block.kind === "setting") return hostRecoveryPages.settingsSectionLabel(block.page) ?? block.page;

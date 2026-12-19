@@ -5,7 +5,7 @@ import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "../assistant/assistant-agent
 import { PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_PROMPTS } from "@molis-ai/molis-work-plugin-studio";
 import { agentRegistration, assertInstructionRoles, withPlatformPrompts, type BuiltinAgent } from "./agent-definitions.js";
 import { PLATFORM_PROMPTS, SYSTEM_INSTRUCTION_SOURCES } from "./builtin-instructions.js";
-import { registeredBuiltinText, workbenchPlatformText } from "../ui-text-provider.js";
+import { platformSurfaceText, workbenchPlatformText } from "../ui-text-provider.js";
 import { bindAgentDisplayWords } from "./display-words.js";
 
 /**
@@ -34,7 +34,7 @@ export function builtinRegistrations(): AgentDefinitionRegistration[] {
   registrations.forEach(assertInstructionRoles);
   return registrations.map(registration => {
     const manifest = shippedOwnerManifest(registration.owner_id);
-    const reader = manifest && registeredBuiltinText(manifest);
+    const reader = manifest && platformSurfaceText(manifest);
     if (reader) return bindAgentDisplayWords(registration, reader);
     // These are the Host's explicit instruction registrations even when their existing source descriptor says plugin.
     return bindAgentDisplayWords(registration, workbenchPlatformText,

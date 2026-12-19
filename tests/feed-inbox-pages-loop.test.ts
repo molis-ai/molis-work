@@ -25,11 +25,11 @@ import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugi
 
 /** Feed's own words, so a refused plan carries its sentence. */
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
-import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 
 function feedText<T>(run: () => T) {
   installHostUiText();
-  return runWithLocale("zh", () => runWithRegisteredText(registeredBuiltinText(feedManifest)!, run));
+  return runWithLocale("zh", () => runWithRegisteredText(pluginPackageText(feedManifest)!, run));
 }
 
 /** Generation as the Runtime gives it: Pages' own stores, an original caller that is never refused, and the model's whole result. */

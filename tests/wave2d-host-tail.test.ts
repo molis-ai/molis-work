@@ -35,7 +35,7 @@ import {
 import { sourceAccountRequests } from "../apps/local-host/dist/connectors/access.js";
 import { handleConnectorConnectionsHttp } from "../apps/local-host/dist/web-connector-connections.js";
 import { effectivePageDirectory, pagePluginDirectory } from "../apps/local-host/dist/plugin-directory.js";
-import { registeredInstallationText } from "../apps/local-host/dist/ui-text-provider.js";
+import { installationText } from "../apps/local-host/dist/ui-text-provider.js";
 import { declaredProjectOwners } from "../apps/local-host/dist/project-deleted-owners.js";
 import { pluginChanged } from "../apps/local-host/dist/plugin-manifest-changes.js";
 import { assertSafeRegexPattern } from "../apps/local-host/dist/plugin-package.js";
@@ -416,9 +416,9 @@ test("P2 external plugin localePacks work in inactive/home directories and dynam
   pluginInstallRecords(openHomePluginStore(home).db).save(record);
   pluginChanged(home);
 
-  // 1. registeredInstallationText resolves external plugin localePacks
-  const reader = registeredInstallationText(record, home);
-  assert.ok(reader, "registeredInstallationText returns localePacks for external plugin");
+  // 1. installationText resolves external plugin localePacks
+  const reader = installationText(record, home);
+  assert.ok(reader, "installationText returns localePacks for external plugin");
   assert.equal(reader.pack("zh")?.messages["ext.name"], "外部笔记中文名");
 
   // 2. effectivePageDirectory and pagePluginDirectory localize external plugin in both zh and en

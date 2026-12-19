@@ -1,7 +1,7 @@
 import { actionReachesAudience, ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installedProjectPlugins } from "./effective-plugin-manifests.js";
-import { manifestWordResolver, registeredBuiltinText, registeredInstallationText } from "./ui-text-provider.js";
+import { declarationText, manifestWordResolver } from "./ui-text-provider.js";
 import { AGENT_AUTHORIZATIONS_PROVIDER_ID, AUTHORIZATION_OWNERS, agentAuthorizationActions, type AuthorizationChange, type AuthorizationDetail,
   type AuthorizationEntry, type AuthorizationFilter, type AuthorizationKey, type AuthorizationList, type AuthorizationOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -98,8 +98,9 @@ async function actionTitles(ports: AuthorizationManagementPorts, ref: LocalHostP
 }
 
 /**
- * An action grant reads by its action's title: from the Host's catalog where the project is open, else from the shipped plugin that declares
- * it, so listing never opens a project (B112-11). A switch, or an action nobody declares now, reads by its stored name.
+ * An action grant reads by its action's title: from the Host's catalog where the project is open, else from the installed plugin that
+ * declares it, in its package's words, so listing never opens a project (B112-11). A switch, or an action nobody declares now, reads by
+ * its stored name.
  */
 function grantTitle(ports: AuthorizationManagementPorts, grant: PermissionGrantRecord): string | undefined {
   const action = mcpActionReference(grant.capability);
@@ -113,9 +114,7 @@ function grantTitle(ports: AuthorizationManagementPorts, grant: PermissionGrantR
   const manifest = installed?.manifest;
   const declared = manifest?.actions?.find(row => row.capability_id === action.capability_id && actionReachesAudience(row.action, "user"));
   if (!manifest || !declared) return action.capability_id;
-  const reader = installed.preinstalled
-    ? registeredBuiltinText(manifest)
-    : installed.record ? registeredInstallationText(installed.record, ports.home) : null;
+  const reader = declarationText(installed, ports.home);
   return resolveManifestText(pluginTextOwner(manifest), declared.action.title, declared.action.title_text, manifestWordResolver(reader));
 }
 

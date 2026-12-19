@@ -2,7 +2,7 @@ import { frozenGoalsStage, goalParts, goalsFirstPaint } from "./fixtures/goals-s
 import { withGoalLocale } from "./goals-page-mount.js";
 import { goalStagePresentation } from "@molis-ai/molis-work-plugin-goals";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { createLocalHostWorkbenchRenderer, currentLocale, installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText, type buildMolisWorkWebView } from "@molis-ai/molis-work-app-local-host";
+import { createLocalHostWorkbenchRenderer, currentLocale, installHostUiText, pluginPackageText, runWithLocale, runWithRegisteredText, type buildMolisWorkWebView } from "@molis-ai/molis-work-app-local-host";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import { buildFeedReaderUiModel, buildFeedStageUiModel } from "../plugins/native/feed/dist/browser/stage-ui.js";
 import { renderFeedWorkbench, renderSourceWorkbench, renderPersistedFeedItemDetail as drawItem } from "../plugins/native/feed/dist/browser/workbench.js";
@@ -55,14 +55,14 @@ export function ownerStageFacts(view: MolisWorkWebView & Partial<{ goals: readon
 }
 
 export function renderPersistedFeedItemDetail(item: FeedItemRecord, routePrefix = "") {
-  return runWithLocale(currentLocale(), () => runWithRegisteredText(registeredBuiltinText(feedManifest)!, () => {
+  return runWithLocale(currentLocale(), () => runWithRegisteredText(pluginPackageText(feedManifest)!, () => {
     return drawItem(buildFeedReaderUiModel({ data: { item, materials: { items: item.materials, next_cursor: null }, inbox_active: false, promote_available: true },
       object: { id: item.item_id, surface: "persisted-detail" } }, routePrefix));
   }));
 }
 
 function drawFeedStage(data: FeedStageData, prefix: string, draw: typeof renderFeedWorkbench) {
-  return runWithLocale(currentLocale(), () => runWithRegisteredText(registeredBuiltinText(feedManifest)!, () =>
+  return runWithLocale(currentLocale(), () => runWithRegisteredText(pluginPackageText(feedManifest)!, () =>
     draw(buildFeedStageUiModel({ data }, prefix))));
 }
 
@@ -73,7 +73,7 @@ export function feedFixture(view: MolisWorkWebView) {
 export async function readFeedFrame(reply: Response, prefix: string, draw = renderFeedWorkbench) {
   if (!reply.ok) throw new Error(`Feed request failed (${reply.status})`);
   const { page } = await reply.json() as { page: { data: FeedStageData } | { data: FeedReaderData; object: { id: string; surface: string } } };
-  return "object" in page ? runWithLocale(currentLocale(), () => runWithRegisteredText(registeredBuiltinText(feedManifest)!, () =>
+  return "object" in page ? runWithLocale(currentLocale(), () => runWithRegisteredText(pluginPackageText(feedManifest)!, () =>
     drawItem(buildFeedReaderUiModel(page, prefix)))) : drawFeedStage(page.data, prefix, draw);
 }
 

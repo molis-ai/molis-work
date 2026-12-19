@@ -23,7 +23,7 @@ import {
   defaultShelfHotKeys,
   parseSettingsWriteBody,
 } from "@molis-ai/molis-work-module-shelf";
-import { captureHostLog, type HostLogEntry, MolisWorkLocalHost, pluginInstallActions, pluginPagesFor, registeredBuiltinText, runWithLocale, runWithRegisteredText, WebSessions } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry, MolisWorkLocalHost, pluginInstallActions, pluginPagesFor, pluginPackageText, runWithLocale, runWithRegisteredText, WebSessions } from "@molis-ai/molis-work-app-local-host";
 import { handlePluginSettingsPage } from "../apps/local-host/dist/web-catalog-settings.js";
 import { defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
 import {
@@ -56,7 +56,7 @@ import { renderMolisWorkSettings } from "./workbench-renderer-fixture.js";
 import { openTestShelfStore, saveShelfSettings } from "./shelf-direct-actions.js";
 import { pageText } from "./fixtures/page-text.js";
 
-const shelfWords = registeredBuiltinText(shelfManifest);
+const shelfWords = pluginPackageText(shelfManifest);
 assert.ok(shelfWords);
 const renderShelfSettings = (model: Parameters<typeof renderShelfSettingsDocument>[0]) =>
   runWithLocale("zh", () => runWithRegisteredText(shelfWords, () => renderShelfSettingsDocument(model)));

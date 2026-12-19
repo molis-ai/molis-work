@@ -88,7 +88,7 @@ async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
   if (owner?.packaged && !installed.some(item => !item.unavailable && item.directory.plugin_id === owner.entry.manifest.plugin_uuid)) {
     throw new ActionError("actions.provider_changed", "Original plugin stage replaced", { text_key: "workbench.installed.error.reopen" });
   }
-  const forms = await projectSettingForms(store, input.projectId, view.shown_plugins ?? input.configuration.plugins);
+  const forms = await projectSettingForms(store, input.projectId, view.shown_plugins ?? input.configuration.plugins, homeDirectory);
   return { ...view, ...(forms.length ? { dynamic_plugin_settings: forms } : {}),
     unavailable_plugin_stages: [...(view.unavailable_plugin_stages ?? []), ...installed.flatMap(item => item.unavailable ? [item.unavailable] : [])],
     plugin_directory: mergePluginDirectories(installed.map(item => item.directory), stages.directory, view.plugin_directory ?? [], pagePluginDirectory(homeDirectory)) };

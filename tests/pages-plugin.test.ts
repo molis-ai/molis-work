@@ -201,7 +201,7 @@ import {
   renderMolisWorkWorkbenchClientScript,
   type MolisWorkWebView,
 } from "./workbench-renderer-fixture.js";
-import { BUILTIN_PLUGIN_IDS, builtinMarketDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_IDS, pagePluginDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
 
 const PROJECT = "project-pages";
@@ -508,7 +508,7 @@ test("Pages 是分区插件（第 107 批起），按分区启用，不再是个
   const entry = rail.find((item) => item.id === pagesManifest.plugin_uuid);
   assert.equal(entry?.label, "Pages");
   assert.equal(entry?.glyph, "note");
-  const market = runWithLocale("zh", () => pluginMarketCards(builtinMarketDirectory()).find((card) => card.surface === builtinPluginUuid("pages")));
+  const market = runWithLocale("zh", () => pluginMarketCards(pagePluginDirectory()).find((card) => card.surface === builtinPluginUuid("pages")));
   assert.equal(market?.id, pagesManifest.plugin_uuid);
   assert.equal(market?.copy, "写文档，可导出 Markdown / PDF。");
 });

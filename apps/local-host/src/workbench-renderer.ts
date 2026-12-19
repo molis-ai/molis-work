@@ -1,11 +1,11 @@
 import { localEnvironmentName } from "./active-release-profile.js";
-import { installHostUiText, projectTextPacks, registeredBuiltinText } from "./ui-text-provider.js";
+import { installHostUiText, pluginPackageText, projectTextPacks } from "./ui-text-provider.js";
 import { INSTALLED_PLUGIN_PAGE_CLASS, createWorkbenchRenderer, renderPluginDocumentShell, hostSettingsSectionLabel, renderOwnerUnavailablePage,
   type OwnerUnavailableCard, type PluginDirectoryEntry, type UnavailablePluginStage, type WorkbenchRenderer, type WorkbenchRendererPorts } from "@molis-ai/molis-work-app-workbench";
 import { readText, currentLocale, htmlLang, dateTimeLocale, localeSwitchHref } from "./web-locale.js";
 
 export const catalogTextPacks: WorkbenchRendererPorts["catalogTextPacks"] = manifest => {
-  const reader = registeredBuiltinText(manifest), locale = currentLocale();
+  const reader = pluginPackageText(manifest), locale = currentLocale();
   return reader ? projectTextPacks(reader, locale, reader.available.includes(locale)) : [];
 };
 

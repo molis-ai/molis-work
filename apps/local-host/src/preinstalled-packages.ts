@@ -14,7 +14,8 @@ import { join } from 'node:path';
 import { declaresOnly, PLUGIN_PACKAGE_FILES, pluginErrors, type PluginDefinition, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { isPluginUuid } from '@molis-ai/molis-work-contracts/platform/plugin-identity';
 import { freezeCatalogActions } from '@molis-ai/molis-work-kernel';
-import { assertPluginPackagePath, freezeReleaseManifest, pluginLocaleReader, pluginManifestDigest, type PluginLocaleReader, type PreinstalledPackages } from '@molis-ai/molis-work-plugin-runtime';
+import { assertPluginPackagePath, pluginLocaleReader, pluginManifestDigest, type PluginLocaleReader, type PreinstalledPackages } from '@molis-ai/molis-work-plugin-runtime';
+import { freezeReleaseManifest } from '@molis-ai/molis-work-plugin-runtime/release-manifest';
 import { codePackageFiles, promptBodyPath, readPackagedPrompts, readPackagedSkills, refuseDeclarations } from '@molis-ai/molis-work-plugin-sdk';
 import { PREINSTALLED_PLUGINS_DIRECTORY } from './extension-host/launch.js';
 import { hostLog } from './host-log.js';
@@ -61,6 +62,10 @@ export const PREINSTALLED_LIST: readonly PreinstalledDeclaration[] = readPreinst
 });
 
 const listed = new Map(PREINSTALLED_LIST.map(entry => [entry.plugin_uuid, entry]));
+const listedDigests = new Set(PREINSTALLED_LIST.map(entry => entry.package_digest));
+
+/** Whether these package bytes are a package this release lists, under whatever UUID or Manifest a row names them. */
+export const isListedPackageDigest = (packageDigest: string): boolean => listedDigests.has(packageDigest);
 
 /** The release's list as a Runtime asks it (`PluginOwners.preinstalled`): which UUIDs it ships, and the one package and Manifest of each. */
 export const PREINSTALLED_PACKAGES: PreinstalledPackages = {
@@ -81,6 +86,15 @@ export function preinstalledPackageOf(pluginId: string, packageDigest: string): 
 export function preinstalledEntryOf(record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest'> | null | undefined): PreinstalledDeclaration | undefined {
   const entry = record ? listed.get(record.plugin_id) : undefined;
   return entry && record?.package_digest === entry.package_digest && record.manifest_digest === entry.manifest_digest ? entry : undefined;
+}
+
+/**
+ * The row a listed package becomes once a Home installs it (`preinstall-reconcile.ts`): what a declaration read before there is a row (a
+ * library with no Home, a Home not reconciled yet) is read as, so its words and Manifest come from the one place every row's do.
+ */
+export function preinstalledRow(pluginId: string): Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest' | 'package_source'> | undefined {
+  const entry = listed.get(pluginId);
+  return entry && { plugin_id: entry.plugin_uuid, package_digest: entry.package_digest, manifest_digest: entry.manifest_digest, package_source: 'release' };
 }
 
 /** Whether an installation runs a package this release lists (S-34): decided by its row's digests and the list alone. */
@@ -139,7 +153,7 @@ const words = new WeakMap<PluginManifest, PluginLocaleReader | null>();
  * A listed package's words, each language read the first time it is used. A language file that cannot be read shows the Manifest's
  * own words, as a missing one does, and is logged.
  */
-export function preinstalledLocalePacks(entry: PreinstalledDeclaration): PluginLocaleReader | null {
+function preinstalledLocalePacks(entry: PreinstalledDeclaration): PluginLocaleReader | null {
   if (!words.has(entry.manifest)) words.set(entry.manifest, pluginLocaleReader(entry.manifest, path => {
     try { return packageFile(entry, path)?.toString('utf8') ?? null; }
     catch (error) {

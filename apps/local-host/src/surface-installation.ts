@@ -45,9 +45,9 @@ function startingManifests(catalog: SurfaceInstallCatalog, scope: "home" | "proj
 /** The kept package of a sandboxed installation, or `null` when it is not on disk; a package that is there but does not read refuses. */
 function keptPackage(packages: PluginPackageStore | undefined, record: PluginInstanceRecord) {
   try {
-    return packages?.load(record.plugin_id, record.package_digest);
+    return packages?.installed(record);
   } catch (error) {
-    if (error instanceof ActionError && error.code === "plugin.package_missing") return null;
+    if (error instanceof ActionError && (error.code === "plugin.package_missing" || error.code === "plugin.package_withdrawn")) return null;
     throw error;
   }
 }

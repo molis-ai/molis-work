@@ -13,7 +13,7 @@ import { MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
 import { gitActions, gitManifest, projectGit } from "@molis-ai/molis-work-plugin-git";
 import { diffActions } from "@molis-ai/molis-work-plugin-diff";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent, pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { allowClientActions, clientGrants } from "./fixtures/mcp-client-grants.js";
@@ -124,7 +124,7 @@ const gitStateAnswer = (workspace: string, changes: string[] = [], staged: strin
 
 test("VUX-40: Git localizes status failures and branch counts, and displays file names as plain text", async t => {
   installHostUiText();
-  const gitWords = registeredBuiltinText(gitManifest)!;
+  const gitWords = pluginPackageText(gitManifest)!;
   for (const locale of ["zh", "en", "ja"] as const) {
     const refusal = (message: string) => runWithLocale(locale, () => runWithRegisteredText(gitWords, () => projectGit({ phase: "error", status: null, message })));
     const unreadable = pageText(locale, "git")("git.error.status-unreadable");

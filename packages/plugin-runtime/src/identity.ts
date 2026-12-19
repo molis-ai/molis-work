@@ -1,13 +1,16 @@
 import { createHash } from "node:crypto";
 import type { PluginManifest, PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
-import { freezeCatalogManifest, isFrozenRegisteredManifest } from "./platform-definitions.js";
+import { freezeCatalogManifest, isDeeplyFrozenManifest, isFrozenRegisteredManifest } from "./platform-definitions.js";
 
 const manifestDigests = new WeakMap<PluginManifest, string>();
 
-/** Canonical identity of the Manifest stored with a Runtime installation. */
+/**
+ * Canonical identity of the Manifest stored with a Runtime installation. Kept per object only for a Manifest that can never change: a
+ * platform snapshot (`isFrozenRegisteredManifest`) or plain data its owner froze all the way down (`isDeeplyFrozenManifest`).
+ */
 export function pluginManifestDigest(manifest: PluginManifest): string {
-  const frozen = isFrozenRegisteredManifest(manifest);
+  const frozen = isFrozenRegisteredManifest(manifest) || isDeeplyFrozenManifest(manifest);
   const known = frozen ? manifestDigests.get(manifest) : undefined;
   if (known !== undefined) return known;
   const digest = createHash("sha256").update(canonicalJson(manifest)).digest("hex");

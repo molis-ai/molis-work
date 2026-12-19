@@ -14,7 +14,7 @@ import { httpsImageProvider } from "./fixtures/https-image-provider.js";
 import type { ImageModelTemplate } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { ImageJob } from "@molis-ai/molis-work-plugin-images/contract";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { builtinMarketDirectory, installHostUiText, runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory, installHostUiText, runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 
 // Since batch 108 Images is a partition plugin like any other: added to the personal space or a project, not marked personal.
@@ -24,7 +24,7 @@ test("图片插件通过Manifest进入导航和市场（分区插件）", () => 
   assert.deepEqual(imagesManifest.ui?.views?.find(view => view.view_id === "directory")?.refresh, { revalidate_on_visible: true }, "SLIM-20: job changes arrive by push");
   installHostUiText();
   runWithLocale("zh", () => {
-    assert.equal(pluginMarketCards(builtinMarketDirectory()).find(card => card.surface === builtinPluginUuid("images"))?.id, imagesManifest.plugin_uuid);
+    assert.equal(pluginMarketCards(pagePluginDirectory()).find(card => card.surface === builtinPluginUuid("images"))?.id, imagesManifest.plugin_uuid);
     assert.equal(railEntries([builtinPluginUuid("images")]).find(entry => entry.surface === builtinPluginUuid("images"))?.label, "图片");
   });
 });

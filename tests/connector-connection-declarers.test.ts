@@ -20,7 +20,7 @@ import {
 } from "../apps/local-host/dist/connectors/oauth.js";
 import { HomeServices } from "../apps/local-host/dist/connectors/service-records.js";
 import { withConnectorRequest } from "../apps/local-host/dist/connectors/store.js";
-import { connectorProtocolSecrets, homeIntegrationRegistry, installHostUiText, IntegrationRegistry, registeredBuiltinText, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
+import { connectorProtocolSecrets, homeIntegrationRegistry, installHostUiText, IntegrationRegistry, pluginPackageText, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, homeSqlitePath, peekSealedEntry, readSecretsFileMeta, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
@@ -72,7 +72,7 @@ test("a failed replacement leaves the current installation's sources available",
   finally { db.close(); }
   const definition = preinstalled(servicePlugin("github"));
   const replacement = { ...serviceInstance(definition.manifest, "replacement"), definition };
-  assert.throws(() => registry.attach(replacement, registeredBuiltinText(definition.manifest)), /registration refused/);
+  assert.throws(() => registry.attach(replacement, pluginPackageText(definition.manifest)), /registration refused/);
   assert.ok(original.live());
   assert.equal(registry.sourceAccount("github")?.install_id, original.install_id);
 });

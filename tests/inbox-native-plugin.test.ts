@@ -5,7 +5,7 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 import { INBOX_ACTIONS, INBOX_ACTION_PERMISSIONS, createInboxActionHandlers, inboxActions, type InboxActionEntry } from "@molis-ai/molis-work-plugin-inbox";
 import assert from "node:assert/strict";
 import nodeTest, { type TestContext } from "node:test";
-import { installHostUiText, readText, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, readText, pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 
 import {
   INBOX_UI_CONTRIBUTION_ID,
@@ -23,7 +23,7 @@ import { pluginRouteMatcher } from "@molis-ai/molis-work-plugin-runtime";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 installHostUiText();
-const owner = registeredBuiltinText(inboxManifest);
+const owner = pluginPackageText(inboxManifest);
 assert.ok(owner);
 const test = (name: string, run: (context: TestContext) => void | Promise<void>) => nodeTest(name, context => runWithLocale("zh", () => runWithRegisteredText(owner, () => run(context))));
 

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialExtractor } from "@molis-ai/molis-work-contracts/services/materials";
-import { installHostUiText, MolisWorkLocalHost, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost, pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { shelfActions, shelfManifest, SHELF_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-shelf/surface";
 import type { ShelfItemRecord, ShelfSnapshot } from "@molis-ai/molis-work-module-shelf/contract";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
@@ -135,7 +135,7 @@ test("a PDF without a preview follows the caller and reports extractor omissions
 
 test("an unreadable document explains why in the active language, without returning the preview or raw errors", async () => {
   installHostUiText();
-  const words = registeredBuiltinText(shelfManifest);
+  const words = pluginPackageText(shelfManifest);
   assert.ok(words);
   const broken = { ...pdf, preview_text: "stale preview" };
   const read = (record: ShelfItemRecord, extract?: MaterialExtractor) => documentReader(record, extract).invoke(shelfActions.readDocument, { subject_id: record.item_id });

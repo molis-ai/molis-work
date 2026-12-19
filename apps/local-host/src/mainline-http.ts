@@ -16,7 +16,7 @@ import { handlePersonActionRoutes, invokePersonPageAction } from "./person-actio
 import { handleMainlineViewHttp } from "./mainline-view-http.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { readWorkbenchText } from "./ui-error-words.js";
-import { manifestWordResolver, registeredBuiltinText } from "./ui-text-provider.js";
+import { manifestWordResolver, platformSurfaceText } from "./ui-text-provider.js";
 import { projectActionLocaleReaders } from "./web-capabilities.js";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
@@ -129,7 +129,7 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
         }
         const shelfManifest = shippedOwnerManifest(PLATFORM_RECEIVE_STATION);
         const shelfTitle = shelfManifest?.name_text !== undefined
-          ? resolveManifestText(pluginTextOwner(shelfManifest), shelfManifest.name, shelfManifest.name_text, manifestWordResolver(registeredBuiltinText(shelfManifest)))
+          ? resolveManifestText(pluginTextOwner(shelfManifest), shelfManifest.name, shelfManifest.name_text, manifestWordResolver(platformSurfaceText(shelfManifest)))
           : readWorkbenchText("workbench.work-line.shelf");
         return { status: 200, body: { targets: [{ station: PLATFORM_RECEIVE_STATION, title: shelfTitle,
           ...(shelfManifest?.name_text && { title_text: { owner: shelfManifest.plugin_uuid, ...shelfManifest.name_text } }), icon: "bookmark" }, ...stations.values()] } };

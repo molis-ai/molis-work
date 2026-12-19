@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { build } from "esbuild";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
-import { installHostUiText, pluginInteraction, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pluginInteraction, pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { codingInteractionData, codingManifest, CODING_STYLES } from "@molis-ai/molis-work-plugin-coding";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveNativeHttp } from "./fixtures/native-http.js";
@@ -15,7 +15,7 @@ import { shippedPagePack } from "./fixtures/page-text-packs.js";
 
 test("A Coding pick and the run details follow the exact installation's current name without changing recorded facts", async t => {
   installHostUiText();
-  const words = registeredBuiltinText(codingManifest);
+  const words = pluginPackageText(codingManifest);
   assert.ok(words);
   const folder = await mkdtemp(join(tmpdir(), "coding-pick-names-"));
   t.after(() => rm(folder, { recursive: true, force: true }));

@@ -465,7 +465,7 @@ function packagedReleases(packages: PluginPackageStore) {
     const key = JSON.stringify([record.plugin_id, record.package_digest]);
     let release = loaded.get(key);
     if (!release) {
-      release = packages.load(record.plugin_id, record.package_digest);
+      release = packages.installed(record);
       loaded.set(key, release);
     }
     return release;

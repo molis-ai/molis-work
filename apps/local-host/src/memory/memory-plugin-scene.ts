@@ -7,7 +7,7 @@ import { pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-
 import { effectivePluginManifests, installedPluginDeclarations } from "../effective-plugin-manifests.js";
 import { pluginManifestRevision } from "../plugin-manifest-changes.js";
 import { onHeldHomeSqliteReleased, resolveHomeDirectory, scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { directoryWordResolver, hasHostUiText, registeredBuiltinText } from "../ui-text-provider.js";
+import { declarationText, directoryWordResolver, hasHostUiText } from "../ui-text-provider.js";
 import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
 
 /** A caller may already hold the declaration of the exact installation it is invoking. */
@@ -86,15 +86,16 @@ export function activeSkillScenePlugins(
     const words = pluginNameWords(manifest, directoryWordResolver(reader, matched));
     return { name: words.name, summary: manifest.summary ?? "" };
   };
-  for (const { manifest: base } of installedPluginDeclarations()) {
+  for (const declaration of installedPluginDeclarations()) {
+    const base = declaration.manifest;
     if (!base) continue;
     const scene = base.memory_scene;
     if (!isPluginSceneName(scene) || scenes.has(scene)) continue;
-    // A shipped id is held only by the Host's own code (S-75.2), so the installation that names it is the build's.
+    // The running installation's words, else the package its installation runs (`declarationText`), the same for every plugin.
     const live = installations.find(item => item.record.plugin_id === base.plugin_uuid
       && item.record.state === "running" && !item.recoveryCode && item.manifest);
     const manifest = live?.manifest ?? base;
-    const reader = live?.readLocalePacks?.() ?? registeredBuiltinText(base);
+    const reader = live?.readLocalePacks?.() ?? declarationText(declaration);
     scenes.set(scene, { ...wordsOf(manifest, reader), scope: "home" });
   }
   const activeInstallations = installations

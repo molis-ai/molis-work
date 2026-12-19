@@ -7,7 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, cachedMolisWorkWebView, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, cachedMolisWorkWebView, pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { goalDecisionMethods, goalDecompositionReviewStatuses, goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { ActionError, bindActionClient, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -16,7 +16,7 @@ import { materializeGoalEventHistory, goalEventHistoryKinds } from "./goal-event
 import { readTestGoalCollection } from "./fixtures/web-view.js";
 import { goalApplicationOf, boardSnapshot } from "./fixtures/goal-application.js";
 
-const goalsWords = registeredBuiltinText(goalsManifest);
+const goalsWords = pluginPackageText(goalsManifest);
 assert.ok(goalsWords);
 const withGoalsWords = <T>(draw: () => T): T => runWithLocale("zh", () => runWithRegisteredText(goalsWords, draw));
 

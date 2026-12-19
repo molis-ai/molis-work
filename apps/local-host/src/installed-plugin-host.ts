@@ -533,6 +533,15 @@ function installedPackageRecovery(ctx: {
       }
       const switchedOffHere = !heldOff(record) && ctx.heldOffHere?.(record) === true;
       ctx.registerPrompts(release, heldOff(record) || switchedOffHere ? 'disabled' : 'enabled');
+      // Already running here on this release (the partition started it, and holds it): nothing to start, so its instance is not opened again.
+      // The same answer as the check after opening it below, without waiting on the assembly for each of a partition's running plugins.
+      if (!heldOff(record) && !switchedOffHere) {
+        const live = ctx.platformNow?.(record.plugin_id);
+        if (live?.supervisor.state(record.plugin_id)?.status === 'running' && live.installRecords.get(record.install_id)?.package_digest === record.package_digest) {
+          assertCurrent?.();
+          return;
+        }
+      }
       const platform = ctx.platformOf ? await ctx.platformOf(record.plugin_id, record.install_id, release.packaged.manifest) : ctx.platform;
       if (ctx.closed()) return;
       if (heldOff(record) || switchedOffHere) {

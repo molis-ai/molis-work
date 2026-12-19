@@ -130,9 +130,10 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
     await shot(`4-saved-${width}-${mode}-${lang}`);
     await click("[data-model-options-toggle]");
     await waitFor("document.querySelector('[data-model-window]').checkVisibility()");
-    assert.equal(await evaluate(`document.documentElement.scrollWidth > innerWidth ||
-      [...document.querySelectorAll('.model-options, .model-row')].some(n => n.scrollWidth > n.clientWidth + 1)`), false,
-      `expanded parameters fit at ${width} (${lang})`);
+    const overflow = await evaluate(`[document.documentElement, ...document.querySelectorAll('.model-options, .model-row')]
+      .filter(n => n.scrollWidth > (n === document.documentElement ? innerWidth : n.clientWidth + 1))
+      .map(n => [n.className, n.scrollWidth, n.clientWidth])`);
+    assert.deepEqual(overflow, [], `expanded parameters fit at ${width} (${lang})`);
     // Controls remain on one line. The expanded parameters belong below the edited model.
     const row = await evaluate<{ first: number[]; tops: number[]; firstBottom: number; flagsTop: number }>(`(() => {
       const row = document.querySelector('[data-model-row]'), box = (node) => node.getBoundingClientRect();

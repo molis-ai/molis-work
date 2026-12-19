@@ -113,7 +113,7 @@ export const MODEL_SETTINGS_STYLES = `
 .model-badge { font-size:12px; color:var(--muted); }
 .model-list-actions { gap:4px 18px; margin-top:6px; }
 .model-list-actions .mw-btn { padding-inline:0; font-weight:500; }
-.model-row > .mw-btn { min-width:32px; padding-inline:8px; border:0; background:transparent; box-shadow:none; color:var(--ink-soft); }
+.model-row > .mw-btn { align-self:stretch; height:auto; min-width:32px; padding-inline:8px; border:0; background:transparent; box-shadow:none; color:var(--ink-soft); }
 .model-row > .mw-btn:is(:hover,[aria-expanded=true]) { color:var(--ink); background:var(--nav-hover); }
 .model-options { flex:1 0 100%; min-width:0; margin-block:4px; padding:16px; background:var(--surface-soft); border-radius:var(--r-row); }
 .model-parameters { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; align-items:end; }
@@ -125,6 +125,11 @@ export const MODEL_SETTINGS_STYLES = `
 .model-row-flag:has([data-model-effort]) { min-height:32px; }
 .model-options .model-field-note { margin:14px 0 0; }
 .model-row-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+@media (max-width:760px), (pointer:coarse) {
+  /* The shared switch extends its touch target 4px past either side of the track. */
+  .model-row .mw-switch { margin-inline-end:4px; }
+  .model-row > .mw-btn,.model-row-id { min-height:44px; }
+}
 @container model-list (max-width:429px) {
   .model-row { gap:4px; }
   .model-row > .mw-btn { padding-inline:4px; gap:0; }

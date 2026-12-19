@@ -7,6 +7,8 @@ import { localizeWebErrorMessage } from "./ui-error-words.js";
 import { homeHostUrl } from "./host-endpoint.js";
 import { createPresentationError } from "./mcp-v1-tool.js";
 import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
+import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
+import { projectGuidancePrompt } from "@molis-ai/molis-work-service-prompts";
 
 /** Both embedded and resident MCP use the same conversions and catalog scope. */
 export function localMcpContextTools(host: Pick<MolisWorkLocalHost, "permissions">, ports: Omit<McpRuntimeContextPorts, "createError" | "presentResolution" | "authorizeBinding" | "actorFor"> & {
@@ -22,7 +24,10 @@ export function localMcpContextTools(host: Pick<MolisWorkLocalHost, "permissions
     },
     presentResolution(resolution, runtime, call) {
       const present = createMcpContextPresenter({ homeHostUrl, connection: ports.connection, createError: createPresentationError, contextSignal: ports.contextSignal,
-        readGuidance: async () => (await ports.contextActions(call)).invoke(pinnedProjectGuidanceRead, {}),
+        readGuidance: async () => {
+          const guidance = await (await ports.contextActions(call)).invoke(pinnedProjectGuidanceRead, {}) as ProjectGuidanceView;
+          return { guidance, runtime_prompt_prefix: projectGuidancePrompt(guidance.entries) };
+        },
         readResumeSections: async () => readResumeSections(await ports.contextActions(call)),
       });
       return present(resolution, runtime);

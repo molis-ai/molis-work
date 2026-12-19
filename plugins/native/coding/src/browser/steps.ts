@@ -79,7 +79,7 @@ export function stepReports(ports: StepPorts): StepReports {
       const value = await api<SessionRead>("/sessions/" + encodeURIComponent(id));
       if (at !== ticket || id !== current()) return;
       data = value;
-      entry = value.taskboard_plans?.find(item => item.run_id === runId && item.board?.nodes.some(each => each.id === stepId));
+      entry = value.round_plans?.find(item => item.run_id === runId && item.board?.nodes.some(each => each.id === stepId));
       node = entry?.board?.nodes.find(each => each.id === stepId);
       verdict = entry?.verdicts?.[stepId] || null;
       detail.replaceChildren();

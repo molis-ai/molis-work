@@ -32,7 +32,6 @@ function listenSelect(page: Page) {
     s.sessionOnShow = Boolean(itemId);
     drawComposer(page);
     if (itemId) { void openCodingItem(page, itemId).catch(error => status(page, { error })); return; }
-    refs.taskboard.refreshOutline();
     renderGoalFace(page);
     void refs.draft.flush().catch(error => status(page, { error }));
   });

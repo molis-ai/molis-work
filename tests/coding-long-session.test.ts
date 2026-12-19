@@ -13,7 +13,7 @@ const run = (index: number, over: Partial<AgentRunView> & { task?: string; answe
   turns: [{ turn_id: "u", kind: "user", text: over.task ?? `第 ${index} 个问题`, at: null }, { turn_id: "a", kind: "assistant", text: over.answer ?? `第 ${index} 个结论`, at: null }],
   activity: [
     { call_id: `read-${index}`, name: "read", target: "src/a.ts", state: "completed", summary: "", at: null, output: Array.from({ length: 300 }, (_, i) => `line ${i}`).join("\n") },
-    { call_id: `edit-${index}`, name: "edit", target: `src/f${index}.ts`, state: "completed", summary: "", at: null },
+    { call_id: `edit-${index}`, name: "edit", activity_kind: "file-change", target: `src/f${index}.ts`, state: "completed", summary: "", at: null },
   ],
   command_outputs: [], usage: { tokens: { input: 1000, output: 100 }, context: { tokens: 40_000, coverage: "reported" } }, awaiting_input: [],
   ...over,
@@ -123,15 +123,15 @@ test("决定 90：一轮的原话、原任务、续轮和附件来自开轮时�
   assert.equal(roundRequest(accepted), "再看看 @mine.ts");
 });
 
-test("何时整理：上一轮结束时上下文过六成，或本人要求；窗口未知时不猜", () => {
+test("何时整理：上一轮结束时上下文过八成，或本人要求；窗口未知时不猜", () => {
   assert.deepEqual(nextHistoryMode(undefined, true), { history: "session" }, "nothing to carry in a new session");
   assert.equal(nextHistoryMode(run(1), false).history, "session");
-  const full = run(2, { usage: { tokens: { input: 0, output: 0 }, context: { tokens: 61_000, coverage: "reported" } } } as never);
-  assert.deepEqual(nextHistoryMode(full, false), { history: "digest", reason: "上一轮结束时上下文已用 61%" });
+  const full = run(2, { usage: { tokens: { input: 0, output: 0 }, context: { tokens: 81_000, coverage: "reported" } } } as never);
+  assert.deepEqual(nextHistoryMode(full, false), { history: "digest", reason: "上一轮结束时上下文已用 81%" });
   assert.deepEqual(nextHistoryMode(run(1), true), { history: "digest", reason: "你要求整理上下文" });
   const after = run(4, { frozen: { role_id: "reader", model_id: "m", text_materials: [], history: "digest", model_context: { window_tokens: 100_000, prompt_includes_cache: false } },
     usage: { tokens: { input: 0, output: 0 }, context: { tokens: 3_000, coverage: "reported" } } } as never);
-  assert.deepEqual(nextHistoryMode(after, false), { history: "digest", reason: "前面的对话已经整理过" }, "a small context after a digest round does not mean the verbatim history fits again");
+  assert.equal(nextHistoryMode(after, false).history, "session", "decisions 70 and 84: one digest does not hold for good; when the history does not fit, the runtime refuses and the round starts from a digest");
   const unknown = run(3, { frozen: { role_id: "reader", model_id: "m", text_materials: [] }, usage: { tokens: { input: 0, output: 0 }, context: { tokens: 99_000, coverage: "reported" } } } as never);
   assert.equal(nextHistoryMode(unknown, false).history, "session", "without a recorded window the runtime's own refusal is the fallback");
   const compactionFailed = run(5, { phase: "failed", stop_category: "compaction-failed", stop_reason: "上下文整理失败，原上下文未被替换" } as never);

@@ -68,9 +68,9 @@ type FooterRun = Parameters<ReturnType<typeof createCodingTimeline>["renderFoote
 const edited: FooterRun = {
   ref: { run_id: "r-edit" }, phase: "completed", started_at: "2026-11-18T10:00:00.000Z", ended_at: "2026-11-18T10:00:12.000Z",
   activity: [
-    { call_id: "e1", name: "edit", target: "src/app.ts", state: "completed" },
-    { call_id: "e2", name: "write", target: "src/new.ts", state: "completed" },
-    { call_id: "e3", name: "edit", target: "README.md", state: "completed" },
+    { call_id: "e1", name: "edit", activity_kind: "file-change", target: "src/app.ts", state: "completed" },
+    { call_id: "e2", name: "write", activity_kind: "file-change", target: "src/new.ts", state: "completed" },
+    { call_id: "e3", name: "edit", activity_kind: "file-change", target: "README.md", state: "completed" },
   ],
 } as FooterRun;
 
@@ -87,7 +87,7 @@ const headerOf = (html: string) => /<header>([\s\S]*?)<\/header>/.exec(html)?.[1
 const plain = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
 test("command timeline completion follows verified fields and ignores misleading printed exit lines", () => {
-  const command = { call_id: "receipt", name: "run-command", target: "test", state: "completed", output: "exit 0\nlooks successful" };
+  const command = { call_id: "receipt", name: "run-command", activity_kind: "command" as const, target: "test", state: "completed", output: "exit 0\nlooks successful" };
   const missing = footer({ ...edited, activity: [command] } as FooterRun);
   assert.match(missing, /data-tone="partial"/);
   const failed = footer({ ...edited, activity: [{ ...command, command_end: 7 }] } as FooterRun);
@@ -129,9 +129,9 @@ test("决定 90：停止原因按类别显示，不看原因里的措辞", () =>
 });
 
 test("POLISH-26 「开始前已红」是普通说明，用灰色徽标；要重跑的核对摊开不折叠", () => {
-  const baseline = { call_id: "c0", name: "run-command", target: "pnpm test:baseline", state: "completed", command_end: 1, output: "exit 1\nbaseline red" };
-  const unit = { call_id: "c1", name: "run-command", target: "pnpm test:unit", state: "completed", command_end: 0, output: "exit 0\npass" };
-  const wrote = { call_id: "c2", name: "edit", target: "src/app.ts", state: "completed" };
+  const baseline = { call_id: "c0", name: "run-command", activity_kind: "command" as const, target: "pnpm test:baseline", state: "completed", command_end: 1, output: "exit 1\nbaseline red" };
+  const unit = { call_id: "c1", name: "run-command", activity_kind: "command" as const, target: "pnpm test:unit", state: "completed", command_end: 0, output: "exit 0\npass" };
+  const wrote = { call_id: "c2", name: "edit", activity_kind: "file-change" as const, target: "src/app.ts", state: "completed" };
   const round = (id: string, activity: unknown[]) => footer({
     ...edited, ref: { run_id: id }, code_revision: "e8b410c", activity,
     turn_changes: [{ turn: 1, sequence: 1, files: [{ path: "src/app.ts", byte_length: 42, digest: "d1", checkpoint_id: "cp-1" }] }],
@@ -174,15 +174,15 @@ test("POLISH-23 目录行：常态的状态词只留给读屏，等你和失败�
 });
 
 test("POLISH-23 图标页签：每个都有名字，样式只让当前项显示出来", () => {
-  const html = renderCodingDirectory(model({ face: "taskboard" }));
+  const html = renderCodingDirectory(model({ face: "goals" }));
   const faces = [...html.matchAll(/<button type="button" class="mw-toggle coding-face"[^>]*aria-pressed="(true|false)"[^>]*>[\s\S]*?<span class="coding-face-name">([^<]+)<\/span><\/button>/g)].map(match => [match[2], match[1]]);
-  assert.equal(faces.length, 5);
-  assert.deepEqual(faces.filter(([, pressed]) => pressed === "true").map(([name]) => name), ["任务板"]);
+  assert.equal(faces.length, 4);
+  assert.deepEqual(faces.filter(([, pressed]) => pressed === "true").map(([name]) => name), ["目标"]);
   assert.match(CODING_STYLES, /\.coding-face-name \{ display:none;/);
   assert.match(CODING_STYLES, /\.coding-face\[aria-pressed=true\] \.coding-face-name \{ display:block; \}/);
 });
 
-test("6.4、POLISH-27 头部：路径只写目录名，「标为优先」在 ⋯ 里（平台的菜单，带勾）；任务图没有重复的「回到对话」", () => {
+test("6.4、POLISH-27 头部：路径只写目录名，「标为优先」在 ⋯ 里（平台的菜单，带勾）", () => {
   const html = renderCodingWorkbench(model());
   const chip = /<p class="coding-workspace-chip"[^>]*>([\s\S]*?)<\/p>/.exec(html)?.[1] ?? "";
   assert.equal(plain(chip), "goalboard", "头部只写目录名");
@@ -191,9 +191,6 @@ test("6.4、POLISH-27 头部：路径只写目录名，「标为优先」在 ⋯
   assert.match(more, /aria-label="更多"/);
   assert.match(more, /role="menuitemcheckbox"[^>]*data-coding-priority/, "「标为优先」是 ⋯ 菜单里的一项");
   assert.doesNotMatch(html.replace(more, ""), /data-coding-priority[ =>]/, "头部不再单独摆一个「标为优先」");
-  assert.match(html, /class="mw-toggle-group coding-view-switch"[^>]*data-slot="toggle-group"/, "「对话 / 任务图」是设计系统的分段控件");
-  assert.doesNotMatch(html, /data-coding-board-close/, "分段控件已经能回到对话");
-  assert.doesNotMatch(html, /TaskBoard/, "任务图的标题走词条");
 });
 
 test("POLISH-27 结果与审查：先是改了什么，再是命令、成果、检查点，运行详情在最后", () => {
@@ -244,7 +241,7 @@ test("POLISH-24 方案乙：coding.changesets.read 可以只要行数（stats）
 });
 
 test("sweep-20 回合结束卡的事实行按 HTML 转义：中文原样，标记字符被转义，不变成百分号编码", () => {
-  const command = { call_id: "c-zh", name: "run-command", target: "运行 <测试> & 构建", state: "completed", command_end: 0, output: "exit 0\n通过" };
+  const command = { call_id: "c-zh", name: "run-command", activity_kind: "command" as const, target: "运行 <测试> & 构建", state: "completed", command_end: 0, output: "exit 0\n通过" };
   const html = footer({ ...edited, ref: { run_id: "r-zh" }, activity: [command] } as FooterRun);
   assert.match(html, /运行 &lt;测试&gt; &amp; 构建/, "命令原文里的中文照写，< > & 被转义");
   assert.doesNotMatch(html, /%u[0-9A-F]{4}|运行 <测试>/u, "既不是 escape() 的百分号编码，也没有未转义的标记");

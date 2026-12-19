@@ -34,7 +34,7 @@ export interface StepVerdict { readonly status: string; readonly notes: string; 
 export interface PlanEntry {
   readonly run_id: string;
   readonly revision: number;
-  readonly board_error?: unknown;
+  readonly board_error?: string;
   readonly error?: string;
   readonly board?: { readonly taskboard_id: string; readonly plan: number; readonly version: number; readonly terminal?: boolean; readonly nodes: readonly StepNode[]; readonly progress_summary?: BoardProgressSummary };
   readonly plan?: { readonly content: { readonly title?: string; readonly steps: readonly { readonly title: string; readonly acceptance: string; readonly parent?: number; readonly story_points?: number; readonly estimate_source?: "agent" | "human"; readonly estimate_reason?: string }[] } };
@@ -46,7 +46,7 @@ export interface RunView { readonly ref: { readonly run_id: string }; readonly p
 /** `GET /sessions/<id>`: the part of a session's read the step reports use. */
 export interface SessionRead {
   readonly runs: readonly RunView[];
-  readonly taskboard_plans?: readonly PlanEntry[];
+  readonly round_plans?: readonly PlanEntry[];
   readonly recovery_required?: boolean;
   readonly checkpoint_busy?: boolean;
 }

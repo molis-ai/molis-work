@@ -19,6 +19,14 @@ export function phaseRing(phase: string): string {
   return rings[phase] || "idle";
 }
 
+/**
+ * A session is "on show" from the moment it is opened until its tab closes or it is archived. Going back to the directory on a
+ * narrow screen does not end it: the faces there describe the session the person just left.
+ */
+export function onShow(page: Page): boolean {
+  return page.s.sessionOnShow && Boolean(page.s.current);
+}
+
 /** The conversation follows the newest round while the reader has not scrolled away. */
 export function following(page: Page): boolean {
   return page.s.follow.state === "following";

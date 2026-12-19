@@ -18,9 +18,8 @@ import type { PlanProgress } from "../plan-progress.js";
 import type { PlansClient } from "../plans.js";
 import type { PlanEntry } from "../shapes.js";
 import type { StepReports } from "../steps.js";
-import type { SubagentCards } from "../subagent-cards.js";
 import type { SubagentGroup, SubagentGroups } from "../subagents.js";
-import type { Taskboard } from "../taskboard.js";
+import type { SubtaskRecord } from "../subtask-conversation.js";
 import type { Lifetime, PagePorts, Query, Translate } from "../types.js";
 import type { UsageMeter } from "../usage-meter.js";
 import type { WriterDirectories } from "../writers.js";
@@ -41,8 +40,14 @@ export interface State {
   answeredQuestions: Set<string>;
   artifactRows: ArtifactRow[];
   artifactTicket: number;
-  /** The whole session's board, read when the board is open: the window of rounds alone is not all of it. */
-  boardAll: { id: string; key: string; value: { runs: RunView[]; taskboard_plans: PlanEntry[]; subagents: SubagentGroup[] } | null };
+  /** The task board of the session on show, as the page follows it (board.ts). */
+  board: import("./board.js").BoardFollow | null;
+  /** What the right column waits to hear, and what it already knows. */
+  boardAsk: { readonly request_id: string; readonly known: string } | null;
+  /** The right column shows this conversation's board. */
+  boardBeside: boolean;
+  /** The sessions whose board has been put beside them once. */
+  boardOffered: Set<string>;
   changeItem: string;
   characterSelections: Map<string, CharacterRef | null>;
   characterSkills: Map<string, readonly string[]>;
@@ -118,6 +123,11 @@ export interface State {
   questionDrafts: Map<string, Record<string, unknown>>;
   queuedInputs: readonly import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInput[] | undefined;
   queuedKey: string;
+  /** The records open beside the conversation, and the key of the one on show ("" the conversation itself) (records.ts). */
+  records: import("./records.js").RecordTab[];
+  record: string;
+  /** Where the conversation was being read when a record took its place; null while it followed the newest line. */
+  talkPlace: number | null;
   recovery: boolean;
   recoveryBusy: boolean;
   recoveryKey: string;
@@ -186,9 +196,9 @@ export interface Refs {
   plans: PlansClient;
   renderCards: ReturnType<typeof actionsClient>["renderCards"];
   stepReports: StepReports;
-  subagentCards: SubagentCards;
   subagents: SubagentGroups;
-  taskboard: Taskboard;
+  /** The subtask whose conversation a record tab shows. */
+  subtaskRecord: SubtaskRecord;
   timeline: ReturnType<typeof createCodingTimeline>;
   turnChanges: ReturnType<typeof createCodingTurnChanges>;
   usageMeter: UsageMeter;

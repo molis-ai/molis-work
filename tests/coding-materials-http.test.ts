@@ -144,10 +144,10 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
     assert.ok(partial.remaining > 0);
     const summary = codingRunSummary(latest!);
     assert.deepEqual(summary.frozen.text_materials, materials.map(({ text: _text, ...metadata }) => metadata), "ordinary material ids and titles survive the lightweight projection");
-    const taskboard = await request("/taskboard");
-    assert.equal(taskboard.status, 200, JSON.stringify(taskboard.body));
-    assert.deepEqual(taskboard.body.taskboard_plans, [], "mixed materials do not become fixed execution plans or crash their source filter");
-    assert.deepEqual(taskboard.body.runs[0].frozen.text_materials, summary.frozen.text_materials);
+    const read = await request();
+    assert.equal(read.status, 200, JSON.stringify(read.body));
+    assert.deepEqual(read.body.round_plans, [], "mixed materials do not become fixed execution plans or crash their source filter");
+    assert.deepEqual(read.body.runs[0].frozen.text_materials, summary.frozen.text_materials);
 
     const redo = { repeat_run_id: "run", auto_skills: false, intent: "discuss", workspace_id: "work", provider_id: "p", model_id: "m" };
     const page = pieces.get("page:p1")!;

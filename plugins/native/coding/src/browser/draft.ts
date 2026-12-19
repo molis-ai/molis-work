@@ -73,8 +73,9 @@ export function codingDraft({ lifetime, write, premise, confirmed, input, curren
     return next.then(() => { if (own) confirm(id, value); });
   };
   const wait = (id: string) => {
-    // Claimed already (the composer is mounted once the read is in): its words are known.
-    if (owns(id)) return Promise.resolve(drafts.get(id) ?? "");
+    // Claimed already (the composer is mounted once the read is in, and takes the bar back after a subtask's): its words are known, those
+    // typed but not yet saved first.
+    if (owns(id)) return Promise.resolve(unconfirmed(id) ?? drafts.get(id) ?? "");
     let entry = waiting.get(id);
     if (!entry) {
       let resolve!: (text: string) => void;

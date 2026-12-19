@@ -108,7 +108,7 @@ export const createSidePane = ({
         tools: pane && toMain ? back : "",
         body: pane ? "" : absent,
         attrs: { "data-side-made": "" },
-        bodyAttrs: { "data-side-body": tab.itemId!, ...(pane ? { "data-side-pane-tab": tab.id, "data-surface-host": "" } : {}) },
+        bodyAttrs: { "data-side-body": tab.itemId!, ...(pane ? { "data-side-pane-tab": tab.id, ...(tab.item ? { "data-side-item": tab.item } : {}), "data-surface-host": "" } : {}) },
       }),
     );
     return panel.lastElementChild as HTMLElement;

@@ -1211,7 +1211,7 @@ Draw it with the SDK rather than by hand. Both helpers below come from `@molis-a
   - The board carries no totals, results or buttons.
 
 Only a task's `title` is the AI's words (`title_from`); everything else is what the Host observed. A field the board lacks is left out, never guessed. Do not ask the model to fill the board in. A running task's `attempt` names the session, the round, the commands it ran and the files it wrote (`checkpoints`, each the checkpoint a write was recorded under; the round's `turn_changes` give the path and digest), all from the runtime's own receipts, and these identify its record:
-- **A conversation:** open it with `createSubtaskConversation`.
+- **A conversation:** open it with `createSubtaskConversation`, in a tab of the conversation it belongs to. Pass `input: "bar"` so the workbench's one input speaks to it while that tab is open.
 - **A script:** read its commands through `AgentBackgroundCapability`.
 
 A person's change to a round's plan (`agent.collaboration.revise`) applies to the graph as it is now. It carries no version; the step's own state decides whether the change is allowed (decision 88 D6).

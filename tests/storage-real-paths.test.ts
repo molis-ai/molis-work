@@ -46,9 +46,10 @@ test("a key is made below a folder that cannot be entered, where the strict walk
   const root = folder(t), closed = join(root, "real", "closed");
   mkdirSync(closed);
   chmodSync(closed, 0);
-  t.after(() => chmodSync(closed, 0o700));
-  assert.equal(homeKey(join(root, "link", "closed", "home")), join(closed, "home"));
-  assert.throws(() => realPathThroughExisting(join(closed, "home")), { code: "EACCES" });
+  try {
+    assert.equal(homeKey(join(root, "link", "closed", "home")), join(closed, "home"));
+    assert.throws(() => realPathThroughExisting(join(closed, "home")), { code: "EACCES" });
+  } finally { chmodSync(closed, 0o700); }
 });
 
 test("C-03 the walk a write goes through follows links and throws on anything but a path not made yet", t => {

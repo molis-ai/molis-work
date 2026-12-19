@@ -124,7 +124,7 @@ All of these are steps of `pnpm boundary:check`, with no baseline and no excepti
 | Module | Use |
 | --- | --- |
 | `page-assets.mjs` (with `page-assets-measure.mjs`, `page-assets-baseline.mjs`, `page-assets-policy.mjs`) | `pnpm page-assets:check`: route and total payload sizes against `tooling/gates/page-asset-budgets.json` |
-| `first-screen.mjs` | First-screen bytes sampled over HTTP (`docs/cli-and-development.md`, "首屏字节") |
+| `first-screen.mjs` | First-screen bytes sampled over HTTP (`docs/cli-and-development.md`, "First-screen bytes") |
 | `spec-coverage.mjs` | Read by `node scripts/check-spec-coverage.mjs`; see below |
 | `package-inventory.mjs` | `--table` prints the machine columns of the package inventory in `docs/system/PACKAGE-BOUNDARIES.md` §7; `--check` verifies the committed table against the code |
 | `assembly.mjs` | The files outside a built-in plugin's package that name it, used by `tests/plugin-registry-generation.test.ts` to prove a new plugin is named nowhere outside its package; not a health gate |
@@ -133,7 +133,7 @@ All of these are steps of `pnpm boundary:check`, with no baseline and no excepti
 
 `node scripts/check-spec-coverage.mjs` reports whether the acceptance criteria of specs in progress have IDs and whether tests
 cite them. It exits 0 whatever it finds; `--strict` exits 1 on a problem; a wrong argument or an unreadable repository exits 2.
-It is no longer a CI step. The writing rules are in [specs/README.md](../../specs/README.md), "验收编号".
+It is no longer a CI step. The writing rules are in [specs/README.md](../../specs/README.md), "Acceptance IDs".
 
 | Problem | Meaning |
 | --- | --- |

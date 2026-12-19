@@ -1,31 +1,31 @@
-# 本地 Server 启动器
+# Local Server launcher
 
 Contract: `@molis-ai/molis-work-contracts/platform/app-host`  
 Migration: `goal-reorg-f2`
 
-本包组合公共 `@molis-ai/molis-work-module-local-collab`、群聊 UI 与已有本机 Action Gateway。模型/Agent 不在此启动。资产恢复使用原 Catalog、LocalHost 公开项目数据库及 Artifacts API，管理动作授权使用原受保护的 Host endpoint。
+This package composes the public `@molis-ai/molis-work-module-local-collab`, the group chat UI and the existing local Action Gateway. Models and Agents are not started here. Asset recovery uses the original Catalog, the public project database of LocalHost and the Artifacts API. Management action authorization uses the original protected Host endpoint.
 
-完整启动、首次授权、HTTPS 手机入口、资产恢复及验证说明见 [Local collaboration](../../modules/local-collab/README.md)。
+For the full start-up, first authorization, HTTPS phone entry, asset recovery and verification, see [Local collaboration](../../modules/local-collab/README.md).
 
-`@molis-ai/molis-work-app-desktop` 依赖仅用于现有 `withMolisWorkProjectCatalog` adapter：它打开唯一 Catalog，调用不启动桌面窗口或原生桥；退役面板表不再创建。恢复不复制 Catalog、不另建成果存储，不初始化完整 Action provider。core 不依赖本包或 desktop，因此现有 local-host → core 的嵌入关系不会成环。
+The `@molis-ai/molis-work-app-desktop` dependency is used only for the existing `withMolisWorkProjectCatalog` adapter: it opens the one Catalog, and the call starts no desktop window or native bridge. The retired panel table is no longer created. Recovery does not copy the Catalog, does not create another artifact store, and does not initialize the full Action provider. core does not depend on this package or on desktop, so the existing local-host → core embedding does not form a cycle.
 
-本地显式恢复生成独立的目标项目标识，`continuity/<source-project-id>.json` 保存来源映射与目标摘要。配置中的每份成果用 `version_uuid` 选定。资产包同时保留成果线、线上序号、内容摘要和生产者，缺插件或来源凭据保留提示。目标历史与完成验收不被伪造为已迁移。
+An explicit local recovery creates a separate target project id. `continuity/<source-project-id>.json` stores the source mapping and the target digest. Each artifact in the configuration is selected by `version_uuid`. An asset package keeps the artifact line, its sequence on the line, the content digest and the producer. When a plugin or a source credential is missing, a hint is kept. The target history and completed acceptance are not forged as migrated.
 
-命令结果、公开入口和配对/授权指引经本地统一输出函数写 stdout，JSON 保留两格缩进。默认启动第一行是 `Molis Work Server: <origin>/continuity`，使用 `--origin` 指定的公开地址；未指定时使用服务计算的地址。实际绑定地址另属生命周期诊断：设置 `MOLIS_WORK_DEBUG=server` 后，现有 Host 日志在 stderr 写一条 `server / listening`，只含实际绑定地址、端口和 TLS 状态；配对码和文件路径不写日志。管道读端提前关闭产生的 EPIPE 被忽略，命令仍正常结束、serve 继续服务；其他输出错误仍抛出。
+Command results, the public entry and pairing/authorization guidance are written to stdout through the local unified output function, and JSON keeps two-space indentation. By default the first line printed on start is `Molis Work Server: <origin>/continuity`, using the public address given by `--origin`; when it is not given, the address the service computes is used. The actual bound address is a separate lifecycle diagnostic: with `MOLIS_WORK_DEBUG=server` set, the existing Host log writes one `server / listening` line to stderr, which holds only the actual bound address, the port and the TLS state. The pairing code and file paths are not logged. An EPIPE caused by the read end of a pipe closing early is ignored: the command still ends normally and serve keeps serving. Other output errors are still thrown.
 
-第一次 SIGINT/SIGTERM 依次关闭 HTTP 服务与库；失败仍尝试其余清理，以 1 退出，并通过 Host 日志记录 `server / shutdown_failed` 和固定阶段名，只记错误名与码，不记消息、栈或路径；全部成功以 0 退出。关闭没有显式超时，进行中再收到 SIGINT/SIGTERM 时不重复清理，立即分别以 130/143 退出，并记录一条 `server / shutdown_forced`，用 signal 和 remaining_cleanup_skipped 标明跳过了剩余清理。
+The first SIGINT/SIGTERM closes the HTTP service and then the database. If one step fails, the others are still cleaned up and the process exits with 1; it logs `server / shutdown_failed` and a fixed stage name through the Host log, recording only the error name and code, never the message, stack or path. If everything succeeds, it exits with 0. Closing has no explicit timeout. A further SIGINT/SIGTERM during closing does not repeat the cleanup: the process exits at once with 130 or 143 respectively, and logs one `server / shutdown_forced` line that marks with signal and remaining_cleanup_skipped that the remaining cleanup was skipped.
 
-## 开发要求
+## Development requirements
 
-- 负责：无桌面窗口的服务协议、命令参数与生命周期；通过 `runServer(args, ports)` 接收现有 CLI 组合的端口。
-- 不负责：第二个模型运行时、Goal 或 Artifact 事实、桌面窗口启动。
-- 公开入口：`@molis-ai/molis-work-app-server`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/app-host`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-module-local-collab`。方向：apps → 组合根 → 公开合同（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
-- 不变量：
-  - 恢复不复制 Catalog、不另建成果存储，也不初始化完整的动作提供方。
-  - 本包不依赖 Host 或 desktop；本机授权、网关证明和成果恢复适配留在 Host，由产品 CLI 注入。
-  - `server` 核心不依赖本包或 desktop，保持 local-host → core 的嵌入不成环。
-  - 按版本 UUID 选择成果，导出时保留版本 UUID、内容摘要与生产者，缺插件或来源凭据时保留提示。
-  - 资产包不提供执行身份或团队共享授权：恢复使用宿主固定 actor，原 owner 仅记来源 metadata；team_project 在目标创建前拒绝，不默改为个人范围（D0002）。
-- 改动后必跑：`node scripts/run-tests.mjs tests/cross-device-continuity.test.ts tests/cross-device-launcher.test.ts tests/server-cli.test.ts`
-- 相关手册：[docs/platform/STORAGE-AND-EXCHANGE.md](../../docs/platform/STORAGE-AND-EXCHANGE.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: the service protocol, command arguments and lifecycle without a desktop window; it receives the ports of the existing CLI composition through `runServer(args, ports)`.
+- Does not own: a second model runtime, Goal or Artifact facts, or starting a desktop window.
+- Public entry: `@molis-ai/molis-work-app-server` (`src/index.ts`, exported through `dist`, with no deep imports into `src/`); contract `@molis-ai/molis-work-contracts/platform/app-host`.
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-module-local-collab`. Direction: apps → composition root → public contracts ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md), section 1).
+- Invariants:
+  - Recovery does not copy the Catalog, does not create another artifact store, and does not initialize the full action provider.
+  - This package does not depend on the Host or on desktop. Local authorization, gateway proof and the artifact recovery adapter stay in the Host and are injected by the product CLI.
+  - The `server` core does not depend on this package or on desktop, so the local-host → core embedding stays free of cycles.
+  - Artifacts are selected by version UUID. On export, the version UUID, the content digest and the producer are kept, and a hint is kept when a plugin or a source credential is missing.
+  - An asset package provides no execution identity or team sharing grant: recovery uses the Host's fixed actor, and the original owner is recorded only as source metadata. A team_project is refused before the target is created, and is not silently changed to personal scope (D0002).
+- Run after a change: `node scripts/run-tests.mjs tests/cross-device-continuity.test.ts tests/cross-device-launcher.test.ts tests/server-cli.test.ts`
+- Related handbooks: [docs/platform/STORAGE-AND-EXCHANGE.md](../../docs/platform/STORAGE-AND-EXCHANGE.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).

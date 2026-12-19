@@ -101,7 +101,7 @@ When an open main tab is restored, the [shell](../../apps/workbench/src/browser/
 
 The workbench no longer passes place and selection to plugins through the query string. `host.search` is empty for embedded pages. [Feed](../../plugins/native/feed/src/browser/stage.ts) saves filters per place, [Goals](../../plugins/native/goals/src/browser/factory.ts) receives the object and view, and [Lingguang](../../plugins/native/lingguang/src/browser/commands.ts) receives the record and selection and checks the target and place [when the read completes](../../plugins/native/lingguang/src/browser/load.ts).
 
-For two copies, moves and late restores, and closing or revoking mid-embed, see the [place and embed tests](../../tests/plugin-place-key.e2e.test.ts). [In-place cards and positioning](../platform/UI-PLATFORM.md#in-place-cards-and-positioning) explains how placeholders follow the page. [Workbench build and debugging](../../apps/workbench/README.md#浏览器模块与调试) lists the entry points that actually ship.
+For two copies, moves and late restores, and closing or revoking mid-embed, see the [place and embed tests](../../tests/plugin-place-key.e2e.test.ts). [In-place cards and positioning](../platform/UI-PLATFORM.md#in-place-cards-and-positioning) explains how placeholders follow the page. [Workbench build and debugging](../../apps/workbench/README.md#browser-modules-and-debugging) lists the entry points that actually ship.
 
 ### The project's first page and current work item (batch 37)
 

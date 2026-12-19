@@ -85,7 +85,7 @@ A plugin's `ui.page_routes` declares deep links inside a project only. The Host 
 
 ### Native client lifecycle
 
-The workbench or a standalone page instantiates the UI Host's `UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT` and manages mounts with `mountPluginClient(root)`. A same-origin child page accepts `molis:frame-visible` only from its direct parent. The parent sends it down level by level, on load and on change, based on its own visibility and `iframe.checkVisibility()`. An isolated `srcdoc` plugin page keeps using state messages over its `MessagePort`. Hiding pauses the work of the visible period, and showing again can resume on the same mount. Actual disposal releases the mount, cancels tasks and removes listeners. See [UI Host lifecycle](../../packages/ui-host/README.md#浏览器生命周期) and [Host wiring](../../skills/molis-plugin-dev/host.md).
+The workbench or a standalone page instantiates the UI Host's `UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT` and manages mounts with `mountPluginClient(root)`. A same-origin child page accepts `molis:frame-visible` only from its direct parent. The parent sends it down level by level, on load and on change, based on its own visibility and `iframe.checkVisibility()`. An isolated `srcdoc` plugin page keeps using state messages over its `MessagePort`. Hiding pauses the work of the visible period, and showing again can resume on the same mount. Actual disposal releases the mount, cancels tasks and removes listeners. See [UI Host lifecycle](../../packages/ui-host/README.md#browser-lifecycle) and [Host wiring](../../skills/molis-plugin-dev/host.md).
 
 A position in the workspace is represented by [`UiPluginClientHost.placeKey`](../../packages/contracts/src/platform/ui.ts). The same object can have a different selection and draft in two tabs, and the original position recovers after a refresh. The Host manages each mount's port, and a remount does not require changing the preference key. See the development guide for the plugin side's [position usage](../../skills/molis-plugin-dev/ui.md#position-and-selection) and [targeted refresh subscribed by visibility](../../skills/molis-plugin-dev/ui.md#side-view-lifecycle).
 
@@ -155,7 +155,7 @@ The rules and pointers below bind only code inside the molis-work repository.
 
 ### Workbench and design system code
 
-- The workbench's build and debugging entry points are in the [workbench README](../../apps/workbench/README.md#浏览器模块与调试).
+- The workbench's build and debugging entry points are in the [workbench README](../../apps/workbench/README.md#browser-modules-and-debugging).
 - Development specimens are in the [component board](../../tooling/design-board/README.md).
 - The two page globals behind the [bottom bar and unified input](#bottom-bar-and-unified-input-page-globals):
   - `molisBarReceivers` (`apps/workbench/src/browser/plugin-frame/composer-parent.ts`): the set of frame pages that have an AI composer and are registered as bottom bar recipients in a visible pane; `front()` gives the one in the focused pane (with none, the composer is for the assistant).

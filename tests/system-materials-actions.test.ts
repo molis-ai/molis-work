@@ -15,6 +15,7 @@ import { MATERIALS_PROVIDER_ID, MATERIALS_SURFACE, materialsActions, materialsFi
 import { PluginInputGraph } from "@molis-ai/molis-work-plugin-runtime";
 import { diffActions } from "@molis-ai/molis-work-plugin-diff";
 import { person } from "./fixtures/home-runtime.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { pdf } from "./fixtures/material-pdf.js";
 import { blankPng, pptx, wordDocument, xlsx } from "./fixtures/office-files.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -207,9 +208,9 @@ test("BSH-05 materials.read refuses what is not this person's, not the platform'
     producer: { plugin_id: MATERIALS_PROVIDER_ID, binding_signature: "an-old-signature" }, scope: "personal" });
   await assert.rejects(m.call(materialsActions.read, { ref: { subject: captured.ref.subject, pin: { mode: "snapshot", version: { version_uuid: stale.artifact.version_uuid } } }, mode: "text" }),
     code("actions.subject_incompatible"));
-  // The platform writes no 成果: its producer is refused by the 成果库.
-  assert.throws(() => m.owner.artifacts.commands.registerVersion({ project_id: m.project.project_id, actor_id: person(reading).actor_id, artifact_id: "system-artifact", version: 1,
-    artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: 1, content: { kind: "inline", payload: { workspace: { workspace_id: m.output.workspace_id, name: "x" }, path: ["notes.md"], text: "x" } },
+  // The platform writes no 成果: its producer is refused by the 成果库, even with a body the 成果库 would keep itself (batch 111-3b).
+  await assert.rejects(keepLibraryVersion(m.f.home, m.owner.artifacts, { project_id: m.project.project_id, actor_id: person(reading).actor_id, artifact_id: "system-artifact", version: 1,
+    artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: 1, payload: { workspace: { workspace_id: m.output.workspace_id, name: "x" }, path: ["notes.md"], text: "x" },
     producer: { plugin_id: MATERIALS_PROVIDER_ID, binding_signature: SYSTEM_MATERIALS_SOURCE.signature }, scope: "personal",
     origin: { kind: "pinned", subject: captured.ref.subject, revision: sha(text) }, title: "notes.md", media_type: "text/markdown" }),
     code("artifacts.artifact.type_undeclared"));

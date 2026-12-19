@@ -34,9 +34,10 @@ const view = (over: Partial<AgentRunView> = {}): AgentRunView => ({
   ref: { session_id: "sdk", run_id: "r1" }, phase: "running", frozen: {} as AgentRunView["frozen"], usage: { tokens: { input: 1, output: 1 } }, started_at: "2026-12-16T00:00:00Z", ended_at: null, awaiting_input: [],
   turns: [{ turn_id: "t1", kind: "user", text: "模型收到的整段材料", at: null }, { turn_id: "t2", kind: "assistant", text: "先看 **登录**", at: null }], activity: [], ...over,
 });
-const step = (call_id: string, state: string, more: object = {}) => ({ call_id, name: "run-command", target: "node check.mjs", state, summary: "", at: null, ...more }) as unknown as AgentRunView["activity"][number];
-const held = { ...view(), round: { request: "修登录", origin_task: "修登录" }, cards: [{ card_id: "c1" }], next_steps: { steps: [] }, code_revision: "abc", retry_wait: { until: "x" },
-  awaiting_input: [{ pending_id: "q1", pending_revision: 1, view: { question: "问" } }] } as unknown as RunView;
+type Step = AgentRunView["activity"][number];
+const step = (call_id: string, state: Step["state"], more: Partial<Step> = {}) => ({ call_id, name: "run-command", activity_kind: "command" as const, target: "node check.mjs", state, summary: "", at: null, ...more }) as Step;
+const held = { ...view(), ...({ round: { request: "修登录", origin_task: "修登录" }, cards: [{ card_id: "c1" }], next_steps: { steps: [] }, code_revision: "abc", retry_wait: { until: "x" },
+  awaiting_input: [{ pending_id: "q1", pending_revision: 1, view: { question: "问" } }] } as object) } as Partial<RunView> as RunView;
 
 test("CUI-01: the followed round shows the stream's facts and keeps what only a read can give", () => {
   const draw = liveRound(), question = { pending_id: "q1", pending_revision: 1 } as AgentRunView["awaiting_input"][number];
@@ -47,7 +48,7 @@ test("CUI-01: the followed round shows the stream's facts and keeps what only a 
   assert.equal("retry_wait" in shown, false, "a fact the round no longer has does not linger from the read");
   assert.deepEqual(draw(view({ awaiting_input: [] }), shown).awaiting_input, [], "an answered question leaves");
   // What only a read finds out about a step stays with it, and only while the step stands as it did then.
-  const read = { ...held, activity: [step("a", "completed", { command_end: 1 }), step("b", "started"), step("c", "failed", { error_code: "EFFECT_NOT_AUTHORIZED" })] } as unknown as RunView;
-  const after = draw(view({ activity: [step("a", "completed"), step("b", "completed"), step("c", "failed")] }), read).activity as unknown as Array<{ command_end?: number; error_code?: string }>;
+  const read = { ...held, activity: [step("a", "completed", { command_end: 1 }), step("b", "started"), step("c", "failed", { error_code: "EFFECT_NOT_AUTHORIZED" })] } as Partial<RunView> as RunView;
+  const after = draw(view({ activity: [step("a", "completed"), step("b", "completed"), step("c", "failed")] }), read).activity as Partial<Step>[];
   assert.deepEqual(after.map(item => [item.command_end, item.error_code]), [[1, undefined], [undefined, undefined], [undefined, "EFFECT_NOT_AUTHORIZED"]]);
 });

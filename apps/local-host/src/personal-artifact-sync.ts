@@ -4,12 +4,12 @@ import { openProjectVersionStores } from './project-version-stores.js';
 import type { SyncCatalogReader } from './personal-runtime-sync-authority.js';
 import {cachedSyncCatalog, projectSyncCatalog} from './project-sync-catalog.js';
 import {
-  createArtifactReplication, createProcessItemReplication, mergeFixedVersionExtras, splitFixedVersionBundle, createArtifactSyncContent,
-  type FixedVersionExtras,
+  ARTIFACTS_PLUGIN_ID, createArtifactReplication, createProcessItemReplication, mergeFixedVersionExtras, splitFixedVersionBundle, createArtifactSyncContent,
+  type FixedVersionExtras, type LibraryBodyStore,
 } from '@molis-ai/molis-work-module-artifacts';
 import { createSyncConflictState, createSyncJsonContent, splitFields } from '@molis-ai/molis-work-plugin-sdk';
 import { defineErrorCodes, objectLink } from '@molis-ai/molis-work-contracts/platform/actions';
-import { ensureStorageSpace, readDatabaseSpace } from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, openAssetBlobStore, readDatabaseSpace } from '@molis-ai/molis-work-storage';
 import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, writeReplicaExtras } from '@molis-ai/molis-work-sync-journal';
 import { type SyncRegistration, syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
 import { PLATFORM_SYNC_COLLECTIONS } from './platform-sync-catalog.js';
@@ -149,9 +149,25 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
       },
     });
   };
+  // Only the catalog collection creates a partition (110-2 ①): content, or a body, for one that is not here yet waits for it.
+  const awaitPartition = async (id: string) => {
+    check();
+    const present = await withCatalog({ homeDirectory: home }, async catalog => { check(); return catalog.listPartitions().some(project => project.project_id === id); });
+    check();
+    if (!present) throw errors.version_sync_unavailable('Waiting for project catalog sync', { key: 'workbench.personal.error.project-pending' });
+  };
+  // The bodies the 成果库 keeps itself (111-3b), and the originals over the inline size they name, arrive with their line and are kept before
+  // it, in its project, under the same fence as the row.
+  const assets = openAssetBlobStore(home);
+  const bodies: LibraryBodyStore = {
+    record: uuid => assets.record(uuid),
+    stream: uuid => assets.stream(uuid),
+    put: (input, write) => assets.put(input, { beforeEffect: async () => { await write.beforeEffect(); await awaitPartition(input.partition_id); } }),
+    release: uuids => { assets.release(ARTIFACTS_PLUGIN_ID, uuids); },
+  };
   const registration: SyncRegistration = {
     locate:key=>objectLink(decode(key)[0]!,{surface:'artifacts',id:decode(key)[2]!}),selection: declared.selection, restoreTier: 'version-store', dependencies: [], title: declared.title,
-    content: library ? createArtifactSyncContent(spaceId,{ home, authorize: check }) : createSyncJsonContent({ spaceId, authorize: check }),
+    content: library ? createArtifactSyncContent(spaceId,{ authorize: check, bodies }) : createSyncJsonContent({ spaceId, authorize: check }),
     async refresh() {
       check();
       refreshed = await withCatalog({ homeDirectory: home }, readProjects);
@@ -169,14 +185,12 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
         },
       }));
     },
-    // Validates the complete content, then waits: only the catalog collection creates a partition (110-2 ①), so content for one that is not
-    // here yet is a temporary owner refusal the engine keeps and retries after the catalog lands.
+    // Validates the complete content, then waits: content for a partition that is not here yet is a temporary owner refusal the engine keeps
+    // and retries after the catalog lands.
     async prepare(event) {
       check(); const [id] = decode(event.key);
       parseEnvelope(event.key, event.value, id, true);
-      const present = await withCatalog({ homeDirectory: home }, async catalog => { check(); return catalog.listPartitions().some(project => project.project_id === id); });
-      check();
-      if (!present) throw errors.version_sync_unavailable('Waiting for project catalog sync', { key: 'workbench.personal.error.project-pending' });
+      await awaitPartition(id);
     },
   };
   return {

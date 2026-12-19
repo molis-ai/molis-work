@@ -781,7 +781,7 @@ test("review replay preserves consumed approval and refuses changed content unde
   queue.settle(request.review_id, { ok: true });
   queue.request(structuredClone(request));
   assert.equal(queue.receipt(request.review_id)?.effect_settled, true);
-  assert.throws(() => queue.settle(request.review_id, { ok: false, error: "late wrong result" }), { code: "agent.review_already_decided", text_key: "workbench.agent-review.error.result-final" });
+  assert.throws(() => queue.settle(request.review_id, { ok: false, error: { code: "actions.execution_failed", text_key: "workbench.agent-review.error.effect-failed" } }), { code: "agent.review_already_decided", text_key: "workbench.agent-review.error.result-final" });
   assert.throws(() => queue.consumeApproval(request.review_id), { code: "agent.review_not_approved", text_key: "workbench.agent-review.error.approval-required" });
   const changed = structuredClone(request);
   changed.project_id = "another-board";

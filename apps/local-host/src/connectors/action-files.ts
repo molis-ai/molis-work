@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, SERVICE_REFUSAL_KEYS, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_PROVIDER_ID, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { artifactOriginalPath, importedFileOf } from "@molis-ai/molis-work-module-artifacts";
+import { importedFileOf, isLibraryKeptVersion } from "@molis-ai/molis-work-module-artifacts";
 import { ARTIFACT_SUBJECT_KIND, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
@@ -11,6 +10,8 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { attachmentInfo, readConversationAttachment } from "../material-attachments.js";
 import { pinnedFile } from "../system-materials-actions.js";
 import type { ProjectVersionStores } from "../project-version-stores.js";
+import type { AssetReaderPorts } from "../asset-reader.js";
+import { libraryBodyJsonNow, openLibraryOriginal } from "../version-bodies.js";
 
 function denied(): never {
   throw new ActionError("service.forbidden", "Choose an available file for this delivery", { text_key: SERVICE_REFUSAL_KEYS.forbidden });
@@ -22,9 +23,12 @@ export function materialOwner(caller: ActionCallContext) {
     install_id: plugin?.install_id ?? caller.actor_id, project_id: caller.project_id ?? null };
 }
 
-/** Resolve only a held, immutable file. The worker has neither the bytes nor a path it can open. */
+/**
+ * Resolve only a held, immutable file. The worker has neither the bytes nor a path it can open. An imported 成果's file is read as any read of
+ * that version is, for this caller (C-11): its body at once, for the card the person reviews, and an original over the inline size when sent.
+ */
 export function selectedUpload(home: string, caller: ActionCallContext, direct: boolean, input: unknown,
-  stores: () => ProjectVersionStores | undefined) {
+  stores: () => ProjectVersionStores | undefined, permissions: AssetReaderPorts["permissions"]) {
   if (!isRecord(input)) denied();
   const selected = caller.selected_files?.refs;
   const material = "subject" in input ? structuredClone(input) as unknown as MaterialRef : undefined;
@@ -73,16 +77,19 @@ export function selectedUpload(home: string, caller: ActionCallContext, direct: 
   };
   if (selection) denied();
   if (content) return inline(content.path.at(-1)!, Buffer.from(content.text), current);
-  if (!artifact || saved?.origin.kind !== "imported") denied();
-  const file = importedFileOf(saved);
+  if (!artifact || saved?.origin.kind !== "imported" || saved.availability !== "available") denied();
+  // The body is in the row, or one the 成果库 keeps itself (batch 111-3b), read at once for the card the person reviews.
+  const reader = { homeDirectory: home, permissions }, kept = isLibraryKeptVersion(saved);
+  const file = importedFileOf(kept ? { ...saved, payload: libraryBodyJsonNow(reader, caller, saved) as typeof saved.payload } : saved);
   if (!file) denied();
-  const { filename, stored } = file;
+  const { filename, mime, stored } = file;
   if (!stored) return inline(filename, file.bytes, current);
+  // Only a body the 成果库 keeps itself names an original kept beside it.
+  if (!kept) denied();
   return { name: filename, bytes: stored.size_bytes, sha256: stored.sha256, current,
     async read(signal: AbortSignal) {
-      const bytes = await readFile(artifactOriginalPath(home, project, stored.sha256), { signal });
-      if (bytes.length !== stored.size_bytes || createHash("sha256").update(bytes).digest("hex") !== stored.sha256) denied();
-      return bytes;
+      // The asset is checked to be the original the body names before it is opened, and its bytes against that digest as they are read.
+      return Buffer.from(await openLibraryOriginal(reader, { ...caller, signal }, saved, { mime, ...stored }).bytes());
     } };
 }
 

@@ -109,6 +109,7 @@ const activityOutput = shape(["call_id", "name", "target", "state", "summary", "
     id: string, revision: number, name: string, mode: { enum: ["inline", "fork"] },
     source: { enum: ["model", "person", "derived"] }, status: { enum: ["succeeded", "failed"] } }),
   provider_id: string, read_material_id: string, error_code: string, error_kind: { enum: ACTION_ERROR_KIND_NAMES },
+  error_fields: list(shape(["path", "rule"], { path: string, rule: string })),
   failure_reason: { enum: ["declined", "not-authorized", "interrupted", "unavailable"] }, command_end: { anyOf: [{ type: "integer" }, { enum: ["signal", "cancelled", "timed-out"] }] },
   summary: string, answers: list(strings), output: string, output_truncated: { type: "boolean" }, output_hidden_lines: number, at: { type: ["string", "null"] }, sequence: number });
 const usageOutput = shape(["tokens"], { tokens: shape(["input", "output"], { input: number, output: number, cached_input: number, cache_creation: number, reasoning: number }),
@@ -229,7 +230,7 @@ const pickedMaterials = { type: "array", maxItems: AGENT_PICKED_MATERIALS_MAX, i
 const startInput = { type: "object", required: ["session", "task", "role_id"], properties: {
   original_input: { type: "object", required: ["input_id", "text", "written_by", "occurred_at"], properties: {
     input_id: entryId, text: string, written_by: { enum: ["person", "host"] }, occurred_at: string } },
-  continued_from: runRef,
+  continued_from: runRef, resume: { enum: ["from-stop"] },
   resume_answer: shape(["run_id", "pending_id", "queued_input_id"], { run_id: entryId, pending_id: entryId, queued_input_id: entryId }),
   action_tools: { type: "array", items: { type: "object", required: ["capability_id", "provider_id"], properties: { capability_id: entryId, provider_id: entryId } } },
   reask: { const: true }, action_gateway: { type: "boolean" }, character_skill_ids: ids,

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { KnowledgeReadRequest, KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -24,6 +24,8 @@ const { createMemoryHost } = await import(requireSdk.resolve("@prologue/sdk/test
 test("委派与交付走会话间的信：只由对应一方推进，发送即开始，交付可退回再交，收下后成为下一轮材料；结束后的答复只记录；重启后回执不变；旧记录只读", async () => {
   const root = mkdtempSync(join(tmpdir(), "coding-cooperation-http-")), dbPath = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(dbPath); let store = new LocalProjectDatabase(dbPath);
+  // Reading a delivered report back asks the Home's permission service, as every Host has one (S-asset-bytes).
+  const residentHost = new MolisWorkLocalHost({ homeDirectory: root, membersWithoutCatalog: "every shipped plugin" });
   await codingSessions(root, DEMO_PROJECT_ID).create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "A", title: "发起的会话", runtime_id: "prologue", at: new Date().toISOString() });
   const at = new Date().toISOString(), runs = new Map<string, { ref: { session_id: string; run_id: string } }>();
   const sdk = await createRuntime({ app: { appId: "c0a8d7e2-0f6b-4f2e-9a51-5d3f3c1b7e44", appVersion: "1.0.0" }, host: createMemoryHost(), preset: "local-agent" });
@@ -193,5 +195,5 @@ test("委派与交付走会话间的信：只由对应一方推进，发送即�
     assert.deepEqual(replies.map((reply: any) => [reply.kind, reply.inReplyTo.id, reply.state, reply.attachments[0].id]),
       [["reply", id, "rejected", delivery.artifact.version_uuid], ["reply", id, "rejected", delivery.artifact.version_uuid], ["reply", id, "completed", again.artifact.version_uuid]]);
 
-  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await sdk.shutdown(); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await sdk.shutdown(); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); await residentHost.close(); rmSync(root, { recursive: true, force: true }); }
 });

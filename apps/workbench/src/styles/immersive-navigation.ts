@@ -135,7 +135,7 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   body.immersive-workbench .immersive-artifact-surface .plugin-stage-list .artifact-empty { max-width: 32ch; margin: 0; padding: 8px; color: var(--muted); text-align: left; }
   body.immersive-workbench .immersive-artifact-surface .plugin-stage-workspace .artifact-detail,
   body.immersive-workbench .immersive-artifact-surface .plugin-stage-workspace .artifact-empty { max-width: none; margin: 0; }
-  body.immersive-workbench .artifact-reference-label input, body.immersive-workbench .artifact-content-reference input { width: 100%; padding: 12px; font: inherit; color: var(--ink); background: var(--rail); border: 1px solid var(--line); border-radius: 6px; }
+  body.immersive-workbench .artifact-reference-label input { width: 100%; padding: 12px; font: inherit; color: var(--ink); background: var(--rail); border: 1px solid var(--line); border-radius: 6px; }
   body.immersive-workbench .artifact-export { color: var(--ink); }
   body.immersive-workbench .global-search-dialog {
     width: min(520px, calc(100vw - 24px)); max-height: min(640px, calc(100dvh - 48px)); margin: auto;

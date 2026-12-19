@@ -68,11 +68,11 @@ test("91B-2 Risk: the list stands still and steps back, a row opens behind, and 
   await open();
   await stage.waitFor("document.querySelectorAll('[data-risk-row]').length === 3");
 
-  // Nothing on the list is running work: open is not yet handled, mitigating is in hand (the still ring), accepted is held. The page
-  // has one primary action, and the accepted risk steps back while the others do not.
-  const spinning = "[...document.querySelectorAll('svg[data-ring-family=running]')].filter(ring => ring.dataset.mwState !== 'doing' && ring.checkVisibility()).length";
-  assert.equal(await stage.evaluate(spinning), 0);
-  assert.deepEqual(await stage.evaluate("[...document.querySelectorAll('.rk-group > .rk-h svg[data-mw-state]')].map(ring => ring.dataset.mwState)"), ["idle", "doing", "paused"]);
+  // Only the mitigating group spins, for as long as its risks are mitigated (the person's decision, 2026-12-18): open is not yet
+  // handled, accepted is held. The page has one primary action, and the accepted risk steps back while the others do not.
+  const spinning = "[...document.querySelectorAll('svg[data-ring-family=running]')].filter(ring => ring.checkVisibility()).map(ring => ring.dataset.mwState)";
+  assert.deepEqual(await stage.evaluate(spinning), ["running"]);
+  assert.deepEqual(await stage.evaluate("[...document.querySelectorAll('.rk-group > .rk-h svg[data-mw-state]')].map(ring => ring.dataset.mwState)"), ["idle", "running", "paused"]);
   assert.equal(await stage.evaluate("[...document.querySelectorAll('.mw-btn--primary')].filter(button => button.checkVisibility()).length"), 1);
   assert.deepEqual(await stage.evaluate("[...document.querySelectorAll('[data-risk-row]')].map(row => [row.dataset.riskId, row.hasAttribute('data-dimmed')])"),
     [["r-open", false], ["r-mitigating", false], ["r-accepted", true]]);

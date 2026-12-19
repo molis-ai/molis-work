@@ -145,7 +145,7 @@ export async function readIntegrationResults(platform: GitPlatform, workspaceId:
     return {
       operation_id: record.operation_id, review_id: record.review_id, source: detail?.source ?? null, outcome: record.outcome,
       files: record.document.shape === "file-changes" ? record.document.files.map(file => ({ path: file.path, before_text: file.before_text, after_text: file.after_text })) : [],
-      ...(record.failure_reason ? { failure_reason: record.failure_reason } : {}), requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at,
+      ...(record.failure ? { failure: record.failure } : {}), requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at,
     };
   });
 }

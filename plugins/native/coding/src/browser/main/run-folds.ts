@@ -19,7 +19,7 @@ function summaryOf(icon: string, label: string, truncated = false): HTMLElement 
 
 /**
  * The opening of a round Coding put together reads as the person's request; what Coding put around it (the digest of
- * earlier rounds, a continuation's facts) stays one click away. Which parts there are comes from the round's record, never
+ * earlier rounds, that it goes on from a stop) stays one click away. Which parts there are comes from the round's record, never
  * from finding the headings in the text (rounds.ts, decision 90). The files, folders and definitions named with @ are the
  * round's picks, each drawn as the material it is (`foldMaterial`).
  */

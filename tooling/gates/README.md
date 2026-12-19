@@ -40,6 +40,25 @@ Exit codes of `check-health-gates.mjs`: 0 passed, 1 a guardrail failed, 2 the co
 failure names the guardrail, the file and line, and what to do; there is never a number to raise. Changing a guardrail or
 CI is a red line: ask the user first (`AGENTS.md`, "协作").
 
+<a id="g1-g5"></a>
+
+## G1–G5: what keeps the unified partitions from coming apart
+
+[Decision 66](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-66) approved five gates against the retired plugin kinds, and
+decision 88 D13 keeps them merge-blocking. Each is held by a guardrail above or by a test on what the product really does, so there is no
+script of its own, no count and no baseline. A pull request runs the tests its change selects (`scripts/affected-tests.mjs`,
+decision 85), so each gate test is in the "改动后必跑" list of every package that can break it: G2 in each built-in plugin's README,
+G4 and G5 for publishing in `horizontal/placement`; a change to the Manifest contract, to storage or to the sync core selects the
+full suite. Anything else meets them in the nightly full run. Weakening one of these tests is weakening the gate: ask the user first.
+
+| Gate | What may not come back | Held by | CI job |
+| --- | --- | --- | --- |
+| G1 | Platform code or dictionaries that name a plugin | Health 3 (row 5) and the platform-to-plugin import rule of `pnpm boundary:check` (row 2) | `checks` |
+| G2 | A second kind of plugin: always on, personal, hidden, dual, cross-project, or a built-in that asks to run in the Home | `tests/security-invariants-plugin-installations.test.ts` (`UPP-19`, `RAC-386`, S-34): the Manifest parser refuses each retired field, and every built-in plugin's Manifest is checked (the official connector drivers sit in the Home software layer by decision D3, `specs/plugin-specials-demotion` P6). `tests/builtin-plugin-assembly-gate.test.ts` (`RAC-2650`) keeps the approved build-time exceptions empty and `packages/test-kit/tests/boundaries.test.mjs` the plugin module import allowlist; `project_plugin_exclusions` is judged in review | `security-invariants`, `checks` |
+| G3 | A plugin table that tells projects apart by `project_id` | `tests/security-invariants-partition-isolation.test.ts` (`UPP-05`): makes the tables every shipped plugin declares and reads their columns. Platform loops over partitions walk `listPartitions()`, never `listProjects()` or the `projects` directory, and no `project_rows` comes back; that half is judged in review | `security-invariants` |
+| G4 | An overview or a publication that wakes or opens projects it does not concern | `tests/call-budget.test.ts` (S-partition-wake-scope): 20 projects, 19 asleep, the same number of databases opened, no project opened, no instance or process started | `product-subset` |
+| G5 | A sync round that carries the access token or a path of this machine; a package under the platform's own identity | `tests/security-invariants-sync-outbound-scan.test.ts` (S-sync-outbound-no-secrets), `tests/security-invariants-person-settings.test.ts` (`UPP-15`) and the tests of [S-reserved-host-prefix](../../docs/system/security-invariants/S-reserved-host-prefix.md) | `security-invariants` |
+
 ## CI
 
 `.github/workflows/ci.yml`; the required check is still `Verify`, which needs every job below that is not skipped by a

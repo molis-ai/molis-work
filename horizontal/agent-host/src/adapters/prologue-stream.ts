@@ -499,6 +499,7 @@ export type ToolFailureRecords = Record<string, {
   reason?: AgentToolActivity["failure_reason"] | null;
   code?: string;
   kind?: AgentToolActivity["error_kind"];
+  fields?: AgentToolActivity["error_fields"];
 }>;
 
 /** Put each refusal on its unique failed call. Duplicate ids do not attest which event was refused. */
@@ -510,8 +511,9 @@ export function applyToolFailures(activity: AgentToolActivity[], records: ToolFa
   for (const [id, index] of slots) {
     if (index === null || activity[index]!.state !== "failed") continue;
     const { failure_reason, ...rest } = activity[index]!;
-    const { reason = failure_reason, code, kind } = records[id]!;
-    activity[index] = { ...rest, ...(code && { error_code: code }), ...(kind && { error_kind: kind }), ...(reason && { failure_reason: reason }) };
+    const { reason = failure_reason, code, kind, fields } = records[id]!;
+    activity[index] = { ...rest, ...(code && { error_code: code }), ...(kind && { error_kind: kind }), ...(fields?.length && { error_fields: fields }),
+      ...(reason && { failure_reason: reason }) };
   }
 }
 

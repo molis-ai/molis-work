@@ -14,6 +14,7 @@ import { escapeHtml, icon, installTextForTest } from "@molis-ai/molis-work-plugi
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { keepLibraryVersion, withLibraryBodies } from "./fixtures/library-versions.js";
 import { pagePack, pageText } from "./fixtures/page-text.js";
 import { shownDiff } from "./diff-browser.js";
 import { diffPageText } from "./fixtures/diff-page-text.js";
@@ -42,7 +43,7 @@ const source: PluginDefinition & { outputs?: PluginOutputsClient } = {
   async start(context) { assert.ok(context.services?.outputs); source.outputs = context.services.outputs; return { views: [] }; },
 };
 
-type Platform = { invoke<Output>(definition: typeof diffState, caller: Partial<ActionCallContext>): Promise<Output>; publish(text: string, workspaceId?: string): void; pinBefore(text: string): void };
+type Platform = { invoke<Output>(definition: typeof diffState, caller: Partial<ActionCallContext>): Promise<Output>; publish(text: string, workspaceId?: string): void; pinBefore(text: string): Promise<void> };
 
 async function withPlatform(run: (project: Platform) => Promise<void>) {
   const directory = mkdtempSync(join(tmpdir(), "companion-state-html-")), databasePath = join(directory, "project.db");
@@ -53,7 +54,9 @@ async function withPlatform(run: (project: Platform) => Promise<void>) {
   const platform = createPluginPlatform({ actions, db: store.db, project_id: DEMO_PROJECT_ID, actor_id: ACTOR, artifacts, processItems: new ProcessItemsModule(options),
     ui: new UiHost(), home: null, privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   try {
-    const report = await platform.start([{ definition: source }, { definition: registerHostCode(createDiffPlugin()) }]);
+    // Diff reads the 成果 bound to `before` through `services.artifacts.content`; without a Home, the test's store answers for the Host's reader.
+    const diff = createDiffPlugin();
+    const report = await platform.start([{ definition: source }, { definition: registerHostCode({ ...diff, start: context => diff.start(withLibraryBodies(context, directory)) }) }]);
     assert.deepEqual(report.failed, []); assert.deepEqual(report.blocked, []);
     platform.wiring.selectInputGroup(DIFF_PLUGIN_ID, "snapshots");
     platform.wiring.bind({ project_id: DEMO_PROJECT_ID, actor_id: ACTOR,
@@ -68,10 +71,11 @@ async function withPlatform(run: (project: Platform) => Promise<void>) {
         } finally { restore(); }
       },
       publish: (text, workspaceId) => { source.outputs!.publish({ port: "after", content: { kind: "inline", payload: snapshot(text, workspaceId) } }); },
-      pinBefore: text => {
-        const artifact = artifacts.commands.registerVersion({ ...pinnedArtifact("before"), project_id: DEMO_PROJECT_ID, actor_id: ACTOR, artifact_id: "before", version: 1, ...type,
+      // A 成果 keeps its body as a reference (batch 111-3b); the project database is outside a Home, so its directory keeps it.
+      pinBefore: async text => {
+        const { artifact } = await keepLibraryVersion(directory, artifacts, { ...pinnedArtifact("before"), project_id: DEMO_PROJECT_ID, actor_id: ACTOR, artifact_id: "before", version: 1, ...type,
           producer: { plugin_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93", binding_signature: "official-files-binding" },
-          content: { kind: "inline", payload: snapshot(text) } }).artifact;
+          payload: snapshot(text) });
         platform.wiring.bindArtifact({ target_plugin_id: DIFF_PLUGIN_ID, target_port: "before", actor_id: ACTOR, version_uuid: artifact.version_uuid });
       },
     });
@@ -96,7 +100,7 @@ test("PG062-01, PG062-02: Diff sends data and its browser shows the comparison i
       assert.equal(html, renderDiff({ labels: DIFF_LABELS, view: { ...diff.view, message }, primitives: diffPrimitives(locale) }));
       assert.match(html, /#icon-git-compare/);
     }
-    project.pinBefore("original <b>\n"); project.publish("changed <b>\n");
+    await project.pinBefore("original <b>\n"); project.publish("changed <b>\n");
     for (const locale of ["zh", "en"] as const) {
       const diff = await project.invoke<{ view: DiffView }>(diffState, { locale });
       assert.deepEqual(Object.keys(diff), ["view"]);
@@ -130,7 +134,7 @@ test("PG062-03: a model, a workflow or an MCP client reads the view alone, and i
   }
   await withPlatform(async project => {
     for (const phase of ["waiting", "ready"] as const) {
-      if (phase === "ready") { project.pinBefore("a\n"); project.publish("b\n"); }
+      if (phase === "ready") { await project.pinBefore("a\n"); project.publish("b\n"); }
       const { view } = await project.invoke<{ view: DiffView }>(diffState, { locale: "en" });
       const { display, ...facts } = view;
       assert.equal(facts.phase, phase);

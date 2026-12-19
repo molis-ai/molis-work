@@ -168,7 +168,7 @@ export async function readOperations(platform: GitPlatform, workspaceId: string,
     const own = meta[key], detail = details[key];
     return { operation_id: record.operation_id, review_id: record.review_id, tool: own?.tool ?? (isResolve(record) ? "git-resolve" : "git-operation"),
       summary_text: own?.action_text ?? record.document.action_text, outcome: record.outcome,
-      ...(record.outcome === "succeeded" && detail ? { detail_text: detail } : {}), ...(record.failure_reason ? { failure_reason: record.failure_reason } : {}),
+      ...(record.outcome === "succeeded" && detail ? { detail_text: detail } : {}), ...(record.failure ? { failure: record.failure } : {}),
       requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at };
   }) };
 }
@@ -188,7 +188,7 @@ export async function readIndexResults(platform: GitPlatform, workspaceId: strin
     const summary = indexResultKey(outcome, action, Boolean(record.reconciliation));
     return { workspace_id: workspaceId, operation_id: record.operation_id, outcome, summary,
       review: { review_id: record.review_id, action, paths: record.document.files.map(file => file.path), requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at,
-        ...(record.failure_reason ? { failure_reason: record.failure_reason } : {}), ...(record.reconciliation ? { reconciliation: { ...record.reconciliation } } : {}) } };
+        ...(record.failure ? { failure: record.failure } : {}), ...(record.reconciliation ? { reconciliation: { ...record.reconciliation } } : {}) } };
   }) };
 }
 

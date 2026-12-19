@@ -179,18 +179,21 @@ function valueText(role: FieldRole, value: unknown, words: (ref: unknown) => str
 /**
  * The text form of one object for an external Agent, a terminal or a notification (IUI §4.5): one line per key of its `text.lines`, written
  * `label：value` from the same values the drawn forms read, after a line saying when they were read if the owner gave them `stale`. A word
- * in the values (`activity`, `judgment`) is bound to the object's owner without throwing, so one under another owner's prefix or of a wrong
- * shape shows as unavailable (a-section §2.3); a field with no value is left out. `locale: null` asks for the owner's default language
- * (a-section §5.2). A `forbidden` or `deleted` object has no text: what to say instead is the caller's. Plain text, unescaped: never
- * interpolate it into HTML.
+ * in the values (`activity`, `judgment`) or the owner's word for a state (`status.map.<state>.label`) is bound to the object's owner
+ * without throwing, so one under another owner's prefix or of a wrong shape shows as unavailable (a-section §2.3); a field with no value
+ * is left out. `locale: null` asks for the owner's default language (a-section §5.2). A `forbidden` or `deleted` object has no text: what
+ * to say instead is the caller's. Plain text, unescaped: never interpolate it into HTML.
  */
 export function presentationText(object: OwnedPresentationObject, item: PresentationValueItem, locale: string | null): string {
   if (item.state === "forbidden" || item.state === "deleted") return "";
   const owner = sentTextOwner(object.owner, object.owner_prefix);
   const words = (ref: unknown) => say.text((isRecord(ref) && owner !== null ? tryOwnedTextRef(ref as TextRef, owner) : null) ?? UNAVAILABLE, { locale });
   const lines = (object.text?.lines ?? []).flatMap(key => {
-    const field = object.fields.find(entry => entry.key === key);
-    const shown = field ? valueText(field.role, item.values?.[key], words, locale) : null;
+    const field = object.fields.find(entry => entry.key === key), value = item.values?.[key];
+    // A state the owner gave its own word for reads as that word, as on the drawn forms (`status.map.<state>.label`).
+    const named = field?.role === "status" && typeof value === "string" && object.status && Object.hasOwn(object.status.map, value)
+      ? object.status.map[value]?.label : undefined;
+    const shown = field ? named !== undefined ? words(named) : valueText(field.role, value, words, locale) : null;
     if (!field || shown === null) return [];
     return [field.label ? words(field.label) + say.text({ owner: PLATFORM_TEXT_OWNER, key: "common.punctuation.label-separator" }, { locale }) + shown : shown];
   });

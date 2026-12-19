@@ -49,21 +49,24 @@ export const CODING_POLISH_STYLES = `
 .coding-prep:not([open]) > summary > svg:last-child, .coding-run-details:not([open]) > summary > svg:last-child { transform:rotate(-90deg); }
 .coding-prep[open] > .coding-prep-line { margin-bottom:8px; }
 .coding-prep-mark { --ring-size:13px; flex:none; display:inline-flex; align-items:center; }
-.coding-prep-text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.coding-prep-text { min-width:0; overflow-wrap:anywhere; }
 .coding-prep[data-attention=true] > .coding-prep-line { background:color-mix(in srgb,var(--amber) 12%,transparent); color:var(--ink); }
-.coding-prep > :is(.coding-env-checklist,.coding-round-materials) { width:100%; margin:0 0 8px; }
+.coding-prep > :not(summary) { width:100%; margin:0 0 8px; }
 @media (prefers-reduced-motion:reduce) { .coding-prep > summary > svg:last-child, .coding-run-details > summary > svg:last-child, .coding-run-more-toggle svg { transition:none; } }
 
 /* 6.3 An ended round is one line: how it ended, what it changed, and the one thing to do next. */
 .coding-run-card { padding:8px 12px; }
 .coding-run-card header { flex-wrap:wrap; row-gap:8px; min-width:0; min-height:28px; }
 .coding-run-card header strong { flex:none; }
-.coding-run-card header .coding-run-facts { flex:1 1 12ch; min-width:0; margin:0; overflow:hidden; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
-.coding-run-card header .coding-run-actions { flex:none; flex-wrap:nowrap; margin:0 0 0 auto; }
+.coding-run-card header .coding-run-facts { flex:1 1 24ch; min-width:0; margin:0; font-size:12px; overflow-wrap:anywhere; }
+.coding-run-facts [data-tone=failed] { color:var(--red); }
+.coding-run-facts [data-tone=unknown] { color:var(--amber); }
+.coding-run-card header .coding-run-actions { flex:none; flex-wrap:nowrap; max-width:100%; margin:0 0 0 auto; }
+@container molis-coding (max-width:360px) { .coding-run-card header .coding-run-actions { flex-wrap:wrap; justify-content:flex-end; } .coding-run-actions .mw-btn:not(.mw-btn--icon-only) > svg { display:none; } }
 .coding-run-facts .coding-change-counts { gap:4px; margin-left:2px; vertical-align:baseline; }
 .coding-run-card > .coding-run-reason { margin-left:28px; }
 .coding-run-more { margin:8px 0 0 28px; }
-.coding-run-more[hidden] { display:none; }
+.coding-run-more[hidden] { margin:0; }
 .coding-run-actions .coding-run-more-toggle { width:28px; min-width:28px; padding:0; justify-content:center; color:var(--muted); }
 .coding-run-more-toggle svg { transition:transform var(--dur-hover) var(--ease-quint); }
 .coding-run-more-toggle[aria-expanded=true] svg { transform:rotate(180deg); }
@@ -80,7 +83,7 @@ export const CODING_POLISH_STYLES = `
 .coding-head-more > summary::-webkit-details-marker { display:none; }
 .coding-head-more > summary svg { width:16px; height:16px; }
 .coding-head-more > .mw-menu { position:absolute; top:calc(100% + 4px); right:0; z-index:30; min-width:11rem; }
-.coding-results-count { display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; padding:0 4px; border-radius:999px; background:color-mix(in srgb,var(--ink) 8%,transparent); color:var(--ink); font-size:11px; font-variant-numeric:tabular-nums; }
+.coding-results-count { display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; padding:0 4px; border-radius:var(--r-tag); background:color-mix(in srgb,var(--ink) 8%,transparent); color:var(--ink); font-size:11px; font-variant-numeric:tabular-nums; }
 .coding-results-count[hidden] { display:none; }
 
 /* 6.5 Results: what changed comes first; the sections are the design system's segments; the run's own details fold at the foot. */
@@ -100,11 +103,7 @@ export const CODING_POLISH_STYLES = `
 .coding-run-details > summary::-webkit-details-marker { display:none; }
 .coding-run-details[open] > summary { margin-bottom:12px; }
 .coding-result .coding-run-details > summary h3 { color:var(--muted); font-size:12px; }
-
-/* 6.6 Task graph: nothing yet is the shared empty state, without the column heads of a table that has no rows. */
-
-.coding-board:has(.coding-board-empty) :is(.coding-board-columns,.coding-board-note) { display:none; }
-@media not ((hover:hover) and (pointer:fine)) { .coding-changed-file { min-height:44px; } .coding-head-more > summary { width:44px; height:44px; } }
+@media not ((hover:hover) and (pointer:fine)) { .coding-run-actions .mw-btn, .coding-run-actions .coding-run-more-toggle, .coding-run-more-actions .mw-btn { min-width:44px; height:auto; min-height:44px; } .coding-prep-line, .coding-activity > summary, .coding-tool > summary { min-height:44px; } .coding-changed-file { min-height:44px; } .coding-head-more > summary { width:44px; height:44px; } }
 /* 6.3 The reply reads across its column: prose to 76 characters (the frame's own panels stop at 52), code to the column's edge. */
 .mw-layout-primitives .mw-frame__panel .coding-turn p { max-width:76ch; }
 /* UIV-19: align Coding's conversation column with the window-centred bar input when the dialogue clears the directory. The left

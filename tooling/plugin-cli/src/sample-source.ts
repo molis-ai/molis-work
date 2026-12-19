@@ -26,6 +26,8 @@ export function samplePluginActions(pluginId: string): ActionDefinition[] {
   const define = (name: string, title: string, description: string, permissions: string[], output_schema: Record<string, unknown>, command = false, external = false, result_view?: ActionDefinition["action"]["result_view"]): ActionDefinition => ({
     capability_id: `${pluginId}.${name}`, operation: command ? "command" : "query", action: {
       ...(name === "results.read" || name === "results.publish" ? { owner_only: true } : {}),
+      // A fix waits for its bytes to be kept: the action that fixes is one that may wait (\`services.fixedVersions\`).
+      ...(name === "results.publish" ? { scheduling: "concurrent" as const } : {}),
       title, description, kind: command ? "operation" : "query", effect: command ? "local_write" : "read", scope: "project", audiences: external ? ["user", "workflow", "mcp"] : ["user"],
       permissions, subject_kinds: [], input_schema: { type: "object", properties: {} }, output_schema, ...(result_view ? { result_view } : {}),
     },
@@ -83,7 +85,12 @@ export default definePlugin({
     const services = context.services;
     if (!services?.storage || !services.actions) throw new Error("This sample requires the Molis Work application Host");
     const storage = services.storage;
-    const artifactId = context.install_id + ":sample-result";
+    // A result is one fixed version of the sample's counter: the plugin keeps it itself (\`services.fixedVersions\`), and the 成果库 lists it.
+    const counter = { object_kind: "counter", object_id: "sample" };
+    function fixedVersions() {
+      if (!services.fixedVersions) throw new Error("Saving a result requires a Molis Work Home partition");
+      return services.fixedVersions;
+    }
     const definition = name => manifest.actions.find(action => action.capability_id === manifest.plugin_uuid + "." + name);
     const healthAction = definition("health"), readAction = definition("results.read"), publishAction = definition("results.publish"), previewAction = definition("results.preview");
     function savedResult() {
@@ -93,25 +100,21 @@ export default definePlugin({
       if (!Number.isSafeInteger(saved?.count) || saved.count < 1 || typeof saved.version_uuid !== "string") throw new Error("Invalid saved result");
       return saved;
     }
-    function resultAt(version_uuid) {
-      const result = services.artifacts.read({ version_uuid });
+    async function resultAt(version_uuid) {
+      const fixed = fixedVersions(), result = fixed.get(version_uuid);
       if (!result) throw sampleErrors.result_missing("Published result could not be read", { key: "notes.error.result-missing" });
-      return { version_uuid: result.version_uuid, version: result.version, payload: result.payload };
+      return { version_uuid, version: result.ordinal, payload: await fixed.readJson(version_uuid, resultType.artifact_type_id) };
     }
-    function publishResult() {
+    async function publishResult() {
       const count = savedResult()?.count ?? 0;
       resultMachine.assert(count === 0 ? "empty" : "saved", "save");
-      const version = count + 1;
-      const { artifact } = services.artifacts.publish({
-        artifact_id: artifactId, version, artifact_type_id: resultType.artifact_type_id, schema_version: resultType.schema_version,
-        content: { kind: "inline", payload: { title: "Local sample result", sequence: version } },
-        // A 成果 says what it pins, what it is called and what its content is.
-        origin: { kind: "pinned", subject: { kind: "counter", id: "sample" }, revision: String(version) },
-        title: "Local sample result", media_type: "application/json",
-      });
-      // Publish first: if interrupted before this write, the same version/content can replay safely.
-      storage.set("saved-result", JSON.stringify({ count: version, version_uuid: artifact.version_uuid }));
-      return resultAt(artifact.version_uuid);
+      const sequence = count + 1, payload = { title: "Local sample result", sequence };
+      // The platform keeps the bytes first and the record second; the same content fixed again answers the version it already has.
+      const { version } = await fixedVersions().fix({ ...counter, artifact_type_id: resultType.artifact_type_id, schema_version: resultType.schema_version,
+        title: payload.title, content: { json: payload }, source_revision: String(sequence) });
+      // Fix first: if interrupted before this write, fixing the same content again answers the same version.
+      storage.set("saved-result", JSON.stringify({ count: sequence, version_uuid: version.version_uuid }));
+      return { version_uuid: version.version_uuid, version: version.ordinal, payload };
     }
     const provider = {
       type: "local-sample",
@@ -159,12 +162,12 @@ export default definePlugin({
           return entry;
         }),
         defineAction(healthAction, () => provider.health()).handler,
-        bindOwnerPluginAction(context, readAction, () => { const saved = savedResult(); return { count: saved?.count ?? 0, latest: saved ? resultAt(saved.version_uuid) : null }; }),
+        bindOwnerPluginAction(context, readAction, async () => { const saved = savedResult(); return { count: saved?.count ?? 0, latest: saved ? await resultAt(saved.version_uuid) : null }; }),
         bindOwnerPluginAction(context, publishAction, () => publishResult()),
-        // The owner's half of the preview the 成果库 and the side panel show: this plugin's own type, as text.
-        bindArtifactPreview(previewAction, resultType.artifact_type_id, artifact => ({
-          media_type: "text/markdown", text: "# " + artifact.payload.title + "\\n\\nResult " + artifact.payload.sequence + "\\n",
-        })),
+        // The owner's half of the preview the 成果库 and the side panel show: this plugin's own type, as text, read from the version it keeps.
+        bindArtifactPreview(previewAction, resultType.artifact_type_id, (_artifact, result) => ({
+          media_type: "text/markdown", text: "# " + result.title + "\\n\\nResult " + result.sequence + "\\n",
+        }), version_uuid => fixedVersions().readJson(version_uuid, resultType.artifact_type_id)),
       ],
     };
   },

@@ -13,6 +13,7 @@ import type { WorkspaceEntry } from "./mentions.js";
 import { startRound } from "./start-round.js";
 import { codingWakeLoop } from "./wake-loop.js";
 import { codingText } from "./words.js";
+import type { CodingSavedReport } from "./report.js";
 
 export type Capabilities = NonNullable<NonNullable<PluginStartContext["services"]>["actions"]>;
 
@@ -33,6 +34,8 @@ export interface CodingActivation {
   readonly writeChecks: ReturnType<typeof writeCheckCache>;
   readonly fileIndexes: InFlightCoalescer<{ entries: WorkspaceEntry[]; truncated: boolean }>;
   readonly environmentChecks: InFlightCoalescer<CodingEnvironmentReadiness | null>;
+  /** The save of a round's report under way, by session and round. */
+  readonly reports: InFlightCoalescer<CodingSavedReport>;
   /** The follower of each session's latest round, by session (start-round.ts). */
   readonly following: Map<string, PluginKeptJob>;
   /** The directory read under way and at most one queued behind it (coding.state), coalesced per caller without TTL caching. */
@@ -59,7 +62,7 @@ export function startCodingActivation(context: PluginStartContext, execution: Co
     record: (from, id) => from.sessions.get(projectId, id),
     startRound: (record, body, api, from, beforeWrite) => startRound(activation, record, body, api, from, beforeWrite) });
   const activation: CodingActivation = { context, execution, projectId, busy, summaries: summaryCache(), writeChecks: writeCheckCache(),
-    fileIndexes: createInFlightCoalescer(), environmentChecks: createInFlightCoalescer(), following: new Map(),
+    fileIndexes: createInFlightCoalescer(), environmentChecks: createInFlightCoalescer(), reports: createInFlightCoalescer(), following: new Map(),
     state: { coalescer: createInFlightCoalescer(), gates: { current: null, next: null }, running: null }, route: codingRouteEntry(context, execution, actions, failure), waits, subtasks: codingSubtaskFollow(context) };
   // The loops' job and the subagents' followers are kept while the activation starts, the one place outside a command they may be
   // kept from: a later `coding.state` read or subagent route only wakes them. Idle, they ask the Agent runtime nothing.

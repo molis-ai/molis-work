@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, installHostUiText, pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, AGENT_RUNTIME_CAPABILITIES, type AgentDraftTextRequest, type AgentDraftTextResult, type AgentRunView, type AgentRuntimeCapabilityMatrix, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -188,7 +188,7 @@ test("M26 follow-up: overview rows localize untitled sessions without leaking se
 
     // Inside a Host UI text locale scope, untitled sessions project their localized label (and delegated mark) instead of raw session_id.
     installHostUiText();
-    const words = registeredBuiltinText(codingManifest);
+    const words = pluginPackageText(codingManifest);
     assert.ok(words);
     await lib.sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "sess-zh", title: "", untitled: true, delegated: true, runtime_id: "prologue", at });
     await runWithLocale("zh", () => runWithRegisteredText(words, () => lib.sessions.setState(noEffect, DEMO_PROJECT_ID, "sess-zh", "running", at)));

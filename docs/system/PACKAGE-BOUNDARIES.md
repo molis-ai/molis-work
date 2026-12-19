@@ -280,7 +280,7 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 | `packages/contracts` | 基础 | 229 | 34,205 | `platform/ui.ts` 849 | 100 | 0 | 66 | 在用 | 深 | 待审 |
 | `packages/design-system` | 基础 | 124 | 16,361 | `styles/craft-finish.ts` 1,947 | 8 | 2 | 4 | 在用 | 深 | 已审 |
 | `packages/kernel` | 基础 | 21 | 4,073 | `action-service.ts` 1,256 | 2 | 2 | 1 | 在用 | 深 | 已审 |
-| `packages/plugin-runtime` | 基础 | 66 | 9,849 | `supervisor.ts` 679 | 1 | 2 | 2 | 在用 | 深 | 待审 |
+| `packages/plugin-runtime` | 基础 | 66 | 9,849 | `supervisor.ts` 679 | 2 | 2 | 2 | 在用 | 深 | 待审 |
 | `packages/plugin-sdk` | 基础 | 173 | 20,879 | `browser.ts` 447 | 19 | 1 | 57 | 在用 | 中 | 待审 |
 | `packages/storage` | 基础 | 40 | 4,941 | `adapters/file-secret-store.ts` 672 | 1 | 2 | 23 | 在用 | 中 | 已审 |
 | `packages/sync-journal` | 基础 | 8 | 918 | `replica.ts` 443 | 1 | 3 | 9 | 在用 | 中 | 待审 |

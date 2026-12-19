@@ -8,7 +8,7 @@ import type { TestContext } from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { installHostUiText, pluginImageNamespace, registeredBuiltinText, withConnectorConnections, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, openProjectVersionStores, partitionPluginScope, startPartitionPluginInstance, type PartitionPluginInstance, type PartitionPluginScope, recordInstallConsent, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pluginImageNamespace, pluginPackageText, withConnectorConnections, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, openProjectVersionStores, partitionPluginScope, startPartitionPluginInstance, type PartitionPluginInstance, type PartitionPluginScope, recordInstallConsent, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActions } from "./plugin-actions.js";
@@ -65,7 +65,7 @@ export async function imageRuntimeFixture(t: TestContext, options: {
         // The person's agreement on the install sheet to the held services Images declares (sending out), kept in the permission service.
         const permissions = inferenceOwner?.permissions?.service;
         if (permissions) await recordInstallConsent(permissions, imagesManifest, id, { principal: { kind: "human", entry: "workbench" }, project_id: id });
-        const instance = await startPartitionPluginInstance(ports, scope, [{ ...preinstalledEntry(installs.db, definition), localePacks: () => registeredBuiltinText(imagesManifest) }], installs.db);
+        const instance = await startPartitionPluginInstance(ports, scope, [{ ...preinstalledEntry(installs.db, definition), localePacks: () => pluginPackageText(imagesManifest) }], installs.db);
         if (inferenceOwner) beside.push(runsOutsideSupervisors(inferenceOwner, id, instance.platform.runtime));
         return { store, registry: actions.registry, instance, scope };
       })();

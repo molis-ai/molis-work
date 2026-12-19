@@ -76,6 +76,13 @@ test("RAC-192 a built-in definition whose Manifest declares no Agent ships no Ag
   }
 });
 
+test("129-6 only the Host's reader of the release list marks a Manifest as already checked: the Runtime's public entry does not offer it", async () => {
+  const runtime: Record<string, unknown> = await import("@molis-ai/molis-work-plugin-runtime");
+  assert.equal("freezeReleaseManifest" in runtime, false);
+  const door = await import("@molis-ai/molis-work-plugin-runtime/release-manifest");
+  assert.equal(typeof door.freezeReleaseManifest, "function");
+});
+
 /** A row as a damaged or forged table could hold it, with no Manifest digest at all (the type requires one). */
 const withoutManifestDigest = (row: { plugin_id: string; package_digest?: string }) => row as Parameters<typeof isPreinstalledRecord>[0];
 
@@ -114,6 +121,17 @@ test("129-6 an installation's package is found one way: a listed (UUID, digest) 
     const { package_source: _release, ...own } = other;
     assert.throws(() => installedPackage(own, { home }), (error: { code?: string; text_key?: string }) =>
       error.code === "plugin.package_missing" && error.text_key === "workbench.plugin-package.error.missing");
+    // S-75: the listed bytes are that listed package only for its own UUID and Manifest. A row naming them under another Manifest digest or
+    // another UUID runs nothing, whoever installed it, never the listed package and never a Home copy.
+    const [, second] = projectRuntimeDeclarations();
+    const listedBytes = { plugin_id: entry!.plugin_uuid, package_digest: entry!.package_digest, manifest_digest: entry!.manifest_digest };
+    for (const row of [{ ...listedBytes, manifest_digest: "0".repeat(64) }, { ...listedBytes, plugin_id: second!.plugin_uuid, manifest_digest: second!.manifest_digest }]) {
+      for (const source of [{ package_source: "release" as const }, {}]) {
+        const invalid = (error: { code?: string; text_key?: string }) => error.code === "plugin.package_invalid" && error.text_key === "common.error.invalid";
+        assert.throws(() => installedPackage({ ...row, ...source }, { home }), invalid, JSON.stringify(row));
+        assert.throws(() => new PluginPackageStore(home).installed({ ...row, ...source }), invalid, JSON.stringify(row));
+      }
+    }
     assert.throws(() => new PluginPackageStore(home).keptText(entry!.plugin_uuid, entry!.package_digest), (error: { code?: string; text_key?: string }) =>
       error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-package.error.built-in");
     assert.throws(() => new PluginPackageStore(home).discard(entry!.plugin_uuid, entry!.package_digest), (error: { code?: string }) => error.code === "plugin.package_invalid");

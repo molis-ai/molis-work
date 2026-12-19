@@ -5,7 +5,7 @@ import test, { type TestContext } from "node:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { captureHostLog, type HostLogEntry, hostCompleteText, homeAgentDefinitions, LOCALE_COOKIE, installHostUiText, openPartitionPluginDatabase, partitionPluginScope, registeredBuiltinText, runWithLocale, runWithRegisteredText, textModelAvailability } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry, hostCompleteText, homeAgentDefinitions, LOCALE_COOKIE, installHostUiText, openPartitionPluginDatabase, partitionPluginScope, pluginPackageText, runWithLocale, runWithRegisteredText, textModelAvailability } from "@molis-ai/molis-work-app-local-host";
 import { IssueStore, IssueCaptures, ISSUES_PLUGIN_ID,
   createIssuesPlugin, issueActionHandlers, issuesActions, issuesManifest, issuesSkills, ISSUE_BODY_BYTES, type Issue, type IssueListResult } from "@molis-ai/molis-work-plugin-issues";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -24,7 +24,7 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 const caller: ActionExecutionContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["issues:read", "issues:write", "model:invoke"], beforeEffect: async () => {} };
 installHostUiText();
 const issueText = <T>(locale: "zh" | "en" | "ja", run: () => T): T => {
-  const reader = registeredBuiltinText(issuesManifest);
+  const reader = pluginPackageText(issuesManifest);
   assert.ok(reader, "Issue's actual package owns the question");
   return runWithLocale(locale, () => runWithRegisteredText(reader, run));
 };
@@ -379,7 +379,7 @@ test("B8 the Host rejects malformed naming replies and surrounding prose; both n
   const space = await f.personal([builtinPluginUuid("issues")]);
   const base = `/projects/${space.project_id}/api/plugins/${ISSUES_PLUGIN_ID}`;
   const post = (path: string, body: unknown) => f.request(`${base}/${path}`, { method: "POST", headers: { cookie: `${LOCALE_COOKIE}=en` }, body });
-  const explanation = registeredBuiltinText(issuesManifest)!.pack("en")!.messages["issues.naming.incomplete-answer"];
+  const explanation = pluginPackageText(issuesManifest)!.pack("en")!.messages["issues.naming.incomplete-answer"];
   assert.ok(explanation);
   const logs: HostLogEntry[] = [];
   t.after(captureHostLog(logs));

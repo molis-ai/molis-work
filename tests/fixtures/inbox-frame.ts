@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { inboxStageBody } from "../../plugins/native/inbox/dist/browser/workbench.js";
 import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
-import { registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import { ownerStageFacts, type MolisWorkWebView } from "../workbench-renderer-fixture.js";
 
 const id = builtinPluginUuid("inbox");
-export const withInboxText = <T>(run: () => T) => runWithLocale("zh", () => runWithRegisteredText(registeredBuiltinText(inboxManifest)!, run));
+export const withInboxText = <T>(run: () => T) => runWithLocale("zh", () => runWithRegisteredText(pluginPackageText(inboxManifest)!, run));
 const draw = (page: { data?: unknown }, prefix: string) =>
   withInboxText(() => inboxStageBody(page, prefix, "zh"));
 

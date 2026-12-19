@@ -10,9 +10,13 @@ import nodeTest from "node:test";
 import type { PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, ensureProjectPlugins, mergePluginDirectories, openProjectVersionStores, projectPluginPlatform, projectPluginPlatforms, registeredBuiltinText,
-  releaseProjectPlugins, runningPluginDirectory, runWithLocale, runWithRegisteredText, seedDemoBoard, BUILTIN_PLUGIN_IDS,
+  DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, ensureProjectPlugins, mergePluginDirectories, openProjectVersionStores, projectPluginPlatform, projectPluginPlatforms, pluginPackageText,
+  installHostUiText, pagePluginDirectory, PREINSTALLED_LIST, releaseProjectPlugins, runningPluginDirectory, runWithLocale, runWithRegisteredText, seedDemoBoard, BUILTIN_PLUGIN_IDS,
 } from "@molis-ai/molis-work-app-local-host";
+import { keptPluginDeclarations } from "../apps/local-host/dist/plugin-directory.js";
+import { ownerUnavailableCard } from "../apps/local-host/dist/web-owner-unavailable.js";
+import { homeSqlitePath, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { writeFileSync } from "node:fs";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import {
   BUILTIN_PLUGIN_CATALOG, builtinPluginDirectory, clientPluginDirectory, hostSurfaceDirectory,
@@ -26,6 +30,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 import { buildMolisWorkWebView } from "./fixtures/web-view.js";
 import { renderGoalDocumentFragment, renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { homeWithWordedPackage, listedWord, WORDED_LOCALES } from "./fixtures/worded-installations.js";
 
 /**
  * A station whose blank `create` is one of 「从目标新建…」's kinds and, with `start`, the home's starting point too: what a view's `creates`
@@ -77,7 +82,7 @@ async function withGoal<T>(directory: readonly PluginDirectoryEntry[], run: (ren
     store = new LocalProjectDatabase(databasePath);
     const goals = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("goals"));
     assert.ok(goals);
-    const words = registeredBuiltinText(goals.manifest);
+    const words = pluginPackageText(goals.manifest);
     assert.ok(words);
     const db = store;
     const base = runWithRegisteredText(words, () => buildMolisWorkWebView(db, new GoalProjectApplication(db), { databasePath, projectId: DEMO_PROJECT_ID, demo: true }));
@@ -461,4 +466,42 @@ test("RAC-707 U1 a stage tab falls back to the first navigator's icon and still 
 // Characters is the Host's Settings › 角色, not a plugin with a tab of its own.
 test("Characters has no tab in the client directory", () => {
   assert.equal(clientPluginDirectory(builtinPluginDirectory()).find(entry => entry.id === "characters"), undefined);
+});
+
+// 129-6 ③: the market and the directory ask one question of every plugin — which package does its installation run — and read its
+// words there, whether the release preinstalled it or a person installed it (decision 97: words belong to their owner).
+nodeTest("129-6 the market reads a preinstalled plugin and an installed package alike, release order first, then by install time", async t => {
+  installHostUiText();
+  const fixture = await homeWithWordedPackage(t);
+  const todo = PREINSTALLED_LIST.find(entry => entry.plugin_uuid === builtinPluginUuid("todo"))!;
+  const kept = keptPluginDeclarations(fixture.home);
+  for (const locale of WORDED_LOCALES) {
+    const directory = runWithLocale(locale, () => pagePluginDirectory(fixture.home));
+    for (const [manifest, expected] of [[todo.manifest, listedWord(todo.manifest, locale, "todo.directory.name")], [fixture.manifest, fixture.word(locale, "worded.name")]] as const) {
+      assert.equal(directory.find(entry => entry.plugin_id === manifest.plugin_uuid)?.name, expected, `${locale}: ${manifest.plugin_uuid} in the market`);
+      const declaration = kept(manifest.plugin_uuid);
+      assert.equal(declaration?.manifest.plugin_uuid, manifest.plugin_uuid);
+      assert.equal(declaration?.text?.pack(locale)?.messages[(manifest.name_text as { key: string }).key], expected, `${locale}: ${manifest.plugin_uuid} kept words`);
+    }
+  }
+  const order = pagePluginDirectory(fixture.home).map(entry => entry.plugin_id);
+  const listed = order.filter(id => PREINSTALLED_LIST.some(entry => entry.plugin_uuid === id));
+  assert.deepEqual(listed, PREINSTALLED_LIST.map(entry => entry.plugin_uuid).filter(id => listed.includes(id)), "the release's plugins in its list's order");
+  assert.ok(order.indexOf(fixture.manifest.plugin_uuid) > order.indexOf(listed.at(-1)!), "a plugin a person installed comes after them");
+});
+
+nodeTest("129-6 a plugin whose store cannot be opened is named alike, preinstalled or installed; with the ledger unreadable, a plugin, never its UUID", async t => {
+  installHostUiText();
+  const fixture = await homeWithWordedPackage(t);
+  const todo = PREINSTALLED_LIST.find(entry => entry.plugin_uuid === builtinPluginUuid("todo"))!.manifest;
+  const card = (pluginId: string) => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: pluginId }, project_id: null, reason: "structure_mismatch", diagnostic_id: "D-0000" }, null, "/", fixture.home).title;
+  for (const locale of WORDED_LOCALES) {
+    assert.equal(runWithLocale(locale, () => card(todo.plugin_uuid)), listedWord(todo, locale, "todo.directory.name"), locale);
+    assert.equal(runWithLocale(locale, () => card(fixture.manifest.plugin_uuid)), fixture.word(locale, "worded.name"), locale);
+  }
+  releaseHeldHomeSqlite(fixture.home);
+  writeFileSync(homeSqlitePath(fixture.home, "home"), "not a database");
+  const generic = runWithLocale("en", () => [card(todo.plugin_uuid), card(fixture.manifest.plugin_uuid)]);
+  assert.equal(generic[0], generic[1], "the same word for both");
+  assert.ok(!generic.some(title => title.includes(todo.plugin_uuid) || title.includes(fixture.manifest.plugin_uuid)), "never a UUID");
 });

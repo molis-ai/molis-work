@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, runWithLocale, registeredBuiltinText, runWithRegisteredText, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, runWithLocale, pluginPackageText, runWithRegisteredText, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { HISTORY_DIGEST_MARKER, codingManifest, codingRouteActions } from "@molis-ai/molis-work-plugin-coding";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { agentHostCapabilities as agent, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -71,7 +71,7 @@ test("PG062-05, PG062-06: Coding sends the original words over HTTP and draws sa
   };
   try {
     // PG062-05: a digest opening is already shown on its own.
-    const wordsForPage = registeredBuiltinText(codingManifest)!;
+    const wordsForPage = pluginPackageText(codingManifest)!;
     const page = await read<ReadBody>("");
     const [opening, asked, answered] = page.runs.find(entry => entry.ref.run_id === "talk")!.turns!;
     assert.ok(page.runs.every(run => run.turns?.every(turn => turn.html === undefined)));

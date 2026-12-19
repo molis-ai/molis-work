@@ -11,7 +11,7 @@ import { agentDeclarationsFor, agentDefinitionsFor, agentRegistration, assertIns
 import { notRunning } from "./agent-definitions/agent-declarations.js";
 import { builtinRegistrations } from "./agent-definitions/builtin-agents.js";
 import type { PluginPlatformHome } from "./home-side.js";
-import { registeredBuiltinText } from "./ui-text-provider.js";
+import { pluginPackageText } from "./ui-text-provider.js";
 import { installedLocalePacks } from "./installed-code-definition.js";
 import { bindAgentDisplayWords } from "./agent-definitions/display-words.js";
 
@@ -179,7 +179,7 @@ export function pluginAgentRegistration(definition: PluginDefinition, source: Ag
   const registration: AgentDefinitionRegistration = { ...agentRegistration(owner, source, agent, prompts),
     ...(methods.length ? { methods } : {}), ...(notes.length ? { notes } : {}) };
   assertInstructionRoles(registration);
-  const reader = installedLocalePacks(definition) ?? registeredBuiltinText(definitionOrigin(definition).manifest);
+  const reader = installedLocalePacks(definition) ?? pluginPackageText(definitionOrigin(definition).manifest);
   return reader ? bindAgentDisplayWords(registration, reader) : registration;
 }
 

@@ -1,5 +1,5 @@
 import { settingsFrameInitial } from "./fixtures/plugin-settings-frame.js";
-import { registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
 import { loadCodingClient } from "./coding-page.js";
@@ -129,7 +129,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     assert.match(settingsPage, /data-plugin-slot="workbench\.settings"/, 'plugin settings render inside an opaque srcdoc settings slot');
     const initial = settingsFrameInitial(settingsPage);
     assert.doesNotMatch(settingsPage, /<form[^>]*data-mcp-config/);
-    const settingsHtml = runWithLocale("zh", () => runWithRegisteredText(registeredBuiltinText(codingManifest)!, () => renderCodingSettings(initial)));
+    const settingsHtml = runWithLocale("zh", () => runWithRegisteredText(pluginPackageText(codingManifest)!, () => renderCodingSettings(initial)));
     assert.match(settingsHtml, /data-coding-settings/);
     for (const runtime of state.body.runtimes) assert.ok(settingsHtml.includes(runtime.display_name));
     assert.match(settingsHtml, /只读子任务协作/);

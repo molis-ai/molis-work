@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import type { ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { drawChange, drawIntegration, type ChangeData } from "../../plugins/native/coding/dist/browser/change-view.js";
 
 function page<T>(locale: ActionLocale, draw: () => T) {
-  return runWithLocale(locale, () => runWithRegisteredText(registeredBuiltinText(codingManifest)!, draw));
+  return runWithLocale(locale, () => runWithRegisteredText(pluginPackageText(codingManifest)!, draw));
 }
 
 /** Exercise the page renderer on a real action response, keeping the wire data distinct. */

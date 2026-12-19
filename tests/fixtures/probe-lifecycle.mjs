@@ -14,7 +14,7 @@ import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-s
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createDesktopWebCore, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { withConnectorConnections, bindPersonalSpaceAuthority, discoverRuntimeSyncCollections, homeAgentDefinitions, homeIntegrationRegistry, existingPartitionPluginHost, MolisWorkLocalHost, molisWorkHostProjectReference,
-  installDatabaseOf, pluginInstallRecords, pluginPackageExport, projectArtifactDeclaration, runningPluginDirectory, runningPluginPlatform, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+  installDatabaseOf, pluginInstallRecords, pluginPackageExport, projectArtifactDeclaration, readArtifactDisplayFor, runningPluginDirectory, runningPluginPlatform, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 
 const [mode, scratch, saved] = process.argv.slice(2);
 const home = join(scratch, mode);
@@ -315,6 +315,12 @@ async function walk() {
     const artifact = runtime.artifacts.query.getArtifactVersion(projectId, { version_uuid: restart.version_uuid });
     return projectArtifactDeclaration(runtime.store.db, artifact)?.title ?? null;
   });
+  // What a page names the note's type and maker by while the plugin is switched off here (129-6 ③): its installation's package's words.
+  const artifactWords = () => host.withProject(ref, runtime => runWithLocale("en", async () => {
+    const artifact = runtime.artifacts.query.getArtifactVersion(projectId, { version_uuid: restart.version_uuid });
+    const words = (await readArtifactDisplayFor({ store: runtime.store, localHost: host, hostReference: ref, homeDirectory: home })([artifact]))(artifact);
+    return words ? { title: words.title ?? null, plugin: words.pluginTitle ?? null } : null;
+  }));
   const after = await request(notes);
   const restarted = await list();
   assert.deepEqual(restarted.notes, after.body.notes);
@@ -328,6 +334,7 @@ async function walk() {
   assert.equal(registry.integration("probe-source"), undefined);
   assert.equal(registry.webSearchProviders(projectId).some(item => item.id === "probe"), false);
   out.disabled = { ...await visible(), state: (await installation()).state, type: await artifactType() };
+  out.display_off = await artifactWords();
   out.reenable = (await membership("POST")).status;
   out.serviceAgain = await serviceCalls(registry, projectId);
   out.reenabled = { notes: titles((await request(notes)).body), state: (await installation()).state };

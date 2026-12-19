@@ -9,8 +9,8 @@ import { currentCallId, newCallId, withCallId } from "@molis-ai/molis-work-kerne
 import { installIdentity, registerPluginOffHere, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { installedLocalePacks } from "./installed-code-definition.js";
 import { sweepHomeExtensionHosts } from "./extension-host/home-extension-host.js";
-import { hasStoredPackage, isAvailableInstallState } from "./installed-release.js";
-import { manifestWordResolver, registeredBuiltinText } from "./ui-text-provider.js";
+import { hasPackage, isAvailableInstallState } from "./installed-release.js";
+import { manifestWordResolver, pluginPackageText } from "./ui-text-provider.js";
 import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
 import { everyShippedPluginWithoutCatalog } from "./home-side.js";
@@ -367,7 +367,7 @@ export class PartitionPluginHost {
     if (!definition.manifest.sync?.collections.some(collection => servesSyncCollection(collection, "passive"))) return null;
     const installId = installIdentity(definition.manifest);
     return { definition, installId, preparePartitionSync: entry.preparePartitionSync,
-      readLocalePacks: () => entry.localePacks?.(definition) ?? installedLocalePacks(definition) ?? registeredBuiltinText(definition.manifest),
+      readLocalePacks: () => entry.localePacks?.(definition) ?? installedLocalePacks(definition) ?? pluginPackageText(definition.manifest, this.home),
       record: () => this.closed ? null : pluginInstallRecords(this.installDatabase()).get(installId) };
   }
 
@@ -388,7 +388,7 @@ export class PartitionPluginHost {
   /** The Manifest of a plugin this Host runs per partition, as its installation declares it. */
   manifestOf(pluginId: string): PluginPlatformEntry["definition"]["manifest"] | undefined {
     const declaration = pluginReachDirectory(this.home).get(pluginId);
-    if (declaration?.manifest || hasStoredPackage(declaration?.record)) return declaration?.manifest;
+    if (declaration?.manifest || hasPackage(declaration?.record)) return declaration?.manifest;
     // A fixture's first partition can write an installation row without a packaged Manifest.
     return this.fixtureManifest(pluginId);
   }

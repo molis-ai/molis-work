@@ -11,7 +11,7 @@ import type { KitSource } from "@molis-ai/molis-work-contracts/platform/kit-repo
 import type { PluginHostLifecycle } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextReader, pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
-import { directoryWordResolver, registeredInstallationText } from "./ui-text-provider.js";
+import { directoryWordResolver, installationText } from "./ui-text-provider.js";
 import { hasStoredPackage, isPersonalSkillPack, sameInstalledRelease } from "./installed-release.js";
 import { activationMatchesInstallation } from "./installed-stage-identity.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
@@ -41,8 +41,7 @@ function currentInstallation(record: PluginInstanceRecord, current: () => Plugin
 }
 
 /**
- * The words of an installation: its running instance's, else, for a part this build ships, its registered language files when the
- * installed declaration is the build's (`registeredInstallationText`). Since 109-3 no Home host runs a hosted surface such as Shelf, and a
+ * The words of an installation: its running instance's, else the package its row runs (`installationText`), the same for every plugin. A
  * partition may list its installation without running it there, so a running instance alone would leave its name and summary unread.
  */
 function currentWords(record: PluginInstanceRecord, supervisors: readonly (PluginHostLifecycle | undefined)[], home?: string): PluginTextReader | null {
@@ -50,7 +49,7 @@ function currentWords(record: PluginInstanceRecord, supervisors: readonly (Plugi
     const source = supervisor?.activeInstance?.(record.plugin_id)?.source?.();
     if (source && activationMatchesInstallation(record, source)) return pluginTextReader(source.activation);
   }
-  return registeredInstallationText(record, home);
+  return installationText(record, home);
 }
 
 /**

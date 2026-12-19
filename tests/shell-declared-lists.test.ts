@@ -10,7 +10,7 @@ import type { SettingsPageModel } from "@molis-ai/molis-work-contracts/platform/
 import { BUILTIN_PLUGIN_CATALOG, CLIENT_SCRIPT, HOST_FRAMED_SURFACES, builtinPluginDirectory, clientPluginDirectory, extendPluginIds, findPluginSettingsNavItem, pluginFrameDeclarations, renderPlatformSettingsContribution, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { manifestSettingsViews } from "@molis-ai/molis-work-app-workbench";
-import { registeredBuiltinText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { pluginPackageText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { pluginSettingsContext } from "../apps/local-host/dist/plugin-settings-context.js";
 import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
 import { SHELF_SETTINGS_UI_CONTRIBUTION_ID, renderShelfSettings } from "@molis-ai/molis-work-module-shelf/surface";
@@ -87,7 +87,7 @@ test("RAC-698 the Shelf and Coding settings pages come out as before when drawn 
   assert.equal(shelf, renderShelfSettings({ settings, ai: undefined, storage_path: "/tmp/shelf-root", primitives }));
   const [view] = manifestSettingsViews(codingManifest);
   const projects = context.projects.map(item => ({ project_id: item.project_id, display_name: item.name }));
-  const display = runWithLocale("zh", () => pluginSettingsContext(codingManifest, view!, registeredBuiltinText(codingManifest), projects, projects[0]!, context.runtimes));
+  const display = runWithLocale("zh", () => pluginSettingsContext(codingManifest, view!, pluginPackageText(codingManifest), projects, projects[0]!, context.runtimes));
   const coding = renderCodingSettings({ settings: display });
   assert.ok(coding.includes("运行时 r-read"));
   assert.match(coding, /data-coding-settings/);

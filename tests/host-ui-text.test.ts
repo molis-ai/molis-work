@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiPageContribution, UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
-import { PLATFORM_PLUGIN_REGISTRATIONS, registeredBuiltinText, DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, seedDemoBoard, captureHostLog, hostTextProblems, type HostLogEntry, installHostUiText, runBackgroundWork, runDevelopmentText, runWithLocale, runWithPluginText } from "@molis-ai/molis-work-app-local-host";
+import { PLATFORM_PLUGIN_REGISTRATIONS, PREINSTALLED_LIST, pluginPackageText, DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, seedDemoBoard, captureHostLog, hostTextProblems, type HostLogEntry, installHostUiText, runBackgroundWork, runDevelopmentText, runWithLocale, runWithPluginText } from "@molis-ai/molis-work-app-local-host";
 import { pluginTextReader, registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { MemoryPluginRuntimeRepository, PluginRuntime, definitionOrigin, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
@@ -14,6 +14,8 @@ import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { format, say, sentTextOwner, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { homeWithWordedPackage, listedWord, WORDED_LOCALES } from "./fixtures/worded-installations.js";
 
 // The Host's text context (specs/font-and-skin-system/a-section-contract.md §5.2, §8.3): the words a session registers and takes back, the language a
 // scope gives and takes back when it ends, and one context for every Host a process opens.
@@ -30,7 +32,7 @@ const PROBE = "workbench";
 test("the Host can read every declared language from the build and never lends it to a different declaration", () => {
   for (const { manifest } of PLATFORM_PLUGIN_REGISTRATIONS) {
     if (!manifest.ui.locales) continue;
-    const reader = registeredBuiltinText(manifest);
+    const reader = pluginPackageText(manifest);
     assert.ok(reader, manifest.plugin_uuid);
     for (const tag of manifest.ui.locales.available) {
       const words = reader.pack(tag);
@@ -38,7 +40,20 @@ test("the Host can read every declared language from the build and never lends i
       assert.equal(words.locale, tag);
       assert.equal(words.owner, manifest.plugin_uuid);
     }
-    assert.equal(registeredBuiltinText({ ...manifest, name: manifest.name + " (replacement)" }), null);
+    assert.equal(pluginPackageText({ ...manifest, name: manifest.name + " (replacement)" }), null);
+  }
+});
+
+// 129-6 ③: one way to a plugin's words, whoever made it: the package its installation runs, read for the Manifest that installation has.
+test("129-6 a preinstalled plugin and an installed package give their words the same way, and only for their own Manifest", async t => {
+  const fixture = await homeWithWordedPackage(t);
+  const todo = PREINSTALLED_LIST.find(entry => entry.plugin_uuid === builtinPluginUuid("todo"))!.manifest;
+  for (const [manifest, key, word] of [[todo, "todo.directory.name", (locale: string) => listedWord(todo, locale, "todo.directory.name")],
+    [fixture.manifest, "worded.name", (locale: typeof WORDED_LOCALES[number]) => fixture.word(locale, "worded.name")]] as const) {
+    const reader = pluginPackageText(manifest, fixture.home);
+    assert.ok(reader, manifest.plugin_uuid);
+    for (const locale of WORDED_LOCALES) assert.equal(reader.pack(locale)?.messages[key], word(locale), `${manifest.plugin_uuid} ${locale}`);
+    assert.equal(pluginPackageText({ ...manifest, name: manifest.name + " (replacement)" }, fixture.home), null, "a Manifest that merely claims the UUID has none");
   }
 });
 

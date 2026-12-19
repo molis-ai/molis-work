@@ -22,7 +22,7 @@ import {
 import { startService, tokenCard } from "./fixtures/integration-plugins.js";
 import { feedManifest, FEED_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-work-plugin-feed";
 import { renderFeedWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
-import { DEMO_PROJECT_ID, PLATFORM_PLUGIN_REGISTRATIONS, LocalProjectDatabase, liveHostJudgmentRuleAuthoringCatalog, registeredBuiltinText, runWithLocale, runWithRegisteredText, seedDemoBoard, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, PLATFORM_PLUGIN_REGISTRATIONS, LocalProjectDatabase, liveHostJudgmentRuleAuthoringCatalog, pluginPackageText, runWithLocale, runWithRegisteredText, seedDemoBoard, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { connectorAccountActions, readConnectorAccount } from "../apps/local-host/dist/connectors/actions.js";
@@ -461,7 +461,7 @@ test("the next step names the plugin that takes the account's sources by its cur
 });
 
 test("Feed add-source panel sends GitHub and Gmail to project-scoped Connectors", () => {
-  const words = registeredBuiltinText(feedManifest);
+  const words = pluginPackageText(feedManifest);
   assert.ok(words);
   const panel = runWithLocale("zh", () => runWithRegisteredText(words, () => renderFeedWorkbench({
       route_prefix: "/projects/project-test",

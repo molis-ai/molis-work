@@ -1,12 +1,12 @@
 import { renderRadioGroup, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { SHIPPED_WORKBENCH_PARTS } from "./host-surfaces.js";
+import { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 import { readFileSync } from "node:fs";
 import type { MolisWorkOnboardingRenderOptions, OnboardingRenderPrimitives, SceneSettingOwner } from "./onboarding-renderer.js";
 import { CONTROL_CLIENT_SCRIPT } from "./scripts/control.js";
 
 /**
- * The preview may switch settings without navigating. Only load the labels each settings owner declares: a built-in's from the catalog,
- * an installed package's from its own language files (`options.settingOwners`), so every owner's setting is named alike.
+ * The preview may switch settings without navigating. Only load the labels each settings owner declares: a platform part's from its own
+ * files, every plugin's from its installed package's language files (`options.settingOwners`), so every owner's setting is named alike.
  */
 function sceneSettingText(owners: readonly SceneSettingOwner[]) {
   return owners.flatMap(({ manifest, packs: all }) => {
@@ -34,7 +34,7 @@ export function renderSceneOnboardingContent(options: MolisWorkOnboardingRenderO
     <p class="cx-error ob-error" data-scene-error role="alert" hidden></p>
     <aside data-scene-aside aria-label="${t("workbench.scene.all")}"></aside></section></div></div></div></main>`;
   const start = `<a class="mw-btn mw-btn--ghost arrival-back" href="${p.escapeHtml(exit)}">${p.icon("back")}${t("common.control.back")}</a>`;
-  const shipped = SHIPPED_WORKBENCH_PARTS.flatMap(({ manifest }) =>
+  const shipped = HOST_FRAMED_SURFACES.flatMap(({ manifest }) =>
     manifest.settings_entries?.entries.length ? [{ manifest, packs: p.catalogTextPacks(manifest) }] : []);
   return { ownerText: sceneSettingText([...shipped, ...(options.settingOwners ?? [])]), title: title + " · Molis Work", stage, start,
     scripts: SCENE_ONBOARDING_CLIENT };

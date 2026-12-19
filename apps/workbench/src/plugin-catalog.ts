@@ -265,7 +265,7 @@ export function pluginStageSummaries(directory: PluginDirectory = builtinPluginD
     ? [[entry.plugin_id, { plugin_id: entry.plugin_id, summary: entry.summary }]] : []));
 }
 
-/** The rail and island titles of a directory's plugins; the Host passes its own (`builtinMarketDirectory`), a page drawn without one uses the catalog's. */
+/** The rail and island titles of a directory's plugins; the Host passes its own (`pagePluginDirectory`), a page drawn without one uses the catalog's. */
 export function pluginTabTitles(market: PluginDirectory = builtinPluginDirectory()): Record<string, string> {
   const enabled = market.map((entry) => entry.plugin_id);
   const hosted = hostSurfaceDirectory().filter(surface => !enabled.includes(surface.plugin_id));

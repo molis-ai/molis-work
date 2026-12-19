@@ -3,7 +3,7 @@ import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { registration } from "@molis-ai/molis-work-integration-catalog/registration";
 import { pollingSource } from "@molis-ai/molis-work-plugin-sdk";
-import { installHostUiText, homeConnectorDirectory, homeIntegrationRegistry, IntegrationRegistry, PLATFORM_PLUGIN_REGISTRATIONS, preinstalledIcons, registeredBuiltinText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, homeConnectorDirectory, homeIntegrationRegistry, IntegrationRegistry, PLATFORM_PLUGIN_REGISTRATIONS, preinstalledIcons, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { ownersOf } from "./isolated-host.js";
@@ -23,7 +23,7 @@ export async function startFixture(registry: IntegrationRegistry, given: PluginD
   const entry = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === id);
   const runtime = new PluginRuntime(undefined, undefined, { owners: ownersOf(entry ? [definition] : []), actions: { registry: new ActionService(), project_id: partition } });
   runtime.install({ definition, deployment: "local", grants: manifest.permissions.map(item => item.permission) });
-  const reader = entry ? registeredBuiltinText(entry.manifest) : null;
+  const reader = entry ? pluginPackageText(entry.manifest) : null;
   const instance = { definition, installId: id, partitionId: partition,
     contribution: () => runtime.contribution(id), current: () => runtime.get(id).state !== "uninstalled", live: () => runtime.get(id).state === "running",
     granted: (permission: string) => runtime.holds(id, permission) };

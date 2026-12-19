@@ -20,8 +20,7 @@ import { currentPluginInvocation, type PluginLocaleReader } from "@molis-ai/moli
 import { checkedSourcePresentation, checkedSourcePresentationInput, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { isPreinstalledDefinition } from "./preinstalled-packages.js";
 import { builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
-import { preinstalledIcons } from "./preinstalled-packages.js";
-import { registeredBuiltinText } from "./ui-text-provider.js";
+import { preinstalledIcons, preinstalledRelease } from "./preinstalled-packages.js";
 import { openPersonalPlugins } from "./home-side.js";
 import { installedAuthPins } from "./connectors/install-auth.js";
 import { HomeServices } from "./connectors/service-records.js";
@@ -400,7 +399,8 @@ export function builtinIntegrationDeclarations(): IntegrationDeclarationsView & 
     for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) {
       const { manifest } = entry;
       if (!hasIntegrationDeclarations(manifest)) continue;
-      const source = { reader: registeredBuiltinText(manifest) };
+      // The listed package's own words, read from the package as any installation's are.
+      const source = { reader: preinstalledRelease(entry).packaged.localePacks ?? null };
       assertConnectorText(manifest, source);
       declarations.declare(manifest, source, preinstalledIcons(entry));
     }

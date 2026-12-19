@@ -21,7 +21,6 @@ import { bindLocalWebActions } from "./local-web-actions.js";
 import { capabilitiesView } from "./web-capabilities.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
-import { PluginPackageStore } from "./plugin-package-store.js";
 import { runningInstallationMatches } from "./installed-stage-identity.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
@@ -45,7 +44,7 @@ import { connectorSettingsView } from "./web-connector-settings.js";
 import { webSearchSettingsView } from "./web-search-http.js";
 import { readWorkbenchText } from "./ui-error-words.js";
 import { pluginTextForOwner } from "@molis-ai/molis-work-ui-host";
-import { projectTextPacks, manifestWordResolver, registeredBuiltinText, registeredInstallationText } from "./ui-text-provider.js";
+import { declarationText, installationText, projectTextPacks, manifestWordResolver } from "./ui-text-provider.js";
 import { activeLocale, currentLocale, inLanguagePreview, readText } from "./web-locale.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import type { LocalWebComposition } from "./web-composition.js";
@@ -211,6 +210,7 @@ async function discoverHomeSettingsPlugins(
     localHost,
     personalProject,
     await projectShownJudge(composition, homeDirectory, personalProject),
+    homeDirectory,
   );
   return personalDynamic.filter(item => item.scope === "home");
 }
@@ -222,31 +222,33 @@ async function discoverHomeSettingsPlugins(
 async function discoverDynamicSettingsPlugins(
   localHost: MolisWorkLocalHost,
   contextProject: WebSettingsProject | null,
-  shownInProject: (pluginId: string, scope: "home" | "project") => boolean = () => true,
+  shownInProject: (pluginId: string, scope: "home" | "project") => boolean,
+  homeDirectory: string | undefined,
 ): Promise<DiscoveredDynamicSettingsPlugin[]> {
   if (!contextProject) return [];
   const projectRef = molisWorkHostProjectReference({ databasePath: contextProject.database_path, projectId: contextProject.project_id });
   try {
     await bindLocalWebActions(localHost, projectRef, LOCAL_OWNER_PERMISSIONS).discover();
     return await localHost.withProject(projectRef, runtime =>
-      runningSettingsPlugins(runtime.store, runtime.project_id, shownInProject));
+      runningSettingsPlugins(runtime.store, runtime.project_id, shownInProject, homeDirectory));
   } catch { return []; /* Project plugin runtime unavailable */ }
 }
 
 /** The shell already has an open project. Show its declared settings entries and settings views without starting a plugin or reading any settings. */
-export async function projectSettingForms(store: LocalProjectDatabase, projectId: string, shown: readonly string[]) {
+export async function projectSettingForms(store: LocalProjectDatabase, projectId: string, shown: readonly string[], homeDirectory: string | undefined) {
   const visible = new Set(shown);
   const installedHost = currentInstalledPluginHost(store, projectId);
   const entries = await runningSettingsPlugins(
     store,
     projectId,
     (id, scope) => scope === "home" ? !installedHost?.switchedOffHere(id) : visible.has(id),
+    homeDirectory,
   );
   return entries.map(toDynamicSettingsNavItem);
 }
 
 async function runningSettingsPlugins(store: LocalProjectDatabase, projectId: string,
-  shownInProject: (id: string, scope: "home" | "project") => boolean): Promise<DiscoveredDynamicSettingsPlugin[]> {
+  shownInProject: (id: string, scope: "home" | "project") => boolean, homeDirectory: string | undefined): Promise<DiscoveredDynamicSettingsPlugin[]> {
   const found: DiscoveredDynamicSettingsPlugin[] = [];
   const locale = activeLocale() ?? currentLocale();
   const register = (
@@ -323,9 +325,7 @@ async function runningSettingsPlugins(store: LocalProjectDatabase, projectId: st
       if (!shownInProject(record.plugin_id, scope)) continue;
       registered.add(record.install_id);
       const release = hasStoredPackage(record) ? installedHost?.releaseFor(record.plugin_id) : undefined;
-      const localePacks = hasStoredPackage(record)
-        ? release?.packaged.localePacks ?? null
-        : registeredInstallationText(record);
+      const localePacks = installationText(record, homeDirectory);
       const hasClient = Boolean(release?.packaged.code?.clientSha256);
       register(manifest, scope, record, platform, () => platform.runtime.get(record.install_id), localePacks, hasClient);
     }
@@ -435,7 +435,7 @@ export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<bo
   const page = await PLATFORM_SETTINGS_DATA[section]?.({ ctx, projects, contextProject }) ?? {};
   const membership = await pluginMembership(composition, serverOptions.homeDirectory, contextProject?.project_id ?? null);
   const dynamicPlugins = contextProject
-    ? await discoverDynamicSettingsPlugins(localHost, contextProject, await projectShownJudge(composition, serverOptions.homeDirectory, contextProject))
+    ? await discoverDynamicSettingsPlugins(localHost, contextProject, await projectShownJudge(composition, serverOptions.homeDirectory, contextProject), serverOptions.homeDirectory)
     : await discoverHomeSettingsPlugins(localHost, composition, serverOptions.homeDirectory, projects);
   response.writeHead(200, {
     "content-type": "text/html; charset=utf-8",
@@ -486,7 +486,6 @@ async function findInactiveSettingsPlugin(
   slug: string,
 ): Promise<InactiveSettingsPlugin | null> {
   const locale = activeLocale() ?? currentLocale();
-  const packages = new PluginPackageStore(homeDirectory);
   const declarations = installedPluginDeclarations(homeDirectory);
   const projectParticipation = contextProject ? await composition.withCatalog({ homeDirectory }, catalog => {
     const shown = new Set(catalog.projectPluginMembershipWithRevision(contextProject.project_id).plugins);
@@ -501,11 +500,7 @@ async function findInactiveSettingsPlugin(
     const { manifest } = entry;
     const isHomeScoped = manifest.runtime?.scope === "home";
     if (!isHomeScoped && !contextProject && !manifest.ui.views?.some(view => view.settings_overview)) continue;
-    let localePacks: PluginLocaleReader | null = null;
-    if (entry.record && hasStoredPackage(entry.record)) {
-      try { localePacks = packages.installedDeclaration(entry.record)?.localePacks ?? null; }
-      catch { localePacks = null; }
-    } else localePacks = registeredBuiltinText(manifest);
+    const localePacks = declarationText(entry, homeDirectory);
     const resolve = manifestWordResolver(localePacks, locale);
     const scope: "home" | "project" = isHomeScoped ? "home" : "project";
     const settingsViews = manifestSettingsViews(manifest, { resolveText: resolve });
@@ -604,7 +599,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       const contextProject = projectId
         ? projects.find(p => p.project_id === projectId) ?? null
         : (body.scope === "home" ? projects.find(p => p.project_id === PERSONAL_SPACE_PROJECT_ID) ?? null : null);
-      const dynamicPlugins = await discoverDynamicSettingsPlugins(localHost, contextProject, await projectShownJudge(composition, serverOptions.homeDirectory, contextProject));
+      const dynamicPlugins = await discoverDynamicSettingsPlugins(localHost, contextProject, await projectShownJudge(composition, serverOptions.homeDirectory, contextProject), serverOptions.homeDirectory);
       const target = dynamicPlugins.find((item): item is DiscoveredDynamicSettingsEntries => item.kind === "entries" && item.plugin_id === pluginId && item.scope === body.scope
         && item.record.install_id === body.plugin_install_id && item.record.installation_generation === body.installation_generation && item.record.manifest_digest === body.manifest_digest);
       if (!target || projectId && !contextProject) throw new ActionError("actions.provider_changed", "Plugin settings changed", { text_key: "workbench.web.error.plugin-settings-changed" });
@@ -641,7 +636,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
   const personProjects = projects.filter((project) => project.project_id !== PERSONAL_SPACE_PROJECT_ID);
   let discoveryProject = contextProject;
   let dynamicPlugins = discoveryProject
-    ? await discoverDynamicSettingsPlugins(localHost, discoveryProject, await projectShownJudge(composition, serverOptions.homeDirectory, discoveryProject))
+    ? await discoverDynamicSettingsPlugins(localHost, discoveryProject, await projectShownJudge(composition, serverOptions.homeDirectory, discoveryProject), serverOptions.homeDirectory)
     : await discoverHomeSettingsPlugins(localHost, composition, serverOptions.homeDirectory, projects);
   const matches = (item: DynamicPluginSettingsNavItem) => item.section_id === pluginSettingsSlug || item.plugin_id === pluginSettingsSlug;
   // A declared overview opens without starting a partition or asking it for a grant.
@@ -653,7 +648,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
   } else if (!platformSettings && !discoveryProject && !overview?.preview) {
     const personalProject = projects.find(project => project.project_id === PERSONAL_SPACE_PROJECT_ID) ?? null;
     if (personalProject) {
-      const personalDynamic = await discoverDynamicSettingsPlugins(localHost, personalProject, await projectShownJudge(composition, serverOptions.homeDirectory, personalProject));
+      const personalDynamic = await discoverDynamicSettingsPlugins(localHost, personalProject, await projectShownJudge(composition, serverOptions.homeDirectory, personalProject), serverOptions.homeDirectory);
       if (personalDynamic.some(matches)) {
         discoveryProject = personalProject;
         dynamicPlugins = personalDynamic;

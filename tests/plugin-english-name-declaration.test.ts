@@ -8,7 +8,7 @@ import {
   BUILTIN_PLUGIN_CATALOG, islandEntries, pluginDirectoryFor, pluginMarketCards, pluginTabTitles, railEntries,
   renderPickerExtend, renderPluginDirectoryData, renderPluginMarket, renderPluginRail, sanitizePluginDirectory, type PluginDirectoryEntry,
 } from "@molis-ai/molis-work-app-workbench";
-import { builtinMarketDirectory, installHostUiText, runningPluginDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory, installHostUiText, runningPluginDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { BUILDER_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pagePack } from "./fixtures/page-text.js";
 
@@ -111,7 +111,7 @@ const zh = { artifacts: "成果", "plugin-builder": "插件创作工作台", ima
 
 test("FSS-36 RAC-1725 RAC-1728 the built-in names, market summaries and tab names follow their exact registration", () => {
   for (const [locale, names] of [["zh", zh], ["en", en]] as const) runWithLocale(locale, () => {
-    const directory = builtinMarketDirectory(), titles = pluginTabTitles(directory), enabled = directory.map(item => item.plugin_id);
+    const directory = pagePluginDirectory(), titles = pluginTabTitles(directory), enabled = directory.map(item => item.plugin_id);
     const rail = renderPluginRail(primitives, enabled, directory), market = renderPluginMarket(primitives, directory);
     const extend = renderPickerExtend(primitives, [], true);
     for (const [id, name] of Object.entries(names)) {
@@ -137,7 +137,7 @@ test("RAC-1726 RAC-1729 RAC-2733 all shipped Manifests keep their names through 
     for (const locale of ["zh", "en", "ja"]) {
       const { messages } = pagePack(id, locale);
       assert.ok(messages[name] && messages[summary], id);
-      const shown = runWithLocale(locale, () => builtinMarketDirectory().find(item => item.plugin_id === roundTrip.plugin_uuid));
+      const shown = runWithLocale(locale, () => pagePluginDirectory().find(item => item.plugin_id === roundTrip.plugin_uuid));
       assert.equal(shown?.name, messages[name], id);
       assert.equal(shown?.summary, messages[summary], id);
     }

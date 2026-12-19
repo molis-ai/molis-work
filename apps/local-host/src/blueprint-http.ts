@@ -18,14 +18,17 @@ import { PluginPackageStore } from "./plugin-package-store.js";
 import { projectTextPacks } from "./ui-text-provider.js";
 import { currentLocale } from "./web-locale.js";
 
-/** A scene can be the first page after a restart. Read public labels from the verified package without starting the plugin. */
-function installedSettingOwners(home: string, project: string) {
-  const reach = readPartitionReachSync(home, project);
-  if (!reach || reach.recycled) return [];
+/**
+ * A scene can be the first page after a restart. Read public labels from the verified package without starting the plugin, the same for
+ * every plugin: in a project, those that reach it; outside one, every available installation.
+ */
+function installedSettingOwners(home: string, project: string | undefined) {
+  const reach = project === undefined ? undefined : readPartitionReachSync(home, project);
+  if (project !== undefined && (!reach || reach.recycled)) return [];
   const packages = new PluginPackageStore(home), locale = currentLocale();
   return installedProjectPlugins(home).flatMap(({ source, record, manifest }) => {
     if (source !== "installed" || !record || !isAvailableInstallState(record) || !manifest?.settings_entries?.entries.length
-      || !partitionReachesPlugin(record.plugin_id, manifest, reach.reachable, reach.disabled)) return [];
+      || (reach && !partitionReachesPlugin(record.plugin_id, manifest, reach.reachable, reach.disabled))) return [];
     const release = packages.installedDeclaration(record), reader = release?.localePacks;
     return release && reader ? [{ manifest: release.manifest, packs: projectTextPacks(reader, locale, reader.available.includes(locale)) }] : [];
   });
@@ -76,7 +79,7 @@ export async function handleBlueprintHttp(request: IncomingMessage, response: Se
   pageProof: string, composition: LocalWebComposition, reference?: LocalHostProjectReference, assertAccount?: () => void, homeDirectory?: string): Promise<boolean> {
   if (request.method === "GET" && url.pathname === "/onboarding" && url.searchParams.has("scene")) {
     if (pluginPageRequest(request)) { refuseLocalWebRequest(response); return true; }
-    const settingOwners = reference && homeDirectory ? installedSettingOwners(homeDirectory, reference.project_id) : [];
+    const settingOwners = homeDirectory ? installedSettingOwners(homeDirectory, reference?.project_id) : [];
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": composition.PAGE_CSP });
     response.end(composition.workbenchRenderer.renderMolisWorkOnboarding({ mode: "scene", currentVersion: null,
       controlToken: pageProof, projectId: reference?.project_id, settingOwners }));

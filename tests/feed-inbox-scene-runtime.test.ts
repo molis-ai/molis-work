@@ -6,7 +6,7 @@ import { type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/func
 import { INBOX_NEXT_SCENE_ID } from "@molis-ai/molis-work-plugin-inbox";
 import { createFeedSceneRuntime, feedCaptureContent, feedCaptureScene, feedCaptureSubjectRevision, feedInformationPlanContext, feedInformationPlanPrompt, type FeedApplication, type FeedItemRecord } from "@molis-ai/molis-work-plugin-feed";
 import { inboxManifest, createInboxSceneRuntime, inboxNextScene, inboxSceneBindingId, withStagedFeedContent } from "@molis-ai/molis-work-plugin-inbox";
-import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 
 // FI-1 (specs/archive/repository-anti-corruption/slices/feed-inbox-runtime.md, PG-034): the judgment side of Feed's capture scene and of Inbox's
 // next-step scene belongs to the plugins. The Host supplies the owners' data (the judgment ledger, the readable item) to Feed and decides
@@ -17,7 +17,7 @@ const PROJECT = "project-1";
 // The Inbox scene runtime now words its own fixed sentences with the plugin's words, in the language of the read
 // (scene-runtime.ts, `inbox.judgment.*`): a test that calls its ports needs the text context and its owner installed.
 installHostUiText();
-const inboxOwner = registeredBuiltinText(inboxManifest);
+const inboxOwner = pluginPackageText(inboxManifest);
 assert.ok(inboxOwner);
 const inInbox = <T>(locale: "zh" | "en", run: () => T): T => runWithLocale(locale, () => runWithRegisteredText(inboxOwner, run));
 const caller = { actor_id: "tester", project_id: PROJECT, permissions: ["feed:read", "feed:write", "inbox:read", "inbox:write"] } as unknown as ActionExecutionContext;

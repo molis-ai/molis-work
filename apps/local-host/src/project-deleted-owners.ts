@@ -1,6 +1,5 @@
 import { forgetAutomationOffers, forgetAutomationPreferences } from "./automation-recommender/index.js";
-import { installedPluginDeclarations, shippedDeclaration } from "./effective-plugin-manifests.js";
-import { PluginPackageStore } from "./plugin-package-store.js";
+import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
 import { forgetPartitionPlatformRecords } from "./partition-platform-services.js";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { existsSync } from "node:fs";
@@ -16,7 +15,7 @@ import { WORK_RECORDS_PRIORITY, type ProjectDeletedOwner } from "./project-delet
 import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { namedProjectDataLabel, projectDataLabel } from "./project-deletion-words.js";
-import { registeredBuiltinText } from "./ui-text-provider.js";
+import { declarationText } from "./ui-text-provider.js";
 import { purgeAssistantProject } from "./assistant/assistant-project-purge.js";
 import { forgetProjectConnectionBindings } from "./connectors/access.js";
 
@@ -100,7 +99,6 @@ async function removeIfEmpty(directory: string): Promise<boolean> {
 }
 
 export function declaredProjectOwners(home: string): ProjectDeletedOwner[] {
-  const packages = new PluginPackageStore(home);
   const declared: DeclaredOwner[] = [
     ...installedPluginDeclarations(home).flatMap((entry): DeclaredOwner[] => {
       const manifest = entry.manifest;
@@ -109,9 +107,7 @@ export function declaredProjectOwners(home: string): ProjectDeletedOwner[] {
       // A partition's own library (U2): its file and journals live inside the project directory, so deletion removes them (and lists the
       // plugin in confirmation), while a demo rebuild replaces the project directory atomically from staging (`resetDemoProject`) and must
       // not wipe the newly seeded libraries just promoted into place.
-      const text = shippedDeclaration(entry)
-        ? registeredBuiltinText(manifest)
-        : entry.record ? packages.installedDeclaration(entry.record)?.localePacks ?? null : null;
+      const text = declarationText(entry, home);
       return [{ id: manifest.plugin_uuid, order: partition.deletion?.order, survivesRebuild: true,
         ...partition.deletion ? projectDataLabel(partition.deletion.label, manifest, text) : namedProjectDataLabel("workbench.project-deletion.partition", manifest, text),
         clear: async (projectId: string) => {

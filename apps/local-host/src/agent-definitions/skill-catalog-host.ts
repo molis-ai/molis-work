@@ -95,7 +95,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
       let reader = storedPackage ? null : readLocalePacks();
       if (storedPackage) {
         try {
-          const { packaged: kept, publishedAt } = packages.load(record.plugin_id, record.package_digest);
+          const { packaged: kept, publishedAt } = packages.installed(record);
           if (authoredHere) authoredAt = publishedAt;
           if (pluginManifestDigest(kept.manifest) === record.manifest_digest) reader = kept.localePacks ?? null;
           bodies = (kept.agentBodies ?? []).map(body => ({

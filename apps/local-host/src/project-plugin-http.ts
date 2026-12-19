@@ -162,7 +162,8 @@ export function installedCodeClient(release: InstalledRelease, address: { versio
   return createHash("sha256").update(bytes).digest("hex") === sha ? bytes : null;
 }
 
-function installedPluginWords(release: InstalledRelease) {
+/** A kept release's directory words, read from its own package (not the Host's `installedPluginWords`, which finds an installation by UUID). */
+function releaseDirectoryWords(release: InstalledRelease) {
   return projectDirectoryWords(release.packaged.manifest, directoryWordResolver(release.packaged.localePacks ?? null), release.packaged.iconDataUris);
 }
 
@@ -204,7 +205,7 @@ export async function installedPluginEntries(options: InstalledPluginHttpOptions
     if (repair) return [repair];
     const release = installed.releaseFor(item.plugin_id);
     if (!release) return [];
-    const surface = release.pluginId, words = installedPluginWords(release), label = words.name;
+    const surface = release.pluginId, words = releaseDirectoryWords(release), label = words.name;
     const directory: PluginDirectoryEntry = { plugin_id: item.plugin_id, ...pluginDirectoryMarks(item.plugin_id, release.packaged.manifest, catalog), ...words };
     const tables = release.packaged.manifest.databases;
     if ((item.state === "disabled" || item.state === "crashed") && item.last_error_code && tables?.partition &&
@@ -334,7 +335,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     const main = projectHomeStageLocation(owner.entry.manifest, owner.view);
     const mount = panel?.mount ?? (main && { contribution_id: owner.view.descriptor.contribution_id, surface: main.surface, target_slot_id: "workbench.main" });
     return sendHtml(renderPluginDocumentShell({ ui: release.packaged.manifest.ui, plugin_id: pluginId, side_view_id: viewId ?? undefined, lang: htmlLang(),
-      title: installedPluginWords(release).name, mount, query: !panel && Boolean(stageDataAction(owner.entry.manifest)), producer: owner.producer,
+      title: releaseDirectoryWords(release).name, mount, query: !panel && Boolean(stageDataAction(owner.entry.manifest)), producer: owner.producer,
       project_id: options.projectId, route_prefix: prefix, control_token: controlToken,
       accountRegistration: options.accountRegistration, ...document }));
   } catch (error) {

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { molisWorkHostProjectReference, pluginInstallActions, PLUGIN_INSTALL_PERMISSIONS, type BundledPluginList } from "@molis-ai/molis-work-app-local-host";
 import { skillLine } from "../plugins/native/coding/dist/browser/run-parts.js";
-import { registeredBuiltinText, runWithRegisteredText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { pluginPackageText, runWithRegisteredText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { CODING_PLUGIN_ID, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -133,7 +133,7 @@ test("Coding reads a declared attachment for automatic and selected methods, the
       assert.notEqual(latest.fingerprint, previous, "changing the page language refreshes the labels of a completed round");
       previous = latest.fingerprint;
       assert.ok(!("skills_html" in latest));
-      const line = runWithLocale(locale, () => runWithRegisteredText(registeredBuiltinText(codingManifest)!, () => skillLine(latest.ref.run_id, latest.skill_picks)));
+      const line = runWithLocale(locale, () => runWithRegisteredText(pluginPackageText(codingManifest)!, () => skillLine(latest.ref.run_id, latest.skill_picks)));
       assert.ok(line.includes(method.name), `the displayed pick follows the menu in ${locale}`);
       assert.ok(latest.turns.some(turn => turn.text === tail));
     }

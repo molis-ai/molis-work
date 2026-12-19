@@ -5,7 +5,7 @@ import { resolveHomeDirectory, scopedMolisWorkHome } from "@molis-ai/molis-work-
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 import { pluginChanged } from "./plugin-manifest-changes.js";
 import { installedManifestMatches, runningInstallationMatches } from "./installed-stage-identity.js";
-import { hasStoredPackage, isAvailableInstallState, isPersonalScopePackage } from "./installed-release.js";
+import { hasPackage, hasStoredPackage, isAvailableInstallState, isPersonalScopePackage } from "./installed-release.js";
 import { heldPermissions } from "./plugin-callers.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
@@ -18,6 +18,7 @@ import { activeReleaseProfile } from "./active-release-profile.js";
 import { defaultProjectPluginUuids } from "./release-profile.js";
 import { PREINSTALLED_PACKAGES } from "./preinstalled-packages.js";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { pluginPackageText } from "./ui-text-provider.js";
 
 export { onPluginChanged, pluginChanged } from "./plugin-manifest-changes.js";
 
@@ -294,31 +295,23 @@ export function supervisedPluginManifests(supervisor: PluginSupervisor, runtime:
   };
 }
 
-/** An effective Manifest's own language files, from the live release that declared it (`effectivePluginManifests`) or its verified stored package when cold. */
+/**
+ * An effective Manifest's own language files, from the live release that declared it (`effectivePluginManifests`) or, when cold, the
+ * package its installation runs (`pluginPackageText`), the same for every plugin. A listed Manifest is shared by every Home, so its
+ * installation is read in the Home asked about, never remembered across Homes.
+ */
 export function effectiveManifestText(manifest: PluginManifest, home?: string): PluginTextReader | null {
   for (const view of views.keys()) {
     const reader = view.alive() ? view.text?.(manifest) : null;
     if (reader) return reader;
   }
   const source = installedManifestSources.get(manifest);
-  if (source && hasStoredPackage(source.record)) {
+  if (source && hasPackage(source.record)) {
     try {
       return new PluginPackageStore(source.home).installedDeclaration(source.record)?.localePacks ?? null;
     } catch {
       return null;
     }
   }
-  const resolvedHome = home ?? scopedMolisWorkHome();
-  if (resolvedHome && !isFrozenRegisteredManifest(manifest)) {
-    const entry = installedPluginDeclaration(resolvedHome, manifest.plugin_uuid);
-    if (entry?.source === "installed" && entry.record && hasStoredPackage(entry.record)
-      && isAvailableInstallState(entry.record) && installedManifestMatches(entry.record, manifest)) {
-      try {
-        return new PluginPackageStore(resolvedHome).installedDeclaration(entry.record)?.localePacks ?? null;
-      } catch {
-        return null;
-      }
-    }
-  }
-  return null;
+  return pluginPackageText(manifest, home ?? scopedMolisWorkHome());
 }

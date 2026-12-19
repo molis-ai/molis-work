@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, registeredBuiltinText, runWithRegisteredText, runWithLocale, readText, NEXT_STEP, agentQuestionHtml, assistantCardHtml, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, pluginPackageText, runWithRegisteredText, runWithLocale, readText, NEXT_STEP, agentQuestionHtml, assistantCardHtml, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { stepRow, skillLine } from "../plugins/native/coding/dist/browser/run-parts.js";
 import type { InteractionOperationView, InteractionQuestionView, InteractionStepRow } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderInteractionOperation, renderInteractionQuestion } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -91,7 +91,7 @@ test("PG062-11, PG062-12: Coding renders localized cards and steps from page dat
     const drawnIn: Partial<Record<ActionLocale, string>> = {};
     for (const locale of ["zh", "en"] as const) {
       const page = await read(locale);
-      const draw = (fn: () => string) => runWithLocale(locale, () => runWithRegisteredText(registeredBuiltinText(codingManifest)!, fn));
+      const draw = (fn: () => string) => runWithLocale(locale, () => runWithRegisteredText(pluginPackageText(codingManifest)!, fn));
       const skills = (round: Round) => draw(() => skillLine(round.ref.run_id, round.skill_picks));
       for (const run of page.runs) {
         assert.ok(!("skills_html" in run) && !("next_html" in run));

@@ -11568,7 +11568,7 @@
     "workbench.client-render.release-fact-scope-standalone-detail": "工作流程、AI 助理或其他消费方可按函数 key 显式选用",
     "workbench.kit.open-all-prompts": "打开完整提示词列表",
     "workbench.settings-prompts.edit-here-title": "编辑提示词",
-    "workbench.settings-prompts.permission-unchanged-note": "改写这里的文字只影响表达与整理方式，不会改变角色权限或可用工具。",
+    "workbench.settings-prompts.permission-unchanged-note": "改写可能改变回答的内容和格式。效果不合适时，可恢复默认。角色权限和可用工具不变。",
     "workbench.settings-prompts.restored-default-toast": "已恢复默认内容，下一轮起生效。",
     "workbench.settings-assistant.computer-facts-heading": "开启前请了解",
     "workbench.settings-assistant.computer-fact-scope": "关闭时助理不会看屏幕或操作其他应用；开启后仍受本机系统权限限制",

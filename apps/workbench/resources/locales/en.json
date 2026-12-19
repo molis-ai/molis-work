@@ -12435,7 +12435,7 @@
     "workbench.client-render.release-fact-scope-standalone-detail": "Workflows, Agents, or other callers can select it explicitly by its function key",
     "workbench.kit.open-all-prompts": "Open full prompt list",
     "workbench.settings-prompts.edit-here-title": "Edit prompt",
-    "workbench.settings-prompts.permission-unchanged-note": "Editing this text changes tone and approach only — it never changes role permissions or available tools.",
+    "workbench.settings-prompts.permission-unchanged-note": "Edits can change the content and format of replies. You can restore the default at any time. Role permissions and available tools stay the same.",
     "workbench.settings-prompts.restored-default-toast": "Restored to default; takes effect on the next turn.",
     "workbench.settings-assistant.computer-facts-heading": "Before turning this on",
     "workbench.settings-assistant.computer-fact-scope": "While off, the assistant never views your screen or controls other apps; while on, macOS permissions still apply",

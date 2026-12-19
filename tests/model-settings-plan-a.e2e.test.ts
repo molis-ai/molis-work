@@ -109,19 +109,20 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
     assert.equal(page.overflow, false, `no horizontal scrolling at ${width}`);
     assert.deepEqual(page.cut, [], `every fact is read whole at ${width} (${lang}): a narrow card stacks its rows instead of cutting the value`);
     assert.equal(page.leaked, false, "the key is nowhere in the page");
-    // A model's row does not wrap its status: the ID, test, delete and switch share the first line (one centre line, so one top
-    // edge for controls of one height); the two secondary settings take the second line in a column this narrow.
-    const row = await evaluate<{ first: number[]; tops: number[]; firstBottom: number; flagsTop: number; flags: number }>(`(() => {
+    // Keep the controls on one line, the model options below and the price editor clear of both.
+    const row = await evaluate<{ first: number[]; tops: number[]; firstBottom: number; flagsTop: number; flagsBottom: number; flags: number; priceTop: number }>(`(() => {
       const row = document.querySelector('[data-model-row]'), box = (node) => node.getBoundingClientRect();
       const first = [row.querySelector('[data-model-id]'), row.querySelector('[data-model-test]'), row.querySelector('[data-model-remove]'), row.querySelector('[data-model-enabled]').closest('.mw-switch')].map(box);
-      const flags = [...row.querySelectorAll(':scope > .model-row > .model-row-flag')];
+      const flags = [...row.querySelectorAll(':scope > .model-row > .model-row-flag')].map(box);
       return { flags: flags.length, first: first.map((b) => Math.round(b.top + b.height / 2)), tops: first.slice(0, 3).map((b) => Math.round(b.top)),
-        firstBottom: Math.max(...first.map((b) => b.bottom)), flagsTop: Math.min(...flags.map((n) => box(n).top)) };
+        firstBottom: Math.max(...first.map((b) => b.bottom)), flagsTop: Math.min(...flags.map((b) => b.top)),
+        flagsBottom: Math.max(...flags.map((b) => b.bottom)), priceTop: box(row.querySelector('[data-model-price] summary')).top };
     })()`);
     assert.ok(Math.max(...row.first) - Math.min(...row.first) <= 2, `the model row's first line stays one line at ${width} (${lang}): ${row.first}`);
     assert.ok(Math.max(...row.tops) - Math.min(...row.tops) <= 2, `ID, test and delete share their top edge at ${width} (${lang}): ${row.tops}`);
     assert.equal(row.flags, 5, "the model controls remain together above the price editor");
     assert.ok(row.flagsTop >= row.firstBottom - 1, `the secondary settings sit under the first line at ${width} (${lang})`);
+    assert.ok(row.priceTop >= row.flagsBottom - 1, `the price editor sits below the model controls at ${width} (${lang})`);
     await shot(`4-saved-${width}-${mode}-${lang}`);
     await evaluate("document.querySelector('.model-list').scrollIntoView({ block: 'start' })");
     await shot(`4-saved-models-${width}-${mode}-${lang}`);

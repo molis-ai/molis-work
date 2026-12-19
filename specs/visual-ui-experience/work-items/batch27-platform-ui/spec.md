@@ -30,7 +30,7 @@
 | B27-UI-06 · F-02 / VUX-58 | 中英文的本地时间格式正确，UTC 与本机跨日时显示本机日期，连续记录的最早和最新时间都正确。诊断编号、原始时间与记录内容可追溯。 |
 | B27-UI-07 · H18 / VUX-56 | 中英第 1 类和现有链接一致；按安装器逐项核对发布站、包源、版本与平台信息、凭据边界。工程查证本次走代码路径；实际外部账号、联网下载另记实操状态。 |
 
-定向用例为 `tests/late-list-responses.e2e.test.ts`、`tests/project-settings-navigation.e2e.test.ts`、`tests/settings-call-diagnostics.test.ts`。`pnpm build` 后在机器浏览器槽用 `node scripts/run-tests.mjs --jobs 1`，只跑本片新增或修改的用例。交回前在机器构建槽运行 `node scripts/check-health-gates.mjs --base origin/main`。全批头再按 [Workbench 开发要求](../../../../apps/workbench/README.md#开发要求) 和影响面统一跑回归、页面资源和实操。1440／1024／390、中英、明暗、分屏与本人体验的证据分别记录，测试只证明它实际走到的路径。
+定向用例为 `tests/late-list-responses.e2e.test.ts`、`tests/project-settings-navigation.e2e.test.ts`、`tests/settings-call-diagnostics.test.ts`。`pnpm build` 后在机器浏览器槽用 `node scripts/run-tests.mjs --jobs 1`，只跑本片新增或修改的用例。交回前在机器构建槽运行 `node scripts/check-health-gates.mjs --base origin/main`。全批头再按 [Workbench 开发要求](../../../../apps/workbench/README.md#development-requirements) 和影响面统一跑回归、页面资源和实操。1440／1024／390、中英、明暗、分屏与本人体验的证据分别记录，测试只证明它实际走到的路径。
 
 **本片验证（2026-11-09）。** `pnpm build` 通过。Chrome for Testing 157 的三个搜索用例通过，持有真实查询响应，确认鼠标下同一节点、离开后内容在前、换词或范围清旧结果，以及键盘打开导入的文件。设置导航用例在 1440／1024 核桌面侧栏，390 核中英单行、边界、44px 和 Tab 横滚至服务连接。删除两个用例验取消、焦点、同一项目及保留与删除输出的路径，检查了已有用例产出的 1280 浅色设置与 480 深色确认图。调用记录与诊断用例经实际 HTTP 入口验证双语、跨日、折叠和拒绝行。H18 是代码与上游发布说明的核对。完整视觉矩阵、整批真实实操和本人验收仍待统一完成。
 

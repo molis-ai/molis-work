@@ -8,7 +8,7 @@ export const EXPECTED_COLUMNS = 5;
 const NODE_TEST = String.raw`tests\/[^\`\s]+\.test\.(?:ts|mjs)`;
 const ANY_NODE_TEST_BACKTICK = /`((?:tests|apps|examples|horizontal|modules|packages|plugins|scripts|server|tooling)\/[^`\s]+\.test\.(?:ts|mts|mjs))`/g;
 const SECURITY_TEST_BASENAME = /^(?:security-invariants-.+|.+[-_.]security(?:\.[^.]+)?)\.test\.(?:ts|mts|mjs)$/i;
-const NIGHTLY_MACOS_MARK = /仅夜间\s*macOS|夜间\s*macOS|nightly\s+macOS/iu;
+const NIGHTLY_MACOS_MARK = /nightly\s+macOS/iu;
 
 // The gate also checks the desktop Rust crate's #[test] names. Node runners only schedule the Node test references.
 export function parseInvariantRows(raw, rustRoot) {

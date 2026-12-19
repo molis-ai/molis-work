@@ -54,7 +54,7 @@
 | --- | --- | --- |
 | `AgentSkillDeclaration` 只有 `skill_id`、`version`、`name`、`summary`、`tools` | `packages/contracts/src/platform/plugin-agent.ts` | 没有「什么时候用」、资源清单、`applies_to` |
 | Manifest 至少要一个 `entrypoints`，安装时还要有当前部署环境的入口 | `packages/plugin-sdk/src/manifest.ts`、`packages/plugin-runtime/src/index.ts` 的 `installRecord` | 没有 runtime 的插件装不上 |
-| 沙箱 app 包已经能带方法：wire 写 `methods: [{ name, purpose, body }]`，id 由 SHA-256 算出，版本固定为 1 | [插件包格式与安装](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件包格式与安装) | 第二种方法写法，没有 skill_id、版本和资源；已由 C-3 并进来（第 12 节）：`methods` 现在就是 Manifest 的方法声明，旧三键写法被拒 |
+| 沙箱 app 包已经能带方法：wire 写 `methods: [{ name, purpose, body }]`，id 由 SHA-256 算出，版本固定为 1 | [插件包格式与安装](../../docs/platform/PLUGIN-DEVELOPMENT.md#plugin-package-format-and-installation) | 第二种方法写法，没有 skill_id、版本和资源；已由 C-3 并进来（第 12 节）：`methods` 现在就是 Manifest 的方法声明，旧三键写法被拒 |
 | 助理的 `methods()` 只留「所属插件在这个范围里有可用动作」的方法 | `apps/local-host/src/assistant/assistant-work-reads.ts` | G1：只有内容的插件，助理看不见它的方法 |
 | 宿主的 Agent 定义登记：各插件的提示词、角色和方法，加上人改过的覆盖；存在 Home 库 `agent-definitions`，第 1 版 | `apps/local-host/src/agent-definitions/agent-definitions.ts` | 这就是 Skill 目录的主人，但还没有启用状态和资源 |
 | Coding 另有一条路：从项目目录找 Skill（`agent.skills.discover.v1`），装进 Prologue 存储（`agent.skills.install.v1`，类型 `molis-coding-method`） | `horizontal/agent-host/src/adapters/prologue-methods.ts`；SSOT「Agent Host 保存的人的配置」 | 第二份名单，与助理不共用 |
@@ -348,7 +348,7 @@ interface SkillCatalogEntry {
 - **权限**：读目录、正文、资源要 `skills:read`；改状态、导入要 `skills:manage`。宿主在 `local-owner-permissions.ts` 给本人这两项，随 08-7 接。导入的确认和 `plugins.install.confirm` 一样只认受保护入口的本人操作（`user_action`），随 08-8 接。
 - **`skills.settings.set@1` 的输出**是改完的那一项 `SkillCatalogEntry`，界面拿它就地刷新；`settings_revision` 取自生效的设置行，两层都没有行时是 0。
 - **错误码**（`skillErrors`，主人 `skills`，只给这个新文件在 `tooling/gates/error-owners.json` 加了一条）：`not_found`、`read_refused`、`resource_undeclared`、`settings_conflict`、`settings_locked`（`details.reason` 是 `plugin_disabled`、`resource_invalid` 之一）、`scope_mismatch`（对装进项目的 Skill 写 `home`）、`import_source_unavailable`、`import_preview_unknown`、`import_skill_unknown`、`import_applies_to_invalid`（08-8 加）。
-- **导入的预览输出**含 `{ preview_id, package: { plugin_id, version, installed_version }, applies_to, candidates }`。候选的 `compatibility` 沿用 Character 导入的 `"portable" | "native-only"` 加 `reason`。预览返回范围内全部候选，确认按选中的候选导入，文件与快照大小适用[防腐规范 §4](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#4-平台常量--cl5-依据登记表a7)的物理上限。
+- **导入的预览输出**含 `{ preview_id, package: { plugin_id, version, installed_version }, applies_to, candidates }`。候选的 `compatibility` 沿用 Character 导入的 `"portable" | "native-only"` 加 `reason`。预览返回范围内全部候选，确认按选中的候选导入，文件与快照大小适用[防腐规范 §4](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#4-registry-of-platform-constants--cl5-grounds-a7)的物理上限。
 - **都不等模型**，不声明 `scheduling: "concurrent"`。
 
 **渐进披露（SKP-05）**：目录项只带元数据。正文由 `skills.body.read` 按需读，资源由 `skills.resource.read` 按正文的指引读，不会整包进上下文。

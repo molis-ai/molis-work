@@ -1,68 +1,67 @@
-# 注意事项与恢复提示
+# Attention items and resume hints
 
-记录需要用户关注的对象、原因、稍后提醒和恢复线索，让 Feed 等入口能表达后续处理状态。
+Records the objects that need the person's attention, the reason, a later reminder and resume clues, so that entry points such as Feed can express follow-up state.
 
-包名：`@molis-ai/molis-work-module-attention-resumption`。工作区内部包，通过仓库构建和 Host 装配使用。
+Package name: `@molis-ai/molis-work-module-attention-resumption`. It is an internal workspace package, used through the repository build and Host assembly.
 
-## 一次典型调用
+## A typical call
 
-主人插件在自己库里写条目；人在 Inbox 或概览里处理时，Local Host 经 `AttentionDispositions` 记下处置；读时 `attentionReader` 取主人的行、叠上处置（`effectiveAttention`）交给调用方。状态转换由合同的 `ATTENTION_STATUS_TRANSITIONS` 约束。
+The owner plugin writes entries in its own database. When the person handles one in Inbox or the overview, the Local Host records the disposition through `AttentionDispositions`. On a read, `attentionReader` takes the owner's row, overlays the disposition (`effectiveAttention`) and hands the result to the caller. State transitions are constrained by the contract's `ATTENTION_STATUS_TRANSITIONS`.
 
-## 从哪里读代码
+## Where to read the code
 
-公开入口是 [src/index.ts](src/index.ts)。生产调用使用包名或 package.json 声明的子路径；下列链接用于定位实现，不是深层导入示例。
+The public entry is [src/index.ts](src/index.ts). Production callers use the package name or the subpaths declared in package.json; the links below are for locating the implementation and are not examples of deep imports.
 
-| 文件 | 用途 |
+| File | Purpose |
 | --- | --- |
-| [src/index.ts](src/index.ts) | 处置表、生效状态合成、按库读行；旧路的 AttentionModule |
-| [src/replication.ts](src/replication.ts) | 项目一致单元：处置与旧共享库条目的同步与恢复 |
+| [src/index.ts](src/index.ts) | The disposition table, effective-state composition, reading rows by database; the old-path AttentionModule |
+| [src/replication.ts](src/replication.ts) | The project consistency unit: sync and restore of dispositions and old shared-database entries |
 
-可对照现有调用方 [Feed Runtime 装配](../../plugins/native/feed/src/runtime-ports.ts) 阅读装配方式。
+To see how it is assembled, read the existing caller [Feed Runtime assembly](../../plugins/native/feed/src/runtime-ports.ts).
 
-## 接入与边界
+## Integration and boundaries
 
-注意事项不是 OS 通知、调度任务或自动执行指令。本包不启动 Runtime，也不拥有 Feed 条目、Session 或 Goal 内容。
+An attention item is not an OS notification, a scheduled task or an instruction to execute automatically. This package does not start a Runtime, and it does not own Feed entries, Session content or Goal content.
 
-条目归主人插件（第 113 批统一分区独立库）：每个插件把条目写在自己分区独立库（`databases.partition`）的 `molis_attention_entries`（合同 `ATTENTION_TABLE_SQL`，SDK `attentionEntries(tx)`），本包不写它。本包持有人的处置表 `attention_dispositions`（`AttentionDispositions`），以及把主人的行与处置合成生效状态的 `effectiveAttention`：处置看到的修订不小于主人修订就以人为准（内容变了记诊断），主人写出更高修订才回到主人的状态，不看时间。读取入口在 Local Host 的 `attentionReader`，本包只给按库读行的函数（`ownedAttentionRows`，以及保留的 `sharedAttentionRows`）。
+Entries belong to the owner plugin (the unified partition database of batch 113). Each plugin writes its entries to `molis_attention_entries` in its own partition database (`databases.partition`) (contract `ATTENTION_TABLE_SQL`, SDK `attentionEntries(tx)`), and this package does not write it. This package holds the person's disposition table `attention_dispositions` (`AttentionDispositions`), and `effectiveAttention`, which composes the owner's row and the disposition into the effective state. If the revision the disposition saw is not lower than the owner's revision, the person wins (a diagnostic is recorded when the content changed). Only when the owner writes a higher revision does it go back to the owner's state; time is not considered. The read entry is the Local Host's `attentionReader`; this package gives only the functions that read rows by database (`ownedAttentionRows`, and the kept `sharedAttentionRows`).
 
-由 Local Host 装配数据库与协作端口；跨 Module 协作使用公开 Contract，不从另一 Module 深层导入实现。完整依赖见 [package.json](package.json)。
+The Local Host assembles the database and the collaboration ports. Cross-Module collaboration uses public Contracts and does not deep-import an implementation from another Module. For the full dependencies see [package.json](package.json).
 
-## 本地开发
+## Local development
 
-`attentionContentReplicationDefinition` 声明处置与旧共享库条目、事件的项目一致单元，只携带引用、原因、处置和历史；恢复不调用对象解析、判断或执行。引用对象暂不可用时保留定位，不复制正文。收到的修订不回退：内容不同就越过目标端修订，内容相同保持目标端修订。自有库主人的条目不走这里，随主人库的 `ATTENTION_SYNC_COLLECTION` 同步。
+`attentionContentReplicationDefinition` declares the project consistency unit for dispositions, old shared-database entries and events. It carries only references, reasons, dispositions and history, and a restore calls no object resolution, judgment or execution. When a referenced object is temporarily unavailable, the location is kept and no body is copied. A received revision does not move back: if the content differs it jumps past the target's revision, and if the content is the same the target keeps its revision. Entries from owners with their own database do not go through here; they sync with the owner database's `ATTENTION_SYNC_COLLECTION`.
 
-以下命令在**仓库根目录**执行，使用 Node.js 24+ 与仓库配置的 pnpm。首次准备运行 `pnpm install --frozen-lockfile` 和 `pnpm build`；之后可单独检查此包。
+Run the commands below in the **repository root**, with Node.js 24+ and the pnpm the repository configures. For first-time setup, run `pnpm install --frozen-lockfile` and `pnpm build`; after that you can check this package alone.
 
 ```bash
 pnpm --filter @molis-ai/molis-work-module-attention-resumption typecheck
 pnpm --filter @molis-ai/molis-work-module-attention-resumption build
 ```
 
-已有行为示例与回归：[feed-module-repositories.test.ts](../../tests/feed-module-repositories.test.ts)。完成上述构建后运行：
+Examples of existing behavior and regressions: [feed-module-repositories.test.ts](../../tests/feed-module-repositories.test.ts). After the build above, run:
 
 ```bash
 node scripts/run-tests.mjs tests/feed-module-repositories.test.ts
 ```
 
-阅读测试中的输入与断言，可以看到接入方式、结果和错误分支。
+Read the inputs and assertions in the test to see how to attach, what results come back and the error branches.
 
-## 开发要求
+## Development requirements
 
-- 负责：需要用户关注的条目、原因、稍后提醒与恢复线索。
-- 不负责：Feed 条目、Action、Goal、Session、通知、Runtime 进程。
-- 公开入口：`@molis-ai/molis-work-module-attention-resumption`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/modules/attention-resumption`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（只取根导出的通用 `parseJson`，与其它层同一份规则）。方向：只依赖 contracts/modules、contracts/services、kernel 与公开 SDK；不导入另一个 Module 的实现或 Store（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
-- 不变量：
-  - 处置状态不能替代 Goal 的工作状态或完成结论。
-  - 已完成或已取消 Goal 的继续归 Goals 的 `resumeWork`，必须给出原因。
-  - 切换关注对象不改绑终端、不发送消息。
-- 改动后必跑：`node scripts/run-tests.mjs tests/feed-out-rules.test.ts tests/context-owner-isolation.test.ts tests/goal-decision-attention.test.ts tests/attention-atomic-effects.test.ts tests/feed-inbox-lifecycle.test.ts tests/security-invariants-attention-inbox.test.ts tests/security-invariants-attention-sync.test.ts`
-- 相关手册：[docs/modules/attention-resumption.md](../../docs/modules/attention-resumption.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: entries that need the person's attention, reasons, later reminders and resume clues.
+- Does not own: Feed entries, Actions, Goals, Sessions, notifications, Runtime processes.
+- Public entry: `@molis-ai/molis-work-module-attention-resumption` (`src/index.ts`, exported through `dist`; do not import into `src/`); contract `@molis-ai/molis-work-contracts/modules/attention-resumption`.
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk` (takes only the generic `parseJson` from the root export, the same rule as other layers). Direction: it depends only on contracts/modules, contracts/services, the kernel and the public SDK, and imports no other Module's implementation or Store ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
+- Invariants:
+  - A disposition state cannot replace a Goal's work state or its completion conclusion.
+  - Resuming a completed or cancelled Goal belongs to Goals' `resumeWork` and must give a reason.
+  - Switching the object of attention does not rebind a terminal and sends no message.
+- Run after a change: `node scripts/run-tests.mjs tests/feed-out-rules.test.ts tests/context-owner-isolation.test.ts tests/goal-decision-attention.test.ts tests/attention-atomic-effects.test.ts tests/feed-inbox-lifecycle.test.ts tests/security-invariants-attention-inbox.test.ts tests/security-invariants-attention-sync.test.ts`
+- Related handbooks: [docs/modules/attention-resumption.md](../../docs/modules/attention-resumption.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
-## 进一步阅读
+## Further reading
 
-- [职责与接入说明](../../docs/modules/attention-resumption.md)
-- [架构与当前实现索引](../../docs/SSOT-MATRIX.md)
+- [Responsibilities and integration notes](../../docs/modules/attention-resumption.md)
+- [Architecture and current implementation index](../../docs/SSOT-MATRIX.md)
 
-
-上述状态用于追踪架构实现范围；当前行为以本包公开入口、调用方和对应测试为准。
+The notes above track the scope of the architecture implementation. Current behavior is defined by this package's public entry, its callers and the matching tests.

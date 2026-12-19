@@ -49,7 +49,7 @@ pnpm desktop:start:macos    # 启动已安装 App
 
 ### 备份与恢复边界
 
-运行 `molis-work home snapshot --to <新目录>` 复制整个 Home（Host 运行时经 Host 在线完成，否则在 Home 写锁下离线完成），或用 `molis-work home restore --from <备份目录>` 恢复；两者均可指定 `--home <原Home> [--json]`。恢复只离线、要求写锁，Host 在运行时拒绝。备份不复制 Home 的密钥与安全目录、拥有者/锁库和设备绑定状态，这些在恢复时留在原处；被换下的原内容留在 `<Home>/restore-originals-<op>`，可用 `molis-work home originals [--remove <名字>]` 查看或清理。用法与失败处理见[CLI 与开发](cli-and-development.md#home-备份与恢复)。
+运行 `molis-work home snapshot --to <新目录>` 复制整个 Home（Host 运行时经 Host 在线完成，否则在 Home 写锁下离线完成），或用 `molis-work home restore --from <备份目录>` 恢复；两者均可指定 `--home <原Home> [--json]`。恢复只离线、要求写锁，Host 在运行时拒绝。备份不复制 Home 的密钥与安全目录、拥有者/锁库和设备绑定状态，这些在恢复时留在原处；被换下的原内容留在 `<Home>/restore-originals-<op>`，可用 `molis-work home originals [--remove <名字>]` 查看或清理。用法与失败处理见[CLI 与开发](cli-and-development.md#home-backup-and-restore)。
 
 恢复前退出 App，并停止 Molis Work 服务及其他写入进程；仅退出窗口不保证后台停止。外部工作区文件需单独备份。Keychain 或环境变量提供的原 key 不随 Home 文件复制，不能用新 key 替换丢失的旧 key。
 

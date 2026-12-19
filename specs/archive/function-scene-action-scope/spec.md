@@ -2,7 +2,7 @@
 
 完成等级：**3 功能可用**。不宣称可发布。
 
-作者规范与判例以 [Plugin 开发 · 事件去向的动作名单](../../../docs/platform/PLUGIN-DEVELOPMENT.md#事件去向的动作名单) 为准。本文件是这次行为变更的需求书。
+作者规范与判例以 [Plugin 开发 · 事件去向的动作名单](../../../docs/platform/PLUGIN-DEVELOPMENT.md#action-lists-for-event-destinations) 为准。本文件是这次行为变更的需求书。
 
 ## 背景目标
 

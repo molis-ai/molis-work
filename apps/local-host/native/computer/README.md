@@ -1,38 +1,38 @@
 # Molis Work Computer Helper
 
-个人助理操作 macOS 桌面应用时，真正看屏幕、动鼠标键盘的那个进程（[specs/computer-use](../../../../specs/computer-use/spec.md)）。它不做决定：看哪个应用、做什么由 local-host 的桌面驱动说，Prologue 的策略与用户的批准都在它之前。它只在最后一刻拒绝它看得出不安全的事——落点被别的窗口盖住、焦点在密码框里、用户的手在鼠标键盘上——并报告用户的输入、锁屏与系统权限。
+The process that actually looks at the screen and moves the mouse and keyboard when the personal assistant operates a macOS desktop app ([specs/computer-use](../../../../specs/computer-use/spec.md)). It makes no decisions: which app to look at and what to do is told by the desktop driver in local-host, and the Prologue policy and the person's approval come before it. At the last moment it refuses only what it can see is unsafe: a landing spot covered by another window, focus inside a password field, or the person's hand on the mouse or keyboard. It also reports the person's input, screen lock and system permissions.
 
-## 形态
+## Shape
 
-- 独立的 `Molis Work Computer Helper.app`（bundle id `com.molis.work.computer-helper`，`LSUIElement`），由 local-host 经 LaunchServices（`open -n -g`）拉起：它自己是负责进程，屏幕录制、辅助功能、输入监控的授权都记在这个名字下，与 local-host 是从桌面应用、LaunchAgent 还是终端起来的无关。
-- 与 local-host 之间是 local-host 打开的 Unix 套接字，一行一条 JSON；套接字一断它就退出。
-- 要求 macOS 14 及以上。
+- A standalone `Molis Work Computer Helper.app` (bundle id `com.molis.work.computer-helper`, `LSUIElement`). local-host starts it through LaunchServices (`open -n -g`). It is its own responsible process: the Screen Recording, Accessibility and Input Monitoring grants are recorded under this name, whether local-host was started from the desktop app, a LaunchAgent or a terminal.
+- It talks to local-host over a Unix socket that local-host opens, one JSON message per line. When the socket drops, it exits.
+- It requires macOS 14 or later.
 
-## 协议
+## Protocol
 
-请求 `{"id", "op", "params"}`，回复 `{"id", "ok": true, "result"}` 或 `{"id", "ok": false, "error": {"code", "message", "partial"?}}`。输入失败时，若已部分生效，错误带 `"partial": true`，此时先核对原应用。明确没有产生作用才报 `false`，缺省时由宿主按派发阶段判断。坐标一律是全局屏幕点（左上为原点，和辅助功能、CGEvent 同一套）。
+A request is `{"id", "op", "params"}`. A reply is `{"id", "ok": true, "result"}` or `{"id", "ok": false, "error": {"code", "message", "partial"?}}`. When an input fails after taking partial effect, the error carries `"partial": true`; check the original app first. Only when it is clear that nothing took effect does it report `false`; when the field is missing, the Host decides by the dispatch stage. Coordinates are always global screen points (origin at the top left, the same system as Accessibility and CGEvent).
 
-| op | 做什么 |
+| op | What it does |
 | --- | --- |
-| `status` | 版本、三项权限、锁屏 / 屏保 / 显示器睡眠 / 是否在控制台、空闲秒数、显示器 |
-| `permissions.request` | 弹系统提示并打开系统设置里对应的面板（`accessibility` / `screen_recording` / `input_monitoring`） |
-| `apps.running`、`apps.installed` | 正在运行的应用、常见位置里装着的应用（bundle id 与名字） |
-| `app.open`、`app.state` | 打开或切到前台；应用当前的窗口、前窗、弹出层 |
-| `observe.tree`、`observe.screenshot`、`observe.menus` | 前窗的辅助功能树（密码值不出进程）；只截目标应用，采集前后任一次发现与系统报告的密码框相交均拒绝并返回 `capture.password`，不返回图片。辅助功能未报告的控件不在此保证内；菜单 |
-| `probe.point`、`focused.field`、`document` | 某点最上层的窗口与元素；焦点输入框；前窗的文件 |
-| `input.pointer`、`input.hover`、`input.scroll`、`input.drag` | 鼠标；注入前核落点 |
-| `input.key`、`input.text`、`input.menu` | 键盘、文字（先经辅助功能插入）、按菜单路径选 |
-| `file.give` | 把本机一个文件交给该应用打开 |
-| `monitor` | 开关对用户输入的监听 |
+| `status` | Version, the three permissions, screen lock / screen saver / display sleep / whether it is on the console, idle seconds, displays |
+| `permissions.request` | Shows the system prompt and opens the matching pane in System Settings (`accessibility` / `screen_recording` / `input_monitoring`) |
+| `apps.running`, `apps.installed` | The running apps, and the apps installed in the usual places (bundle id and name) |
+| `app.open`, `app.state` | Opens an app or brings it to the front; the app's current windows, front window and pop-ups |
+| `observe.tree`, `observe.screenshot`, `observe.menus` | The Accessibility tree of the front window (password values never leave the process); a screenshot of the target app only. A capture is refused with `capture.password`, and no image is returned, if before or after capturing the helper finds an intersection with a password field reported by the system. Controls that Accessibility does not report are outside this guarantee; menus |
+| `probe.point`, `focused.field`, `document` | The topmost window and element at a point; the focused input field; the front window's file |
+| `input.pointer`, `input.hover`, `input.scroll`, `input.drag` | Mouse; the landing spot is checked before injection |
+| `input.key`, `input.text`, `input.menu` | Keyboard, text (inserted through Accessibility first), choosing by menu path |
+| `file.give` | Hands a local file to that app to open |
+| `monitor` | Turns monitoring of the person's input on or off |
 
-事件（无 `id`）：`hello`（带令牌）、`status`（权限或在场状态变了）、`input`（用户的鼠标键盘，助手自己的事件带标记、不报）、`front`、`app_exit`、`watch_failed`。
+Events (no `id`): `hello` (with a token), `status` (a permission or presence state changed), `input` (the person's mouse and keyboard; the helper's own events carry a mark and are not reported), `front`, `app_exit`, `watch_failed`.
 
-## 构建与签名
+## Build and signing
 
-随 local-host 的构建在 macOS 上自动构建（`native/computer/build.mjs`，源码没变就不重签），产物在忽略的 `bin/` 里，随 local-host 包的 `files` 发出，local-host 按包的位置找到它（同 `native/materials`）。单独构建：
+The helper is built automatically with the local-host build on macOS (`native/computer/build.mjs`; it does not sign again when the source has not changed). The output is in the ignored `bin/` folder and ships in the `files` of the local-host package. local-host finds it by the package location (the same as `native/materials`). To build it alone:
 
 ```bash
 pnpm --filter @molis-ai/molis-work-app-local-host run computer:build
 ```
 
-macOS 按签名记授权。`MOLIS_HELPER_SIGNING_IDENTITY` 指定证书；不给时用本机的「Tauri Local Development」证书（有就用），否则 ad-hoc 并警告：ad-hoc 每次构建都变，授权会丢。发布签名与公证待定（BL-021，spec D08）。
+macOS records grants by signature. `MOLIS_HELPER_SIGNING_IDENTITY` names the certificate. If it is not set, the helper uses the local "Tauri Local Development" certificate when there is one; otherwise it signs ad hoc and warns: an ad-hoc signature changes with every build, so the grants are lost. Release signing and notarization are still open (BL-021, spec D08).

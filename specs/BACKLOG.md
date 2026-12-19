@@ -84,7 +84,7 @@
 
 ### 首屏加载与资源
 
-历史数据见[字体皮肤语言的首屏实测与资源预算方案](font-and-skin-system/resource-budget.md)。第 113-2 批起，页面资源和首屏字节改为[按需实测](../docs/cli-and-development.md#首屏字节)。涉及首屏加载的改动按浏览器实际请求核对清单，分别记录冷启动和再次打开时的字节数。
+历史数据见[字体皮肤语言的首屏实测与资源预算方案](font-and-skin-system/resource-budget.md)。第 113-2 批起，页面资源和首屏字节改为[按需实测](../docs/cli-and-development.md#first-screen-bytes)。涉及首屏加载的改动按浏览器实际请求核对清单，分别记录冷启动和再次打开时的字节数。
 
 
 ### Prologue 上游

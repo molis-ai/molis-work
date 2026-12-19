@@ -1,17 +1,17 @@
 # Listener Host
 
-> 物理位置：这一部分的存取代码在 `plugins/native/feed/src/store/`，表由 Feed 的独立 WAL 分区库（`databases.partition`，位于 `<partition>/libraries/<plugin_uuid>.db`）声明；这里描述的合同与行为不变。合同的类型在 Feed 自己的公开入口 `@molis-ai/molis-work-plugin-feed/contract`（`plugins/native/feed/src/contract/`），不再在平台合同包里；集成插件交出的 `RawEventAdapter` 与公开订阅源拉取的回执 `RssFetchReceipt` 是平台的，在 `@molis-ai/molis-work-contracts/platform/plugin-source-pull`。
+> Physical location: the storage code for this part is in `plugins/native/feed/src/store/`, and the tables are declared by Feed's separate WAL partition database (`databases.partition`, at `<partition>/libraries/<plugin_uuid>.db`). The contract and behavior described here are unchanged. The contract types are in Feed's own public entry `@molis-ai/molis-work-plugin-feed/contract` (`plugins/native/feed/src/contract/`) and are no longer in the platform contracts package. The `RawEventAdapter` that an integration plugin hands over, and the `RssFetchReceipt` receipt for a public feed pull, belong to the platform, in `@molis-ai/molis-work-contracts/platform/plugin-source-pull`.
 
-**提供：** 根据 Source intent 启停 listener；保存 cursor/checkpoint/lease/retry/quarantine；调用 Integration Adapter 把 Raw Event 转成 Signal Draft；收到 Signals Receipt 后推进 cursor。
+**Provides:** starts and stops listeners according to Source intent; keeps cursor/checkpoint/lease/retry/quarantine; calls the Integration Adapter to turn a Raw Event into a Signal Draft; advances the cursor after a Signals Receipt arrives.
 
-**技术状态：** listener instance、cursor、durable raw delivery、attempt、backoff、health 和 crash recovery。
+**Technical state:** listener instance, cursor, durable raw delivery, attempt, backoff, health and crash recovery.
 
-**不拥有：** Source 配置、正式 Signal、Feed/Attention/Goal/Automation 决定、Provider credential 或 External Action。
+**Does not own:** Source configuration, formal Signals, decisions of Feed/Attention/Goal/Automation, Provider credentials or External Actions.
 
-**恢复规则：** Draft 未被 Signals 接受前不能推进 cursor；重复投递必须可去重；暂停、进程重启、乱序和 adapter 升级都要有明确恢复结果。
+**Recovery rules:** the cursor cannot advance before Signals has accepted the Draft. Repeated delivery must be de-duplicable. Pause, process restart, out-of-order delivery and adapter upgrade must each have a clear recovery result.
 
-**当前来源与 Goal：** Feed 插件里的 `ListenerHost`（`plugins/native/feed/src/store/listener.ts`）管技术状态；Native Feed SourceScheduler 与 ConnectorSync 编排轮询；Local Host Web timer 管运行生命周期。FD1/Cutover 已完成旧路径退出。
+**Current source and Goal:** the `ListenerHost` inside the Feed plugin (`plugins/native/feed/src/store/listener.ts`) manages the technical state. The Native Feed SourceScheduler and ConnectorSync orchestrate polling. The Local Host Web timer manages the runtime lifecycle. FD1/Cutover has completed the exit of the old path.
 
-**FD1 当前实现：** `ListenerHost` 已保存独立 cursor、lease、durable delivery、attempt、retry、quarantine 与 Run。Raw Event 先落盘，再交 Adapter 形成 Draft；只有收到 Signals Receipt 后才确认 delivery 和推进 cursor。同 operation 可在重启后恢复，终态 replay 不再调用 Provider。
+**FD1 current implementation:** `ListenerHost` already stores an independent cursor, lease, durable delivery, attempt, retry, quarantine and Run. A Raw Event is written to disk first and then handed to the Adapter to form a Draft. Only after a Signals Receipt arrives are the delivery confirmed and the cursor advanced. The same operation can resume after a restart, and a terminal replay no longer calls the Provider.
 
-异步调用可携带 `signal` 与 `beforeEffect`。Listener 在 Provider 返回、接收回调返回以及写失败记录前复查；拒绝后不接受新 Signal、不推进游标或补写失败状态，只释放活动租约以便后续恢复。Feed Host 同时按来源配置快照复查，并按数据库/项目/来源共享本进程租约，避免不同工厂实例重复拉取。
+An async call may carry `signal` and `beforeEffect`. The Listener checks again after the Provider returns and before writing a failure record. When the receipt callback is asynchronous, the Listener checks again after it returns and before confirming delivery. With a shared commit, the callback must run synchronously inside that commit. After a refusal it accepts no new Signal, advances no cursor and writes no failure state afterwards; it only releases the active lease so that recovery can follow. The Feed Host also checks again against the source configuration snapshot, and shares an in-process lease per database, project and source, so that different factory instances do not pull twice.

@@ -32,6 +32,10 @@
     "plugin-development.skill.interface-design.name": "画面設計",
     "plugin-development.skill.interface-design.description": "利用者の作業手順をたどってレイアウトと操作部品を選び、画面幅を変えながら画面移動、操作への応答、エラーからの復帰を確認します。",
     "plugin-development.skill.interface-design.when-to-use": "画面を設計するとき、操作を試せる試作品を作るとき、使いづらい画面をレビューするとき。",
-    "plugin-development.skill.interface-design.when-not-to-use": "変更がバックエンドのコードやサービス接続に限られるとき。"
+    "plugin-development.skill.interface-design.when-not-to-use": "変更がバックエンドのコードやサービス接続に限られるとき。",
+    "plugin-development.skill.design-system.name": "デザインシステム",
+    "plugin-development.skill.design-system.description": "利用者の作業から出発し、構成、部品、外観、操作、画面、検証の共通ルールに従います。",
+    "plugin-development.skill.design-system.when-to-use": "画面のレイアウト、部品、外観、文言、状態について具体的なルールが必要なとき。",
+    "plugin-development.skill.design-system.when-not-to-use": "変更がバックエンドのコードやサービス接続に限られるとき。"
   }
 }

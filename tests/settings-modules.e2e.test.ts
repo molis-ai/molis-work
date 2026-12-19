@@ -95,11 +95,15 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
       "/api/agent-definitions/prompt?key=" + encodeURIComponent(key),
     )).prompt.body;
     const original = await readPrompt();
-    await page.fill(".prompt-editor textarea", "Summarize this project in two sentences.");
+    const editNote = `document.querySelector('.prompt-editor > [role="note"]')`;
+    assert.equal(await page.evaluate(`${editNote}?.hidden`), true);
+    const edited = "Summarize this project in two sentences.\n\nUse a single paragraph.";
+    await page.fill(".prompt-editor textarea", edited);
+    assert.ok(await page.evaluate(`${editNote}?.checkVisibility() && ${editNote}.textContent === t.text("workbench.settings-prompts.permission-unchanged-note")`));
     await page.click(".prompt-editor-actions .mw-btn--primary");
     const undo = ".mw-toast.is-visible [data-toast-action]";
     await page.wait(`document.querySelector('${undo}')`);
-    assert.equal(await readPrompt(), "Summarize this project in two sentences.");
+    assert.equal(await readPrompt(), edited);
     await page.click(undo);
     await page.wait("document.querySelector('.mw-toast.is-visible')?.textContent === t.text('common.control.undo')");
     assert.equal(await readPrompt(), original);

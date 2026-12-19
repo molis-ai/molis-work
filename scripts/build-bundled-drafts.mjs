@@ -28,7 +28,10 @@ async function stageSystemPack(directory, sources, stage) {
     assertPluginPackagePath(fields.name);
     const folder = join(stage, "skills", fields.name);
     const header = Object.entries(fields).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n");
-    const body = shippedLinks(stripSkillFrontmatter(await readFile(join(root, source), "utf8")), source, skillOf);
+    // A chapter can keep its maintainer appendix in the same source without sending it to the assistant.
+    const chapter = stripSkillFrontmatter(await readFile(join(root, source), "utf8"));
+    const end = chapter.indexOf("<!-- end-public-skill -->");
+    const body = shippedLinks(end < 0 ? chapter : chapter.slice(0, end).trimEnd() + "\n", source, skillOf);
     await mkdir(folder);
     await writeFile(join(folder, "SKILL.md"), `---\n${header}\n---\n\n${body}`);
   }

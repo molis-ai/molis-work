@@ -36,18 +36,18 @@ unavailable (Diff invalidates both views from `onUpstreamReady` / `onUpstreamUna
 file index; the view lifetime and the notice's signal stop a stale read before it touches the page.
 
 
-## 开发要求
+## Development requirements
 
-- 负责：对快照、准备好的变更与 Git 变更的统一比较界面。
-- 不负责：产生变更集、读文件、应用变更。
-- 公开入口：`@molis-ai/molis-work-plugin-diff`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/plugin`。
-- 页面只登记 `UiPageContribution.descriptor` 和模块地址 `new URL("./client.mjs", import.meta.url)`。构建时 `tsconfig.browser.json` 检查页面类型，esbuild 将 [入口](src/browser/factory.ts) 打成 `dist/client.mjs`。浏览器在 `host.root` 上挂载工具栏、读取状态和比较区，用自己的 `host.pluginRoute` 请求 `/state`。界面词典覆盖 [中文](locales/zh.json)、[英文](locales/en.json)和[日文](locales/ja.json)。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（逐行比较 `compareTexts` 等从 SDK 取，Diff 不再转出它们；比较视图的模型与画法 `compareChange`、`renderDiff` 从 SDK 的 `/diff-view` 取，2026-10-23 从 Diff 搬过去，Diff 不再导出它们）。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
-- 不变量：
-  - 三类输入按 `input_groups` 互换，只有选中的一组生效。
-  - 三类输入都可读取过程项或成果库里明确选定的固定版本；读取仍遵守 Manifest 消费类型与当前授权，固定输入失效时不改读最新版本。回归见 [plugin-fixed-input-sdk.test.ts](../../../tests/plugin-fixed-input-sdk.test.ts)。
-  - 比较的是固定版本（带执行回执），不是对当前工作树的断言；反馈锚点只在保存固定版本后添加。
-  - `diff.state` 只返回 `{ view }`。页面和消费插件可从可选的 `view.display` 读取带所属插件的文字引用，用于提示、恢复建议和改名或权限变化。模型、工作流和 MCP 只拿原始比较事实。见 [比较数据与浏览器显示测试](../../../tests/companion-state-html.test.ts)。
-  - 三类输入转换为通用的两份文本交给 SDK 比较。[浏览器绘制](src/browser/comparison.ts)用页面当前语言解析引用，再把比较结果和 [DIFF_LABELS](src/labels.ts) 交给 SDK 的 `renderDiff`。路径和文件内容按原值转义。见 [固定版本和刷新实测](../../../tests/diff-comparison.e2e.test.ts)。
-- 改动后必跑：`node scripts/run-tests.mjs tests/diff-plugin.test.ts tests/workspace-plugin-graph.test.ts tests/companion-actions.test.ts tests/companion-state-html.test.ts tests/git-product-http.test.ts tests/coding-changeset-http.test.ts tests/coding-companion-inputs.test.ts tests/diff-patch.test.ts tests/diff-git-english-sentences.test.ts tests/plugin-sdk-subpaths.test.ts tests/coding-companion-http.test.ts tests/coding-companion-stages.test.ts tests/diff-comparison.e2e.test.ts tests/security-invariants-plugin-installations.test.ts`
-- 相关手册：[skills/molis-plugin-dev/elements.md](../../../skills/molis-plugin-dev/elements.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: one comparison surface for snapshots, prepared changes and Git changes.
+- Does not own: producing change sets, reading files, applying changes.
+- Public entry: `@molis-ai/molis-work-plugin-diff` (`src/index.ts`, exported through `dist`; do not import from `src/`); contract `@molis-ai/molis-work-contracts/platform/plugin`.
+- The page registers only `UiPageContribution.descriptor` and the module address `new URL("./client.mjs", import.meta.url)`. At build time `tsconfig.browser.json` type-checks the page, and esbuild bundles the [entry](src/browser/factory.ts) into `dist/client.mjs`. The browser mounts the toolbar, the read state and the comparison area on `host.root`, and requests `/state` through its own `host.pluginRoute`. The UI dictionaries cover [Chinese](locales/zh.json), [English](locales/en.json) and [Japanese](locales/ja.json).
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk` (the line-by-line comparison `compareTexts` and the like come from the SDK, and Diff no longer re-exports them; the comparison view's model and drawing `compareChange` and `renderDiff` come from the SDK's `/diff-view`, moved there from Diff on 2026-10-23, and Diff no longer exports them). Direction: depend only on contracts, the SDK and declared Module/Service/UI packages; do not import another plugin's implementation ([package boundary rules](../../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
+- Invariants:
+  - The three kinds of input are interchangeable through `input_groups`, and only the selected group takes effect.
+  - All three kinds of input can read a process item or an explicitly selected fixed version in the Artifacts library; reading still follows the Manifest's consumed types and the current authorization, and when a fixed input becomes invalid, Diff does not read the latest version instead. For the regression see [plugin-fixed-input-sdk.test.ts](../../../tests/plugin-fixed-input-sdk.test.ts).
+  - What is compared is a fixed version (with execution receipts), not an assertion about the current working tree; feedback anchors are added only after a fixed version is saved.
+  - `diff.state` returns only `{ view }`. The page and consuming plugins can read text references that carry their owning plugin from the optional `view.display`, for hints, recovery suggestions and rename or permission changes. Models, workflows and MCP get only the raw comparison facts. See the [comparison data and browser display test](../../../tests/companion-state-html.test.ts).
+  - The three kinds of input are converted into generic two-text pairs and handed to the SDK for comparison. The [browser drawing](src/browser/comparison.ts) resolves references in the page's current language, then hands the comparison result and [DIFF_LABELS](src/labels.ts) to the SDK's `renderDiff`. Paths and file contents are escaped as given. See the [fixed version and refresh test](../../../tests/diff-comparison.e2e.test.ts).
+- Run after a change: `node scripts/run-tests.mjs tests/diff-plugin.test.ts tests/workspace-plugin-graph.test.ts tests/companion-actions.test.ts tests/companion-state-html.test.ts tests/git-product-http.test.ts tests/coding-changeset-http.test.ts tests/coding-companion-inputs.test.ts tests/diff-patch.test.ts tests/diff-git-english-sentences.test.ts tests/plugin-sdk-subpaths.test.ts tests/coding-companion-http.test.ts tests/coding-companion-stages.test.ts tests/diff-comparison.e2e.test.ts tests/security-invariants-plugin-installations.test.ts`
+- Related handbooks: [skills/molis-plugin-dev/elements.md](../../../skills/molis-plugin-dev/elements.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md).

@@ -633,7 +633,11 @@ test("91B-2 Feed: a saved message that is ignored and then undone from the toast
   await view.waitFor(`document.querySelector('${row}')?.dataset.feedEntryStatus === 'saved'`);
   await view.click(row);
   const ignore = `[data-feed-detail="${kept}"] [data-feed-action=archive]`;
-  await view.waitFor(`document.querySelector('${ignore}')?.checkVisibility()`);
+  // Opening also writes the read mark. Check that it kept the saved disposition before exercising the separate ignore/undo operation.
+  await view.waitFor(`document.querySelector('${ignore}')?.checkVisibility()
+    && document.querySelector('${row}')?.dataset.feedEntryRead === 'read'
+    && document.querySelector('${row}')?.dataset.feedEntryStatus === 'saved'`);
+  assert.equal(disposition(), "saved");
   await view.click(ignore);
   const toast = "document.querySelector('[data-toast]')";
   await b.waitFor(`${toast}?.textContent.includes('已忽略「Kept note」') && ${toast}.querySelector('[data-toast-action]')`, 10_000);

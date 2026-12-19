@@ -964,7 +964,7 @@ Home 里按项目存的数据走现有机制：`horizontal/sessions` 导出一�
 
 ### 9.1 放在哪
 
-`horizontal/sessions`，包名 `@molis-ai/molis-work-service-sessions`，照[新增横向服务](../../docs/system/PACKAGE-BOUNDARIES.md#新增一个横向服务或平台服务)和 `horizontal/knowledge` 的样子建。
+`horizontal/sessions`，包名 `@molis-ai/molis-work-service-sessions`，照[新增横向服务](../../docs/system/PACKAGE-BOUNDARIES.md#adding-a-horizontal-service-or-platform-service)和 `horizontal/knowledge` 的样子建。
 
 | 文件 | 做什么 |
 | --- | --- |

@@ -9,7 +9,7 @@ type Refresh = (list: "list" | "home", added?: string) => Promise<Plugin[] | nul
 export function restoreChoices(page: ReturnType<typeof pluginPage>, refresh: Refresh) {
   const { $, el, api, button, toast } = page;
   const read = globalThis.t.text;
-  const pending = new Set<string>();
+  const pending = new Map<string, HTMLLIElement>();
   const unknown = new Set<string>();
   const list = $("choices");
   const section = $("restore");
@@ -19,7 +19,10 @@ export function restoreChoices(page: ReturnType<typeof pluginPage>, refresh: Ref
 
   const choice = (item: RestorablePlugin) => {
     const { plugin_id, package_digest, target, name } = item;
-    const key = target.installation_generation;
+    const key = JSON.stringify([plugin_id, target.installation_generation, target.manifest_digest, package_digest]);
+    // A different row can complete and redraw the list while this one is waiting. Keep the live button and its error slot.
+    const previous = pending.get(key);
+    if (previous && !item.damaged) return previous;
     const row = el("li", "plugin-trust-choice");
     const words = el("div");
     const note = el("span", "settings-form-error");
@@ -46,7 +49,7 @@ export function restoreChoices(page: ReturnType<typeof pluginPage>, refresh: Ref
     update();
     action.addEventListener("click", async () => {
       if (pending.has(key)) return;
-      pending.add(key);
+      pending.set(key, row);
       note.textContent = "";
       update();
       if (!unknown.has(key)) {

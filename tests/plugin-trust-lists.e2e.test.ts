@@ -121,20 +121,26 @@ test("BL-1026 plugin lists load and retry independently, keeping focus and ignor
     const section = demo.querySelector("[data-plugin-trust-restore]");
     const target = { install_id: row.plugin_id, installation_generation: "removed", manifest_digest: "a".repeat(64) };
     const candidate = { plugin_id: row.plugin_id, target, package_digest: "b".repeat(64), name: "Reader", runtime_scope: "project", data_kept: true };
-    projects.at(-1).resolve({ plugins: [], restorable: [candidate, { ...candidate, name: "Broken", damaged: true }] });
+    const second = { ...candidate, plugin_id: "second", name: "Second", target: { ...target, install_id: "second", installation_generation: "second" } };
+    projects.at(-1).resolve({ plugins: [], restorable: [candidate, second, { ...candidate, name: "Broken", damaged: true }] });
     homes.at(-1).resolve({ plugins: [] });
     await Promise.resolve();
-    const action = section.querySelector("button");
+    const restoreAction = section.querySelector("button");
     state.restoreOffers = [!section.hidden, section.querySelectorAll("li").length, section.querySelectorAll("button").length,
       section.textContent.includes(globalThis.t.text("workbench.installed.error.reinstall-app"))];
-    action.click(); action.click();
-    state.restoreBusy = [requests.length, action.disabled, requests[0].target.installation_generation, requests[0].package_digest === candidate.package_digest];
+    restoreAction.click(); restoreAction.click();
+    state.restoreBusy = [requests.length, restoreAction.disabled, requests[0].target.installation_generation, requests[0].package_digest === candidate.package_digest];
+    section.querySelectorAll("button")[1].click();
+    restores[1].resolve({ plugin_id: second.plugin_id }); await Promise.resolve();
+    projects.at(-1).resolve({ plugins: [{ ...row, plugin_id: second.plugin_id }], restorable: [candidate] });
+    homes.at(-1).resolve({ plugins: [] }); await Promise.resolve();
+    state.concurrentRestore = [section.querySelector("button") === restoreAction, restoreAction.disabled, requests.length];
     restores[0].reject(new Error("Cannot start")); await Promise.resolve();
-    state.restoreFailed = [action.disabled, error(section), action.textContent === globalThis.t.text("common.control.retry")];
-    action.click();
-    restores[1].reject(Object.assign(new Error("No answer"), { recovery: "check_result" })); await Promise.resolve();
+    state.restoreFailed = [restoreAction.disabled, error(section), restoreAction.textContent === globalThis.t.text("common.control.retry")];
+    restoreAction.click();
+    restores[2].reject(Object.assign(new Error("No answer"), { recovery: "check_result" })); await Promise.resolve();
     const reads = projects.length;
-    action.click();
+    restoreAction.click();
     state.reconciled = [requests.length, projects.length - reads];
     projects.at(-1).resolve({ plugins: [row] }); homes.at(-1).resolve({ plugins: [] }); await Promise.resolve();
     state.restored = [section.hidden, demo.querySelector("[data-plugin-trust-list]").textContent.includes("Project")];
@@ -148,7 +154,7 @@ test("BL-1026 plugin lists load and retry independently, keeping focus and ignor
     projectFailure: [1, "Project unavailable", false, "Home", true], projectRetry: [3, 3],
     projectRecovered: [true, true, true], latest: [0, "Latest", false, false, true],
     removed: [1, false, false, false],
-    restoreOffers: [true, 2, 1, true], restoreBusy: [1, true, "removed", true],
-    restoreFailed: [false, "Cannot start", true], reconciled: [2, 1], restored: [true, true],
+    restoreOffers: [true, 3, 2, true], restoreBusy: [1, true, "removed", true],
+    concurrentRestore: [true, true, 2], restoreFailed: [false, "Cannot start", true], reconciled: [3, 1], restored: [true, true],
   });
 });

@@ -24,6 +24,6 @@ export async function codingStageContent(record: Awaited<ReturnType<typeof ensur
   const data = await readRuntimeStageOwner(owner, () => bindActionClient(ports.actions.client, () => ({
     actor_id: ports.actorId, project_id: ports.projectId, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: ["artifact:read"],
-  })), {}, false, false);
+  })), {});
   return codingFirstPaint(ports.projectId, data);
 }

@@ -102,9 +102,10 @@ function openForm(ports: ProgressPorts, card: HTMLElement, row: HTMLElement, fie
   });
   const choice = check === undefined ? undefined : el("input");
   if (choice) {
-    const line = el("label", "", "coding-plan-form-check");
+    const line = el("label", "", "mw-check-row");
     choice.type = "checkbox";
-    line.append(choice, check!);
+    choice.className = "mw-check";
+    line.append(choice, el("span", check!));
     box.append(line);
   }
   const actions = el("div", "", "coding-plan-form-actions"), cancel = el("button", uiText.text("coding.board.cancel"), "mw-btn mw-btn--ghost"), ok = el("button", label, "mw-btn mw-btn--primary");

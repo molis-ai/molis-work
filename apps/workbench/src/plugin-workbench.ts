@@ -15,6 +15,7 @@ import {
   CODING_BASICS_STYLES,
   COMPOSER_STYLES,
   COMPOSITION_STYLES,
+  RECOVERY_PARTS_STYLES,
   TASK_BOARD_STYLES,
   CONTEXT_TOOLBAR_STYLES,
   FILE_LIST_STYLES,
@@ -82,7 +83,7 @@ export function pluginOnDemandStylesheet(id: string, packs: readonly BuiltinPlug
 const FRAME_STYLE_FEATURES: Readonly<Record<PluginFrameStyleFeature, string>> = {
   "artifact-embed": `${ARTIFACT_EMBED_STYLES}${PLACEMENT_LINKED_STYLES}`,
   charts: CHART_STYLES,
-  "command-and-review": `${CODING_BASICS_STYLES}${FILE_LIST_STYLES}`,
+  "command-and-review": `${CODING_BASICS_STYLES}${FILE_LIST_STYLES}${RECOVERY_PARTS_STYLES}`,
   "companion-panels": COMPANION_PANEL_STYLES,
   composer: COMPOSER_STYLES,
   composition: COMPOSITION_STYLES,

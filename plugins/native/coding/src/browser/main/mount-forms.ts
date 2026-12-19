@@ -106,7 +106,7 @@ async function takeMaterials(page: Page, picked: KnowledgePicked) {
   // Held before saving so an overlapping composer keystroke save cannot write the old materials back over this choice.
   s.materialSelections.set(id, selection);
   try {
-    await refs.draft.save(id, input.value, { materials: selection });
+    await refs.draft.save(id, refs.draft.local(id) ?? "", { materials: selection });
     if (s.current !== id) return;
     controls(page);
     input.focus();

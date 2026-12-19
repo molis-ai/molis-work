@@ -137,7 +137,7 @@ export function platformSurfaceText(manifest: PluginManifest): PluginLocaleReade
   return reader;
 }
 
-type PackagedRow = Pick<PluginInstanceRecord, "plugin_id" | "package_digest" | "manifest_digest">;
+type PackagedRow = Pick<PluginInstanceRecord, "plugin_id" | "package_digest" | "manifest_digest" | "package_source">;
 
 const surfaceOf = (pluginId: string) => HOST_SURFACE_REGISTRATIONS.find(surface => surface.manifest.plugin_uuid === pluginId);
 
@@ -161,17 +161,14 @@ const ownsWords = (row: PluginInstanceRecord, pluginId: string): boolean =>
   row.install_id === pluginId && row.plugin_id === pluginId && row.state !== "uninstalled"
   && (row.package_source === "release" || !PREINSTALLED_PACKAGES.has(pluginId));
 
-/**
- * The row a plugin's words are read for: the Home's installation of it (`ownsWords`), or, where the Home has none yet (no Home, a Home not
- * reconciled), the row a listed package becomes (`preinstalledRow`). A row that is there but names no words gives none.
- */
+/** A Home reads only its own installation. A standalone tool without a Home reads the release. */
 function wordsRow(pluginId: string, home: string | undefined): PackagedRow | undefined {
   const row = home ? withReadOnlyHomePluginStore(home, (db, stamp) => {
     let kept = rowSnapshots.get(db);
     if (kept?.stamp !== stamp) rowSnapshots.set(db, kept = { stamp, rows: new Map(readPluginRuntimeRecords(db).map(item => [item.install_id, item])) });
     return kept.rows.get(pluginId);
   }) : undefined;
-  if (!row) return preinstalledRow(pluginId);
+  if (!row) return home ? undefined : preinstalledRow(pluginId);
   return ownsWords(row, pluginId) ? row : undefined;
 }
 
@@ -182,9 +179,9 @@ const declares = (row: PackagedRow, manifest: PluginManifest | undefined): manif
 /** A declaration's words (`PluginDeclaration`): a platform part's own, a plugin's from its installation's package (`installationText`). */
 export function declarationText(entry: Pick<PluginDeclaration, "plugin_id" | "manifest" | "record" | "source">, home = scopedMolisWorkHome()): PluginLocaleReader | null {
   if (!entry.manifest) return null;
-  if (entry.source === "builtin") return platformSurfaceText(entry.manifest);
+  if (entry.source === "platform") return platformSurfaceText(entry.manifest);
   if (entry.record) return installationText(entry.record, home);
-  const row = preinstalledRow(entry.plugin_id);
+  const row = wordsRow(entry.plugin_id, home);
   return row && declares(row, entry.manifest) ? installationText(row, home) : null;
 }
 

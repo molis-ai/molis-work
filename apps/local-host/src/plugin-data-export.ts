@@ -111,7 +111,7 @@ function readOwnerFileSnapshots(
   const declaration = manifest.owner_files;
   if (!declaration || section.files.length === 0) return [];
   // C-03: only a platform part or an isolated installation (every installed plugin runs in the extension process) can own this file tree.
-  if (discovered.source !== "builtin" && discovered.record?.execution !== "sandbox") {
+  if (discovered.source !== "platform" && discovered.record?.execution !== "sandbox") {
     throw new ActionError("actions.forbidden", `Plugin ${manifest.plugin_uuid} cannot read owner files directly`, { text_key: "common.error.forbidden" });
   }
   if (projectId !== null && section.scope === "home") {

@@ -9,8 +9,9 @@ import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginManifestDigest, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+import { installedPluginDeclaration, installedPluginDeclarations, homeInstallationDirectory } from "../apps/local-host/dist/effective-plugin-manifests.js";
 import { perPartitionPlugins } from "../apps/local-host/dist/partition-plugin-host.js";
-import { ASSISTANT_STORE_NAME, AssistantStore, existingPartitionPluginHost, MolisWorkLocalHost, openHomePluginStore, pluginInstallActions, pluginInstallRecords, PREINSTALLED_LIST, preinstallPlan } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore, existingPartitionPluginHost, MolisWorkLocalHost, openHomePluginStore, pagePluginDirectory, pluginPackageText, pluginInstallActions, pluginInstallRecords, PREINSTALLED_LIST, preinstallPlan } from "@molis-ai/molis-work-app-local-host";
 
 const A = "1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a01", B = "1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a02", C = "1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a03";
 const manifest = (plugin_uuid: string, name = "Listed"): PluginManifest => ({ plugin_uuid, name, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
@@ -93,6 +94,13 @@ test("129-6 an update moves an installation onto the new package in place; what 
       "the same installation, so its data stays attached");
     assert.deepEqual([after.package_digest, after.grants], [moved!.package_digest, declared(moved!.manifest)], "it runs the new package and holds what it declares");
     assert.equal(now.get(removed!.plugin_uuid)?.state, "uninstalled", "an update does not bring back what the person uninstalled");
+    const removedId = removed!.plugin_uuid;
+    assert.equal(installedPluginDeclaration(home, removedId), undefined, "the current release cannot supply a missing installation");
+    assert.equal(installedPluginDeclarations(home).some(entry => entry.plugin_id === removedId), false);
+    assert.equal(pagePluginDirectory(home).some(entry => entry.plugin_id === removedId), false);
+    assert.equal(pluginPackageText(removed!.manifest, home), null);
+    assert.equal(homeInstallationDirectory(home).get(removedId)?.confirmedGrants, undefined);
+    assert.equal(homeInstallationDirectory(home).get(withdrawnId)?.confirmedGrants, undefined);
     assert.deepEqual([now.get(withdrawnId)?.state, now.get(withdrawnId)?.package_digest], ["installed", "e".repeat(64)], "a withdrawn row and its data stay until uninstalled");
     const partitioned = existingPartitionPluginHost(home)!.plugins();
     assert.ok(!partitioned.includes(withdrawnId) && !partitioned.includes(removed!.plugin_uuid), "neither runs");

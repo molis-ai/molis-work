@@ -125,6 +125,9 @@ export const PROJECT_SETTINGS_PAGE_STYLES = `${SETTINGS_DOCUMENT_STYLES}
   :is(.project-preferences-page, .settings-stage) :is(.guidance-history, .guidance-inactive) > :not(summary) p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
   :is(.project-preferences-page, .settings-stage) .settings-footnote { margin: 12px 0 0; }
   :is(.project-preferences-page, .settings-stage) .mw-btn { min-height: 32px; }
+  @media (max-width: 760px), (pointer: coarse) {
+    :is(.project-preferences-page, .settings-stage) .mw-settings-help-btn { min-width: 44px; min-height: 44px; }
+  }
   :is(.project-preferences-page, .settings-stage) [data-planning-search] { width: 100%; }
   @media (max-width: 760px) {
     :is(body.project-preferences-page, .settings-stage) { --control-h: 44px; }

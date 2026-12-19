@@ -95,6 +95,8 @@ test("settings line up with the assistant input and leave room for the directory
   const models = `${current}[data-settings-panel=models] .model-templates--cloud`;
   await b.waitFor(`document.querySelector('${models}')?.checkVisibility()`);
   await aligned(models);
+  const desktop = await b.box(models);
+  assert.ok(Math.abs(desktop.left - 560) <= 1 && Math.abs(desktop.right - 1240) <= 1);
   await b.click('[data-side-tools] [data-side-tool="plugin:system.shelf/side"]');
   await b.waitFor("document.body.dataset.sideOpen === 'true'");
   await aligned(models);
@@ -112,6 +114,15 @@ test("settings line up with the assistant input and leave room for the directory
   const wide = await b.box(`${current}[data-settings-panel=kit]`), input = await b.box("[data-assistant-island]");
   assert.ok(wide.width > input.width && Math.abs(wide.left + wide.right - input.left - input.right) <= 2);
 
+  await b.click('[data-directory-panel="settings"] [data-settings-section="connections"]');
+  const help = `${current}[data-settings-panel=connections] .mw-settings-help-btn`;
+  await b.waitFor(`document.querySelector('${help}')?.checkVisibility()`);
+  await b.setViewport(390, 850);
+  await b.settle();
+  const target = await b.box(help);
+  assert.ok(target.height >= 44 && target.width >= 44, "the connections help button retains a full touch target");
+  await b.setViewport(1800, 960);
+  await b.settle();
   await b.click('[data-directory-panel="settings"] [data-settings-section="system.shelf"]');
   const shelf = await pluginFrameBrowser(t, b, "system.shelf:settings");
   await shelf.waitFor("document.querySelector('.mw-settings-section')?.checkVisibility()");

@@ -81,6 +81,27 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
   });
   const picks = () => [...root.querySelectorAll<HTMLButtonElement>("[data-model-pick]")];
   const ids = () => [...root.querySelectorAll<HTMLInputElement>("[data-model-rows] [data-model-id]")];
+  const focusDraft = () => {
+    // Address and format are folded away when already supplied by the template.
+    const first = find<HTMLInputElement>(".model-form :is([data-model-name], [data-model-base-url]):not(.model-advanced *)");
+    (first ?? (noKey() ? ids()[0] ?? find("[data-model-add]") : keyControl()))?.focus();
+    if (first?.matches("[data-model-name]")) first.select();
+  };
+  const focusProvider = (id: string) => {
+    const rows = [...root.querySelectorAll<HTMLButtonElement>("[data-model-provider]")];
+    (rows.find((row) => row.dataset.modelProvider === id) ?? rows[0] ?? find("[data-model-template]"))?.focus();
+  };
+  // Keep the very same form while looking at other providers. Never serialize an unfinished key to restore it.
+  const choose = (show: boolean) => {
+    root.querySelectorAll<HTMLElement>("[data-model-selection]").forEach((node) => { node.hidden = !show; });
+    root.querySelectorAll<HTMLElement>("[data-model-main]").forEach((node) => { node.hidden = show; });
+    if (show) {
+      const selected = find('[data-model-template][aria-pressed="true"]');
+      const manual = find("[data-model-add-provider]");
+      (selected ?? (find("[data-model-draft]") ? manual : find("[data-model-template]") ?? manual))?.focus();
+    } else if (find("[data-model-draft]")) focusDraft();
+    else find("[data-model-choose]")?.focus();
+  };
   const markListed = () => {
     const listed = ids().map((input) => input.value.trim());
     picks().forEach((o) => o.setAttribute("aria-selected", String(listed.includes(o.dataset.modelPick!))));
@@ -213,7 +234,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
         if (
           root.isConnected &&
           box.isConnected &&
-          !box.hidden &&
+          !box.closest("[hidden]") &&
           edits === seen &&
           find("[data-model-detail]")?.dataset.modelDetail === providerId
         )
@@ -240,6 +261,13 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
       });
     };
     try {
+      if (button.matches("[data-model-choose]")) return choose(true);
+      if (button.matches("[data-model-resume]")) return choose(false);
+      if (detail?.hasAttribute("data-model-draft") &&
+          (button.matches('[data-model-template][aria-pressed="true"]') ||
+            (button.matches("[data-model-add-provider]") && !find('[data-model-template][aria-pressed="true"]')))) {
+        return choose(false);
+      }
       if (button.matches("[data-model-add]")) {
         find("[data-model-rows]").append(find<HTMLTemplateElement>("[data-model-row-template]").content.cloneNode(true));
         find("[data-model-rows]")
@@ -330,6 +358,8 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
         const wrong = invalidField();
         if (wrong) {
           status(wrong[1], true);
+          const folded = wrong[0].closest("details");
+          if (folded) folded.open = true;
           wrong[0].focus();
           return;
         }
@@ -348,7 +378,9 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
           check_connection: checking,
         });
         dirty = false;
-        await refresh(query);
+        const adding = detail.hasAttribute("data-model-draft");
+        await refresh(adding ? "" : query);
+        if (adding) focusProvider(provider);
         status(
           globalThis.t.text(
             saved.checked
@@ -360,7 +392,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
         if (saved.first_model_ready) otherTabs?.postMessage("ready");
         await options.saved?.({ first: Boolean(saved.first_model_ready), ready: saved.health?.status === "ready" });
       } else if (button.matches("[data-model-test]")) {
-        if (dirty) {
+        if (dirty || detail.hasAttribute("data-model-draft")) {
           status(globalThis.t.text("workbench.settings-models.save-configuration-before-testing-model"));
           return;
         }
@@ -389,23 +421,24 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
         status(globalThis.t.text("workbench.settings-models.old-key-removed"));
       } else if (
         button.matches(
-          "[data-model-provider], [data-model-add-provider], [data-model-template], [data-model-refresh], [data-model-discard]",
+          "[data-model-provider], [data-model-add-provider], [data-model-template], [data-model-refresh], [data-model-discard], [data-model-back]",
         )
       ) {
         if (dirty && !button.matches("[data-model-discard]")) {
-          status(globalThis.t.text("workbench.settings-models.save-discard-changes-before-switching"));
+          if (detail?.hasAttribute("data-model-draft")) choose(false);
+          status(globalThis.t.text("workbench.settings-models.save-discard-changes-before-switching"), true);
           return;
         }
         begin();
-        const next = button.matches("[data-model-add-provider]")
-          ? "?new=1"
-          : button.dataset.modelTemplate
-            ? "?new=1&template=" + encodeURIComponent(button.dataset.modelTemplate)
-            : button.dataset.modelProvider
-              ? "?provider=" + encodeURIComponent(button.dataset.modelProvider)
-              : query;
+        let next = "";
+        if (button.matches("[data-model-add-provider]")) next = "?new=1";
+        else if (button.dataset.modelTemplate) next = "?new=1&template=" + encodeURIComponent(button.dataset.modelTemplate);
+        else if (button.dataset.modelProvider) next = "?provider=" + encodeURIComponent(button.dataset.modelProvider);
+        else if (button.matches("[data-model-discard]") && !detail.hasAttribute("data-model-draft")) next = query;
         await refresh(next);
-        if (button.dataset.modelTemplate) find<HTMLInputElement>("[data-model-api-key]")?.focus();
+        if (find("[data-model-draft]")) focusDraft();
+        else if (find("[data-model-detail]")) find("[data-model-back]")?.focus();
+        else focusProvider(provider);
       }
     } catch (error) {
       if (button.matches("[data-model-save], [data-model-recheck], [data-model-save-check]")) refused(error);
@@ -434,6 +467,15 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
     if (target.matches("[data-model-no-key]")) {
       const area = find("[data-model-key-area]");
       if (area) area.hidden = target.checked;
+      const steps = find("[data-connection-progress]");
+      if (steps) {
+        steps.dataset.steps = JSON.stringify([
+          globalThis.t.text(target.checked ? "workbench.settings-models.model-id" : "workbench.settings-models.enter-key"),
+          globalThis.t.text(target.checked ? "workbench.settings-models.check-service" : "workbench.settings-models.check-key"),
+          globalThis.t.text("workbench.settings-models.ready"),
+        ]);
+        progress(0, "running");
+      }
       clearRefusal();
     }
     if (!target.matches("[data-model-api-format]")) return;

@@ -140,6 +140,11 @@ export function modelAddressFromTemplate(baseUrl: string, templateId?: string | 
 
 const addressOf = (baseUrl: string): string => baseUrl.trim().replace(/\/+$/u, "");
 
+/** A saved connection may have been renamed or redirected. Only a known endpoint earns the vendor mark. */
+export function modelTemplateIdForAddress(baseUrl: string): string | undefined {
+  return baseUrl ? templateAt(baseUrl)?.template_id : undefined;
+}
+
 function templateAt(baseUrl: string, templateId?: string | null): ModelProviderTemplate | undefined {
   const address = addressOf(baseUrl);
   return modelProviderTemplate(templateId) ?? MODEL_PROVIDER_TEMPLATES.find((one) => one.base_url !== "" && one.base_url === address);

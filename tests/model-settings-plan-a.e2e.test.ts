@@ -78,10 +78,14 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
   // not a number of tokens is said and nothing is sent.
   const field = (name: string) => `[data-model-rows] [data-model-${name}]`;
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(field("window"))}).value`), "1M");
+  await click(".model-options > summary");
   await setValue(field("window"), "many");
+  await click(".model-options > summary");
+  assert.equal(await evaluate("document.querySelector('.model-options').open"), false);
   await setValue("[data-model-api-key]", good);
   await click("[data-model-save-check]");
   await waitFor("/最大窗口要填 token 数/.test(document.querySelector('[data-model-status]').textContent)");
+  assert.equal(await evaluate("document.querySelector('.model-options').open"), true, "validation opens the folded parameters");
   assert.equal(await evaluate(`document.activeElement === document.querySelector(${JSON.stringify(field("window"))})`), true);
   assert.deepEqual(await providers(), []);
   await setValue(field("window"), "256k"); await setValue(field("compact"), "96");
@@ -95,6 +99,10 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
   const id = ((await providers())[0] as { provider_id: string }).provider_id;
   const [model] = ((await providers())[0] as { models: { context_tokens?: number; compact_at_percent?: number }[] }).models;
   assert.deepEqual([model!.context_tokens, model!.compact_at_percent], [256_000, 80]);
+  assert.equal(await evaluate("document.querySelector('[data-model-provider]').dataset.modelProvider"), id);
+  assert.match(await evaluate<string>("document.querySelector('[data-model-provider]').textContent"), /连接正常/);
+  await click("[data-model-provider]");
+  await waitFor("document.querySelector('.model-facts')");
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(field("window"))}).value`), "256K", "shown back as it was typed");
   for (const [width, lang, mode] of [[1440, "zh", "light"], [1024, "en", "light"], [390, "zh", "dark"], [390, "en", "light"]] as const) {
     await size(width); await scheme(mode);

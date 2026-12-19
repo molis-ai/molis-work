@@ -36,7 +36,7 @@ import { functionsConnectionStatus } from "./judgment-rules-host.js";
 import { mcpAccessPageModel } from "./mcp-action-access.js";
 import { withModelChecks } from "./model-provider-checks.js";
 import { modelTemplatePageData } from "./model-provider-setup.js";
-import { modelAddressFromTemplate, modelKeyHint } from "./model-provider-templates.js";
+import { modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress } from "./model-provider-templates.js";
 import { mergePluginDirectories, pagePluginDirectory, runningPluginDirectory } from "./plugin-directory.js";
 import { selectedTypeSafeConnection } from "./typesafe-connection.js";
 import { callDiagnosticsView } from "./web-call-diagnostics.js";
@@ -126,13 +126,14 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     const connections = homeDirectory ? listConnectorConnectionViews(homeDirectory, "model-api") : [];
     const providers = catalog.models.list(), templates = modelTemplatePageData(url.searchParams);
     const selected = url.searchParams.get("provider");
-    const shown = templates.draft_provider ?? providers.find((provider) => provider.provider_id === selected) ?? providers[0];
+    const shown = templates.draft_provider ?? providers.find((provider) => provider.provider_id === selected);
     // Which key each provider holds, read in one pass over the connections rather than one open per provider and connection.
     const refs = connections.length ? withConnectorConnections(homeDirectory!, (store) =>
       new Map(connections.map((connection) => [store.require(connection.connection_id).credential_ref, connection.connection_id])), "required") : new Map<string | null, string>();
     return {
       // Each provider's last real check, so the page says "checked at …" or "never checked" rather than guessing (PF-A04).
       providers, health: withModelChecks(homeDirectory, providers, catalog.models.health()), connections,
+      provider_template_ids: Object.fromEntries(providers.map(p => [p.provider_id, modelTemplateIdForAddress(p.base_url)])),
       selected_connection_ids: Object.fromEntries(providers.map((provider) => [provider.provider_id, refs.get(provider.credential_ref) ?? ""])),
       selected_provider_id: selected,
       ...(shown ? {

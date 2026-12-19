@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { fencedMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { ActionProvider, ActionSubject, ActionSubjectContext, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { platformErrorKind, type ActionProvider, type ActionSubject, type ActionSubjectContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions, type MaterialRef, type MaterialsReadInput, type MaterialsReadResult, type MaterialsReadWindow } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { knowledgeActions, type KnowledgePieceName, type KnowledgeReadRequest, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import {
   AGENT_INLINE_PICKS_MAX, AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, AGENT_PICKED_MATERIALS_MAX, AGENT_TEXT_MATERIAL_ID_CHARS, agentPickedMaterialKey, planTextMaterial,
@@ -19,12 +19,17 @@ export interface AgentOwnerRead { context: ActionSubjectContext; reader: AgentSu
 
 /**
  * How the person's picks are read, made as the caller itself reads them: its own call, grants and installation, never the round's and
- * never wider. A file of the project's folders, a quote or a snapshot is read through the platform's materials service. Any other piece
- * goes through the reader the caller supplies: `knowledge.read`, which the piece's owner answers with the text as it is (a plugin), or
- * the owner's own reader of it, whole, as the caller reads it (the Assistant, as the person; it says which pieces it takes).
+ * never wider. A file or folder of the project's folders, a quote or a snapshot is read through the platform's materials service. Any
+ * other piece goes through the reader the caller supplies: `knowledge.read`, which the piece's owner answers with the text as it is (a
+ * plugin), or the owner's own reader of it, whole, as the caller reads it (the Assistant, as the person; it says which pieces it takes).
  */
 export type AgentMaterialReaders = {
   materials(input: MaterialsReadInput): Promise<MaterialsReadResult>;
+  /**
+   * The definitions in one file of the project's folders, as the caller's own read of them gives them (`projects.workspace.symbols.read`):
+   * how a pick of one definition (`range.anchor`) is found in the file as it is now. Absent: such a pick cannot be read.
+   */
+  symbols?(input: { workspace_id: string; path: readonly string[] }): Promise<WorkspaceSymbols>;
   /** When these reads end: the call they are made for. A read it stopped fails as that stop, never as a pick that cannot be read. */
   signal?: AbortSignal;
 } & (
@@ -43,7 +48,8 @@ export type AgentPickRead = {
   title: string;
   partial: boolean;
 } & (
-  | { via: "materials.read"; selection?: { start: number; end: number }; window?: MaterialsReadWindow }
+  /** `truncated`: a folder whose listing stops before the folder ends. */
+  | { via: "materials.read"; selection?: { start: number; end: number }; window?: MaterialsReadWindow; truncated?: true }
   | { via: "knowledge.read"; subject: KnowledgePieceName; total_chars: number; remaining: number; owner_truncated: boolean; end: number }
   | { via: "owner"; subject: ActionSubject; reader: AgentSubjectReader }
 );
@@ -53,7 +59,7 @@ export type AgentPickText = AgentPickRead & { text?: string };
 export type AgentPickFailure = AgentUnreadableMaterial & { cause?: unknown };
 
 export interface AgentPickReadOptions {
-  /** What the caller does with a live pick whose file changed since it was picked (`AgentPickChangedPolicy`). */
+  /** What the caller does with a live pick whose file changed since it was picked (`AgentPickChangedPolicy`), unless the pick says its own. */
   changed: AgentPickChangedPolicy;
   /** How many picks, from the first, are read with their text; the rest are only checked, by their head. */
   with_text: number;
@@ -135,8 +141,9 @@ function unreadablePicks(failed: readonly AgentPickFailure[]) {
  * Reads each pick as the caller reads it, before anything is written. The first `with_text` are read with their text; one after them is
  * checked without its body: the materials service's head gives its revision, `knowledge.read` its first characters. A live pick keeps
  * the revision it was read at; a fixed version, a quote or a snapshot is read as that version. One whose file changed since it was picked
- * goes by the caller's `changed` policy. Failures come back as data, each with its place, so each caller refuses its own operation in its
- * own words.
+ * goes by its own `changed` policy, else the caller's. A pick of one definition in a file is found first (`findDefinition`) and read as
+ * the whole lines it spans in the revision it was found in. Failures come back as data, each with its place, so each caller refuses its
+ * own operation in its own words.
  */
 export async function readPickedMaterials(picks: readonly AgentPickedMaterial[], readers: AgentMaterialReaders | undefined, options: AgentPickReadOptions): Promise<{ reads: AgentPickText[]; failed: AgentPickFailure[] }> {
   const reads: AgentPickText[] = [], failed: AgentPickFailure[] = [];
@@ -146,15 +153,20 @@ export async function readPickedMaterials(picks: readonly AgentPickedMaterial[],
       ...failure, ...(fixed ? { version_uuid: fixed.version_uuid } : {}), ...(cause === undefined ? {} : { cause }) });
     // A caller the Host gave no readers cannot bring picks: each one is named, as one that cannot be read now.
     if (!readers) { fail({ failure_kind: "unavailable" }); continue; }
-    const withText = index < options.with_text;
+    const withText = index < options.with_text, changed = pick.changed ?? options.changed;
     try {
-      if (pick.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || pick.ref.pin.mode === "snapshot") {
-        const read = await readers.materials({ ref: pick.ref, mode: withText ? "text" : "head" });
+      const { kind } = pick.ref.subject;
+      if (kind === WORKSPACE_FILE_SUBJECT_KIND || kind === WORKSPACE_FOLDER_SUBJECT_KIND || pick.ref.pin.mode === "snapshot") {
+        const found = definitionOf(pick.ref) ? await findDefinition(pick.ref, readers, changed) : pick.ref;
+        if (typeof found === "string") { fail({ failure_kind: found }); continue; }
+        const read = await readers.materials({ ref: found, mode: withText ? "text" : "head" });
+        // A definition was found in the revision it is pinned to now: a file that moved on since is not the lines found.
+        if (found !== pick.ref && read.state === "changed") { fail({ failure_kind: "changed" }); continue; }
         // A live pick read before the round is the revision the person picked (`C13`), unless the caller takes the latest (Decision 70).
-        if (read.ref.pin.mode === "current" && read.state === "changed" && options.changed === "refuse") { fail({ failure_kind: "changed" }); continue; }
-        reads.push({ via: "materials.read", pick, ref: readRef(pick.ref, read.read_revision), revision: read.read_revision, title: read.title || pick.title,
+        if (read.ref.pin.mode === "current" && read.state === "changed" && changed === "refuse") { fail({ failure_kind: "changed" }); continue; }
+        reads.push({ via: "materials.read", pick, ref: readRef(found, read.read_revision), revision: read.read_revision, title: read.title || pick.title,
           partial: Boolean(read.window?.next_cursor || read.window?.start), ...(read.selection ? { selection: read.selection } : {}), ...(read.window ? { window: read.window } : {}),
-          ...(withText ? { text: read.text ?? "" } : {}) });
+          ...(read.truncated ? { truncated: true as const } : {}), ...(withText ? { text: read.text ?? "" } : {}) });
       } else if (readers.knowledge) {
         const max_chars = withText ? options.pick_chars : AGENT_PICK_HEAD_CHARS;
         const read = await readers.knowledge({ subject: pick.ref.subject, ...(max_chars === undefined ? {} : { max_chars }) });
@@ -174,6 +186,36 @@ export async function readPickedMaterials(picks: readonly AgentPickedMaterial[],
     }
   }
   return { reads, failed };
+}
+
+/** A live pick of one definition in a file of the project's folders: its name (`range.anchor`), at its first line (`range.line`). */
+const definitionOf = (ref: MaterialRef) => ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND && ref.pin.mode === "current" && ref.range?.anchor !== undefined;
+
+/**
+ * Finds a picked definition in its file as the caller's language service gives the file's definitions now, and names it as the whole
+ * lines it spans in the revision they were given for. A file unchanged since the pick: the definition of that name at that line. A file
+ * changed since: refused under `refuse`; under `read-latest`, the only definition of that name, else the one of that name at the same
+ * line, else it cannot be told which (`changed`). None of that name is `not_found`; a file the service cannot read is refused by the
+ * file's own reader, as any pick of it would be.
+ */
+async function findDefinition(ref: MaterialRef, readers: AgentMaterialReaders, changed: AgentPickChangedPolicy): Promise<MaterialRef | AgentUnreadableMaterial["failure_kind"]> {
+  const file = parseWorkspaceFileSubjectId(ref.subject.id), { anchor, line } = ref.range!;
+  if (!readers.symbols) return "unavailable";
+  if (!file) return "not_found";
+  const answer = await readers.symbols({ workspace_id: file.workspace_id, path: file.path });
+  if (answer.outcome !== "symbols") {
+    // Whether the file is gone or not the caller's is its reader's to say; one it can read and the service cannot is unavailable now.
+    if (answer.outcome === "unreadable") await readers.materials({ ref: { subject: ref.subject, pin: ref.pin }, mode: "head" });
+    return "unavailable";
+  }
+  const named = answer.symbols.filter(symbol => symbol.name === anchor);
+  const atLine = line === undefined ? (named.length === 1 ? named[0] : undefined) : named.find(symbol => symbol.range.start.line + 1 === line);
+  const same = ref.pin.mode === "current" && ref.pin.read_revision === answer.fingerprint;
+  if (!same && changed === "refuse") return "changed";
+  const found = same ? atLine : named.length === 1 ? named[0] : atLine;
+  if (!found) return named.length && !same ? "changed" : "not_found";
+  const { start, end } = found.range;
+  return { subject: ref.subject, pin: { mode: "current", read_revision: answer.fingerprint }, range: { anchor: anchor!, line: start.line + 1, length: end.line - start.line + 1 } };
 }
 
 /**
@@ -204,9 +246,11 @@ export function pickedTextMaterial(read: AgentPickText, options: AgentPickMateri
   const clipped = read.partial || dropped > 0, cite = options.cite ? { cite: options.cite } : {}, lines = slice.split("\n");
   const meta = { delivery: clipped ? "clipped" as const : "full" as const, delivered_chars: slice.length };
   if (read.via === "materials.read") {
+    // Whole lines cut short read on in their file, from its start: the selection says where they were.
+    const { range: _range, ...whole } = read.ref, next = read.ref.range ? whole : read.ref;
     const body = fencedMaterialText({ source: materialsActions.read.capability_id, ref: read.ref, revision: read.revision, title: read.title,
-      ...(read.selection ? { selection: read.selection } : {}), ...(read.window ? { window: read.window } : {}), clipped,
-      ...(clipped ? { next: { ref: read.ref, mode: "text", ...(dropped === 0 && read.window?.next_cursor ? { cursor: read.window.next_cursor } : {}) } } : {}), ...cite, lines });
+      ...(read.selection ? { selection: read.selection } : {}), ...(read.window ? { window: read.window } : {}), ...(read.truncated ? { truncated: true } : {}), clipped,
+      ...(clipped ? { next: { ref: next, mode: "text", ...(dropped === 0 && read.window?.next_cursor ? { cursor: read.window.next_cursor } : {}) } } : {}), ...cite, lines });
     return envelope(read, body, { ...meta, total_chars: text.length }, options);
   }
   if (read.via === "knowledge.read") {
@@ -220,13 +264,14 @@ export function pickedTextMaterial(read: AgentPickText, options: AgentPickMateri
 }
 
 // A reader's refusal, sorted by its structured code and kind into what the person can do about the pick (decision 90: these are the
-// readers' own codes, never words). Anything else is a pick that cannot be read now.
+// readers' own codes, never words; a platform code that came without its kind has the one the platform gives it). Anything else is a
+// pick that cannot be read now.
 const FORBIDDEN_CODES: ReadonlySet<string> = new Set(["actions.forbidden", "actions.plugin_permission", "knowledge.scope", "knowledge.excluded"]);
 const NOT_FOUND_CODES: ReadonlySet<string> = new Set(["actions.missing", "knowledge.unknown"]);
 function failureOf(error: unknown): Pick<AgentUnreadableMaterial, "failure_kind" | "error_code"> {
   const record = error && typeof error === "object" ? error as { code?: unknown; kind?: unknown; category?: unknown } : undefined;
   const code = typeof record?.code === "string" ? record.code : undefined;
-  const kind = typeof record?.kind === "string" ? record.kind : typeof record?.category === "string" ? record.category : "";
+  const kind = typeof record?.kind === "string" ? record.kind : typeof record?.category === "string" ? record.category : code ? platformErrorKind(code) ?? "" : "";
   const failure_kind = kind === "forbidden" || (code !== undefined && FORBIDDEN_CODES.has(code)) ? "forbidden"
     // A reader's own `<owner>.not_found` code says the same as the shared kind.
     : kind === "not_found" || (code !== undefined && (NOT_FOUND_CODES.has(code) || code.endsWith(".not_found"))) ? "not_found" : "unavailable";

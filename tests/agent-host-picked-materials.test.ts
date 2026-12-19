@@ -3,10 +3,13 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, agentHostCapabilities, agentPickedMaterialKey, type AgentFrozenRole, type AgentMaterialsCheckRequest, type AgentPickedMaterial,
-  type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { WorkspaceDocumentSymbol, WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, agentHostCapabilities, agentPickedMaterialKey, type AgentFrozenRole, type AgentMaterialsCheckRequest, type AgentPickChangedPolicy,
+  type AgentPickedMaterial, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { KnowledgeReadRequest } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { AgentHost, emptyCapabilityMatrix, pickedTextMaterial, readPickedMaterials, registerAgentHostCapabilities, type AgentMaterialReaders } from "@molis-ai/molis-work-service-agent-host";
+import { assertActionInput } from "@molis-ai/molis-work-kernel";
+import { AgentHost, emptyCapabilityMatrix, pickedTextMaterial, pickedTextMaterials, readPickedMaterials, registerAgentHostCapabilities,
+  type AgentMaterialReaders } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { pickEnvelope, requestData, requestEnvelope } from "./coding-request-data.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
@@ -212,4 +215,136 @@ test("62-4B-1a a plugin checks the picks it carries with agent.materials.check: 
   given = undefined;
   await assert.rejects(check({ materials: [page("p1")], changed: "refuse", inline: 1 }), (error: ActionError) =>
     error.code === "agent.material_unreadable" && (error.details as { failed_materials: Array<{ failure_kind: string }> }).failed_materials[0]!.failure_kind === "unavailable");
+});
+
+test("62-4B-1a a pick says its own changed policy, over the caller's, and keeps its key; a plugin's start and check carry it", async () => {
+  const { readers } = readersOf({});
+  // Coding's `@` is the file as it is when the person sends (`read-latest`); its `+` picks are what they picked (`refuse`, C13).
+  const latest: AgentPickedMaterial = { ...file("c.md", "sha-before"), changed: "read-latest" }, kept = file("d.md", "sha-before");
+  const both = await readPickedMaterials([latest, kept], readers, { changed: "refuse", with_text: 2 });
+  assert.deepEqual([both.reads.map(read => [read.pick.title, read.revision]), both.failed.map(item => [item.index, item.failure_kind])], [[["c.md", "sha-now"]], [[1, "changed"]]]);
+  const refused = await readPickedMaterials([{ ...kept, changed: "refuse" }], readers, { changed: "read-latest", with_text: 1 });
+  assert.deepEqual(refused.failed.map(item => item.failure_kind), ["changed"]);
+  const { started, start } = probeHost();
+  await assert.rejects(start({ materials: [latest, kept] }, readers), (error: ActionError) => {
+    assert.deepEqual((error.details as { failed_materials: unknown[] }).failed_materials, [{ index: 1, key: agentPickedMaterialKey(kept.ref), title: "d.md", failure_kind: "changed" }]);
+    return true;
+  });
+  await start({ materials: [latest] }, readers);
+  assert.equal(started[0]!.text_materials![0]!.read_revision, "sha-now");
+  assert.equal(agentPickedMaterialKey(latest.ref), agentPickedMaterialKey(file("c.md", "sha-before").ref), "the policy is not part of which pick it is");
+  // The action inputs keep it: an undeclared field would be dropped before the Host saw it.
+  const check = { materials: [latest], changed: "refuse", inline: 1 };
+  assert.deepEqual(assertActionInput(agentHostCapabilities.checkMaterials.action.input_schema, check), check);
+  assert.throws(() => assertActionInput(agentHostCapabilities.checkMaterials.action.input_schema, { ...check, materials: [{ ...latest, changed: "sometimes" }] }));
+});
+
+const STREAK = Array.from({ length: 30 }, (_, index) => `line ${index + 1}`).join("\n");
+const streakLines = (first: number, count: number) => STREAK.split("\n").slice(first - 1, first - 1 + count).join("\n");
+/** A definition from line `first` to line `last` (1-based), as a language service gives it (0-based). */
+const definition = (name: string, first: number, last: number): WorkspaceDocumentSymbol => ({ name, range: { start: { line: first - 1, character: 2 }, end: { line: last - 1, character: 1 } } });
+const streakFile = { kind: "workspace_file", id: "ws:src/streak.ts" };
+/** A definition the person picked: its name at its first line, in the revision they picked it in. */
+const symbolPick = (revision: string, line = 5, changed?: AgentPickChangedPolicy): AgentPickedMaterial => ({ ref: { subject: streakFile, pin: { mode: "current", read_revision: revision },
+  range: { anchor: "currentStreak", line } }, title: "currentStreak", ...(changed ? { changed } : {}) });
+
+/** A file of the project's folders as its symbols reader and the materials service answer now; `read` is a revision the file moved on to in between. */
+function symbolReaders(state: { revision: string; symbols: WorkspaceSymbols | WorkspaceDocumentSymbol[]; read?: string; missing?: boolean }) {
+  const asked: string[] = [];
+  const readers: AgentMaterialReaders = {
+    async knowledge() { throw new Error("no pick here is read by knowledge.read"); },
+    async symbols(input) {
+      asked.push(`symbols ${input.workspace_id} ${input.path.join("/")}`);
+      return Array.isArray(state.symbols) ? { outcome: "symbols", fingerprint: state.revision, symbols: state.symbols } : state.symbols;
+    },
+    async materials({ ref, mode }) {
+      const range = ref.range, revision = state.read ?? state.revision;
+      asked.push(`materials ${mode} ${range?.line ? `${range.line}+${range.length}` : "whole"}`);
+      if (state.missing) throw new ActionError("actions.subject_unavailable", "File missing", { text_key: "workbench.native-files.file-no-longer-exists" });
+      const text = range?.line ? streakLines(range.line, range.length ?? 1) : STREAK, start = range?.line ? STREAK.indexOf(text) : 0;
+      return { ref, title: "streak.ts", read_revision: revision, comparable: true, state: ref.pin.mode === "current" && ref.pin.read_revision === revision ? "ok" : "changed",
+        ...(range?.line ? { selection: { start, end: start + text.length } } : {}), ...(mode === "text" ? { text } : {}) };
+    },
+  };
+  return { asked, readers };
+}
+
+test("62-4B-1a a picked definition is found through the caller's own symbols read, then read as the whole lines it spans in that revision", async () => {
+  const state: Parameters<typeof symbolReaders>[0] = { revision: "sha-1", symbols: [definition("currentStreak", 5, 10), definition("longestStreak", 12, 14)] };
+  const { asked, readers } = symbolReaders(state);
+  const exact = await readPickedMaterials([symbolPick("sha-1")], readers, { changed: "refuse", with_text: 1 });
+  const found: MaterialRef = { subject: streakFile, pin: { mode: "current", read_revision: "sha-1" }, range: { anchor: "currentStreak", line: 5, length: 6 } };
+  assert.equal(exact.failed.length, 0);
+  assert.deepEqual([exact.reads[0]!.ref, exact.reads[0]!.revision, exact.reads[0]!.text], [found, "sha-1", streakLines(5, 6)]);
+  assert.deepEqual(asked.splice(0), ["symbols ws src/streak.ts", "materials text 5+6"], "found by the definitions of the file, then read by the materials service");
+  // One envelope: the reference as read, with its lines and where they fall in the file.
+  const start = STREAK.indexOf(streakLines(5, 6));
+  assert.deepEqual(pickEnvelope(pickedTextMaterial(exact.reads[0]!).text, "materials.read"),
+    { ref: found, revision: "sha-1", title: "streak.ts", selection: { start, end: start + streakLines(5, 6).length }, clipped: false, text: streakLines(5, 6) });
+  // Cut short, it reads on in the whole file from its start; the selection says where the lines were.
+  const { range: _range, ...whole } = found;
+  assert.deepEqual(pickEnvelope(pickedTextMaterial(exact.reads[0]!, { pick_chars: 4 }).text, "materials.read").next, { ref: whole, mode: "text" });
+  // Past the inline ones it is checked by its head, and listed with the read that gets the same lines.
+  const listed = await readPickedMaterials([symbolPick("sha-1")], readers, { changed: "refuse", with_text: 0 });
+  assert.deepEqual(asked.splice(0), ["symbols ws src/streak.ts", "materials head 5+6"]);
+  assert.deepEqual(requestData(pickedTextMaterials(listed.reads, { inline: 0 })[0]!.text, "selected_materials").items[0].input, { ref: found, mode: "text" });
+
+  // The file changed since the pick: refused under `refuse`, before anything is read for it.
+  state.revision = "sha-2";
+  state.symbols = [definition("currentStreak", 8, 9), definition("longestStreak", 12, 14)];
+  const refused = await readPickedMaterials([symbolPick("sha-1")], readers, { changed: "refuse", with_text: 1 });
+  assert.deepEqual([refused.failed.map(item => item.failure_kind), asked.splice(0)], [["changed"], ["symbols ws src/streak.ts"]]);
+  // Under `read-latest`, its own or the caller's, the only definition of that name, wherever it went.
+  for (const latest of [await readPickedMaterials([symbolPick("sha-1", 5, "read-latest")], readers, { changed: "refuse", with_text: 1 }),
+    await readPickedMaterials([symbolPick("sha-1")], readers, { changed: "read-latest", with_text: 1 })]) {
+    assert.deepEqual([latest.reads[0]!.ref.range, latest.reads[0]!.revision, latest.reads[0]!.text], [{ anchor: "currentStreak", line: 8, length: 2 }, "sha-2", streakLines(8, 2)]);
+  }
+  // More than one of that name: the one at the same line, else it cannot be told which.
+  state.symbols = [definition("currentStreak", 5, 6), definition("currentStreak", 20, 22)];
+  assert.deepEqual((await readPickedMaterials([symbolPick("sha-1", 5, "read-latest")], readers, { changed: "refuse", with_text: 1 })).reads[0]!.ref.range,
+    { anchor: "currentStreak", line: 5, length: 2 });
+  state.symbols = [definition("currentStreak", 15, 16), definition("currentStreak", 20, 22)];
+  assert.deepEqual((await readPickedMaterials([symbolPick("sha-1", 5, "read-latest")], readers, { changed: "refuse", with_text: 1 })).failed.map(item => item.failure_kind), ["changed"]);
+  // None of that name any more: gone. Nor in an unchanged file at the line the person picked.
+  state.symbols = [definition("longestStreak", 12, 14)];
+  assert.deepEqual((await readPickedMaterials([symbolPick("sha-1", 5, "read-latest")], readers, { changed: "refuse", with_text: 1 })).failed.map(item => item.failure_kind), ["not_found"]);
+  state.symbols = [definition("currentStreak", 6, 9)];
+  assert.deepEqual((await readPickedMaterials([symbolPick("sha-2")], readers, { changed: "refuse", with_text: 1 })).failed.map(item => item.failure_kind), ["not_found"]);
+  asked.length = 0;
+
+  // The file moved on between finding the definition and reading its lines: those are not the lines found, under either policy.
+  state.symbols = [definition("currentStreak", 5, 10)];
+  state.read = "sha-3";
+  for (const changed of ["refuse", "read-latest"] as const) {
+    assert.deepEqual((await readPickedMaterials([symbolPick("sha-2")], readers, { changed, with_text: 1 })).failed.map(item => item.failure_kind), ["changed"]);
+  }
+  delete state.read;
+  // A file the service cannot read is refused by the file's own reader (gone, here); a file it can read without a service is unavailable now.
+  state.symbols = { outcome: "unreadable" };
+  state.missing = true;
+  assert.deepEqual((await readPickedMaterials([symbolPick("sha-2")], readers, { changed: "refuse", with_text: 1 })).failed.map(item => [item.failure_kind, item.error_code]),
+    [["not_found", "actions.subject_unavailable"]]);
+  state.missing = false;
+  state.symbols = { outcome: "no-service" };
+  assert.deepEqual((await readPickedMaterials([symbolPick("sha-2")], readers, { changed: "refuse", with_text: 1 })).failed.map(item => item.failure_kind), ["unavailable"]);
+  // A caller with no symbols reader of its own (the Assistant) cannot bring such a pick; nothing is read for it.
+  asked.length = 0;
+  const { symbols: _symbols, ...withoutSymbols } = readers;
+  assert.deepEqual((await readPickedMaterials([symbolPick("sha-2")], withoutSymbols as AgentMaterialReaders, { changed: "read-latest", with_text: 1 })).failed.map(item => item.failure_kind), ["unavailable"]);
+  assert.deepEqual(asked, []);
+});
+
+test("62-4B-1a a picked folder is read by the materials service as its listing, and its envelope says when the listing stops short", async () => {
+  const folder: MaterialRef = { subject: { kind: "workspace_folder", id: "ws:src/lib" }, pin: { mode: "current", read_revision: "a".repeat(64) } };
+  const asked: Array<{ ref: MaterialRef; mode: string }> = [];
+  const readers: AgentMaterialReaders = {
+    async knowledge() { throw new Error("a folder is not read by knowledge.read"); },
+    async materials(input) {
+      asked.push(input);
+      return { ref: input.ref, title: "lib", read_revision: "a".repeat(64), comparable: true, state: "ok", truncated: true, ...(input.mode === "text" ? { text: "nested/\nindex.ts" } : {}) };
+    },
+  };
+  const { reads, failed } = await readPickedMaterials([{ ref: folder, title: "src/lib/", changed: "read-latest" }], readers, { changed: "refuse", with_text: 1 });
+  assert.deepEqual([failed, asked], [[], [{ ref: folder, mode: "text" }]]);
+  assert.deepEqual(pickEnvelope(pickedTextMaterial(reads[0]!).text, "materials.read"), { ref: folder, revision: "a".repeat(64), title: "lib", truncated: true, clipped: false, text: "nested/\nindex.ts" });
 });

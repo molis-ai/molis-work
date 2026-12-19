@@ -162,11 +162,22 @@ export interface MaterialsReadResult {
   state: "ok" | "changed";
   /** Only with `mode: "text"`. */
   text?: string;
-  /** A selection's UTF-16 half-open range in the file it was cut from, as its owner recorded it. */
+  /**
+   * A selection's UTF-16 half-open range in the file it was cut from, as its owner recorded it; for a current file read by whole lines
+   * (`range.line`, `range.length`), where those lines fall in it.
+   */
   selection?: { start: number; end: number };
   /** Only for a file read in windows. */
   window?: MaterialsReadWindow;
+  /** Only for a folder (`WORKSPACE_FOLDER_SUBJECT_KIND`): its listing stops before the folder ends. */
+  truncated?: true;
 }
+
+/**
+ * A folder of the project's folders reads as its one-level listing: one name a line, folders first, each written with a trailing "/",
+ * at most this many names (`truncated` past them).
+ */
+export const MATERIALS_FOLDER_NAMES_MAX = 200;
 
 /**
  * What a fixed version of the materials service stands for, restored from the version alone (a Goal keeps only its UUID):
@@ -217,12 +228,12 @@ export const materialsActions = {
   read: {
     capability_id: "materials.read",
     operation: "query",
-    action: { title: "Read a material reference", description: "Resolve a material reference under the caller's current authority. Use head to verify its target or text to include content. Deny without disclosing data if unreadable. Pinned artifact versions also require artifact:read or the plugin equivalent artifacts:read.",
+    action: { title: "Read a material reference", description: "Resolve a material reference under the caller's current authority. Use head to verify its target or text to include content. A folder reads as its one-level listing; a file with range.line reads those whole lines. Deny without disclosing data if unreadable. Pinned artifact versions also require artifact:read or the plugin equivalent artifacts:read.",
       kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "agent", "workflow", "mcp", "plugin"], subject_kinds: ["workspace", "file"], ...materialsReading,
       input_schema: inputSchemaFor<MaterialsReadInput>()(closed({ ref: MATERIAL_REF_SCHEMA, mode: { enum: ["head", "text"] }, cursor: cursorShape }, ["ref", "mode"])),
       output_schema: closed({ ref: MATERIAL_REF_SCHEMA, title: { type: "string" }, read_revision: { type: "string", minLength: 1 }, comparable: { type: "boolean" },
         state: { enum: ["ok", "changed"] }, text: { type: "string" }, selection: closed({ start: offset, end: offset }),
-        window: closed({ start: offset, cursor: cursorShape, next_cursor: nullable(cursorShape) }) }, ["ref", "title", "read_revision", "comparable", "state"]),
+        window: closed({ start: offset, cursor: cursorShape, next_cursor: nullable(cursorShape) }), truncated: { const: true } }, ["ref", "title", "read_revision", "comparable", "state"]),
       output_type: "materials.read" },
   } as ActionDefinition<MaterialsReadInput, MaterialsReadResult>,
   position: {

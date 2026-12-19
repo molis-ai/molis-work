@@ -8,7 +8,6 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { pageClientScript } from "./fixtures/page-client-script.js";
-import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

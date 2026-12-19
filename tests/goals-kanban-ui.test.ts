@@ -40,8 +40,8 @@ test("kanban keeps all visible-status columns, empty columns, and current-tree c
   assert.match(html, /goal-kanban-chevron/);
   assert.match(html, /goal-kanban-caret/);
   assert.match(html, /goal-kanban-status/);
-  // RING-05: grouped status uses the same ring and remains a static category.
-  assert.match(columnBody(html, "in_progress"), /<span class="goal-kanban-status"[^>]*>[\s\S]*data-mw-state="doing"/);
+  // RING-05: grouped status uses the same ring as the Goal's own status; 「进行中」 spins (the person's decision, 2026-12-18).
+  assert.match(columnBody(html, "in_progress"), /<span class="goal-kanban-status"[^>]*>[\s\S]*data-mw-state="running"/);
   assert.match(columnBody(html, "completed"), /data-mw-state="done"/);
   assert.doesNotMatch(html, /#icon-chevron-right/);
   assert.match(columnBody(html, "continue"), /data-goal-id="NEXT"/);

@@ -48,9 +48,10 @@ async function partition(directory: string, { reader = false, coding = createCod
     seedDemoBoard(file);
   }
   const store = new LocalProjectDatabase(file), installs = openHomePluginStore(directory), versions = openProjectVersionStores(store);
+  const snapshotReader = reader ? snapshotReaderPlugin() : undefined;
   const ports = { store, ...versions, projectId: DEMO_PROJECT_ID, actorId: "tester", homeDirectory: directory, membersWithoutCatalog: "every shipped plugin" as const,
     // Only the test's snapshot reader is supplied by hand. The other three must match their preinstalled packages.
-    installedByHand: new Set(others.filter(plugin => plugin.manifest.plugin_uuid === SNAPSHOT_READER.plugin_id)),
+    installedByHand: new Set(snapshotReader ? [snapshotReader] : []),
     actions: pluginActions(store, DEMO_PROJECT_ID) };
   const peers = new PartitionPeers();
   const started = new Map<string, Awaited<ReturnType<typeof startPartitionPluginInstance>>>();
@@ -59,8 +60,7 @@ async function partition(directory: string, { reader = false, coding = createCod
   const codingScope = partitionPluginScope(directory, DEMO_PROJECT_ID, CODING_PLUGIN_ID, installIdentity(codingManifest));
   mkdirSync(codingScope.root, { recursive: true });
   const others = [preinstalledEntry(installs.db, createDiffPlugin()), preinstalledEntry(installs.db, createGitPlugin())];
-  // The test reader is an ordinary sandbox installation with the one grant it needs.
-  if (reader) others.push({ definition: { ...snapshotReaderPlugin(), execution: "sandbox" }, grants: ["artifact:read"] });
+  if (snapshotReader) others.push({ definition: snapshotReader, grants: ["artifact:read"] });
   for (const entry of others) {
     const { definition } = entry;
     const id = definition.manifest.plugin_uuid;

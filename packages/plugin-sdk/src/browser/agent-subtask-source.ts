@@ -1,6 +1,7 @@
-import type { AgentPeerNotice, AgentSubagentCommand, AgentSubagentConversation, AgentSubagentRequestResult, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostNoticeText, isAgentHostNotice, type AgentPeerNotice, type AgentSubagentCommand, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { UiPageDrafts, UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { MwComposerAiLabels } from "../ui/composer.js";
+import { t } from "../ui/text.js";
 import type { MwSubtaskConversationView, MwSubtaskDetail, MwSubtaskLink, StateRingState } from "../ui.js";
 import type { SubtaskActionOutcome, SubtaskConversationSource } from "./subtask-contract.js";
 import { subtaskDraft } from "./subtask-draft.js";
@@ -28,8 +29,12 @@ const NOTICE_KEYS = {
   "subagent-input": "notice.subagent-input",
   "task-unavailable": "notice.task-unavailable",
 } as const satisfies Record<AgentPeerNotice, string>;
-/** A notice this source words; the platform's own notices (62-4B-1f) carry facts, not words, and are left out here for now. */
+/** A peer notice this source words from its owner's words; the platform's repeat and reminder notices (62-4B-1f) are left out here for now. */
 const worded = (notice: AgentTurnView["notice"]): notice is AgentPeerNotice => notice !== undefined && Object.hasOwn(NOTICE_KEYS, notice);
+/** An empty notice in words: a peer notice from the owner's words, a Host notice from the platform's own `common.agent.*` words. */
+const noticeText = (message: AgentTurnView, text: AgentSubtaskSourcePorts["text"]): string =>
+  message.kind !== "notice" || message.text ? message.text
+    : worded(message.notice) ? text(NOTICE_KEYS[message.notice]) : agentHostNoticeText(message, t.text) ?? message.text;
 const RECEIPT_KEYS = {
   applied: "receipt.applied",
   read: "receipt.read",
@@ -144,7 +149,7 @@ export function createAgentSubtaskSource(ports: AgentSubtaskSourcePorts): Subtas
       return { state: "available", view: {
         target, binding, parent, title: child.role_name ?? child.role_id, summary: child.task || ports.text("notice.task-unavailable"), status: { state, label: ports.text(PHASE_KEYS[data.phase]) }, running,
         ...(unavailable ? { inputUnavailable: unavailable } : {}),
-        messages: data.messages.filter(message => message.notice === undefined || worded(message.notice)).map(message => ({ id: `${message.run.run_id}:${message.turn_id}`, role: message.kind === "user" ? "user" : message.kind === "assistant" ? "assistant" : "notice", content: { text: message.kind === "notice" && !message.text && worded(message.notice) ? ports.text(NOTICE_KEYS[message.notice]) : message.text },
+        messages: data.messages.filter(message => message.notice === undefined || worded(message.notice) || isAgentHostNotice(message.notice)).map(message => ({ id: `${message.run.run_id}:${message.turn_id}`, role: message.kind === "user" ? "user" : message.kind === "assistant" ? "assistant" : "notice", content: { text: noticeText(message, ports.text) },
           ...(message.steer ? { receipt: ports.text(RECEIPT_KEYS[message.steer.state]) } : {}) })),
         details: [...(child.activity?.length ? [{ id: "process", title: ports.text("process"), content: { text: child.activity.map(activity => [activity.name, activity.target, activity.summary, activity.output].filter(Boolean).join("\n")).join("\n\n") } }] : []), ...(details ?? [])], children,
         actions: cappedBudget ? [{ id: "extend-budget", ref: binding, label: ports.text("extend-budget") }]

@@ -326,7 +326,8 @@ test("durable interrupted prefix retains content, settled tools and one closed q
       assert.equal(view?.awaiting_input.length, 1);
       assert.equal(view?.awaiting_input[0]?.answerable, false);
       assert.equal(view!.usage.unavailable_reason, "interrupted");
-      if (closed) assert.match(view!.turns.at(-1)!.text, /已保存的正文/);
+      // The recovered notice is a Host notice the page words from `common.agent.recovered.*` (decision 97): the view keeps its facts, not text.
+      if (closed) assert.deepEqual([view!.turns.at(-1)!.notice, view!.turns.at(-1)!.text, view!.turns.at(-1)!.recovered], ["recovered", "", { operations: [] }]);
       await assert.rejects(adapter.control(ref, { kind: "resume" }), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.history-read-only" });
     } finally { await adapter.close(); }
   }
@@ -586,7 +587,8 @@ test("R38-RECOVERY-LIVE-03: closing an inspected interruption refreshes the same
     assert.equal(view.recovery, undefined);
     assert.equal(view.latest_run?.phase, "failed");
     assert.equal(view.latest_run?.turns[0]?.text, "原要求");
-    assert.match(view.latest_run!.turns[1]!.text, /已执行：修改 cart.mjs/);
+    // The settled operation stays a fact on the notice, worded by the page (decision 97), not Chinese the Host wrote.
+    assert.deepEqual([view.latest_run!.turns[1]!.notice, view.latest_run!.turns[1]!.text, view.latest_run!.turns[1]!.recovered], ["recovered", "", { operations: [{ summary: "修改 cart.mjs", outcome: "completed" }] }]);
     assert.equal(view.latest_run!.turns[1]!.kind, "notice");
     assert.equal(view.latest_run!.usage.unavailable_reason, "interrupted");
     assert.equal(view.latest_run?.ended_at, null, "恢复时刻不能冒充原执行结束时刻");

@@ -1,7 +1,8 @@
 // PA-22: base SDK adoption behavior and retained review/budget boundaries.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
+import { agentHostNoticeText } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   applyRunEvent,
   closeInterruptedPrologueStream,
@@ -23,6 +24,30 @@ test("SAI-03/07: peer results remain notices while person input remains a user m
   assert.deepEqual(state.turns.map(turn => [turn.kind, turn.text]), [["notice", "Child result and original reference."], ["user", "My supplement."]]);
   apply(state, { type: "prompt", role: "user", source: "peer", text: "", notice: "subagent-input" });
   assert.deepEqual([state.turns.at(-1)?.kind, state.turns.at(-1)?.text, state.turns.at(-1)?.notice], ["notice", "", "subagent-input"]);
+});
+
+// Decision 97: the run view keeps what the runtime reported about a recovered round or held-back history, and every page words it from
+// `common.agent.*` in its own language, so the Host writes no Chinese (or any language) into the turn.
+test("a recovered round and held-back history are Host notices with facts, worded by pages in each language", () => {
+  const state = emptyPrologueStreamState();
+  apply(state, { type: "run-recovered", atMs: 0, transcript: "durable-prefix", operations: [
+    { summary: "edit cart.mjs", outcome: "completed" }, { summary: "pnpm test", outcome: "failed" },
+    { summary: "rm build", outcome: "not-dispatched" }, { summary: "git push", outcome: "unknown" }] },
+  { type: "history-projected", sourceRun: { kind: "run", id: "older", revision: 1 }, omitted: 3, reason: "unattributed-opening" });
+  const [recovered, history] = state.turns;
+  assert.deepEqual([recovered?.kind, recovered?.text, recovered?.notice, history?.kind, history?.text, history?.notice],
+    ["notice", "", "recovered", "notice", "", "history-omitted"]);
+  assert.deepEqual(recovered?.recovered?.operations.map(operation => operation.outcome), ["completed", "failed", "not-dispatched", "unknown"]);
+  assert.deepEqual(history?.history, { omitted: 3 });
+  for (const locale of ["zh", "en", "ja"]) {
+    const read = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+    const lines = agentHostNoticeText(recovered!, read)!.split("\n");
+    assert.equal(lines.length, 5, locale);
+    assert.ok(lines.slice(1).every((line, index) => line.includes(["edit cart.mjs", "pnpm test", "rm build", "git push"][index]!)), locale);
+    assert.ok(agentHostNoticeText(history!, read)!.includes("3"), locale);
+  }
+  const zh = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
+  assert.equal(agentHostNoticeText(recovered!, zh)!.split("\n")[1], "已执行：edit cart.mjs");
 });
 
 test("supplements retain user wording and distinguish receipt, context inclusion and the end of the round before a read", () => {

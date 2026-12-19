@@ -57,7 +57,7 @@ const goalCheck = defineGoalCheckAction("notes.helper.check", ["storage:private"
 bindActionHandler(goalCheck, () => ({ status: notes().length ? "met" : "continue" }));
 ```
 
-`park` lets the round end while the goal waits. `stalled` counts as a reply that changed nothing. Answer from what you keep, never from the model's wording. The same `agentConversationActions` set the pause before each step, continue in a fresh session, branch off after a round (`forked_from` says where from) and answer a side question. Write no loop, ending check or step gate of your own. See [the AI handbook](../../docs/platform/PROLOGUE-AI.md#conversation-goal) and the `helper.*` actions of [the sample](../../examples/plugin-sample/README.md).
+`park` lets the turn end while the goal waits. `stalled` counts as a reply that changed nothing. Answer from what you keep, never from the model's wording. The same `agentConversationActions` set the pause before each step, continue in a fresh session, branch off after a turn (`forked_from` says where from) and answer a side question. Write no loop, ending check or step gate of your own. See [the AI handbook](../../docs/platform/PROLOGUE-AI.md#conversation-goal) and the `helper.*` actions of [the sample](../../examples/plugin-sample/README.md).
 
 ## Work records
 

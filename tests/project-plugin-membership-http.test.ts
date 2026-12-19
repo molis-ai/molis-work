@@ -183,10 +183,9 @@ test("SPC-C08 revoking the original browser session while the membership write w
 
 function failingScheduleStart(t: TestContext, fail: () => void) {
   const origStart = PluginHostExecutor.prototype.start;
-  t.mock.method(PluginHostExecutor.prototype, "start", async function (this: PluginHostExecutor, definition: Parameters<PluginHostExecutor["start"]>[0], context: Parameters<PluginHostExecutor["start"]>[1]) {
-    if (definition.manifest.plugin_uuid !== schedule.manifest.plugin_uuid) return origStart.call(this, definition, context);
-    fail();
-    return origStart.call(this, definition, context);
+  t.mock.method(PluginHostExecutor.prototype, "start", async function (this: PluginHostExecutor, ...args: Parameters<PluginHostExecutor["start"]>) {
+    if (args[0].manifest.plugin_uuid === schedule.manifest.plugin_uuid) fail();
+    return origStart.apply(this, args);
   });
 }
 

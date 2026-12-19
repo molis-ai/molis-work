@@ -197,12 +197,11 @@ export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatal
       const changed = home ? partitionMembersMoved(home, projectId, before.plugins, saved.plugins)
         : changedProjectPluginEnablement(before.plugins, saved.plugins);
       if (!changed.size) return saved;
-      if (home) {
-        try { await refreshOpenInstalledPlugins(projectId); }
-        catch (error) { hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId }); }
-      }
+      // The partition owns the first switch and its receipt. Refreshing the package directory first could
+      // spend the failed start there and report a successful retry to the person who just changed membership.
       try {
         const unfinished = await refreshOpenProjectPlugins(projectId);
+        if (home) await refreshOpenInstalledPlugins(projectId);
         if (!unfinished?.some(item => changed.get(item.plugin_id) === item.desired_enabled)) return saved;
       } catch (error) {
         hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId });

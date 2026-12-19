@@ -335,7 +335,15 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       for (const pluginId of [...owned]) {
         if (isHere(pluginId, homeRows)) continue;
         declared.release(pluginId);
-        const here = platformNow(pluginId);
+        const here = partitionHost()?.platform(pluginId, projectId);
+        if (!here) {
+          // The partition finished the removal. Its absence must never stop the Home's shared row.
+          owned.delete(pluginId);
+          takenOut.set(pluginId, false);
+          continue;
+        }
+        // A failed partition stop already revoked this provider. Only the partition queue retries that stop.
+        if (here.supervisor.state(pluginId)?.code === 'plugin.revoked' && here.installRecords.get(pluginId)?.state === 'running') continue;
         here.supervisor.revoke(pluginId);
         // Its record here stops as a 「停用」 stops it (this partition's lifecycle, the Home row untouched), so nothing reading this partition's
         // records (its roles, its Skills) still finds it running; one never started or already off here is off all the same.
@@ -378,7 +386,8 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         if (!visible(record)) continue;
         const back = takenOut.has(pluginId) && (known == null || known.code === 'plugin.revoked') && record.state !== 'uninstalled';
         // The partition recovered its failed start. Publish this running release just as on a successful first open.
-        const recovered = known?.status === 'running' && record.state === 'running' && recoveryErrors.code(pluginId) === 'plugin.executor_failed';
+        const recovered = known?.status === 'running' && record.state === 'running'
+          && (takenOut.has(pluginId) || recoveryErrors.code(pluginId) === 'plugin.executor_failed');
         if (!recovered && (recoveryErrors.has(pluginId) || known != null && !back)) continue;
         const release = releaseFor(pluginId);
         if (!release) continue;

@@ -1,6 +1,6 @@
 {
   "revision": "6196ef1c401cce24dc043e03224e032bbd49f373",
-  "generatedAt": "2026-12-19T05:16:53Z",
+  "generatedAt": "2026-12-19T05:18:08Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -3787,10 +3787,12 @@
       ],
       "openPrs": [],
       "parts": [
-        "62-4B-1c"
+        "62-4B-1c",
+        "62-4B-1e",
+        "62-4B-1d"
       ],
       "who": "",
-      "note": "62-4B-1c 小判断入口已交付（agent-host AgentJudgment + 宿主 hostJudgment，跑默认模型）；1a、1b、1d、1e、1f 后续按范围节顺序交付。；62-4B-1a 第一部分：续跑按主人登记，删掉 ASSISTANT_PLUGIN_ID 分支、plugin_id \"\" 绕过和写死的中文说明；1a 的材料与 @/# 引用、从停下处接着做在后面的 PR。；62-4B-1b 第一部分：审批文书自带词条（summary_text / label_text / value_text / concurrent_text），删掉进程内 WeakMap 和生产方写死的中文；回执的原因码与词条键在下一个 PR。；62-4B-1f 第一部分：任务板每步记录补上文件回执；开场焦点板与四条提醒随 1f 后半交付；62-4B-1e 的 material-recent 归位；项目指导单点注入与 artifacts 缓存另有 PR；62-4B-1e 的 artifacts 版本库挂到项目实例；项目指导单点注入另有 PR；62-4B-1e 项目指导单点注入；同片的 material-recent 归位与 artifacts 版本库挂项目实例另有 PR；62-4B-1d 的宿主自产活动去中文；活动类别另有 PR；62-4B-1d 活动类别；校验失败结构化字段与宿主自产活动去中文另有 PR；62-4B-1a 后半第一部分：开轮材料由平台读取，Coding 改用；预检入口随助理改用平台材料的 PR；62-4B-1d 第一部分：校验失败改存结构化字段；活动类别与宿主自产活动去中文另有 PR",
+      "note": "62-4B-1c 小判断入口已交付（agent-host AgentJudgment + 宿主 hostJudgment，跑默认模型）；1a、1b、1d、1e、1f 后续按范围节顺序交付。；62-4B-1a 第一部分：续跑按主人登记，删掉 ASSISTANT_PLUGIN_ID 分支、plugin_id \"\" 绕过和写死的中文说明；1a 的材料与 @/# 引用、从停下处接着做在后面的 PR。；62-4B-1b 第一部分：审批文书自带词条（summary_text / label_text / value_text / concurrent_text），删掉进程内 WeakMap 和生产方写死的中文；回执的原因码与词条键在下一个 PR。；62-4B-1f 第一部分：任务板每步记录补上文件回执；开场焦点板与四条提醒随 1f 后半交付；62-4B-1e 的 material-recent 归位；项目指导单点注入与 artifacts 缓存另有 PR；62-4B-1e 的 artifacts 版本库挂到项目实例；项目指导单点注入另有 PR；62-4B-1e 三个 PR（#3438、#3441、本 PR）都已合入，这一片完成；62-4B-1d 的宿主自产活动去中文；活动类别另有 PR；62-4B-1d 活动类别；校验失败结构化字段与宿主自产活动去中文另有 PR；62-4B-1a 后半第一部分：开轮材料由平台读取，Coding 改用；预检入口随助理改用平台材料的 PR；62-4B-1d 三个 PR（#3448、#3458、本 PR）都已合入，这一片完成",
       "waiting": [],
       "partial": [],
       "externalPrereqs": [],

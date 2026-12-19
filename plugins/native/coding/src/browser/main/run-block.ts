@@ -145,12 +145,17 @@ function placeReview(page: Page, block: HTMLElement, run: RunView, all: readonly
     inline?.remove();
     return;
   }
+  // Asked again when the round waits on something else, or the session was read again; not for every redraw of the round.
+  const asked = JSON.stringify([run.ref.run_id, run.activity.filter(item => item.state === "started").map(item => item.call_id)]);
+  const known = Boolean(inline) && s.reviewsOf === asked;
+  s.reviewsOf = asked;
   if (!inline) {
     inline = el("div", "", "coding-inline-review");
     inline.dataset.codingInlineReview = "";
   }
   const footer = block.querySelector(":scope > .coding-run-footer");
   if (inline.nextElementSibling !== footer || inline.parentElement !== block) block.insertBefore(inline, footer);
+  if (known) return;
   const signal = s.viewSignal, target = inline;
   void Promise.resolve(showReviews(page, target, [run.ref], s.runtimeSessionId)).then(() => {
     if (!signal?.aborted) offerApproval(page, target);
@@ -168,6 +173,7 @@ function markWriting(run: RunView, all: readonly RunView[], groups: readonly Gro
 /** Draws one round in its block: the entries in their order, then what hangs off them. */
 export function drawRun(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[]) {
   const { s } = page, { renderCards, timeline } = page.refs;
+  block.toggleAttribute("data-live", !isTerminalOrReconcilingAgentPhase(run.phase));
   renderQuestions(page, block, run);
   const groups = groupEntries(run), ordered = entryNodes(page, block, run, all, groups), stand = graphStand(page, run, all);
   placeCards(page, block, run, all, ordered, stand);

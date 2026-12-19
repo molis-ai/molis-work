@@ -1210,7 +1210,7 @@ Draw it with the SDK rather than by hand. Both helpers below come from `@molis-a
   - A task that waits, failed, is held, is being checked or was skipped says so in one word.
   - The board carries no totals, results or buttons.
 
-Only a task's `title` is the AI's words (`title_from`); everything else is what the Host observed. A field the board lacks is left out, never guessed. Do not ask the model to fill the board in. A running task's `attempt` names the session, the round and the commands it ran, and these identify its record:
+Only a task's `title` is the AI's words (`title_from`); everything else is what the Host observed. A field the board lacks is left out, never guessed. Do not ask the model to fill the board in. A running task's `attempt` names the session, the round, the commands it ran and the files it wrote (`checkpoints`, each the checkpoint a write was recorded under; the round's `turn_changes` give the path and digest), all from the runtime's own receipts, and these identify its record:
 - **A conversation:** open it with `createSubtaskConversation`.
 - **A script:** read its commands through `AgentBackgroundCapability`.
 

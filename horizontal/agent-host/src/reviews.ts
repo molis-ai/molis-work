@@ -28,7 +28,6 @@ import type {
   ReviewDecisionSource,
   ReviewDecisionRecord,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { clonePresentedReview } from "./review-presentation.js";
 import type { ReviewDecisionControl, ReviewDecisionEntry, ReviewDecisionSave, ReviewDecisionStore, StoredReviewDecision } from "./review-decisions.js";
 import type { ExactPermission } from "./adapters/prologue-exact-permission.js";
 import { reviewKindPermission, type ReviewPermission } from "./review-permissions.js";
@@ -628,7 +627,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   #projectHistoricalDecision(request: AgentReviewRequest, decision: HistoricalDecision | null): void {
     if (decision && !["approved", "rejected", "cancelled"].includes(decision.status)) throw new Error("Invalid historical review decision");
     const row = this.#rows.get(request.review_id)!;
-    row.request = clonePresentedReview(request);
+    row.request = structuredClone(request);
     if (!decision) return;
     const { status, decided_by, decided_at, note } = decision;
     row.receipt = { ...row.receipt, status, decided_by, decided_at, note };
@@ -643,7 +642,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     if (!this.#rows.has(saved.request.review_id)) this.#admit(saved.request);
     this.#projectDecision(saved.record);
     const row = this.#rows.get(saved.request.review_id)!;
-    row.request = clonePresentedReview(saved.request);
+    row.request = structuredClone(saved.request);
     if (!row.receipt.effect_settled && !row.receipt.effect_error) row.receipt.delivery_error = { code: "actions.delivery_unknown", text_key: "workbench.agent-review.error.checking-delivery" };
     this.#claims.delete(saved.request.review_id);
     if (saved.record.decision === "approve") this.#consumed.add(saved.request.review_id);
@@ -676,7 +675,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
       || request.reference.owner.project_id !== request.project_id || request.reference.owner.plugin_id !== request.plugin_id
       || !request.reference.owner.install_id || !request.reference.version
       || authority && request.reference.owner.install_id !== authority.install_id) throw agentErrors.review_unknown("Review lacks its original owner or pinned version", { key: "common.error.invalid" });
-    const stored = clonePresentedReview(request);
+    const stored = structuredClone(request);
     const existing = this.#rows.get(request.review_id);
     if (existing) {
       if (!isDeepStrictEqual(existing.request, stored)) {
@@ -951,7 +950,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     return [...this.#rows.values()]
       .filter((row) => row.request.project_id === projectId
         && (status === undefined || row.receipt.status === status))
-      .map((row) => clonePresentedReview(row.request))
+      .map((row) => structuredClone(row.request))
       .sort((left, right) => compareCodeUnits(left.requested_at, right.requested_at));
   }
 
@@ -972,7 +971,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
 
   get(reviewId: string): AgentReviewRequest | null {
     const row = this.#rows.get(reviewId);
-    return row ? clonePresentedReview(row.request) : null;
+    return row ? structuredClone(row.request) : null;
   }
 
   /** Used only after the original work owner checked the local person and the review's exact scope. */

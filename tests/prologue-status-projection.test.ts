@@ -38,6 +38,42 @@ test("command receipt fields survive restored reads and printed exit text cannot
   } finally { await adapter.close(); }
 });
 
+test("who follows a round hears how each command ended while the round goes on, and an unreadable receipt settles nothing", async () => {
+  let emit: (event: PrologueEvent) => void = () => {};
+  const adapter = new PrologueAgentAdapter({
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://fixture.invalid/messages", model: "fixture", credential_ref: "fixture" }),
+    runtime: {
+      sessions: { create: async () => ({ ref: { id: "followed" } }) },
+      readCommandOutput: async (_session, command) => {
+        if (command.call_id === "unread") throw new Error("unreadable original receipt");
+        return { ref: command, command: "test", exit_code: 7, timed_out: false, stdout: "exit 0", stderr: "", truncated: false };
+      },
+      startAgentRun: async () => ({
+        run: { ref: { id: "followed-run" }, subscribe: listener => { emit = listener; return () => {}; }, cancel: async () => {} },
+        control: { state: "running", stop: () => {}, pause: () => {}, resume: () => {}, steer: async () => ({ steerId: "steer-1", replayed: false }), subscribe: () => () => {} },
+      }),
+      shutdown: async () => {},
+    },
+  });
+  try {
+    const directory = { canonical_path: "/tmp/followed", realpath_verified: true };
+    const session = await adapter.createSession({ ...owner, title: "Followed", directory });
+    const { ref: run } = await adapter.start({ ...owner, session, directory, task: "Check", role_id: "reader", role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] }, text_materials: [] });
+    const ends: unknown[][] = [], heard = new Promise<void>(resolve => adapter.observe(run, view => {
+      ends.push(view.activity.map(item => item.command_end));
+      if (view.activity[0]?.command_end === 7) resolve();
+    }));
+    for (const id of ["failed", "unread"]) {
+      emit({ type: "tool-call", call: { id, name: "run-command" } });
+      emit({ type: "command-receipt", callId: id });
+      emit({ type: "tool-result", callId: id, name: "run-command", outcome: "returned", text: "exit 0\nprinted by the process" });
+    }
+    await heard;
+    assert.equal((await adapter.read(run)).phase, "running", "the round has not ended");
+    assert.deepEqual(ends.at(-1), [7, undefined]);
+  } finally { await adapter.close(); }
+});
+
 test("warm status reads the current phase after an asynchronous step board lookup", async () => {
   let emit: (event: PrologueEvent) => void = () => {};
   let enter!: () => void, release!: () => void;

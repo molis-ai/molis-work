@@ -10,6 +10,7 @@ import { recordKeptMemoryReply } from "./memory-reply.js";
 import { MEMORY_EXTRACT } from "../agent-definitions/system-prompts.js";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
+import { hostTextOrigin, mergeHostTextReceipts, observeHostTextUsage } from "../host-text-observation.js";
 
 interface Draft {
   slot_id: string; text: string; applies_when?: { task: string };
@@ -73,10 +74,11 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
     // the person made meanwhile marks the suggestions for review instead of refusing an answer already paid for (decision 70).
     let arrived = false;
     const prompt = materialPrompt(homeDirectory, MEMORY_EXTRACT, data);
+    const observe = observeHostTextUsage(homeDirectory, hostTextOrigin({ actor_id: caller.actor_id, project_id: caller.project_id }), MEMORY_EXTRACT.prompt_id);
     const result = await generate(prompt.user, promptRequest(prompt, {
       structured: { name: "memory_formation", schema: FORMATION_SCHEMA }, signal: input.signal,
       timeoutMs: "until-cancelled", maxOutputTokens: "model-window", beforeDispatch: () => input.before_dispatch(arrived),
-      onReceipt: () => { arrived = true; },
+      onReceipt: mergeHostTextReceipts(() => { arrived = true; }, observe),
     }));
     result.validateResult(); input.signal.throwIfAborted();
     if (result.structured === undefined) recordKeptMemoryReply(homeDirectory, caller, MEMORY_EXTRACT.prompt_id, result);

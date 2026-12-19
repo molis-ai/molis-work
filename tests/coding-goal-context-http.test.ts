@@ -142,7 +142,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
   };
   const note = (goal_id: string, idempotency_key: string) => host.withProject(ref, runtime => { const coordinator = goalApplicationOf(runtime); return coordinator.goalEvents.recordNote({ project_id: projectId, goal_id, actor_id: "web-user", actor_kind: "user", idempotency_key, body: "目标进展已更新" }); });
   try {
-    await loadCodingClient();
+    loadCodingClient();
     const created = await request("/sessions", "POST", { title: "目标关联" }); assert.equal(created.status, 200, JSON.stringify(created.body));
     const id = created.body.session.session_id, sessionPath = `/sessions/${id}`;
     const start = () => request(`${sessionPath}/runs`, "POST", { task: "只读已关联目标", intent: "discuss", workspace_id: workspaceId, provider_id: "p", model_id: "m", goal_id: "foreign", text_materials: [{ text: "伪造目标与已验收" }] });

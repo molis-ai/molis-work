@@ -4,7 +4,7 @@ import os, { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { AgentReviewQueue, createPrologueNodeAdapter, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import { ComputerDesk, ComputerRecords, ComputerSettings, createBrowserSurfaceDriver } from "@molis-ai/molis-work-app-local-host";
 import { isHostSurfaceRefusal, type HostSurfaceDriver, type HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -375,7 +375,9 @@ test("APR-13: a browser coordinate review displays the exact position without bo
   const real = await realRun(t, f.surface, [{ do: "pointer", x: 24, y: 39, button: "right", clicks: 1 }]);
   const review = await real.pending();
   assert.equal(review.document.kind, "tool-operation");
-  assert.ok(review.document.fields?.some(field => field.value === "右键点击页面上的位置（24, 39）"));
+  const detail = review.document.kind === "tool-operation" ? review.document.fields.find(field => field.key === "detail") : undefined;
+  assert.deepEqual(detail?.value_text, [reviewText("workbench.assistant-review.surface.pointer-right"), " ",
+    reviewText("workbench.assistant-review.surface.page-position", { x: "24", y: "39" })], "the exact position, in words read in the viewer's language");
   assert.equal(f.frames.some(frame => typeof frame.params.expression === "string" && frame.params.expression.includes("elementFromPoint")), false);
   await real.queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "person", decision: "reject" });
   assert.equal(f.frames.some(frame => frame.method === "Input.dispatchMouseEvent"), false);

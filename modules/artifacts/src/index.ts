@@ -66,43 +66,15 @@ export interface ProjectVersionStores {
   readonly processItems: ProcessItemsModule;
 }
 
-const openStores = new WeakMap<object, { stores: ProjectVersionStores; ports: ArtifactsModuleOptions }>();
-
 /**
- * The one pair of stores a project library has: the same library gives the same pair however many callers ask (the project runtime,
- * the installed-plugin host, Feed), so no two copies keep their own event hooks or checks. The first caller's ports stay; a later
- * caller only fills in a port the earlier ones left out (the clock, the declared-type check).
+ * The pair of stores on one project library. Whoever opens the library opens its pair with it: the project runtime opens the one
+ * its writers share (the Host's actions, the plugin platform, the installed plugins), and a caller that opens a library of its own
+ * for a read or a restore opens one beside it. The `declared` check the caller passes decides which producers may write (S-81).
  */
 export function projectVersionStores(options: ArtifactsModuleOptions): ProjectVersionStores {
-  const open = openStores.get(options.db);
-  if (open) {
-    Object.assign(open.ports, Object.fromEntries(Object.entries(options).filter(([key, value]) => value !== undefined && Reflect.get(open.ports, key) === undefined)));
-    return open.stores;
-  }
-  const ports = { ...options };
-  const late: Omit<ArtifactsModuleOptions, "db" | "homeOwner"> = {
-    now: () => (ports.now ?? (() => new Date().toISOString()))(),
-    appendEvent: event => ports.appendEvent(event),
-    eventCursor: projectId => ports.eventCursor(projectId),
-    declared: (producer, type, kind) => ports.declared?.(producer, type, kind) ?? null,
-    versionMissed: (projectId, miss) => ports.versionMissed?.(projectId, miss) ?? false,
-  };
-  const stores = {
-    artifacts: new ArtifactsModule({ db: options.db, ...(options.homeOwner === undefined ? {} : { homeOwner: options.homeOwner }), ...late }),
-    // A process item is never kept by its owner, so one that is missing is simply missing.
-    processItems: new ProcessItemsModule({ db: options.db, ...late, versionMissed: () => false }),
-  };
-  openStores.set(options.db, { stores, ports });
-  return stores;
-}
-
-/**
- * A pair of stores of their own on a library, never the shared pair above: the Host opens it for a restore from a bundle, whose
- * `declared` check is the only one that takes a version from a producer the project has not installed (S-81).
- */
-export function restoreVersionStores(options: ArtifactsModuleOptions): ProjectVersionStores {
   const { homeOwner: _homeOwner, ...rest } = options;
-  return { artifacts: new ArtifactsModule(options), processItems: new ProcessItemsModule(rest) };
+  // A process item is never kept by its owner, so one that is missing is simply missing.
+  return { artifacts: new ArtifactsModule(options), processItems: new ProcessItemsModule({ ...rest, versionMissed: () => false }) };
 }
 
 export { createPluginArtifactClient } from "./plugin-client.js";

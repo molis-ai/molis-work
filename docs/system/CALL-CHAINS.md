@@ -573,10 +573,10 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 写词 | 平台词典 `apps/workbench/resources/locales`、插件的 `locales/<语言>.json`、语言登记 `languages.json` | 编号 → 各语言的整句，参数用 `{名字}` 空位 | 只认自己前缀；跨主人只开放 `common.*` | 缺译、参数不一致由翻译检查拦 | — |
 | 2 | 取词 | 开发包 `@molis-ai/molis-work-plugin-sdk/ui` 的 `t` / `say`，参数 `listArg` / `dateArg` / `numberArg` | 完整编号 + 参数 → 当前语言的句子；列表、日期、数字按显示时的语言排版 | 语言由平台给，代码不判断语言 | 找不到键显示规定的后备，记一条问题 | `ui.text_*` 问题码 |
-| 3 | 插件的词从哪来 | 宿主 `apps/local-host/src/ui-text-provider.ts`：此刻运行的发行物优先（`runningPluginText`）；不运行时按安装记录读它运行的包（`installationText`，按 Manifest 找是 `pluginPackageText`，按 UUID 是 `pluginIdText`、`installedPluginWords`，按声明是 `declarationText`）；平台部件（Shelf、创作台）读自己包里的文件（`platformSurfaceText`） | 安装记录（还没有记录时，按它将成为的那一行：`preinstalledRow`）→ 包里的语言文件：预装的读应用目录里的包，人装的读 Home 存的包；动作名与提供者名、成果类型名、目录与市场、授权与设置标题、库打不开时的名字都走这一条 | 预装与人装同一条路（129-6 ③）；包须仍声明安装记录的 Manifest（摘要一致），只声称同一 UUID 的 Manifest 读不到 | 包读不到：用 Manifest 原文；Home 插件运行库读不了时，库打不开的卡片与已保存的插件一律叫「插件」，不显示 UUID | — |
+| 3 | 插件的词从哪来 | 宿主 `apps/local-host/src/ui-text-provider.ts`：此刻运行的发行物优先（`runningPluginText`）；不运行时按安装记录读它运行的包（`installationText`，按 Manifest 找是 `pluginPackageText`，按 UUID 是 `pluginIdText`、`installedPluginWords`，按声明是 `declarationText`）；平台部件（Shelf、创作台）读自己包里的文件（`platformSurfaceText`） | 安装记录（还没有记录时，按它将成为的那一行：`preinstalledRow`）→ 包里的语言文件：预装的读应用目录里的包，人装的读 Home 存的包；动作名与提供者名、成果类型名、目录与市场、授权与设置标题、库打不开时的名字都走这一条 | 预装与人装同一条路（129-6 ③）；安装记录须是这个 UUID 自己的、没卸载、不是人装在清单 UUID 上的包，包须仍声明这条记录的 Manifest（摘要一致），只声称同一 UUID 的 Manifest 读不到（`S-running-plugin-text`、S-75）；停用的插件包读得到就照常有词（用户 2026-12-18 定） | 包读不到：用 Manifest 原文；Home 插件运行库读不了时，库打不开的卡片与已保存的插件一律叫「插件」，不显示 UUID | — |
 | 4 | 插件名 | 宿主 `pluginNameWords`（`packages/ui-host`）；跨进程用 `plugin_text` | 插件清单的 `name_text` → 当前语言的名字，填进平台句子的 `{plugin}` | 名字只用来显示，选目标与权限只看 `plugin_uuid` | 没给译名用原名；插件没装或停用时说没有可接手的插件 | — |
 
-**守住它的用例**：`tests/ui-text-tools.test.ts`、`tests/plugin-sample.e2e.test.ts`、`tests/plugin-english-name-declaration.test.ts`、`tests/host-ui-text.test.ts`、`tests/plugin-directory.test.ts`、`tests/action-catalog-wording.test.ts`、`tests/probe-plugin.test.ts`（`display_off`）。
+**守住它的用例**：`tests/ui-text-tools.test.ts`、`tests/plugin-sample.e2e.test.ts`、`tests/plugin-english-name-declaration.test.ts`、`tests/host-ui-text.test.ts`、`tests/plugin-directory.test.ts`、`tests/action-catalog-wording.test.ts`、`tests/probe-plugin.test.ts`（`display_off`）、`tests/security-invariants-ui-text-page.test.ts`。
 
 ### 14.2 链 B：报错给人看的话
 

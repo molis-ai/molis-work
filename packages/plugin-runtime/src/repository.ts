@@ -1,7 +1,7 @@
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { advanceReadCheckGeneration } from "./action-scope.js";
-import { pluginManifestDigest } from "./identity.js";
+import { freezeManifestWithDigest, pluginManifestDigest } from "./identity.js";
 
 export interface PluginRuntimeDatabase {
   readonly isTransaction?: boolean;
@@ -93,6 +93,8 @@ export function readInstalledManifest(
     cache?.delete(installId);
     return null;
   }
+  // Frozen with the digest just computed from it, so every later identity check of this object reads it instead of serializing it again.
+  freezeManifestWithDigest(manifest, record.manifest_digest);
   deepFreeze(manifest);
   if (!cache) {
     cache = new Map();

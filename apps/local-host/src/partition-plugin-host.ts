@@ -329,7 +329,8 @@ export class PartitionPluginHost {
 
   /**
    * Synchronizes every available installation of the Home into the single `this.entries` table (`P0-1 / host-01`).
-   * Called at Home startup (`declarePartitionPlugins`) and lazily whenever `plugin_runtime_installs` changes on disk (O(1) stamp check when unchanged).
+   * Called whenever the entries are asked for (a partition's membership, `plugins()`, an entry): it rebuilds them only when `plugin_runtime_installs`
+   * changed on disk (O(1) stamp check when unchanged).
    */
   syncInstalledEntries(force = false): void {
     if (this.closed) return;

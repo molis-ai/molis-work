@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { declaresOnly, PLUGIN_PACKAGE_FILES, pluginErrors, type PluginDefinition, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { isPluginUuid } from '@molis-ai/molis-work-contracts/platform/plugin-identity';
 import { freezeCatalogActions } from '@molis-ai/molis-work-kernel';
-import { assertPluginPackagePath, freezeBuiltManifest, pluginLocaleReader, pluginManifestDigest, type PluginLocaleReader, type PreinstalledPackages } from '@molis-ai/molis-work-plugin-runtime';
+import { assertPluginPackagePath, freezeReleaseManifest, pluginLocaleReader, pluginManifestDigest, type PluginLocaleReader, type PreinstalledPackages } from '@molis-ai/molis-work-plugin-runtime';
 import { codePackageFiles, promptBodyPath, readPackagedPrompts, readPackagedSkills, refuseDeclarations } from '@molis-ai/molis-work-plugin-sdk';
 import { PREINSTALLED_PLUGINS_DIRECTORY } from './extension-host/launch.js';
 import { hostLog } from './host-log.js';
@@ -50,11 +50,12 @@ function readPreinstalledList(): readonly PreinstalledEntry[] {
 }
 
 /**
- * The release's list, read once per process: each Manifest frozen with the build's digest of it and its check of its action schemas, so a
- * Host computes and compiles neither again. Nothing changes it while the process runs; an update is seen by the next launch.
+ * The release's list, read once per process: each Manifest frozen with what the build worked out from it (its digest, that it is a valid
+ * Manifest, and its check of its action schemas), so a Host computes, checks and compiles none of them again (`freezeReleaseManifest`).
+ * Nothing changes it while the process runs; an update is seen by the next launch.
  */
 export const PREINSTALLED_LIST: readonly PreinstalledDeclaration[] = readPreinstalledList().map(({ checked_schemas, ...entry }) => {
-  freezeBuiltManifest(entry.manifest, entry.manifest_digest);
+  freezeReleaseManifest(entry.manifest, entry.manifest_digest);
   if (entry.manifest.actions) freezeCatalogActions(entry.manifest.actions, checked_schemas);
   return entry;
 });

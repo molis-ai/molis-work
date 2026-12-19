@@ -16,11 +16,12 @@ export function pluginManifestDigest(manifest: PluginManifest): string {
 }
 
 /**
- * Freezes a Manifest the application's build decoded (`freezeCatalogManifest`) and keeps the digest the build computed for it with
- * `pluginManifestDigest`, so a Host does not compute it again: the release's preinstalled list (129-6 ②), trusted as the application's
- * own files are. A Manifest that is not plain data stays unfrozen, and its digest is computed when asked.
+ * Freezes a decoded Manifest (`freezeCatalogManifest`) and keeps a digest already known for it (`pluginManifestDigest`), so nothing computes
+ * it again: the one the application's build computed for the release's preinstalled list (129-6 ②, trusted as the application's own files
+ * are), or one just computed from this very object (an installation's stored Manifest, `readInstalledManifest`). A Manifest that is not
+ * plain data stays unfrozen, and its digest is computed when asked.
  */
-export function freezeBuiltManifest(manifest: PluginManifest, digest: string): void {
+export function freezeManifestWithDigest(manifest: PluginManifest, digest: string): void {
   freezeCatalogManifest(manifest);
   if (isFrozenRegisteredManifest(manifest) && !manifestDigests.has(manifest)) manifestDigests.set(manifest, digest);
 }

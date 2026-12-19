@@ -280,7 +280,7 @@ export function declarePartitionPlugins(home: string, registry?: SurfaceInstallR
   // opening (`openPartitionPlugins`).
   host.declareFixtures(fixtureDeclarationsFor(home, "project")
     .filter(({ definition }) => !PREINSTALLED_PACKAGES.has(definition.manifest.plugin_uuid) && definition.execution !== "sandbox"));
-  host.syncInstalledEntries();
+  // The installations' entries are built when something first asks for them (a partition's opening, `plugins()`), not as the Host starts.
 }
 
 /**

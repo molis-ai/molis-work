@@ -363,9 +363,12 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         // one back. A person's own 「停用」 here (`switchedOff`) stays off.
         takenOut.delete(pluginId);
         const rejoined = back && record.state === 'disabled' && !switchedOff.has(pluginId);
+        // Joining this partition, it answers here from its own instance from now on: the partition's 「此处已停用」 stand-in for it (a preinstalled
+        // package that was not a member is refused by reference there) goes first, as an install or an enable takes it (`holdInstall`, 129-6 ⑤a).
+        const releaseHold = switchedOff.has(pluginId) ? undefined : partitionHost()?.holdInstall(pluginId, projectId);
         const start = startingFrom.run(new Set([...startingFrom.getStore() ?? [], pluginId]), () => rejoined ? lifecycle('enable', release, {}) : recovery.restoreOne(record))
           .then(() => { recoveryErrors.delete(pluginId); }, (error: unknown) => { recoveryErrors.set(pluginId, error); })
-          .finally(() => { if (startingHere.get(pluginId) === start) startingHere.delete(pluginId); });
+          .finally(() => { releaseHold?.(); if (startingHere.get(pluginId) === start) startingHere.delete(pluginId); });
         startingHere.set(pluginId, start);
         await start;
       }

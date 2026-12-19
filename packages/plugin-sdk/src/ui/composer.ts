@@ -188,7 +188,8 @@ function control(item: ComposerControl, shellDisabled: boolean): string {
     return renderSelect({ disabled, optionsHtml: options, attrs: { ...hook, "aria-label": item.label, title: item.label } });
   }
   const title = item.kind === "button" && item.title ? { title: item.title } : {};
-  return renderButton({ label: item.label, variant: "ghost", size: "sm", disabled, attrs: { ...hook, ...title, ...(item.kind === "toggle" ? { "aria-pressed": item.on ? "true" : "false" } : {}) } });
+  return renderButton({ label: item.label, variant: "ghost", size: "sm", disabled, ...(item.kind === "button" && item.icon ? { icon: item.icon } : {}),
+    attrs: { ...hook, ...title, ...(item.kind === "toggle" ? { "aria-pressed": item.on ? "true" : "false" } : {}) } });
 }
 
 /** ＋ first, then the controls; on a narrow box they fold behind "更多" (the client opens it; the rules are the page sheets'). */

@@ -47,9 +47,9 @@ export async function waitWork(browser: SendBrowser, id: string, ready: (view: A
 }
 export async function openWork(browser: SendBrowser, id: string) {
   await browser.evaluate(`document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { work_id: '${id}' } }))`);
-  // The receiver tag of a work carries the cross that starts a new one (36A-3). Read from the page as drawn, not by asking the
-  // Host again: a test may be holding that very answer.
-  await browser.waitFor(`${CURRENT_WORK} === '${id}' && Boolean(document.querySelector('[data-assistant-composer] .mw-composer__to [data-tag-remove]'))`);
+  // The panel names the conversation. Read the mounted editor without a Host request that a test may be holding.
+  await browser.waitFor(`${CURRENT_WORK} === '${id}' && document.querySelector('[data-assistant-head]')?.dataset.about === '${id}'
+    && document.querySelector('[data-assistant-composer] [data-composer-add]')?.checkVisibility()`);
 }
 /** A work's details (path, sub-tasks, results, changes, usage) are behind 更多 › 详情 (36A-3); this opens them once. */
 export async function openDetails(browser: Pick<SendBrowser, "evaluate" | "waitFor">) {

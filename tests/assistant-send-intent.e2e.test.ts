@@ -405,14 +405,17 @@ test("B10-R6: the receiver opens by keyboard with a draft present and does not s
     await browser.command('Input.dispatchKeyEvent', { type: 'keyDown', ...params, ...(key === 'Enter' ? { text: '\r' } : {}) }, browser.sessionId);
     await browser.command('Input.dispatchKeyEvent', { type: 'keyUp', ...params }, browser.sessionId);
   };
-  // One input (batch 11, O1): who it goes to is a tag in the foot after ＋, so from the text it is the second Tab stop.
-  await press('Tab', 9); await press('Tab', 9);
-  assert.equal(await browser.evaluate("document.activeElement?.matches('[data-composer-receiver]')"), true, "the receiver name is a Tab stop after the input and ＋");
+  await press('Tab', 9);
+  assert.equal(await browser.evaluate("document.activeElement?.matches('[data-composer-add]')"), true);
   await press('Enter', 13);
-  if (await browser.evaluate("Boolean(document.querySelector('[data-assistant-send-to]:popover-open'))")) {
-    assert.equal(await browser.evaluate("document.activeElement?.getAttribute('aria-checked')"), "true", "receiver menu focuses the active conversation");
-    await press('Enter', 13);
-  }
+  assert.equal(await browser.evaluate("document.activeElement?.matches('[data-composer-files]')"), true);
+  await press('ArrowDown', 40);
+  assert.equal(await browser.evaluate("document.activeElement?.matches('[data-composer-control=conversations]')"), true);
+  await press('ArrowDown', 40);
+  assert.equal(await browser.evaluate("document.activeElement?.matches('[data-composer-control=to]')"), true);
+  await press('Enter', 13);
+  await browser.waitFor("document.querySelector('[data-assistant-send-to]:popover-open [aria-checked=true]') === document.activeElement");
+  await press('Enter', 13);
   await browser.waitFor("!document.querySelector('[data-assistant-panel]').hidden");
   assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] textarea').value"), "还没有发送的草稿");
   assert.equal((await readWork(browser, work)).rounds.length, 1);
@@ -742,11 +745,11 @@ test("PWA-130: viewing a background task's progress does not change where the co
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/` }, browser.sessionId));
   await browser.waitFor("document.querySelector('[data-assistant-composer] .mw-composer__input')");
   await openWork(browser, talk);
-  const TO = "document.querySelector('[data-assistant-composer] .mw-composer__to')", FIELD = "document.querySelector('[data-assistant-composer] .mw-composer__input')";
-  const receiver = () => browser.evaluate<{ about: string; current: string; to: string; leave: boolean }>(`({ about: document.querySelector('[data-assistant-head]')?.dataset.about,
-    current: ${CURRENT_WORK}, to: ${TO}.textContent.trim(), leave: Boolean(${TO}.querySelector('[data-tag-remove]')) })`);
+  const title = "document.querySelector('[data-assistant-head-title]')", FIELD = "document.querySelector('[data-assistant-composer] .mw-composer__input')";
+  const receiver = () => browser.evaluate<{ about: string; current: string; title: string; duplicate: boolean }>(`({ about: document.querySelector('[data-assistant-head]')?.dataset.about,
+    current: ${CURRENT_WORK}, title: ${title}.textContent.trim(), duplicate: Boolean(document.querySelector('[data-assistant-composer] .mw-composer__to')) })`);
   const before = await receiver();
-  assert.deepEqual({ ...before, to: before.to.includes(greeting) }, { about: talk, current: talk, to: true, leave: true }, "the conversation is in front, sending to it");
+  assert.deepEqual({ ...before, title: before.title.includes(greeting) }, { about: talk, current: talk, title: true, duplicate: false }, "only the panel names the conversation");
   const SAID = "PWA-130 对话的补充：预算按季度拆开";
   await putInput(browser, SAID);
 
@@ -796,7 +799,8 @@ test("PWA-130: viewing a background task's progress does not change where the co
     // The contrast: 「打开」 on the same card enters the task's conversation, and only then does the task receive what is sent.
     await viewTask();
     await browser.click("[data-work-task-float] [data-task-go]");
-    await browser.waitFor(`${CURRENT_WORK} === ${JSON.stringify(task)} && Boolean(${TO}?.querySelector('[data-tag-remove]')) && ${TO}.textContent.includes(${JSON.stringify(TASK)})`, 15_000);
+    await browser.waitFor(`${CURRENT_WORK} === ${JSON.stringify(task)} && ${title}.textContent.includes(${JSON.stringify(TASK)})`, 15_000);
+    assert.equal((await receiver()).duplicate, false);
     const TOLD = "PWA-130 给任务的补充：只看第三季度";
     await putInput(browser, TOLD);
     assert.equal((await sendFromInput()).work_id, task, "entered explicitly, the task is the receiver");

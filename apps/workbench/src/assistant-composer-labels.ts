@@ -1,10 +1,11 @@
 import type { MwComposerAiLabels } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** Shared by the Dock's first paint and the mounted composer. The browser serializes this function. */
-export function assistantComposerLabels(readText: (key: string) => string, mac: boolean): MwComposerAiLabels {
+export function assistantComposerLabels(readText: (key: string) => string, mac: boolean, tools?: "conversations"): MwComposerAiLabels {
   const keys = (text: string) => mac ? text : text.replace("⌘⇧↵", "Ctrl+Shift+↵").replace("⌘↵", "Ctrl+↵");
   return {
-    input: readText("workbench.assistant-dock.send-assistant"), send: readText("workbench.assistant-dock.send"), sendTitle: keys(readText("workbench.composer.send")), add: readText("workbench.assistant-dock.add-file-reference-capability"), more: readText("workbench.context-toolbar.more"),
+    input: readText("workbench.assistant-dock.send-assistant"), send: readText("workbench.assistant-dock.send"), sendTitle: keys(readText("workbench.composer.send")),
+    add: tools ? readText("workbench.assistant-composer.add-and-manage") : readText("workbench.assistant-dock.add-file-reference-capability"), more: readText("workbench.context-toolbar.more"),
     files: readText("workbench.assistant-composer.add-file-picture"), filesHint: readText("workbench.assistant-composer.drop-paste"), dropRefused: readText("workbench.composer.only-files-can-be-dropped-here"), commands: readText("workbench.assistant-composer.use-method-capability-start-like"),
     searching: readText("workbench.composer.searching"), nothing: readText("workbench.agent-question-card.no-matches"), unavailable: readText("workbench.composer.name-cannot-be-used-right-now"), reading: readText("workbench.assistant-context-strip.reading"), remove: readText("workbench.composer.remove-name"), retryFile: readText("workbench.composer.retry-name"),
     previewClose: readText("workbench.assistant-source.close"), previewOpen: readText("workbench.assistant-source.open"), previewPosition: readText("workbench.assistant-source.attachment"),

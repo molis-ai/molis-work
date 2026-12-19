@@ -142,7 +142,7 @@ ${PAGE} .immersive-sidebar-scrim[hidden]{display:none}
 ${BAR}{position:fixed;z-index:40;inset:auto 0 0;display:block;width:auto;height:auto;min-height:0;margin:0;padding:0;border:0;background:none;box-shadow:none;pointer-events:none}
 ${BAR} :is(.mw-bar-circles,.mw-bar-tools,.work-line-slot,.bar-panel){pointer-events:auto}
 ${BAR} .work-line-row{display:grid;grid-template-columns:minmax(0,1fr) min(680px,calc(100% - 432px)) minmax(0,1fr);align-items:end;gap:0;min-height:0;padding:12px 0 20px}
-${BAR} .mw-bar-circles{grid-column:1;grid-row:1;justify-self:end;margin:0 13px 9px 10px}
+${BAR} .mw-bar-circles{grid-column:1;grid-row:1;justify-self:end;margin:0 13px var(--capsule-pad) 10px}
 /* What waits to be published stands before the others, so none of them moves when it comes or goes. */
 ${BAR} [data-bar-menu="publish"]{order:-1;animation:publish-circle var(--dur-move) var(--ease-quint)}
 @keyframes publish-circle{from{opacity:0;transform:scale(.6)}}
@@ -206,6 +206,9 @@ ${BAR} .work-keys{position:absolute;z-index:2;left:calc(var(--capsule-pad) + var
 @supports (anchor-name:--x){
   ${BAR} [data-assistant-island]{--capsule-state:var(--capsule-h);--capsule-before-add:calc(var(--capsule-key) + 2 * var(--capsule-gap))}
   ${BAR} .work-keys{position-anchor:--composer-add;left:auto;right:calc(anchor(left) + var(--capsule-gap))}
+  ${BAR} [data-assistant-island]:has([data-composer-tools-in-add]){--capsule-before-add:calc(var(--capsule-key) + 1px)}
+  ${BAR} [data-thread-scope] [data-assistant-island]:has([data-composer-tools-in-add]):not(:has([data-board-open]:not([hidden]))){--capsule-state:0px}
+  ${BAR} .work-line-slot:has([data-composer-tools-in-add]) .work-keys{right:calc(anchor(left) + 1px)}
 }
 ${BAR} .work-expand>svg{transition:rotate var(--dur-move) var(--ease-quint)}
 ${BAR} .work-expand[aria-expanded="true"]>svg{rotate:180deg}

@@ -115,7 +115,7 @@ export const CAPSULE_COMPOSER_STYLES = `
       &:disabled { box-shadow: none; background: var(--control-fill); cursor: not-allowed; }
     }
     > svg { display: block; position: absolute; inset: 0; margin: auto; width: 17px; height: 17px; color: var(--ink-soft); pointer-events: none; }
-    &:has(select:disabled) > svg { color: var(--muted); }
+    &:has(select:disabled) > svg[aria-hidden] { color: var(--muted); }
   }
   ${IN} .mw-composer__start > .mw-compose__anchor { grid-area: 7 / 7; }
   /* The conversation key sits just before ＋, or before the actions when a child takes no attachments. */

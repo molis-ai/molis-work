@@ -6,14 +6,14 @@ export const BUTTON_STYLES = `
     align-items: center;
     flex-wrap: wrap;
     gap: 8px 12px;
-    margin-block-start: 10px;
+    margin-top: 10px;
     white-space: normal;
-  }
-  .mw-failure-actions > .mw-btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-  /* A diagnostic in this row has its own space. Its inline hit area must not reach into a wrapped action. */
-  .mw-failure-actions > [data-molis-call-id] { --reach: 0px; min-height: 28px; }
-  @media (max-width: 600px), (pointer: coarse) {
-    .mw-failure-actions > .mw-btn { min-height: 44px; }
+    > .mw-btn {
+      max-width: 100%; white-space: normal; overflow-wrap: anywhere;
+      @media (max-width: 600px), (pointer: coarse) { min-height: 44px; }
+    }
+    /* A diagnostic's inline hit area must not reach into a wrapped action. */
+    > [data-molis-call-id] { --reach: 0px; min-height: 28px; }
   }
   .mw-btn {
     position: relative;

@@ -260,9 +260,9 @@ export const PLUGIN_STAGE_FINISH_STYLES = `
       .mw-stage-entry { height: auto; grid-template-rows: auto; }
       @media (min-width: 761px) {
         padding-block: 32px 56px;
-        padding-inline: var(--mw-page-insets, max(32px, calc((100% - 960px) / 2)));
+        padding-inline: var(--mw-page-insets, max(32px, 50% - 480px));
         > .plugin-stage-chrome {
-          z-index: 5; display: grid; grid: auto auto / minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto;
+          z-index: 5; display: grid; grid: auto auto / minmax(0, 1fr); grid-auto-flow: column;
           gap: 4px 8px; min-height: 40px; margin: 0 0 24px;
           > * { grid-row: 1; }
           &::before, &::after { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

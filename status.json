@@ -6689,26 +6689,14 @@
       "condition": "",
       "group": "active",
       "prs": [
-        "3477",
-        "3478",
-        "3479",
-        "3480",
-        "3481",
-        "3482",
         "3495"
       ],
       "openPrs": [
-        "3477",
-        "3478",
-        "3479",
-        "3480",
-        "3481",
-        "3482",
         "3495"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3477 lane/127-5-skills、#3478 lane/127-5-platform、#3479 lane/127-5-horizontal、#3480 lane/127-5-system、#3481 lane/127-5-security、#3482 lane/127-5-readmes、#3495 codex/ship-127-5",
+      "note": "开放 PR：#3495 codex/ship-127-5",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

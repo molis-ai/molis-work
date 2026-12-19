@@ -1,6 +1,6 @@
 {
   "revision": "350be47f706b2519c240bcee637e7b701b8d83b1",
-  "generatedAt": "2026-12-19T09:32:11Z",
+  "generatedAt": "2026-12-19T09:43:54Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -9971,6 +9971,10 @@
     {
       "number": 3487,
       "title": "fix(desktop): 让 macOS 红黄绿按钮与工作台顶栏对齐"
+    },
+    {
+      "number": 3488,
+      "title": "优化模型设置的供应商选择、详情编辑和连接检查"
     }
   ]
 }

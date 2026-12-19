@@ -456,6 +456,38 @@ test("the directory switch clears the native window buttons even in a narrow win
   }
 });
 
+test("the focused split pane clears the native controls when it fills a narrow window", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.command("Page.addScriptToEvaluateOnNewDocument", { source: "globalThis.molisWorkNativeDesktop = true" }, b.sessionId);
+  await b.reloadPage();
+  await b.waitFor("document.querySelector('[data-titlebar-tabs] .tab-home')");
+  await b.plugin(TODO);
+  await b.plugin(PAGES);
+  await b.click("[data-layout-open]");
+  await b.click('[data-layout-split="right"]');
+  for (const side of ["right", "bottom"]) {
+    if (side === "bottom") {
+      await b.click("[data-layout-open]");
+      await b.click('[data-layout-action="turn"]');
+    }
+    const pane = side === "right" ? "[data-tab-pane]:not([data-at-start])" : "[data-tab-pane]:not([data-at-top])";
+    await b.waitFor(`document.querySelectorAll('[data-tab-pane]').length === 2 && document.querySelectorAll('${pane}').length === 1`);
+    await b.click(pane + " .tab-item-trigger");
+    await b.waitFor(`document.querySelector('${pane}.is-focused')`);
+    await b.setViewport(460, 800);
+    await b.settle();
+    const toggle = await b.box("[data-directory-toggle]"), tab = await b.box(pane + " .tab-item");
+    assert.ok(tab.width > 0 && tab.left >= toggle.right, `${side} pane overlaps the directory switch`);
+    assert.ok(Math.abs((toggle.top + toggle.bottom - tab.top - tab.bottom) / 2) <= 1, `${side} pane has a different center line`);
+    await b.click("[data-directory-toggle]");
+    assert.equal(await b.evaluate("document.querySelector('[data-workspace]').dataset.directory"), "over");
+    await b.key("Escape");
+    await b.setViewport(1440, 900);
+    await b.settle();
+  }
+});
+
 test("zoom across the compact breakpoint remeasures the buttons after the header changes height", sandboxTimeout, async t => {
   const b = await open(t, 896, 660);
   if (!b) return;

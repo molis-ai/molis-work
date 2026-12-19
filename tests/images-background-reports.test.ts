@@ -142,7 +142,8 @@ test("Saved images and prompts never schedule a generation, and only a committed
   const database = memoryPluginDatabase(IMAGES_DATABASE.schema), files = new Map<string, Uint8Array>();
   t.after(() => database.close());
   const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64");
-  const uuid = randomUUID(), recipe = randomUUID(), restored = randomUUID(), notices: InvalidateTarget[] = [];
+  const uuid = randomUUID(), recipe = randomUUID(), restored = randomUUID(), published = randomUUID(), notices: InvalidateTarget[] = [];
+  const refusedVersion = randomUUID();
   const reading = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const pinned: PluginFixVersionInput[] = [];
   let pause = false, fileWrites = 0;
@@ -158,7 +159,7 @@ test("Saved images and prompts never schedule a generation, and only a committed
       async fix(input: PluginFixVersionInput) { pinned.push(input); return { ref: { asset_uuid: randomUUID() }, created: true }; },
       get: (id: string) => id === uuid ? { version_uuid: uuid } : null,
       open(id: string) {
-        assert.equal(id, uuid);
+        assert.ok(id === uuid || id === published);
         return { info: { media_type: "image/png" }, bytes: async () => {
           if (pause) { reading.resolve(); await release.promise; }
           return bytes;
@@ -168,8 +169,12 @@ test("Saved images and prompts never schedule a generation, and only a committed
     },
     // A picture restored from a work-assets bundle: the 成果库 keeps its bytes, and Images reads them there.
     artifacts: {
-      read: (reference: { version_uuid: string }) => reference.version_uuid === restored ? { version_uuid: restored, media_type: "image/png" } : null,
-      async content(reference: { version_uuid: string }) { assert.equal(reference.version_uuid, restored); return new Uint8Array(bytes); },
+      async content(reference: { version_uuid: string }) {
+        if (reference.version_uuid === refusedVersion) throw new ActionError("actions.forbidden", "Image access was withdrawn");
+        if (reference.version_uuid === published) return null;
+        assert.equal(reference.version_uuid, restored);
+        return new Uint8Array(bytes);
+      },
     },
   } } as unknown as PluginStartContext;
   const plugin = createImagesPlugin(), instance = await plugin.start(context);
@@ -232,6 +237,11 @@ test("Saved images and prompts never schedule a generation, and only a committed
   const restoredArtifact = { version_uuid: restored, version: 1, content_kind: "reference", content_ref: randomUUID(), artifact_type_id: "images.picture", title: "image.png", payload: null };
   const restoredFile = await harness.actions.invoke(caller, { capability_id: "images.picture.preview" }, { artifact: restoredArtifact }) as FileContent;
   assert.deepEqual([restoredFile.media_type, Buffer.from(restoredFile.data, "base64")], ["image/png", bytes]);
+  const reference = { ...artifact, version_uuid: published, content_ref: published };
+  const shared = await harness.actions.invoke(caller, { capability_id: "images.picture.preview" }, { artifact: reference }) as FileContent;
+  assert.deepEqual([shared.media_type, Buffer.from(shared.data, "base64")], ["image/png", bytes]);
+  await assert.rejects(harness.actions.invoke(caller, { capability_id: "images.picture.preview" },
+    { artifact: { ...artifact, version_uuid: refusedVersion, content_ref: refusedVersion } }), { code: "actions.forbidden" });
   const currentFile = () => call.invoke(imagesActions.fileContent, { subject: { kind: "generated_image", id: picture.id } });
   const before = await currentFile();
   assert.equal(before.title, "image.png");

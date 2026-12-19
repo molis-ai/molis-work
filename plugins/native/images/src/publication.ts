@@ -49,18 +49,20 @@ function checkedRecipe(value: Recipe) {
 const open = (job: ImageJob) => ({ surface: IMAGES_PLUGIN_ID, id: job.id, title: job.prompt });
 
 export function bindImagePublications(service: ImagesService, projectId: string, fixed: PluginFixedVersionsClient,
-  artifacts: Pick<PluginArtifactClient, "read" | "content">): ActionHandlerBinding[] {
-  // A picture Images fixed is read from its own store. One restored from a work-assets bundle is kept by the 成果库 as bytes (batch 111-3b), and
-  // Images reads it there (`artifact:read`), as the version it produced.
+  artifacts: Pick<PluginArtifactClient, "content">): ActionHandlerBinding[] {
   const readPicture = async (uuid: string) => {
-    if (fixed.get(uuid)) {
-      const handle = fixed.open(uuid);
-      const bytes = await handle.bytes();
-      return checkedImage(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), handle.info.media_type);
+    if (!fixed.get(uuid)) {
+      // A bundle restore is kept by the project library. content() checks the producer binding even without a consumes declaration.
+      const restored = await artifacts.content({ version_uuid: uuid });
+      if (restored !== null) {
+        if (!(restored instanceof Uint8Array)) throw new ActionError("actions.input_invalid", "Expected restored image bytes", { text_key: "images.error.fixed-version-required" });
+        return checkedImage(Buffer.from(restored.buffer, restored.byteOffset, restored.byteLength));
+      }
     }
-    const record = artifacts.read({ version_uuid: uuid }), bytes = await artifacts.content({ version_uuid: uuid });
-    if (!record || !(bytes instanceof Uint8Array)) throw new ActionError("actions.input_invalid", "Expected fixed image bytes", { text_key: "images.error.fixed-version-required" });
-    return checkedImage(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), "media_type" in record ? record.media_type : "");
+    // A published picture stays in its source partition. Only open() can verify that publication for this caller and destination.
+    const handle = fixed.open(uuid);
+    const bytes = await handle.bytes();
+    return checkedImage(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), handle.info.media_type);
   };
   const picture = (value: unknown): ReturnType<typeof checkedImage> => {
     if (!value || typeof value !== "object" || !("bytes" in value) || !(value.bytes instanceof Uint8Array) || !("mime" in value) || typeof value.mime !== "string")

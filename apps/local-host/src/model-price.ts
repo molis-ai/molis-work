@@ -17,7 +17,7 @@ export interface ModelPriceTarget { readonly protocol: string; readonly model: s
  * How the settings bill one model. Every text provider whose protocol, origin (when the request names one) and model name match answers;
  * a model on this machine reached with no key is free (D-30). No answer, or answers that differ, is `unknown`: a price is never picked.
  */
-export function modelBillingIn(providers: readonly ModelProviderRecord[], target: ModelPriceTarget): ObservationModelBilling {
+export function resolveModelPrice(providers: readonly ModelProviderRecord[], target: ModelPriceTarget): ObservationModelBilling {
   const answers = providers.flatMap((provider): ObservationModelBilling[] => {
     if (!TEXT_MODEL_API_FORMATS.includes(provider.api_format) || prologueProtocolFor(provider.api_format) !== target.protocol) return [];
     if (target.origin !== undefined && originOf(provider.base_url) !== target.origin) return [];
@@ -44,13 +44,13 @@ export function modelPriceChoices(providers: readonly ModelProviderRecord[]): Mo
 /** One read of the person's model settings, answering for every model a summary names. */
 export function modelBillingLookup(home: string): (target: ModelPriceTarget) => ObservationModelBilling {
   const providers = readProviders(home);
-  return target => modelBillingIn(providers, target);
+  return target => resolveModelPrice(providers, target);
 }
 
 /** The Runtime's estimator: the price as the settings say at the moment the request is settled, so a price changed meanwhile applies next time. */
 export function modelPriceEstimator(home: string): (target: Required<ModelPriceTarget>) => ModelPrice | undefined {
   return target => {
-    const billing = modelBillingIn(readProviders(home), target);
+    const billing = resolveModelPrice(readProviders(home), target);
     return billing.kind === "priced" ? billing.price : undefined;
   };
 }

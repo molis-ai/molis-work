@@ -47,6 +47,18 @@ const goesOnOnce = async (t: TestContext, f: Checks, before: Awaited<ReturnType<
   return wake;
 };
 
+test("P3c: the Coding builder with its role skills can register a wait before the result arrives", { timeout: 60_000 }, async t => {
+  const f = await externalChecks(t, turn => turn === 1 ? openStep() : turn === 2
+    ? boardWait("molis.file-present", { path: "out/report.json", marker: "out/report.done" })
+    : { text: "在等结果文件。" }, undefined, { roleSkills: true });
+  const started = await f.start("等外部程序写好 out/report.json 和完成标记。");
+  const run = await f.adapter.read(started.ref);
+  assert.equal(run.phase, "completed", run.stop_reason);
+  assert.ok(run.frozen.text_materials.some(item => item.material_id === "role-skills" && item.text.includes("background-commands")));
+  assert.equal(f.requests.length, 3);
+  assert.equal((await f.wait())?.state, "waiting");
+});
+
 test("PA-17 PA-18: a step waits on a result file — an old file, one without its completion marker or none at all is not it; no model call while it waits; once it is there the step may go on", { timeout: 60_000 }, async t => {
   const f = await externalChecks(t, turn => turn === 1 ? openStep() : turn === 2 ? boardWait("molis.file-present", { path: "out/result.json", marker: "out/done" }) : { text: "在等结果文件。" });
   await mkdir(join(f.root, "out"));

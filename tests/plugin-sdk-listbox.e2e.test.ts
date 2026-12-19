@@ -64,7 +64,7 @@ test("listbox selection follows records across redraws, respects composition and
     owner.abort();
     press(" ");
     document.getElementById("b").click();
-    return { range, remaining, ignored, opened, cleared, after: picked() };
+    return { range, remaining, disabled, modified, enabled, ignored, opened, cleared, after: picked() };
   })()`);
   assert.deepEqual(result, { range: ["b", "a", "d"], remaining: ["b"],
     disabled: { checked: false, picked: ["b"] }, modified: { checked: false, picked: ["b"] },

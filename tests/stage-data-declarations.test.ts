@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // T-133 slice 1 (PG-060): a plugin's stage reads its own data through the read action its stage-opening Manifest view declares
 // (`stage_data`), under the same rule as `settings_data`. The Host calls it as the person in the project with only that action's own
@@ -10,7 +11,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { BUILTIN_PLUGIN_CATALOG, stageOpeningView, stageDataAction, renderStagePage } from "@molis-ai/molis-work-app-workbench";
+import { stageOpeningView, stageDataAction, renderStagePage } from "@molis-ai/molis-work-app-workbench";
 import { goalParts, goalStagePath, readGoalsStage } from "./fixtures/goals-stage.js";
 import { scheduleFirstPaint } from "./fixtures/schedule-host.js";
 import { scheduleActions, scheduleManifest, type ScheduleListPage } from "@molis-ai/molis-work-plugin-schedule";
@@ -65,7 +66,7 @@ test("RAC-2500 Schedule's stage-opening view names its own task list, and the wo
 });
 
 test("RAC-2500 each stage read resolves to the owner's declared user query", () => {
-  for (const { manifest } of BUILTIN_PLUGIN_CATALOG) {
+  for (const { manifest } of PAGE_REGISTRATIONS) {
     const name = stageOpeningView(manifest)?.stage_data?.action;
     const read = stageDataAction(manifest);
     if (!name) {
@@ -323,10 +324,10 @@ test("RAC-2508 finite automatic surfaces use only descriptors, skip already draw
     { surface_id: "overlay", target_slot_id: "workbench.overlay", format: "declarative-html" },
   ] }, get render(): never { assert.fail("a surface must not be drawn on the host"); } } as const;
   const selected = { ...manifest, ui: { ...manifest.ui, views: [{ view_id: "stage", title: "Stage", slot: "stage" as const, stage_surfaces: ["workbench", "source-workbench"] }] } };
-  const result = renderStagePage(selected, contribution, { hasClient: true });
+  const result = renderStagePage(selected, contribution, { projection: "/projects/fixture/plugins/selected?frame=workbench" });
   assert.deepEqual(result.surfaces.map(row => row.surface), ["workbench", "source-workbench"]);
-  const remaining = renderStagePage(selected, contribution, { hasClient: true, rendered: [{ contribution_id: "surface-owner", surface: "workbench" }] });
+  const remaining = renderStagePage(selected, contribution, { projection: "/projects/fixture/plugins/selected?frame=workbench", rendered: [{ contribution_id: "surface-owner", surface: "workbench" }] });
   assert.deepEqual(remaining.surfaces.map(row => row.surface), ["source-workbench"]);
   assert.throws(() => renderStagePage({ ...selected, ui: { ...selected.ui,
-    views: [{ ...selected.ui.views[0]!, stage_surfaces: ["workbench", "overlay"] }] } }, contribution, { hasClient: true }), /Stage main surface/);
+    views: [{ ...selected.ui.views[0]!, stage_surfaces: ["workbench", "overlay"] }] } }, contribution, { projection: "/projects/fixture/plugins/selected?frame=workbench" }), /Stage main surface/);
 });

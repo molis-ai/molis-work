@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // W5-06 remainder, slice 2 (BL-388, BL-542): the shell is drawn from the declarations of the plugins the Runtimes run in the project, one
 // shape for a built-in and for a plugin installed at run time; what such a plugin declares is text from its publisher and is written
@@ -19,7 +20,7 @@ import { homeSqlitePath, releaseHeldHomeSqlite } from "@molis-ai/molis-work-stor
 import { writeFileSync } from "node:fs";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import {
-  BUILTIN_PLUGIN_CATALOG, builtinPluginDirectory, clientPluginDirectory, hostSurfaceDirectory,
+  clientPluginDirectory, hostSurfaceDirectory,
   islandEntries, pluginDirectoryFor, railEntries, renderPluginDirectoryData, sanitizePluginDirectory, scriptJson, settingsEntries, type PluginDirectoryEntry,
 } from "@molis-ai/molis-work-app-workbench";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -68,7 +69,7 @@ function view(directory?: readonly PluginDirectoryEntry[]): MolisWorkWebView {
     input_bindings: [], policy_bindings: [], events: [],
     feed: { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] },
     enabled_plugins: [...EVERYTHING, ...(directory ?? []).map(entry => entry.plugin_id)],
-    ...(directory ? { plugin_directory: mergePluginDirectories(directory, builtinPluginDirectory()) } : {}),
+    ...(directory ? { plugin_directory: mergePluginDirectories(directory, pagePluginDirectory()) } : {}),
   } as MolisWorkWebView;
 }
 
@@ -80,13 +81,13 @@ async function withGoal<T>(directory: readonly PluginDirectoryEntry[], run: (ren
   try {
     await seedDemoGoals(databasePath);
     store = new LocalProjectDatabase(databasePath);
-    const goals = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("goals"));
+    const goals = PAGE_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("goals"));
     assert.ok(goals);
     const words = pluginPackageText(goals.manifest);
     assert.ok(words);
     const db = store;
     const base = runWithRegisteredText(words, () => buildMolisWorkWebView(db, new GoalProjectApplication(db), { databasePath, projectId: DEMO_PROJECT_ID, demo: true }));
-    const shown = { ...base, shown_plugins: [...EVERYTHING, ...directory.map(entry => entry.plugin_id)], plugin_directory: mergePluginDirectories(directory, builtinPluginDirectory()) } as MolisWorkWebView;
+    const shown = { ...base, shown_plugins: [...EVERYTHING, ...directory.map(entry => entry.plugin_id)], plugin_directory: mergePluginDirectories(directory, pagePluginDirectory()) } as MolisWorkWebView;
     // Post-SLIM-06 6B, Goals' document (including its 「为这个 Goal 新建」 buttons) renders via the Goal document fragment rather than inline in the workbench shell.
     return await run(() => renderGoalDocumentFragment(shown, base.goals[0]!.goal.goal_id)!);
   } finally { store?.close(); rmSync(folder, { recursive: true, force: true }); }
@@ -188,7 +189,7 @@ test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refus
   const platform = createPluginPlatform({ db: store.db, project_id: DEMO_PROJECT_ID, actor_id: "tester", actions: pluginActions(store, DEMO_PROJECT_ID),
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(), home: null,
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
-  const builtin = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("pages"))!;
+  const builtin = PAGE_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("pages"))!;
   const pluginId = builtin.manifest.plugin_uuid;
   const station = startingStation("publisher-notes", "Other note", { title: "Start other publisher", hint: "Keep this publisher's surface" });
   const definition: PluginDefinition = {
@@ -207,7 +208,7 @@ test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refus
     assert.deepEqual(report.blocked, []); assert.deepEqual(report.running, []);
     const running = runningPluginDirectory(platform.supervisor);
     assert.deepEqual(running, [], "a rejected publisher cannot supply any view or creation action");
-    const directory = pluginDirectoryFor([...running, ...builtinPluginDirectory()]);
+    const directory = pluginDirectoryFor([...running, ...pagePluginDirectory()]);
     const rail = railEntries([pluginId], directory).filter(entry => entry.id === pluginId);
     assert.deepEqual(rail.map(entry => [entry.surface, entry.label]), [[pluginId, "Pages"]]);
     assert.equal("chosen" in rail[0]!, false);
@@ -220,7 +221,7 @@ test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refus
 });
 
 test("RAC-605-KEY-03 only a sanitized Runtime entry overrides its matching market key", () => {
-  const market = builtinPluginDirectory().find(entry => entry.plugin_id === builtinPluginUuid("pages"))!;
+  const market = pagePluginDirectory().find(entry => entry.plugin_id === builtinPluginUuid("pages"))!;
   const valid: PluginDirectoryEntry = { ...market, name: "Running pages", ui: { views: [{ view_id: "main", slot: "navigator", title: "Running pages" }] } };
   const invalid: PluginDirectoryEntry = { ...valid, plugin_id: 'bad"id' };
   assert.deepEqual(pluginDirectoryFor([invalid, market]).find(entry => entry.plugin_id === builtinPluginUuid("pages")), pluginDirectoryFor([market])[0], "a rejected entry cannot hide the valid market fallback");
@@ -295,7 +296,7 @@ test("RAC-605 the Host reads the directory from the Manifests the project's Runt
   });
   try {
     const state = await ensureProjectPlugins(ports);
-    const diffId = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("diff"))!.manifest.plugin_uuid;
+    const diffId = PAGE_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("diff"))!.manifest.plugin_uuid;
     const platform = projectPluginPlatform(state, diffId);
     assert.ok(platform);
     const report = await platform.start([{ definition: definition("Directory fixture") }]);
@@ -304,13 +305,13 @@ test("RAC-605 the Host reads the directory from the Manifests the project's Runt
     const running = directory();
     const diff = running.find(entry => entry.plugin_id === diffId)!;
     assert.equal("chosen" in diff, false, "Ruling A5: built-in entries carry no `chosen` runtime privilege flag");
-    assert.deepEqual(diff.ui.views, BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("diff"))!.manifest.ui.views, "it declares what its Manifest declares");
+    assert.deepEqual(diff.ui.views, PAGE_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("diff"))!.manifest.ui.views, "it declares what its Manifest declares");
     const fixture = running.find(entry => entry.plugin_id === pluginId)!;
     assert.deepEqual([fixture.plugin_id, "chosen" in fixture, fixture.name], [pluginId, false, "Directory fixture"], "an installed plugin has the exact same shape as a built-in, keyed by its Manifest id");
     // The directory the shell is given keeps every built-in's rail declarations whole once taken in.
-    const taken = pluginDirectoryFor([...running, ...builtinPluginDirectory()]);
+    const taken = pluginDirectoryFor([...running, ...pagePluginDirectory()]);
     // The installed fixture's start is its station's blank create, so it is also one of the kinds; every built-in's stays as it was.
-    assert.deepEqual(creatableKinds([...EVERYTHING, pluginId], taken).filter(kind => kind.plugin_id !== pluginId), creatableKinds(EVERYTHING, builtinPluginDirectory()), "creates survive being taken in");
+    assert.deepEqual(creatableKinds([...EVERYTHING, pluginId], taken).filter(kind => kind.plugin_id !== pluginId), creatableKinds(EVERYTHING, pagePluginDirectory()), "creates survive being taken in");
     assert.deepEqual(creatableKinds([...EVERYTHING, pluginId], taken).filter(kind => kind.plugin_id === pluginId).map(kind => [kind.station, kind.title]), [["directory-notes", "笔记"]]);
     // RAC-609: a plugin turned off leaves the directory at the next read.
     platform.supervisor.revoke(pluginId);
@@ -388,7 +389,7 @@ test("RAC-606 the page carries the directory for its scripts: a plugin that decl
   assert.deepEqual(parsed.filter(entry => entry.accepts_objects).map(entry => entry.id).includes(installed("notes").plugin_id), true);
   assert.equal(parsed.find(entry => entry.id === installed("plain").plugin_id)?.accepts_objects, false);
   assert.equal(parsed.find(entry => entry.id === builtinPluginUuid("pages"))?.accepts_objects, true, "a built-in the Host did not list is the market's, read the same way");
-  assert.deepEqual(clientPluginDirectory(builtinPluginDirectory()).map(entry => entry.id), ["home", "market", "artifacts", "sessions", ...BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest.plugin_uuid)]);
+  assert.deepEqual(clientPluginDirectory(pagePluginDirectory()).map(entry => entry.id), ["home", "market", "artifacts", "sessions", ...PAGE_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid)]);
 
 });
 
@@ -436,7 +437,7 @@ test("RAC-609 a plugin not in the directory has no entry in the page; a built-in
 
 // RAC-707 (PG-075): the Manifests are the one source of a plugin's glyph; the design system keeps no table of its own to hold them to.
 test("shipped tabs use the stage or navigator glyph, with distinct declared marks and a shared default", () => {
-  const directory = [...builtinPluginDirectory(), ...hostSurfaceDirectory()];
+  const directory = [...pagePluginDirectory(), ...hostSurfaceDirectory()];
   const tabs = new Map(clientPluginDirectory(directory).map(({ id, icon }) => [id, icon]));
   const declared = new Map<string, string>();
   for (const { plugin_id: id, ui: { views } } of directory) {
@@ -465,7 +466,7 @@ test("RAC-707 U1 a stage tab falls back to the first navigator's icon and still 
 
 // Characters is the Host's Settings › 角色, not a plugin with a tab of its own.
 test("Characters has no tab in the client directory", () => {
-  assert.equal(clientPluginDirectory(builtinPluginDirectory()).find(entry => entry.id === "characters"), undefined);
+  assert.equal(clientPluginDirectory(pagePluginDirectory()).find(entry => entry.id === "characters"), undefined);
 });
 
 // 129-6 ③: the market and the directory ask one question of every plugin — which package does its installation run — and read its

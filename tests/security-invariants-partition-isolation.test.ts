@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { PLATFORM_PLUGIN_REGISTRATIONS, ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, codePackageDefinition, PluginPackageStore, readHomePluginInstallations, readKeptPackage, createPluginPlatform, existingPartitionPluginHost, HomeConsentLedger, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, onPartitionReminder, openProjectVersionStores, overviewRowsFor, partitionChanged, PartitionPlatformServices, PartitionPluginAssembly, partitionOverviewLibraries, partitionPluginScope, pluginInstallRecords, projectPluginPlatform, refreshRunningProjectPlugins, runningProjectPluginState, startPartitionPluginInstance, handleProjectPluginHttp, type PartitionPluginScope, createPersonalCatalogRegistration, ProjectDeletionService } from "@molis-ai/molis-work-app-local-host";
+import { PREINSTALLED_LIST, ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, codePackageDefinition, PluginPackageStore, readHomePluginInstallations, readKeptPackage, createPluginPlatform, existingPartitionPluginHost, HomeConsentLedger, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, onPartitionReminder, openProjectVersionStores, overviewRowsFor, partitionChanged, PartitionPlatformServices, PartitionPluginAssembly, partitionOverviewLibraries, partitionPluginScope, pluginInstallRecords, projectPluginPlatform, refreshRunningProjectPlugins, runningProjectPluginState, startPartitionPluginInstance, handleProjectPluginHttp, type PartitionPluginScope, createPersonalCatalogRegistration, ProjectDeletionService } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { inDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { parsePluginPackage, installIdentity, pluginManifestDigest, SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
@@ -573,7 +573,7 @@ test("UPP-32 a single Jelly event and a weekly occurrence due in a sleeping part
 // project platform: each partition it is enabled in has its own instance, with the installation in the Home's install table and its lifecycle
 // kept by that instance alone (in memory, per (install, partition)).
 const DATASET = "2c190cf4-acdf-4090-b805-ddfbc6327da3";
-const datasetMembers = [DATASET, SCHEDULE, ...PLATFORM_PLUGIN_REGISTRATIONS
+const datasetMembers = [DATASET, SCHEDULE, ...PREINSTALLED_LIST
   .filter(({ manifest }) => manifest.runtime?.scope === "home").map(({ manifest }) => manifest.plugin_uuid)].sort();
 
 test("B2R-04 a dormant future series enters its reminder window after a ten-day shutdown", async t => {
@@ -1514,7 +1514,7 @@ test("UPP-21 sweep does not stop an instance with pending start waiters, and sto
 // UPP-05, G3 (decisions 66 and 88 D13): a plugin's library is one partition's, so no shipped plugin keeps a `project_id` in a table of its own.
 // Read from the tables its declaration really makes; a query that still narrowed by that column could not be prepared over them.
 test("UPP-05 S-partition-isolation no shipped plugin's partition library has a project_id column", () => {
-  const libraries = PLATFORM_PLUGIN_REGISTRATIONS.flatMap(({ plugin_uuid, manifest }) => manifest.databases?.partition ? [{ package_name: `${manifest.name} (${plugin_uuid})`, declared: manifest.databases.partition }] : []);
+  const libraries = PREINSTALLED_LIST.flatMap(({ plugin_uuid, manifest }) => manifest.databases?.partition ? [{ package_name: `${manifest.name} (${plugin_uuid})`, declared: manifest.databases.partition }] : []);
   assert.ok(libraries.length > 0, "the shipped plugins declare partition libraries");
   for (const { package_name, declared } of libraries) {
     const db = new DatabaseSync(":memory:");

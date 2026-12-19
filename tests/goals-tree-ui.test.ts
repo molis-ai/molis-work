@@ -1,3 +1,4 @@
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createWorkbenchUiHost, renderPluginRail } from "@molis-ai/molis-work-app-workbench";
@@ -24,7 +25,7 @@ test("Goals opens its registered stage from the plugin panel and supplies the sh
   const id = builtinPluginUuid("goals");
   const stage = goalsManifest.ui.views?.find(view => view.slot === "stage");
   assert.ok(stage && createWorkbenchUiHost().list().some(entry => entry.contribution_id === stage.contribution_id));
-  const panel = renderPluginRail({ readText: t.text, escapeHtml, icon }, [id]);
+  const panel = renderPluginRail({ readText: t.text, escapeHtml, icon }, [id], pagePluginDirectory());
   const entry = panel.match(new RegExp(`<button [^>]*data-plugin-id="${id}"[^>]*>`))?.[0];
   assert.ok(entry);
   assert.ok(entry.includes(`data-work-surface-open="${id}"`));

@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import assert from "node:assert/strict";
@@ -6,7 +7,6 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
 
@@ -36,7 +36,7 @@ test("the workflow editor offers every native plugin's workflow commands, derive
     const offered = new Set(actions.map(row => row.ref.capability_id));
     // Plugins the old hand-written caller list left out; each declares workflow use in its own manifest.
     for (const id of ["dataset.create", "form.create", "ppt.create", "shelf.items.admit", "images.generate"]) {
-      const declared = BUILTIN_PLUGIN_CATALOG.some(entry => entry.manifest.actions?.some(action => action.capability_id === id && action.action.audiences.includes("workflow")));
+      const declared = PAGE_REGISTRATIONS.some(entry => entry.manifest.actions?.some(action => action.capability_id === id && action.action.audiences.includes("workflow")));
       if (declared || id === "shelf.items.admit") assert.ok(offered.has(id), `${id} is offered as a workflow step`);
     }
     assert.ok(new Set(actions.map(row => row.group)).size >= 10, "steps come from many plugins, grouped by provider");

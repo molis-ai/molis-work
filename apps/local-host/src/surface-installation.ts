@@ -7,7 +7,7 @@ import { fixtureDeclarationsFor } from "./home-side.js";
 import { hasPackage } from "./installed-release.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
-import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
+import { PREINSTALLED_LIST } from "./preinstalled-packages.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 
 /** Composition-only read of the system registry. No caller, availability test, or plugin startup. */
@@ -37,7 +37,7 @@ async function scopedCheck<Result>(check: ScopedCheck, operation: () => Promise<
 /** What starts from a declaration in the scope: each partition's shipped instances and the Host's fixtures; nothing starts in the Home (113-4). */
 function startingManifests(catalog: SurfaceInstallCatalog, scope: "home" | "project"): readonly PluginManifest[] {
   return [
-    ...(scope === "project" ? PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.manifest) : []),
+    ...(scope === "project" ? PREINSTALLED_LIST.map(entry => entry.manifest) : []),
     ...fixtureDeclarationsFor(catalog.home, scope).map(entry => entry.definition.manifest),
   ];
 }

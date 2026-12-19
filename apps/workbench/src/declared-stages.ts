@@ -101,7 +101,6 @@ function routePresentation(data: unknown): StagePagePresentation | undefined {
 /** Place the main surfaces and optional directories. A panel opens within its owner’s main frame. */
 export function renderStagePage(manifest: PluginManifest, contribution: UiPageContribution, options: StageRoute & {
   readonly rendered?: DeclaredStageOptions["rendered"];
-  readonly hasClient?: boolean;
   readonly producer?: string;
   readonly projection?: string;
   readonly title?: string;
@@ -109,7 +108,7 @@ export function renderStagePage(manifest: PluginManifest, contribution: UiPageCo
   const owner = manifest.plugin_uuid, { contribution_id } = contribution.descriptor;
   const selected = stageSurfaceDescriptors(manifest, contribution);
   if (!selected.some(surface => surface.surface_id === "workbench")) throw new Error(`Stage main surface is not declared by ${contribution_id}`);
-  if (!options.hasClient && !options.projection) throw new Error(`No browser client for ${contribution_id}`);
+  if (!options.projection) throw new Error(`No browser client for ${contribution_id}`);
   const prior = new Set((options.rendered ?? []).filter(item => item.contribution_id === contribution_id).map(item => item.surface));
   const surfaces: Array<Pick<UiRenderRequest, "contribution_id" | "surface">> = [];
   const main: string[] = [];
@@ -120,7 +119,7 @@ export function renderStagePage(manifest: PluginManifest, contribution: UiPageCo
     if (prior.has(surface)) continue;
     prior.add(surface);
     const mount = { contribution_id, surface, target_slot_id: descriptor.target_slot_id };
-    const installed = options.projection ? { owner, page: options.projection } : undefined;
+    const installed = { owner, page: options.projection };
     const html = renderPluginFrameSurface({
       id: surface === "workbench" ? owner : `${owner}:${surface}`, title, pluginId: owner,
       mount, producer: options.producer, installed, help: manifest.ui.help,

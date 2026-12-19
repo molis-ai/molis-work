@@ -21,7 +21,7 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 // The ordinary built-in plugins. The Host's catalog also ships the official connector drivers, which decision D3 (specs/plugin-specials-demotion
 // P6) places in the Home software layer with `runtime: { scope: "home" }`; G2 is about ordinary plugins.
-import { PLATFORM_PLUGIN_REGISTRATIONS as SHIPPED_PLUGINS } from "../apps/local-host/dist/plugin-registry.generated.js";
+import { PAGE_REGISTRATIONS as SHIPPED_PLUGINS } from "./fixtures/shipped-registrations.js";
 import m_plugin_availability_assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join as m_plugin_availability_join } from "node:path";
@@ -31,7 +31,7 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { partitionOwnerFiles, partitionOwnerFilesProbe } from "./fixtures/partition-plugin-fixture-b.js";
 import m_registration_not_trust_assert from "node:assert/strict";
 import m_registration_not_trust_test from "node:test";
-import { PLATFORM_PLUGIN_REGISTRATIONS } from "@molis-ai/molis-work-app-local-host";
+import { PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
 import { homeProbe, partitionInstallation, serveHomeRuntime as m_registration_not_trust_serveHomeRuntime } from "./fixtures/home-runtime.js";
 import m_route_grants_assert from "node:assert/strict";
 import m_route_grants_test from "node:test";
@@ -219,13 +219,13 @@ m_plugin_availability_test("SYS-15-F4 availability reads owned settings, cannot 
 // --- Consolidated from tests/security-invariants-registration-not-trust.test.ts ---
 {
 // RAC-565 (specs/archive/repository-anti-corruption/slices/w5-02-registry.md §B1, S-08, S-15): being built in is the Host's start list, the
-// generated `apps/local-host/src/plugin-registry.generated.ts` that lists the workspace's own packages. A plugin that is not on it is not made one
+// generated `preinstalled.json` that lists the workspace's own packages. A plugin that is not on it is not made one
 // by what it carries: a `registration` export naming a built-in's key, `bundled` and `personal` is never read. Since batch 109 every plugin runs in
 // each partition, so these run the plugin in a project. Who may provide under a plugin id (ac-trust T6, S-68) stays one check elsewhere; these
 // assert only the result.
 
 /** What a built-in's package exports beside its plugin, as another package could carry it too. */
-const todo = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("todo"))!;
+const todo = PREINSTALLED_LIST.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("todo"))!;
 const carried = { manifest: todo.manifest, bundled: true, personal: true };
 
 m_registration_not_trust_test("RAC-565 S-08 S-15 a plugin off the start list that carries a registration is not on it, is not vouched for, and provides under its own plugin id", { timeout: 60_000 }, async t => {
@@ -235,7 +235,7 @@ m_registration_not_trust_test("RAC-565 S-08 S-15 a plugin off the start list tha
   m_registration_not_trust_assert.equal((await request(`/projects/${one.project_id}/api/plugins/${probe.id}/state`)).status, 200, "it runs in the project, under its own plugin id");
   const { install } = await partitionInstallation(host, one, probe.id);
 
-  m_registration_not_trust_assert.equal(PLATFORM_PLUGIN_REGISTRATIONS.some(entry => entry.manifest.plugin_uuid === probe.id), false, "not on the start list");
+  m_registration_not_trust_assert.equal(PREINSTALLED_LIST.some(entry => entry.manifest.plugin_uuid === probe.id), false, "not on the start list");
   m_registration_not_trust_assert.equal(install.plugin_id, probe.id, "installed under its own plugin id, not the key it carries");
 
   const actions = (await host.inspectActions({ actor_id: "local:person", project_id: one.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, one.reference))

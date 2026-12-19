@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
@@ -6,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError, defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
-import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
+import { HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
 import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions, readKeptPackage } from "@molis-ai/molis-work-app-local-host";
 import { packPluginProject, runPluginCli, validatePluginLocaleFiles, validatePluginManifestFile } from "@molis-ai/molis-work-plugin-cli";
 import { assertPluginLocales, inspectPluginLocales, loadDevelopmentLocalePacks, parsePluginPackage, pluginLocaleFilePaths, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
@@ -571,7 +572,7 @@ test("FSS-53 FSS-60 a real bundle installation serves its words to its own autho
 test("FSS-53 built-in registrations use the same declared language files as a plugin project", () => {
   // The platform's framed surfaces (the studio, 47-1 C; Shelf, 44B) declare their files the same way, each in its own package.
   const SURFACE_PACKAGES: Record<string, string> = { "plugin-builder": "horizontal/plugin-studio", shelf: "modules/shelf" };
-  const entries = [...BUILTIN_PLUGIN_CATALOG.map(entry => ({ entry, directory: path.join("plugins/native", entry.manifest.ui.locales!.text_prefix!) })),
+  const entries = [...PAGE_REGISTRATIONS.map(entry => ({ entry, directory: path.join("plugins/native", entry.manifest.ui.locales!.text_prefix!) })),
     ...HOST_FRAMED_SURFACES.map(entry => ({ entry, directory: SURFACE_PACKAGES[entry.manifest.ui.locales!.text_prefix!]! }))];
   assert.ok(entries.length > 1);
   assert.deepEqual(HOST_FRAMED_SURFACES.map(entry => entry.manifest.ui.locales!.text_prefix!).sort(), Object.keys(SURFACE_PACKAGES).sort(), "a new platform surface names its package here");

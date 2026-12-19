@@ -1,7 +1,7 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fillMessage } from "@molis-ai/molis-work-plugin-sdk";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { catalogBoardText } from "@molis-ai/molis-work-app-workbench/board";
 
 import { runInNewContext } from "node:vm";
@@ -52,7 +52,7 @@ test("VUX-40 FSS-39 QEA-165: Host and browser fill the same whole sentences; eve
     }
   }
   let found = 0;
-  for (const owner of ["workbench", ...BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.ui.locales).map(entry => entry.manifest.ui.locales!.text_prefix!)]) {
+  for (const owner of ["workbench", ...PAGE_REGISTRATIONS.filter(entry => entry.manifest.ui.locales).map(entry => entry.manifest.ui.locales!.text_prefix!)]) {
     const zh = pagePack(owner, "zh").messages, en = pagePack(owner, "en").messages;
     for (const [key, word] of Object.entries(en)) {
       if (typeof word === "string") {

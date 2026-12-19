@@ -1,3 +1,4 @@
+import { releasePage } from "./fixtures/release-pages.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import ts from "typescript";
@@ -8,7 +9,8 @@ import { CHOOSER_CLIENT_SCRIPT } from "../apps/workbench/dist/arrival/chooser-cl
 import { renderMolisWorkChooserSearchClientScript } from "../apps/workbench/dist/arrival/chooser-search.js";
 import { CONTEXT_ONBOARDING_CLIENT } from "../apps/workbench/dist/scripts/context-onboarding.js";
 import { SCENE_ONBOARDING_CLIENT } from "../apps/workbench/dist/scene-onboarding-renderer.js";
-import { BUILTIN_PLUGIN_WORKBENCH, pluginWorkbenchClientAsset } from "../apps/workbench/dist/plugin-workbench.js";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
+import { pluginWorkbenchPacks, pluginWorkbenchClientAsset } from "../apps/workbench/dist/plugin-workbench.js";
 
 /**
  * TypeScript checks each browser module. Check the final program too, including the page's injected factories.
@@ -69,6 +71,7 @@ test("the check catches a leftover reference in a branch that rarely runs", () =
 });
 
 test("separate plugin assets do not depend on variables inside the Workbench closure", { timeout: 120_000 }, () => {
-  const assets = BUILTIN_PLUGIN_WORKBENCH.map(pack => pluginWorkbenchClientAsset(pack.plugin_uuid) ?? "").join("\n");
+  const assets = [...PAGE_REGISTRATIONS.map(({ manifest }) => releasePage(manifest.plugin_uuid).client ?? ""),
+    ...pluginWorkbenchPacks().map(pack => pluginWorkbenchClientAsset(pack.plugin_uuid) ?? "")].join("\n");
   assert.deepEqual([...undeclaredNames(assets)].filter(([name]) => !PAGE_GLOBALS.has(name)), []);
 });

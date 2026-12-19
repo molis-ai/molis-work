@@ -3,10 +3,7 @@ import { probeManifest } from "./manifest.js";
 import { createProbePlugin, page } from "./plugin.js";
 import { PROBE_STYLES } from "./styles.js";
 
-/**
- * The probe's catalog entry, read by `node scripts/generate-plugin-registry.mjs` once its test copies the package into
- * plugins/native/probe in a copy of the repository. It ships in no build.
- */
+/** Build input when the comparison test copies this package into its temporary workspace. */
 export const registration: PluginRegistration = {
   manifest: probeManifest,
   create: createProbePlugin,

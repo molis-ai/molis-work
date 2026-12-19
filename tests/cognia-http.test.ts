@@ -1,3 +1,5 @@
+import { releasePage } from "./fixtures/release-pages.js";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { assembleMcpCatalog, changeMcpClientCredential, homeStores } from "@molis-ai/molis-work-app-local-host";
@@ -12,8 +14,6 @@ import { tmpdir } from "node:os";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
-import { BUILTIN_PLUGIN_WORKBENCH } from "../apps/workbench/dist/plugin-workbench.js";
 import { COGNIA_PLUGIN_ID } from "@molis-ai/molis-work-plugin-cognia";
 import { serveTestHost } from "./fixtures/test-home.js";
 
@@ -93,9 +93,9 @@ test("Cognia refuses an invalid source selection in every locale without startin
 });
 
 test("Cognia is a partition plugin: no personal mark, project-scoped read-only actions that read that partition's library", async t => {
-  const entry = BUILTIN_PLUGIN_CATALOG.find(e => e.manifest.plugin_uuid === COGNIA_PLUGIN_ID);
+  const entry = PAGE_REGISTRATIONS.find(e => e.manifest.plugin_uuid === COGNIA_PLUGIN_ID);
   assert.equal(Object.hasOwn(entry ?? {}, "personal"), false); assert.equal(entry?.manifest.plugin_uuid, COGNIA_PLUGIN_ID); assert.ok(entry?.manifest.databases?.partition);
-  assert.ok(BUILTIN_PLUGIN_WORKBENCH.some(e => e.plugin_uuid === COGNIA_PLUGIN_ID));
+  assert.ok(releasePage(COGNIA_PLUGIN_ID).client);
   assert.ok(!homeStores().stores.some(store => store.path === 'cognia'), 'no Home library: each partition keeps its own');
   for (const action of [cogniaActions.search, cogniaActions.read]) { assert.equal(action.operation, 'query'); assert.equal(action.action.scope, 'project'); }
   assert.ok(!assembleMcpCatalog({ audience: 'runtime' }).entries.some(row => row.action?.provider.plugin_id === COGNIA_PLUGIN_ID), 'no Cognia tool without a grant');

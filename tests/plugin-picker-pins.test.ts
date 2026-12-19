@@ -1,9 +1,10 @@
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { WORKBENCH_TEXT_OWNER, installTextForTest, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPickerExtend, renderPluginRail } from "../apps/workbench/dist/immersive-shell.js";
-import { builtinPluginDirectory, extendPluginIds, pluginMarketCards } from "@molis-ai/molis-work-app-workbench";
+import { extendPluginIds, pluginMarketCards } from "@molis-ai/molis-work-app-workbench";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 import { builtinPluginUuid, BUILDER_PLUGIN_ID, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
@@ -30,7 +31,7 @@ const primitives = {
 const HOST_MARKS: Readonly<Record<string, { companions?: readonly string[] }>> = {
   [builtinPluginUuid("feed")]: { companions: [builtinPluginUuid("inbox")] },
 };
-const marked = () => builtinPluginDirectory().map(entry => ({ ...entry, ...HOST_MARKS[entry.plugin_id] }));
+const marked = () => pagePluginDirectory().map(entry => ({ ...entry, ...HOST_MARKS[entry.plugin_id] }));
 
 /** One tile, as written: its wrapper's open tag, its entry, and its two buttons. */
 function tileOf(html: string, id: string): { wrapper: string; entry: string; beside: string; toggle: string; all: string } {
@@ -49,7 +50,7 @@ function tileOf(html: string, id: string): { wrapper: string; entry: string; bes
 }
 
 test("DOCK-02 a plugin the project has opens and is in colour; one it does not have is grey and opens nothing — the same structure", () => {
-  const html = renderPluginRail(primitives, ["goals", "pages"].map(builtinPluginUuid));
+  const html = renderPluginRail(primitives, ["goals", "pages"].map(builtinPluginUuid), pagePluginDirectory());
   const have = tileOf(html, builtinPluginUuid("pages")), lack = tileOf(html, builtinPluginUuid("schedule"));
   assert.doesNotMatch(have.wrapper, /is-available/);
   assert.match(have.entry, new RegExp(`data-plugin-id="${builtinPluginUuid("pages")}"[^>]*data-work-surface-open="${builtinPluginUuid("pages")}"`));
@@ -65,8 +66,8 @@ test("DOCK-02 a plugin the project has opens and is in colour; one it does not h
 });
 
 test("DOCK-01 every plugin the market offers is listed once", () => {
-  const html = renderPluginRail(primitives, [builtinPluginUuid("goals")]);
-  for (const card of pluginMarketCards()) {
+  const html = renderPluginRail(primitives, [builtinPluginUuid("goals")], pagePluginDirectory());
+  for (const card of pluginMarketCards(pagePluginDirectory())) {
     if (card.id === BUILDER_PLUGIN_ID) continue;
     assert.equal(html.split(`data-plugin-tile="${card.id}"`).length - 1, 1, `${card.id} is listed once`);
   }
@@ -81,7 +82,7 @@ test("DOCK-01 DOCK-13 the panel offers the market and, with host surfaces, the s
 });
 
 test("DOCK-04 方案 C: no tile keeps a plugin in the top strip — no pin, no kept mark — its two buttons are 在旁边打开 and the plus or trash can; Shelf has no tile", () => {
-  const html = renderPluginRail(primitives, [builtinPluginUuid("goals"), builtinPluginUuid("pages"), SHELF_PLUGIN_ID, builtinPluginUuid("lingguang")]);
+  const html = renderPluginRail(primitives, [builtinPluginUuid("goals"), builtinPluginUuid("pages"), SHELF_PLUGIN_ID, builtinPluginUuid("lingguang")], pagePluginDirectory());
   assert.doesNotMatch(html, /data-dock-choice|dock-keep|is-kept|plugin-rail-mark/);
   for (const id of ["goals", "pages", "lingguang"]) {
     const tile = tileOf(html, builtinPluginUuid(id));
@@ -125,24 +126,24 @@ const zoneOf = (html: string, zone: string) => [...html.matchAll(new RegExp(`<bu
 
 test("RAC-694 the tables are gone: the backbone and the extend entry come out as before, read from the views", () => {
   // 47-1 C: the studio left the catalog for a platform package, so no shipped plugin declares an extend place now.
-  assert.deepEqual([...extendPluginIds()], []);
-  const html = renderPluginRail(primitives, [builtinPluginUuid("goals"), builtinPluginUuid("inbox"), builtinPluginUuid("feed"), BUILDER_PLUGIN_ID, builtinPluginUuid("pages")]);
+  assert.deepEqual([...extendPluginIds(pagePluginDirectory())], []);
+  const html = renderPluginRail(primitives, [builtinPluginUuid("goals"), builtinPluginUuid("inbox"), builtinPluginUuid("feed"), BUILDER_PLUGIN_ID, builtinPluginUuid("pages")], pagePluginDirectory());
   assert.deepEqual(zoneOf(html, "core"), ["goals", "inbox", "feed"].map(builtinPluginUuid), "the backbone, in the views' order");
   assert.ok(!html.includes(`data-plugin-tile="${BUILDER_PLUGIN_ID}"`), "the studio is not among the tools");
 });
 
 test("RAC-695 a new plugin takes a backbone place and an extend place by declaring them, and nothing else", () => {
   // A view's `pinned_default` is still a Manifest field, but the workbench no longer reads it (specs/screen-polish §3 方案 C).
-  const directory = [...builtinPluginDirectory(), probe("probe", { rail: "core", pinned_default: true })];
+  const directory = [...pagePluginDirectory(), probe("probe", { rail: "core", pinned_default: true })];
   const html = renderPluginRail(primitives, [builtinPluginUuid("goals"), builtinPluginUuid("inbox"), builtinPluginUuid("feed"), testPluginUuid("io.molis.work.probe.probe")], directory);
   assert.deepEqual(zoneOf(html, "core"), [builtinPluginUuid("goals"), testPluginUuid("io.molis.work.probe.probe"), builtinPluginUuid("inbox"), builtinPluginUuid("feed")], "by its view's order, between Goals (10) and Inbox (30)");
   assert.doesNotMatch(tileOf(html, testPluginUuid("io.molis.work.probe.probe")).all, /is-kept|data-dock-choice/);
   // An extend entry is offered from the Dock menu and the switcher's head, never listed among the tools or offered to add.
-  const extend = [...builtinPluginDirectory(), probe("studio-two", { rail: "extend" })];
+  const extend = [...pagePluginDirectory(), probe("studio-two", { rail: "extend" })];
   assert.ok(extendPluginIds(extend).has(testPluginUuid("io.molis.work.probe.studio-two")));
   const bare = renderPluginRail(primitives, [builtinPluginUuid("goals"), testPluginUuid("io.molis.work.probe.studio-two")], extend);
   assert.ok(!bare.includes(`data-plugin-tile="${testPluginUuid("io.molis.work.probe.studio-two")}"`), "not a tile");
-  const plain = [...builtinPluginDirectory(), probe("plain", {})];
+  const plain = [...pagePluginDirectory(), probe("plain", {})];
   assert.ok(tileOf(renderPluginRail(primitives, [builtinPluginUuid("goals"), testPluginUuid("io.molis.work.probe.plain")], plain), testPluginUuid("io.molis.work.probe.plain")).wrapper.includes("plugin-rail-tile"), "an undeclared plugin is an ordinary tool");
   assert.deepEqual(zoneOf(renderPluginRail(primitives, [builtinPluginUuid("goals"), testPluginUuid("io.molis.work.probe.plain")], plain), "core"), [builtinPluginUuid("goals")]);
 });
@@ -154,7 +155,7 @@ test("RAC-695 Ruling A5: external plugins and built-ins have 100% parity in rail
   assert.deepEqual(zoneOf(renderPluginRail(primitives, [extCore.plugin_id], [extCore]), "core"), [extCore.plugin_id], "external core declarations are honored identically when no user pins override them");
   // When explicit user pins are supplied (including empty `[]` or external plugins in user-chosen order), user pins are authoritative over manifest `rail: "core"`.
   const extPlain = probe("ext-plain", { group: "make" });
-  const directory = [...builtinPluginDirectory(), extPlain];
+  const directory = [...pagePluginDirectory(), extPlain];
   const enabled = [builtinPluginUuid("goals"), builtinPluginUuid("inbox"), builtinPluginUuid("feed"), extPlain.plugin_id];
   assert.deepEqual(zoneOf(renderPluginRail(primitives, enabled, directory, true, []), "core"), [], "unpinning everything leaves zero plugins forced into the core zone");
   assert.deepEqual(zoneOf(renderPluginRail(primitives, enabled, directory, true, [extPlain.plugin_id, builtinPluginUuid("goals")]), "core"),
@@ -174,7 +175,7 @@ test("RAC-1821 the rail's third argument is the directory: the nav opens on its 
 
 // V10 (batch 109): removing a plugin takes along only what requires it; one that only turns on with it stays and is named as affected.
 test("removing Git names Coding as affected, not as removed with it, since Coding only turns on with Git; Feed still goes with Inbox", () => {
-  const directory = builtinPluginDirectory().filter(entry => ["goals", "inbox", "feed", "git", "coding"].map(builtinPluginUuid).includes(entry.plugin_id))
+  const directory = pagePluginDirectory().filter(entry => ["goals", "inbox", "feed", "git", "coding"].map(builtinPluginUuid).includes(entry.plugin_id))
     .map(entry => ({ ...entry, ...entry.plugin_id === builtinPluginUuid("feed") ? { companions: [builtinPluginUuid("inbox")], requires: [builtinPluginUuid("inbox")] } : entry.plugin_id === builtinPluginUuid("coding") ? { companions: [builtinPluginUuid("git")], requires: [] } : {} }));
   for (const id of ["git", "coding"]) assert.ok(directory.some(entry => entry.plugin_id === builtinPluginUuid(id)), `the build ships ${id}`);
   const html = renderPluginRail(primitives, ["goals", "inbox", "feed", "git", "coding"].map(builtinPluginUuid), directory);
@@ -186,7 +187,7 @@ test("removing Git names Coding as affected, not as removed with it, since Codin
 
 /** RAC-1822: only the project home has a label of its own; an entry of the directory named market is a plugin like any other. */
 test("RAC-1822 an entry the directory calls market gets the same switch-to label as any plugin", () => {
-  const directory = [...builtinPluginDirectory(), probe("market", {})];
+  const directory = [...pagePluginDirectory(), probe("market", {})];
   const html = renderPluginRail(primitives, [builtinPluginUuid("goals"), testPluginUuid("io.molis.work.probe.market")], directory);
   assert.match(html, new RegExp(`data-work-surface-open="${testPluginUuid("io.molis.work.probe.market")}"[^>]*aria-label="切换到插件：[^"]+"`), "the market entry is labelled like the others");
 });

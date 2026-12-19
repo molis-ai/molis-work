@@ -1,3 +1,5 @@
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // Where a plugin is listed, made new and started from is its Manifest's (W5-06 2b): a view names its rail `group` and a settings
 // view its `icon`; what it makes new is a station's `create: { title }` and where it starts an intake's `start` (contract-design
@@ -7,7 +9,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { UI_VIEW_GROUPS, UI_VIEW_HUES, type UiContributionDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
-  BUILTIN_PLUGIN_CATALOG, pluginDirectoryFor, findPluginSettingsNavItem, listPluginSettingsNavItems, pluginSettingsNavItemsFrom,
+  pluginDirectoryFor, findPluginSettingsNavItem, listPluginSettingsNavItems, pluginSettingsNavItemsFrom,
 } from "@molis-ai/molis-work-app-workbench";
 import { creatableKinds } from "@molis-ai/molis-work-ui-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -220,7 +222,7 @@ for (const { rule, manifest, expected } of ADDRESS_RULES) {
 }
 
 test("RAC-75 W5-06-PLACE-01 every bundled Manifest's placement declarations pass", () => {
-  for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal(manifestProblems(entry.manifest), "", entry.manifest.plugin_uuid);
+  for (const entry of PAGE_REGISTRATIONS) assert.equal(manifestProblems(entry.manifest), "", entry.manifest.plugin_uuid);
 });
 
 // ---- the rail -----------------------------------------------------------------------------------------------------------
@@ -252,7 +254,7 @@ function railTiles(html: string) {
 }
 
 /** The group each plugin's rail view names, or null. */
-const declaredGroups = new Map(BUILTIN_PLUGIN_CATALOG.flatMap(entry => (entry.manifest.ui?.views ?? [])
+const declaredGroups = new Map(PAGE_REGISTRATIONS.flatMap(entry => (entry.manifest.ui?.views ?? [])
   .filter(view => view.slot === "navigator" || view.slot === "island")
   .map(view => [entry.manifest.plugin_uuid, view.group ?? null] as const)));
 
@@ -275,7 +277,7 @@ test("RAC-76 W5-06-PLACE-02 the rail lists each plugin in declared group order",
   assert.equal(declaredGroups.get(builtinPluginUuid("diff")), null, "Diff's rail view names no group");
   assert.ok(members(bare, null).includes(builtinPluginUuid("diff")), "a plugin whose view names no group is still offered");
 
-  const hosted = railTiles(renderMolisWorkWeb({ ...projectView([...BUILTIN_PLUGIN_IDS]), plugin_directory: pluginDirectoryFor() } as MolisWorkWebView));
+  const hosted = railTiles(renderMolisWorkWeb({ ...projectView([...BUILTIN_PLUGIN_IDS]), plugin_directory: pluginDirectoryFor(pagePluginDirectory()) } as MolisWorkWebView));
   assert.deepEqual(hosted, bare, "the installed directory keeps each view in the same manifest group and order");
 });
 
@@ -298,12 +300,12 @@ test("RAC-77 W5-06-PLACE-03 a settings page's icon is its view's, also when foun
 
 test("RAC-78 W5-06-PLACE-04 what a project can make new comes from the stations whose create has words, directory views by order, then islands", () => {
   const all = [...BUILTIN_PLUGIN_IDS];
-  assert.deepEqual(creatableKinds(all, pluginDirectoryFor()), [
+  assert.deepEqual(creatableKinds(all, pluginDirectoryFor(pagePluginDirectory())), [
     { plugin_id: builtinPluginUuid("pages"), station: "pages", title: "文档", label: "文档" },
     { plugin_id: builtinPluginUuid("form"), station: "form", title: "问卷", label: "问卷" },
     { plugin_id: builtinPluginUuid("dataset"), station: "dataset", title: "数据表", label: "数据表" },
     { plugin_id: builtinPluginUuid("ppt"), station: "ppt", title: "演示稿", label: "演示稿" },
   ]);
-  assert.deepEqual(creatableKinds(["goals", "ppt"].map(builtinPluginUuid), pluginDirectoryFor()).map(kind => kind.plugin_id), [builtinPluginUuid("ppt")], "only the plugins the project shows");
-  assert.deepEqual(creatableKinds([builtinPluginUuid("goals")], pluginDirectoryFor()), []);
+  assert.deepEqual(creatableKinds(["goals", "ppt"].map(builtinPluginUuid), pluginDirectoryFor(pagePluginDirectory())).map(kind => kind.plugin_id), [builtinPluginUuid("ppt")], "only the plugins the project shows");
+  assert.deepEqual(creatableKinds([builtinPluginUuid("goals")], pluginDirectoryFor(pagePluginDirectory())), []);
 });

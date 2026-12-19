@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { BUILDER_PLUGIN_ID, SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -7,7 +8,7 @@ import { promisify } from 'node:util';
 import { readFileSync } from 'node:fs';
 import { transformSync } from 'esbuild';
 import {captureHostLog, type HostLogEntry, existingPartitionPluginHost, MolisWorkLocalHost, HOST_SURFACE_REGISTRATIONS, personalRuntimeSyncAuthority, personalDocumentRegistrations, discoverRuntimeSyncCollections, molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions} from '@molis-ai/molis-work-app-local-host';
-import {BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES} from '@molis-ai/molis-work-app-workbench';
+import {HOST_FRAMED_SURFACES} from '@molis-ai/molis-work-app-workbench';
 import {ActionError, LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
 import {type PluginDefinition, PLUGIN_PACKAGE_FILES} from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { HostSurfaceRegistration } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
@@ -20,7 +21,7 @@ import {personalSyncFixture} from './fixtures/personal-sync-coordinator.js';
 import {syncOwnerPair} from './fixtures/runtime-personal-sync.js';
 
 test('every registered browser entry parses as a standalone module',()=>{
- for(const entry of BUILTIN_PLUGIN_CATALOG){
+ for(const entry of PAGE_REGISTRATIONS){
   const script=entry.workbench.clientFactory;
   if (script instanceof URL) transformSync(readFileSync(script, 'utf8'), { format: 'esm' });
  }
@@ -57,7 +58,7 @@ test('Home documents bind only declared own factories, by ID, without inheriting
  assert.deepEqual(calls,['attachments','documents']);
  configure([...collections].reverse());
  assert.deepEqual(read().map(row=>row.selection),[identity('documents'),identity('attachments')]);
- for(const entry of BUILTIN_PLUGIN_CATALOG) {
+ for(const entry of PAGE_REGISTRATIONS) {
    assert.equal('syncDocuments' in entry,false);
    for(const collection of entry.manifest.sync?.collections??[])assert.ok(collection.adapter);
  }
@@ -69,7 +70,7 @@ test('AC-M1-03 persistent built-ins expose their declared collections through th
  const expected = ['coding', 'cognia', 'dataset', 'feed', 'form', 'goals', 'images', 'issues', 'jelly',
   'lingguang', 'pages', 'ppt', 'risk', 'schedule', 'todo', 'work-brief', 'workflows'].map(builtinPluginUuid).concat(SHELF_PLUGIN_ID).sort();
  // Of the host-framed surfaces only Shelf syncs; the Studio's drafts are the person's, in the personal partition, and do not sync (113 K1).
- const catalog = [...BUILTIN_PLUGIN_CATALOG.filter(entry => !excluded.has(entry.manifest.plugin_uuid)), ...HOST_FRAMED_SURFACES.filter(entry => entry.manifest.sync !== undefined)];
+ const catalog = [...PAGE_REGISTRATIONS.filter(entry => !excluded.has(entry.manifest.plugin_uuid)), ...HOST_FRAMED_SURFACES.filter(entry => entry.manifest.sync !== undefined)];
  assert.deepEqual(HOST_FRAMED_SURFACES.filter(entry => entry.manifest.sync === undefined).map(entry => entry.manifest.plugin_uuid), [BUILDER_PLUGIN_ID]);
  assert.deepEqual(catalog.map(entry => entry.manifest.plugin_uuid).sort(), expected);
  const {source, owner} = await syncOwnerPair(t, catalog.filter(entry => 'create' in entry).map(entry => entry.manifest.plugin_uuid));
@@ -93,7 +94,7 @@ test('AC-M1-03 persistent built-ins expose their declared collections through th
    assert.ok(coordinator.has(identity), `${identity} is reachable through the coordinator`);
   }
  }
- for (const entry of BUILTIN_PLUGIN_CATALOG.filter(entry => excluded.has(entry.manifest.plugin_uuid))) {
+ for (const entry of PAGE_REGISTRATIONS.filter(entry => excluded.has(entry.manifest.plugin_uuid))) {
   assert.equal(entry.manifest.sync, undefined);
   assert.equal([...coordinator].some(value => JSON.parse(value)[0] === entry.manifest.plugin_uuid), false);
  }

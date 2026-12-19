@@ -1,3 +1,4 @@
+import { releasePage } from "./fixtures/release-pages.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -5,7 +6,8 @@ import { createServer, get, type IncomingMessage, type RequestOptions } from "no
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { constants, gunzipSync, gzipSync } from "node:zlib";
-import { BUILTIN_PLUGIN_WORKBENCH, renderWorkbenchDocument, workbenchLanguageResource } from "@molis-ai/molis-work-app-workbench";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
+import { renderWorkbenchDocument, workbenchLanguageResource } from "@molis-ai/molis-work-app-workbench";
 import { createLocalWebAssets } from "../apps/local-host/dist/web-assets.js";
 import { currentLocale, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 
@@ -169,16 +171,16 @@ test("W2-18-ASSET-JS-01 / RAC-19: served JavaScript compacts trivia while preser
   });
 });
 
-test("pre-minified clientFactory URL plugin modules are served verbatim (compact: true) with opaque-frame CORS header", async t => {
-  const urlPack = BUILTIN_PLUGIN_WORKBENCH.find(pack => pack.clientFactory instanceof URL);
-  assert.ok(urlPack && urlPack.clientFactory instanceof URL, "at least one builtin plugin declares clientFactory as a pre-minified URL");
-  const expected = readFileSync(urlPack.clientFactory, "utf8");
+test("pre-minified client modules are packed verbatim and never served from a public shell asset", async t => {
+  const urlPack = PAGE_REGISTRATIONS.find(pack => pack.workbench.clientFactory instanceof URL);
+  assert.ok(urlPack && urlPack.workbench.clientFactory instanceof URL, "at least one builtin plugin declares clientFactory as a pre-minified URL");
+  const expected = readFileSync(urlPack.workbench.clientFactory, "utf8");
   const unused = () => assert.fail("unexpected renderer call");
   const assets = createLocalWebAssets({ ptyClientFilePath: unused, renderer: {
     renderMolisWorkWorkbenchStylesheet: unused, renderMolisWorkWorkbenchClientScript: unused,
     renderMolisWorkArrivalStylesheet: unused, renderMolisWorkSettingsStylesheet: unused,
   } });
-  const pathname = `/assets/molis-work-plugins/${urlPack.plugin_uuid}.js`;
+  const pathname = `/assets/molis-work-plugins/${urlPack.manifest.plugin_uuid}.js`;
   const server = createServer((request, response) => {
     const handled = assets.serveWorkbenchAsset(request, response, pathname);
     if (!handled) { response.writeHead(404); response.end(); }
@@ -187,7 +189,6 @@ test("pre-minified clientFactory URL plugin modules are served verbatim (compact
   t.after(() => { server.closeAllConnections(); return new Promise<void>(resolve => server.close(() => resolve())); });
   const port = (server.address() as { port: number }).port;
   const reply = await fetch(`http://127.0.0.1:${port}${pathname}`);
-  assert.equal(reply.status, 200);
-  assert.equal(reply.headers.get("access-control-allow-origin"), "null");
-  assert.equal(await reply.text(), expected, "pre-minified clientFactory URL is served verbatim without re-running esbuild.transform");
+  assert.equal(reply.status, 404);
+  assert.equal(releasePage(urlPack.manifest.plugin_uuid).client, expected);
 });

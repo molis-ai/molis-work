@@ -1,3 +1,4 @@
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -182,7 +183,7 @@ test("S-47 side documents use the resolved partition view and frame, including a
   assert.equal(runWithLocale("en", () => renderer.renderSideViewDocument({ ...input, projectPluginId: plugin, viewId: "aside",
     enabled: [], directory, resolve() { assert.fail("a nonmember view was resolved"); } })), null);
   const bundled = runWithLocale("en", () => renderer.renderSideViewDocument({ ...input, projectPluginId: builtinPluginUuid("issues"), viewId: "capture", enabled: [builtinPluginUuid("issues")],
-    resolve(view) { return { producer: "test-activation",
+    directory: pagePluginDirectory(), resolve(view) { return { producer: "test-activation", projection: "/projects/p/plugins/" + view.plugin_id + "?side=capture",
       mount: { contribution_id: view.contribution_id, surface: "capture", target_slot_id: "workbench.side" } }; } }));
   assert.ok(bundled?.includes('data-plugin-surface="capture"'));
   assert.ok(!bundled.includes("data-plugin-document"));

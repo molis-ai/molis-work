@@ -2,10 +2,8 @@ import type { PluginDefinition, PluginManifest } from "./plugin.js";
 import type { UiPageContribution } from "./ui.js";
 
 /**
- * What the workbench shell loads for one built-in plugin: its contributions, its own frame stylesheet
- * (served solely to its opaque `srcdoc` frame, never injected into the outer workbench sheet), and its browser client factory.
- * Declarative UI metadata (`search_row`, `record_row`, `style_features`) lives on `PluginManifest.ui` so
- * built-in, Plugin Studio, and installed plugins share one equal contract (Decision 70, 113-B1).
+ * Browser assets owned by one plugin package. The build packs its client and style with its Manifest.
+ * The platform's own surfaces also use this shape to register their renderers in the shell.
  */
 export interface PluginWorkbenchRegistration {
   /** Asset cascade/initialization order, independent of navigation order in the Manifest. */
@@ -30,26 +28,14 @@ export interface PluginObservationCoverageDeclaration {
 export type {HostSyncDocument,ReplicaDatabase,AggregateReplicaContext,AggregateCopyContext,SyncDocumentStorage} from './plugin-sync-registration.js';
 
 /**
- * One plugin this build ships: its Manifest and the factory each partition's instance is started from (PG-067). This declaration grants
- * no authority. Trusted: the Host reads the factory from this registration only, never from a Manifest or an installed package. The
- * factory takes nothing from the Host: what an instance needs from it is a platform service or an action its Manifest declares (BL-616).
- * Each plugin package writes its own as `registration` in `src/registration.ts`, and `node scripts/generate-plugin-registry.mjs` lists
- * them (W5-02, PG-065). Everything else a former registration carried has its row in the hook-destination table
- * (specs/slimming-and-unified-permissions/spec.md, 登记钩子去向表).
+ * Build input only. Each workspace plugin package exports its own registration or list from ./registration.
+ * The packer builds each factory in isolation. The Host only sees the resulting package.
  */
 export interface PluginRegistration {
   readonly manifest: PluginManifest;
   readonly create: () => PluginDefinition;
   readonly package_name: string;
   readonly factory_export: string;
-}
-
-/**
- * One entry of the generated built-in catalog (`BUILTIN_PLUGIN_CATALOG`, `PLATFORM_PLUGIN_REGISTRATIONS`): a plugin's registration with
- * its own workbench entry, put together by `node scripts/generate-plugin-registry.mjs` and never written by hand.
- */
-export interface BuiltinPluginEntry extends PluginRegistration {
-  readonly workbench: PluginWorkbenchRegistration;
 }
 
 /**

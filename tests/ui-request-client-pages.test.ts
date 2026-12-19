@@ -1,3 +1,5 @@
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { runInNewContext } from "node:vm";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -6,7 +8,7 @@ import nodeTest from "node:test";
 import ts from "typescript";
 import { transformSync } from "esbuild";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
-import { BUILTIN_PLUGIN_CATALOG, renderHomePluginPage, renderPluginDocumentShell, type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
+import { renderHomePluginPage, renderPluginDocumentShell, type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
 import { createLocalHostWorkbenchRenderer, htmlLang, installHostUiText, readText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FIELD_FIT_STYLES, FLOATING_DETAILS_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
@@ -80,7 +82,9 @@ test("the project chooser carries the request helper, and its assistant bar reac
 });
 
 test("a plugin's side panel document carries the request helper", () => {
-  const html = renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("lingguang"), viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: [builtinPluginUuid("lingguang")], controlToken: TOKEN });
+  const html = renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("lingguang"), viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: [builtinPluginUuid("lingguang")], directory: pagePluginDirectory(),
+      resolve: view => ({ projection: "/projects/p1/plugins/" + view.plugin_id + "?side=side",
+        mount: { contribution_id: view.contribution_id, surface: "side", target_slot_id: "workbench.side" } }), controlToken: TOKEN });
   assert.ok(html, "the side view is served");
   assertCarriesHelper("side view", html!);
 });
@@ -89,7 +93,7 @@ test("a plugin's side panel document carries the request helper", () => {
 // Schedule only, decision 66), the tab asks the person first and enables it there in one step through the membership route. Anywhere
 // else a side view of a plugin that is not enabled is not served.
 test("R14 batch 108 a chord-summoned plugin the personal space has not enabled offers to enable it there in one step, and is served nowhere else", async () => {
-  const offer = renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("issues"), viewId: "capture", projectId: "personal", routePrefix: "/projects/personal", enabled: [builtinPluginUuid("schedule")], directory: [], controlToken: TOKEN });
+  const offer = renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("issues"), viewId: "capture", projectId: "personal", routePrefix: "/projects/personal", enabled: [builtinPluginUuid("schedule")], directory: pagePluginDirectory(), controlToken: TOKEN });
   assert.ok(offer, "the personal space serves the offer");
   assert.match(offer!, new RegExp(String.raw`data-side-enable="${builtinPluginUuid("issues")}"`));
   assert.match(offer!, /data-side-enable-confirm/, "the person confirms before anything is enabled");
@@ -117,18 +121,20 @@ test("R14 batch 108 a chord-summoned plugin the personal space has not enabled o
   ]);
   assert.equal(returned, "/side?capture");
   assertCarriesHelper("side enable", offer!);
-  assert.equal(renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("issues"), viewId: "capture", projectId: "p1", routePrefix: "/projects/p1", enabled: [builtinPluginUuid("schedule")], controlToken: TOKEN }), null,
+  assert.equal(renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("issues"), viewId: "capture", projectId: "p1", routePrefix: "/projects/p1", enabled: [builtinPluginUuid("schedule")], directory: pagePluginDirectory(), controlToken: TOKEN }), null,
     "a project that has not enabled it is not offered it here");
-  assert.equal(renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("lingguang"), viewId: "side", projectId: "personal", routePrefix: "/projects/personal", enabled: [builtinPluginUuid("schedule")], controlToken: TOKEN }), null,
+  assert.equal(renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("lingguang"), viewId: "side", projectId: "personal", routePrefix: "/projects/personal", enabled: [builtinPluginUuid("schedule")], directory: pagePluginDirectory(), controlToken: TOKEN }), null,
     "a plugin without a chord is not offered");
 });
 
 test("Home and side plugin documents carry the shared field, roving, floating and tip programs", () => {
   const programs = [FIELD_FIT_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT];
-  const entry = BUILTIN_PLUGIN_CATALOG.find(candidate => candidate.manifest.plugin_uuid === builtinPluginUuid("todo"));
+  const entry = PAGE_REGISTRATIONS.find(candidate => candidate.manifest.plugin_uuid === builtinPluginUuid("todo"));
   assert.ok(entry, "the Todo plugin is a Home plugin with a page of its own");
   const home = renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang });
-  const side = renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("lingguang"), viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: [builtinPluginUuid("lingguang")], controlToken: TOKEN });
+  const side = renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("lingguang"), viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: [builtinPluginUuid("lingguang")], directory: pagePluginDirectory(),
+      resolve: view => ({ projection: "/projects/p1/plugins/" + view.plugin_id + "?side=side",
+        mount: { contribution_id: view.contribution_id, surface: "side", target_slot_id: "workbench.side" } }), controlToken: TOKEN });
   assert.ok(side, "the side view is served");
   for (const program of programs) {
     assert.ok(home.includes(program), "the Home plugin page carries every shared program");
@@ -140,9 +146,11 @@ test("Home and side plugin documents carry the shared field, roving, floating an
 test("every shell that carries the copy buttons' program also carries the feedback program that installs the page's announcer", () => {
   // The copy program reads its result out through `window.molisAnnounce`, which only the feedback program installs; a page with
   // copy buttons and no feedback program would copy silently for a screen reader, with no error to notice.
-  const entry = BUILTIN_PLUGIN_CATALOG.find(candidate => candidate.manifest.plugin_uuid === builtinPluginUuid("todo"));
+  const entry = PAGE_REGISTRATIONS.find(candidate => candidate.manifest.plugin_uuid === builtinPluginUuid("todo"));
   assert.ok(entry, "the Todo plugin is a Home plugin with a page of its own");
-  const side = renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("lingguang"), viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: [builtinPluginUuid("lingguang")], controlToken: TOKEN });
+  const side = renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("lingguang"), viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: [builtinPluginUuid("lingguang")], directory: pagePluginDirectory(),
+      resolve: view => ({ projection: "/projects/p1/plugins/" + view.plugin_id + "?side=side",
+        mount: { contribution_id: view.contribution_id, surface: "side", target_slot_id: "workbench.side" } }), controlToken: TOKEN });
   assert.ok(side, "the side view is served");
   const pages = {
     home: renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang }),
@@ -200,7 +208,7 @@ test("D0077 D0333: the workbench client carries the complete shared intrinsic fi
 });
 
 test("a Home plugin page carries the request helper before the plugin's client runs", () => {
-  const entry = BUILTIN_PLUGIN_CATALOG.find(candidate => candidate.manifest.plugin_uuid === builtinPluginUuid("todo"));
+  const entry = PAGE_REGISTRATIONS.find(candidate => candidate.manifest.plugin_uuid === builtinPluginUuid("todo"));
   assert.ok(entry, "the Todo plugin is a Home plugin with a page of its own");
   const html = renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang });
   assert.equal(count(html, UI_REQUEST_CLIENT_SCRIPT), 1);

@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./shipped-registrations.js";
 // The lifecycle a shipped plugin goes through on Plugin Runtime (W6-02, RAC-1030–RAC-1034 and RAC-1090 on), one walk for every
 // plugin the product ships: each in a one-off Home with the product's Host and web server. What the person wrote stays through
 // removal from the project and adding back, through a revoked permission and its return, and through an upgrade; uninstalled,
@@ -11,7 +12,6 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, pluginInstallRecords, projectActionAvailability, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { sceneConfigurationActions } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
@@ -79,7 +79,7 @@ export async function answer(request: Promise<unknown>): Promise<number | string
 
 /** The actions the build declares for the plugin, as the person's directory in a project names them; a scene declaration brings its three configuration actions too. */
 export function declared(pluginId: string): string[] {
-  const entry = BUILTIN_PLUGIN_CATALOG.find(item => item.manifest.plugin_uuid === pluginId);
+  const entry = PAGE_REGISTRATIONS.find(item => item.manifest.plugin_uuid === pluginId);
   assert.ok(entry, pluginId);
   const actions = (entry.manifest.actions ?? []).filter(action => action.action.audiences.includes("user")).map(action => `${action.capability_id}`);
   const scenes = (entry.manifest.action_scenes ?? []).flatMap(scene => Object.values(sceneConfigurationActions(scene)).map(action => `${action.capability_id}`));
@@ -116,7 +116,7 @@ export function viewOf(served: Served, project: TestProject, plugin: Pick<Shippe
 /** The walk of one shipped plugin from a new project to its uninstall and a restart after it. */
 export async function walk(plugin: Shipped, host: Partial<HostOptions> = {}) {
   const home = await mkdtemp(join(tmpdir(), `shipped-lifecycle-${plugin.key}-`));
-  const build = pluginManifestDigest(BUILTIN_PLUGIN_CATALOG.find(item => item.manifest.plugin_uuid === plugin.plugin_id)!.manifest);
+  const build = pluginManifestDigest(PAGE_REGISTRATIONS.find(item => item.manifest.plugin_uuid === plugin.plugin_id)!.manifest);
   const kept = plugin.kept ?? ["first"];
   let served = await serve(home, host);
   let walkFailure: { error: unknown } | undefined;

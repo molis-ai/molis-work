@@ -9,7 +9,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
-import { catalogProblems, PLATFORM_PLUGIN_REGISTRATIONS } from "@molis-ai/molis-work-app-local-host";
+import { catalogProblems, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
 
 // specs/archive/repository-anti-corruption/slices/platform-local-tools-home-scope.md, PG-011: where a plugin runs is its Manifest's `runtime`,
 // and only code the Host's build owns runs in the Home with the Host's powers. BL-628 (S-80, the person decided 2026-10-26) opens one more
@@ -46,9 +46,9 @@ test("RAC-739 a Manifest says it runs in the Home with runtime.scope alone; the 
 });
 
 test("RAC-740 the Home plugins the Host ships declare personal scope only in their Manifests", () => {
-  assert.ok(PLATFORM_PLUGIN_REGISTRATIONS.some(entry => entry.manifest.runtime?.scope === "home"));
-  assert.deepEqual(catalogProblems(PLATFORM_PLUGIN_REGISTRATIONS), []);
-  for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) {
+  assert.ok(PREINSTALLED_LIST.some(entry => entry.manifest.runtime?.scope === "home"));
+  assert.deepEqual(catalogProblems(PREINSTALLED_LIST), []);
+  for (const entry of PREINSTALLED_LIST) {
     assert.equal("runtime" in entry, false, entry.manifest.plugin_uuid);
     parsePluginManifest(entry.manifest);
   }

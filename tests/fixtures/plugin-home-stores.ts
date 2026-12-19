@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { partitionPluginScope, PLATFORM_PLUGIN_REGISTRATIONS, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
+import { partitionPluginScope, PREINSTALLED_LIST, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { applySqliteBaseline, openPartitionLibrary, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { COGNIA_PLUGIN_ID, CogniaStore } from "@molis-ai/molis-work-plugin-cognia";
@@ -35,7 +35,7 @@ const atomically = (db: DatabaseSync) => <T>(run: () => T): T => {
  * instance — the partition root checked, the complete baseline (with the platform's sync tables) applied, the Home's storage space bound.
  */
 function openPartition(home: string, partition: string, pluginUuid: string): { db: DatabaseSync; file: string } {
-  const manifest = PLATFORM_PLUGIN_REGISTRATIONS.find(row => row.manifest.plugin_uuid === pluginUuid)?.manifest;
+  const manifest = PREINSTALLED_LIST.find(row => row.manifest.plugin_uuid === pluginUuid)?.manifest;
   if (!manifest?.databases?.partition) throw new Error("没有申报这个分区库的内置插件");
   const scope = partitionPluginScope(home, partition, manifest.plugin_uuid, `${manifest.plugin_uuid}-test`);
   mkdirSync(scope.root, { recursive: true });

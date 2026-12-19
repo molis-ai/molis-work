@@ -5,7 +5,7 @@ const uiText = globalThis.t;
 
 /** The status chip's colour and ring: the platform's pairing (blue in progress, cyan someone else's turn, green done, grey idle). */
 const STATUS_TONES: Record<string, string> = { open: "idle", doing: "progress", waiting: "hold", done: "done", cancelled: "quiet" };
-export const STATUS_RINGS: Record<string, string> = { open: "idle", doing: "doing", waiting: "waiting", done: "done", cancelled: "cancelled" };
+export const STATUS_RINGS: Record<string, string> = { open: "idle", doing: "running", waiting: "waiting", done: "done", cancelled: "cancelled" };
 const WEEK_KEYS = ["todo.week.sun", "todo.week.mon", "todo.week.tue", "todo.week.wed", "todo.week.thu", "todo.week.fri", "todo.week.sat"];
 
 export const todayOf = (page: TodoPage) => page.state.today || isoDay(new Date());

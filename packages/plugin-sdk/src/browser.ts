@@ -211,6 +211,31 @@ export function textCell(className: string, text: string): HTMLSpanElement {
 }
 
 /**
+ * Shows one folded run of a comparison (`renderDiff` with `fold_context`) and takes its opener away. A keyboard that was on the opener
+ * goes on from the first line shown.
+ */
+export function revealDiffFold(rows: Element | null | undefined, fold: string): void {
+  if (!rows) return;
+  const opener = rows.querySelector(`[data-diff-unfold="${CSS.escape(fold)}"]`), shown = rows.querySelectorAll<HTMLElement>(`[data-diff-folded="${CSS.escape(fold)}"]`);
+  const held = opener !== null && opener === opener.ownerDocument.activeElement;
+  shown.forEach(row => { row.hidden = false; });
+  opener?.closest("li")?.remove();
+  if (!held || !shown[0]) return;
+  shown[0].tabIndex = -1;
+  shown[0].focus({ preventScroll: true });
+}
+
+/** Opens the folds of every comparison drawn in `root`, now or later. `onReveal` hears which one, for a page that redraws and opens it again. */
+export function bindDiffFolds(root: Element, options: { readonly signal?: AbortSignal; onReveal?(fold: string): void } = {}): void {
+  root.addEventListener("click", event => {
+    const opener = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-diff-unfold]") : null, fold = opener?.dataset.diffUnfold;
+    if (!opener || fold === undefined) return;
+    revealDiffFold(opener.closest("ol"), fold);
+    options.onReveal?.(fold);
+  }, options.signal ? { signal: options.signal } : {});
+}
+
+/**
  * Puts `markup` into `target` only when it differs from what is there, and says whether it did. A repaint with nothing new keeps the
  * very nodes on screen, so a press under way when it lands still ends on the control it began on. The markup is compared as the page
  * writes it back (`data-x` reads back as `data-x=""`, `&quot;` in text as `"`), or a repaint would never look unchanged.

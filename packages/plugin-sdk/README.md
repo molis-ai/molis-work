@@ -86,7 +86,7 @@ Every subpath is declared in `exports` of [package.json](package.json) and expor
 | `/refresh` | `createRefreshHandlers`: bridges `host.onRefresh` and `host.invalidate` (merges refreshes by view visibility; revocation and uninstall abort the `AbortSignal` automatically) |
 | `/open-record` | `createOpenRecordHandler`, `markRecordText`: respond to the shell's `open-record` navigation and highlight search hits |
 | `/page-globals` | Type-only declarations of the globals the Host injects (`window.molisReflow`, `molisComposer`, `molisCopy`, `molisBusy`, `molisAutosave`, `molisAnnounce`, `molisOptimisticToggle` and more), with no runtime code |
-| `/diff-view` | Line-by-line comparison view (`compareTexts`, `compareChange`, `compareHunks`, `renderDiff`, `parseUnifiedDiff`); the caller passes the words and escaping |
+| `/diff-view` | Line-by-line comparison view (`compareTexts`, `compareChange`, `compareHunks`, `renderDiff`, `parseUnifiedDiff`); the caller passes the words and escaping. A page that folds unchanged lines (`fold_context`) opens them with `bindDiffFolds` from `/browser` |
 | `/highlight` | Zero-import incremental code coloring (`codeTokens`, `growCodeTokens`, `diffRowTokens`, `codeLanguage`) |
 | `/whole-units` | Zero-import whole-character truncation (`cutHead`, `cutTail`, `cutCharacters`, `cutWithEllipsis`) |
 | `/merge` | Page-side concurrent merge helpers (`mergeUnseenItems`, `liveMarks`) |

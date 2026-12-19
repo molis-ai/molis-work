@@ -1,6 +1,6 @@
 import { drawChange, type ChangeData } from "./change-view.js";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { revealDiffFold, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { el, showFailure } from "./dom.js";
 import type { PagePorts } from "./types.js";
 
@@ -79,21 +79,16 @@ function anchorOf(r: Reader): Place | null {
   return row ? { after: numberOf(row, "after"), before: numberOf(row, "before"), offset: row.getBoundingClientRect().top - top } : null;
 }
 
-function unfold(rows: Element | null | undefined, group: string) {
-  rows?.querySelectorAll<HTMLElement>('[data-diff-folded="' + group + '"]').forEach(row => { row.hidden = false; });
-  rows?.querySelector('[data-diff-unfold="' + group + '"]')?.closest("li")?.remove();
-}
-
 /** Unfolds what the reader had open and scrolls back to the line they were reading. */
 function keepPlace(r: Reader, place: Place | null) {
   const { q } = r.ports, list = q("[data-coding-change-body]").querySelector(".mw-diff-rows");
-  r.opened.forEach(group => unfold(list, group));
+  r.opened.forEach(group => revealDiffFold(list, group));
   if (!place || !list) return;
   const row = [...list.children].find((li): li is HTMLElement => li instanceof HTMLElement && (place.after ? numberOf(li, "after") === place.after : place.before !== "" && numberOf(li, "before") === place.before));
   if (!row) return;
   if (row.hidden && row.dataset.diffFolded) {
     r.opened.add(row.dataset.diffFolded);
-    unfold(list, row.dataset.diffFolded);
+    revealDiffFold(list, row.dataset.diffFolded);
   }
   const tools = q("[data-coding-tools]");
   tools.scrollTop += row.getBoundingClientRect().top - tools.getBoundingClientRect().top - place.offset;
@@ -462,7 +457,7 @@ async function onClick(r: Reader, event: Event) {
   } else if (button.hasAttribute("data-diff-unfold") && inReader) {
     const group = button.dataset.diffUnfold ?? "";
     r.opened.add(group);
-    unfold(button.closest("ol"), group);
+    revealDiffFold(button.closest("ol"), group);
   } else if (button.hasAttribute("data-coding-change-layout")) {
     setLayout(r, button.dataset.codingChangeLayout);
   } else if (button.hasAttribute("data-coding-change-open")) {

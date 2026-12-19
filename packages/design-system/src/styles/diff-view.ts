@@ -5,22 +5,20 @@
 // tint reaches the end of a horizontal scroll, and the numbers stay put while the code scrolls under them. Side by side has a
 // number and a code column per side and wraps instead of scrolling, so both halves stay level.
 export const DIFF_VIEW_STYLES = `
-/* What is compared sits in one box: the earlier side marked in the removal colour, the later in the addition colour, and where
-   the content is held as a tag under them. */
+/* What is compared is named once above its rows: the file, where its content is held, how much changed, and the page's own controls. */
 .mw-diff {
   .mw-diff-rows, .mw-diff-files, .mw-diff-notices { list-style:none; }
-  .mw-diff-sides, .mw-diff-source, .mw-diff-split code { overflow-wrap:anywhere; }
+  .mw-diff-source, .mw-diff-split code { overflow-wrap:anywhere; }
   .mw-diff-sign, .mw-diff-before, .mw-diff-after { user-select:none; }
   .mw-diff-files li, .mw-diff-files button, .mw-diff-fold button { display:flex; align-items:center; }
-  .mw-diff-sides {
-    display:grid; gap:4px; margin:0 0 12px; padding:10px 12px; border-radius:var(--radius-item); background:var(--paper); box-shadow:0 0 0 1px var(--line); font-size:12px;
-    > span { position:relative; padding-left:14px; }
-    > span:nth-child(-n+2)::before { content:""; position:absolute; left:2px; top:.55em; width:6px; height:6px; border-radius:50%; background:var(--red); }
-    > span:nth-child(2)::before { background:var(--green); }
-    .mw-diff-path { color:var(--ink); }
-    > span:nth-child(3) { justify-self:start; margin-top:2px; padding:0 8px; border-radius:6px; background:var(--rail); line-height:20px; }
+  .mw-diff-sides { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:0 0 12px; }
+  .mw-diff-about {
+    flex:1 1 9rem; min-width:0;
+    /* Cut at the front: the file's own name is at the end. */
+    .mw-diff-path { margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; direction:rtl; text-align:left; color:var(--ink); font:600 13px/1.5 var(--font-mono); }
   }
-  .mw-diff-source { display:block; color:var(--muted); }
+  .mw-diff-tools { display:flex; align-items:center; gap:8px; }
+  .mw-diff-source { margin:2px 0 0; color:var(--muted); font-size:12px; line-height:1.5; }
   .mw-diff-rows {
     --diff-num:calc(var(--diff-digits,3) * 1ch + 16px); --diff-bg:var(--surface-soft); display:grid; grid:auto/minmax(max-content,1fr); align-content:start; padding:8px 0; overflow:auto; border:1px solid var(--line); border-radius:var(--r-card); background:var(--diff-bg); font:12px/1.75 var(--font-mono); tab-size:var(--code-tab);
     li { --diff-tint:transparent; display:grid; grid:auto/var(--diff-num) var(--diff-num) minmax(max-content,1fr); background:var(--diff-tint); }
@@ -40,6 +38,7 @@ export const DIFF_VIEW_STYLES = `
       --diff-file:var(--accent); position:relative; gap:8px; min-width:0; padding:0 8px 0 14px; border-radius:var(--radius-item); background:var(--paper); box-shadow:0 0 0 1px var(--line),0 1px 3px color-mix(in srgb,var(--shadow-color) 7%,transparent); transition:background-color var(--dur-hover) var(--ease-quint);
       &::before { content:""; position:absolute; inset:9px auto 9px 6px; width:3px; border-radius:2px; background:var(--diff-file); }
       &:hover { background:var(--surface-soft); }
+      &:has(> [aria-current=true]) { background:var(--nav-active); box-shadow:none; }
     }
     [data-kind=added] { --diff-file:var(--green); }
     [data-kind=deleted] { --diff-file:var(--red); }
@@ -77,5 +76,13 @@ export const DIFF_VIEW_STYLES = `
     svg { width:12px; height:12px; }
   }
   .mw-diff-rows, .mw-diff-file-n, .mw-diff-counts { font-variant-numeric:tabular-nums; }
+}
+/* With room for it, the files of a change stand beside the one being read. */
+@container plugin-stage (min-width:1000px) {
+  .mw-diff:has(> .mw-diff-files) {
+    display:grid; grid-template:auto auto 1fr / 260px minmax(0,1fr); column-gap:16px; align-items:start;
+    > * { grid-column:2; }
+    > .mw-diff-files { grid-column:1; grid-row:1 / span 3; }
+  }
 }
 `;

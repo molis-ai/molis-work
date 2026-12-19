@@ -4,7 +4,7 @@ import type { DiffViewLabels } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 export const DIFF_LABELS: DiffViewLabels = {
   before: "diff.sides.before",
   after: "diff.sides.after",
-  pinned: "diff.sides.pinned",
+  pinned: "diff.sides.held-snapshots",
   mismatch: "diff.notice.mismatch",
   partial: "diff.notice.partial",
   coarse: "diff.notice.coarse",

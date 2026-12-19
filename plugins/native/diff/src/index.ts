@@ -18,6 +18,7 @@ export {
   type DiffMode,
   type DiffPhase,
   type DiffSide,
+  type DiffSource,
   type DiffView,
 } from "./comparison.js";
 export {

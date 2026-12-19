@@ -5,10 +5,10 @@ import { join } from "node:path";
 import test from "node:test";
 import type { ActionCallContext, ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest, PluginOutputsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE, FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { createDiffPlugin, DIFF_LABELS, DIFF_PLUGIN_ID, diffActions, type DiffView } from "@molis-ai/molis-work-plugin-diff";
+import { createDiffPlugin, DIFF_LABELS, DIFF_PLUGIN_ID, diffActions, type DiffSource, type DiffView } from "@molis-ai/molis-work-plugin-diff";
 import { renderDiff } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { escapeHtml, icon, installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -25,6 +25,8 @@ import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 const SOURCE = "ed2c566f-e8cf-4967-ab3d-74c8b30ce39b", ACTOR = "tester", HAN = /[一-鿿]/;
 const type = { artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: 1 };
+const changeType = { artifact_type_id: DIFF_CHANGESET_TYPE, schema_version: DIFF_CHANGESET_SCHEMA_VERSION };
+const gitChange = { workspace: { workspace_id: "ws", name: "Project" }, path: ["b.ts"], before_exists: true, after_exists: true, before: "old\n", after: "new\n", source: { kind: "comparison", comparison_id: "c" } };
 const snapshot = (text: string, workspaceId = "ws") => ({ workspace: { workspace_id: workspaceId, name: "Project" }, path: ["a.ts"], text });
 /** What the Host drew before: the page's translator (with the drawing Plugin's words, as it is that Plugin's surface), the design system's escape and icons. */
 const pagePrimitives = (locale: ActionLocale, ...plugins: string[]) => ({ escape: escapeHtml, text: pageText(locale, ...plugins), icon: (name: string) => icon(name as Parameters<typeof icon>[0]) });
@@ -38,13 +40,13 @@ const source: PluginDefinition & { outputs?: PluginOutputsClient } = {
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "artifact:write", reason: "Hand on a snapshot" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
-    process_items: { produces: [type], consumes: [] }, ui: { contributions: [], views: [] },
-    ports: { inputs: [], outputs: [{ port: "after", ...type }] },
+    process_items: { produces: [type, changeType], consumes: [] }, ui: { contributions: [], views: [] },
+    ports: { inputs: [], outputs: [{ port: "after", ...type }, { port: "change", ...changeType }] },
   } satisfies PluginManifest,
   async start(context) { assert.ok(context.services?.outputs); source.outputs = context.services.outputs; return { views: [] }; },
 };
 
-type Platform = { invoke<Output>(definition: typeof diffState, caller: Partial<ActionCallContext>): Promise<Output>; publish(text: string, workspaceId?: string): void; pinBefore(text: string): Promise<void> };
+type Platform = { invoke<Output>(definition: typeof diffState, caller: Partial<ActionCallContext>, input?: object): Promise<Output>; pickChange(): void; publish(text: string, workspaceId?: string): void; pinBefore(text: string): Promise<void> };
 
 async function withPlatform(run: (project: Platform) => Promise<void>) {
   const directory = mkdtempSync(join(tmpdir(), "companion-state-html-")), databasePath = join(directory, "project.db");
@@ -62,15 +64,18 @@ async function withPlatform(run: (project: Platform) => Promise<void>) {
     platform.wiring.selectInputGroup(DIFF_PLUGIN_ID, "snapshots");
     platform.wiring.bind({ project_id: DEMO_PROJECT_ID, actor_id: ACTOR,
       target_plugin_id: DIFF_PLUGIN_ID, target_port: "after", source_plugin_id: SOURCE, source_port: "after", origin: "user" });
+    platform.wiring.bind({ project_id: DEMO_PROJECT_ID, actor_id: ACTOR,
+      target_plugin_id: DIFF_PLUGIN_ID, target_port: "git-changeset", source_plugin_id: SOURCE, source_port: "change", origin: "user" });
     await run({
-      invoke: async <Output>(definition: typeof diffState, caller: Partial<ActionCallContext>) => {
+      invoke: async <Output>(definition: typeof diffState, caller: Partial<ActionCallContext>, input: object = {}) => {
         const locale = caller.locale ?? "zh", packs = [pagePack("diff", "zh")];
         if (locale !== "zh") packs.push(pagePack("diff", locale));
         const restore = installTextForTest({ locale, packs });
         try {
-          return await actions.client.invoke({ actor_id: ACTOR, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read"], ...caller }, definition, {}) as Output;
+          return await actions.client.invoke({ actor_id: ACTOR, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read"], ...caller }, definition, input) as Output;
         } finally { restore(); }
       },
+      pickChange: () => { source.outputs!.publish({ port: "change", content: { kind: "inline", payload: gitChange } }); },
       publish: (text, workspaceId) => { source.outputs!.publish({ port: "after", content: { kind: "inline", payload: snapshot(text, workspaceId) } }); },
       // A 成果 keeps its body as a reference (batch 111-3b); the project database is outside a Home, so its directory keeps it.
       pinBefore: async text => {
@@ -94,20 +99,23 @@ test("PG062-01, PG062-02: Diff sends data and its browser shows the comparison i
     // With no binding, the browser renders an empty comparison from the waiting state.
     for (const locale of ["zh", "en"] as const) {
       const diff = await project.invoke<{ view: DiffView }>(diffState, { locale });
-      assert.deepEqual(Object.keys(diff), ["view"]);
+      assert.deepEqual(Object.keys(diff), ["view", "sources"]);
       const html = await shownDiff(locale, diff.view);
       assert.equal(diff.view.message, "先在侧栏「资料」阅读器里分别固定「对比前」和「对比后」，这里就会显示两者的差异");
-      const message = locale === "en" ? "Pin a “Before” and “After” version in the Materials reader first to view their differences here" : diff.view.message;
-      assert.equal(html, renderDiff({ labels: DIFF_LABELS, view: { ...diff.view, message }, primitives: diffPrimitives(locale) }));
+      // The page says it as a heading and the next step, in its own language.
+      const [message, recovery] = locale === "en"
+        ? ["Nothing to compare yet", "In Materials, pin a file as “Before” and then as “After”. A Coding round, or a change you pick in Git, also shows up here."]
+        : ["还没有可以对比的内容", "在「资料」里把一个文件分别固定为「对比前」和「对比后」。Coding 的一轮改动、Git 里选中的改动，也会出现在这里。"];
+      assert.equal(html, renderDiff({ labels: DIFF_LABELS, view: { ...diff.view, message, recovery }, primitives: diffPrimitives(locale) }));
       assert.match(html, /#icon-git-compare/);
     }
     await project.pinBefore("original <b>\n"); project.publish("changed <b>\n");
     for (const locale of ["zh", "en"] as const) {
       const diff = await project.invoke<{ view: DiffView }>(diffState, { locale });
-      assert.deepEqual(Object.keys(diff), ["view"]);
+      assert.deepEqual(Object.keys(diff), ["view", "sources"]);
       const html = await shownDiff(locale, diff.view);
       assert.equal(diff.view.phase, "ready");
-      assert.equal(html, renderDiff({ labels: DIFF_LABELS, view: diff.view, primitives: diffPrimitives(locale) }), `diff.state keeps the comparison and escapes each line (${locale})`);
+      assert.equal(html, renderDiff({ labels: DIFF_LABELS, fold_context: 3, view: diff.view, primitives: diffPrimitives(locale) }), `diff.state keeps the comparison and escapes each line (${locale})`);
       assert.match(html, /original &lt;b&gt;/); assert.doesNotMatch(html, /original <b>/, "a line's text is escaped");
       if (locale === "en") assert.doesNotMatch(html.replace(/<[^>]*>/g, ""), HAN, "the English page gets English words");
     }
@@ -131,19 +139,47 @@ test("PG062-01, PG062-02: Diff sends data and its browser shows the comparison i
 test("PG062-03: a model, a workflow or an MCP client reads the view alone, and its output declares only structured data (V-16)", async () => {
   for (const definition of [diffActions.state]) {
     const schema = definition.action.output_schema as { properties: Record<string, unknown>; required: readonly string[] };
-    assert.deepEqual(Object.keys(schema.properties), ["view"]); assert.deepEqual(schema.required, ["view"]);
+    assert.deepEqual(Object.keys(schema.properties), ["view", "sources"]); assert.deepEqual(schema.required, ["view"]);
   }
   await withPlatform(async project => {
     for (const phase of ["waiting", "ready"] as const) {
       if (phase === "ready") { await project.pinBefore("a\n"); project.publish("b\n"); }
-      const { view } = await project.invoke<{ view: DiffView }>(diffState, { locale: "en" });
+      const { view, sources } = await project.invoke<{ view: DiffView; sources: DiffSource[] }>(diffState, { locale: "en" });
       const { display, ...facts } = view;
       assert.equal(facts.phase, phase);
       if (phase === "waiting") assert.ok(display?.message);
       for (const audience of ["agent", "workflow", "mcp"] as const) {
         const result = await project.invoke<{ view: DiffView }>(diffState, { audience, locale: "en" });
-        assert.deepEqual(result, { view: facts }, `${diffState.capability_id} for ${audience} preserves only the facts`);
+        assert.deepEqual(result, { view: facts, sources }, `${diffState.capability_id} for ${audience} preserves only the facts`);
       }
     }
+  });
+});
+
+test("91B-3 Diff: every kind of input with content can be read by name, whichever one the project has selected", async () => {
+  await withPlatform(async project => {
+    const read = (input: object = {}) => project.invoke<{ view: DiffView; sources: DiffSource[] }>(diffState, {}, input);
+    const told = ({ sources }: { sources: DiffSource[] }) => sources.map(({ group, ready, pinned }) => [group, ready, pinned]);
+    assert.deepEqual(told(await read()), [["snapshots", false, []], ["change-set", false, []], ["git-change-set", false, []]]);
+
+    project.pickChange();
+    project.publish("second\n");
+    const half = await read();
+    assert.deepEqual(told(half), [["snapshots", false, ["after"]], ["change-set", false, []], ["git-change-set", true, ["git-changeset"]]]);
+    assert.deepEqual([half.view.group, half.view.phase], ["snapshots", "waiting"], "the selected group stays the default");
+    // With only one of the two versions pinned, the page asks for the other and nothing else.
+    assert.match(await shownDiff("en", half.view, half.sources), /“After” is pinned\. Pin “Before” in Materials/);
+
+    const git = await read({ group: "git-change-set" });
+    assert.deepEqual([git.view.group, git.view.phase, git.view.after?.path], ["git-change-set", "ready", "b.ts"]);
+    assert.deepEqual(git.view.rows.map(row => [row.kind, row.text]), [["delete", "old"], ["insert", "new"]]);
+    assert.deepEqual([(await read({ group: "change-set" })).view.phase, (await read({ group: "change-set" })).view.rows], ["waiting", []]);
+
+    await project.pinBefore("first\n");
+    const both = await read({ group: "snapshots" });
+    assert.deepEqual(told(both)[0], ["snapshots", true, ["before", "after"]]);
+    assert.deepEqual(both.view, (await read()).view);
+    assert.deepEqual((await read()).view.group, "snapshots", "reading another group selects nothing");
+    await assert.rejects(project.invoke(diffState, { permissions: [] }, { group: "git-change-set" }), { code: "actions.forbidden" });
   });
 });

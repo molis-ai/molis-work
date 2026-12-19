@@ -263,7 +263,8 @@ export const PLUGIN_STAGE_FINISH_STYLES = `
       }
       .mw-stage-entry { height: auto; grid-template-rows: auto; }
       @media (min-width: 761px) {
-        padding: 32px max(32px, calc((100% - 960px) / 2)) 56px;
+        padding: 32px max(32px, calc((100% - var(--stage-measure, 960px)) / 2)) 56px;
+        &[data-stage-measure="wide"] { --stage-measure: var(--measure-wide, 1152px); }
         > .plugin-stage-chrome {
           z-index: 5; display: grid; grid: auto auto / minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto;
           gap: 4px 8px; min-height: 40px; margin: 0 0 24px;

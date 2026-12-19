@@ -8,7 +8,7 @@ import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin"
 import { childTaskView } from "./task-child.js";
 import { childEmbeds } from "./embed.js";
 import { childSurfaceSlots } from "./surface-slot-child.js";
-import { UI_HOST_CLIENT_CODES, type UiPageData, type UiPageQuery, type UiPageView } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_HOST_CLIENT_CODES, type UiPageData, type UiPageQuery, type UiPageView, type UiStageProjection } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FrameDown, FramePack, FrameReadError, FrameScope, FrameUp } from "./types.js";
 import { framePage } from "./document.js";
 
@@ -129,9 +129,16 @@ export function validStageInput(input: unknown): input is Readonly<Record<string
     && Object.entries(input).every(([key, value]) => /^[a-z][a-z0-9_]*$/.test(key) && key.length <= 80 && typeof value === "string" && value.length <= 2000));
 }
 
-async function readStageData(path: string, language: string, current: () => void, scope?: FrameScope, signal?: AbortSignal) {
+async function readStageData<T = { producer: string; page: UiPageData }>(
+  path: string,
+  language: string,
+  current: () => void,
+  scope?: FrameScope,
+  signal?: AbortSignal,
+  headers?: Readonly<Record<string, string>>,
+): Promise<T> {
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await molisWorkRequest<Response>(path, { as: "response", scope, signal });
+    const response = await molisWorkRequest<Response>(path, { as: "response", scope, signal, ...(headers ? { headers } : {}) });
     if (!response.ok) {
       const body = await response.json().catch(() => null);
       current();
@@ -141,7 +148,7 @@ async function readStageData(path: string, language: string, current: () => void
         callId: field(body?.call_id), recovery: field(body?.recovery),
       });
     }
-    if (response.headers.get("content-language") === language) return response.json() as Promise<{ producer: string; page: UiPageData }>;
+    if (response.headers.get("content-language") === language) return response.json() as Promise<T>;
     await response.body?.cancel();
     current();
   }
@@ -168,6 +175,36 @@ export async function readFrameData(root: HTMLElement, route: (path: string) => 
   current();
   if (!root.isConnected || document.documentElement.lang !== language) throw new Error("View unavailable");
   return reply.page;
+}
+
+/** Reads only the declared `frame_assets` projection on behalf of a consuming plugin page (`x-molis-plugin-page`). */
+export async function readFrameAssetsPage(
+  root: HTMLElement,
+  route: (path: string) => string,
+  producerPageId: string,
+  consumerPageId: string,
+  scope: FrameScope | undefined,
+  { input, signal }: Pick<UiPageQuery, "input" | "signal">,
+): Promise<UiStageProjection["frame_assets"]> {
+  const language = document.documentElement.lang;
+  const current = () => { signal?.throwIfAborted(); scope?.assertCurrent(signal); };
+  const { pluginClient, pluginProducer, pluginSlot } = root.dataset;
+  if (!pluginClient || !pluginProducer || pluginSlot !== "workbench.main") throw new Error("View unavailable");
+  const checkProducer = () => molisWorkRequest(route("/api/host/plugin-page-check"), {
+    body: {}, scope, signal, headers: { "x-molis-plugin-page": producerPageId },
+  });
+  await checkProducer();
+  const params = new URLSearchParams(input);
+  const path = route("/api/stage/" + encodeURIComponent(pluginClient)) + "?" + params;
+  const reply = await readStageData<{ producer: string; frame_assets?: UiStageProjection["frame_assets"] }>(
+    path, language, current, scope, signal,
+    { "x-molis-plugin-page": consumerPageId, "x-molis-work-fragment": "frame-assets" },
+  );
+  if (reply.producer !== pluginProducer) throw new Error("View unavailable");
+  await checkProducer();
+  current();
+  if (!root.isConnected || document.documentElement.lang !== language) throw new Error("View unavailable");
+  return reply.frame_assets;
 }
 
 export async function replyPageData(port: MessagePort, id: number, root: HTMLElement, route: (path: string) => string,

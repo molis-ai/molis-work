@@ -22,7 +22,7 @@ const run = (index: number, task: string, over: Record<string, unknown> = {}) =>
   frozen: { role_id: "builder", model_id: "m", text_materials: [], model_context: { window_tokens: 100_000, prompt_includes_cache: false } },
   original_input: { written_by: "person", text: task },
   turns: [{ turn_id: "u", kind: "user", text: task, at: null }, { turn_id: "a", kind: "assistant", text: `第 ${index} 轮的结论`, at: null }],
-  activity: [{ call_id: `edit-${index}`, name: "edit", target: `src/f${index}.ts`, state: "completed", summary: "", at: null, output: "工具原文不带入" }],
+  activity: [{ call_id: `edit-${index}`, name: "edit", activity_kind: "file-change", target: `src/f${index}.ts`, state: "completed", summary: "", at: null, output: "工具原文不带入" }],
   command_outputs: [], usage: { tokens: { input: 1000, output: 100 }, context: { tokens: 85_000, coverage: "reported" } }, awaiting_input: [],
   ...over,
 }) as unknown as AgentRunView;

@@ -3,6 +3,7 @@ import type { SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { KeptImage } from "./images.js";
 import type {
+  AgentActivityKind,
   AgentFrozenSkill,
   AgentMaterialChecklistItem,
   AgentMaterialDeliveryMode,
@@ -83,6 +84,7 @@ export interface TurnView {
 export interface ActivityView {
   readonly call_id: string;
   readonly name: string;
+  readonly activity_kind?: AgentActivityKind;
   readonly target: string;
   readonly state: string;
   readonly sequence?: number;
@@ -93,7 +95,7 @@ export interface ActivityView {
 /** A question the model asked and nobody has answered (src/routes-sessions.ts writes it). */
 export interface PendingQuestion {
   readonly pending_id: string;
-  readonly pending_revision: number;
+  readonly pending_revision?: number;
   readonly sequence?: number;
   readonly view?: InteractionQuestionView;
   readonly answerable?: boolean;
@@ -109,7 +111,7 @@ export type QuestionRun = Pick<RunView, "ref" | "phase" | "awaiting_input">;
 export interface ChangeView {
   readonly turn: number;
   readonly sequence: number;
-  readonly files: { path: string; byte_length: number; digest: string; checkpoint_id: string }[];
+  readonly files: readonly { path: string; byte_length: number; digest: string; checkpoint_id: string }[];
 }
 
 export interface CommandRef { readonly run_id: string; readonly call_id: string }
@@ -155,7 +157,7 @@ export interface FrozenSetup {
     readonly delivered_chars?: number;
     readonly overflow_materials?: readonly AgentMaterialChecklistItem[];
   }[];
-  readonly compaction?: { readonly above_tokens: number; readonly version: number };
+  readonly compaction?: { readonly above_tokens: number };
   readonly model_context?: { readonly window_tokens?: number };
   /** The prompts the round was composed with; `project` ones are the project's own instructions (the rules menu's first group). */
   readonly prompts?: readonly { readonly prompt_id: string; readonly hash: string; readonly layer: string; readonly user_revision?: number }[];
@@ -182,7 +184,7 @@ export interface RunView {
   readonly turns: TurnView[];
   readonly activity: ActivityView[];
   readonly awaiting_input?: readonly PendingQuestion[];
-  readonly turn_changes?: ChangeView[];
+  readonly turn_changes?: readonly ChangeView[];
   readonly command_outputs?: readonly CommandOutput[];
   readonly frozen: FrozenSetup;
   readonly usage: AgentRunUsage;
@@ -203,6 +205,8 @@ export interface RunView {
   readonly started_at?: string | null;
   readonly ended_at?: string | null;
   readonly code_revision?: string | null;
+  /** The after-write checks whose receipts the round holds (write-checks.ts). */
+  readonly write_checks?: readonly import("../../write-checks.js").CodingWriteCheck[];
   /** Set on the summary of a round the page has not opened. */
   readonly light?: boolean;
   readonly fingerprint?: string;

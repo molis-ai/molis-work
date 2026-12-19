@@ -8,6 +8,7 @@ import type { FeedStageData, FeedReaderData } from "../query-actions.js";
 import type { FeedUiEntry, FeedUiItem, FeedUiModel, FeedUiPrimitives, FeedUiSource, PersistedFeedDetailModel } from "../ui.js";
 import { feedSourceUiKind } from "../source-presentation.js";
 import { feedRunHttpStatus } from "../run-failure.js";
+import { pullFrequencyText } from "../pull-frequency.js";
 
 type FeedText = { readText: FeedUiPrimitives["text"] };
 type FeedStageView = { route_prefix: string; data: FeedStageData };
@@ -168,6 +169,7 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: Fe
     imported_at: source.imported_at,
     updated_at: source.updated_at,
     item_count: source.item_count,
+    ignored_count: view.data.snapshot.facets.filter((row) => row.source_id === source.source_id).reduce((sum, row) => sum + row.ignored, 0),
     ui_kind: uiKind,
     type_label: entry?.setup ? entry.name : (uiKind === "github" ? "GitHub" : uiKind === "gmail" ? "Gmail" : uiKind === "subscription" ? uiText.text("feed.source.artifact") : uiKind === "connector" ? source.name : uiText.text("feed.stage-ui.other-source")),
     status_kind: statusKind,
@@ -182,7 +184,7 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: Fe
           : uiText.text("feed.stage-ui.waiting-manual-pull"),
     schedule_label: source.schedule.mode === "manual"
       ? uiText.text("feed.stage-ui.manual-pulls-only")
-      : source.schedule.enabled ? uiText.text("feed.stage-ui.every-count-count", { count: source.schedule.interval_minutes }) : uiText.text("feed.stage-ui.scheduled-pulls-off"),
+      : source.schedule.enabled ? pullFrequencyText(source.schedule.interval_minutes) : uiText.text("feed.stage-ui.scheduled-pulls-off"),
     scope_label: scope,
     scope_options: (presentation?.scope_options ?? []).map((preset) => ({ value: preset.value, label: preset.label })),
     configured_endpoint: configuredEndpoint,

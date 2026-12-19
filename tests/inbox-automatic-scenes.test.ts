@@ -488,6 +488,8 @@ class InboxDomNode {
     return true;
   }
   click() { if (!this.disabled) this.dispatchEvent({ type: "click", target: this }); }
+  /** Taking the keyboard has nothing to show in this harness. */
+  focus() {}
 }
 
 function parseInboxHtml(html: string, ownerDocument: { documentElement: { lang: string } }, onTextChange?: (node: InboxDomNode, text: string) => void): InboxDomNode[] {
@@ -575,8 +577,9 @@ test("Inbox keeps a press on an unchanged history row through a full stage read"
   data = stage("open");
   await refresh();
   assert.equal(root.querySelectorAll("[data-inbox-row]").length, 1);
-  assert.equal(root.querySelector(row)?.closest("[data-inbox-stage-group]")?.dataset.inboxStageGroup, "active");
-  assert.ok(detail().hidden && workspace.hidden, "reopening moved the entry out of history");
+  assert.equal(root.querySelector(row)?.dataset.inboxStatus, "open");
+  // The open entry follows itself, not its old group: reopened elsewhere, its page stays open and now offers handling it.
+  assert.ok(!detail().hidden && !workspace.hidden && detail().querySelector('[data-inbox-action="done"]'), "the reopened entry stays open");
 });
 
 test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entries via targeted reads, never refetches the full page, keeps Host responsive, and writes notice after suggestions render", { timeout: 60_000 }, async t => {
@@ -683,12 +686,7 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
     const ownerDoc = { documentElement: { lang: "zh" } };
     const notice = Promise.withResolvers<number>();
     let body!: InboxDomNode;
-    const onTextChange = (node: InboxDomNode, text: string) => {
-      if (node.hasAttribute("data-inbox-evaluate-status") && text
-        && body.querySelector(".inbox-next-config [data-inbox-evaluate]")?.hasAttribute("aria-busy")) {
-        notice.resolve(body.querySelectorAll(".inbox-next-suggestion").length);
-      }
-    };
+    const onTextChange = () => {};
     body = new InboxDomNode("body", ownerDoc, onTextChange);
     const root = new InboxDomNode("section", ownerDoc, onTextChange);
     body.append(root);
@@ -726,6 +724,11 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
       sessionStorage: { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => storage.set(k, v) },
       crypto: globalThis.crypto,
       URL, URLSearchParams, AbortController, AbortSignal, DOMException,
+      // The workbench's busy button (feedback.ts): it holds the button while the work runs.
+      molisBusy: async (button: InboxDomNode, work: () => Promise<unknown>) => {
+        button.setAttribute("aria-busy", "true");
+        try { return await work(); } finally { button.removeAttribute("aria-busy"); }
+      },
       Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean, Math, Date,
       encodeURIComponent,
     };
@@ -743,7 +746,11 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
       openPlugin: () => {},
       mount: () => {},
       onRefresh: () => () => {},
-      showToast: (msg: string, isError?: boolean) => { if (isError) throw new Error("unexpected inbox toast error: " + msg); },
+      // The notice is the page's toast, once the suggestions it speaks of are drawn.
+      showToast: (msg: string, options?: { tone?: string }) => {
+        if (options?.tone === "error") throw new Error("unexpected inbox toast error: " + msg);
+        if (msg === readText("inbox.client.suggestions-updated-review-each-item-choose-its-next")) notice.resolve(body.querySelectorAll(".inbox-next-suggestion").length);
+      },
       invokeAction: async (ref: { capability_id: string }, input: { entry_keys?: readonly string[] }) => {
         targetedReads.push({ capability_id: ref.capability_id, entry_keys: input.entry_keys });
         assert.equal(ref.capability_id, "inbox.stage.read");
@@ -768,7 +775,7 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
 
     // Click the batch evaluate button: runs real POST /judgment/evaluate on first 20 open items, then targeted inbox.stage.read.
     assert.equal(root.querySelectorAll("[data-inbox-row]").length, TOTAL_ENTRIES);
-    const evalBtn = root.querySelector(".inbox-next-config [data-inbox-evaluate]")!;
+    const evalBtn = root.querySelector(".inbox-more [data-inbox-evaluate]")!;
     assert.equal(evalBtn.disabled, false);
     evalBtn.click();
 

@@ -58,7 +58,7 @@ import type { EvaluationReplayScenario } from "./replay.js";
 import { EvaluationRounds } from "./rounds.js";
 import { isPluginDeliveryRole } from "./rules.js";
 import { executeSampleEvaluationRun } from "./run-executor.js";
-import { EvaluationStore, normalizeMetricsWindow } from "./store.js";
+import { EvaluationStore, normalizeMetricsWindow, redactSampleSecrets } from "./store.js";
 import { EVALUATION_HOME_TABLES } from "./schema.js";
 import { forgetHomeProject } from "@molis-ai/molis-work-storage";
 import { workModeExpectsReply } from "./unknown-and-funnel.js";
@@ -248,14 +248,15 @@ export class EvaluationService {
     validateWindow(input.window);
     validateDeliverySources(input);
     caller.signal?.throwIfAborted();
-    this.store.assertSampleImmutable(input);
+    const sanitized = redactSampleSecrets(input);
+    this.store.assertSampleImmutable(sanitized);
     const origin = originOf(caller, evaluationActions.samplesPut);
-    const ids = input.hold_records
-      ? await resolveSampleHoldRecordIds(this.options.clientFor(caller), retainActionAuthority(caller, origin), input)
+    const ids = sanitized.hold_records
+      ? await resolveSampleHoldRecordIds(this.options.clientFor(caller), retainActionAuthority(caller, origin), sanitized)
       : [];
-    return this.writeSample(input.sample_id, () => {
-      this.store.assertSampleImmutable(input);
-      return this.commitWithHold(caller, origin, input, ids, hold => this.store.putSample(input, hold, this.nowIso()));
+    return this.writeSample(sanitized.sample_id, () => {
+      this.store.assertSampleImmutable(sanitized);
+      return this.commitWithHold(caller, origin, sanitized, ids, hold => this.store.putSample(sanitized, hold, this.nowIso()));
     });
   }
 
@@ -428,22 +429,28 @@ export class EvaluationService {
   }
 
   private roundActions() {
-    // A write: the person, still present, and asked right before it happens.
-    const writing = async <T>(caller: ActionExecutionContext, act: () => Promise<T>): Promise<T> => {
-      assertPersonCaller(caller);
+    // A write: the person, still present, and asked again right before any DB write or child-process launch (`C-09`).
+    const confirm = async (caller: ActionExecutionContext): Promise<void> => {
+      caller.signal?.throwIfAborted();
       await caller.beforeEffect();
       caller.signal?.throwIfAborted();
+    };
+    const writing = async <T>(caller: ActionExecutionContext, act: () => Promise<T>): Promise<T> => {
+      assertPersonCaller(caller);
+      await confirm(caller);
       return act();
     };
     return [
       defineAction(evaluationActions.roundsStart, (caller, input) => writing(caller, async () => {
         await assertEvaluationUse(this.options.clientFor(caller), retainActionAuthority(caller, originOf(caller, evaluationActions.roundsStart)));
-        return this.rounds.start(input);
+        await confirm(caller);
+        return this.rounds.start(input, () => confirm(caller));
       })),
       defineAction(evaluationActions.roundsStop, (caller, input) => writing(caller, () => this.rounds.stop(input.round_id))),
       defineAction(evaluationActions.roundsResume, (caller, input) => writing(caller, async () => {
         await assertEvaluationUse(this.options.clientFor(caller), retainActionAuthority(caller, originOf(caller, evaluationActions.roundsResume)));
-        return this.rounds.resume(input.round_id);
+        await confirm(caller);
+        return this.rounds.resume(input.round_id, () => confirm(caller));
       })),
       defineAction(evaluationActions.roundsGet, (caller, input): EvaluationRoundDetail => {
         assertPersonCaller(caller);

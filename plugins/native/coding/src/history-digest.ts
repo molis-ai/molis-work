@@ -67,10 +67,10 @@ export function earlierWordsMaterial(runs: readonly CodingRunView[]): AgentTextM
 }
 
 const changedFiles = (run: AgentRunView) =>
-  [...new Set(run.activity.filter(item => ["edit", "write"].includes(item.name) && item.state === "completed" && item.target).map(item => item.target!))];
+  [...new Set(run.activity.filter(item => item.activity_kind === "file-change" && item.state === "completed" && item.target).map(item => item.target!))];
 
 function commandReceiptEnd(item: AgentRunView["activity"][number]): "ok" | "failed" | "unknown" | null {
-  if (!["run-command", "start-command"].includes(item.name)) return null;
+  if (item.activity_kind !== "command") return null;
   if (item.state === "failed") return "failed";
   if (item.state !== "completed") return "unknown";
   if (typeof item.command_end === "number") return item.command_end === 0 ? "ok" : "failed";
@@ -88,7 +88,7 @@ function roundVerificationFacts(run: AgentRunView): {
   let lastPassIndex = -1;
   let lastEditIndex = -1;
   run.activity.forEach((item, idx) => {
-    if (["edit", "write"].includes(item.name) && item.state === "completed") lastEditIndex = idx;
+    if (item.activity_kind === "file-change" && item.state === "completed") lastEditIndex = idx;
     const end = commandReceiptEnd(item);
     if (end === "ok") lastPassIndex = idx;
     else if (end === "failed") failedCommands.push(clip(item.target || item.name, 140));

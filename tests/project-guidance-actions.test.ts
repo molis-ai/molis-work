@@ -14,6 +14,7 @@ import { bindActionClient, presentActionResult, validActionResultView, type Acti
 import { randomUUID } from "node:crypto";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
+import { projectGuidancePrompt } from "@molis-ai/molis-work-service-prompts";
 
 /*
  * A project's guidance is the platform's (specs/plugin-equal-standing/contract-design.md §9, PEQ-01): receipts, revisions, prompt text,
@@ -66,16 +67,16 @@ test("guidance action consumers preserve original receipts, revisions, prompt te
     const afterEdit = await bound.invoke(g.read, {});
     assert.equal(afterEdit.entries[0]?.content, update.content);
     assert.deepEqual(new Set(afterEdit.revisions.map(revision => revision.content)), new Set([input.content, update.content]));
-    assert.match(afterEdit.runtime_prompt_prefix, /导出前由用户明确确认/);
-    assert.doesNotMatch(afterEdit.runtime_prompt_prefix, /用户数据只保存在本机/);
+    assert.match(projectGuidancePrompt(afterEdit.entries), /导出前由用户明确确认/);
+    assert.doesNotMatch(projectGuidancePrompt(afterEdit.entries), /用户数据只保存在本机/);
     // PLIB-15 (S8): the prefix no longer carries a "Project: <name>" line; the board has no name any more and the Host adds no layer to bring it back.
-    assert.doesNotMatch(afterEdit.runtime_prompt_prefix, /^Project:/m);
-    assert.doesNotMatch(afterEdit.runtime_prompt_prefix, /Guidance/);
+    assert.doesNotMatch(projectGuidancePrompt(afterEdit.entries), /^Project:/m);
+    assert.doesNotMatch(projectGuidancePrompt(afterEdit.entries), /Guidance/);
     const change = { guidance_id: legacy.entry.guidance_id, reason: "用户改变项目设置", confirmation_summary: "已确认" };
     const deactivated = await bound.invoke(g.update, { ...change, action: "deactivate", idempotency_key: "off" });
     const disabled = await bound.invoke(g.read, {});
     assert.equal(disabled.entries.length, 0); assert.equal(disabled.inactive_entries.length, 1);
-    assert.doesNotMatch(disabled.runtime_prompt_prefix, /导出前由用户明确确认/);
+    assert.doesNotMatch(projectGuidancePrompt(disabled.entries), /导出前由用户明确确认/);
     const reactivated = await bound.invoke(g.update, { ...change, action: "restore", idempotency_key: "on" });
     const updateView = g.update.action.result_view;
     assert.ok(validActionResultView(updateView));
@@ -110,7 +111,7 @@ test("S-project-guidance: the Assistant, an Agent or a workflow only proposes, M
   // What a refused write leaves: the same entries, revisions and prompt prefix.
   const unchanged = async (before: Awaited<ReturnType<typeof read>>) => {
     const now = await read();
-    assert.deepEqual([now.entries, now.inactive_entries, now.revisions, now.runtime_prompt_prefix], [before.entries, before.inactive_entries, before.revisions, before.runtime_prompt_prefix]);
+    assert.deepEqual([now.entries, now.inactive_entries, now.revisions], [before.entries, before.inactive_entries, before.revisions]);
   };
   const read = () => actions.invoke(person, g.read, {});
   try {
@@ -133,13 +134,13 @@ test("S-project-guidance: the Assistant, an Agent or a workflow only proposes, M
     const waiting = await read();
     assert.deepEqual(waiting.proposals.map(item => item.proposal_id), [proposed.proposal.proposal_id]);
     assert.equal(waiting.entries.length, 0, "a proposal is not in force");
-    assert.doesNotMatch(waiting.runtime_prompt_prefix, /所有导出都由用户发起/, "nor in any Run's prefix");
+    assert.doesNotMatch(projectGuidancePrompt(waiting.entries), /所有导出都由用户发起/, "nor in any Run's prefix");
 
     const accepted = await actions.invoke(person, g.decide, { proposal_id: proposed.proposal.proposal_id, decision: "accept" });
     assert.equal(accepted.applied, "add"); assert.equal(accepted.entry?.created_by, "user");
     const written = await read();
     assert.equal(written.proposals.length, 0);
-    assert.match(written.runtime_prompt_prefix, /所有导出都由用户发起/);
+    assert.match(projectGuidancePrompt(written.entries), /所有导出都由用户发起/);
     await assert.rejects(actions.invoke(person, g.decide, { proposal_id: proposed.proposal.proposal_id, decision: "accept" }), { code: "projects.guidance.proposal_not_found" });
 
     const off = await actions.invoke(workflow, g.propose, { action: "deactivate", guidance_id: accepted.entry!.guidance_id, idempotency_key: "p2" });

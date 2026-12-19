@@ -372,6 +372,35 @@ test("a turn running keeps the input on its one row: stop stands in send's place
   await mouse("mouseMoved", aim.x - 1);
   await mouse("mousePressed", aim.x - 1); await mouse("mouseReleased", aim.x - 1);
   assert.equal(await c.page.evaluate("globalThis.stops"), 1, "Stop responds to a fresh pointer action");
+  // macOS WKWebView / Safari < 18.2: click is a MouseEvent without pointerType, so the guard must use pointerdown's pointerType.
+  await c.page.evaluate("globalThis.composerHandle.setRunning(false)");
+  await c.page.wait("!document.querySelector('#composer-probe .mw-composer').dataset.state");
+  await c.page.evaluate(`(() => {
+    const send = document.querySelector("#composer-probe [data-composer-send]");
+    send.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse" }));
+    globalThis.composerHandle.setRunning(true);
+    const stop = document.querySelector("#composer-probe [data-composer-stop]");
+    stop.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }));
+    stop.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+  })()`);
+  assert.equal(await c.page.evaluate("globalThis.stops"), 1, "WKWebView MouseEvent click without pointerType still blocks stationary hover-Stop");
+  await c.page.evaluate(`(() => {
+    const stop = document.querySelector("#composer-probe [data-composer-stop]");
+    stop.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }));
+    stop.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+  })()`);
+  assert.equal(await c.page.evaluate("globalThis.stops"), 2, "a subsequent WKWebView MouseEvent click stops the turn");
+  await c.page.evaluate("globalThis.composerHandle.setRunning(false)");
+  await c.page.wait("!document.querySelector('#composer-probe .mw-composer').dataset.state");
+  await c.page.evaluate(`(() => {
+    const send = document.querySelector("#composer-probe [data-composer-send]");
+    send.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse" }));
+    globalThis.composerHandle.setRunning(true);
+    const stop = document.querySelector("#composer-probe [data-composer-stop]");
+    stop.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
+    stop.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+  })()`);
+  assert.equal(await c.page.evaluate("globalThis.stops"), 3, "touch tap immediately activates Stop even after an earlier mouse hover over Send");
   // Words written while it runs take the rows above, with stop and the delivery choice at the foot; taking them back is the row again.
   await c.page.click("#composer-probe .mw-composer__input");
   await c.type("补一句");

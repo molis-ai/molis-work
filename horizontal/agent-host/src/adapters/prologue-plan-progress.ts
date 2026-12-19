@@ -113,10 +113,10 @@ export function computeWeightedStepBoardProgress(
 }
 
 function isCommandWithUnknownOutcome(
-  item: Pick<AgentToolActivity, "name" | "state" | "command_end">,
+  item: Pick<AgentToolActivity, "name" | "activity_kind" | "state" | "command_end">,
   runEnded: boolean,
 ): boolean {
-  if (item.name !== "run-command" && item.name !== "start-command") return false;
+  if (item.activity_kind !== "command") return false;
   if (item.state === "unknown") return true;
   if (runEnded && item.state === "started") return true;
   if (item.state !== "completed") return false;
@@ -132,7 +132,7 @@ function isCommandWithUnknownOutcome(
 export function applyUnknownCommandOutcomes(
   view: {
     readonly phase: string;
-    readonly activity: ReadonlyArray<Pick<AgentToolActivity, "name" | "state" | "command_end"> & { readonly at?: string | null; readonly output?: string }>;
+    readonly activity: ReadonlyArray<Pick<AgentToolActivity, "name" | "activity_kind" | "state" | "command_end"> & { readonly at?: string | null; readonly output?: string }>;
   },
   stepBoard: AgentStepBoard,
 ): AgentStepBoard {

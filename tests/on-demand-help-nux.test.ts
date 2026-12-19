@@ -519,3 +519,202 @@ test("decision 63 ③: first-run production surface integrates into the single-s
   nextSession.boot();
   assert.equal(nextSecondary.hidden, false, "secondary tip appears in the next session");
 });
+
+test("decision 63 ③: tipObserver reacts to ancestor style changes and dismissTip allows mwHelpTipAfterDismiss without chaining normal tips", () => {
+  const host = createHelpHost();
+  const styledHidden = new FakeElement("section");
+  styledHidden.style.display = "none";
+  styledHidden.setAttribute("style", "display: none");
+  const styledTip = new FakeElement("div", { "data-mw-help-tip": "styled-tip", "data-mw-help-tip-priority": "20" });
+  const skipStyled = new FakeElement("button", { "data-mw-help-tip-skip": "" });
+  styledTip.append(skipStyled);
+  styledHidden.append(styledTip);
+
+  const normalTip = new FakeElement("div", { "data-mw-help-tip": "normal-tip", "data-mw-help-tip-priority": "10" });
+  const afterDismissTip = new FakeElement("div", {
+    "data-mw-help-tip": "after-dismiss-tip",
+    "data-mw-help-tip-priority": "5",
+    "data-mw-help-tip-after-dismiss": "true",
+    "data-mw-help-tip-managed": "server",
+  });
+  host.body.append(styledHidden, normalTip, afterDismissTip);
+
+  const api = host.boot();
+  assert.equal(styledTip.hidden, true, "tip inside display:none ancestor stays hidden");
+  assert.equal(normalTip.hidden, false, "visible lower-priority tip takes slot");
+  assert.equal(afterDismissTip.hidden, true);
+
+  // Removing display:none via style attribute triggers MutationObserver without manual syncTips().
+  styledHidden.style.display = "";
+  styledHidden.setAttribute("style", "");
+  assert.equal(styledTip.hidden, false, "higher-priority tip reveals on ancestor style mutation");
+  assert.equal(normalTip.hidden, true, "lower-priority tip yields when styled ancestor reveals");
+
+  // Dismissing styledTip must not chain-pop normalTip, while allowing afterDismissTip to show immediately.
+  host.click(skipStyled);
+  assert.equal(styledTip.hidden, true);
+  assert.equal(normalTip.hidden, true, "normal tip never chain-pops after dismiss");
+  assert.equal(afterDismissTip.hidden, false, "mwHelpTipAfterDismiss tip appears immediately after dismiss");
+
+  // Dismissing the server-managed afterDismissTip itself hides it and keeps it hidden across syncTips().
+  api.dismissTip(afterDismissTip, { persist: false, notify: false });
+  assert.equal(afterDismissTip.hidden, true, "dismissed server-managed after-dismiss tip hides");
+  api.syncTips();
+  assert.equal(afterDismissTip.hidden, true, "dismissed server-managed after-dismiss tip stays hidden");
+  assert.equal(normalTip.hidden, true);
+});
+
+test("project-home computes starting from visible [data-first-run] rather than mere DOM presence", async () => {
+  const undoText = installTextForTest({
+    locale: "zh",
+    packs: [{
+      owner: "workbench",
+      locale: "zh",
+      messages: {
+        "workbench.home.start.bring": "带进文件夹",
+        "workbench.home.start.bring-why": "说明",
+        "workbench.home.start.bring-do": "选择",
+        "workbench.home.start.work": "开始做事",
+        "workbench.home.start.work-why": "说明",
+        "workbench.home.start.work-do": "去写",
+        "workbench.home.start.plugins": "加插件",
+        "workbench.home.start.plugins-why": "说明",
+        "workbench.home.start.plugins-do": "挑选",
+        "workbench.home.empty": "空",
+        "workbench.home.since": "上次来",
+        "workbench.home.quiet": "暂无",
+        "workbench.home.sources": "来源",
+      },
+    }],
+  });
+  try {
+    const renderedColumns: string[] = [];
+    const makeHomeEl = (tag: string, attrs: Record<string, string | boolean> = {}) => {
+      const el = new FakeElement(tag, attrs) as FakeElement & {
+        ownerDocument?: unknown;
+        innerHTML: string;
+        open: boolean;
+        className: string;
+        classList: { add(...c: string[]): void; remove(...c: string[]): void; toggle(c: string, force?: boolean): void; contains(c: string): boolean };
+        replaceChildren(...nodes: unknown[]): void;
+        close(): void;
+        getAnimations(): unknown[];
+      };
+      el.innerHTML = "";
+      el.open = false;
+      el.className = "";
+      el.classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
+      el.replaceChildren = () => {};
+      el.close = () => { el.open = false; };
+      el.getAnimations = () => [];
+      return el;
+    };
+    const html = makeHomeEl("html");
+    const body = makeHomeEl("body");
+    const root = makeHomeEl("section", { "data-work-surface": "home" });
+    const firstRun = makeHomeEl("section", { "data-first-run": "" });
+    firstRun.append(makeHomeEl("button", { "data-first-run-later": "" }), makeHomeEl("p", { "data-first-run-error": "", hidden: true }));
+    const groups = makeHomeEl("div", { "data-home-groups": "" });
+    const status = makeHomeEl("div", { "data-home-status": "" });
+    const margin = makeHomeEl("div", { "data-home-margin": "" });
+    const peek = makeHomeEl("dialog", { "data-home-peek": "" });
+    peek.append(makeHomeEl("div", { "data-home-peek-content": "" }));
+    root.append(firstRun, groups, status, margin, peek);
+    body.append(root);
+    html.append(body);
+
+    const doc = {
+      documentElement: html,
+      body,
+      activeElement: null,
+      hidden: false,
+      location: { origin: "http://127.0.0.1", pathname: "/projects/personal/", search: "" },
+      querySelector: (s: string) => html.querySelector(s),
+      querySelectorAll: (s: string) => html.querySelectorAll(s),
+      addEventListener() {},
+      removeEventListener() {},
+      dispatchEvent() { return true; },
+      createElement(tag: string) {
+        if (tag === "template") {
+          let markup = "";
+          return {
+            get innerHTML() { return markup; },
+            set innerHTML(v: string) { markup = v; renderedColumns.push(v); },
+            content: { querySelectorAll: () => [], children: [] },
+          };
+        }
+        return makeHomeEl(tag);
+      },
+    };
+    for (const node of [html, body, root, firstRun, groups, status, margin, peek]) node.ownerDocument = doc;
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } };
+    const textSlot = Symbol.for("molis.work.ui-text.v1");
+    const realm: Record<PropertyKey, unknown> = {
+      document: doc,
+      Element: FakeElement,
+      HTMLElement: FakeElement,
+      MutationObserver: FakeMutationObserver,
+      AbortController,
+      AbortSignal,
+      DOMException,
+      crypto,
+      URL,
+      URLSearchParams,
+      queueMicrotask,
+      setTimeout,
+      clearTimeout,
+      requestAnimationFrame: (fn: () => void) => { fn(); return 0; },
+      location: { origin: "http://127.0.0.1", pathname: "/projects/personal/", search: "" },
+      CustomEvent: class MockCustomEvent {
+        type: string;
+        detail?: unknown;
+        constructor(type: string, init?: { detail?: unknown }) { this.type = type; this.detail = init?.detail; }
+      },
+      localStorage: storage,
+      sessionStorage: storage,
+      t: { text: (k: string) => k },
+      molisWorkRequest: Object.assign(async () => ({}), { show() {} }),
+      [textSlot]: Reflect.get(globalThis, textSlot),
+    };
+    realm.window = Object.assign(realm, {
+      addEventListener() {},
+      removeEventListener() {},
+      molisShellStreams: new Map([[JSON.stringify(["molis-work-events", undefined, "/api/events"]), { readers: new Set(), rendered: new Set(), catchUp() {}, start() {}, stop() {}, reconnect() {} }]]),
+    });
+    realm.globalThis = realm;
+    const { mountHome } = browserModule("project-home", realm) as {
+      mountHome(host: Record<string, unknown>): { sync(): Promise<void>; dispose(): void };
+    };
+    const emptyDisplay = { groups: [], display: { rows: [], owners: {} }, layout: { layout: null, can_undo: false } };
+    const home = mountHome({
+      root,
+      shown: () => true,
+      read: async () => emptyDisplay,
+      navigationFrom: () => () => false,
+      market() {},
+      projectKey: PERSONAL_SPACE_PROJECT_ID,
+      translate: (k: string) => k,
+      changed() {},
+      receipt() {},
+      offerApi: async () => ({}),
+      offers: () => ({ refresh() {}, clear() {} }),
+      words: async () => {},
+    });
+
+    // Visible [data-first-run] sets starting=true and suppresses the duplicate start section.
+    firstRun.hidden = false;
+    await home.sync(true);
+    assert.equal(renderedColumns.length, 1, "initial paint rendered home column");
+    assert.equal(renderedColumns.at(-1)!.includes('data-home-group="start"'), false, "visible first-run suppresses start section");
+
+    // Hidden [data-first-run] still present in DOM sets starting=false so start section renders.
+    firstRun.hidden = true;
+    await home.sync(true);
+    assert.equal(renderedColumns.length, 2, "second paint rendered home column");
+    assert.equal(renderedColumns.at(-1)!.includes('data-home-group="start"'), true, "hidden first-run does not suppress start section");
+    home.dispose();
+  } finally {
+    undoText();
+  }
+});

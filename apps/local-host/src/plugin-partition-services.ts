@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { resolveConfiguredHome } from "./product-home.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDueClient, PluginDueEntry, PluginManifest, PluginPersonSettingsClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { currentPluginInvocation, inPluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation, inPluginInstance, platformClient } from "@molis-ai/molis-work-plugin-runtime";
 import { openDueRegistry, type DueEntryOwner } from "@molis-ai/molis-work-service-scheduler";
 import { outlivesCall } from "./extension-host/handle-lifetimes.js";
 import { openPersonSettings, type PersonSettingsCaller } from "./person-settings/index.js";
@@ -93,7 +93,7 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
       const records = read(store);
       const version = (rows: typeof records) => JSON.stringify(rows.map(row => [row.key, row.revision, row.updated_at, row.value]));
       const stamp = version(records);
-      return outlivesCall({ records, current: () => use(source => version(read(source)) === stamp) }, lifetimeEnded);
+      return outlivesCall(platformClient({ records, current: () => use(source => version(read(source)) === stamp) }), lifetimeEnded);
     }),
     setMany: changes => use((store, caller) => {
       const records = store.setMany(caller, owner, declarations, changes);

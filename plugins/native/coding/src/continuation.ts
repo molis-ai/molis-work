@@ -85,8 +85,8 @@ export function codingContinuation(input: ContinuationInput): CodingTask & { int
   }
   let lastEditIndex = -1, lastPassedCommandIndex = -1;
   run.activity.forEach((entry, idx) => {
-    if (["edit", "write", "edit-file"].includes(entry.name) && entry.state === "completed") lastEditIndex = idx;
-    if (entry.name !== "run-command" && entry.name !== "start-command") return;
+    if (entry.activity_kind === "file-change" && entry.state === "completed") lastEditIndex = idx;
+    if (entry.activity_kind !== "command") return;
     const output = outputs.get(entry.call_id);
     if (output) {
       const status = output.timed_out ? "timed_out" : output.cancelled ? "cancelled" : output.exit_code === null ? "unknown" : "exited";
@@ -112,7 +112,7 @@ export function codingContinuation(input: ContinuationInput): CodingTask & { int
   const subtasks = input.subagents === null ? null : (input.subagents ?? []).map(child => ({
     id: child.subagent_id, state: child.state, directory: child.workspace_path?.split("/").at(-1),
     task: child.continuation_task?.status === "available" ? child.continuation_task.text : null,
-    changed: [...new Set((child.activity ?? []).filter(entry => ["edit", "write", "edit-file"].includes(entry.name)
+    changed: [...new Set((child.activity ?? []).filter(entry => entry.activity_kind === "file-change"
       && entry.state === "completed" && entry.target).map(entry => entry.target))],
     result: child.result ? clip(child.result, 240) : undefined, error: child.error ? clip(child.error, 200) : undefined,
   }));

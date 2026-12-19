@@ -236,6 +236,11 @@ def main(argv=None):
             verify_baseline=args.verify_baseline,
             repo_slug=args.repo,
         )
+    except FileNotFoundError as err:
+        print(f'roadmap:status 失败：{err}', file=sys.stderr)
+        if not args.offline:
+            print('提示：请确认已安装并登录 gh CLI，或传 --offline 仅查看本地基线。', file=sys.stderr)
+        return 2
     except (RuntimeError, ValueError, OSError, subprocess.CalledProcessError) as err:
         print(f'roadmap:status 失败：{err}', file=sys.stderr)
         if not args.offline:

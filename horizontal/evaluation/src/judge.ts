@@ -50,7 +50,11 @@ export async function judgeText(judge: EvaluationJudge, question: EvaluationJudg
       points: swapped && trial % 2 === 1 ? [...question.points].reverse() : question.points }, caller));
   }
   let unsettled = false;
-  const held = [question.text, ...(question.done ?? []).flatMap(step => [step.input ?? "", step.result ?? ""])];
+  const held = [
+    question.text,
+    ...(question.done ?? []).flatMap(step => [step.input ?? "", step.result ?? ""]),
+    ...(question.board ?? []).map(task => task.title),
+  ];
   const points = question.points.map(({ point_id }): EvaluationPointResult => {
     const given = answers.map(answer => {
       const own = answer.points.filter(point => point.point_id === point_id);
@@ -59,7 +63,7 @@ export async function judgeText(judge: EvaluationJudge, question: EvaluationJudg
     const verdicts = given.map(point => point.verdict), settled = settle(verdicts);
     if (settled === undefined) unsettled = true;
     const verdict = settled ?? "cannot_tell";
-    // A quotation neither the text nor a step holds is the judge's own words.
+    // A quotation neither the text, a step, nor the board holds is the judge's own words.
     const quote = given.find(point => point.verdict === verdict && point.quote && held.some(text => text.includes(point.quote!)))?.quote;
     return { point_id, verdict, ...(quote ? { quote } : {}), ...(trials > 1 ? { trials: verdicts } : {}) };
   });

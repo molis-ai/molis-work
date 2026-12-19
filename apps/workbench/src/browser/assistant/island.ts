@@ -22,7 +22,7 @@ import { createPermissions } from "./permissions.js";
 import { readingPlaces } from "./reading.js";
 import { createReceipts, requireSendReceipt } from "./receipts.js";
 import { createRecipients } from "./recipients.js";
-import { createRender, problemOf } from "./render.js";
+import { createRender, problemOf, viewProblem } from "./render.js";
 import { createReview } from "./review.js";
 import { createSend } from "./send.js";
 import { createSideKit } from "./side-kit.js";
@@ -37,7 +37,7 @@ import { taskRecords } from "./task-records.js";
 import { createSummary } from "./summary.js";
 import { createThreadReply } from "./thread-reply.js";
 import type {
-  Host, Session, Selection, Display, Editor, Tray, Api, Project, Store, Subject, View, Round,
+  Host, Session, Selection, Display, Editor, Tray, Api, Project, Store, Subject, View, Round, Problem,
 } from "./types.js";
 import { conversationFlights } from "./flights.js";
 import { createWorkItem } from "./work-item.js";
@@ -152,10 +152,10 @@ export function createAssistant(host: Host) {
   const showWork = async (id: string | null, about: string | null = null) => {
     if (id && !about) about = session.eventTabs.find((one) => heading.aboutEvent(one.subject)?.work_id === id)?.key || null;
     recipients.closeSendTo(false); choices.closeRolePicker(); renderer.resetPages(); records.reset(); reading.leave(); conversation.reset();
-    session.curEvent = about; session.curId = id; remember(); session.problem = null; session.view = null; targeting.pendingChar = undefined;
+    session.curEvent = about; session.curId = id; remember(); session.problem = null; transientProblem = null; session.view = null; targeting.pendingChar = undefined;
     follower.stop();
     if (!layout.spacious()) display.drawerOpen = false;
-    thread.querySelectorAll<HTMLElement>(":scope > [data-round], :scope > .assistant-problem").forEach((node) => node.remove());
+    thread.querySelectorAll<HTMLElement>(":scope > [data-round], :scope > [data-withdrawn], :scope > .assistant-problem").forEach((node) => node.remove());
     thread.querySelectorAll<HTMLElement>(":scope > [data-review]").forEach(conversation.removeReview);
     renderer.render(); layout.paintLayout();
     if (id) { notifications.seeOpenWork(); await reload(); poll(); }
@@ -165,12 +165,28 @@ export function createAssistant(host: Host) {
   const usageBox = island.querySelector<HTMLElement>("[data-assistant-usage]");
   const WAITING = new Set(Object.entries(ASSISTANT_WORK_STATE_TRAITS).flatMap(([state, traits]) => traits.waits_on_person ? [state] : []));
   const when = (iso: string) => { const at = new Date(iso); return Number.isFinite(at.getTime()) ? readText("common.generated.formatted", { value: { kind: "date", at: at.toISOString(), style: "datetime" } }) : ""; };
-  const showError = (next: unknown) => { if (lifetime.signal.aborted) return; session.problem = problemOf(next); renderer.render(); };
-  const adoptView = (workId: string, next: View) => {
+  let transientProblem: { work: string; rounds: number; problem: Problem } | null = null;
+  const showError = (next: unknown) => { if (lifetime.signal.aborted) return; transientProblem = null; session.problem = problemOf(next); renderer.render(); };
+  const adoptView = (workId: string, next: View, surfaceProblem = false) => {
     if (session.curId !== workId || lifetime.signal.aborted || next.work.work_id !== workId) return false;
     // A command's HTTP response can arrive after a later stream frame, even
     // at the same work revision. Only the stream orders those projections.
-    if (follower.streaming()) return true;
+    if (follower.streaming()) {
+      // Transient HTTP-only failure reasons (such as afterParkedAnswer) are not
+      // persisted in the stream snapshot; surface them while the parked answer waits.
+      if (surfaceProblem && next.problem && (!session.view || (
+        session.view.work.work_id === workId
+        && session.view.work.revision <= next.work.revision
+        && session.view.rounds.length <= next.rounds.length
+        && (session.view.problem || session.view.rounds.at(-1)?.awaiting_input.some(question => question.parked))
+      ))) {
+        const problem = viewProblem(next.problem);
+        transientProblem = { work: workId, rounds: next.rounds.length, problem };
+        session.problem = problem;
+        renderer.render();
+      }
+      return true;
+    }
     if (session.view?.work.work_id === workId && session.view.work.revision > next.work.revision) return false;
     const at = asOf.get(next) ?? ++count;
     if (at < shownAt) return false;
@@ -246,6 +262,16 @@ export function createAssistant(host: Host) {
     showError(new Error(readText("workbench.assistant-stream.closed")));
   };
   const snapshot = (reopened = false) => {
+    if (transientProblem && (
+      session.problem !== transientProblem.problem
+      || !session.view
+      || session.view.work.work_id !== transientProblem.work
+      || (!session.view.problem && !session.view.rounds.at(-1)?.awaiting_input.some(question => question.parked))
+      || session.view.rounds.length > transientProblem.rounds
+    )) {
+      if (session.problem === transientProblem.problem) session.problem = null;
+      transientProblem = null;
+    }
     if (reopened) { reading.reopen(); renderer.resetPages(); }
     void choices.ensureExecutors(); renderer.render(); records.render(); board.draw();
   };
@@ -373,7 +399,7 @@ export function createAssistant(host: Host) {
     select: id => { composer.askAssistant(); void switchTo(id); typeableOrCap(input, session.signal); },
   });
   const renderer = createRender({
-    handoff: createHandoff(api, readText, side, panel, switchTo, reload, showError),
+    handoff: createHandoff(api, readText, side, panel, switchTo, reload, showError, lifetime.signal),
     panel, host, island, pathPanel,
     surroundings: { paint: work => materials.surroundings.paint(work) },
     sideContext: { paint: () => materials.sideContext.paint() }, results,

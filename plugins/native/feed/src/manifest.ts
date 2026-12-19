@@ -98,7 +98,7 @@ export const feedManifest: PluginManifest = {
       }],
     },
     // The reader is Feed's own page on the reading measure (91B-2), so it takes no shared detail-card sheet.
-    style_features: ["keep-edits", "source-ladder"],
+    style_features: ["keep-edits", "settings-document", "source-ladder"],
     search_row: { selector: "[data-feed-task-toggle]", id_dataset: "feedTaskToggle" },
     record_row: { selector: "[data-feed-entry-id]", id_dataset: "feedEntryId" },
     contributions: [FEED_UI_CONTRIBUTION_ID],

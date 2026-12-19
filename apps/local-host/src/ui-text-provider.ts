@@ -4,14 +4,14 @@ import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-
 import type { OwnedTextRef, TextArg, UiProjectedLocalePack, UiResourceRow, UiTextProvider } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionError, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BASELINE_REGISTRY } from "@molis-ai/molis-work-design-system";
-import { freezeCatalogManifest, pluginLocaleReader, pluginManifestDigest, readPluginRuntimeRecords, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginLocaleReader, pluginManifestDigest, readPluginRuntimeRecords, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { hasPackage } from "./installed-release.js";
 import { installedDeclaration } from "./plugin-package-store.js";
 import type { PluginDeclaration } from "./effective-plugin-manifests.js";
 import { createTextReader, installUiText, localeMessageArguments, type ManifestTextResolver, platformTextOwner, pluginTextOwner, projectedLocalePack, say, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { BUILTIN_PLUGIN_CATALOG, installCatalogTextScope, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
+import { installCatalogTextScope, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
 import { pluginNameWords, pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTextReader, registerPlatformText, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import type { ShelfPart } from "./shelf-part.js";
 import { hostLog } from "./host-log.js";
@@ -340,9 +340,6 @@ export function installHostUiText(): void {
   if (platformText === null) {
     platformText = BASELINE_REGISTRY.resources.filter(row => row.kind === "locale").map(row => row.owner === workbenchPlatformText.owner ? workbenchPlatformText : platformLocaleReader(row));
     platformText.forEach(registerPlatformText);
-    // The shell's compiled-in catalog (until 129-6 ④b) hands its Manifests to this scope on every page. Frozen once, as the release list's
-    // are, their digests are computed once by the Runtime (`pluginManifestDigest`), and none can change after it was compared.
-    for (const { manifest } of BUILTIN_PLUGIN_CATALOG) freezeCatalogManifest(manifest);
     installCatalogTextScope(drawPluginText);
   }
   installUiText(provider);

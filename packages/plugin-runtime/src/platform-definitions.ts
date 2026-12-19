@@ -113,6 +113,29 @@ function plainData(value: object, path: Set<object>): boolean {
   return true;
 }
 
+const deeplyFrozen = new WeakSet<object>();
+
+/**
+ * Whether `value` is plain JSON data its owner froze all the way down (a build's compiled-in catalog freezes its Manifests where it lists
+ * them): like the platform's own snapshots, it can never change, so whatever is worked out from it once stays true. Checked once per object
+ * (a frozen object never thaws); a `toJSON` added to the shared prototypes still makes it answer false, as for a snapshot.
+ */
+export function isDeeplyFrozenManifest(value: object): boolean {
+  if ("toJSON" in Object.prototype || "toJSON" in Array.prototype) return false;
+  if (deeplyFrozen.has(value)) return true;
+  if (!Object.isFrozen(value) || !frozenThroughout(value, new Set()) || !plainData(value, new Set())) return false;
+  deeplyFrozen.add(value);
+  return true;
+}
+
+function frozenThroughout(value: object, seen: Set<object>): boolean {
+  if (seen.has(value)) return true;
+  seen.add(value);
+  if (types.isProxy(value) || !Object.isFrozen(value)) return false;
+  for (const child of Object.values(value)) if (typeof child === "object" && child !== null && !frozenThroughout(child, seen)) return false;
+  return true;
+}
+
 function deepFreeze(value: object): void {
   for (const child of Object.values(value)) if (typeof child === "object" && child !== null) deepFreeze(child);
   Object.freeze(value);

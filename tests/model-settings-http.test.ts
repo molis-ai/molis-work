@@ -71,7 +71,11 @@ test("模型设置经正式 HTTP 保存、验证、重开与隔离，凭据不�
       assert.equal((await mutate({ ...record, models: [{ ...record.models[0], max_output_tokens }] })).status, 400, `max_output_tokens=${max_output_tokens} is refused`);
     }
     assert.equal(beforeRestart.providers[0].base_url, record.base_url);
-    const html = await (await fetch(origin + "/settings/models")).text();
+    const list = await (await fetch(origin + "/settings/models")).text();
+    assert.match(list, /data-model-provider="minimax"/);
+    assert.ok(list.includes("重新命名") && list.includes("MiniMax-M3"));
+    assert.equal(list.includes(secret), false);
+    const html = await (await fetch(origin + "/settings/models?provider=minimax")).text();
     assert.ok(html.includes("data-model-save") && html.includes("重新命名"));
     assert.equal(html.includes(secret), false);
     assert.equal((await readFile(path.join(root, "a/security/secrets.json"), "utf8")).includes(secret), false);

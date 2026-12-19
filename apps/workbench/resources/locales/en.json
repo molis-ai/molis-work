@@ -2147,7 +2147,13 @@
     "workbench.settings-usage.estimated-part": "Of the known costs, {amount} is estimated at the prices in effect at the time. Providers reported the rest.",
     "workbench.settings-usage.reported": "All known costs were reported by providers.",
     "workbench.settings-usage.requests": "Agent requests {agent} · Single AI requests {single} · Includes {retry} retries and {fallback} fallback requests · Confirmed deliveries {done}",
-    "workbench.settings-usage.no-model": "The totals include {count} requests with no model name.",
+    "workbench.settings-usage.no-model": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "The totals include {count} request with no model name.",
+        "other": "The totals include {count} requests with no model name."
+      }
+    },
     "workbench.settings-usage.by-model": "By model",
     "workbench.settings-usage.by-project": "By project",
     "workbench.settings-usage.by-plugin": "By plugin",
@@ -2175,7 +2181,13 @@
     "workbench.settings-usage.paused": "Recording is paused. Usage during pauses is unavailable.",
     "workbench.settings-usage.gaps": "Some records are missing for this period. Only the remaining records are counted.",
     "workbench.settings-usage.since": "Coverage starts at {when}.",
-    "workbench.settings-usage.omitted": "{count} more groups are outside this list. Narrow the time range or space to see them.",
+    "workbench.settings-usage.omitted": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more group is outside this list. Narrow the time range or space to see it.",
+        "other": "{count} more groups are outside this list. Narrow the time range or space to see them."
+      }
+    },
     "workbench.settings-evaluation.title": "Testing the assistant",
     "workbench.settings-evaluation.loading": "Loading…",
     "workbench.settings-evaluation.load-failed": "Couldn’t load the tests. Try again in a moment.",

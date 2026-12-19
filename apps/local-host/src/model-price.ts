@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { TEXT_MODEL_API_FORMATS, isModelPrice, type ModelPrice, type ModelPriceChoice, type ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { ObservationModelBilling } from "@molis-ai/molis-work-contracts/services/observation";
@@ -47,10 +48,20 @@ export function modelBillingLookup(home: string): (target: ModelPriceTarget) => 
   return target => resolveModelPrice(providers, target);
 }
 
+// A one-shot inference already holds its catalog. Reuse the connection, never a snapshot of prices.
+const callProviders = new AsyncLocalStorage<{ home: string; read: () => readonly ModelProviderRecord[] }>();
+
+export function withModelPriceCatalog<T>(home: string, read: () => readonly ModelProviderRecord[], run: () => T): T {
+  return callProviders.run({ home, read }, run);
+}
+
 /** The Runtime's estimator: the price as the settings say at the moment the request is settled, so a price changed meanwhile applies next time. */
 export function modelPriceEstimator(home: string): (target: Required<ModelPriceTarget>) => ModelPrice | undefined {
   return target => {
-    const billing = resolveModelPrice(readProviders(home), target);
+    const catalog = callProviders.getStore();
+    let providers: readonly ModelProviderRecord[];
+    try { providers = catalog?.home === home ? catalog.read() : readProviders(home); } catch { return undefined; }
+    const billing = resolveModelPrice(providers, target);
     return billing.kind === "priced" ? billing.price : undefined;
   };
 }

@@ -1,3 +1,4 @@
+import { withModelPriceCatalog } from "./model-price.js";
 import { randomUUID } from "node:crypto";
 import { platformPrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { composePrompt, fillPrompt, instructionBudgetText } from "@molis-ai/molis-work-service-prompts";
@@ -175,8 +176,8 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
             }
             (sent?.onReceipt ?? autoObserve)?.(receipt);
           };
-          return await guardedGeneration(() => completeTextRequest(primary.config, primary.credentialRef, primary.credential,
-            prompt, home, { ...sent, onReceipt }, options.resolveInference, validateTarget, fallback), validateTarget);
+          return await withModelPriceCatalog(home, () => catalog.read(store => store?.list() ?? []), () => guardedGeneration(() => completeTextRequest(primary.config, primary.credentialRef, primary.credential,
+            prompt, home, { ...sent, onReceipt }, options.resolveInference, validateTarget, fallback), validateTarget));
         } finally { catalog.close(); }
       };
     }
@@ -202,10 +203,10 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
         ? observeHostTextUsage(home, hostTextOrigin(), promptIdFromKey(request.prepared.use.key))
         : undefined;
       const observed = autoObserve ? { ...request, onReceipt: autoObserve } : request;
-      return await guardedGeneration(() => completeTextRequest(config, ENVIRONMENT_CREDENTIAL, () => {
+      return await withModelPriceCatalog(home, () => catalog.read(store => store?.list() ?? []), () => guardedGeneration(() => completeTextRequest(config, ENVIRONMENT_CREDENTIAL, () => {
         if (changed()) throw unavailable();
         return before.key;
-      }, prompt, home, observed, options.resolveInference, changed), changed);
+      }, prompt, home, observed, options.resolveInference, changed), changed));
     } finally { catalog.close(); }
   };
 }

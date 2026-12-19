@@ -8,8 +8,8 @@
 
 Records in the permission service (saved long-lived allows, denials, the personal space's cross-space ticks) are not split by account again; they rely on this premise: a Home has only one current account in use at a time, and another account's requests never land on the same personal space and permission records at the same time. Code (`apps/local-host/src/space-web-server.ts`):
 
-- Lines 143–166, `settleAccount`: on an account switch it first closes the previous account's sync and all page services, then opens them for the new account; it counts as ready only once the new account's lease takes effect.
-- Lines 189–201, `selection` / `surface`: each request works out the personal space from its own account; a request whose space is not the current one is refused with `SPACE_CHANGED`.
-- Lines 270–274: every user the page services recorded must still hold a valid lease and still be the same personal space, or it no longer counts.
+- `settleAccount`: on an account switch it first closes the previous account's sync and all page services, then opens them for the new account; it counts as ready only once the new account's lease takes effect.
+- `selection` / `surface`: each request works out the personal space from its own account; a request whose space is not the current one is refused with `SPACE_CHANGED`.
+- `sweep` checks leases. Every user the page services recorded must still hold a valid lease and still be the same personal space, or it no longer counts.
 
 If this premise ever changes (one Home serving several accounts at once), the permission records must first be split by account before concurrency is allowed.

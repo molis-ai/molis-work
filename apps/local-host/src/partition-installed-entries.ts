@@ -57,9 +57,9 @@ export function installedPartitionEntry(record: PluginInstanceRecord & { readonl
 
 /**
  * The entries a library without a Home runs (PG094-CLI-02/03): every installation of its own install table that is not uninstalled, read from
- * the application's folder (it keeps no packages), run in the library's confined standalone ExtensionHost. Such a library has no installed-package
- * host to bring one back, and its own table keeps each installation's lifecycle: one off or quarantined keeps its entry, and the library's
- * supervisor holds it, where it is enabled, restarted or released (R8, C-09).
+ * the application's folder (it keeps no packages), run in the library's confined standalone ExtensionHost. Kept as before 129-6 ⑤a: such a
+ * library has no installed-package host, so a row off or quarantined in its table keeps its entry. The overlay keeps stops in memory; a stored
+ * `disabled` would start again, and `quarantined` stays down until it is released (R8, C-09).
  */
 export function standaloneInstalledEntries(installDb: PluginRuntimeDatabase, scopeKey: string): PartitionPluginEntry[] {
   return pluginInstallRecords(installDb).list().filter(record => record.install_id === record.plugin_id)

@@ -1,4 +1,4 @@
-import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { hostTextProblems, installHostUiText, pagePluginDirectory, pluginPackageText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid, BUILDER_PLUGIN_ID, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 // W5-02 PR-D (PG-073, PG-076): the shell's lists of rows, tab titles, rail order and settings data are what the plugins declare.
@@ -6,19 +6,16 @@ import { builtinPluginUuid, BUILDER_PLUGIN_ID, SHELF_PLUGIN_ID } from "./fixture
 // and a record's tab title is read from the row its plugin declared.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PLATFORM_SURFACES } from "@molis-ai/molis-work-ui-host";
 import { AGENT_RUNTIME_CAPABILITIES, type AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SettingsPageModel } from "@molis-ai/molis-work-contracts/platform/ui";
-import { CLIENT_SCRIPT, HOST_FRAMED_SURFACES, clientPluginDirectory, extendPluginIds, findPluginSettingsNavItem, pluginFrameDeclarations, renderPlatformSettingsContribution, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
+import { CLIENT_SCRIPT, HOST_FRAMED_SURFACES, clientPluginDirectory, extendPluginIds, findPluginSettingsNavItem, manifestSettingsViews, pluginFrameDeclarations, renderPlatformSettingsContribution, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
-import { manifestSettingsViews } from "@molis-ai/molis-work-app-workbench";
-import { pluginPackageText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { pluginSettingsContext } from "../apps/local-host/dist/plugin-settings-context.js";
 import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
 import { SHELF_SETTINGS_UI_CONTRIBUTION_ID, renderShelfSettings, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { defaultShelfDeviceSettings } from "@molis-ai/molis-work-module-shelf";
-import { drawPluginText } from "../apps/local-host/dist/ui-text-provider.js";
+import { drawPluginText, manifestWordResolver } from "../apps/local-host/dist/ui-text-provider.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 installHostUiText();
@@ -83,18 +80,23 @@ test("RAC-697 the Host has one route for a plugin's settings page: no plugin is 
 });
 
 test("RAC-698 the Shelf and Coding settings pages come out as before when drawn from the platform's context and the declared data", () => runWithLocale("zh", () => {
+  const problemsBefore = new Set(hostTextProblems());
   const settings = defaultShelfDeviceSettings();
   const context = { projects: [{ project_id: "p1", name: "项目一" }, { project_id: "p2", name: "项目二" }],
     project: { project_id: "p1", name: "项目一", href: "/projects/p1/" }, runtimes: [runtime("r-write"), runtime("r-read", ["text-edit", "command"])] };
   const shelf = renderPlatformSettingsContribution(SHELF_SETTINGS_UI_CONTRIBUTION_ID, { context, primitives,
     data: { settings, ai: undefined, root: "/tmp/shelf-root" } } satisfies SettingsPageModel<{ settings: typeof settings; ai: undefined; root: string }>);
   assert.equal(shelf, drawPluginText(shelfManifest, () => renderShelfSettings({ settings, ai: undefined, storage_path: "/tmp/shelf-root", primitives })));
-  assert.ok(!shelf.includes(UI_TEXT_UNAVAILABLE), "the platform and direct Shelf render have their dictionary");
-  const [view] = manifestSettingsViews(codingManifest);
+  const words = pluginPackageText(codingManifest);
+  assert.ok(words);
+  const [view] = manifestSettingsViews(codingManifest, { resolveText: manifestWordResolver(words) });
   const projects = context.projects.map(item => ({ project_id: item.project_id, display_name: item.name }));
-  const display = pluginSettingsContext(codingManifest, view!, pluginPackageText(codingManifest), projects, projects[0]!, context.runtimes);
+  const display = pluginSettingsContext(codingManifest, view!, words, projects, projects[0]!, context.runtimes);
   const coding = drawPluginText(codingManifest, () => renderCodingSettings({ settings: display }));
-  assert.ok(!coding.includes(UI_TEXT_UNAVAILABLE), "Coding renders in its own dictionary");
+  // The actual loading sentence ends with an ellipsis. Verify the whole sentence and the Host's lookup results.
+  const loading = words.pack("zh")?.messages["coding.settings.mcp.loading"];
+  assert.ok(loading && coding.includes(loading));
+  assert.deepEqual(hostTextProblems().filter(problem => !problemsBefore.has(problem)), [], "Shelf and Coding rendered all their words");
   assert.ok(coding.includes("运行时 r-read"));
   assert.match(coding, /data-coding-settings/);
   assert.ok(coding.includes("运行时 r-write") && coding.includes("/projects/p1/"));

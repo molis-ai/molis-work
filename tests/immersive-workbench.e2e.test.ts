@@ -11,6 +11,7 @@ import { codeBundle, NOTES_CLIENT, packageAuthor, withStage } from "./fixtures/c
 import { sandboxTimeout, person, ref } from "./fixtures/home-sandbox.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { boardSnapshot, GoalProjectApplication, seedBoard } from "./fixtures/goal-application.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
@@ -173,12 +174,15 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
   const inbox = await pluginFrameBrowser(t, browser, builtinPluginUuid("inbox")), feed = await pluginFrameBrowser(t, browser, builtinPluginUuid("feed"));
   const app = openProjectVersionStores(store);
   installProducers(store.db, { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", artifact_types: ["example.note"] });
-  const [original] = [1, 2].map(version => app.artifacts.commands.registerVersion({ ...pinnedArtifact(version === 1 ? "Original result" : "Revised result", { kind: "item", id: "review-note" }, String(version)),
+  // The 成果库 keeps each body in the Home the browser's Host reads (batch 111-3b).
+  const keep = async (version: number) => (await keepLibraryVersion(browser.homeDirectory, app.artifacts, { ...pinnedArtifact(version === 1 ? "Original result" : "Revised result", { kind: "item", id: "review-note" }, String(version)),
     project_id: projectId!, actor_id: "fixture", artifact_id: "review-note", version,
     artifact_type_id: "example.note", schema_version: 1,
     producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", binding_signature: "fixture" },
-    content: { kind: "inline", payload: { text: version === 1 ? "Original result" : "Revised result" } }, metadata: {},
-  }).artifact);
+    payload: { text: version === 1 ? "Original result" : "Revised result" }, metadata: {},
+  })).artifact;
+  const original = await keep(1);
+  await keep(2);
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);
   const prefix = "/projects/" + projectId;
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/" }, sessionId));

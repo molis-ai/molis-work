@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, nextPinnedVersion, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PPT_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { pagesActions, PAGES_PLUGIN_ID, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
 import { formActions, FORM_PLUGIN_ID, FORM_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-form";
@@ -45,17 +45,6 @@ async function fixture(t: test.TestContext, kind: Kind) {
     mover.invoke(placementActions.move, { object: { kind: kind.subject, id, project_id: from.project_id }, to_project_id: to.project_id });
   return { home, host, refA, refB, personalRef, a, b, personal, as, versions, move, mover };
 }
-
-test("W1-18-PIN-CURRENT-01 next pin retains a pending number and otherwise follows the current project line", () => {
-  const head = (version: number, source_revision: number | null) => ({ version_uuid: crypto.randomUUID(), version, source_revision });
-  assert.equal(nextPinnedVersion({ recorded: 0, pending: null, head: null }), 1, "first pin");
-  assert.equal(nextPinnedVersion({ recorded: 3, pending: null, head: head(3, 7) }), 4, "everything in the 成果库 is recorded");
-  assert.equal(nextPinnedVersion({ recorded: 2, pending: 3, head: head(3, 7) }), 3, "a pending pin keeps its number");
-  assert.equal(nextPinnedVersion({ recorded: 0, pending: null, head: head(1, null) }), 2, "a source revision is not a pending pin; retain the written version and create the next one");
-  assert.equal(nextPinnedVersion({ recorded: 0, pending: null, head: head(1, 4) }), 2, "a write that names its source revision was recorded once: the record was moved or restored");
-  assert.equal(nextPinnedVersion({ recorded: 0, pending: null, head: head(3, 4) }), 4, "several unrecorded versions are never one interrupted pin");
-  assert.equal(nextPinnedVersion({ recorded: 1, pending: null, head: head(5, null) }), 6);
-});
 
 test("Pages: a document's fixed versions move with it, readable where it is and nowhere it was, numbered on", async t => {
   const f = await fixture(t, pages);

@@ -1,7 +1,7 @@
 import type { OwnedTextRef, UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText, icon, renderArtifactSourceLink, renderHelpButton, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { artifactSubjectId, isImportedDocumentVersion } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { artifactVersionPath, isOwnerKeptVersion, type ArtifactBrowserView, type ArtifactPluginInput } from "./browser-view.js";
+import { artifactVersionPath, type ArtifactBrowserView, type ArtifactPluginInput } from "./browser-view.js";
 import { platformNavigationLabel } from "../platform-surfaces.js";
 import { renderArtifactPortInputs } from "./port-input-ui.js";
 
@@ -89,7 +89,8 @@ function directory({ view, routePrefix, primitives: p, typeTitle, languagePrevie
 
 function documentPreview(artifact: NonNullable<ArtifactBrowserView["selected"]>, model: ArtifactBrowserUiModel): string {
   const { primitives: p, routePrefix, languagePreview } = model;
-  if (!isImportedDocumentVersion(artifact) || artifact.availability !== "available" || artifact.content_kind !== "inline") return "";
+  // The payload is the version's body: inline, or read from the 成果库's store for the one version shown (batch 111-3b).
+  if (!isImportedDocumentVersion(artifact) || artifact.availability !== "available") return "";
   const payload = artifact.payload;
   if (!payload || typeof payload !== "object" || Array.isArray(payload) || typeof payload.content !== "string") return "";
   // Every imported version can be taken back as a file; a raster image also shows here (A3, full previews in A4).
@@ -123,6 +124,9 @@ function detail(model: ArtifactBrowserUiModel, embedded: boolean): string {
   const href = routePrefix + artifactVersionPath(artifact);
   const title = languagePreview ? "" : artifact.title;
   const rawJson = (value: unknown) => languagePreview ? "" : `<pre translate="no">${p.escape(JSON.stringify(value, null, 2))}</pre>`;
+  // The view holds the body when it was read for this version (the 成果库 keeps it in its store). A reference's `content_ref` names an asset by
+  // its UUID, never a file to show or open.
+  const bodyHeld = artifact.payload !== null;
   const preview = documentPreview(artifact, model);
   const notice = () => uiText.text(model.presentation && artifact.lifecycle_state !== "archived" ? "workbench.browser-ui.pinned-version-later-changes-original-do-not-change" : view.compatibility?.reason === "artifact_unavailable"
     ? "workbench.browser-ui.version-s-content-unavailable-its-reference-source-information"
@@ -131,7 +135,7 @@ function detail(model: ArtifactBrowserUiModel, embedded: boolean): string {
       : preview
         ? "workbench.browser-ui.document-version-saved-import-later-changes-source-not"
         : view.compatibility?.reason === "consumer_missing"
-          ? artifact.content_kind === "inline"
+          ? bodyHeld
             ? "workbench.browser-ui.no-compatible-plugin-can-inspect-version-information-raw"
             : "workbench.browser-ui.no-compatible-plugin-can-inspect-version-information-content"
           : "workbench.browser-ui.pinned-version-later-changes-original-do-not-change");
@@ -160,7 +164,7 @@ function detail(model: ArtifactBrowserUiModel, embedded: boolean): string {
     </dl>
     ${embedded ? `<a href="${p.escape(href)}">${uiText("common.artifact.view-version")}</a>` : `
       <details class="artifact-raw mw-disclosure"><summary>${uiText("workbench.browser-ui.cite-version")}</summary><label class="artifact-reference-label">${uiText("workbench.browser-ui.exact-version-reference")}<input readonly value="${p.escape(reference)}" aria-label="${uiText("workbench.browser-ui.exact-version-reference")}"></label><button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-copy-value="${p.escape(reference)}">${uiText("common.control.copy")}</button></details>
-      ${artifact.content_kind === "inline" && artifact.availability === "available" ? `<details class="artifact-raw mw-disclosure"><summary>${uiText("workbench.browser-ui.view-raw-json-not-application-preview")}</summary>${rawJson(artifact.payload)}</details>` : artifact.content_ref && !isOwnerKeptVersion(artifact) ? `<section class="artifact-content-reference"${languagePreview ? "" : ` data-artifact-file-name="${p.escape(artifact.title)}" data-artifact-file-path="${p.escape(artifact.content_ref)}"`}><h2>${uiText("workbench.browser-ui.content-reference")}</h2><p>${uiText("workbench.browser-ui.locator-only-current-file-may-no-longer-match")}</p><input readonly aria-label="${uiText("workbench.browser-ui.content-reference")}" value="${languagePreview ? "" : p.escape(artifact.content_ref)}">${languagePreview ? "" : `<p class="artifact-document-actions"><span class="artifact-file-handlers" data-artifact-file-handlers hidden></span></p>`}</section>` : ""}
+      ${bodyHeld && artifact.availability === "available" ? `<details class="artifact-raw mw-disclosure"><summary>${uiText("workbench.browser-ui.view-raw-json-not-application-preview")}</summary>${rawJson(artifact.payload)}</details>` : ""}
       <details class="artifact-raw mw-disclosure"><summary>${uiText("workbench.browser-ui.view-raw-metadata")}</summary>${rawJson(artifact.metadata)}</details>`}
     ${embedded ? "" : `</div>
       <div class="artifact-actions"><a class="mw-btn mw-btn--secondary" href="${p.escape(routePrefix + "/api" + artifactVersionPath(artifact) + "/export")}" download data-artifact-download>${uiText("workbench.browser-ui.export-version")}</a><span>${uiText("workbench.browser-ui.downloads-local-copy-only-nothing-published-shared")}</span></div>`}

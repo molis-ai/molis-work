@@ -21,8 +21,8 @@ export function createProbePlugin(): PluginDefinition {
       return payload;
     } }],
     async start(context) {
-      const { database, storage, background, events, outputs, artifacts, notifications, due } = context.services ?? {};
-      if (!database || !storage || !background || !events || !outputs || !artifacts || !notifications || !due) {
+      const { database, storage, background, events, outputs, fixedVersions, notifications, due } = context.services ?? {};
+      if (!database || !storage || !background || !events || !outputs || !fixedVersions || !notifications || !due) {
         throw new ActionError("actions.unredeemed", "Required note services are unavailable", { text_key: "common.error.unavailable" });
       }
       background.keep(PROBE_KEEP_JOB, control => new Promise<void>(resolve => {
@@ -65,9 +65,10 @@ export function createProbePlugin(): PluginDefinition {
             const note = find(id);
             await database.transaction(caller.beforeEffect, tx => attentionEntries(tx, attention).create({ subject_type: PROBE_SUBJECT_KIND, subject_id: id, reason: "shared" }));
             due.register({ entry_key: id, due_at: new Date(Date.now() + 86_400_000).toISOString() });
-            const { artifact } = artifacts.publish({ ...NOTE_TYPE, artifact_id: id, version: 1, title: note.title, media_type: "text/plain",
-              content: { kind: "inline", payload: { text: note.title } }, origin: { kind: "pinned", subject: entry(note).subject, revision: note.updated_at } });
-            const { version_uuid } = outputs.select({ port: "shared", reference: { version_uuid: artifact.version_uuid }, expected_reference: null });
+            // The note is fixed as the probe keeps it (`services.fixedVersions`); the 成果库 lists the version and the port carries it.
+            const { version } = await fixedVersions.fix({ ...NOTE_TYPE, object_kind: PROBE_SUBJECT_KIND, object_id: id, title: note.title,
+              content: { json: { text: note.title } }, source_revision: note.updated_at });
+            const { version_uuid } = outputs.select({ port: "shared", reference: { version_uuid: version.version_uuid }, expected_reference: null });
             const receipt = await notifications.send({ key: id, title: note.title, summary: note.title, body: note.title });
             return { version_uuid, notified: receipt.created };
           }),

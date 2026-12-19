@@ -495,7 +495,7 @@ export const createPluginWorkbench = (host: MarketHost) => {
   const artifactFileTargetOf = (node: HTMLElement) => {
     if (!node) return null;
     const name = (node.dataset.artifactFileName || "").trim();
-    const path = (node.dataset.artifactFilePath || node.dataset.artifactFileUrl || "").trim();
+    const path = (node.dataset.artifactFileUrl || "").trim();
     const mime = (node.dataset.artifactFileMime || "").trim();
     if (!name && !path && !mime) return null;
     return { ...(name ? { name } : {}), ...(path ? { path } : {}), ...(mime ? { mime_type: mime } : {}) };

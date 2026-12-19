@@ -5,6 +5,8 @@ import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ArtifactsModule, createArtifactsSchema, ownerLineId, type ArtifactEventInput, type ArtifactsModuleOptions, type ArtifactsSqliteDatabase } from "@molis-ai/molis-work-module-artifacts";
 import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
+import { withBody } from "./fixtures/artifacts.js";
+import { keepLibraryVersion, libraryHome } from "./fixtures/library-versions.js";
 
 const PROJECT = "project-kept";
 const OWNER = "4f8f3e0e-1f7a-4c8e-9a43-0c6b9b1b2a10";
@@ -35,13 +37,14 @@ const kept = (objectId: string, ordinal: number, at = `2026-12-11T0${ordinal}:00
 });
 const owner = { plugin_id: OWNER, binding_signature: OWNER };
 
-test("a version the library stores itself is named by what it is, so two devices that registered it apart agree on its UUID", () => {
-  const register = (module: ArtifactsModule) => module.commands.registerVersion({
+test("a version the library stores itself is named by what it is, so two devices that registered it apart agree on its UUID", async t => {
+  // Each device keeps the body in its own Home; the version is named by the 成果库's own derivation from its line, number and content.
+  const register = async (module: ArtifactsModule) => (await keepLibraryVersion(libraryHome(t), module, {
     project_id: PROJECT, actor_id: "person", artifact_id: "line-1", version: 1, artifact_type_id: TYPE, schema_version: 1,
-    producer: { plugin_id: OWNER, binding_signature: OWNER }, content: { kind: "inline", payload: { text: "same" } },
+    producer: { plugin_id: OWNER, binding_signature: OWNER }, payload: { text: "same" },
     origin: { kind: "imported", file_name: "a.md" }, title: "A", media_type: "text/markdown",
-  }).artifact;
-  const a = register(harness().module), b = register(harness().module);
+  })).artifact;
+  const a = await register(harness().module), b = await register(harness().module);
   assert.equal(a.version_uuid, b.version_uuid);
   assert.match(a.version_uuid, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
 });
@@ -121,13 +124,14 @@ test("a record the library cannot list is left out and counted; the owner's othe
   assert.equal(changes(), before);
 });
 
-test("a version the library stores itself keeps its number on an owner's line", () => {
+test("a version the library stores itself keeps its number on an owner's line", async t => {
   const { module } = harness();
+  const home = libraryHome(t);
   const version = kept("doc-1", 1);
-  const stored = module.commands.registerVersion({ project_id: PROJECT, actor_id: "person", artifact_id: ownerLineId(OWNER, "doc", "doc-1"), version: 1, artifact_type_id: TYPE, schema_version: 1,
-    producer: owner, content: { kind: "inline", payload: { text: "restored" } }, origin: { kind: "imported", file_name: "a.md" }, title: "A", media_type: "text/markdown" }).artifact;
+  const stored = (await keepLibraryVersion(home, module, { project_id: PROJECT, actor_id: "person", artifact_id: ownerLineId(OWNER, "doc", "doc-1"), version: 1, artifact_type_id: TYPE, schema_version: 1,
+    producer: owner, payload: { text: "restored" }, origin: { kind: "imported", file_name: "a.md" }, title: "A", media_type: "text/markdown" })).artifact;
   module.commands.reconcileOwnerVersions(PROJECT, owner, { versions: [version] });
-  assert.deepEqual(module.query.getArtifactVersion(PROJECT, { version_uuid: stored.version_uuid })?.payload, { text: "restored" });
+  assert.deepEqual(withBody(home, module.query.getArtifactVersion(PROJECT, { version_uuid: stored.version_uuid }))?.payload, { text: "restored" });
   assert.equal(module.query.getArtifactVersion(PROJECT, { version_uuid: version.version_uuid })?.version, 2);
 });
 

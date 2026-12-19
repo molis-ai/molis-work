@@ -153,7 +153,8 @@ function statusMark(object: OwnedPresentationObject, raw: unknown, text: Display
   const attention = mapping?.attention ? attentionWords[mapping.attention] : undefined;
   const ring = mapping?.ring;
   const family = ring ? stateRingFamily(ring) : undefined;
-  const label = attention ? text.word(attention.word) : family ? text.word(STATE_KEYS[family])
+  // The owner's own word for the state first (decision 97), so it reads as on the plugin's page; the ring and the mark's tone stay.
+  const label = mapping?.label !== undefined ? text.owned(mapping.label) : attention ? text.word(attention.word) : family ? text.word(STATE_KEYS[family])
     : typeof raw === "string" ? raw : isRecord(raw) ? text.owned(raw) : "";
   return label ? renderStatusMark({ label, state: ring, tone: attention?.tone }) : "";
 }

@@ -48,7 +48,7 @@
 
 ### Public material extraction
 
-[src/material-extraction.ts](src/material-extraction.ts) implements `contracts/services/materials`. In a bounded worker it extracts text from UTF-8 / HTML / PDF / DOCX / ZIP; native PDF/OCR belongs to `native/materials`. On cancel or timeout it ends the worker at once and cleans the temporary files. [src/material-web.ts](src/material-web.ts) handles explicit web fetches and public-network material reads. It pins the IP on every hop, strictly blocks the internal network and cloud metadata (`C-04`), and follows the system HTTP(S) proxy and `NO_PROXY` (see [Network access](../../docs/platform/NETWORK.en.md)). Public web search all goes through the platform's default `WebSearchReader` and the one outbound channel `anysearch-transport.ts`.
+[src/material-extraction.ts](src/material-extraction.ts) implements `contracts/services/materials`. In a bounded worker it extracts text from UTF-8 / HTML / PDF / DOCX / ZIP; native PDF/OCR belongs to `native/materials`. On cancel or timeout it ends the worker at once and cleans the temporary files. [src/material-web.ts](src/material-web.ts) handles explicit web fetches and public-network material reads. It pins the IP on every hop, strictly blocks the internal network and cloud metadata (`C-04`), and follows the system HTTP(S) proxy and `NO_PROXY` (see [Network access](../../docs/platform/NETWORK.md)). Public web search all goes through the platform's default `WebSearchReader` and the one outbound channel `anysearch-transport.ts`.
 
 ## Where to read the code
 

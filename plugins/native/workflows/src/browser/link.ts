@@ -1,7 +1,7 @@
 import type { WorkflowLink, WorkflowLinkKind } from "../model.js";
 import { DEFAULT_BODY_TOKEN, tokenLabel, usesBriefPreset, WORKFLOW_PAYLOAD_FIELDS } from "../template-fields.js";
 import { ruleKey } from "./chain.js";
-import { escapeHtml as esc, renderCollapsible } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as esc, renderButton, renderCollapsible } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ico, kindHelp, kindName, required, settle } from "./dom.js";
 import type { WorkflowsPage } from "./page.js";
 import { fitPop, markOpen, pillOf, placePop } from "./popover.js";
@@ -66,7 +66,9 @@ function backFoot(page: WorkflowsPage, ready: Ready) {
 export function readyRow(ready: Ready) {
   if (ready.ready) return `${ico("check")}<span>${esc(uiText.text("workflows.link.connected"))}</span>`;
   // The settings open for this link and come back to it (specs/draft-and-return §4): the flow is the object, the link the step.
-  const fix = ready.needsModel ? ` <button class="mw-btn mw-btn--ghost mw-btn--sm wf-model-settings" type="button" data-wf-action="model-settings">${esc(uiText.text("workflows.link.open-model-settings"))}</button>` : "";
+  const fix = ready.needsModel ? `<span class="mw-failure-actions">${renderButton({
+    label: uiText.text("workflows.link.open-model-settings"), attrs: { "data-wf-action": "model-settings" },
+  })}</span>` : "";
   return `${ico("alert")}<span>${esc(uiText.text("workflows.link.not-connected-reason"))} <span${ready.raw ? ' translate="no"' : ''}>${esc(ready.reason)}</span>${fix}</span>`;
 }
 

@@ -117,19 +117,20 @@ test("the new-task form carries two hidden hints, one per missing thing, and not
   assert.doesNotMatch(form, /type="submit"[^>]*disabled/);
 });
 
-test("each hint says where to fix it with a plain link: the model settings, and the project's folder settings", () => {
+test("each readiness action links to the right settings with a meaningful label", () => {
   const html = scheduleFirstPaint({});
   const hint = (kind: string) => new RegExp(`<div[^>]*data-schedule-hint="${kind}"[^>]*>([\\s\\S]*?)</div>`).exec(html)?.[1] ?? "";
-  assert.match(hint("model"), /<a href="\/settings\/models"[^>]*>打开模型设置<\/a>/, "the model settings are global, so the link carries no project prefix");
-  assert.match(hint("workspace"), /<a href="\/projects\/p1\/settings\/workspaces"[^>]*>打开文件夹设置<\/a>/, "the project's folders are bound in this project's settings, on the folders page");
-  assert.doesNotMatch(hint("model"), /“模型设置”/, "the sentence no longer names a place the person cannot click");
-  // .mw-alert is a grid: a link that is a direct child of the alert would drop to its own row and stretch to the full width,
-  // so its hit area and focus ring would cover the line. The sentence and its link share one span, and the link keeps its own text's width.
-  // A <p> is no alert box either: its default margins add to the grid gap and push the two hints apart (the design system's alert is a div).
-  for (const kind of ["model", "workspace"]) {
-    assert.match(hint(kind), /^<span>[^<]*<a [^>]*>[^<]*<\/a><\/span>$/, `${kind}: the sentence and its link are one grid item`);
-    assert.match(hint(kind), /<a [^>]*style="white-space:nowrap"/, `${kind}: a narrow form moves the whole link to the next line instead of breaking its words`);
+  for (const [kind, href, label] of [
+    ["model", "/settings/models", "打开模型设置"],
+    ["workspace", "/projects/p1/settings/workspaces", "打开文件夹设置"],
+  ] as const) {
+    const link = /<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/.exec(hint(kind));
+    assert.ok(link, kind);
+    assert.equal(link[1], href);
+    assert.equal(link[2]!.replace(/<[^>]+>/g, "").trim(), label);
   }
+  assert.doesNotMatch(hint("model"), /“模型设置”/, "the sentence no longer names a place the person cannot click");
+  // model-settings-actions.e2e measures the clickable area and the gap at desktop and phone widths.
   assert.doesNotMatch(html, /<p[^>]*data-schedule-hint/, "the hints are divs, like the design system's alert");
 });
 

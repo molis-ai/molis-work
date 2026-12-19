@@ -169,15 +169,12 @@ export interface MaterialsReadResult {
   selection?: { start: number; end: number };
   /** Only for a file read in windows. */
   window?: MaterialsReadWindow;
-  /** Only for a folder (`WORKSPACE_FOLDER_SUBJECT_KIND`): its listing stops before the folder ends. */
+  /**
+   * Only for a folder (`WORKSPACE_FOLDER_SUBJECT_KIND`), which reads as its one-level listing (one name a line, folders first, each with a
+   * trailing "/"): the workspace read stopped listing it before the folder ended (its own `truncated`), so the text is not all of it.
+   */
   truncated?: true;
 }
-
-/**
- * A folder of the project's folders reads as its one-level listing: one name a line, folders first, each written with a trailing "/",
- * at most this many names (`truncated` past them).
- */
-export const MATERIALS_FOLDER_NAMES_MAX = 200;
 
 /**
  * What a fixed version of the materials service stands for, restored from the version alone (a Goal keeps only its UUID):

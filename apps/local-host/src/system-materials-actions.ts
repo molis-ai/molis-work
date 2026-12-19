@@ -9,7 +9,7 @@ import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_S
   fileSnapshotFitsInline, parseFilePath, parseFileSnapshot, parseFileTextSelection, parseTextSelectionRange, resolveWorkspaceFileSubject, resolveWorkspaceId, workspaceFileSubjectId,
   workspaceFolderRevision, workspaceReadActions, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND, type FileSnapshot, type FilesCollection, type FileTextSelection,
   type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { MATERIALS_FOLDER_NAMES_MAX, MATERIALS_PORTS, MATERIALS_PROVIDER_ID, MATERIALS_SURFACE, materialsActions, materialsFileSource, SYSTEM_MATERIALS_SOURCE, type MaterialRef,
+import { MATERIALS_PORTS, MATERIALS_PROVIDER_ID, MATERIALS_SURFACE, materialsActions, materialsFileSource, SYSTEM_MATERIALS_SOURCE, type MaterialRef,
   type MaterialsCaptureInput, type MaterialsPinnedResult, type MaterialsPosition, type MaterialsReadResult, type MaterialsWorkspace } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { projectWorkspaceFiles, type ProjectCapabilityPorts } from "./project-capabilities.js";
 import { WORKSPACE_WINDOW_BYTES, type WorkspaceWindowPosition, type WorkspaceWindowResult } from "./workspace-files.js";
@@ -100,14 +100,14 @@ function notFolder(result: WorkspaceFileResult): ActionError {
 
 /**
  * Whole lines `line` to `line + length - 1` of a text (1-based, split at each line feed, as a pick's envelope splits them), without the
- * line feed after the last, and where they fall in it (UTF-16, half-open). Lines past the end are not there to give; a first line past it
- * is refused, as a selection that no longer holds.
+ * line feed after the last, and where they fall in it (UTF-16, half-open). Lines past the end are not there to give; null when the first
+ * line is past it.
  */
-function wholeLines(text: string, line: number, length: number): { text: string; selection: { start: number; end: number } } {
+function wholeLines(text: string, line: number, length: number): { text: string; selection: { start: number; end: number } } | null {
   let start = 0;
   for (let at = 1; at < line; at += 1) {
     const feed = text.indexOf("\n", start);
-    if (feed < 0) throw new ActionError("actions.input_invalid", "Line range outside the file", { text_key: "workbench.materials-stage.error.selection-stale" });
+    if (feed < 0) return null;
     start = feed + 1;
   }
   let end = start;
@@ -246,12 +246,11 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
     const result = await read(caller, named.workspace_id, named.path, "directory");
     if (result.outcome !== "directory") throw notFolder(result);
     const revision = await workspaceFolderRevision(result.entries);
-    const names = result.entries.map(entry => entry.kind === "directory" ? `${entry.name}/` : entry.name)
-      .sort((a, b) => Number(!a.endsWith("/")) - Number(!b.endsWith("/")) || a.localeCompare(b));
-    const listed = names.slice(0, MATERIALS_FOLDER_NAMES_MAX);
+    // Every name the workspace read listed: its own limit is the only one, and its `truncated` says when it stopped short.
+    const names = [...result.entries].sort((a, b) => Number(b.kind === "directory") - Number(a.kind === "directory") || a.name.localeCompare(b.name))
+      .map(entry => entry.kind === "directory" ? `${entry.name}/` : entry.name);
     return { ref: { subject: ref.subject, pin: { mode: "current", read_revision: ref.pin.read_revision } }, title: title(named.path), read_revision: revision, comparable: true,
-      state: revision === ref.pin.read_revision ? "ok" : "changed", ...(withText ? { text: listed.join("\n") } : {}),
-      ...(result.truncated || listed.length < names.length ? { truncated: true as const } : {}) };
+      state: revision === ref.pin.read_revision ? "ok" : "changed", ...(withText ? { text: names.join("\n") } : {}), ...(result.truncated ? { truncated: true as const } : {}) };
   }
   async function readRef(caller: ActionExecutionContext, ref: MaterialRef, withText: boolean, cursor?: string): Promise<MaterialsReadResult> {
     if (ref.subject.kind === WORKSPACE_FOLDER_SUBJECT_KIND) return readFolder(caller, ref, withText);
@@ -284,6 +283,14 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
     if (result && result.outcome === "text") {
       if (line === undefined) return answer(result.fingerprint, withText ? { text: result.text } : {});
       const lines = wholeLines(result.text, line, ref.range?.length ?? 1);
+      if (!lines) {
+        // The lines are gone because the file changed since the reference was read: said as that change, so a caller that keeps what was
+        // picked names it `changed`. In the file as read, they were never there.
+        if (ref.pin.mode === "current" && ref.pin.read_revision !== result.fingerprint) {
+          throw new ActionError("actions.subject_changed", "Line range outside the file as it is now", { text_key: "workbench.materials-stage.error.selection-stale" });
+        }
+        throw new ActionError("actions.input_invalid", "Line range outside the file", { text_key: "workbench.materials-stage.error.selection-stale" });
+      }
       return answer(result.fingerprint, { ...(withText ? { text: lines.text } : {}), selection: lines.selection });
     }
     if (result && result.outcome !== "too-large") {

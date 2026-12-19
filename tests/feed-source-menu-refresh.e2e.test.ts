@@ -371,7 +371,10 @@ test('91B-0b a Goal opened from Feed keeps its work view, an empty copy keeps it
 
   await http(b).post(`${prefix}/api/plugins/${plugin}/goals/CORE/archive`, { archived: true, reason: 'Check the collection link' });
   await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}${prefix}/archive/goals/CORE` }, b.sessionId));
-  await left.waitFor(`document.body.dataset.boardView === 'archive' && document.querySelector('[data-goal-view=CORE]')?.checkVisibility()`);
+  // The address opens in the focused pane. The restored split can have two Goals frames.
+  const archive = await pluginFrameBrowser(t, b, plugin, undefined,
+    `[data-tab-pane].is-focused [data-work-surface]:not([hidden]) > iframe[data-plugin-frame="${plugin}"]`);
+  await archive.waitFor(`document.body.dataset.boardView === 'archive' && document.querySelector('[data-goal-view=CORE]')?.checkVisibility()`);
 });
 
 test('91B-0b a spark opened beside Feed shows the requested body on first mount and reload', async t => {

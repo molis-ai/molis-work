@@ -12524,6 +12524,7 @@
     "workbench.capability-library.platform--agent-draft-text.title": "Draft text from the provided material",
     "workbench.capability-library.platform--agent-inputs-send.title": "Send a follow-up message",
     "workbench.capability-library.platform--agent-inputs-withdraw.title": "Withdraw a follow-up message",
+    "workbench.capability-library.platform--agent-materials-check.title": "Check picked materials",
     "workbench.capability-library.platform--agent-mcp-control.title": "Manage MCP server connections",
     "workbench.capability-library.platform--agent-mcp-list.title": "View MCP servers and tools",
     "workbench.capability-library.platform--agent-mcp-save.title": "Save MCP server settings",

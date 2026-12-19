@@ -1,4 +1,4 @@
-import { promptBody, type PromptMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
+import { pickedTextMaterial, promptBody, type PromptMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
 import { HANDBACK, ROUND_CONTEXT, ROUND_KNOWLEDGE, ROUND_METHODS, ROUND_SOURCES } from "./assistant-round-prompts.js";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { choosableRoles, roleKey } from "./assistant-characters.js";
@@ -31,12 +31,21 @@ import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import { chunked } from "./assistant-material-parts.js";
 
 
-/** The person's materials in send order. Long text travels by reference, and plugin roles travel separately. */
-function sentMaterialParts(materials: readonly AssistantMaterial[], budgets: AssistantBudgets): AgentTextMaterial[] {
+/**
+ * The person's materials in send order, within the person's own budget (one per material, one for the send). Long text travels by
+ * reference, and plugin roles travel separately. A pick brought with “+” goes in the platform's envelope for picks, as every caller's
+ * picks do, with the same room and where the model cites its lines; anything else in the Assistant's own block.
+ */
+function sentMaterialParts(materials: readonly ReadMaterial[], budgets: AssistantBudgets): AgentTextMaterial[] {
   let remaining = budgets.materialCharsPerSend;
   return materials.filter(material => material.method?.kind !== "role").map(material => {
-    const formatted = formatSentMaterialBlock(material);
-    const item = planTextMaterial({ material_id: roundMaterialId("material", material.material_id), ...formatted }, Math.min(remaining, budgets.materialChars, budgets.untrustedChars));
+    const material_id = roundMaterialId("material", material.material_id), room = Math.min(remaining, budgets.materialChars, budgets.untrustedChars);
+    const { citation } = material;
+    const item = material.reading?.source === "picked"
+      // A pick does not pin the Assistant's round: a round that changes a picked note reads it again as it is then.
+      ? pickedTextMaterial({ ...material.reading.read, text: material.text ?? "" }, { material_id, material_chars: room, pins_round: false,
+        ...(citation ? { cite: { first_line: `${citation.anchor}-L1`, lines: citation.lines } } : {}) })
+      : planTextMaterial({ material_id, ...formatSentMaterialBlock(material) }, room);
     if (!item.read_by_range) remaining -= agentTextMaterialContent(item, budgets.untrustedChars).length;
     return item;
   });

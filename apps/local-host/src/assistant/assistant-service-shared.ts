@@ -1,4 +1,4 @@
-import type { SubjectReader } from "./assistant-external-sessions.js";
+import type { AgentSubjectReader } from "@molis-ai/molis-work-service-agent-host";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, findSubjectReaders, type SubjectReaderOwnerFilter } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CharacterRoleCatalog, CharacterRoleResolution } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -148,12 +148,12 @@ export interface RoundMaterials {
 /** Read exactly one matching owner's snapshot. An ambiguous result is unavailable. A moved
  * object returns only the state, even when this person may read both projects. */
 export async function readWorkSubject(projectId: string, actions: PersonActions, views: readonly ActionView[], kind: string, id: string,
-  owner?: SubjectReaderOwnerFilter | SubjectReader) {
+  owner?: SubjectReaderOwnerFilter | AgentSubjectReader) {
   const exact = owner && "capability_id" in owner ? owner : undefined;
   const candidates = findSubjectReaders(views, kind, owner).filter(view => view.availability.available && (!exact ||
     view.capability_id === exact.capability_id && view.provider.kind === exact.kind && view.provider.plugin_id === exact.plugin_id
     && view.provider.plugin_install_id === exact.plugin_install_id));
-  const found: Array<{ context: ActionSubjectContext; reader: SubjectReader }> = [];
+  const found: Array<{ context: ActionSubjectContext; reader: AgentSubjectReader }> = [];
   let allMissing = candidates.length > 0;
   for (const { capability_id, provider } of candidates) {
     const { provider_id, kind: providerKind, plugin_id, plugin_install_id } = provider;

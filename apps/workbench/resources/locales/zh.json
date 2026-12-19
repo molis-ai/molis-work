@@ -12065,6 +12065,7 @@
     "workbench.capability-library.platform--agent-draft-text.title": "根据材料起草内容",
     "workbench.capability-library.platform--agent-inputs-send.title": "补充一条消息",
     "workbench.capability-library.platform--agent-inputs-withdraw.title": "撤回补充消息",
+    "workbench.capability-library.platform--agent-materials-check.title": "核对选中的材料",
     "workbench.capability-library.platform--agent-mcp-control.title": "管理 MCP 服务连接",
     "workbench.capability-library.platform--agent-mcp-list.title": "查看 MCP 服务和工具",
     "workbench.capability-library.platform--agent-mcp-save.title": "保存 MCP 服务设置",

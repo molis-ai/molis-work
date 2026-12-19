@@ -11915,6 +11915,7 @@
     "workbench.capability-library.platform--agent-draft-text.title": "資料をもとに下書きを作成",
     "workbench.capability-library.platform--agent-inputs-send.title": "追加のメッセージを送信",
     "workbench.capability-library.platform--agent-inputs-withdraw.title": "追加のメッセージを取り消す",
+    "workbench.capability-library.platform--agent-materials-check.title": "選んだ資料を確認",
     "workbench.capability-library.platform--agent-mcp-control.title": "MCP サーバーの接続を管理",
     "workbench.capability-library.platform--agent-mcp-list.title": "MCP サーバーとツールを確認",
     "workbench.capability-library.platform--agent-mcp-save.title": "MCP サーバーの設定を保存",

@@ -56,25 +56,29 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
   const permits = hostPluginPermits("4195638c-0ef3-4d89-9f95-e97baad5e8c8");
   const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} }, pluginPermits: permits.pluginPermits }), reference = { project_id: DEMO_PROJECT_ID, storage_key: file };
   const service = { ...local.actionRegistry(reference), ...local.actionClient(reference), ...local.syncActionClient(reference) };
+  // Coding's picks are read by the Host with the readers it gives Coding (62-4B-1a): here the project's knowledge stand-in below.
+  const materialReaders = { knowledge: async (asked: KnowledgeReadRequest) => readKnowledge(asked),
+    materials: async (): Promise<never> => { throw new ActionError("actions.missing", "No project folder file is picked here", { kind: "not_found", text_key: "common.error.not-found" }); } };
   registerAgentHostCapabilities({ register: (definition, handler) => local.registerAction(definition, handler) }, {
-    agentHost: () => agentHost, projectId: () => DEMO_PROJECT_ID, authority: () => ({ manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [home], mcp_owner: { project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" } }),
+    agentHost: () => agentHost, projectId: () => DEMO_PROJECT_ID, authority: () => ({ manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [home], mcp_owner: { project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, materialReaders }),
   });
   local.registerAction(projectDirectoryActions.get, () => projectDirectories(DEMO_PROJECT_ID, [{ workspace_id: "work", canonical_path: home, display_name: "Fixture" }]));
   const privateStorage = new SqlitePluginPrivateStorage(store.db), artifacts = new ArtifactsModule({ db: store.db, homeOwner: "web-user", appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });
   const processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });
   // Coding reads what the person brought through project knowledge (specs/project-knowledge PMAT-18); here its stand-in answers
   // a fixed version from the project's stores. The knowledge service's own reads are tested in tests/knowledge-*.test.ts.
+  function readKnowledge(asked: KnowledgeReadRequest): KnowledgeReadResponse {
+    const subject = typeof asked.subject === "string" ? null : asked.subject;
+    const reference = subject?.kind === "artifact" ? parseArtifactSubjectId(subject.id) : null;
+    const record = reference && (artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference) ?? processItems.query.getArtifactVersion(DEMO_PROJECT_ID, reference));
+    if (!subject || !record) throw new ActionError("knowledge.unreadable", "这份资料现在读不到");
+    // A 成果's record holds no body (batch 111-3b): one the 成果库 keeps is read from this Home's store, as the knowledge service reads it.
+    const text = JSON.stringify(withBody(home, record as Parameters<typeof withBody>[1]).payload).slice(0, asked.max_chars ?? 6_000);
+    return { subject, ref: null, revision: String(record.version), title: record.artifact_id, layer: "original", text, start: 0, end: text.length, start_line: 1, end_line: 1, total_lines: 1,
+      remaining: 0, owner_truncated: false, round_chars_left: null } satisfies KnowledgeReadResponse;
+  }
   service.registerProvider({ provider: { provider_id: KNOWLEDGE_PROVIDER_ID, title: "项目资料", kind: "system" }, definitions: [knowledgeActions.read],
-    handlers: [{ ...knowledgeActions.read, handle: (_caller, input) => {
-      const asked = input as KnowledgeReadRequest, subject = typeof asked.subject === "string" ? null : asked.subject;
-      const reference = subject?.kind === "artifact" ? parseArtifactSubjectId(subject.id) : null;
-      const record = reference && (artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference) ?? processItems.query.getArtifactVersion(DEMO_PROJECT_ID, reference));
-      if (!subject || !record) throw new ActionError("knowledge.unreadable", "这份资料现在读不到");
-      // A 成果's record holds no body (batch 111-3b): one the 成果库 keeps is read from this Home's store, as the knowledge service reads it.
-      const text = JSON.stringify(withBody(home, record as Parameters<typeof withBody>[1]).payload).slice(0, asked.max_chars ?? 6_000);
-      return { subject, ref: null, revision: String(record.version), title: record.artifact_id, layer: "original", text, start: 0, end: text.length, start_line: 1, end_line: 1, total_lines: 1,
-        remaining: 0, owner_truncated: false, round_chars_left: null } satisfies KnowledgeReadResponse;
-    } }] });
+    handlers: [{ ...knowledgeActions.read, handle: (_caller, input) => readKnowledge(input as KnowledgeReadRequest) }] });
   if (!options.ownRoles) withoutRoles({ registry: service });
   const platform = createPluginPlatform({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", db: store.db, artifacts, processItems, ui: new UiHost(), home: testPluginPlatformHome(home, () => undefined),
     actions: { registry: service, client: service, project_id: DEMO_PROJECT_ID },

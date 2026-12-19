@@ -70,7 +70,7 @@ test("QEA-45: a retry identity includes its target and exact materials; a queued
 });
 
 test("QEA-45: a refused retry cannot erase the unknown outcome of its earlier attempt", async () => {
-  for (const code of ["coding.material_unreadable", "RUNTIME_IDEMPOTENCY_CONFLICT"]) {
+  for (const code of ["agent.material_unreadable", "RUNTIME_IDEMPOTENCY_CONFLICT"]) {
     let calls = 0, acknowledged = 0;
     const { ui, sent } = receipts(() => Promise.reject(++calls === 1 ? lostAnswer() : Object.assign(new Error("retry refused"), { code })));
     for (let attempt = 0; attempt < 3; attempt++) {

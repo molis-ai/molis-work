@@ -33,7 +33,7 @@ import { isTerminalAgentPhase, agentTextMaterialContent, type AgentFrozenStart }
 import { agentErrors } from "../errors.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 import { projectPeerNotice } from "./prologue-peer-notices.js";
-import { executionReminders, projectReminder, remindersOn } from "./prologue-execution-reminders.js";
+import { MANIFEST_BYTES, executionReminders, projectReminder, remindersOn } from "./prologue-execution-reminders.js";
 import { DEFAULT_AGENT_EXECUTION_REMINDERS, isAgentExecutionReminders } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
@@ -845,6 +845,18 @@ function roundReminders(deps: RunDeps, input: PrologueStartInput, switches: NonN
     readIndex: () => deps.index.read(input.session_id),
     updateIndex: change => deps.index.update(input.session_id, change),
     readBytes: (path, offset, length) => deps.effects.host.readBytes({ rootRef: root.ref, path, offset, length }),
+    listDir: async path => (await deps.effects.host.listDir({ rootRef: root.ref, path })).entries,
+    // The step is the board cell the round holds now, its current handling, with the writes the board recorded for it; else the round.
+    step: () => {
+      const at = deps.runtime.boards.attemptOf(started.run.ref);
+      if (!at) return { key: `run:${runId}`, checkpoints: [] };
+      const node = deps.runtime.boards.get(at.board).nodes.find(one => one.id === at.node);
+      return { key: `${at.board.id}:${at.node}:${at.generation}`, checkpoints: (node?.attempts ?? []).filter(attempt => attempt.generation === at.generation)
+        .flatMap(attempt => (attempt.receipts ?? []).flatMap(receipt => receipt.kind === "file" ? [receipt.checkpointId] : [])) };
+    },
+    checkpointPaths: async ids => (await deps.effects.host.listCheckpoints({ rootRef: root.ref }))
+      .filter(checkpoint => ids.includes(checkpoint.checkpointId)).flatMap(checkpoint => checkpoint.paths),
+    previewRewind: (checkpointId, contents) => deps.effects.host.previewRewind({ rootRef: root.ref, checkpointId, ...(contents ? { includeContents: true, maxBytes: MANIFEST_BYTES } : {}) }),
     steer: (text, prompt, reminder) => active().steer(text, prompt, reminder),
     withdraw: async steerId => {
       if ((await started.control.withdrawSteer(steerId)).outcome !== "not-found") return;

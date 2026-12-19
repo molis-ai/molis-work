@@ -247,3 +247,63 @@ test("62-4B-1f: a reminder rides the conversation's tail after the write that se
   assert.equal(off.view.frozen.execution_reminders?.living_document.enabled, false);
   assert.ok(![...selected].some(use => use.startsWith("other.md:reminder.")));
 });
+
+/**
+ * 62-4B-1f: the scope and structure reminders read the Host's own facts of a real round (its directory listings, the checkpoints of
+ * its writes, the rewind preview of a manifest) and, like every reminder, ride the conversation's tail as the app's note.
+ */
+test("62-4B-1f: a turn that writes a new package outside the step's module gets the scope and structure reminders at the conversation's tail, from the Host's own records", { timeout: 30_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "reminder-scope-")), project = join(home, "project");
+  await mkdir(join(project, "packages", "a"), { recursive: true });
+  await writeFile(join(project, "package.json"), JSON.stringify({ name: "root", private: true }));
+  await writeFile(join(project, "packages", "a", "package.json"), JSON.stringify({ name: "@x/a" }));
+  const requests: Wire[] = [];
+  let ref: AgentRunRef | undefined;
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    requests.push(body);
+    switch (requests.length) {
+      case 1: return cogniaScriptedResponse({ name: "write", input: { path: "packages/a/src/x.ts", text: "export const x = 1;\n" } });
+      case 2: return cogniaScriptedResponse({ name: "write", input: { path: "packages/b/package.json", text: JSON.stringify({ name: "@x/b" }) } });
+      case 3: {
+        await until(async () => (await adapter.read(ref!)).turns.filter(turn => turn.notice === "execution-reminder").length >= 2);
+        return cogniaScriptedResponse({ name: "read", input: { path: "packages/b/package.json" } });
+      }
+      default: return cogniaModelResponse("Done.");
+    }
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, reviewQueue: queue,
+    app: { appId: "0b7c5f0e-9a43-4d55-a3d1-6f0f6c8e2a91", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"),
+    executionReminders: () => ({ ...DEFAULT_AGENT_EXECUTION_REMINDERS, living_document: { ...DEFAULT_AGENT_EXECUTION_REMINDERS.living_document, enabled: false } }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort" }), resolveCredential: () => "fixture-only" });
+  t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
+  let approving = true;
+  void (async () => {
+    while (approving) {
+      for (const review of queue.list("board", "pending")) await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "owner" }).catch(() => undefined);
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  })();
+  t.after(() => { approving = false; });
+  const owner = { project_id: "board", plugin_id: "fixture", install_id: "install", actor_id: "owner", directory: { canonical_path: project, realpath_verified: true } };
+  const session = await adapter.createSession({ ...owner, title: "Packages" });
+  const role: NonNullable<AgentStartRequest["role"]> = { role_id: "writer", execution: "text-edit", host_tools: ["read-file", "write"], prompts: [
+    resolvedPrompt("base", "You change the packages the person names.", { layer: "base" }), { ...resolvedPrompt("reply-language", "Reply in English."), position: "round_tail" }] };
+  const handle = await adapter.start({ ...owner, session, role_id: "writer", task: "Add package b", role },
+    { beforeDispatch: modelDispatch(() => undefined, () => undefined, () => undefined) });
+  ref = handle.ref;
+  const view = await until(async () => { const read = await adapter.read(handle.ref); return ["completed", "failed", "cancelled", "stopped"].includes(read.phase) ? read : undefined; });
+  assert.equal(view.phase, "completed", view.stop_reason);
+  assert.deepEqual(view.turns.filter(turn => turn.notice === "execution-reminder").map(turn => turn.reminder), [
+    { kind: "scope", step_modules: ["packages/a"], new_modules: ["packages/b"] },
+    { kind: "macro", changes: [{ path: "packages/b/package.json", change: "new-module" }] },
+  ]);
+  const bodies = ["reminder.scope", "reminder.macro"].map(id => COORDINATION_PROMPTS.find(prompt => prompt.prompt_id === id)!.body.slice(0, 60));
+  for (const call of requests) {
+    assert.deepEqual(call.system, requests[0]!.system, "the system part never changes");
+    for (const body of bodies) assert.ok(!JSON.stringify(call.system).includes(body));
+  }
+  const last = JSON.stringify(requests.at(-1)!.messages);
+  for (const body of bodies) assert.ok(last.includes(JSON.stringify(`[app note, not the person's words]\n{"text":"${body}`).slice(1, -1)), "each at the tail as the app's note");
+});

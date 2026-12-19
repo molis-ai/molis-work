@@ -13,12 +13,17 @@ import { executionReminders, projectReminder, type SessionIndex } from "@molis-a
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const living = COORDINATION_PROMPTS.find(prompt => prompt.prompt_id === "reminder.living-document")!;
 
+const encode = (text: string) => new TextEncoder().encode(text), decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+
 function harness(switches: AgentExecutionReminders) {
   const files = new Map<string, Uint8Array>();
+  // Each write is recorded under its own checkpoint with what the file was before, as the Host's checkpoints do.
+  const checkpoints = new Map<string, { paths: string[]; before: Map<string, Uint8Array | undefined> }>();
   const index = { living_documents: undefined } as Partial<SessionIndex> as SessionIndex;
-  const calls = { reads: 0, updates: 0 };
+  const calls = { reads: 0, updates: 0, lists: 0, previews: 0 };
   const steers: Array<{ text: string; prompt: OwnedPrompt; reminder: AgentExecutionReminderFacts }> = [], withdrawn: string[] = [];
-  let current = true, turn = 0;
+  let current = true, turn = 0, written = 0;
+  const at = { step: { key: "run:1", checkpoints: [] as string[] } };
   const reminders = executionReminders({
     switches,
     assertCurrent: () => { if (!current) throw new Error("stopping"); },
@@ -30,20 +35,53 @@ function harness(switches: AgentExecutionReminders) {
       if (!bytes) throw new Error("missing");
       return { bytes: bytes.slice(offset, offset + length), totalBytes: bytes.byteLength, digest: sha(bytes) };
     },
+    listDir: async dir => {
+      calls.lists++;
+      const prefix = dir === "." ? "" : dir + "/", entries = new Map<string, "file" | "dir">();
+      for (const path of files.keys()) {
+        if (!path.startsWith(prefix)) continue;
+        const rest = path.slice(prefix.length), slash = rest.indexOf("/");
+        entries.set(prefix + (slash < 0 ? rest : rest.slice(0, slash)), slash < 0 ? "file" : "dir");
+      }
+      return [...entries].map(([path, kind]) => ({ path, kind }));
+    },
+    step: () => at.step,
+    checkpointPaths: async ids => ids.flatMap(id => checkpoints.get(id)?.paths ?? []),
+    previewRewind: async (id, contents) => {
+      calls.previews++;
+      const taken = checkpoints.get(id)!;
+      return { files: taken.paths.map(path => {
+        const now = files.get(path), was = taken.before.get(path);
+        return { path, current: now && sha(now), restored: was && sha(was),
+          ...(contents ? { contents: { current: { exists: !!now, text: now ? decode(now) : "" }, restored: { exists: !!was, text: was ? decode(was) : "" } } } : {}) };
+      }) };
+    },
     steer: async (text, prompt, reminder) => { steers.push({ text, prompt, reminder }); return `steer-${steers.length}`; },
     withdraw: async steerId => { withdrawn.push(steerId); },
   });
-  /** One turn that wrote `text` to `path`, as the runtime reports it. */
-  const write = async (path: string, text: string) => {
-    const bytes = new TextEncoder().encode(text);
-    files.set(path, bytes);
-    reminders.observe({ type: "turn-changes", turn: turn++, changes: [{ path, byteLength: bytes.byteLength, digest: sha(bytes), checkpointId: `cp-${turn}` }] });
+  /** One turn that wrote these files, as the runtime reports it; answers the checkpoints they were recorded under. */
+  const writes = async (...files_: Array<[string, string]>) => {
+    const changes = files_.map(([path, text]) => {
+      const checkpointId = `cp-${++written}`, bytes = encode(text);
+      checkpoints.set(checkpointId, { paths: [path], before: new Map([[path, files.get(path)]]) });
+      files.set(path, bytes);
+      return { path, byteLength: bytes.byteLength, digest: sha(bytes), checkpointId };
+    });
+    reminders.observe({ type: "turn-changes", turn: turn++, changes });
     await reminders.idle();
+    return changes.map(change => change.checkpointId);
   };
-  return { reminders, index, calls, steers, withdrawn, write, files, stop: () => { current = false; } };
+  const write = (path: string, text: string) => writes([path, text]);
+  /** A file that was there before the round. */
+  const seed = (path: string, text: string) => { files.set(path, encode(text)); };
+  return { reminders, index, calls, steers, withdrawn, write, writes, seed, files, at, stop: () => { current = false; } };
 }
 
-const switched = (living_document: AgentExecutionReminders["living_document"]): AgentExecutionReminders => ({ ...DEFAULT_AGENT_EXECUTION_REMINDERS, living_document });
+/** Only the living-document reminder, with these limits. */
+const switched = (living_document: AgentExecutionReminders["living_document"]): AgentExecutionReminders =>
+  ({ ...DEFAULT_AGENT_EXECUTION_REMINDERS, scope: false, macro: false, living_document });
+const only = (kind: "scope" | "macro"): AgentExecutionReminders =>
+  ({ scope: kind === "scope", macro: kind === "macro", repeat_notice: true, living_document: { ...DEFAULT_AGENT_EXECUTION_REMINDERS.living_document, enabled: false } });
 
 test("62-4B-1f: a file that only grows by appending is pointed out once it reaches the count and size, then counting starts again", async () => {
   const { steers, index, write, reminders, withdrawn } = harness(switched({ enabled: true, appends: 2, min_bytes: 10 }));
@@ -92,7 +130,7 @@ test("62-4B-1f: a write the disk no longer holds as the runtime reported it is n
 test("62-4B-1f: a reminder switched off is not computed: nothing is read, written or sent", async () => {
   const { steers, index, calls, write } = harness(switched({ enabled: false, appends: 1, min_bytes: 1 }));
   for (const text of ["a\n", "a\nb\n", "a\nb\nc\n"]) await write("notes.md", text);
-  assert.deepEqual([calls.reads, calls.updates, steers.length], [0, 0, 0]);
+  assert.deepEqual([calls.reads, calls.updates, calls.lists, calls.previews, steers.length], [0, 0, 0, 0, 0]);
   assert.equal(index.living_documents, undefined);
 });
 
@@ -106,6 +144,77 @@ test("62-4B-1f: once the round is stopping, a write turn stages nothing, writes 
   assert.equal(calls.updates, updates);
   assert.equal(calls.reads, reads, "nothing read either");
   assert.equal(steers.length, 0, "no note sent");
+});
+
+/** A small workspace: a root package, two packages under `packages/`, and documents outside any package of their own. */
+function workspace(kind: "scope" | "macro") {
+  const held = harness(only(kind));
+  held.seed("package.json", JSON.stringify({ name: "root", private: true }));
+  held.seed("packages/a/package.json", JSON.stringify({ name: "@x/a", dependencies: { old: "1.0.0" } }, null, 2));
+  held.seed("packages/a/src/index.ts", "export {};\n");
+  held.seed("packages/b/package.json", JSON.stringify({ name: "@x/b" }));
+  held.seed("packages/b/src/index.ts", "export {};\n");
+  held.seed("crates/c/Cargo.toml", "[package]\nname = \"c\"\n");
+  held.seed("docs/guide.md", "Guide\n");
+  return held;
+}
+
+test("62-4B-1f: a written path belongs to the nearest directory holding a manifest; a turn writing outside its step's modules is told once, and only of the new ones", async () => {
+  const { steers, writes, reminders } = workspace("scope");
+  await writes(["packages/a/src/index.ts", "export const a = 1;\n"]);
+  assert.equal(steers.length, 0, "the step's first writes are its scope");
+  await writes(["packages/a/src/more.ts", "export const more = 1;\n"]);
+  assert.equal(steers.length, 0, "a write in the same module");
+  await writes(["packages/b/src/index.ts", "export const b = 1;\n"], ["docs/guide.md", "Guide, revised\n"], ["packages/b/src/other.ts", "export {};\n"]);
+  assert.equal(steers.length, 1, "one reminder for the turn");
+  const [sent] = steers;
+  assert.equal(sent!.prompt, COORDINATION_PROMPTS.find(prompt => prompt.prompt_id === "reminder.scope"));
+  assert.ok(sent!.text.startsWith(sent!.prompt.body));
+  assert.deepEqual(sent!.reminder, { kind: "scope", step_modules: ["packages/a"], new_modules: [".", "packages/b"] }, "the root holds a manifest too");
+  await writes(["packages/b/src/index.ts", "export const b = 2;\n"], ["packages/a/src/index.ts", "export const a = 2;\n"]);
+  assert.equal(steers.length, 1, "a module told of has joined the step");
+  await reminders.dispose();
+});
+
+test("62-4B-1f: taking up another step starts its scope from what the board recorded for that step, not from this turn's own writes", async () => {
+  const { steers, writes, at } = workspace("scope");
+  const [earlier] = await writes(["packages/b/src/index.ts", "export const b = 1;\n"]);
+  // The round takes up a cell whose handling already wrote in packages/b; the board's receipts already count this turn's write too.
+  at.step = { key: "board:cell:1", checkpoints: [earlier!, "cp-2"] };
+  await writes(["packages/a/src/index.ts", "export const a = 1;\n"]);
+  assert.deepEqual(steers.map(one => one.reminder), [{ kind: "scope", step_modules: ["packages/b"], new_modules: ["packages/a"] }]);
+  // A step with nothing written yet has no scope to leave.
+  at.step = { key: "board:other:1", checkpoints: [] };
+  await writes(["crates/c/src/lib.rs", "pub fn c() {}\n"]);
+  assert.equal(steers.length, 1);
+});
+
+test("62-4B-1f: a turn that changes the project's structure is told once, from the manifests it wrote: a new one, dependencies added or dropped, another kind edited", async () => {
+  const { steers, writes } = workspace("macro");
+  await writes(["packages/a/package.json", JSON.stringify({ name: "@x/a", scripts: { test: "node --test" }, dependencies: { old: "1.0.0" } }, null, 2)]);
+  assert.equal(steers.length, 0, "a package.json edit that leaves its dependencies alone is no structural change");
+  await writes(["packages/a/package.json", JSON.stringify({ name: "@x/a", dependencies: { "@x/b": "workspace:*", "left-pad": "1.3.0" }, devDependencies: { tsx: "4.0.0" } }, null, 2)],
+    ["packages/d/package.json", JSON.stringify({ name: "@x/d" })], ["crates/c/Cargo.toml", "[package]\nname = \"c\"\nversion = \"0.2.0\"\n"], ["docs/guide.md", "Guide 2\n"]);
+  assert.equal(steers.length, 1, "one reminder for the turn");
+  const [sent] = steers;
+  assert.equal(sent!.prompt, COORDINATION_PROMPTS.find(prompt => prompt.prompt_id === "reminder.macro"));
+  assert.deepEqual(sent!.reminder, { kind: "macro", changes: [
+    { path: "packages/a/package.json", change: "dependencies", added: ["@x/b", "left-pad", "tsx"], removed: ["old"], workspace: ["@x/b"] },
+    { path: "packages/d/package.json", change: "new-module" },
+    { path: "crates/c/Cargo.toml", change: "manifest-edited" },
+  ] });
+});
+
+test("62-4B-1f: with scope and structure reminders off, no directory is listed and no rewind previewed; once the round is stopping, neither", async () => {
+  const off = harness({ ...DEFAULT_AGENT_EXECUTION_REMINDERS, scope: false, macro: false, living_document: { enabled: false, appends: 1, min_bytes: 1 } });
+  off.seed("package.json", "{}");
+  await off.writes(["package.json", JSON.stringify({ dependencies: { a: "1" } })], ["src/x.ts", "x"]);
+  assert.deepEqual([off.calls.lists, off.calls.previews, off.steers.length], [0, 0, 0]);
+  const stopping = harness({ ...DEFAULT_AGENT_EXECUTION_REMINDERS, living_document: { enabled: false, appends: 1, min_bytes: 1 } });
+  stopping.seed("package.json", "{}");
+  stopping.stop();
+  await stopping.writes(["package.json", JSON.stringify({ dependencies: { a: "1" } })], ["lib/x.ts", "x"]);
+  assert.deepEqual([stopping.calls.lists, stopping.calls.previews, stopping.steers.length], [0, 0, 0]);
 });
 
 test("62-4B-1f: the run view shows a reminder by which one it is and its facts, and a repeat notice by what repeated, never by the model's wording", () => {

@@ -61,6 +61,19 @@ export function isAgentExecutionReminders(value: unknown): value is AgentExecuti
  * own record: the wording the model read is never read back.
  */
 export type AgentExecutionReminderFacts =
-  | { readonly kind: "living-document"; readonly path: string; readonly bytes: number; readonly appends: number };
+  | { readonly kind: "living-document"; readonly path: string; readonly bytes: number; readonly appends: number }
+  /** Modules are directories in the round's folder that hold a package manifest (`.` is the folder itself). */
+  | { readonly kind: "scope"; readonly step_modules: readonly string[]; readonly new_modules: readonly string[] }
+  | { readonly kind: "macro"; readonly changes: readonly AgentStructureChange[] };
+
+/**
+ * One change to the project's structure a turn made, read from a manifest it wrote: a manifest that did not exist before (a new
+ * package or module); a `package.json` whose dependency lists gained or lost names, with those added that name another package of
+ * the same workspace; any other edit of another kind of manifest.
+ */
+export type AgentStructureChange =
+  | { readonly path: string; readonly change: "new-module" }
+  | { readonly path: string; readonly change: "dependencies"; readonly added: readonly string[]; readonly removed: readonly string[]; readonly workspace: readonly string[] }
+  | { readonly path: string; readonly change: "manifest-edited" };
 
 export type AgentExecutionReminderKind = AgentExecutionReminderFacts["kind"];

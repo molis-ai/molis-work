@@ -69,7 +69,10 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
     edits += 1;
     dirty = true;
     // A retry and its progress describe the submitted values, never the draft after another edit.
-    clearTimeout(recheck);
+    if (recheck !== undefined) {
+      clearTimeout(recheck);
+      recheck = undefined;
+    }
     for (const node of root.querySelectorAll<HTMLElement>("[data-model-limited], [data-model-check-progress]")) node.hidden = true;
   };
   const showOptions = (row: HTMLElement, open: boolean) => {

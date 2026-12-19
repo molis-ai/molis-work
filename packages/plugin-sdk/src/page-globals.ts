@@ -319,7 +319,10 @@ export interface ComposerMentionPick extends ComposerPickItem { label: string }
 /**
  * One line above the box: what holds for the next send, with at most one way out (specs/coding-harness-optimization/batch12-design.md §2).
  * `readonly`: the next send changes nothing, and the box's outline takes the read-only colour; `info`: a plain line. The text is the
- * page's own words; the platform escapes it.
+ * page's own words; the platform escapes it. In the workbench's one-row input, a page whose only control is one select has the lock on
+ * that select for as long as the line is `readonly`; a line marked `lock` (as one with no `icon` is) and without an `action` then takes no
+ * line of its own, and its text is read with the box. So the select must be where this is changed, and the box's placeholder should say it
+ * too; a page with another lone select gives the line an `action`.
  */
 export interface ComposerNotice { text: string; tone: "readonly" | "info"; icon?: PluginIconName; action?: { label: string; run(): void };
   /** A lesser second way out beside `action` (「不带图发」 beside 「换成能看图的模型」), drawn quieter after it; only with an `action`. */

@@ -8,7 +8,7 @@ import { commitRound } from "./click-commit.js";
 import type { ClickRule } from "./click-types.js";
 import { continueRound, currentSelection, recoverAndContinue, startRound } from "./composer.js";
 import { refreshState } from "./configuration.js";
-import { shut } from "./composer-state.js";
+import { INTENT_BY_ROLE, shut } from "./composer-state.js";
 import { controls } from "./controls.js";
 import { renderGoalFace } from "./goals.js";
 import { renderMcp } from "./methods.js";
@@ -18,7 +18,6 @@ import { readCurrent } from "./read.js";
 import { api, sessionPath, status } from "./request.js";
 import { leaveSession } from "./select.js";
 
-const INTENT_BY_ROLE: Readonly<Record<string, string>> = { builder: "execute", writer: "edit", reader: "discuss", reviewer: "review", planner: "plan", coordinator: "collaborate" };
 
 async function rerunChecks(page: Page, target: HTMLButtonElement) {
   const { s } = page;

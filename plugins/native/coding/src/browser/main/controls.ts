@@ -1,6 +1,5 @@
-import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { shut, unread } from "./composer-state.js";
+import { promptOf, roundActive, shut, unread, wayNow } from "./composer-state.js";
 import type { Page } from "./page.js";
 import { status } from "./request.js";
 import { drawRulesLabel } from "./rules.js";
@@ -31,15 +30,16 @@ export async function openMaterials(page: Page) {
 export function drawComposer(page: Page) {
   const { readText, q, refs, root, s } = page, composer = refs.composer;
   if (!composer) return;
-  const active = Boolean(s.lastRun && !isTerminalOrReconcilingAgentPhase(s.lastRun.phase));
+  const active = roundActive(page);
   // A subtask's tab without its own input yet (being read, or not readable): nothing said then may go to the conversation instead.
   const subtask = root.dataset.codingShowing === "child";
   composer.hold(unread(page) ? readText("coding.composer.reading-session") : subtask ? readText("coding.records.subtask-unread") : s.sending && !s.composerSending ? readText("coding.composer.busy") : null);
   composer.setRunning(active);
   const title = s.state.sessions.find(item => item.session_id === s.current)?.title ?? "";
-  const drawn = JSON.stringify([s.current, s.sessionOnShow, s.record, title, active, s.lastRun?.phase, s.sending, s.intent, s.intents, refs.composerModels.summary(), s.lastRun?.frozen.instructions?.trusted, s.lastRun?.frozen.instructions?.files.length, counts(page), unread(page), s.workspaceId, s.state.models.length, s.state.workspaces?.length ?? 0, s.recovery, s.checkpointBusy]);
+  const drawn = JSON.stringify([s.current, s.sessionOnShow, s.record, title, active, s.lastRun?.phase, s.sending, wayNow(page), s.intents, refs.composerModels.summary(), s.lastRun?.frozen.instructions?.trusted, s.lastRun?.frozen.instructions?.files.length, counts(page), unread(page), s.workspaceId, s.state.models.length, s.state.workspaces?.length ?? 0, s.recovery, s.checkpointBusy]);
   if (drawn !== s.composerDrawn) {
     s.composerDrawn = drawn;
+    page.input.placeholder = promptOf(page);
     composer.refresh();
     refs.nextRound?.();
   }
@@ -77,7 +77,7 @@ function checkpointButtons(page: Page, active: boolean) {
 export function controls(page: Page) {
   const { lifetime } = page, { composerModels } = page.refs, { s } = page;
   if (!lifetime.alive) return;
-  const active = Boolean(s.lastRun && !isTerminalOrReconcilingAgentPhase(s.lastRun.phase));
+  const active = roundActive(page);
   composerModels.controls({ active, sending: s.sending || unread(page), run: s.lastRun });
   drawComposer(page);
   checkpointButtons(page, active);

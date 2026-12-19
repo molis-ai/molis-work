@@ -1,3 +1,4 @@
+import { iconMask } from "../icons.js";
 import { BAR_CIRCLE } from "./workspace-frame.js";
 
 /**
@@ -16,7 +17,10 @@ const BOX = `${IN} > .mw-composer__box`;
 const DOCK = ".mw-capsule";
 const ROWS = ":is(.assistant-context-strip, .assistant-next-row)";
 const REST = `${IN}[data-rest]`;
-const PHONE = `${BOX}:has(.mw-composer__to, .mw-btn-group, .work-item-pill:not([hidden]))`;
+/** Three rows where narrow; a page in front names who the words go to at its own top, so its input stays one line (the person's choice, 91-4). */
+const PHONE = `${BOX}:not([data-receiver="page"] *):has(.mw-composer__to, .mw-btn-group, .work-item-pill:not([hidden]))`;
+/** A page in front is who the words go to, and its one choice is the only one: that needs no 更多 to hold it. */
+const LONE = `[data-receiver="page"] ${IN}:has(.mw-composer__controls > .mw-select-picker:only-child)`;
 
 export const CAPSULE_COMPOSER_STYLES = `
   :is(${DOCK}, .work-line-slot) { --capsule-pad: 9px; --capsule-h: 38px; --capsule-gap: 8px; --bar-circle-size: var(--capsule-h); --capsule-radius: calc(var(--capsule-h) / 2); }
@@ -34,11 +38,16 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${DOCK} > .assistant-next-row .mw-ix-step:hover { background: var(--nav-press); color: var(--ink); }
   .assistant-composer { position: relative; }
   ${IN} { --composer-row: 1; width: 100%; }
+  /* A standing condition is a row of the capsule like the others: inside its round corners, its action a quiet word. */
+  ${IN} > .mw-composer__notice { flex-wrap: nowrap; margin: 0; padding: 9px 16px 0; }
+  ${IN} > .mw-composer__notice > .mw-composer__notice-text { flex: 1 1 0; }
+  ${IN} > .mw-composer__notice > .mw-btn { min-width: 0; margin: 0; padding: 0 2px; background: none; box-shadow: none; color: var(--accent); font-size: 12px; }
   ${BOX} {
     display: grid; grid-template-columns: var(--capsule-state) auto auto minmax(0, 1fr) auto var(--capsule-before-add, 0px) auto auto; align-items: center; align-content: end;
     box-sizing: border-box; min-height: calc(var(--capsule-h) + var(--capsule-pad) * 2); padding: var(--capsule-pad);
   }
-  ${BOX}:is(*, :focus-within, [data-dropping]) { border-radius: inherit; background: none; box-shadow: none; }
+  /* The outline is the capsule's, round its own corners: none of the box's, the read-only one included. */
+  ${IN}:is(*, [data-notice][data-state]) > .mw-composer__box:is(*, :focus-within, [data-dropping]) { border-radius: inherit; background: none; box-shadow: none; }
   ${BOX} :is(.mw-composer__foot, .mw-composer__start) { display: contents; }
   /* Rows, top to bottom: what the page adds, the words, the one status line, the foot. */
   ${BOX} > * { grid-column: 1 / -1; }
@@ -62,6 +71,20 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${IN} .mw-composer__more { display: block; grid-area: 7 / 5; margin: 0; }
   ${IN} .mw-composer__controls { position: absolute; z-index: 60; right: 0; bottom: calc(100% + 8px); display: none; flex-wrap: wrap; gap: 4px; max-width: 100%; margin: 0; padding: 6px; border-radius: 12px; background: var(--popover); box-shadow: var(--lift-3); animation: craft-rise-from-bar var(--dur-move) var(--ease-quint); }
   ${IN} .mw-composer__more:has(> [aria-expanded="true"]) + .mw-composer__controls { display: flex; }
+  /* One choice alone stands beside who the words go to, as quiet as a word; while the next send changes nothing it wears a lock
+     (the sentence that says so is read with the box and stands in it until something is written, so it takes no row of its own). */
+  ${LONE} .mw-composer__more { display: none; }
+  ${LONE} .mw-composer__controls { position: static; display: flex; grid-area: 7 / 3; margin-inline: 4px 0; padding: 0; background: none; box-shadow: none; animation: none;
+    > .mw-select-picker { min-width: 0; max-width: 12em; }
+    .mw-select-picker__trigger { gap: 5px; height: 28px; min-height: 28px; padding: 0 22px 0 7px; border-color: transparent; border-radius: var(--r-tag, 6px); background-color: transparent; background-position: right 6px center; background-size: 12px; box-shadow: none; color: var(--ink-soft); font-size: 13px;
+      > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      &:hover:not(:disabled) { border-color: transparent; background-color: var(--control-fill-hover); color: var(--ink); }
+    }
+  }
+  ${LONE}[data-rest] > .mw-composer__box { grid-template-columns: var(--capsule-state) auto auto minmax(96px, 1fr) auto var(--capsule-before-add, 0px) auto auto; }
+  ${LONE}[data-notice="readonly"] { > .mw-composer__notice:has(use[href="#icon-lock"]):not(:has(> .mw-btn)) { display: none; }
+    .mw-select-picker__trigger::before { content: ""; flex: none; width: 13px; height: 13px; background: currentColor; --lock: ${iconMask("lock")} center / contain no-repeat; -webkit-mask: var(--lock); mask: var(--lock); }
+  }
   ${IN} .mw-composer__start > .mw-compose__anchor { grid-area: 7 / 7; }
   /* The conversation key sits just before ＋, or before the actions when a child takes no attachments. */
   @supports (anchor-name: --x) {
@@ -105,6 +128,7 @@ export const CAPSULE_COMPOSER_STYLES = `
     ${REST} > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { height: 44px; max-height: 44px; }
     /* The receiver and its reset are two distinct touch targets. Neither may reach into the words. */
     ${IN} .mw-composer__to .mw-tag:has([data-composer-receiver]):has([data-tag-remove]) { min-width: calc(2 * var(--capsule-h)); }
+    ${LONE} .mw-composer__controls .mw-select-picker__trigger { height: 44px; min-height: 44px; }
     .assistant-composer > .assistant-answer { height: 44px; border-radius: 22px; }
   }
   /* Leave the whole line for a draft. The receiver and More sit together above the bottom row,
@@ -123,5 +147,22 @@ export const CAPSULE_COMPOSER_STYLES = `
     ${PHONE} .mw-composer__more { grid-area: 7 / 5; margin-block-end: var(--capsule-gap); }
     ${PHONE} .mw-composer__start > .mw-compose__anchor { grid-area: 8 / 3; }
     ${PHONE} .mw-composer__end { grid-area: 8 / 4 / 9 / -1; justify-content: flex-end; margin-inline: 0; }
+  }
+  /* While a turn runs the choice cannot change, and its stop and send need the room: what is left of it there is the lock. */
+  @container mw-composer (max-width: 600px) {
+    ${LONE}:has([data-composer-stop]):not([data-notice="readonly"]) .mw-composer__controls { display: none; }
+    ${LONE}:has([data-composer-stop]) .mw-composer__controls .mw-select-picker__trigger { gap: 0; padding-inline-end: 7px; background-image: none; font-size: 0; }
+  }
+  /* A phone's one line keeps its words: the scene's choices come once the person is in it. */
+  @media (max-width: 600px) { ${DOCK}[data-receiver="page"]:not(:focus-within) > ${REST} .mw-composer__more { display: none; } }
+  /* The narrowest keeps a place to press for the words, and the choice's name rather than its arrow. */
+  @media (max-width: 440px) {
+    ${LONE}[data-rest] > .mw-composer__box { grid-template-columns: var(--capsule-state) auto auto minmax(52px, 1fr) auto var(--capsule-before-add, 0px) auto auto; }
+    ${LONE}[data-rest] > .mw-composer__box > .mw-composer__text { padding-inline: 4px; }
+  }
+  @media (max-width: 360px) {
+    /* The keys sit closer, so the choice and the words keep a place to press. */
+    ${DOCK}[data-receiver="page"] { --capsule-gap: 2px; }
+    ${LONE}[data-rest] .mw-composer__controls .mw-select-picker__trigger { gap: 4px; padding-inline: 5px 0; background-image: none; }
   }
 `;

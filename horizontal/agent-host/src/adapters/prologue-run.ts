@@ -15,7 +15,7 @@ import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE
 import { ROUND_TEXT_READER, readTextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { resultSubmissionTool } from "./prologue-result-submission.js";
 import { roundTextReader } from "./prologue-text-reader.js";
-import { addMaterialBytes } from "./prologue-frozen.js";
+import { RUN_MATERIAL_BYTES, addMaterialBytes } from "./prologue-frozen.js";
 import { markDispatchRefusal } from "../inference.js";
 import { bindChildGateway } from "./prologue-child-setup.js";
 import { attachChildTail, childSetup, limitRolelessTools } from "./prologue-child-setup.js";
@@ -33,7 +33,7 @@ import { isTerminalAgentPhase, agentTextMaterialContent, type AgentFrozenStart }
 import { agentErrors } from "../errors.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 import { projectPeerNotice } from "./prologue-peer-notices.js";
-import { MANIFEST_BYTES, executionReminders, projectReminder, remindersOn, withoutQueuedReminders } from "./prologue-execution-reminders.js";
+import { executionReminders, projectReminder, remindersOn, withoutQueuedReminders } from "./prologue-execution-reminders.js";
 import { DEFAULT_AGENT_EXECUTION_REMINDERS, isAgentExecutionReminders } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
@@ -873,7 +873,8 @@ function roundReminders(deps: RunDeps, input: PrologueStartInput, switches: NonN
     },
     checkpointPaths: async ids => (await deps.effects.host.listCheckpoints({ rootRef: root.ref }))
       .filter(checkpoint => ids.includes(checkpoint.checkpointId)).flatMap(checkpoint => checkpoint.paths),
-    previewRewind: (checkpointId, contents) => deps.effects.host.previewRewind({ rootRef: root.ref, checkpointId, ...(contents ? { includeContents: true, maxBytes: MANIFEST_BYTES } : {}) }),
+    // A manifest's texts are previewed within the model-material buffer the Host already keeps (L5-16): never cut, refused over it.
+    previewRewind: (checkpointId, contents) => deps.effects.host.previewRewind({ rootRef: root.ref, checkpointId, ...(contents ? { includeContents: true, maxBytes: RUN_MATERIAL_BYTES.item } : {}) }),
     steer: (text, prompt, reminder) => active().steer(text, prompt, reminder),
     // Only "withdrawn" settles it: a note that went into a call the round never got the answer to is "already-applied" here, yet goes
     // back to the session's queue when the round ends, as does one the ended round no longer holds ("not-found").

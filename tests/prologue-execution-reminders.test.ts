@@ -203,6 +203,15 @@ test("62-4B-1f: taking up another step starts its scope from what the board reco
   assert.equal(steers.length, 1);
 });
 
+test("62-4B-1f: a file written three times in one turn is this turn's write, not the step's earlier scope", async () => {
+  const { steers, writes, at } = workspace("scope");
+  const [earlier] = await writes(["packages/b/src/index.ts", "export const b = 1;\n"]);
+  // The board's receipts for the step already hold all three of this turn's writes, the middle one included.
+  at.step = { key: "board:cell:1", checkpoints: [earlier!, "cp-2", "cp-3", "cp-4"] };
+  await writes(["packages/a/src/index.ts", "one\n"], ["packages/a/src/index.ts", "two\n"], ["packages/a/src/index.ts", "three\n"]);
+  assert.deepEqual(steers.map(one => one.reminder), [{ kind: "scope", step_modules: ["packages/b"], new_modules: ["packages/a"] }]);
+});
+
 test("62-4B-1f: a turn that changes the project's structure is told once: a new manifest of any kind, dependency names a package.json gained or lost, those pointing at the workspace marked by their own version", async () => {
   const { steers, writes } = workspace("macro");
   await writes(["packages/a/package.json", JSON.stringify({ name: "@x/a", scripts: { test: "node --test" }, dependencies: { old: "1.0.0" } }, null, 2)]);

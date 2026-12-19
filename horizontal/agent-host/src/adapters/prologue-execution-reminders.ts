@@ -39,7 +39,9 @@ export interface ReminderPorts {
   checkpointPaths(ids: readonly string[]): Promise<readonly string[]>;
   /**
    * What rewinding to a checkpoint would restore, as the Host previews it: each file's digest now and before and, asked for `contents`,
-   * both texts whole. The runtime refuses a preview with contents whose texts are over `MANIFEST_BYTES` together; it never cuts them.
+   * both texts whole. The texts stay within the Host's model-material buffer (`RUN_MATERIAL_BYTES.item`, a protective whole-buffer
+   * bound of the `L5-16` kind): the runtime builds the JSON of both sides' texts in memory and refuses the preview over it
+   * (`WORKSPACE_TOO_LARGE`); it never cuts them. Such a manifest is judged only on whether it existed before.
    */
   previewRewind(checkpointId: string, contents: boolean): Promise<RewindPreview>;
   /** The Host's note at the tail of the round's conversation; answers the id the round took it under. */
@@ -57,13 +59,6 @@ export interface RewindPreview {
 type TurnChanges = Extract<PrologueEvent, { type: "turn-changes" }>;
 type Change = TurnChanges["changes"][number];
 
-/**
- * A protective read bound of the `L5-16` kind (whole-buffer parse, `docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md` §4): the runtime
- * builds the JSON of both sides' texts of a previewed manifest in memory, and refuses the preview (`WORKSPACE_TOO_LARGE`) when that
- * JSON is over this many bytes. Nothing is ever cut: such a manifest is judged only on whether it existed before, and its
- * dependencies are not compared, so no reminder claims a comparison it did not make.
- */
-export const MANIFEST_BYTES = 1024 * 1024;
 /**
  * The files whose presence makes a directory a package or module. A list of file formats, not of words (decision 90 counts file
  * names as format), as `automation-recommender/scan.ts` keeps its own; the nearest directory holding one is a written path's module.
@@ -207,8 +202,8 @@ export function executionReminders(ports: ReminderPorts) {
   };
 
   /** A turn that wrote outside the modules its step had kept to so far is told once; each new module joins the step's scope. */
-  const scope = async (files: readonly TurnFile[]) => {
-    const at = await stepScope(new Set(files.flatMap(file => [file.first.checkpointId, file.last.checkpointId])));
+  const scope = async (files: readonly TurnFile[], turn: ReadonlySet<string>) => {
+    const at = await stepScope(turn);
     const wrote = await modulesOf(files.map(file => file.path));
     const kept = sorted(at.modules), outside = sorted([...wrote].filter(module => !at.modules.has(module)));
     for (const module of wrote) at.modules.add(module);
@@ -222,7 +217,8 @@ export function executionReminders(ports: ReminderPorts) {
    * What a manifest the turn wrote changed in the project's structure: the Host's preview of rewinding to the turn's first write of it
    * gives the file as it was before the turn; the disk must still hold what the turn's last write left. A manifest that did not exist
    * is a new package or module; a `package.json`, parsed as JSON on both sides, says which dependency names it gained or lost. Any
-   * other edit, a manifest of another kind, or a `package.json` too long to read whole or not valid JSON, says nothing.
+   * other edit, a manifest of another kind, or a `package.json` too long to preview with its texts (never cut: see `previewRewind`) or not valid JSON, says nothing,
+   * so no reminder claims a comparison it did not make.
    */
   const structureOf = async (file: TurnFile): Promise<AgentStructureChange | undefined> => {
     current();
@@ -264,7 +260,8 @@ export function executionReminders(ports: ReminderPorts) {
     for (const file of files) if (MANIFESTS.has(nameOf(file.path))) listings.delete(parentOf(file.path));
     // Each file once, on what the turn left in it; each reminder apart from the others.
     if (ports.switches.living_document.enabled) for (const file of files) await apart(() => livingDocument(file.last));
-    if (ports.switches.scope) await apart(() => scope(files));
+    // Every write of this turn is left out of the step's earlier scope, however many times it wrote one file.
+    if (ports.switches.scope) await apart(() => scope(files, new Set(event.changes.map(change => change.checkpointId))));
     if (ports.switches.macro) await apart(() => macro(files));
   };
 

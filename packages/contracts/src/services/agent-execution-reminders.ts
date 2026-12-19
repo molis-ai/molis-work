@@ -8,8 +8,9 @@
  * - `macro`: a turn changed the project's structure: a new package or module, or the dependency names a `package.json` lists.
  * - `repeat_notice`: the runtime's own note on repeated failures or text (`config.agent.repeatNotice`). The platform adds no second
  *   one; this switch is the runtime's setting, fixed when the Home starts its runtime, so a change takes effect at the next start.
- * - `living_document`: a file the round keeps growing only by appending (its earlier bytes unchanged) for `appends` writes in a row,
- *   and at least `min_bytes` long, is pointed out once; the count starts again after that or after any other kind of write.
+ * - `living_document`: a file the round keeps growing only by appending (its earlier bytes unchanged) on `appends` turns in a row (a
+ *   turn that writes it several times counts once, by what it left), and at least `min_bytes` long, is pointed out once; the count
+ *   starts again after that or after a turn that left it any other way.
  *
  * One setting for every Agent of the person's Home, read once when a round starts and recorded with the round
  * (`AgentFrozenStart.execution_reminders`).

@@ -225,7 +225,8 @@ const ids = { type: "array", items: entryId } as const;
 const mcpRef = { server: entryId, configuration_version: { type: "integer", minimum: 0 }, server_label: string } as const;
 /** What a plugin starts a round with: no owner and no role, the Host adds both (§9.3②). */
 /** The person's picks for a round, by exact reference (`AgentPickedMaterial`). */
-const pickedMaterials = { type: "array", maxItems: AGENT_PICKED_MATERIALS_MAX, items: { type: "object", required: ["ref", "title"], properties: { ref: MATERIAL_REF_SCHEMA, title: string } } } as const;
+const pickedMaterials = { type: "array", maxItems: AGENT_PICKED_MATERIALS_MAX, items: { type: "object", required: ["ref", "title"], properties: { ref: MATERIAL_REF_SCHEMA, title: string,
+  changed: { enum: [...AGENT_PICK_CHANGED_POLICIES] } } } } as const;
 const startInput = { type: "object", required: ["session", "task", "role_id"], properties: {
   original_input: { type: "object", required: ["input_id", "text", "written_by", "occurred_at"], properties: {
     input_id: entryId, text: string, written_by: { enum: ["person", "host"] }, occurred_at: string } },

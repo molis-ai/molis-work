@@ -146,11 +146,18 @@ export interface AgentImageMaterial {
 
 /**
  * A piece the person picked for a round in the shared picker (materials-ui-contract §2): its exact reference and the title they saw it
- * by. Only the reference is read; a title is never the material.
+ * by. Only the reference is read; a title is never the material. A file of the project's folders may name whole lines of it
+ * (`range.line`, `range.length`) or one definition in it (`range.anchor`, its name, at `range.line`); a folder of them
+ * (`WORKSPACE_FOLDER_SUBJECT_KIND`) is read as its listing.
  */
 export interface AgentPickedMaterial {
   ref: MaterialRef;
   title: string;
+  /**
+   * What the round does with this pick when its file changed since it was picked, over the request's own (`materials_changed`): a pick
+   * the person named as the file as it is when they send is `read-latest`.
+   */
+  changed?: AgentPickChangedPolicy;
 }
 
 /** The most pieces one round takes from the person's picks. */
@@ -767,7 +774,7 @@ interface AgentStartInputFields extends MaterialNotices {
   materials?: AgentPickedMaterial[];
   /** Where the read picks go in `text_materials`: before its entry at this index (absent: before all of them). */
   materials_at?: number;
-  /** What the caller does with a live pick whose file changed since it was picked (absent: `refuse`). */
+  /** What the caller does with a live pick whose file changed since it was picked (absent: `refuse`), unless the pick says its own (`changed`). */
   materials_changed?: AgentPickChangedPolicy;
   /** Images for the model to see in this Run; refused when the selected model is marked as not seeing images. */
   image_materials?: AgentImageMaterial[];

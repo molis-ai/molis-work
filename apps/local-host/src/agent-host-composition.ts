@@ -35,6 +35,7 @@ import { projectGuidanceEntries } from "./project-guidance-actions.js";
 import { capability, type CallPrincipal, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, actionErrorFromAvailability, bindActionClient, LOCAL_PERSON_ACTOR_ID, exactActionView, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type BoundActionClient, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 
 import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
@@ -700,10 +701,12 @@ async function holdCommandWorkspace(host: MolisWorkLocalHost, project: string, i
 
 /**
  * The reads of a round's picks (`AgentStartAuthority.materialReaders`), with the starting plugin's own call: the actions and inputs the
- * plugin would use itself, so a pick it could not read itself is not read for it.
+ * plugin would use itself, so a pick it could not read itself is not read for it. A picked definition is found through the same
+ * read-only symbols action the plugin's own picker lists them with (`workspace:read`; S-code-intelligence).
  */
 function pluginMaterialReaders(actions: BoundActionClient, signal: AbortSignal | undefined): AgentMaterialReaders {
-  return { materials: input => actions.invoke(materialsActions.read, input), knowledge: input => actions.invoke(knowledgeActions.read, input), ...(signal ? { signal } : {}) };
+  return { materials: input => actions.invoke(materialsActions.read, input), knowledge: input => actions.invoke(knowledgeActions.read, input),
+    symbols: input => actions.invoke(workspaceReadActions.symbols, input), ...(signal ? { signal } : {}) };
 }
 
 /** One round's reads of the shared catalog: what it may freeze, and the Skills its role works with. */

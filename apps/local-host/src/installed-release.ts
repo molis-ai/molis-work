@@ -87,7 +87,7 @@ export type InstalledPackageRepair = { plugin_id: string; expected_installation:
 
 /** A package with unfinished Host cleanup or an executor that still owns folders marked for deletion. */
 export const isPendingUninstall = (record: PluginInstanceRecord): boolean =>
-  hasStoredPackage(record) && record.state === 'uninstalled'
+  hasPackage(record) && record.state === 'uninstalled'
     && (record.last_error_code === UNINSTALL_PENDING || (!record.retain_private_data && record.holds_owner_files === true));
 
 export function sameInstalledRelease(expected: InstalledEdition, actual: InstalledEdition | null | undefined): boolean {

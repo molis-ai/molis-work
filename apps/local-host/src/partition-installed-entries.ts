@@ -10,16 +10,15 @@ import { installedLocalAccess } from "./installed-local-access.js";
 import { hasPackage, isAvailableInstallState } from "./installed-release.js";
 import type { PartitionPluginEntry } from "./plugin-platform.js";
 import { installedPackage } from "./plugin-package-store.js";
-import { isPreinstalledRecord, isWithdrawnRecord } from "./preinstalled-packages.js";
+import { isWithdrawnRecord } from "./preinstalled-packages.js";
 
 /**
- * An installation every partition runs an entry for: one with a package that is not uninstalled. A package the release preinstalls keeps its
- * entry while its Home row is off or quarantined, as every plugin the partitions run did before it came from the list: the partition's
- * supervisor holds it stopped and is where it is enabled, restarted or released again. A person's package off or quarantined has none: the
- * installed-package host brings it back (R8, C-09).
+ * An installation every partition runs an entry for, the one rule for every plugin (129-6 ⑤a): one with a package whose Home row is
+ * available. One off, quarantined or uninstalled has none: the installed-package host brings it back off, where it is enabled, restarted
+ * or released again (R8, C-09).
  */
 const isPartitionInstallation = (record: PluginInstanceRecord): record is PluginInstanceRecord & { readonly package_digest: string } =>
-  hasPackage(record) && (isPreinstalledRecord(record) ? record.state !== "uninstalled" : isAvailableInstallState(record));
+  hasPackage(record) && isAvailableInstallState(record);
 
 /**
  * The plugins of `home` whose lifecycle each partition keeps, read from its install rows alone, without building an entry: every installation

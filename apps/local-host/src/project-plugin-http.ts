@@ -26,7 +26,7 @@ import { captureWebSessionAuthority, shellPageRead } from "./web-sessions.js";
 import { directoryWordResolver } from "./ui-text-provider.js";
 import type { InstalledPluginHostOptions } from "./installed-plugin-host.js";
 import { ensureProjectInstalledPlugins } from "./project-plugin-ports.js";
-import type { InstalledRelease } from "./installed-release.js";
+import { hasStoredPackage, type InstalledRelease } from "./installed-release.js";
 import { installedRepairStage } from "./installed-stage-section.js";
 import { assertStageInstallation, FRAME_PARAM, FRAME_VALUE, installedStageIdentity, installedStageReleaseMatches, requestedStageInstallation } from "./installed-stage-identity.js";
 import { pluginFrameDeclarations, stageDataAction } from "@molis-ai/molis-work-app-workbench";
@@ -199,7 +199,8 @@ export async function installedPluginEntries(options: InstalledPluginHttpOptions
   const home = options.homeDirectory;
   const installed = await ensureProjectInstalledPlugins({ ...options, homeDirectory: home }), prefix = options.routePrefix ?? "";
   const catalog = projectPluginCatalog(home);
-  return installed.records().flatMap((item): InstalledPluginEntry[] => {
+  // The installed-package host owns every installation with a package (129-6 ⑤a); its pages are still the ones kept in the Home until ④a.
+  return installed.records().filter(hasStoredPackage).flatMap((item): InstalledPluginEntry[] => {
     const damaged = installed.recovery.damaged(item);
     const repair = damaged && installedRepairStage(damaged, "project", prefix);
     if (repair) return [repair];
@@ -239,7 +240,8 @@ async function serveInstalledClient(request: IncomingMessage, response: ServerRe
   const missing = () => { response.writeHead(404, { "cache-control": "no-store", vary: "Origin" }); response.end(); return true; };
   if (!codeClientRequest(request.headers) || !options.homeDirectory) return missing();
   const installed = await ensureProjectInstalledPlugins({ ...options, homeDirectory: options.homeDirectory });
-  const record = installed.records().find(item => item.plugin_id === pluginId);
+  // A package kept in the Home only (`hasStoredPackage`): a preinstalled page keeps its own path until ④a.
+  const record = installed.records().find(item => item.plugin_id === pluginId && hasStoredPackage(item));
   if (!record || record.state !== "running") return missing();
   const release = installed.releaseFor(pluginId);
   if (!installedStageReleaseMatches(record, release, installed.platformFor(pluginId).supervisor.manifest(pluginId))) return missing();
@@ -289,7 +291,8 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     if (expected?.scope === "home") throw new ActionError("actions.provider_changed", "Stage installation changed", { text_key: "workbench.project.error.plugin-changed" });
     const installed = await ensureProjectInstalledPlugins({ ...options, homeDirectory: options.homeDirectory });
     assertCurrent();
-    const current = () => installed.records().find(item => item.plugin_id === pluginId);
+    // A package kept in the Home only (`hasStoredPackage`): a preinstalled page keeps its own path until ④a.
+    const current = () => installed.records().find(item => item.plugin_id === pluginId && hasStoredPackage(item));
     const record = current();
     if (expected) assertStageInstallation("project", record, expected);
     if (!record) return false;

@@ -49,7 +49,7 @@ export const lingguangManifest: PluginManifest = {
   ],
   artifacts: { produces: [sparkPublication.produces], consumes: [] },
   push: { kinds: [sparkPublication.push] },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "lingguang" },
+  ui: { style_features: ["list-stage"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "lingguang" },
     help: {
       default_topic: "page",
       topics: [{

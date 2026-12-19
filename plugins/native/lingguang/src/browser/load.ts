@@ -66,7 +66,6 @@ export function installLoad(page: LingguangPage): void {
       const { spark } = await request<{ spark: Spark }>("GET", api + "/" + encodeURIComponent(id), undefined, signal || undefined);
       if (!current()) return false;
       if (spark.id !== id || spark.status !== "inbox") return missing();
-      s.picks = new Set([id]);
       page.fillEditor(spark);
       page.renderList();
       return true;
@@ -113,8 +112,7 @@ export function installLoad(page: LingguangPage): void {
     s.nextCursor = cursor;
     if (moreButton) moreButton.hidden = cursor === null;
     s.records = records;
-    s.picks = new Set([...s.picks].filter((id) => s.records.some((item) => item.id === id)));
-    if (s.selected && el.saveStatus.dataset.mwState === "saved" && !s.records.some((item) => item.id === s.selected?.id)) page.closeWorkspace();
+    if (s.selected && s.saveState === "saved" && !s.records.some((item) => item.id === s.selected?.id)) page.closeWorkspace();
     page.renderList();
     if (s.selected) {
       const open = s.selected, next = s.records.find((item) => item.id === open.id);

@@ -2,115 +2,108 @@ import { LINGGUANG_PLUGIN_ID } from "./contract.js";
 export const LINGGUANG_STYLES = `
   [data-work-surface="${LINGGUANG_PLUGIN_ID}"] { --plugin-tint: var(--ink-soft); }
   .lingguang-stage-chrome { pointer-events: auto; }
-  .lingguang-selection-bar {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; max-width: 100%;
-  }
-  .lingguang-selection-bar span {
-    margin: 0 4px 0 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap;
-  }
-  .lingguang-selection-bar .mw-btn { flex: none; width: auto; }
-  .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }
-  [data-lingguang="directory"] [data-lingguang-rows] { max-width: 40rem; }
-  [data-lingguang="directory"] [data-lingguang-rows] [role="option"]:focus-visible {
-    outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, 1px);
-  }
-  body.immersive-workbench .plugin-stage-shell:not([data-expanded="true"]) [data-lingguang="directory"] .mw-stage-entry {
-    width: 100%;
-    grid-template-columns: minmax(0, 1.2fr) 4.75rem minmax(0, 1fr) max-content;
-  }
-  /* A note reads as a page: one centred writing column, a document title and body text at reading size.
-     The fields keep their hover wash and the shared focus ring, so where you type is never in doubt. */
-  .lingguang-editor {
-    display: flex; flex-direction: column; gap: 8px;
-    flex: 1; min-height: 0; max-width: none; padding: 24px max(24px, calc((100% - 46rem) / 2)) 32px; overflow: auto;
-  }
-  .lingguang-editor .mw-input {
-    margin-inline: -12px; padding: 8px 12px; border-color: transparent; background: transparent; box-shadow: none;
-    font-size: 24px; font-weight: var(--weight-title, 600); letter-spacing: -.025em; line-height: 1.35;
-  }
-  .lingguang-editor .mw-textarea {
-    flex: 1; min-height: 12rem; resize: vertical; margin-inline: -12px; padding: 12px; border-color: transparent; background: transparent; box-shadow: none;
-    font-size: 15px; line-height: 1.85; color: var(--ink);
-  }
-  .lingguang-editor :is(.mw-input, .mw-textarea):hover:not(:focus) { background: var(--nav-hover); }
-  .lingguang-chat {
-    display: flex; flex-direction: column; gap: 16px;
-    flex: 1; min-height: 0; width: min(40rem, 100%);
-    padding: 4px 24px 24px; overflow: hidden;
-  }
-  .lingguang-context {
-    display: flex; flex-direction: column; gap: 12px; flex: none;
-    padding: 0 0 4px;
-  }
-  .lingguang-context article {
-    display: flex; flex-direction: column; gap: 4px;
-    padding: 0 0 12px; border-bottom: 1px solid var(--line);
-  }
-  .lingguang-context article:last-child { border-bottom: 0; padding-bottom: 0; }
-  .lingguang-context strong, .lingguang-message strong {
-    font-size: 11px; font-weight: var(--weight-control, 500); color: var(--faint);
-  }
-  .lingguang-context p, .lingguang-message p {
-    margin: 0; font-size: 13px; line-height: 1.65; color: var(--ink);
-    overflow-wrap: anywhere; white-space: pre-wrap;
-  }
-  .lingguang-context strong { font-size: 13px; color: var(--ink); }
-  [data-lingguang-messages] {
-    flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain;
-    display: flex; flex-direction: column; gap: 16px; padding: 4px 0 8px;
-  }
-  .lingguang-message { display: flex; flex-direction: column; gap: 4px; }
-  .lingguang-message .lingguang-reply-note { display: flex; align-items: baseline; gap: 8px; margin: 0; color: var(--ink-soft); font-size: 12px; }
-  .lingguang-reply-note::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); transform: translateY(-1px); }
-  .lingguang-message.is-draft strong { color: var(--muted); }
-  .lingguang-message.is-draft p { color: var(--muted); white-space: pre-wrap; }
-  .lingguang-chat-form {
-    display: flex; flex-direction: column; gap: 8px; flex: none;
-  }
-  .lingguang-chat-form .mw-btn { flex: none; width: auto; align-self: flex-end; }
-  .lingguang-chat-actions { display: flex; justify-content: flex-end; gap: 8px; }
-  .lingguang-note {
-    position: absolute; left: 50%; bottom: 28px; z-index: 6;
-    margin: 0; padding: 8px 16px; border-radius: 8px;
-    background: var(--action); color: var(--action-ink);
-    font-size: 12px; transform: translateX(-50%);
-    max-width: min(420px, calc(100% - 32px)); text-align: center;
-  }
-  .lingguang-note.is-error { background: var(--red); color: var(--paper); }
-  .lingguang-note .mw-btn--link { color: inherit; text-decoration: underline; min-height: 0; padding: 0; }
-  dialog.mw-dialog.creative-confirm { width: min(360px, calc(100vw - 32px)); }
-  .creative-confirm-form { display: flex; flex-direction: column; gap: 16px; padding: 16px 24px 16px; }
-  .creative-confirm-form p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink); }
-  .creative-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
-  .lingguang-dispatch-candidates {
-    display: flex; flex-wrap: wrap; gap: 8px;
-    margin: 0; padding: 0; list-style: none;
-  }
-  .lingguang-dispatch-candidates li {
-    padding: 4px 8px; border-radius: 5px;
-    background: color-mix(in srgb, var(--ink) 11%, transparent);
-    color: var(--ink-soft); font-size: 11px;
-  }
-  body.immersive-workbench .plugin-stage-workspace > .lingguang-editor,
-  body.immersive-workbench .plugin-stage-workspace > .lingguang-chat { flex: 1; min-height: 0; }
-  @media (max-width: 760px) {
-    .lingguang-editor .mw-textarea,
-    .lingguang-chat-form .mw-textarea { font-size: 16px; }
-    .lingguang-editor .mw-input { font-size: 20px; }
-    .lingguang-selection-bar .mw-btn, .lingguang-chat-form .mw-btn,
-    .plugin-stage-detail-bar .mw-btn { min-height: 44px; }
-  }
-
   .lingguang-placement-line { margin: 2px 0 10px; }
   [data-lingguang-empty]:not([hidden]) ~ .lingguang-placement-line { display: none; }
+  .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }
 
-  /* The detail bar reads as three groups: where to keep it, how to think on, and the quiet ways out. */
-  [data-lingguang-stage-workspace] > .plugin-stage-detail-bar { min-width: 0; max-width: 100%; overflow-x: auto; }
-  .lingguang-bar-group { display: inline-flex; align-items: center; gap: 4px; }
-  .lingguang-bar-group + .lingguang-bar-group { margin-left: 4px; padding-left: 8px; border-left: 1px solid var(--line); }
-  .lingguang-bar-group--quiet { margin-left: auto; }
-  .lingguang-link-field { display: grid; gap: 6px; font-size: 13px; width: min(420px, 80vw); }
-  .lingguang-reading-progress { width: 100%; accent-color: var(--accent); }
-  [data-lingguang-save-status] { color: var(--muted); font-size: 12px; &[data-failed=true] { color: var(--red); } }
-  @media (max-width: 600px) { [data-lingguang-save-status] { order: 2; flex-basis: 100%; } }
+  /* The list: what it is, how it begins, where it went and when, under each other from spark to spark. */
+  [data-lingguang-rows] [role="option"] {
+    &:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, 1px); }
+    &[aria-selected="true"] { background: var(--nav-active); }
+  }
+  @container plugin-stage (min-width: 761px) {
+    body.immersive-workbench .plugin-stage-shell:not([data-expanded="true"]) [data-lingguang-rows] .mw-stage-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 9rem 4.5rem; }
+    [data-lingguang-rows] .mw-stage-entry { .mw-entry-status { grid-column: 3; grid-row: 1; justify-self: start; } .plugin-stage-meta { grid-column: 4; grid-row: 1; justify-self: end; } }
+  }
+  [data-lingguang="directory"] > .mw-selection-bar { max-inline-size: 36rem; margin-inline: auto; margin-block-start: 16px; }
+
+  /* A note that stays until it is answered has its own line at the foot of the page: it never lies over what is being written. */
+  .lingguang-note { margin: 0; padding: 8px 24px 12px; font-size: 12px; line-height: 1.6; text-align: center; color: var(--muted); overflow-wrap: anywhere; &.is-error { color: var(--red); } }
+  body.immersive-workbench .plugin-stage-shell:has(> .lingguang-note:not([hidden])) {
+    display: flex; flex-direction: column;
+    > :is(.plugin-stage-list, .plugin-stage-workspace):not([hidden]) { position: relative; inset: auto; flex: 1; min-height: 0; height: auto; }
+    > .lingguang-note { flex: none; }
+  }
+
+  [data-lingguang-stage-workspace] > .plugin-stage-detail-bar { position: relative; min-width: 0; max-width: 100%; flex-wrap: wrap; }
+  .plugin-stage-detail-bar [data-lingguang-save-status] { flex: none; white-space: nowrap; .mw-btn--link { min-height: 0; margin-inline-start: 6px; padding: 0; } }
+  .lingguang-views { flex: none; }
+  [data-lingguang-stage-workspace] .plugin-stage-more > summary > svg { width: 14px; height: 14px; }
+
+  /* Writing, talking and handing over share one reading column: going from one to the other never moves its edge. */
+  .lingguang-editor, .lingguang-talk, .lingguang-chat-form, .lingguang-ask { --lingguang-edge: max(24px, calc((100% - 46rem) / 2)); }
+  .lingguang-hint { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
+  .lingguang-ask {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; flex: none; padding: 8px var(--lingguang-edge) 12px;
+    > .lingguang-hint { grid-column: 1 / -1; }
+  }
+
+  .lingguang-editor { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; padding: 24px var(--lingguang-edge) 48px; overflow: auto; overscroll-behavior: contain; }
+  .lingguang-editor :is(.mw-input, .mw-textarea) {
+    flex: none; width: calc(100% + 24px); margin-inline: -12px;
+    /* Written straight onto the page; the field's own edge shows while it is being written in. */
+    &:not(:focus) { border-color: transparent; background-color: transparent; box-shadow: none; }
+  }
+  .lingguang-editor .mw-input:hover:not(:focus) { background-color: var(--nav-hover); }
+  .lingguang-editor .mw-input { height: auto; padding: 8px 12px; font-size: 24px; font-weight: var(--weight-title, 600); letter-spacing: -.025em; line-height: 1.35; }
+  .lingguang-editor .mw-textarea { flex: 1 0 auto; min-height: 12rem; max-height: none; padding: 12px; overflow: hidden; font-size: 15px; line-height: 1.85; color: var(--ink); }
+
+  .lingguang-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .lingguang-talk { display: flex; flex-direction: column; gap: 24px; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 24px var(--lingguang-edge); }
+  .lingguang-context {
+    display: grid; gap: 12px; padding: 16px; border-radius: var(--r-card); background: var(--surface-soft);
+    &:empty { display: none; }
+    article { display: grid; gap: 4px; }
+    strong { font-size: 13px; font-weight: var(--weight-control, 500); color: var(--ink); }
+  }
+  .lingguang-context p, .lingguang-message p { margin: 0; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .lingguang-context p { color: var(--ink-soft); &:empty { display: none; } }
+  [data-lingguang-messages] { display: flex; flex-direction: column; gap: 24px; &:empty { display: none; } }
+  /* Nothing said yet: a word on where to begin, right above the line to write on. */
+  .lingguang-talk-start { margin-block-start: auto; [data-lingguang-messages]:not(:empty) + & { display: none; } }
+  .lingguang-message {
+    display: grid; justify-items: start; gap: 4px;
+    > strong { font-size: 12px; font-weight: 400; color: var(--muted); }
+    > p { color: var(--ink); font-size: 15px; }
+    /* What the person said stands at their side of the page. */
+    &[data-role="user"] { justify-items: end; > p { max-inline-size: 85%; padding: 8px 12px; border-radius: var(--r-card); background: var(--surface-soft); } }
+    &.is-draft > p { color: var(--ink-soft); }
+  }
+  .lingguang-message .lingguang-reply-note {
+    display: flex; align-items: baseline; gap: 8px; color: var(--ink-soft); font-size: 12px;
+    &::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); transform: translateY(-1px); }
+  }
+  .lingguang-chat-form {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; flex: none; padding: 8px var(--lingguang-edge) 24px;
+    .mw-textarea { min-height: 36px; --fit-max: 200px; padding-block: 7px; line-height: 20px; }
+    .mw-btn { min-height: 36px; }
+  }
+
+  dialog.mw-dialog.creative-confirm { width: min(400px, calc(100vw - 32px)); }
+  .creative-confirm-form { display: flex; flex-direction: column; gap: 16px; padding: 16px 24px 16px; }
+  .creative-confirm-form p:not(.lingguang-hint) { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
+  .creative-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .lingguang-reading { display: flex; align-items: center; gap: 8px; .mw-spinner { flex: none; } }
+  .lingguang-link-field { display: grid; gap: 8px; font-size: 12px; color: var(--muted); }
+
+  /* What is open and its menu on the first line; the two views and what to do with it on the second. */
+  @container plugin-stage (max-width: 679px) {
+    [data-lingguang-stage-workspace] > .plugin-stage-detail-bar {
+      > .plugin-stage-about { flex-basis: calc(100% - 104px); }
+      > .plugin-stage-more:not([data-lingguang-keep-group]) { order: 1; }
+      > .lingguang-views { order: 2; margin-left: 0; }
+      > [data-lingguang-ask-toggle] { order: 3; margin-left: auto; }
+      > [data-lingguang-keep-group] { order: 4; }
+    }
+  }
+  @container plugin-stage (max-width: 420px) {
+    .plugin-stage-detail-bar > [data-lingguang-ask-toggle] > span, .plugin-stage-detail-bar > [data-lingguang-keep-group] > summary > svg { display: none; }
+  }
+  @container plugin-stage (max-width: 760px) {
+    .lingguang-editor, .lingguang-talk, .lingguang-chat-form, .lingguang-ask { --lingguang-edge: 16px; }
+    .lingguang-editor .mw-input { font-size: 20px; }
+    .lingguang-editor .mw-textarea, .lingguang-chat-form .mw-textarea, .lingguang-ask .mw-input { font-size: 16px; }
+    .lingguang-chat-form { .mw-textarea { min-height: 44px; padding-block: 11px; } .mw-btn { min-height: 44px; } }
+    .lingguang-ask { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); > .mw-input { grid-column: 1 / -1; } }
+  }
 `;

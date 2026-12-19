@@ -209,6 +209,7 @@ function releaseDirectoryWords(release: InstalledRelease) {
 
 function installedPluginPage(input: {
   home: string; actorId: string; projectId: string | null; prefix: string; release: InstalledRelease;
+  accountRegistration?: boolean;
   running(): PluginInstanceRecord | undefined; scope: "home" | "project";
   selection?: ReturnType<typeof installedPageSelection>;
 }) {
@@ -216,7 +217,8 @@ function installedPluginPage(input: {
   const unavailable = () => new ActionError("actions.provider_changed", "Installed plugin version changed", { text_key: "workbench.project.error.plugin-changed" });
   if (!record || record.state !== "running" || record.plugin_id !== release.pluginId || record.package_digest !== release.digest) throw unavailable();
   const { install_id, installation_generation, manifest_digest } = record;
-  const authorization = pluginPagesFor(input.home).open(release.pluginId, projectId, input.actorId, undefined, input.selection ?? {
+  const pages = pluginPagesFor(input.home);
+  const authorization = pages.open(release.pluginId, projectId, input.actorId, undefined, input.selection ?? {
     install_id, installation_generation, project_id: input.scope === "home" ? null : projectId,
     assertCurrent() {
       const current = input.running();
@@ -224,11 +226,20 @@ function installedPluginPage(input: {
         || current.installation_generation !== installation_generation || current.manifest_digest !== manifest_digest) throw unavailable();
     },
   });
+  const files = new Map<string, () => Buffer | null>();
   const address = (file: PageFile) => {
     const sha = PAGE_FILES[file].sha(release);
-    return sha && prefix + "/plugins/" + release.pluginId + "/" + file + "?v=" + sha + "&k=" + PAGE_FILES[file].key(release.pluginId, sha);
+    if (!sha) return undefined;
+    const key = PAGE_FILES[file].key(release.pluginId, sha);
+    const path = prefix + "/plugins/" + release.pluginId + "/" + file + "?v=" + sha + "&k=" + key;
+    if (!input.accountRegistration) return path;
+    // This random address is scoped to this one file. Never put the page ID or the session proof in the frame.
+    const issued = path + "&r=" + randomBytes(24).toString("hex");
+    files.set(issued, () => installedPageFile(release, file, { version: sha, key }));
+    return issued;
   };
   const client = address(PLUGIN_PACKAGE_FILES.client), style = address(PLUGIN_PACKAGE_FILES.style);
+  if (files.size) pages.bindFrameFiles(authorization.page_id, files);
   const page = {
     mode: "code",
     plugin_id: release.pluginId,
@@ -287,6 +298,23 @@ function recoveryHtml(error: string): string {
     + escapeHtml(error) + '</p><p>' + escapeHtml(uiText.text("workbench.installed-plugin.recovery-hint")) + '</p></main>';
 }
 
+/** Serve only an already-issued frame file in the active account. Never open a project or forward a cookie-less request to business routes. */
+export function serveAccountFrameFile(request: IncomingMessage, response: ServerResponse, url: URL, bind: () => string | undefined): boolean {
+  const match = /^\/projects\/[^/]+\/plugins\/([^/]+)\/(client\.mjs|client\.css)$/u.exec(url.pathname);
+  if (!match || request.method !== "GET" || !isPluginUuid(match[1]!)) return false;
+  const file = match[2] as PageFile;
+  const home = PAGE_FILES[file].request(request.headers) ? bind() : undefined;
+  if (home) {
+    try {
+      const body = pluginPagesFor(home).readFrameFile(url.pathname + url.search);
+      if (body) return sendPageFile(response, file, body, "private, no-store");
+    } catch { /* A closed page, withdrawn installation or unreadable file is unavailable. */ }
+  }
+  response.writeHead(404, { "cache-control": "no-store", vary: "Origin" });
+  response.end();
+  return true;
+}
+
 /** One page file of a running package in this project, to its frame's load only and at the keyed address its page read handed out (C-01). */
 async function serveInstalledPageFile(request: IncomingMessage, response: ServerResponse, url: URL, options: InstalledPluginHttpOptions, pluginId: string, file: PageFile) {
   const missing = () => { response.writeHead(404, { "cache-control": "no-store", vary: "Origin" }); response.end(); return true; };
@@ -298,8 +326,12 @@ async function serveInstalledPageFile(request: IncomingMessage, response: Server
   if (!installedStageReleaseMatches(record, release, installed.platformFor(pluginId).supervisor.manifest(pluginId))) return missing();
   const body = installedPageFile(release, file, { version: url.searchParams.get("v"), key: url.searchParams.get("k") });
   if (!body) return missing();
+  return sendPageFile(response, file, body, "private, max-age=31536000, immutable");
+}
+
+function sendPageFile(response: ServerResponse, file: PageFile, body: Buffer, cache: string) {
   response.writeHead(200, { "content-type": PAGE_FILES[file].type, "content-length": body.byteLength,
-    "cache-control": "private, max-age=31536000, immutable", "x-content-type-options": "nosniff", "access-control-allow-origin": "null", vary: "Origin" });
+    "cache-control": cache, "x-content-type-options": "nosniff", "access-control-allow-origin": "null", vary: "Origin" });
   response.end(body);
   return true;
 }
@@ -382,7 +414,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     if (!owner) throw new ActionError("actions.provider_changed", "Stage instance changed", { text_key: "workbench.project.error.plugin-changed" });
     assertCurrent();
     const document = installedPluginPage({ home: options.homeDirectory, actorId: options.actorId ?? "web-user", projectId: options.projectId,
-      prefix, release, scope: "project", running: current, selection: installedPageSelection(record, options.projectId, current, owner,
+      prefix, release, accountRegistration: options.accountRegistration, scope: "project", running: current, selection: installedPageSelection(record, options.projectId, current, owner,
         panel && viewId !== null ? { view_id: viewId, surface: panel.mount.surface, slot } : undefined) });
     if (projection) {
       sendLocalWebJson(response, 200, document);

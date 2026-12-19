@@ -28,7 +28,9 @@ test('ASR-04 first installation page stays inert until registration, while its r
   const network:unknown[]=[],consoleErrors:unknown[]=[];
   t.after(browser.on('Network.responseReceived',params=>{
     const response=params.response as {url?:string;status?:number;mimeType?:string};
-    if(response.url?.startsWith(f.origin+'/assets/'))network.push({url:response.url,status:response.status,mimeType:response.mimeType});
+    if(!response.url?.startsWith(f.origin+'/'))return;
+    const path=new URL(response.url).pathname;
+    if(path.startsWith('/assets/')||/\/client\.(?:mjs|css)$/u.test(path))network.push({path,status:response.status,mimeType:response.mimeType});
   }));
   t.after(browser.on('Runtime.exceptionThrown',params=>{consoleErrors.push(params.exceptionDetails);}));
   try {
@@ -57,6 +59,19 @@ test('ASR-04 first installation page stays inert until registration, while its r
     await browser.navigate(()=>browser.command('Page.navigate',{url:f.origin+cogniaPage},browser.sessionId));
     await browser.waitFor('window.registrationProbe?.held && document.body.inert');
     await child.waitFor("document.querySelector('[data-cognia-search]')");
+    const sheet = await child.evaluate<string>(`document.querySelector('link[href*="/client.css?"]')?.href ?? ""`);
+    assert.ok(sheet.startsWith(f.origin + "/projects/" + PERSONAL_SPACE_PROJECT_ID + "/plugins/" + builtinPluginUuid("cognia") + "/client.css?"));
+    const loadSheet = (url: string, dest = "style") => fetch(url, { headers: { origin: "null", "sec-fetch-dest": dest } });
+    const served = await loadSheet(sheet);
+    assert.equal(served.status, 200);
+    assert.match(served.headers.get("content-type") ?? "", /^text\/css/u);
+    assert.match(served.headers.get("cache-control") ?? "", /no-store/u);
+    await served.arrayBuffer();
+    const changed = new URL(sheet);
+    changed.searchParams.delete("r");
+    assert.equal((await loadSheet(changed.href)).status, 404, "a file without this page's grant stays private");
+    assert.equal((await loadSheet(sheet, "script")).status, 404, "a stylesheet cannot be loaded as code");
+    assert.equal((await fetch(sheet)).status, 404, "a regular read is not a frame load");
     await browser.waitFor(`Boolean(document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("cognia")}"]')) && !document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("cognia")}"]').closest('[data-ui-client-state=loading]')`);
     assert.equal(await browser.evaluate('molisWorkAccountTransition.preparing'),false,'initial input registration must not freeze the frame mounting lifecycle');
     const pressSearch = async (text:string) => {
@@ -106,6 +121,7 @@ test('ASR-04 first installation page stays inert until registration, while its r
       assert.equal(started.status,200,await started.clone().text());
       const preparation = await started.json() as {id:string};
       await browser.waitFor('window.registrationProbe.acks > 0 && molisWorkAccountTransition.preparing');
+      assert.equal((await loadSheet(sheet)).status, 404, "a switch in progress freezes frame reads");
       await browser.evaluate('window.registrationProbe.releaseOld()');
       await browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
       assert.equal(await browser.evaluate('molisWorkAccountTransition.preparing'),true,'the older HTTP null cannot thaw a page already prepared through the live Host stream');
@@ -114,6 +130,7 @@ test('ASR-04 first installation page stays inert until registration, while its r
       assert.equal(cancelled.status,200);
       await browser.waitFor('!molisWorkAccountTransition.preparing');
       await child.waitFor('!document.body.inert');
+      assert.equal((await loadSheet(sheet)).status, 200, "cancelling the switch restores this same page");
     });
     await t.test('ASR-04 a browser leaving while its first status reply is pending does not block logout', async () => {
       await browser.command('Page.removeScriptToEvaluateOnNewDocument', holdRegistration, browser.sessionId);
@@ -137,11 +154,25 @@ test('ASR-04 first installation page stays inert until registration, while its r
       await browser.waitFor('window.leavingProbe?.registered && document.body.hasAttribute("data-account-registering")');
       await browser.evaluate('window.dispatchEvent(new PageTransitionEvent("pagehide"))');
       await browser.waitFor('window.leavingProbe?.departure === 200');
+      // Hold a separate real page open. A 404 for the page that already left would not prove revocation on logout.
+      const shell = await fetch(f.origin + cogniaPage, { headers: { cookie: f.cookie } });
+      assert.equal(shell.status, 200);
+      const html = await shell.text();
+      const proof = /name="molis-work-page-session" content="([^"]+)"/u.exec(html)?.[1];
+      const scopeCookie = shell.headers.getSetCookie().find(value => value.startsWith("molis-work-web-"))?.split(";")[0];
+      assert.ok(scopeCookie && proof);
+      const projection = await fetch(f.origin + "/projects/" + PERSONAL_SPACE_PROJECT_ID + "/plugins/" + builtinPluginUuid("cognia") + "?frame=workbench", {
+        headers: { cookie: f.cookie + "; " + scopeCookie, "x-molis-work-page-session": proof, accept: "application/json" },
+      });
+      assert.equal(projection.status, 200);
+      const activeSheet = f.origin + (await projection.json()).page.style;
+      assert.equal((await loadSheet(activeSheet)).status, 200);
       const logout = await f.logout();
       assert.equal(logout.status,200,await logout.clone().text());
       const result = await logout.json();
       assert.equal(result.signedOut,true);
       assert.equal(result.remoteRevoked,true);
+      assert.equal((await loadSheet(activeSheet)).status, 404, "the former account's file URL has expired");
     });
   } catch(error) {
     t.diagnostic(JSON.stringify({network,consoleErrors,owner:await browser.evaluate("({url:location.pathname,bodyInert:document.body.inert,registration:document.body.hasAttribute('data-account-registering'),roots:[...document.querySelectorAll('[data-ui-client-state]')].map(node=>({state:node.dataset.uiClientState,inert:node.inert,busy:node.getAttribute('aria-busy')})),alerts:[...document.querySelectorAll('[role=alert]')].map(node=>node.textContent)})").catch(()=>null)}));

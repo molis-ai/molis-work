@@ -35,6 +35,7 @@ import { resolveConfiguredHome } from "./product-home.js";
 import { acquireHomeOwner, closeHostResourceSteps, ensureHomeStorageOwner, retainInitializationCleanup } from './home-storage-lifetime.js';
 import { trackHostListener } from './host-endpoints.js';
 import { serviceProcessId } from './web-runtime-settings.js';
+import { serveAccountFrameFile } from './project-plugin-http.js';
 import { installHostUiText } from './ui-text-provider.js';
 import { hostErrors } from "./host-errors.js";
 import { localizeActionErrorResponse, readErrorWord } from './ui-error-words.js';
@@ -618,6 +619,15 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
           sendLocalWebRefusal(response, hostErrors.request_path_invalid("Invalid workspace route", { key: "common.error.invalid" }));
           return;
         }
+        if (request.method === "GET" && url.pathname.startsWith("/projects/") && serveAccountFrameFile(request, response, url, () => {
+          const active = activeSurface();
+          if (!active) return undefined;
+          const valid = () => activeSurface() === active && !account.preparing() && isAccountReady(active.space.spaceId);
+          if (!valid()) return undefined;
+          active.responses.set(response, valid);
+          response.once("close", () => active.responses.delete(response));
+          return active.home;
+        })) return;
         // External top-level links first enter this origin without any session or account action.
         // The resulting same-origin navigation can then obtain the normal cookie-bound page proof.
         if(accountEntry&&url.pathname==='/'&&request.method==='GET'&&request.headers['sec-fetch-site']==='cross-site'&&request.headers['sec-fetch-dest']==='document'&&request.headers.origin===undefined){

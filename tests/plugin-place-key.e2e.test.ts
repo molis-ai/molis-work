@@ -571,6 +571,8 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
   await frame.evaluate("editor.form.remove()");
   notifyPluginPage(browser, plugin);
   await browser.waitFor(`${title} === ${JSON.stringify(savedTitle)}`);
+  assert.equal(await browser.evaluate(`document.querySelector('[data-tab-pane-body] > ${root}') === beforeMove && beforeMove.dataset.pluginPage === grant`), true);
+  assert.equal(await frame.evaluate("pageHost === savedHost && pageHost.placeKey === " + JSON.stringify(id)), true);
   await moveTabToSide(browser, id);
   await browser.waitFor(`document.querySelector('${fold}')?.textContent === ${JSON.stringify(savedTitle)}`);
   await frame.evaluate("pageHost.recordGone('CORE')");

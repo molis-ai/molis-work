@@ -1,6 +1,6 @@
 {
   "revision": "cb7abc35b58e5249e6a61bdca6b68994cb4ec316",
-  "generatedAt": "2026-12-19T18:34:30Z",
+  "generatedAt": "2026-12-19T18:37:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -5223,7 +5223,8 @@
         "3508",
         "3509",
         "3511",
-        "3512"
+        "3512",
+        "3514"
       ],
       "openPrs": [
         "3499",
@@ -5232,11 +5233,12 @@
         "3508",
         "3509",
         "3511",
-        "3512"
+        "3512",
+        "3514"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3499 lane/91b-3-form、#3504 lane/91b-3-dataset、#3506 lane/91b-3-ppt、#3508 lane/91b-3-images、#3509 lane/91b-3-lingguang、#3511 lane/91b-3-jelly、#3512 lane/91b-3-diff",
+      "note": "开放 PR：#3499 lane/91b-3-form、#3504 lane/91b-3-dataset、#3506 lane/91b-3-ppt、#3508 lane/91b-3-images、#3509 lane/91b-3-lingguang、#3511 lane/91b-3-jelly、#3512 lane/91b-3-diff、#3514 lane/91b-3-pages",
       "waiting": [],
       "partial": [],
       "externalPrereqs": [],
@@ -9960,7 +9962,7 @@
     },
     {
       "number": 3510,
-      "title": "fix(workbench): 缺模型提示移到输入框上方，修复再次发送留白并统一设置按钮间距"
+      "title": "fix(workbench): 会话与模型提示同排同高，对齐页面左沿，修复未配置模型重发留白"
     }
   ]
 }

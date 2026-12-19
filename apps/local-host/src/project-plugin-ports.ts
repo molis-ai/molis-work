@@ -198,7 +198,7 @@ async function installedPluginsOf(source: ProjectPluginHost, reference: LocalHos
   if (!platformOpen) await ensureProjectPlugins(projectPluginPorts(source, reference, runtime));
   return ensureProjectInstalledPlugins({ store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId: runtime.project_id, homeDirectory: options.homeDirectory!, actorId: LOCAL_PERSON_ACTOR_ID,
     routePrefix: options.projectRoutePrefix?.(reference.project_id) ?? `/projects/${encodeURIComponent(reference.project_id)}`,
-    recordBuildMemberPermissions: memberPermissionRecorder(source.localHost, options.homeDirectory, runtime.project_id, options.membersWithoutCatalog),
+    recordBuildMemberPermissions: memberPermissionRecorder(source.localHost, options.homeDirectory, runtime.project_id),
     dependencyCheck: hostDependencyCheck(host.client(reference)), servicePermits: source.servicePermits(runtime.project_id),
     actions: { registry: host.actionRegistry(reference), projectReaders: projectReaders(runtime), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id,
       // This internal directory is already in a prepared Host; recursing through the public entry would wait on itself.
@@ -442,8 +442,7 @@ export function withPartitionPluginPorts<Result>(source: ProjectPluginHost, refe
 }
 
 /** HTTP and action requests can each open the first instance. Confirm current membership at the write on either path. */
-export function memberPermissionRecorder(localHost: MolisWorkLocalHost | undefined, home: string | undefined, projectId: string,
-  membersWithoutCatalog?: MolisWorkLocalHostOptions["membersWithoutCatalog"]): InstalledPluginHostOptions["recordBuildMemberPermissions"] {
+export function memberPermissionRecorder(localHost: MolisWorkLocalHost | undefined, home: string | undefined, projectId: string): InstalledPluginHostOptions["recordBuildMemberPermissions"] {
   const permissions = localHost?.permissions?.service;
   if (!permissions || !home) return undefined;
   return async pluginIds => {
@@ -452,9 +451,9 @@ export function memberPermissionRecorder(localHost: MolisWorkLocalHost | undefin
       recordBuildMemberPermissions(permissions, projectId, pluginIds, directory,
         id => projectReachState(catalog, projectId, home, directory)(id) === "reachable");
       return true;
-    }, membersWithoutCatalog === "every shipped plugin");
-    if (read.state === "every" && membersWithoutCatalog === "every shipped plugin") {
-      // A disposable Host must explicitly declare every shipped plugin a member.
+    });
+    // Only the Home's own disposable Host can declare all plugins members when no catalog is bound.
+    if (read.state === "every") {
       recordBuildMemberPermissions(permissions, projectId, pluginIds, pluginReachDirectory(home), () => true);
     }
   };
@@ -466,7 +465,7 @@ function projectPluginPorts(source: ProjectPluginHost, reference: LocalHostProje
   return {
     store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId: runtime.project_id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: options.homeDirectory,
     dependencyCheck: hostDependencyCheck(host.client(reference)), servicePermits: source.servicePermits(runtime.project_id),
-    recordBuildMemberPermissions: memberPermissionRecorder(source.localHost, options.homeDirectory, runtime.project_id, options.membersWithoutCatalog),
+    recordBuildMemberPermissions: memberPermissionRecorder(source.localHost, options.homeDirectory, runtime.project_id),
     actions: { registry: host.actionRegistry(reference), projectReaders: projectReaders(runtime), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id },
     ...(agents() ? { observeReviewSettlements: listener => observeReviewSettlements(agents()!.agentHost.reviews, runtime.project_id, listener,
       agentWritePlaces(source, runtime.project_id)), observeContinuations: listener => agentContinuationStarts(agents()!.agentHost).observeProject(runtime.project_id, listener) } : {}),

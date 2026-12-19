@@ -172,8 +172,10 @@ test("G3 S-72 search can report a disabled source without offering its actions o
   assert.ok(result.sources.every(source => source.plugin_id === pages && source.state === "disabled" && source.entries === 0));
   const restricted = await search({ ...caller, allowed_actions: [{ capability_id: searchActions.query.capability_id }] });
   assert.deepEqual(restricted.sources, [], "a caller restricted to the search action cannot see the plugin's source");
+  assert.equal(await home.host.closeProject(project.reference), true);
+  await assert.rejects(home.host.actionClient(project.reference).invoke(caller, pagesActions.list, {}), { code: "actions.plugin_disabled" });
   await unhide(home, project, pages);
-  assert.ok(await client.discoverOne(caller, pagesActions.list), "adding the member back retires its refusal");
+  assert.ok(await home.host.actionClient(project.reference).discoverOne(caller, pagesActions.list), "adding the member back retires its refusal");
 });
 
 test("RAC-581 S-72 the project's MCP lists no tool of a plugin the project took out, and calling it is refused before the owner's handler runs", { timeout: 60_000 }, async t => {

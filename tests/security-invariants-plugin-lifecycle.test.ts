@@ -13,7 +13,7 @@ import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/p
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { PACKAGE_ACTIONS, PACKAGE_CODE, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, type PackageFiles } from "./fixtures/code-package.js";
-import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { caller, installedPackageHost, sandboxTimeout, observePackageLifecycle, projectInstallation } from "./fixtures/installed-package-host.js";
 
@@ -371,16 +371,26 @@ test("BL623-06 S-84 only the person in a project reaches the three actions: an A
 });
 
 test("BL623-07 S-84 controls accept an installed release package and refuse platform surfaces and absent plugins", sandboxTimeout, async () => {
-  const h = await installedPackageHost();
+  const h = await installedPackageHost({ catalog: true });
   try {
     for (const [plugin_id, code] of [[SHELF_PLUGIN_ID, "actions.input_invalid"], ["de325989-5045-4369-9147-cd49f22a6534", "plugin.state_invalid"]] as const) {
       await assert.rejects(h.control("disable", { plugin_id }), refused(code), plugin_id);
       await assert.rejects(h.control("uninstall", { plugin_id, keep_data: false }), refused(code), plugin_id);
     }
     const plugin_id = GOALS_PLUGIN_ID;
+    const reader = { ...caller, permissions: [...goalsActions.snapshot.action.permissions] };
+    const offered = () => h.client.discoverOne(reader, goalsActions.snapshot);
+    assert.ok(await offered());
     assert.deepEqual(await h.control("disable", { plugin_id }), { plugin_id, state: "disabled" });
+    await h.reopen();
+    assert.equal(await offered(), undefined);
+    await assert.rejects(h.client.invoke(reader, goalsActions.snapshot, {}), refused("actions.plugin_disabled"));
     assert.deepEqual(await h.control("enable", { plugin_id }), { plugin_id, state: "running" });
+    assert.ok(await offered());
     assert.deepEqual(await h.control("uninstall", { plugin_id, keep_data: true }), { plugin_id, state: "uninstalled" });
+    await h.reopen();
+    assert.equal(await offered(), undefined);
+    await assert.rejects(h.client.invoke(reader, goalsActions.snapshot, {}), refused("actions.missing"));
   } finally { await h.close(); }
 });
 /** The approved code starts with empty storage and fails on later starts once the person has saved a note. */

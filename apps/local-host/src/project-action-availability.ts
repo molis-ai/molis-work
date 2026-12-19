@@ -63,11 +63,12 @@ export function projectReachState(catalog: ReachCatalog, projectId: string, home
   const fixtures = new Set(fixtureDeclarationsFor(home, "project").map(entry => entry.definition.manifest.plugin_uuid));
   return (pluginId: string): ReachState => {
     if (!isPluginUuid(pluginId)) return undefined;
-    // A cached action of a removed member remains forbidden even after its installation has disappeared.
-    if (disabled.has(pluginId) || membership?.removed.has(pluginId)) return "outside";
+    if (disabled.has(pluginId)) return "outside";
     directory ??= pluginReachDirectory(home);
     const entry = directory.get(pluginId);
     if (!entry) {
+      // An old action cannot finish a write after removal, even if the installation disappeared too.
+      if (membership?.removed.has(pluginId)) return "outside";
       if (fixtures.has(pluginId) && !PREINSTALLED_PACKAGES.has(pluginId)) return reachable && !disabled.has(pluginId) ? "reachable" : "outside";
       return reachable?.has(pluginId) ? "unavailable" : undefined;
     }

@@ -171,7 +171,7 @@ test("SKL-41-2 a new Home lists system Skills without installation, localizes th
         const publicText = appendix < 0 ? original : original.slice(0, appendix).replace(/<!-- end-public-skill -->\s*$/u, "").trimEnd() + "\n";
         assert.equal(words(shipped), words(publicText), source);
         assert.ok(!shipped.includes("<!-- end-public-skill -->") && !shipped.includes("## In this repository"), source);
-        for (const internal of ["plugins/native/", "plugins/official-integrations/", "pnpm t1", "scripts/run-tests.mjs"]) {
+        for (const internal of ["plugins/native/", "plugins/official-integrations/", "pnpm t1", "scripts/run-tests.mjs", "@molis-ai/molis-work-test-kit", "createIsolatedPluginHarness"]) {
           assert.ok(!shipped.includes(internal), `${source} ships a contributor-only reference to ${internal}`);
         }
       }

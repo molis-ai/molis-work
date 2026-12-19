@@ -22,7 +22,7 @@ For a right panel tool, [declare a side view](elements.md#side-views), [handle v
 | Opt-In Manifest blocks, `push.kinds`, `refresh`, `invalidates`, `services.due`, `read_groups`, team collaboration rooms | [elements.md](elements.md) |
 | `srcdoc` views, choosing a layout, optional directory rows, shared controls, drafts, feedback and recovery | [ui.md](ui.md) |
 | Action errors, text ownership, language files, dates and checks in each declared language | [text-and-appearance.md](text-and-appearance.md) |
-| CLI workflow, one schema per action input, `createIsolatedPluginHarness`, `localizeManifestActions` | [authoring.md](authoring.md) |
+| CLI setup, packaging and installation, one schema per action input, `localizeManifestActions` | [authoring.md](authoring.md) |
 | Reference plugin families | [examples.md](examples.md) |
 | External services, OAuth, Feed privacy, remote MCP hints | [integrations.md](integrations.md) |
 

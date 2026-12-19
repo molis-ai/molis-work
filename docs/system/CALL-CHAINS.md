@@ -74,7 +74,7 @@
 
 1. 插件用 [`ui.views`](../../skills/molis-plugin-dev/elements.md#side-views) 声明 `slot: "side"`，在 `start` 返回对应贡献。[`UiViewRegistry`](../../packages/ui-host/src/view-registry.ts) 按可用插件解析视图。工作台的 [`sideEntries`](../../apps/workbench/src/plugin-catalog.ts) 取出右栏项，[页面渲染器](../../apps/workbench/src/shell-page-renderer.ts) 经 [`pluginSideTab`](../../apps/workbench/src/side-panel.ts) 转成与平台视图共用的 `SideTab`：底栏的一个工具和右边一列里的一块。
 2. 主区发 `molis:side-open`。[`createSidePane`](../../apps/workbench/src/browser/shell/side-panel.ts) 解析目标，调用 [`withSidePane`](../../apps/workbench/src/tab-workspace-ops.ts) 的操作更新 `state.side`（开着哪几块、顺序、折叠、最近用过的、宽度），再按可用高度决定哪几块先收成标题（[`foldForRoom`](../../apps/workbench/src/browser/shell/side-fit.ts)）。移动已有标签走下方的[对象挂载](#对象移位与嵌入)。
-3. 项目请求进入 [`sideViewRoute`](../../apps/local-host/src/web-project-platform-routes.ts)。[`renderSideViewDocument`](../../apps/workbench/src/side-view-document.ts) 查找有效视图，通过 [`runtimePanelView`](../../apps/local-host/src/project-plugin-stages.ts) 绑定当前安装的贡献和表面。[工具页](../../apps/workbench/src/browser/shell/side-view.ts) 每次挂载时向所在右栏问一次当前位置，随即挂插件隔离框。显示与隐藏见[视图生命周期](../platform/UI-PLATFORM.md#原生客户端生命周期)。
+3. 项目请求进入 [`sideViewRoute`](../../apps/local-host/src/web-project-platform-routes.ts)。[`renderSideViewDocument`](../../apps/workbench/src/side-view-document.ts) 查找有效视图，通过 [`runtimePanelView`](../../apps/local-host/src/project-plugin-stages.ts) 绑定当前安装的贡献和表面。[工具页](../../apps/workbench/src/browser/shell/side-view.ts) 每次挂载时向所在右栏问一次当前位置，随即挂插件隔离框。显示与隐藏见[视图生命周期](../platform/UI-PLATFORM.md#native-client-lifecycle)。
 4. 同源工具页的[转发桥](../../apps/workbench/src/browser/shell/side-bridge.ts)只接收直接父页的指令。工作台用 [`sideFrameFrom`](../../apps/workbench/src/browser/shell/pane-messages.ts) 核对源与实际工具窗口，`sideForward` 只转发登记的事件。跟随对象时，[`bindSideContext`](../../apps/workbench/src/browser/shell/side-panel-context.ts) 按工具窗口和 `context_epoch` 把命令交给当前聚焦的根；人在这个工具里按下的命令带 `focus: true`，键盘焦点随它交给页面。[插件桥](../../apps/workbench/src/browser/plugin-frame/messages.ts) 经端口投递。回执须匹配请求、对象及仍在原窗格和标签的根，且只回到原工具一次。拒绝用例见 [S-30](security-invariants/S-30.md)。
 5. 写动作声明的 `invalidates` 或 `services.ui.invalidate` 经[宿主刷新服务](../../apps/local-host/src/plugin-refresh.ts)进入 `/api/events`。工作台 [`pageRefreshTransport`](../../apps/workbench/src/browser/plugin-frame/view.ts) 核对页面授权并转发匹配通知，插件通过 `host.onRefresh` 重读受影响的内容。
 
@@ -101,7 +101,7 @@
 
 工作台不再通过查询串向插件传递位置和选择。嵌入页的 `host.search` 为空。[Feed](../../plugins/native/feed/src/browser/stage.ts) 按位置保存筛选，[Goals](../../plugins/native/goals/src/browser/factory.ts) 接收对象与视图，[灵光](../../plugins/native/lingguang/src/browser/commands.ts) 接收记录与选择并在[读取完成时](../../plugins/native/lingguang/src/browser/load.ts)核对目标和位置。
 
-两份副本、移动与迟到恢复、嵌入中途关闭或撤权见[位置与嵌入用例](../../tests/plugin-place-key.e2e.test.ts)。[原处卡片与定位](../platform/UI-PLATFORM.md#原处卡片与定位)说明占位如何跟随页面。[工作台构建与调试](../../apps/workbench/README.md#浏览器模块与调试)列出实际交付的入口。
+两份副本、移动与迟到恢复、嵌入中途关闭或撤权见[位置与嵌入用例](../../tests/plugin-place-key.e2e.test.ts)。[原处卡片与定位](../platform/UI-PLATFORM.md#in-place-cards-and-positioning)说明占位如何跟随页面。[工作台构建与调试](../../apps/workbench/README.md#浏览器模块与调试)列出实际交付的入口。
 
 ### 项目的第一页与当前事项（第 37 批）
 
@@ -155,7 +155,7 @@
 
 **现状与缺口**
 
-- Coding 的 Agent 轮次、`agent.run.start` 等能力和 Character 冻结在 [Prologue AI 手册](../platform/PROLOGUE-AI.md#agent-rounds-coding-as-the-example) 里有逐步说明，结构与上表第 3 到 7 步相同，只是动作工具来自角色的精确 `action_tools`。
+- Coding 的 Agent 轮次、`agent.run.start` 等能力和 Character 冻结在 [Prologue AI 手册](../platform/PROLOGUE-AI.md#agent-turns-coding-as-the-example) 里有逐步说明，结构与上表第 3 到 7 步相同，只是动作工具来自角色的精确 `action_tools`。
 - 助理的 `remember`（#28）把本人在这项工作里自己打的消息（宿主保存的轮次；定时安排拼出的轮次、助理写给子任务的话、页面自己写的话——浏览器交还的那一句、卡片失效后请助理重新准备的那一句、插件页替本人发出的交办——在写入时标了 `written_by`，不算；之前的构建存下的轮次没有标记，要等维护补）交给写入门。调 `remember` 本身就是模型判断本人要求记住（任何说法、任何语言，决定 90，不再用「记住：」开头词表）；写入门只在要记的内容一字不差地出现在其中恰好一条消息里时记作「你说过」，记下来的是那整条消息本身，不是模型交来的版本或其中一段（`apps/local-host/src/assistant/assistant-memory-tools.ts`、`horizontal/memory/src/spoken.ts` 的 `theirMessage`；只容许 `horizontal/memory/src/text.ts` 的 `fold` 列出的大小写、全角半角、空白、引号样式和最后一个句号的差别，不做 Unicode 归一化），所以截掉否定、例外或数字也改不了记下的意思；那条消息里说了「不要记」（`DO_NOT_REMEMBER`，单向否决）则拒绝、不留建议；改写、拼接、找不到或出现在两条意思不同的消息里，一律作为建议等本人认可，不再读意思。提炼建议与自动晋升保留的是模型的措辞，那里用严格的 `theirWords`（内容须是某整条消息的全文）。已有的自动记忆只在它自己的正文与本人的某条消息是同样的话时才变成「你说过」；判断“已经记着”也按同样的话，逗号、符号、问号不同的是另一条。「忘掉」是停用，记成助理做的、本人可撤销，彻底删除留给本人；子任务没有记住和忘掉。经 `memory.write` 动作调用的其他 Agent（Coding 会话、插件里的 Agent）宿主没有它和本人的对话，没有可核对的原话，它交来的 `said` 不算消息，所以它写的一律作为建议等本人认可。
 - 助理和 Agent 每一轮的冻结记录带调用编号（`frozen.call_id`），这一轮的所有工具调用和调用记录里的行同号，所以按编号能把一轮和它走过的每一步对上（W3-01 E）。编号只记在 Molis Work 自己的冻结记录里，Prologue 的运行元数据没有它（决定 2026-10-10）；设置页的诊断还不显示每一轮的编号（W3-01 F）。
 - 助理的实现 `AssistantService`（`apps/local-host/src/assistant/assistant-service.ts`）已就地按包形边界拆开（决定 3：提醒与跟进 W4-05，其余七个协作者 W5-10 批 B），剩搬成独立包。

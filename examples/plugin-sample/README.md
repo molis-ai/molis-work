@@ -8,7 +8,7 @@
 
 它还声明内置插件能声明的那几样，用的是同一套 SDK 与合同（第 44 批 PEQ-05）：`notes.create` 是一个不收材料、带起点（`start`）的空白新建；`attach.*` 五个动作是平台形状的「挂到…」关系（`definePlacementRelationAction`，各自用 `placement_relation` 声明自己在关联 `note` 里的角色），别的对象可以挂到示例便笺上；`resume.summary` 给外部 Agent 接续会话时读；`notes.clear` 要本人在平台的可信决定里确认才执行，`notes.clear.review` 给出确认时看的原对象；`settings_entries` 声明一个设置节，读写走 `settings.read`、`settings.write`；并导出 `onDue` 演示 `services.due` 到期回调。`helper.run` 让便笺助手写一张便笺，用本人的原话作 `goal`。`helper.write` 是它交结果的动作，`helper.check` 是 `agent.conversation_board` 声明的目标检查，便笺真的存下来了才算达成。模型只说写好了、却没写，会接着做。同一关联的每个角色只由一个动作担任、必须有说明另一端是什么的 list，Manifest 在解析时整体检查，处理器用 `bindActionHandler` 按声明绑定。`tests/plugin-sample-equal-standing.test.ts` 在测试 Home 的项目里跑这个样例，核对本人能用到这些声明，并经 MCP 读它的接续摘要。
 
-保存的版本是成果库里的成果，所以 Manifest 的 `artifacts.produces` 给这个类型写了显示名（`title`）和指向 `results.preview` 的 `preview`（[成果类型声明](../../docs/platform/PLUGIN-DEVELOPMENT.md#成果类型声明)）；解析 Manifest 时检查，缺了任何一项，`pack`、安装和本地开发运行都会拒绝。
+保存的版本是成果库里的成果，所以 Manifest 的 `artifacts.produces` 给这个类型写了显示名（`title`）和指向 `results.preview` 的 `preview`（[成果类型声明](../../docs/platform/PLUGIN-DEVELOPMENT.md#artifact-type-declarations)）；解析 Manifest 时检查，缺了任何一项，`pack`、安装和本地开发运行都会拒绝。
 
 UI 从 Manifest 的 `ui.locales` 读取独立的多语言词包（`locales/{en,zh,ja}.json`）。`plugin dev` 列出主区、核对表和详情三个页面及检查语言。工作台可见时在隔离框中调用 [client.mjs](client.mjs) 的默认导出。主区从 `host.view.initial.data` 取得 Manifest 所声明的第一批便笺，在 `stage_data.read_input` 中声明翻页用的 `cursor`，后续页通过 `host.view.readData({ input: { cursor }, signal })` 沿用同一查询身份，刷新从空输入重新开始。两个右栏视图用 `host.mount.surface` 选择自己的入口和查询。打包时带上整个 `locales/`，由 `molis-work plugin pack` 检查。崩溃后恢复原计数，卸载撤回动作和 UI，已交换的 Artifact 不删除。
 
@@ -24,7 +24,7 @@ UI 从 Manifest 的 `ui.locales` 读取独立的多语言词包（`locales/{en,z
 4. 将主区向右分屏，在两份主页面里分别选中不同便笺。把其中一份移到右栏再移回，检查选中项跟着原标签走，另一份保持不动。移过去的是便笺主页面，清单和「当前便笺」仍是独立工具。
 5. 在项目里停用插件，两个视图随之撤下。工作台可在已打开的位置保留「已移除」占位。重新启用后打开清单，确认便笺还在，再卸载。
 
-对照 [Manifest](manifest.json) 的 `ui.views`、[服务入口](index.mjs) 返回的 `views` 和[右栏接入说明](../../docs/platform/PLUGIN-DEVELOPMENT.md#右栏视图)。[外装用例](../../tests/plugin-sample.e2e.test.ts)验证刷新、分屏、移到右栏和停启，另用受控回执复现乱序。[位置用例](../../tests/plugin-place-key.e2e.test.ts)单独验证对象移回和嵌入的生命周期。
+对照 [Manifest](manifest.json) 的 `ui.views`、[服务入口](index.mjs) 返回的 `views` 和[右栏接入说明](../../docs/platform/PLUGIN-DEVELOPMENT.md#side-views)。[外装用例](../../tests/plugin-sample.e2e.test.ts)验证刷新、分屏、移到右栏和停启，另用受控回执复现乱序。[位置用例](../../tests/plugin-place-key.e2e.test.ts)单独验证对象移回和嵌入的生命周期。
 
 ## 已验证的运行方式
 

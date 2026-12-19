@@ -68,7 +68,7 @@ Manifest 中会改变跨插件默认接线的两类声明，在安装预览里�
 
 ### 4.2 状态机元数据
 
-`state_machines` 为按需自愿申报（仅对存在多方协作或防越权流转的对象按需声明，简单模型可省略）。校验与打包只读静态声明并计入 Manifest 摘要；安装预演展示与状态机运行边界见 [PLUGIN-PLATFORM.md](../platform/PLUGIN-PLATFORM.md#状态机声明)。
+`state_machines` 为按需自愿申报（仅对存在多方协作或防越权流转的对象按需声明，简单模型可省略）。校验与打包只读静态声明并计入 Manifest 摘要；安装预演展示与状态机运行边界见 [PLUGIN-PLATFORM.md](../platform/PLUGIN-PLATFORM.md#state-machine-declarations)。
 
 ## 5. 隔离边界
 

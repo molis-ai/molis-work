@@ -28,10 +28,13 @@ test("listbox selection follows records across redraws, respects composition and
       row.id = id;
       row.tabIndex = -1;
       row.setAttribute("role", "option");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      row.append(box);
       return row;
     }));
     const refresh = bindListboxSelection(list, {
-      signal: owner.signal, selected, keyOf: row => row.id, open: id => opened.push(id), onChange() {},
+      signal: owner.signal, selected, keyOf: row => row.id, checkbox: "input", open: id => opened.push(id), onChange() {},
     });
     const picked = () => [...list.querySelectorAll('[aria-selected=true]')].map(row => row.id);
     const press = (key, options = {}) => document.getElementById("b").dispatchEvent(
@@ -47,6 +50,14 @@ test("listbox selection follows records across redraws, respects composition and
     document.getElementById("d").remove();
     refresh();
     const remaining = [...selected];
+    const box = document.querySelector("#a input");
+    box.click();
+    const disabled = { checked: box.checked, picked: picked() };
+    document.getElementById("a").removeAttribute("aria-disabled");
+    box.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey: true }));
+    const modified = { checked: box.checked, picked: picked() };
+    box.click();
+    const enabled = { checked: box.checked, picked: picked() };
     const ignored = [press(" ", { isComposing: true }), press("Enter", { keyCode: 229 }), press("Enter", { ctrlKey: true })];
     press("Enter");
     const cleared = [press("Escape"), press("Escape")];
@@ -55,6 +66,8 @@ test("listbox selection follows records across redraws, respects composition and
     document.getElementById("b").click();
     return { range, remaining, ignored, opened, cleared, after: picked() };
   })()`);
-  assert.deepEqual(result, { range: ["b", "a", "d"], remaining: ["b"], ignored: [true, true, true],
+  assert.deepEqual(result, { range: ["b", "a", "d"], remaining: ["b"],
+    disabled: { checked: false, picked: ["b"] }, modified: { checked: false, picked: ["b"] },
+    enabled: { checked: true, picked: ["b", "a"] }, ignored: [true, true, true],
     opened: ["b"], cleared: [false, true], after: [] });
 });

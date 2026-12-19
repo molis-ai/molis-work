@@ -31,7 +31,7 @@ export function bindListboxSelection(list: HTMLElement, options: ListboxSelectio
   const shown = () => rows().filter(available);
   const optionOf = (target: EventTarget | null) => {
     const row = target instanceof Element && target.closest<HTMLElement>('[role="option"]');
-    return row && belongs(row) && available(row) ? row : null;
+    return row && belongs(row) ? row : null;
   };
   const refresh = () => {
     const stale = new Set(selected);
@@ -67,15 +67,21 @@ export function bindListboxSelection(list: HTMLElement, options: ListboxSelectio
   if (checkbox) list.addEventListener("mousedown", event => {
     if (!(event.target instanceof Element && event.target.matches(checkbox))) return;
     const row = optionOf(event.target);
-    if (row) { event.preventDefault(); row.focus({ preventScroll: true }); }
+    if (!row) return;
+    event.preventDefault();
+    if (available(row)) row.focus({ preventScroll: true });
   }, { signal });
   list.addEventListener("click", event => {
     const target = event.target;
-    if (event.defaultPrevented || event.button !== 0 || event.altKey || !(target instanceof Element)) return;
+    if (event.defaultPrevented || !(target instanceof Element)) return;
     const row = optionOf(target);
     if (!row || (action && target.closest(action))) return;
     const box = checkbox && target.matches(checkbox);
-    // Cancelling a checkbox click would restore its old checked state after the event.
+    // Cancel a checkbox click only when rejecting it. The browser restores its old value on cancellation.
+    if (event.button !== 0 || event.altKey || !available(row)) {
+      if (box) event.preventDefault();
+      return;
+    }
     if (!box && (event.shiftKey || event.ctrlKey || event.metaKey)) event.preventDefault();
     if (event.shiftKey) range(shown(), row);
     else if (box || event.ctrlKey || event.metaKey) toggle(row);
@@ -86,7 +92,7 @@ export function bindListboxSelection(list: HTMLElement, options: ListboxSelectio
     if (event.defaultPrevented || composing(event) || event.altKey) return;
     const { target, key } = event;
     const row = optionOf(target);
-    if (!row || !(target instanceof Element)) return;
+    if (!row || !available(row) || !(target instanceof Element)) return;
     const button = action && target.matches(action);
     if (target !== row && !button) return;
     const mod = event.metaKey || event.ctrlKey;

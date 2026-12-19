@@ -78,10 +78,10 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
   const part = (selector: string) => { let found = parts.get(selector); if (!found) { found = element(); parts.set(selector, found); } return found; };
   workbench.querySelector = (selector?: string) => part(selector ?? "");
   part("[data-lingguang=directory]").contains = () => true;
-  const documentListeners: Record<string, (event: unknown) => void> = {};
+  const documentListeners: Record<string, (event: unknown) => void> = {}, windowListeners: Record<string, (event: unknown) => void> = {};
   Object.assign(globalThis, {
     document: { querySelector: (selector: string) => selector === "[data-lingguang=workbench]" ? workbench : null, createElement: () => element(), addEventListener(type: string, fn: (event: unknown) => void) { documentListeners[type] = fn; }, hidden: false },
-    window: { dispatchEvent(event: CustomEvent<AssistantPluginMessage>) { if (event.type === "molis:assistant-message") offers.push(event.detail); }, addEventListener() {} },
+    window: { dispatchEvent(event: CustomEvent<AssistantPluginMessage>) { if (event.type === "molis:assistant-message") offers.push(event.detail); }, addEventListener(type: string, fn: (event: unknown) => void) { windowListeners[type] = fn; } },
     location: { search: "" },
   });
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
@@ -158,6 +158,12 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
       const list = part("[data-lingguang-rows]");
       await list.listeners.click!({ target: new Row({ lingguangId: id }, list), button: 0, preventDefault() {} });
       await flush();
+    },
+    /** The placement bar is about to act on a spark: what the page asks it to wait for. */
+    placementWaits(mode: string, id: string): Promise<unknown>[] {
+      const settle: Promise<unknown>[] = [];
+      windowListeners["molis:placement-flush"]!({ detail: { mode, object: { kind: "lingguang_spark", id }, settle } });
+      return settle;
     },
     /** What is typed goes out now instead of after the pause, as before a reload. */
     async saveNow() {
@@ -638,6 +644,22 @@ test("when the page goes away, the discard is asked at the updated_at the page's
     page.lifetime.unload(); await page.elapse();
     assert.deepEqual(page.discards().map(call => [call.body.expected_updated_at, call.keepalive]), [[{ S1: saved }, true]]);
     assert.equal(page.store.get("S1")?.status, "discarded", "still blank, so it goes");
+  } finally { page.restore(); }
+});
+
+test("a move of the open spark waits for what is typed, and a save that fails stops it", async () => {
+  let refuse = false;
+  const page = await mounted([spark("OLD", "想法", "第一行")], { update: () => refuse ? json({ error: "暂时存不上" }, 503) : null });
+  try {
+    await page.openRow("OLD");
+    await page.write({ body: "移动前刚写的" });
+    assert.equal(page.placementWaits("link", "OLD").length + page.placementWaits("move", "ELSE").length, 0, "only a move of this spark waits");
+    await Promise.all(page.placementWaits("move", "OLD"));
+    assert.equal(page.store.get("OLD")?.body, "移动前刚写的");
+    refuse = true;
+    await page.write({ body: "存不上的" });
+    await assert.rejects(Promise.all(page.placementWaits("move", "OLD")));
+    assert.equal(page.part("[data-lingguang-body]").value, "存不上的");
   } finally { page.restore(); }
 });
 

@@ -55,7 +55,7 @@ test("Coding keeps one model action above the input until setup succeeds, withou
     assert.ok(await b.evaluate(`(() => {
       const key = document.querySelector('${mode}'), r = key.getBoundingClientRect();
       const clock = document.querySelector('.mw-capsule__state:not([hidden])').getBoundingClientRect();
-      const icon = key.closest('.mw-composer__controls').querySelector('svg').getBoundingClientRect();
+      const icon = key.closest('.mw-composer__choice').querySelector(':scope > svg').getBoundingClientRect();
       const x = r.x + r.width / 2, y = r.y + r.height / 2;
       return r.width === clock.width && r.height === clock.height && clock.right < r.left
         && Math.abs(r.top - clock.top) < 1 && Math.abs(x - icon.x - icon.width / 2) < 1
@@ -75,6 +75,8 @@ test("Coding keeps one model action above the input until setup succeeds, withou
       const status = row.querySelector('[role=status]'), warning = row.querySelector('svg');
       return document.querySelectorAll('${modelHint}').length === 1 && !input.contains(row) && !input.contains(tag)
         && line.bottom < box.top && chip.bottom < box.top && Math.abs(mid(button) - mid(tag)) < 1
+        && Math.abs(chip.top - line.top) < 1 && Math.abs(chip.bottom - line.bottom) < 1
+        && (innerWidth > 600 || (chip.height >= 44 && button.getBoundingClientRect().height >= 44))
         && Math.abs(chip.left - box.left) < 1 && Math.abs(line.right - box.right) < 1 && chip.right + 5 <= line.left
         && chip.left >= 0 && line.right <= innerWidth && reachable(button) && reachable(tag)
         && Math.abs(mid(warning) - mid(button)) < 1

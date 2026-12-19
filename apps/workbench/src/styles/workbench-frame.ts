@@ -15,6 +15,7 @@ const TOP = `${PAGE} .workbench-header.immersive-titlebar`;
 const BAR = "html body.immersive-workbench .workbench-bar[data-work-bar]";
 const STAGE = `${PAGE} .immersive-workspace[data-workspace]>.immersive-plugin-stage`;
 const SETTINGS = `${STAGE} .settings-stage>.settings-content`;
+const READING = `${STAGE} :is(.plugin-market-body,.materials-stage-head,.materials-stage>.side-materials-tools,.materials-stage-body,.immersive-artifact-surface[data-expanded="false"]>.plugin-stage-list):not(.tab-workspace[data-split] .tab-workspace-panes:not([data-focused-only]) *)`;
 const PANE = `${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane`;
 // When a split collapses, the one visible pane touches all three titlebar edges, whatever its saved position.
 const EXPANDED = 'html[data-native-desktop="true"] .tab-workspace-panes[data-focused-only]>.is-focused';
@@ -120,12 +121,17 @@ ${PAGE} .tree-resizer:is(:hover,:focus-visible,.is-dragging)::after{opacity:1}
 /* The input is centred in the window. The sheet can give way on either side, so measure the
    right inset from the window edge and move the column only as far as the sheet requires. */
 ${PAGE}{--work-line-width:min(680px,100vw - var(--work-line-sides,432px))}
-${SETTINGS}{
-  --settings-width:var(--work-line-width);
-  --settings-end:clamp(var(--frame-gap),(100vw - var(--settings-width))/2 - var(--stage-end),100% - var(--settings-width) - var(--frame-gap));
-  padding-inline:max(var(--frame-gap),100% - var(--settings-width) - var(--settings-end)) var(--settings-end);
+${SETTINGS},${READING}{
+  --reading-width:var(--work-line-width);
+  --reading-end:clamp(var(--frame-gap),(100vw - var(--reading-width))/2 - var(--stage-end),100% - var(--reading-width) - var(--frame-gap));
+  padding-inline:max(var(--frame-gap),100% - var(--reading-width) - var(--reading-end)) var(--reading-end);
+  /* Leave the market's second column room on the right. */
+  @media (min-width:761px){
+    &.plugin-market-body{padding-inline-end:max(var(--frame-gap),var(--reading-end) + var(--reading-width) - 960px)}
+  }
 }
-${SETTINGS}:is([data-capabilities],:has(>.kit-settings:not([hidden]))){--settings-width:1100px}
+${SETTINGS}:is([data-capabilities],:has(>.kit-settings:not([hidden]))){--reading-width:1100px}
+${STAGE} .materials-stage-body{max-width:none}
 /* Settings have their own list in the same place, in the same quiet words. */
 ${PAGE} .settings-directory{display:flex;flex-direction:column;box-sizing:border-box;padding:8px 12px 24px 26px;font-size:13px}
 /* The list is as long as its rows and the column scrolls it: the panel's own clip would cut the last rows off a short window. */
@@ -153,7 +159,6 @@ ${PAGE} .immersive-sidebar-scrim{position:absolute;z-index:32;grid-area:2/1/3/-1
 ${PAGE} .immersive-sidebar-scrim[hidden]{display:none}
 
 /* The bottom bar stands on the same ground as the sheet's foot; only its parts take a press. */
-${PAGE}{--work-line-width:min(680px,100vw - var(--work-line-sides,432px));--phone-input-inset:11px}
 ${BAR}{position:fixed;z-index:40;inset:auto 0 0;display:block;width:auto;height:auto;min-height:0;margin:0;padding:0;border:0;background:none;box-shadow:none;pointer-events:none}
 ${BAR} :is(.mw-bar-circles,.mw-bar-tools,.work-line-slot,.bar-panel){pointer-events:auto}
 ${BAR} .work-line-row{display:grid;grid-template-columns:minmax(0,1fr) var(--work-line-width) minmax(0,1fr);align-items:end;gap:0;min-height:0;padding:12px 0 20px}
@@ -324,7 +329,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${TOP} .tab-scroll>:not([data-ear],:has([data-ear])),${TOP} .tab-group .tab-item:not([data-ear]){display:none}
   ${PAGE}{--phone-sheet-inset:8px;--phone-input-inset:11px}
   ${STAGE}{margin:0 var(--phone-sheet-inset)}
-  ${SETTINGS}{padding-inline:calc(var(--phone-input-inset) - var(--phone-sheet-inset))}
+  ${SETTINGS},${READING}{padding-inline:calc(var(--phone-input-inset) - var(--phone-sheet-inset))}
   html body[data-side-open=true].immersive-workbench:not(.arrival-page) .immersive-workspace[data-workspace]>.immersive-plugin-stage{margin-bottom:calc(var(--bar-h) + var(--side-sheet-h) + 8px)}
   html body[data-side-open=true] .immersive-plugin-stage ${SHEET_BODY}>*{bottom:0!important;border-radius:18px!important;mask-image:none!important}
   html body[data-side-open=true] .immersive-plugin-stage ${SHEET_BODY}::before{border-radius:18px!important;mask-image:none!important}

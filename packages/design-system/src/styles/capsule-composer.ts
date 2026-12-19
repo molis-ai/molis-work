@@ -18,7 +18,7 @@ const DOCK = ".mw-capsule";
 const ROWS = ":is(.assistant-context-strip, .assistant-next-row)";
 const REST = `${IN}[data-rest]`;
 const ASSISTANT = ".assistant-composer[data-composer-tools-in-add] > .mw-composer";
-/** Three rows where narrow; a page in front names who the words go to at its own top, so its input stays one line (the person's choice, 91-4). */
+/** A page receiver already has its own row above the editor. */
 const PHONE = `${BOX}:not([data-receiver="page"] *):has(.mw-composer__to, .mw-btn-group:not([data-composer-tools-in-add] *), .work-item-pill:not([hidden]))`;
 /** A single page picker can stay visible at the left without a More button. */
 const LONE = `[data-receiver="page"] ${IN}:has(.mw-composer__controls > :is(.mw-select-picker,.mw-composer__choice):only-child)`;
@@ -34,18 +34,29 @@ export const CAPSULE_COMPOSER_STYLES = `
   /* The destination is outside the editor. Draw this capsule's paper and focus on the editor alone. */
   ${DOCK}[data-receiver="page"] { background: none; box-shadow: none; }
   ${IN} > .mw-composer__context {
-    display: flex; align-items: center; min-width: 0; gap: 8px;
-    .mw-composer-requirement { flex: 1 1 auto; margin: 0; }
+    --context-h: 32px;
+    display: flex; align-items: stretch; min-width: 0; gap: 8px;
+    .mw-composer-requirement {
+      flex: 1 1 auto; margin: 0; padding: 0 0 0 12px;
+      border-radius: 99px; box-shadow: inset 0 0 0 1px var(--line), var(--lift-1);
+      > [role=status] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      @container mw-composer (max-width: 520px) { > .mw-btn > svg { display: none; } }
+      /* Keep the whole height clickable. Only the dark fill is inset. */
+      > .mw-btn {
+        min-height: var(--context-h); padding: 0 11px; line-height: 1.3;
+        border: 3px solid transparent; background-clip: padding-box; box-shadow: none; border-radius: 99px;
+      }
+    }
   }
   ${DOCK}[data-receiver="page"] ${IN} .mw-composer__context > .mw-composer__to {
     width: fit-content; max-width: 100%; margin: 0; grid-area: auto;
     &:not(:only-child) { max-width: 36%; }
-    .mw-tag { position: relative; max-width: 100%; height: auto; padding: 0; gap: 0; border: 1px dashed var(--line-strong); border-radius: 99px; background: var(--paper); color: var(--muted); }
-    .mw-tag:is(:hover,:focus-within,:has([aria-expanded=true])) { color: var(--ink); border-color: var(--muted); }
-    .mw-tag > svg { position: absolute; left: 11px; display: block; color: inherit; pointer-events: none; }
-    [data-composer-receiver] { box-sizing: border-box; width: 100%; min-height: 30px; padding: 0 30px 0 12px; background: none; font-size: 12px; font-weight: 500; }
+    .mw-tag { display: flex; align-self: stretch; align-items: stretch; position: relative; max-width: 100%; height: auto; padding: 0; gap: 0; border: none; outline: 1px dashed var(--line-strong); outline-offset: -1px; border-radius: 99px; background: var(--paper); color: var(--muted); }
+    .mw-tag:is(:hover,:focus-within,:has([aria-expanded=true])) { color: var(--ink); outline-color: var(--muted); }
+    .mw-tag > svg { position: absolute; align-self: center; left: 11px; display: block; color: inherit; pointer-events: none; }
+    [data-composer-receiver] { box-sizing: border-box; width: 100%; min-height: var(--context-h); padding: 0 30px 0 12px; background: none; font-size: 12px; font-weight: 500; }
     svg + [data-composer-receiver] { padding-left: 32px; }
-    .mw-tag::after { content: ""; position: absolute; right: 10px; width: 13px; height: 13px; background: currentColor; mask: ${iconMask("chevron-down")} center / contain no-repeat; pointer-events: none; }
+    .mw-tag::after { content: ""; position: absolute; align-self: center; right: 10px; width: 13px; height: 13px; background: currentColor; mask: ${iconMask("chevron-down")} center / contain no-repeat; pointer-events: none; }
   }
   /* What the next Send carries, and the next steps: rows over the words that give way as soon as there is none. */
   ${DOCK} > ${ROWS} { padding: 10px 12px 0; overflow: hidden; }
@@ -193,7 +204,7 @@ export const CAPSULE_COMPOSER_STYLES = `
     ${ASSISTANT} .mw-menu__item { min-height: 44px; }
     /* The receiver and its reset are two distinct touch targets. Neither may reach into the words. */
     ${IN} .mw-composer__to .mw-tag:has([data-composer-receiver]):has([data-tag-remove]) { min-width: calc(2 * var(--capsule-h)); }
-    ${DOCK}[data-receiver="page"] ${IN} .mw-composer__context > .mw-composer__to [data-composer-receiver] { min-height: 42px; }
+    ${IN} > .mw-composer__context { --context-h: 44px; }
     .assistant-composer > .assistant-answer { height: 44px; border-radius: 22px; }
   }
   /* Leave the whole line for a draft. The receiver and More sit together above the bottom row,
@@ -215,14 +226,13 @@ export const CAPSULE_COMPOSER_STYLES = `
   }
   @container mw-composer (max-width: 440px) {
     ${DOCK}[data-receiver="page"] ${IN} .mw-composer__context > .mw-composer__to:not(:only-child) {
-      flex: 1 1 42%; max-width: 44%;
+      flex: 1 1 44%; max-width: 44%;
       .mw-tag { width: 100%; }
     }
     ${IN} > .mw-composer__context .mw-composer-requirement {
-      flex: 1 1 58%; gap: 6px; padding-inline: 10px 4px;
+      flex: 1 1 56%; gap: 6px; padding-inline: 10px 0;
       > [role=status] { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
       > .mw-btn { min-width: 0; max-width: none; flex: 1; padding-inline: 8px; }
-      > .mw-btn > svg { display: none; }
     }
   }
   @container mw-composer (max-width: 370px) {

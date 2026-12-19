@@ -31,8 +31,7 @@ export const PAGES_STYLES = `
     color: var(--content-ink, var(--ink));
   }
   [data-pages-stage-workspace] { background: var(--content-paper, var(--paper)); }
-  [data-pages="directory"] :is(.pages-search, [data-pages-empty], [data-pages-rows], [data-pages-search-empty]) { max-width: 36rem; }
-  [data-pages="directory"] .pages-search { width: min(36rem, 100%); margin: 0 0 16px; box-sizing: border-box; }
+  [data-pages="directory"] .pages-search { width: 100%; margin: 0 0 16px; box-sizing: border-box; }
   body.immersive-workbench [data-pages="directory"] .mw-stage-entry,
   body.immersive-workbench .plugin-stage-shell[data-expanded="true"] [data-pages="directory"] .mw-stage-entry,
   body.immersive-workbench .plugin-stage-shell[data-expanded="true"] [data-pages="directory"] .mw-stage-entry:has(.plugin-stage-kind) {

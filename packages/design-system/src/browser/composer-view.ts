@@ -276,9 +276,9 @@ function requirement(c: Composer) {
     else (c.shell.closest(".mw-capsule") ?? c.shell).before(row);
     c.field.setAttribute("aria-describedby", [c.field.getAttribute("aria-describedby"), row.id].filter(Boolean).join(" "));
   }
-  const reason = c.requirement.querySelector("[role=status]")!, label = c.requirement.querySelector("[data-slot=button-label]")!;
+  const reason = c.requirement.querySelector<HTMLElement>("[role=status]")!, label = c.requirement.querySelector("[data-slot=button-label]")!;
   if (reason.textContent !== now.text) {
-    reason.textContent = now.text;
+    reason.textContent = reason.title = now.text;
     c.requirement.querySelector("button")!.title = now.text;
   }
   if (label.textContent !== now.label) label.textContent = now.label;

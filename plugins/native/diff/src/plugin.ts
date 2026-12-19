@@ -47,8 +47,5 @@ export function createDiffPlugin(ports: DiffPluginPorts = {}): PluginDefinition 
     async stop(context: PluginStartContext): Promise<void> {
       await ports.onStop?.(context);
     },
-    async health(): Promise<{ ok: boolean; message: string }> {
-      return { ok: true, message: "就绪" };
-    },
   };
 }

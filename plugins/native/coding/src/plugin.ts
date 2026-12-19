@@ -1,4 +1,3 @@
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingSyncProjection } from "./session-replication.js";
 import { tellSessionChanged } from "./session-notice.js";
 import { HOST_AGENT_CONTINUATION_READY_EVENT, type HostAgentContinuationReadyPayload } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -80,13 +79,6 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
     // The rounds' followers and the wake loop are the activation's jobs: the platform stops them before this runs (PG-038).
     async stop(context: PluginStartContext): Promise<void> {
       await ports.onStop?.(context);
-    },
-    async health(context: PluginStartContext): Promise<{ ok: boolean; message: string }> {
-      // Honest about the one thing that decides whether a Run can start at all.
-      const capabilities = context.services?.actions;
-      return capabilities === undefined
-        ? { ok: false, message: tryUiText("common.error.unavailable") ?? "actions.unredeemed" }
-        : { ok: true, message: tryUiText("coding.env.badge.ready") ?? "Ready" };
     },
   };
 }

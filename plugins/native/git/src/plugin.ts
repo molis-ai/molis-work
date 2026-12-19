@@ -63,8 +63,5 @@ export function createGitPlugin(ports: GitPluginPorts = {}): PluginDefinition {
     async stop(context: PluginStartContext): Promise<void> {
       await ports.onStop?.(context);
     },
-    async health(): Promise<{ ok: boolean; message: string }> {
-      return { ok: true, message: "插件已启动；仓库状态按当前授权读取" };
-    },
   };
 }

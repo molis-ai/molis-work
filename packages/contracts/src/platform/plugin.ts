@@ -208,7 +208,6 @@ export interface PluginDefinition {
   methods?: readonly PluginMethodDefinition[];
   start(context: PluginStartContext): Promise<PluginContribution>;
   stop?(context: PluginStartContext): Promise<void>;
-  health?(context: PluginStartContext): Promise<{ ok: boolean; message: string }>;
 }
 
 export interface PluginExecutorHandle {

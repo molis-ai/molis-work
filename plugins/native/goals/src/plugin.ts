@@ -1,11 +1,10 @@
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { GOALS_PLUGIN_ID, GOALS_TEXT_PREFIX } from "./identity.js";
+import { GOALS_PLUGIN_ID } from "./identity.js";
 import { promptBodies } from "./native-markdown.js";
 import { splitStepsHandler } from "./split-steps.js";
 import { goalSections } from "./sync-sections.js";
 import { MATERIALS_PROVIDER_ID, materialsActions, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { setTimeout } from "node:timers/promises";
-import { ActionError, pluginMayNameTextKey, pinActionSubject, pinnableSubjectKinds, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, pinActionSubject, pinnableSubjectKinds, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginDefinition, PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { goalEntryActions } from "./contract/goal-actions.js";
 import { createGoalItemHandlers, createGoalsPresentationHandlers } from "./presentation.js";
@@ -93,7 +92,6 @@ function bindProjectWindows(window: GoalsProjectWindow, before: ReadonlyMap<stri
  * event, its reminder and its link are written together or not at all.
  */
 export function createGoalsPlugin(): PluginDefinition {
-  let problem: Pick<ActionError, "code" | "text_key" | "text_args"> | null = null;
   return { manifest: goalsManifest, prompt_bodies: promptBodies,
     syncProjection(_id, scope) {
       const database = scope.database;
@@ -210,12 +208,9 @@ export function createGoalsPlugin(): PluginDefinition {
           application.projectOpened(projectId);
         }));
         madeByCatchUp = made;
-        problem = null;
       } catch (error) {
         control.assert_authority_current();
-        problem = error instanceof ActionError && error.text_key && pluginMayNameTextKey(error.text_key, GOALS_TEXT_PREFIX)
-          ? { code: error.code, text_key: error.text_key, text_args: error.text_args }
-          : { code: error instanceof ActionError ? error.code : "actions.execution_failed", text_key: "common.error.internal" };
+        throw error;
       }
     }).done.then(() => undefined, () => undefined);
 
@@ -262,8 +257,5 @@ export function createGoalsPlugin(): PluginDefinition {
         ...createGoalItemHandlers(projectId, windowed(handlers.find(binding => binding.capability_id === goalEntryActions.create.capability_id)!), goals.query, application.goalEvents,
           window.read, ready, batchReader)],
       routes: goalsRoutes({ actions: request => ({ discover: async () => [], discoverOne: async () => undefined, invoke: (definition, input) => actions.invoke(definition, input, request.execution) }) }) };
-  }, async health() {
-    return problem ? { ok: false, message: tryUiText(problem.text_key ?? "common.error.internal", problem.text_args) ?? problem.code }
-      : { ok: true, message: tryUiText("goals.tree-ui.ready") ?? "Ready" };
   } };
 }

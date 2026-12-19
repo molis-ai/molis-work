@@ -918,8 +918,8 @@ test("W1-f two providers of the same capability and version agree across directo
   const register = (provider_id: string, extra: Record<string, unknown> = {}) => service.registerProvider({
     provider: { provider_id, title: provider_id.toUpperCase(), kind: "plugin", ...extra } as Parameters<ActionService["registerProvider"]>[0]["provider"],
     definitions: [echo], handlers: [{ ...echo, handle: () => ({ by: provider_id }) }] });
-  // Registered "b" first and labelled official: neither registration order nor a label decides anything.
-  register("prov-b", { official: true });
+  // Registered "b" first: registration order decides nothing.
+  register("prov-b");
   register("prov-a");
   const dependent = (name: string, provider_id?: string): ActionDefinition => ({ ...echo, capability_id: `consumer.${name}`,
     action: { ...echo.action, required_actions: [{ capability_id: echo.capability_id, ...(provider_id ? { provider_id } : {}) }] } });
@@ -946,7 +946,7 @@ test("W1-f two providers of the same capability and version agree across directo
   assert.deepEqual(await service.invoke(context, named, {}), { by: "consumer" });
   await assert.rejects(service.invoke(context, unnamed, {}), { code: "actions.provider_ambiguous" });
 
-  // No provider named: every candidate, by provider id, and the "official" label does not move prov-b ahead.
+  // No provider named: every candidate, by provider id; registering first does not move prov-b ahead.
   for (const call of [() => service.invoke(context, echo, {}), () => Promise.resolve().then(() => service.discoverOne(context, echo))]) {
     await assert.rejects(call(), (error: ActionError) => {
       assert.equal(error.code, "actions.provider_ambiguous");
@@ -960,18 +960,18 @@ test("W1-f two providers of the same capability and version agree across directo
 });
 
 // Batch 113 W1-f (#2563 ②a): once same-named capabilities are allowed, a call that names no provider is refused as ambiguous whenever
-// more than one is visible. It never reaches the provider registered later (the hijack case), the one registered first, or the one
-// labelled official: every order and every label placement below gives the same refusal, the same candidates, and runs no handler.
-test("W1-f with several providers and none named, every path is refused as ambiguous whatever the registration order or official label, and no handler runs", async () => {
+// more than one is visible. It never reaches the provider registered later (the hijack case) or the one registered first: every order
+// below gives the same refusal, the same candidates, and runs no handler.
+test("W1-f with several providers and none named, every path is refused as ambiguous whatever the registration order, and no handler runs", async () => {
   const echo: ActionDefinition = { capability_id: "shared.hijack", operation: "query", action: { title: "Echo", description: "Say who answered",
     kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "object" } } };
   const orders = [["owner", "late"], ["late", "owner"]] as const;
-  for (const order of orders) for (const official of [undefined, "owner", "late"] as const) {
-    const label = `registered ${order.join(" then ")}, official: ${official ?? "none"}`;
+  for (const order of orders) {
+    const label = `registered ${order.join(" then ")}`;
     const service = new ActionService(), ran: string[] = [];
     for (const provider_id of order) service.registerProvider({
-      provider: { provider_id, title: provider_id, kind: "plugin", ...(official === provider_id ? { official: true } : {}) } as Parameters<ActionService["registerProvider"]>[0]["provider"],
+      provider: { provider_id, title: provider_id, kind: "plugin" },
       definitions: [echo], handlers: [{ ...echo, handle: () => { ran.push(provider_id); return {}; } }] });
     const consumer: ActionDefinition = { ...echo, capability_id: "consumer.unnamed", action: { ...echo.action, required_actions: [{ capability_id: echo.capability_id }] } };
     service.registerProvider({ provider: { provider_id: "consumer", title: "Consumer", kind: "plugin" }, definitions: [consumer], handlers: [{ ...consumer, handle: () => { ran.push("consumer"); return {}; } }] });

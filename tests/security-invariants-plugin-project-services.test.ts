@@ -13,7 +13,7 @@ import {
   type PluginDatabaseTransaction, type PluginDefinition, type PluginHostServices, type PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { attentionEntries, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, partitionPluginScope, registerHostCode, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, partitionPluginScope, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createInboxContentHandlers, inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
@@ -28,6 +28,7 @@ import { GoalProjectApplication, seedBoard } from "./fixtures/goal-application.j
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { declarationRefusal } from "./fixtures/declaration-manifest.js";
+import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
 // S-68 (PG-087, PG-094 S9-0b): a plugin reaches the project's Attention entries and Context Ledger edges only through
 // `services.attention` and `services.contextLedger`. Each call asks the grants, the installation and the original caller of the action
@@ -213,7 +214,7 @@ async function platform(t: TestContext, options: { readonly permissionService?: 
       partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, item.id, item.id) });
     platforms.push(running);
     supervisors.push(running.supervisor);
-    const started = await running.start([archived(registerHostCode(item.definition))]);
+    const started = await running.start([archived(preinstalled(item.definition))]);
     assert.deepEqual([...started.running], [item.id], JSON.stringify(started));
     ownDbs.set(item.short, openHomeSqliteFile(partitionPluginScope(home, DEMO_PROJECT_ID, item.id, item.id).libraryPath()));
   }

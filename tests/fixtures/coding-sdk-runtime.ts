@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { homePrompts, LocalHost, LocalProjectDatabase, createPluginPlatform, openHomePluginStore, partitionPluginScope, installHostUiText, registeredBuiltinText, runWithLocale, seedDemoBoard, DEMO_PROJECT_ID, registerHostCode, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, LocalHost, LocalProjectDatabase, createPluginPlatform, openHomePluginStore, partitionPluginScope, installHostUiText, registeredBuiltinText, runWithLocale, seedDemoBoard, DEMO_PROJECT_ID, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { projectDirectories, withoutRoles } from "./plugin-actions.js";
@@ -24,6 +24,7 @@ import { loopbackModel, type LoopbackModelAnswer } from "@molis-ai/molis-work-te
 import { hostPluginPermits } from "./plugin-permits.js";
 import { testPluginPlatformHome } from "./plugin-home.js";
 import { testPermissionService } from "./test-permissions.js";
+import { preinstalledEntry } from "./preinstalled-fixture.js";
 import { withBody } from "./artifacts.js";
 
 /** The existing Coding effect fixture's real Plugin Runtime, Host and SDK composition, shared by recovery tests. */
@@ -84,7 +85,7 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
     actions: { registry: service, client: service, project_id: DEMO_PROJECT_ID },
     privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
     installDatabase: installs.db, partitionScope });
-  await platform.start([{ definition: registerHostCode((options.wrapCoding ?? (definition => definition))(createCodingPlugin())), grants: ["search:read", "goals:read", "goals:write", "artifact:read", "artifact:write", "knowledge:read", "model:read", "storage:private", "workspace:read", "review:git-worktree", "review:git-integration"], localePacks: () => registeredBuiltinText(codingManifest) }, ...(options.extraPlugins ?? [])]);
+  await platform.start([{ ...preinstalledEntry(platform, (options.wrapCoding ?? (definition => definition))(createCodingPlugin())), localePacks: () => registeredBuiltinText(codingManifest) }, ...(options.extraPlugins ?? [])]);
   t.after(async () => { await platform.closeCoordination(); for (const id of platform.supervisor.enabledPluginIds()) { const active = platform.supervisor.state(id); platform.supervisor.revoke(id); if (active?.install_id) await platform.runtime.stop(active.install_id); }
     await local.close(); permits.close(); await adapter.close(); await resident.close(); store.close(); installs.db.close(); releaseHeldHomeSqlite(home); await rm(home, { recursive: true, force: true }); });
   const router = platform.router(), prefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";

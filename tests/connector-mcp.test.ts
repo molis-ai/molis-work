@@ -44,6 +44,7 @@ import { KIT_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/kit
 import { authorizeMcpActions } from "../apps/local-host/dist/mcp-action-client.js";
 import { allowClientActions } from "./fixtures/mcp-client-grants.js";
 import { MolisWorkProjectCatalog, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { ensurePreinstalled, openHomePluginStore, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
 
 /** A space of this Home for an outside client to work from: its switch is per space, so a Home-wide tool is called from one (batch 113 P3a). */
 type McpStartResult = Awaited<ReturnType<ReturnType<typeof createConnectorMcpHost>["startMcpConnection"]>>;
@@ -2159,10 +2160,24 @@ test("RAC2879 S-101 a declared MCP service without authentication offers Host to
   } finally { restore(); await remote.close(); }
 });
 
+/**
+ * The release's list as a Home's first open reconciles it (129-6 ②): the owner's installation row is what a product client is checked
+ * against. A test that lists another Manifest for a UUID (`preinstalled`) puts the list back afterwards.
+ */
+const reconciledHome = (home: string) => { const store = openHomePluginStore(home); try { ensurePreinstalled({ key: home, db: store.db, home }); } finally { store.db.close(); } };
+const keptListEntries = (...ids: string[]) => {
+  const entries = ids.map(id => PREINSTALLED_LIST.find(entry => entry.plugin_uuid === id)! as { manifest: PluginManifest; manifest_digest: string });
+  const kept = entries.map(entry => ({ manifest: entry.manifest, manifest_digest: entry.manifest_digest }));
+  return () => entries.forEach((entry, index) => Object.assign(entry, kept[index]));
+};
+
 test("RAC2881 product MCP clients are read and sent only for the original running identity and original default", async t => {
   for (const variant of ["original", "other-plugin", "other-publisher", "other-default"] as const) {
     await t.test(variant, async t => {
       const temp = await home(), originalPlugin = "f1e01d7d-e0dc-4b3a-8ce4-6e3b0bdc7679";
+      // Another plugin the release preinstalls (Asana's UUID), standing for another of the app's own plugins declaring the same service.
+      const otherListed = "e13d1e0b-e5de-4316-bf55-485216f244a2";
+      t.after(keptListEntries(originalPlugin, otherListed));
       const endpoint = variant === "other-default" ? "https://changed-mcp.example.test/mcp" : "https://huggingface.co/mcp";
       const remote = await fixture({ oauth: true, publicOrigin: new URL(endpoint).origin });
       const destinations = routeDeclaredMcp(t, remote);
@@ -2177,12 +2192,18 @@ test("RAC2881 product MCP clients are read and sent only for the original runnin
         if (variant !== "original") {
           registry.detach(originalPlugin);
           new HomeServices(temp).uninstall(originalPlugin);
+          if (variant === "other-plugin") {
+            // 129-6 ② (S-104): a plugin the release does not preinstall cannot take the service the release's plugin declares at all.
+            await assert.rejects(startFixture(registry, declaredMcpPlugin("huggingface", { kind: "mcp", endpoint, auth: "either" },
+              { pluginId: "9b907683-a00c-43d2-a520-c1b64f2eebdc", publisherId: "io.adeptify", label: "9.0.0" })), { code: "plugin.integration_declaration_conflict" });
+          }
           await startFixture(registry, declaredMcpPlugin("huggingface", { kind: "mcp", endpoint, auth: "either" }, {
-            pluginId: variant === "other-plugin" ? "9b907683-a00c-43d2-a520-c1b64f2eebdc" : originalPlugin,
+            pluginId: variant === "other-plugin" ? otherListed : originalPlugin,
             publisherId: variant === "other-publisher" ? "f64208a8-629a-4b23-84e8-8ac6d9331bfc" : "io.adeptify",
             label: "9.0.0",
           }));
         }
+        reconciledHome(temp);
         const host = createConnectorMcpHost();
         const started = await host.startMcpConnection(temp, { serviceId: "huggingface", displayName: "Client qualification", origin: callbackOrigin });
         assert.ok(started.authorizationUrl);

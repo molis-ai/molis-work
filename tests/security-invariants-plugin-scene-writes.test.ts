@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ATTENTION_TABLE_SQL, type PluginDatabaseDeclaration, type PluginDefinition, type PluginHostServices, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, partitionPluginScope, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, partitionPluginScope, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
@@ -15,6 +15,7 @@ import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
 // S-88 (PG-032 P4, user decision 2026-10-26): a plugin's scene callback writes Attention handling or a ledger edge through
 // `services.attention` / `services.contextLedger` only when the scene itself declares the write permission, the callback may write
@@ -131,7 +132,7 @@ async function platform(t: TestContext, scenePermissions: Record<string, readonl
       home: testPluginPlatformHome(home, () => null),
       partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, item.id, item.id) });
     platforms.push(running);
-    const definition = registerHostCode(item.definition);
+    const definition = preinstalled(item.definition);
     const started = await running.start([{ definition }]);
     assert.deepEqual([...started.running], [item.id], JSON.stringify(started));
   }

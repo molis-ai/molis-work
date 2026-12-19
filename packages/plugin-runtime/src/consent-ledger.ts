@@ -5,7 +5,6 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConsentGrant, PluginConsentGranter, PluginConsentKind, PluginConsentRecord } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { consentGranter } from "./consent-rules.js";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 
 // Plugin declaration consents (default_wiring, default_group, local_directory) converge onto UnifiedPermissionService
@@ -323,7 +322,7 @@ export class PermissionConsentLedger implements PluginConsentLedger {
  * the install and the missing ledger writes. This does not roll back the install or grant consent after a failed ledger write.
  * A Runtime intentionally composed without a ledger records none.
  */
-export function recordInstallConsents(ledger: PluginConsentLedger | undefined, record: PluginInstanceRecord, owner: boolean, grants: readonly PluginConsentGrant[], at: string): void {
+export function recordInstallConsents(ledger: PluginConsentLedger | undefined, record: PluginInstanceRecord, grantedBy: PluginConsentGranter, grants: readonly PluginConsentGrant[], at: string): void {
   if (!ledger || grants.length === 0) return;
-  ledger.record({ plugin_id: record.plugin_id, manifest_digest: record.manifest_digest, granted_by: consentGranter(owner), grants, at });
+  ledger.record({ plugin_id: record.plugin_id, manifest_digest: record.manifest_digest, granted_by: grantedBy, grants, at });
 }

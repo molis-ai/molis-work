@@ -82,7 +82,7 @@ async function openProbe() {
     ] };
   } });
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined,
-    { owners: ownersOf([definition]), actions: { registry: service, project_id: "project-one" } });
+    { owners: ownersOf(), actions: { registry: service, project_id: "project-one" } });
   // This fixture Host owns the definition, as the Host's build owns its own plugins.
   const installed = runtime.install({ definition, deployment: "local", grants: [MODEL] }).install;
   await runtime.start(installed.install_id);

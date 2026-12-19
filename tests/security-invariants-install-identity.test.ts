@@ -7,7 +7,7 @@ import type { PluginDefinition, PluginExecutor, PluginInstanceRecord, PluginMani
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL, PluginRuntime,
   SqlitePluginRuntimeRepository, resolveActionProviderId, type PluginOwners, type ReleasePackages } from "@molis-ai/molis-work-plugin-runtime";
-import { ISOLATED_OWNERS, ownersOf } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS, listedPackage, ownersOf } from "./fixtures/isolated-host.js";
 
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 const caller = { actor_id: "identity-test", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: "p", permissions: [] };
@@ -20,10 +20,10 @@ function manifest(pluginId: string, signature: string): PluginManifest {
 const definition = (value: PluginManifest): PluginDefinition => ({ manifest: value, async start() { return { views: [] }; }, async stop() {} });
 const install = (runtime: PluginRuntime, pluginId: string, signature: string) =>
   runtime.install({ definition: definition(manifest(pluginId, signature)), deployment: "local", grants: [] });
-/** Installs a definition the test's Host build registers as its own before installing it. */
-const installOwned = (runtime: PluginRuntime, owners: ReturnType<typeof ownersOf>, value: PluginManifest) => {
-  const owned = definition(value); owners.own(owned);
-  return runtime.install({ definition: owned, deployment: "local", grants: [] });
+/** Installs the package the test's release lists for its UUID (129-6 ②): listed first, run in the extension process with that digest. */
+const installListed = (runtime: PluginRuntime, owners: ReturnType<typeof ownersOf>, value: PluginManifest) => {
+  const listed = listedPackage(definition(value)); owners.list(listed);
+  return runtime.install({ definition: listed, deployment: "local", grants: [] });
 };
 
 /** Observe all writes through the actual Runtime ports, including the kept-data hook that must never run on an identity refusal. */
@@ -67,28 +67,57 @@ test("UUID-05 UPP-21 S-75 an installed package cannot use the in-process default
   }
 });
 
-test("RAC-399 S-75 S-reserved-host-prefix a UUID in the Host build refuses unrelated code", () => {
-  const shipped = "d816edfb-1ff5-4964-bb10-5e9ffe1f0617", owners = ownersOf([], { ids: [shipped] }), h = observed(owners);
-  // Whatever a package says about itself, or whoever signed it, code the Host did not register does not take the id.
-  for (const signature of ["someone", "a".repeat(64), "host-label"]) h.refused(() => install(h.runtime, shipped, signature));
-  // The very definition the Host registered holds it, and a definition the Host owns under an id it does not otherwise ship installs as owned.
-  assert.equal(installOwned(h.runtime, owners, manifest(shipped, "host-label")).install.state, "installed");
-  assert.equal(installOwned(h.runtime, owners, manifest("d0a4ba9e-9fc0-4a40-b1f3-3140d00e04a5", "host-label")).install.state, "installed");
-  // A copy of an owned definition, equal in every field, is not the object the Host registered.
-  const copy = { ...definition(manifest("0f6f0a2e-1c33-4f1e-8b6c-0a7c2a3f9d11", "host-label")) }; owners.own(copy);
-  h.refused(() => h.runtime.install({ definition: { ...copy }, deployment: "local", grants: [] }));
-  // Another UUID is another plugin: nothing about it is held for the Host.
+test("RAC-399 S-75 S-reserved-host-prefix a UUID the release preinstalls refuses every package but the listed one", () => {
+  const shipped = "d816edfb-1ff5-4964-bb10-5e9ffe1f0617", owners = ownersOf(), h = observed(owners);
+  owners.list(listedPackage(definition(manifest(shipped, "host-label"))));
+  // Whatever a package says about itself, or whoever signed it, code that is not the listed package does not take the id: in the Host's
+  // process, in the extension process without a package, or with another package's digest.
+  for (const signature of ["someone", "a".repeat(64), "host-label"]) {
+    h.refused(() => install(h.runtime, shipped, signature));
+    h.refused(() => h.runtime.install({ definition: { ...definition(manifest(shipped, signature)), execution: "sandbox" }, deployment: "local", grants: [] }));
+    h.refused(() => h.runtime.install({ definition: { ...definition(manifest(shipped, signature)), execution: "sandbox", package_digest: "c".repeat(64) }, deployment: "local", grants: [] }));
+  }
+  // 129-6 ②: the listed package (UUID, package digest, Manifest), run in the extension process, holds it, whichever object carries it: the
+  // release's list decides, not which object the Host made (a copy equal in every field is the same package, in another Runtime). One Runtime
+  // still keeps one implementation of the same content: a second object is refused there, as for any plugin.
+  const first = listedPackage(definition(manifest(shipped, "host-label")));
+  assert.equal(h.runtime.install({ definition: first, deployment: "local", grants: [] }).install.state, "installed");
+  assert.equal(new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners }).install({ definition: { ...first }, deployment: "local", grants: [] }).install.state, "installed");
+  assert.throws(() => h.runtime.install({ definition: { ...first }, deployment: "local", grants: [] }), code("plugin.definition_conflict"));
+  // Another UUID is another plugin: nothing about it is held for the release.
   assert.equal(install(h.runtime, "ec816a07-64a6-4a90-a5d1-0df59fc85458", "someone").install.state, "installed");
 });
 
-test("PSD-04 S-reserved-host-prefix no package installs under the platform's own prefix system.; only the Host's build runs a part there", () => {
+test("129-6 S-75 a definition with the listed UUID and package digest but another Manifest is not the release's package", () => {
+  const shipped = "d816edfb-1ff5-4964-bb10-5e9ffe1f0617", owners = ownersOf(), h = observed(owners);
+  const listed = listedPackage(definition(manifest(shipped, "host-label")));
+  owners.list(listed);
+  // The list names the Manifest as well as the bytes: a copy that pairs the listed digest with another Manifest is refused, by a person's
+  // install and by the release's, before anything is written.
+  const other = { ...listed, manifest: { ...manifest(shipped, "host-label"), name: "Another plugin" } };
+  h.refused(() => h.runtime.install({ definition: other, deployment: "local", grants: [] }));
+  h.refused(() => h.runtime.installPreinstalled(other));
+  assert.equal(h.runtime.installPreinstalled(listed).install.state, "installed");
+});
+
+test("129-6 S-75 the release never replaces an installation its list did not make: another package on a UUID it later ships stays as it is", () => {
+  const later = "3e9c2a71-5d84-4b0f-9a6e-7c1d2b3e4f50", owners = ownersOf(), h = observed(owners);
+  // A person's package installed before any release listed the UUID; then a release lists its own package of that UUID.
+  const own = install(h.runtime, later, "someone").install;
+  const listed = listedPackage(definition(manifest(later, "host-label")));
+  owners.list(listed);
+  h.refused(() => h.runtime.installPreinstalled(listed));
+  assert.deepEqual(h.runtime.get(own.install_id), own, "the person's installation is untouched");
+});
+
+test("PSD-04 S-reserved-host-prefix no package installs under the platform's own prefix system., not even one a release would list", () => {
   const owners = ownersOf(), h = observed(owners);
-  // 44B: the platform's own parts are `system.*`; no package installs under that prefix, whoever signed it. Only the Host's own build
-  // runs one there (the Shelf the runtime hosts).
+  // 44B: the platform's own parts are `system.*`, which the Host mounts itself (Shelf, `shelf-part.ts`) and never installs; no package
+  // installs under that prefix, whoever signed it, and no list makes one the release's.
   for (const id of ["system.characters", "system.assistant", "system.artifacts", "system.shelf", "system.not-yet-named"]) {
     h.refused(() => install(h.runtime, id, "someone")); h.refused(() => install(h.runtime, id, "a".repeat(64)));
+    h.refused(() => installListed(h.runtime, owners, manifest(id, "host-label")));
   }
-  assert.equal(installOwned(h.runtime, owners, manifest("system.shelf", "host-label")).install.state, "installed", "the platform's own Shelf runs in the runtime");
 });
 
 /** A release folder that carries `ids`, each signed by `signer` (the folder's key, or this Home's for a package it ships unsigned). */
@@ -120,11 +149,10 @@ test("W1-c2 S-reserved-host-prefix the Runtime refuses a platform text_prefix to
   for (const prefix of ["workbench", "shelf"]) {
     h.refused(() => installWorded("0b4f7d1e-7a6d-4c0e-9d3c-5b1f2a7e8c90", "someone", prefix));
     h.refused(() => installWorded("0b4f7d1e-7a6d-4c0e-9d3c-5b1f2a7e8c90", "a".repeat(64), prefix));
-    h.refused(() => { const other = definition(worded("3c1d2e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f", "host-label", prefix)); owners.own(other);
-      return h.runtime.install({ definition: other, deployment: "local", grants: [] }); });
+    h.refused(() => installListed(h.runtime, owners, worded("3c1d2e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f", "host-label", prefix)));
   }
   assert.equal(installWorded("0b4f7d1e-7a6d-4c0e-9d3c-5b1f2a7e8c90", "someone", "notes").install.state, "installed", "its own prefix installs");
-  assert.equal(installOwned(h.runtime, owners, worded(shelf, "host-label", "shelf")).install.state, "installed", "the owner holds its own prefix");
+  assert.equal(installListed(h.runtime, owners, worded(shelf, "host-label", "shelf")).install.state, "installed", "the owner holds its own prefix");
 });
 
 test("RAC-399 S-75 identity refusals precede consents and retained or discarded private-data cleanup", async () => {
@@ -188,8 +216,8 @@ test("RAC-396 S-75 an installation's actions are registered under its bare plugi
     // The embedder has no say in the name: what it would answer is not read.
     const runtime = new PluginRuntime(undefined, undefined, { owners,
       actions: { registry, project_id: "p", providerId: () => "embedder-chosen" } as NonNullable<ConstructorParameters<typeof PluginRuntime>[2]["actions"]> });
-    const installing = { ...fixture.plugin, ...(execution ? { execution } : {}) };
-    if (owned) owners.own(installing);
+    const installing = owned ? listedPackage(fixture.plugin) : { ...fixture.plugin, ...(execution ? { execution } : {}) };
+    if (owned) owners.list(installing);
     const installed = runtime.install({ definition: installing, deployment: "local", grants: [] }).install;
     // Batch 113 W1-f: a plugin's provider is its UUID, in the sandbox as in the Host's process (no `plugin:` prefix).
     await runtime.start(installed.install_id);
@@ -204,7 +232,7 @@ test("RAC-396 S-75 an installation's actions are registered under its bare plugi
   assert.throws(() => install(impostor, `plugin:${id}`, "label"), code("plugin.manifest_invalid"), "a plugin is its UUID: no other spelling installs, so none can pose as another provider");
 });
 
-test("RAC-399 S-75 a record whose UUID the Host's build later ships crashes before activation in the same or a new Runtime", async () => {
+test("RAC-399 S-75 a record whose UUID a later release preinstalls crashes before activation in the same or a new Runtime", async () => {
   for (const restart of [false, true]) {
     const db = openTestSqlite(":memory:"); db.exec(PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL);
     try {
@@ -218,7 +246,8 @@ test("RAC-399 S-75 a record whose UUID the Host's build later ships crashes befo
       await original.start(installed.install_id);
       assert.equal(await service.invoke(caller, { ...old.action, provider_id: id }, {}), id);
       if (restart) await original.stop(installed.install_id, { preserve_enabled: true });
-      owners.ids.add(id);
+      // The next release preinstalls this UUID (another package): the person's installation is never run as it, nor replaced.
+      owners.list({ manifest: old.plugin.manifest, package_digest: "d".repeat(64) });
       const runtime = restart ? new PluginRuntime(new SqlitePluginRuntimeRepository(db), undefined, runtimeOptions) : original;
       if (restart) runtime.register(old.plugin); // The usual load path for an existing installation; it does not reinstall it.
       const priorCalls = [...calls], priorConsents = consents.consents(id), priorRegistrations = [...registrations];
@@ -231,7 +260,7 @@ test("RAC-399 S-75 a record whose UUID the Host's build later ships crashes befo
       assert.equal(runtime.get(installed.install_id).state, "crashed"); assert.equal(runtime.get(installed.install_id).last_error_code, "plugin.id_namespace_conflict");
       assert.deepEqual(calls, priorCalls); assert.deepEqual(registrations, priorRegistrations);
       // Removing the conflict permits explicit recovery on the same public path, without reinstalling or losing data.
-      owners.ids.clear();
+      owners.unlist(id);
       await runtime.recover(installed.install_id);
       assert.equal(await service.invoke(caller, { ...old.action, provider_id: id }, {}), id);
       await runtime.stop(installed.install_id);

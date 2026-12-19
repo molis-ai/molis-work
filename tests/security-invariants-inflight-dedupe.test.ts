@@ -141,7 +141,7 @@ test("C-09 C-11 S-inflight-dedupe: PluginRuntime.start isolates a caller whose b
   };
   const noOwners: PluginOwners = {
     ids: new Set(),
-    owns: () => false,
+    preinstalled: { has: () => false, matches: () => false },
     ruleKeyOwners: () => new Map(),
     textPrefixOwners: () => new Map(),
   };

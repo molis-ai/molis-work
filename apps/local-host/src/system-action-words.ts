@@ -742,6 +742,7 @@ export const SYSTEM_LIBRARY_WORDS: Readonly<Record<string, { readonly title: Tex
   "plugin-install/plugins.installed.disable": { title: { key: "workbench.capability-library.plugin-install--plugins-installed-disable.title" } },
   "plugin-install/plugins.installed.enable": { title: { key: "workbench.capability-library.plugin-install--plugins-installed-enable.title" } },
   "plugin-install/plugins.installed.list": { title: { key: "workbench.capability-library.plugin-install--plugins-installed-list.title" } },
+  "plugin-install/plugins.installed.restore": { title: { key: "workbench.capability-library.plugin-install--plugins-installed-restore.title" } },
   "plugin-install/plugins.installed.repair": { title: { key: "workbench.capability-library.plugin-install--plugins-installed-repair.title" } },
   "plugin-install/plugins.installed.uninstall": { title: { key: "workbench.capability-library.plugin-install--plugins-installed-uninstall.title" } },
   "plugin-install/plugins.package.export": { title: { key: "workbench.capability-library.plugin-install--plugins-package-export.title" } },

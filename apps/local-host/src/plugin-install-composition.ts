@@ -105,7 +105,7 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
       return { name, can_inherit_grants };
     },
     inheritPredecessorGrants: (manifest, _projectId, caller) => inheritPredecessorGrants(permissions, manifest, caller),
-    installInProject: (projectId, release, check, complete) => installPackageInProject(source, projectId, release, check, complete),
+    installInProject: (projectId, release, check, complete, beforeInstall) => installPackageInProject(source, projectId, release, check, complete, beforeInstall),
     reloadInstalled: (projectId, pluginId) => reloadInstalledPackageInProject(source, projectId, pluginId),
     presentationCatalog: projectId => installationPresentationCatalog(source, projectId),
     assertIntegrationsFree: async manifest => (await homeIntegrationRegistry(home)).assertFree(manifest),

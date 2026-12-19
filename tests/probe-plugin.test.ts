@@ -4,7 +4,6 @@ import { appendFileSync, cpSync, writeFileSync, mkdirSync, mkdtempSync, readFile
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { isDeepStrictEqual } from "node:util";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { build, buildProbe, prepareProbe, PROBE, root, run } from "./fixtures/probe-repository.js";
 
@@ -23,20 +22,6 @@ const service = { owner: id, cursor: { source: "notebook", account: true, connec
 const kept = ["kept probe note"];
 const page = "/projects/:project/plugins/" + id;
 const unavailable = (reason: string) => ({ code: "plugin.export_unavailable", reason });
-
-// Each entry names the step that removes it. A changed, new or resolved difference fails the same comparison.
-const KNOWN_DIFFERENCES = {
-  // Turning a shipped plugin on again after the settings door took it off leaves it uninstalled: one-click reinstall is 129-6 ⑤b.
-  reinstalled: { shipped: { status: 404, code: "actions.missing", state: "uninstalled" },
-    installed: { status: 200, notes: kept, state: "running" } }, // 4.x
-  export: { shipped: unavailable("package_missing"), installed: unavailable("not_content_package") }, // 4.x
-};
-
-function differences(shipped: Walk, installed: Walk) {
-  const steps = new Set([...Object.keys(shipped), ...Object.keys(installed)]);
-  return Object.fromEntries([...steps].filter(step => !isDeepStrictEqual(shipped[step], installed[step]))
-    .map(step => [step, { shipped: shipped[step], installed: installed[step] }]));
-}
 
 // Equality alone cannot tell us if both paths lost the same behaviour.
 function checkLifecycle(walk: Walk, manifest: PluginManifest) {
@@ -69,6 +54,7 @@ function checkLifecycle(walk: Walk, manifest: PluginManifest) {
     writable: { route: 200, notes: [...kept, "allowed again"] },
     revoked: { start: "plugin.grant_denied", route: 503, actions: [] }, restored: 200,
     before: { route: 403, code: "actions.plugin_disabled", actions: [], methods }, export_enabled: unavailable("not_content_package"), uninstall_offered: true,
+    reinstalled: { status: 200, notes: kept, state: "running" }, export: unavailable("not_content_package"),
     uninstalled: { state: "uninstalled", route: 404, code: "actions.missing", actions: [], methods: [] },
   };
   for (const [step, value] of Object.entries(expected)) assert.deepEqual(walk[step], value, step);
@@ -89,7 +75,7 @@ test("RAC-579 RAC-792 the same notes plugin shipped and installed through the re
     const shipped = phase(repository, "shipped", scratch, first);
     const packaged = phase(root, "installed", scratch);
     const installed = phase(root, "installed", scratch, packaged);
-    assert.deepEqual(differences(shipped, installed), KNOWN_DIFFERENCES);
+    assert.deepEqual(shipped, installed);
     checkLifecycle(shipped, JSON.parse(readFileSync(initial, "utf8")).payload.manifest);
 
     // A personal-scope probe has no project-only notebook, views or ports. Build the same service with just one action.

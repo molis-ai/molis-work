@@ -80,11 +80,12 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
       }
       if (route === "installed/disable") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions.disable, body) };
       if (route === "installed/enable") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions.enable, body) };
-      if (route === "installed/uninstall" || route === "installed/repair") {
+      if (route === "installed/uninstall" || route === "installed/repair" || route === "installed/restore") {
         // Taking a plugin off is the project settings door's (S-94, BL-915): a plugin's own page cannot.
-        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot repair or uninstall plugins", { text_key: "workbench.plugin-trust.error.manage-in-settings" });
+        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot repair, restore or uninstall plugins", { text_key: "workbench.plugin-trust.error.manage-in-settings" });
         const caller = await installCaller();
-        const { capability_id } = route.endsWith("/repair") ? pluginControlActions.repair : pluginControlActions.uninstall;
+        const { capability_id } = route.endsWith("/restore") ? pluginControlActions.restore
+          : route.endsWith("/repair") ? pluginControlActions.repair : pluginControlActions.uninstall;
         return { status: 200, body: await pluginPermissionSettingsDoor.enter(caller, null, entry =>
           client.invoke(entry, { capability_id, provider_id: PLUGIN_INSTALL_PROVIDER_ID }, body)) as object };
       }

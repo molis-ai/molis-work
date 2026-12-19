@@ -35,6 +35,7 @@ test("BL-1026 plugin lists load and retry independently, keeping focus and ignor
     };
     const projects = [], homes = [], preview = Promise.withResolvers();
     let confirms = 0, grants = 0, uninstalls = 0;
+    const restores = [], requests = [];
     const defer = queue => { const call = Promise.withResolvers(); queue.push(call); return call.promise; };
     const previous = globalThis.molisWorkRequest;
     globalThis.molisWorkRequest = Object.assign((path, options) => {
@@ -43,6 +44,7 @@ test("BL-1026 plugin lists load and retry independently, keeping focus and ignor
       if (path === "/api/settings/plugin-permissions/list") return defer(homes);
       if (path.endsWith("/install/preview")) return preview.promise;
       if (path.endsWith("/install/confirm")) { confirms++; return Promise.resolve({}); }
+      if (path.endsWith("/installed/restore")) { requests.push(options.body); return defer(restores); }
       if (path.endsWith("/installed/uninstall")) { uninstalls++; return Promise.resolve({}); }
       if (path.endsWith("/grant-default-source")) { grants++; return Promise.resolve({}); }
       return previous(path, options);
@@ -112,6 +114,30 @@ test("BL-1026 plugin lists load and retry independently, keeping focus and ignor
     stale.resolve({ plugins: [row] }); await Promise.resolve();
     state.removed = [uninstalls, Boolean(upper.querySelector("details")), Boolean(lower.querySelector("details")),
       lower.hasAttribute("aria-busy")];
+    const demo = own.cloneNode(true);
+    delete demo.dataset.pluginTrustBound;
+    own.replaceWith(demo);
+    globalThis.molisWorkBindPluginTrustSettings(demo);
+    const section = demo.querySelector("[data-plugin-trust-restore]");
+    const target = { install_id: row.plugin_id, installation_generation: "removed", manifest_digest: "a".repeat(64) };
+    const candidate = { plugin_id: row.plugin_id, target, package_digest: "b".repeat(64), name: "Reader", runtime_scope: "project", data_kept: true };
+    projects.at(-1).resolve({ plugins: [], restorable: [candidate, { ...candidate, name: "Broken", damaged: true }] });
+    homes.at(-1).resolve({ plugins: [] });
+    await Promise.resolve();
+    const action = section.querySelector("button");
+    state.restoreOffers = [!section.hidden, section.querySelectorAll("li").length, section.querySelectorAll("button").length,
+      section.textContent.includes(globalThis.t.text("workbench.installed.error.reinstall-app"))];
+    action.click(); action.click();
+    state.restoreBusy = [requests.length, action.disabled, requests[0].target.installation_generation, requests[0].package_digest === candidate.package_digest];
+    restores[0].reject(new Error("Cannot start")); await Promise.resolve();
+    state.restoreFailed = [action.disabled, error(section), action.textContent === globalThis.t.text("common.control.retry")];
+    action.click();
+    restores[1].reject(Object.assign(new Error("No answer"), { recovery: "check_result" })); await Promise.resolve();
+    const reads = projects.length;
+    action.click();
+    state.reconciled = [requests.length, projects.length - reads];
+    projects.at(-1).resolve({ plugins: [row] }); homes.at(-1).resolve({ plugins: [] }); await Promise.resolve();
+    state.restored = [section.hidden, demo.querySelector("[data-plugin-trust-list]").textContent.includes("Project")];
     globalThis.molisWorkRequest = previous;
     return state;
   })()`);
@@ -122,5 +148,7 @@ test("BL-1026 plugin lists load and retry independently, keeping focus and ignor
     projectFailure: [1, "Project unavailable", false, "Home", true], projectRetry: [3, 3],
     projectRecovered: [true, true, true], latest: [0, "Latest", false, false, true],
     removed: [1, false, false, false],
+    restoreOffers: [true, 2, 1, true], restoreBusy: [1, true, "removed", true],
+    restoreFailed: [false, "Cannot start", true], reconciled: [2, 1], restored: [true, true],
   });
 });

@@ -11,6 +11,14 @@ export function installedRepairStage({ record, manifest }: { record: PluginInsta
   scope: SurfaceInstallationRef["scope"], prefix: string): { directory: PluginDirectoryEntry; unavailable: UnavailablePluginStage } | undefined {
   if (manifest && !manifest.ui.views?.some(view => view.slot === "stage")) return;
   const pluginId = record.plugin_id;
+  if (record.package_source === "release") {
+    const words = manifest ? projectDirectoryWords(manifest) : recoveryWords();
+    return {
+      directory: { plugin_id: pluginId, ...(scope === "home" ? { home: true } : {}), ...words },
+      unavailable: { scope, surface: pluginId, label: words.name, reason: uiText.text("workbench.installed.error.reinstall-app"),
+        plugin_id: pluginId, code: "plugin.package_invalid", restart: null },
+    };
+  }
   const { install_id, installation_generation, manifest_digest } = record;
   const words = manifest ? projectDirectoryWords(manifest) : recoveryWords();
   return {

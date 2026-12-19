@@ -21,7 +21,7 @@ function cellInput(column: Column, value: string): CellInput {
   input.className = "mw-input";
   input.dataset.cell = "true";
   input.dataset.columnId = column.id;
-  if (isTextarea(input)) input.rows = Math.min(4, value.split("\n").length);
+  if (isTextarea(input)) { input.rows = Math.min(4, value.split("\n").length); input.dataset.fit = ""; }
   input.value = value;
   return input;
 }
@@ -30,7 +30,7 @@ function headCell(_L: Translate, column: Column): HTMLTableCellElement {
   const th = document.createElement("th");
   th.dataset.datasetColumn = "true";
   th.dataset.columnId = column.id;
-  th.innerHTML = '<div class="dataset-col-head"><textarea class="mw-input" rows="1" data-column-name autocomplete="off"></textarea>'
+  th.innerHTML = '<div class="dataset-col-head"><textarea class="mw-input" rows="1" data-fit data-column-name autocomplete="off"></textarea>'
     + '<select class="mw-select dataset-col-type" data-column-type>'
     + '<option value="text">' + uiText.text("dataset.column.type-text") + '</option>'
     + '<option value="number">' + uiText.text("dataset.column.type-number") + '</option>'

@@ -35,7 +35,7 @@ export const PPT_STYLES = `
       border-color: transparent; background-color: transparent; box-shadow: none;
       &:hover:not(:focus) { background-color: var(--nav-hover); }
     }
-    > .ppt-title { min-height: 40px; font-size: 22px; line-height: 1.35; font-weight: var(--weight-title, 600); letter-spacing: -.02em; color: var(--ink); }
+    > .ppt-title { min-height: 40px; font-size: 24px; line-height: 1.35; font-weight: var(--weight-title, 600); letter-spacing: -.02em; color: var(--ink); }
     > .ppt-description { min-height: 32px; padding-block: 5px; font-size: 13px; line-height: 1.65; color: var(--ink-soft); }
   }
   .ppt-field { display: grid; gap: 8px; font-size: 12px; color: var(--muted); }

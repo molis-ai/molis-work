@@ -1,7 +1,8 @@
 import { REJECTED_EDIT, hostNote } from "../coordination-prompts.js";
 import { DEFAULT_MODULE_CONFIG, WORKSPACE_COMMAND_KIND, isAfterWriteCheckOperationKey, type ExactRef, type Runtime } from "@prologue/sdk";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
-import { actionToolReview, gatewayReview, isGatewayChange } from "./prologue-action-gateway.js";
+import { actionToolReview, gatewayReview } from "./prologue-gateway-review.js";
+import { isGatewayChange } from "./prologue-action-gateway.js";
 import { ACTION_TOOL_PREFIX, actionToolRefs } from "./prologue-action-tools.js";
 import { PrologueApprovalBridge, type ProloguePendingPort } from "./prologue-approvals.js";
 import { mcpConnectionId } from "./prologue-mcp.js";

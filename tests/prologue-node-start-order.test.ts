@@ -8,8 +8,8 @@ import {
   createSessionMessages,
   watchReplyIds,
   watchRoundLifecycle,
-  languageServersFrom,
 } from "@molis-ai/molis-work-service-agent-host/testing";
+import { languageServersFrom } from "@molis-ai/molis-work-service-code-intelligence/testing";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

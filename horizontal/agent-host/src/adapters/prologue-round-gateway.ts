@@ -10,7 +10,7 @@ import { accountPostQuery } from "./prologue-gateway-declared.js";
 import { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { pinnedMaterialRevisions, prologueActionTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
 import { prepareRoundExtensions, type PreparedRoundExtension, type RoundExtension, type RoundExtensionPrepareContext } from "./prologue-round-extension.js";
-import type { RunDeps } from "./prologue-run.js";
+import type { RunDeps } from "./prologue-run-deps.js";
 import type { RoundMcp } from "./prologue-round-mcp.js";
 import { actionWorkVerdict, workToolVerdict, type PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { PrologueStartInput } from "./prologue.js";

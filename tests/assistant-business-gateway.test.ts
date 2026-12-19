@@ -44,7 +44,9 @@ import { workReference } from "../apps/local-host/dist/assistant/assistant-servi
 import { projectGuidanceEntries } from "../apps/local-host/dist/project-guidance-actions.js";
 import { actionKey } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import { feedbackFor, GATEWAY_FEEDBACK } from "../horizontal/agent-host/dist/gateway-feedback.js";
-import { HOST_GOVERNED_TOOLS, capabilityInput, gatewayProblem, inputFields } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
+import { HOST_GOVERNED_TOOLS, gatewayProblem } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
+import { capabilityInput } from "../horizontal/agent-host/dist/adapters/prologue-gateway-input.js";
+import { inputFields } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 import { withObservedSdk, type ObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { observeRoundCatalog, roundEvent, roundMaterial, roundParts, roundPointers } from "./fixtures/round-parts.js";

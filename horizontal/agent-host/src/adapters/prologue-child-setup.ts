@@ -17,7 +17,7 @@ import { roundGateway } from "./prologue-round-gateway.js";
 import { bindRoundTools } from "./prologue-action-tools.js";
 import type { PrologueSubagentRoot } from "./prologue-subagents.js";
 import { prologueToolName, sameRef, stageInstructions } from "./prologue-node-kit.js";
-import type { RunDeps } from "./prologue-run.js";
+import type { RunDeps } from "./prologue-run-deps.js";
 import type { PrologueStartInput } from "./prologue.js";
 import { TASKBOARD_PROMPT } from "../taskboard-prompt.js";
 import { CHILD_NO_FOLDER, CHILD_SHARED, CHILD_ISOLATED, CHILD_ROLES, DUTIES, modelPersona } from "../run-prompts.js";

@@ -6,7 +6,9 @@ import { actionSchemaForModel, ActionError, type ActionSubject, type ActionView,
 import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { AgentFrozenRole, AgentRunOffer, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { GATEWAY_TOOLS, FIXED_SUGGEST, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
-import { changeExecutor, changeTool, assertPinnedMaterialResult, capabilityInput, offerWords, withPinnedKnowledgeRevision } from "./prologue-action-gateway.js";
+import { changeExecutor, changeTool, assertPinnedMaterialResult, withPinnedKnowledgeRevision } from "./prologue-action-gateway.js";
+import { capabilityInput } from "./prologue-gateway-input.js";
+import { offerWords } from "./prologue-gateway-review.js";
 import { actionClientFailure, currentAction, runActionTool, toolFeedback, type RoundReadResults } from "./prologue-action-invocation.js";
 import { actionReads, actionDescription, actionEffect } from "./prologue-gateway-declared.js";
 import { actionDigest } from "../action-digest.js";

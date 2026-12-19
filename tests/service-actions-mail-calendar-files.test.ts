@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionToolReview } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
+import { actionToolReview } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { materialOwner } from "../apps/local-host/dist/connectors/action-files.js";
 import { readConversationAttachment } from "../apps/local-host/dist/material-attachments.js";

@@ -77,6 +77,9 @@ ${PAGE} .tab-strip{
 ${STAGE} :is(.tab-workspace,.tab-workspace-panes,.tab-pane){background:none;box-shadow:none;border:0;border-radius:0;overflow:visible}
 ${STAGE} ${SHEET_BODY}{position:relative;isolation:isolate;overflow:visible;border-radius:0;background:none;box-shadow:none}
 ${STAGE} .tab-workspace[data-exclusive]>.tab-workspace-exclusive{position:absolute;inset:0}
+/* The return control can wrap a kept question onto another line. Keep the settings' scroll edge
+   above the measured dock so the last action is reachable without clearing the question. */
+${STAGE} .tab-workspace:is([data-exclusive="settings"],[data-exclusive="project-settings"])>.tab-workspace-exclusive{--foot:var(--dock-h)}
 ${STAGE} ${SHEET_BODY}::before{content:"";position:absolute;z-index:-1;inset:0;border-radius:18px;background:var(--paper);box-shadow:var(--sheet-shadow)}
 ${STAGE} ${SHEET_BODY}>*{border-radius:18px;background:none}
 ${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive){clip-path:inset(-60px -60px 0 -60px)}
@@ -157,7 +160,49 @@ ${BAR} .mw-bar-tools{grid-column:3;grid-row:1;box-sizing:border-box;justify-cont
 .side-tools-menu{position:fixed;inset:auto;margin:0}
 .side-tools-menu [aria-checked="true"]{background:var(--nav-active)}
 /* The one input: the circle that says how things stand at its start, the words, what to bring, send. */
-${BAR} .work-line-slot{grid-column:2;grid-row:1;position:relative;min-width:0}
+${BAR} .work-line-slot{grid-column:2;grid-row:1;position:relative;min-width:0;display:flex;align-items:end;container:work-input / inline-size}
+${BAR} .work-line-input{position:relative;flex:1;min-width:0}
+${BAR} .work-line-paper{position:absolute;inset:0;z-index:-1;border-radius:inherit;transform-origin:right center;pointer-events:none}
+/* Both controls share the original grid track. The send key stays put as the left edge of the input moves. */
+${BAR} .mw-return-bar{
+  flex:none;margin:0 10px 8px 0;
+  & .mw-return-bar__actions{transition:opacity ${HOVER},translate var(--dur-move) var(--ease-quint),clip-path var(--dur-move) var(--ease-quint);clip-path:inset(0 round 24px)}
+  & [data-return-bar-back] svg{transition:translate ${HOVER}}
+  & [data-return-bar-back]:hover svg{translate:-2px}
+  &[inert]{position:absolute;left:0;bottom:0;visibility:hidden;pointer-events:none}
+  &[inert] .mw-return-bar__paper{transform:scaleX(0)}
+  &[inert] .mw-return-bar__actions{opacity:0;translate:-8px;clip-path:inset(0 100% 0 0 round 24px)}
+}
+@container work-input (max-width:520px){
+  ${BAR} .mw-return-bar [data-return-bar-back]{padding-inline:10px 8px;gap:4px}
+  ${BAR} .mw-return-bar [data-slot=button-label]{display:none}
+}
+@container work-input (366px <= width <= 520px){
+  ${BAR} .mw-return-bar [data-return-bar-back]::after{content:attr(data-return-short)}
+}
+@container work-input (max-width:420px){
+  ${BAR} .mw-return-bar{margin-right:6px}
+}
+@container work-input (width < 366px){
+  ${BAR} .mw-return-bar [data-return-bar-back]{width:44px;padding:0}
+}
+/* Keep the full row of touch targets even when the split send leaves no room for the words. */
+@container work-input (width < 345px){
+  ${BAR} .mw-return-bar{margin-bottom:6px}
+  ${BAR} .mw-return-bar__actions{flex-direction:column}
+  ${BAR} .mw-return-bar__actions > .mw-btn{border-radius:22px}
+  ${BAR} .mw-return-bar [data-return-bar-stay]{padding:0}
+  ${BAR} .mw-return-bar [data-return-bar-stay]::before{left:15px;top:0;width:14px;height:1px}
+}
+@container mw-composer (width < 298px){
+  ${BAR} .mw-return-bar:not([inert]) + .work-line-input .assistant-composer .mw-composer__box:not(:has(.mw-composer__to,.work-item-pill:not([hidden]))){
+    > .mw-composer__text{grid-area:5 / 1 / 6 / -1;padding:0 8px}
+    &:has(.mw-composer__more) > .mw-composer__text{grid-column-end:-2}
+    .mw-composer__more{grid-area:5 / -2;justify-self:end}
+  }
+}
+@media (max-width:600px),(pointer:coarse){${BAR} .mw-return-bar{margin-bottom:6px}}
+@media (prefers-reduced-motion:reduce){${BAR} .mw-return-bar [data-return-bar-back]:hover svg{translate:none}}
 /* With no anchor positioning, keep the conversation key beside the state circle. A fixed offset
    from the right would put it on top of Stop when the delivery menu appears. */
 ${BAR} [data-assistant-island]{--capsule-state:calc(2 * var(--capsule-h) + var(--capsule-gap));--capsule-key:var(--capsule-h)}

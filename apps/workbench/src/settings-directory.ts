@@ -1,5 +1,5 @@
 import { WORKBENCH_LANGUAGES } from "./platform-languages.js";
-import { t as uiText, renderDirectoryPanel, renderDirectoryRow, renderReturnBar, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, renderDirectoryPanel, renderDirectoryRow, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderAppearanceSettingsDocument, type AppearanceSettingsModel } from "./settings-appearance.js";
 import { withSettingsHelp } from "./settings-help-topics.js";
 import { createProjectSettingsFolds, type ProjectSettingsFoldProject } from "./project-settings-folds.js";
@@ -90,11 +90,6 @@ export function renderProjectSettingsDirectorySection(primitives: SettingsDirect
   </section>`;
 }
 
-/** The return bar the settings-return owner puts on top of the settings it opened for a page (specs/draft-and-return §9); it fills the words. */
-function returnBarTemplate(_L: SettingsDirectoryPrimitives["readText"]): string {
-  return `<template data-settings-return-bar-template>${renderReturnBar({ title: "", body: "", back: uiText.text("workbench.settings-directory.go-back-now"), label: uiText.text("workbench.settings-directory.where-came") })}</template>`;
-}
-
 /** Settings inside a project. `nextPath` is where switching the language lands: this project with Settings open on the same page (VUX-40). */
 export function renderSettingsWorkSurface(primitives: SettingsDirectoryPrimitives, nextPath: string, model?: AppearanceSettingsModel): string {
   const { readText, htmlLang } = primitives;
@@ -108,7 +103,7 @@ export function renderSettingsWorkSurface(primitives: SettingsDirectoryPrimitive
     '<section class="settings-document appearance-document" data-settings-panel="appearance"',
   ));
   return `<section class="desktop-work-surface settings-stage" data-work-surface="settings" data-work-surface-label="${uiText("workbench.settings-directory.settings")}" hidden>
-    ${returnBarTemplate(readText)}<div class="settings-content" data-settings-stage-body>${appearance}</div>
+    <div class="settings-content" data-settings-stage-body>${appearance}</div>
   </section>`;
 }
 
@@ -125,6 +120,6 @@ export function renderProjectSettingsWorkSurface(
   });
   const general = project ? withSettingsHelp("general", folds.renderGeneralPage(project)) : "";
   return `<section class="desktop-work-surface settings-stage" data-work-surface="project-settings" data-work-surface-label="${uiText("workbench.settings-directory.project-settings")}" hidden>
-    ${returnBarTemplate(readText)}<div class="settings-content" data-settings-stage-body>${general}</div>
+    <div class="settings-content" data-settings-stage-body>${general}</div>
   </section>`;
 }

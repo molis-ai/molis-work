@@ -40,6 +40,8 @@ function labelFor(node: HTMLElement): string {
 }
 /** What the tip says for `node`, and whether it is a cut text (which may wrap): a cut name comes first, even on a named control. */
 function textFor(node: HTMLElement, at?: Element | null): [string, boolean] {
+  // An explicit description can tell what happens next even when the button has a visible name.
+  if (node.dataset.craftTip) return [node.dataset.craftTip, true];
   const cut = cutText(node, at);
   if (cut || !node.matches(TIP_TARGETS)) return [cut, true];
   const name = node.querySelector(":scope > span:not([data-n], .mw-sr-only)");

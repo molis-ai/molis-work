@@ -66,6 +66,7 @@ export function createLayout({ signal, changed, paintStrip, syncComposer, side, 
   // The person widens or narrows the right column: the conversation's room follows.
   const column = document.getElementById("side-panel");
   const sizeObserver = new ResizeObserver(refresh);
+  sizeObserver.observe(island);
   if (column) sizeObserver.observe(column);
   signal.addEventListener("abort", () => {
     liftObserver.disconnect();

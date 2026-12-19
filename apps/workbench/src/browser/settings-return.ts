@@ -1,4 +1,4 @@
-import type {} from "@molis-ai/molis-work-plugin-sdk";
+import { motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
 import {
   RETURN_TRIP_RULES, createReturnOwner, leaveReturnWindow, needOfAddress, placeOf, returnFrom, returnLanding, returnLink, returnNeed, startReturnWindow,
   type ReturnNeed, type ReturnPlace, type ReturnStatus, type ReturnTrip,
@@ -37,7 +37,6 @@ export interface SettingsReturnWorkspace {
 }
 
 export interface SettingsReturnHost {
-  translate(text: string, values?: Record<string, string>): string;
   projectId: string;
   prefix: string;
   tabWorkspace(): SettingsReturnWorkspace | null | undefined;
@@ -101,55 +100,81 @@ const placeOfTrip = (trip: ReturnTrip) => trip.from.kind === "assistant" ? null 
 type BarState = "waiting" | "look" | "ready" | "gone";
 const setText = (node: Element | null | undefined, text: string) => { if (node && node.textContent !== text) node.textContent = text; };
 
-/**
- * The return bar on the settings surface (U4): one, cloned from the surface's template, at the top of the settings' own column (it
- * scrolls with them) on the cover the trip was opened for; any other is removed. Its button calls `back` with the trip it shows.
- */
-function paintReturnBar(_L: SettingsReturnHost["translate"], kind: string | null, trip: ReturnTrip | null, view: { name: string | null; ready: boolean; back(id: string): void }) {
-  const cover = kind ? document.querySelector(`[data-work-surface="${CSS.escape(kind)}"]`) : null;
-  const surface = cover?.querySelector("[data-settings-stage-body]") ?? cover;
-  document.querySelectorAll("[data-settings-return-bar]").forEach(bar => { if (!trip || bar.parentElement !== surface) bar.remove(); });
-  if (!trip || !surface) return;
-  let bar = surface.querySelector<HTMLElement>(":scope > [data-settings-return-bar]");
-  if (!bar) {
-    const made = document.querySelector<HTMLTemplateElement>("template[data-settings-return-bar-template]")?.content.firstElementChild?.cloneNode(true);
-    if (!(made instanceof HTMLElement)) return;
-    bar = made;
-    made.querySelector("[data-return-bar-back]")?.addEventListener("click", () => view.back(made.dataset.settingsReturnBar || ""));
-    surface.prepend(made);
+/** One control next to the workbench input. Keep the outgoing words during the slide, but end interaction immediately. */
+function paintReturnBar(bar: HTMLElement, trip: ReturnTrip | null, name: string | null, ready: boolean) {
+  if (!trip) {
+    delete bar.dataset.settingsReturnBar;
+    bar.inert = true;
+    return;
   }
   const place = placeOfTrip(trip);
-  const state: BarState = place !== null && holds(place) === false ? "gone" : view.ready ? "ready" : trip.met_at_open || trip.need.kind === "none" ? "look" : "waiting";
+  const state: BarState = place !== null && holds(place) === false ? "gone" : ready ? "ready" : trip.met_at_open || trip.need.kind === "none" ? "look" : "waiting";
+  const back = bar.querySelector<HTMLButtonElement>("[data-return-bar-back]")!;
+  const stay = bar.querySelector<HTMLButtonElement>("[data-return-bar-stay]")!;
+  const label = state === "gone" ? uiText.text("workbench.settings-return.close-settings")
+    : name ? uiText.text("workbench.settings-return.name", { name })
+    : state === "waiting" ? uiText.text("workbench.settings-return.go-back-now") : uiText.text("workbench.settings-return.go-back");
+  const hint = state === "gone" ? uiText.text(GONE) : state === "ready" ? uiText.text("workbench.settings-return.ready")
+    : state === "look" ? uiText.text("workbench.settings-return.back-instruction")
+    : (trip.need.kind === "model" ? uiText.text("workbench.settings-return.waiting-model") : uiText.text("workbench.settings-return.waiting-connection"))
+      + (trip.carry?.draft_key ? uiText.text("workbench.settings-return.what-wrote-kept") : "");
+  const cancel = state === "waiting" ? uiText.text("workbench.settings-return.cancel-auto") : uiText.text("workbench.settings-return.stay");
   bar.dataset.settingsReturnBar = trip.id;
   bar.dataset.returnBarState = state;
-  bar.classList.toggle("mw-alert--success", state === "ready");
-  bar.classList.toggle("mw-alert--info", state !== "ready");
-  // "What you wrote is kept" only when the page said where its draft is.
-  const kept = Boolean(trip.carry?.draft_key), model = trip.need.kind === "model";
-  const body = state === "gone" ? uiText.text(GONE) : state === "ready" ? uiText.text("workbench.settings-return.ready")
-    : state === "look" ? uiText.text("workbench.settings-return.back-instruction")
-    : (model ? uiText.text("workbench.settings-return.waiting-model") : uiText.text("workbench.settings-return.waiting-connection")) + (kept ? uiText.text("workbench.settings-return.what-wrote-kept") : "");
-  setText(bar.querySelector("[data-return-bar-title]"), view.name ? uiText.text("workbench.settings-return.name", { name: view.name }) : uiText.text("workbench.settings-return.previous-page"));
-  setText(bar.querySelector("[data-return-bar-body]"), body);
-  setText(bar.querySelector("[data-return-bar-back] [data-slot=button-label]"), state === "waiting" ? uiText.text("workbench.settings-return.go-back-now") : state === "gone" ? uiText.text("workbench.settings-return.close-settings") : uiText.text("workbench.settings-return.go-back"));
+  back.querySelector("use")?.setAttribute("href", state === "gone" ? "#icon-x" : "#icon-back");
+  back.setAttribute("aria-label", label);
+  back.setAttribute("aria-description", hint);
+  back.dataset.returnShort = state === "gone" ? label : uiText.text("workbench.settings-return.go-back");
+  back.dataset.craftTip = label + " · " + hint;
+  setText(back.querySelector("[data-slot=button-label]"), label);
+  stay.hidden = state === "gone";
+  stay.setAttribute("aria-label", cancel);
+  setText(stay.querySelector(".mw-sr-only"), cancel);
+  bar.inert = false;
+  setText(bar.querySelector("[data-return-bar-body]"), hint);
 }
 
-/**
- * The Assistant's panel rises from the bar no higher than the return bar's foot, so its tabs never cover 回去 (DRT-10): while a
- * return bar is seen, its bottom edge is `--return-bar-bottom` on the page (the panel's height reads it), measured again as the
- * window or the settings scroll; without one the property goes.
- */
-let barQueued = 0;
-function seeReturnBar() {
-  barQueued = 0;
-  const bar = document.querySelector<HTMLElement>("[data-settings-return-bar]");
-  const bottom = bar && bar.getClientRects().length ? Math.max(0, Math.round(bar.getBoundingClientRect().bottom)) : 0;
-  if (bottom) document.body.style.setProperty("--return-bar-bottom", bottom + "px"); else document.body.style.removeProperty("--return-bar-bottom");
+/** Lay out the row once. Only the two backgrounds stretch; the text, caret and keys keep their own shape. */
+function slideReturn(bar: HTMLElement, change: () => void) {
+  const slot = bar.parentElement;
+  const dock = slot?.querySelector<HTMLElement>("[data-assistant-island]");
+  const input = dock?.querySelector<HTMLElement>(".work-line-paper");
+  const chip = bar.querySelector<HTMLElement>(".mw-return-bar__paper");
+  if (!slot || !dock || !input || !chip || document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    change();
+    return;
+  }
+  const moving = slot.querySelectorAll<HTMLElement>("[data-work-state], .assistant-composer .mw-composer__text, [data-work-keys]");
+  const from = input.getBoundingClientRect().width, shown = chip.getBoundingClientRect().width;
+  const left = Array.from(moving, node => node.getBoundingClientRect().left);
+  const timing = { id: "settings-return", duration: motionDuration(), easing: motionCurve() };
+  change();
+  // Reversing partway through a slide starts from the visible edges, including after a fast dismissal.
+  for (const node of [bar, chip, dock, input, ...moving]) {
+    for (const animation of node.getAnimations()) if (animation.id === timing.id) animation.cancel();
+  }
+  const to = input.getBoundingClientRect().width, width = bar.getBoundingClientRect().width;
+  if (!from || !to || !width) return;
+  const shift = Array.from(moving, (node, i) => left[i] - node.getBoundingClientRect().left);
+  // Lend the real capsule's current colour and focus ring to the moving layer for this slide only.
+  const { backgroundColor, boxShadow } = getComputedStyle(dock);
+  if (bar.inert) bar.animate([{ visibility: "visible" }, { visibility: "visible" }], timing);
+  chip.animate([{ transform: `scaleX(${shown / width})` }, { transform: `scaleX(${bar.inert ? 0 : 1})` }], timing);
+  dock.animate({ backgroundColor: ["transparent", "transparent"], boxShadow: ["none", "none"] }, timing);
+  input.animate([{ backgroundColor, boxShadow, transform: `scaleX(${from / to})` }, { backgroundColor, boxShadow, transform: "none" }], timing);
+  moving.forEach((node, i) => {
+    const x = shift[i];
+    if (Math.abs(x) < .5) return;
+    const crop = node.matches(".mw-composer__text") && x > 0;
+    node.animate([
+      { translate: x + "px", ...(crop ? { clipPath: `inset(0 ${x}px 0 0)` } : {}) },
+      { translate: "none", ...(crop ? { clipPath: "inset(0)" } : {}) },
+    ], timing);
+  });
 }
-function queueReturnBar() { if (!barQueued) barQueued = requestAnimationFrame(seeReturnBar); }
 
 export function createSettingsReturn(host: SettingsReturnHost): SettingsReturn {
-  const readText = host.translate, project = host.projectId || "", prefix = host.prefix || "";
+  const project = host.projectId || "", prefix = host.prefix || "";
   if (!project || window.top !== window) return IDLE;
   const storage = sessionStore();
   if (!storage) return IDLE;
@@ -167,7 +192,7 @@ export function createSettingsReturn(host: SettingsReturnHost): SettingsReturn {
     },
     changed: () => paint(),
   });
-  /** The place's own name, or null when the workbench has none for it (the bar and the toast then say "the page you came from"). */
+  /** Without a name the button and the toast use their generic wording. */
   const nameOf = (trip: ReturnTrip) => {
     if (trip.from.kind === "assistant") return uiText.text("workbench.settings-return.assistant");
     const place = placeOfTrip(trip);
@@ -203,6 +228,8 @@ export function createSettingsReturn(host: SettingsReturnHost): SettingsReturn {
   const back = async (trip: ReturnTrip | null, met?: boolean) => {
     if (!trip || trip.outcome) return;
     const status: ReturnStatus = met === true || await owner.met(trip.need) ? "ready" : "not_ready";
+    // Closing the chip, replacing the trip or leaving this cover while readNeed was pending wins.
+    if (owner.current(coverKind())?.id !== trip.id) return;
     const landed = travel(trip);
     owner.settle(trip.id, status);
     const name = nameOf(trip), model = trip.need.kind === "model";
@@ -210,13 +237,31 @@ export function createSettingsReturn(host: SettingsReturnHost): SettingsReturn {
     else if (status === "ready" && trip.need.kind !== "none") host.showToast?.(model ? (name ? uiText.text("workbench.settings-return.model-connected-back-name", { name }) : uiText.text("workbench.settings-return.model-ready"))
       : name ? uiText.text("workbench.settings-return.connected-back-name", { name }) : uiText.text("workbench.settings-return.connected"));
   };
+  const bar = document.querySelector<HTMLElement>("[data-work-line-slot] [data-return-bar]");
   function paint() {
-    const kind = coverKind(), trip = owner.current(kind);
-    paintReturnBar(readText, kind, trip, { name: trip ? nameOf(trip) : "", ready: Boolean(trip && ready.has(trip.id)), back: id => void back(owner.find(id)) });
-    queueReturnBar();
+    if (!bar) return;
+    const trip = owner.current(coverKind());
+    const update = () => paintReturnBar(bar, trip, trip && nameOf(trip), Boolean(trip && ready.has(trip.id)));
+    if (trip ? bar.inert : !bar.inert) slideReturn(bar, update);
+    else update();
+    document.body.toggleAttribute("data-settings-has-return", !!trip && bar.dataset.returnBarState !== "gone");
   }
-  addEventListener("resize", queueReturnBar, { passive: true });
-  document.addEventListener("scroll", queueReturnBar, { capture: true, passive: true });
+  bar?.querySelector("[data-return-bar-back]")?.addEventListener("click", () => {
+    const trip = owner.current(coverKind());
+    if (trip && trip.id === bar.dataset.settingsReturnBar) void back(trip);
+  });
+  bar?.querySelector("[data-return-bar-stay]")?.addEventListener("click", () => {
+    const trip = owner.current(coverKind());
+    if (!trip || trip.id !== bar.dataset.settingsReturnBar) return;
+    // End this wait without touching the settings form or interrupting a provider save.
+    ready.delete(trip.id);
+    owner.drop(trip.id, true);
+    // An open conversation hides the clock. Keep keyboard focus in the same line.
+    const line = bar.closest("[data-work-line-slot]");
+    const state = line?.querySelector<HTMLButtonElement>("[data-work-state]");
+    const target = state?.checkVisibility() ? state : line?.querySelector<HTMLButtonElement>("[data-dialog-open]");
+    target?.focus({ preventScroll: true });
+  });
   const claim = (event: Event) => {
     const detail = detailOf(event);
     if (detail) detail.answer = owner.claim(detail);
@@ -267,7 +312,9 @@ export function createSettingsReturn(host: SettingsReturnHost): SettingsReturn {
     async saved(kind, known) {
       const trip = owner.current(coverKind());
       if (!trip || trip.need.kind !== kind || !(known === true || await owner.met(trip.need))) return;
-      if (!trip.met_at_open && sectionOf(trip) === shownSection() && owner.current(coverKind())?.id === trip.id) await back(trip, true);
+      const current = owner.current(coverKind());
+      if (current?.id !== trip.id) return;
+      if (!current.met_at_open && sectionOf(current) === shownSection()) await back(current, true);
       else { ready.add(trip.id); paint(); }
     },
     paint,

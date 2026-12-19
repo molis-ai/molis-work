@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {withMolisWorkProjectCatalog,openMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {ProjectDeletionService,createPersonalSync as createRealPersonalSync,createWebCatalogAccess,projectCatalogSyncSelection} from '@molis-ai/molis-work-app-local-host';
+import {MolisWorkLocalHost,ProjectDeletionService,createPersonalSync as createRealPersonalSync,createWebCatalogAccess,projectCatalogSyncSelection} from '@molis-ai/molis-work-app-local-host';
 import {PersonalSync,syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
 import {openTestSqlite} from '@molis-ai/molis-work-test-kit/sqlite';
 import {cloudFixture} from './testing.mjs';
@@ -19,6 +19,8 @@ test('PCSYNC-20/15 Projects use actual Host/Rust/D1 with independent paths; plug
   const previous={origin:process.env.MOLIS_WORK_SYNC_ORIGIN,local:process.env.MOLIS_WORK_SYNC_LOCAL};process.env.MOLIS_WORK_SYNC_ORIGIN='https://sync.example.test';delete process.env.MOLIS_WORK_SYNC_LOCAL;
   t.after(()=>{rmSync(root,{recursive:true,force:true});for(const [key,v] of [['MOLIS_WORK_SYNC_ORIGIN',previous.origin],['MOLIS_WORK_SYNC_LOCAL',previous.local]])if(v===undefined)delete process.env[key];else process.env[key]=v;});
   const apiRequests=[];t.mock.method(globalThis,'fetch',(url,options)=>{apiRequests.push(new URL(String(url)).pathname);return cloud.transport(url,options);});
+  // A static sync client never installs packages. Both devices must already have the release before a membership can activate Feed.
+  for(const homeDirectory of homes)await new MolisWorkLocalHost({homeDirectory,completeText:null}).close();
   const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{const p=await c.createProject({display_name:'云端项目资料',actor_id:'alice'});c.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('feed'),actor_id:'alice'});return p;});
   const check=()=>{},lease={userId:'alice',applicationId:'work',authOrigin:'https://auth.example.test',signal:new AbortController().signal,assertCurrent:check,accessToken:async()=>'alice'};
   const clients=await Promise.all(homes.map(home=>createPersonalSync(home,space,lease,withMolisWorkProjectCatalog,check)));t.after(()=>clients.forEach(c=>c.close()));

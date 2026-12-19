@@ -63,9 +63,10 @@ export function bindImagePublications(service: ImagesService, projectId: string,
     return checkedImage(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), "media_type" in record ? record.media_type : "");
   };
   const picture = (value: unknown): ReturnType<typeof checkedImage> => {
-    if (!value || typeof value !== "object" || !("bytes" in value) || !Buffer.isBuffer(value.bytes))
+    if (!value || typeof value !== "object" || !("bytes" in value) || !(value.bytes instanceof Uint8Array) || !("mime" in value) || typeof value.mime !== "string")
       throw new ActionError("actions.input_invalid", "Expected fixed image bytes", { text_key: "images.error.fixed-version-required" });
-    return value as ReturnType<typeof checkedImage>;
+    // The extension process receives binary values as typed arrays, including Buffers sent by the Host.
+    return checkedImage(Buffer.from(value.bytes.buffer, value.bytes.byteOffset, value.bytes.byteLength), value.mime);
   };
   return [
     ...recipe.bind(fixed, {

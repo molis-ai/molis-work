@@ -3,6 +3,7 @@ import { mkdir, writeFile, realpath } from "node:fs/promises";
 import { resolve, join, dirname, relative, isAbsolute } from "node:path";
 import { tmpdir } from "node:os";
 import { parseArgs } from "node:util";
+import { randomUUID } from "node:crypto";
 import { openServerDatabase, Identity, ServerEvents, ContinuityService, CONTINUITY_BASE_ACTIONS, startServer, memberClientId, createImDomain, type ActionFactory } from "@molis-ai/molis-work-module-local-collab";
 import { documentGenerationRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
 
@@ -33,6 +34,8 @@ process.env.MOLIS_WORK_HOME = directory;
 process.env.MOLIS_WORK_SECRET_BACKEND = "file";
 delete process.env.MOLIS_WORK_ENCRYPTION_KEY;
 const { MolisWorkLocalHost, molisWorkHostProjectReference, PREINSTALLED_LIST } = await import("@molis-ai/molis-work-app-local-host");
+const { libraryBodyOf } = await import("@molis-ai/molis-work-module-artifacts");
+const { openAssetBlobStore } = await import("@molis-ai/molis-work-storage");
 const { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop");
 
 // The QA project is a catalog project with every shipped project plugin added, so the Host reads its members from the catalog as the
@@ -73,13 +76,17 @@ const guide = await host.withProject(ref, async ({ artifacts }) => {
     }));
   const { producer, declaration, subjectKind } = exactlyOne(candidates, "pinnable document type");
   const title = "跨设备接续 · 操作说明";
+  const version_uuid = randomUUID();
+  const body = libraryBodyOf({ project_id: projectId, artifact_id: line, version_uuid },
+    "跨设备接续操作说明\n\n桌面整理固定成果 → 手机认证读取 → 桌面继续。\n\n这是隔离项目中的真实保存，不读取私人账号。");
+  await openAssetBlobStore(directory).put(body.asset);
   const { artifact } = artifacts.commands.registerVersion({
     artifact_id: line, version, project_id: projectId, actor_id: "desktop",
     artifact_type_id: declaration.artifact_type_id, schema_version: declaration.schema_version,
     origin: { kind: "pinned", subject: { kind: subjectKind, id: line }, revision: "2" },
     title, media_type: "text/markdown",
     producer: { plugin_id: producer.plugin_uuid, binding_signature: producer.plugin_uuid },
-    content: { kind: "inline", payload: "跨设备接续操作说明\n\n桌面整理固定成果 → 手机认证读取 → 桌面继续。\n\n这是隔离项目中的真实保存，不读取私人账号。" },
+    version_uuid, content: body.content,
     metadata: { title }, scope: "team_project", team_share_authorized: true,
   });
   return { version_uuid: artifact.version_uuid };

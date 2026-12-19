@@ -6,7 +6,7 @@ import { el, showFailure } from "../dom.js";
 import type { Page } from "./page.js";
 import { api, sessionPath, status } from "./request.js";
 import type { GoalChoice, GoalSummary } from "./shapes.js";
-import { onShow } from "./board.js";
+import { onShow } from "./helpers.js";
 import { renderArtifacts } from "./artifacts.js";
 
 type Choice = NonNullable<GoalChoice>;

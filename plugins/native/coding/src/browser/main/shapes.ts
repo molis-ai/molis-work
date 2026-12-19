@@ -290,7 +290,7 @@ export interface SessionData extends UsageData {
   readonly question_drafts?: Readonly<Record<string, unknown>>;
   readonly draft?: string;
   readonly plan?: PlanDraft | null;
-  readonly taskboard_plans?: readonly PlanEntry[];
+  readonly round_plans?: readonly PlanEntry[];
   readonly subagents?: readonly SubagentGroup[];
   readonly error?: string;
 }

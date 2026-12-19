@@ -15,7 +15,7 @@ interface Mounted {
 interface PendingInput { requestId: string; settled: boolean }
 
 /** Same root + same owner adapter keeps the unified composer's pending request and selections across navigation. */
-export function subtaskComposer(root: HTMLElement, source: SubtaskConversationSource, changed: (target: string) => void, laidOut: () => void) {
+export function subtaskComposer(root: HTMLElement, source: SubtaskConversationSource, changed: (target: string) => void, laidOut: () => void, bar = false) {
   const pending = new Map<string, PendingInput>();
   const drafts = new WeakMap<ComposerDraftAdapter, ComposerDraftAdapter>();
   let current: Mounted | undefined;
@@ -83,7 +83,7 @@ export function subtaskComposer(root: HTMLElement, source: SubtaskConversationSo
       const mounted: Mounted = { view, options, words: labels, loaded, ready }; current = mounted;
       // The composer re-reads its option fields. Delegate them to the latest read while submit captures that read before awaiting.
       const live = new Proxy({ ...options }, { get(_initial, key) {
-        if (key === "placement") return "local";
+        if (key === "placement") return bar ? undefined : "local";
         if (key === "stop" || key === "pause") return undefined;
         if (key === "labels") return labels;
         if (key === "draft") return { adapter: draft(mounted.options.draft.adapter) };
@@ -118,6 +118,8 @@ export function subtaskComposer(root: HTMLElement, source: SubtaskConversationSo
     assertMounted();
     await mounted!.loaded;
     assertMounted();
+    // The bar's own box is not in this page: mounted again, it reads the settled draft.
+    if (bar) { close(); show(mounted!.view, null); return; }
     const text = await mounted!.options.draft.adapter.read(new AbortController().signal);
     assertMounted();
     const field = root.querySelector("textarea");

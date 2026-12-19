@@ -223,23 +223,25 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
   let id = 0, snapshot: ComposerSnapshot | null = null, receiver: BarReceiver | null = null, bound: ComposerHandle | null = null, field: HTMLTextAreaElement | null = null;
   let retitle: (() => void) | undefined, selected: (() => boolean) | undefined;
   let sequence = 0, shown = "", lit = "", text = "", generation = 0;
-  const answers = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
-  let receipt: { call: number; acknowledge(): void } | undefined;
-  // A shape refresh is still this child's draft: retain selections/revisions until its actual mount is replaced.
-  let draftAdapter: ComposerDraftAdapter | undefined;
+  const answers = new Map<number, { readonly mount: number; resolve(value: unknown): void; reject(error: Error): void }>();
+  // How each mount's last message is taken out of its draft: it may be known to have arrived only after its send was answered.
+  const receipts = new Map<number, { readonly call: number; acknowledge(): void }>();
+  // Each mount's draft, for as long as the page keeps that mount: the bar's composer holds a draft's files and revisions by its adapter, so
+  // a refresh of the same mount, or one that takes the bar back from a later mount, finds them. What it was asked is answered meanwhile too.
+  const drafts = new Map<number, ComposerDraftAdapter>();
   const post = (message: ComposerDown) => port.postMessage(message);
   const readiness = parentComposerReadiness(post, () => ({ id, handle: bound, visible: Boolean(selected?.()), alive: scope.alive }));
   // The bar's text, as the page last heard it; sent again after anything that may have changed it without an input event.
   const down = () => { if (field && bound && field.value !== text) { text = field.value; post({ type: "composer-text", id, text }); } };
   const typed = (event: Event) => { if (event.target === field) down(); };
-  // Each mount's calls go to that mount only: a bar composer let go after the page mounted anew (another session) flushes its last
+  // Each mount's calls go to that mount only: a bar composer let go after the page gave that mount up (another session) flushes its last
   // edit into nothing, never into the next mount's draft.
   const call = <Op extends ComposerOp>(mine: number, op: Op, arg: ComposerCalls[Op][0], signal?: AbortSignal, acknowledge?: () => void) => new Promise<ComposerCalls[Op][1]>((resolve, reject) => {
     const number = ++sequence;
-    if (mine !== id) { reject(new Error("View closed")); return; }
+    if (!drafts.has(mine)) { reject(new Error("View closed")); return; }
     if (signal?.aborted) { reject(signal.reason); return; }
-    if (op === "submit") receipt = acknowledge ? { call: number, acknowledge } : undefined;
-    answers.set(number, { resolve: value => resolve(value as ComposerCalls[Op][1]), reject });
+    if (acknowledge) receipts.set(mine, { call: number, acknowledge });
+    answers.set(number, { mount: mine, resolve: value => resolve(value as ComposerCalls[Op][1]), reject });
     signal?.addEventListener("abort", () => { if (answers.delete(number)) { post({ type: "composer-abort", id: mine, call: number }); reject(signal.reason); } }, { once: true });
     post({ type: "composer-call", id: mine, call: number, op, ...(arg === undefined ? {} : { arg }) });
   }).finally(() => setTimeout(down, 0));
@@ -251,10 +253,11 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
     const now = () => (mine === id && snapshot ? (last = snapshot) : last);
     const control = (item: ComposerSnapshot["controls"][number]): ComposerControl => item.kind === "select" ? { ...item, change: (value: string) => act(mine, "control", item.id, value) }
       : item.kind === "toggle" ? { ...item, change: (on: boolean) => act(mine, "control", item.id, on ? "on" : "off") } : { ...item, run: () => act(mine, "control", item.id) };
-    const draft = draftAdapter ??= {
+    const draft = drafts.get(mine) ?? {
       get serializesWrites() { return now().draft === "owner" ? true as const : undefined; },
       read: (signal: AbortSignal) => call(mine, "draft-read", undefined, signal).then(value => typeof value === "string" ? value : ""),
       write: (value: string) => call(mine, "draft-write", value), sent: () => call(mine, "draft-sent", undefined) };
+    drafts.set(mine, draft);
     const at = now();
     return {
       // Sources run in the person's parent bar. Their choices cross only in submit, never in the page's material notifications.
@@ -275,7 +278,8 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
       chip: () => { const chip = now().chip; return chip ? { ...chip, remove: { label: chip.remove.label, run: () => act(mine, "chip", "") } } : null; },
       required: () => now().required,
       notice: () => { const line = now().notice; return line ? { text: line.text, tone: line.tone, ...(line.icon ? { icon: line.icon as PluginIconName } : {}), ...(line.action ? { action: { label: line.action.label, run: () => act(mine, "notice", "") } } : {}), ...(line.action && line.also ? { also: { label: line.also.label, run: () => act(mine, "notice", "also") } } : {}) } : null; },
-      submit: (input, signal, acknowledge) => call(mine, "submit", input, signal, acknowledge).then(value => outcomeOf(value, key => call(mine, "check", key))),
+      // Sent is sent: the bar going to another mount of the page for a while takes nothing back, and the answer still finds this draft.
+      submit: (input, _signal, acknowledge) => call(mine, "submit", input, undefined, acknowledge).then(value => outcomeOf(value, key => call(mine, "check", key))),
     };
   };
   let named = false, col = "";
@@ -324,15 +328,16 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
     };
     receivers.add(receiver); watch(); named = Boolean(at.receiver); changed();
   };
+  const forget = (mount?: number) => {
+    if (mount === undefined) receipts.clear(); else receipts.delete(mount);
+    for (const [number, pending] of answers) if (mount === undefined || pending.mount === mount) { answers.delete(number); pending.reject(new Error("View closed")); }
+  };
   const drop = () => {
-    receipt = undefined; draftAdapter = undefined;
     readiness.discard(); field?.removeEventListener("input", typed); measure.disconnect(); window.removeEventListener("resize", sendColumn);
-    for (const pending of answers.values()) pending.reject(new Error("View closed"));
-    answers.clear();
     if (receiver) { receivers.delete(receiver); receiver = null; watch(); changed(); }
     bound = null; field = null; snapshot = null; retitle = selected = undefined;
   };
-  scope.own(drop);
+  scope.own(() => { drop(); forget(); });
   // Shown or hidden (another tab, another pane), the bar may have to change hands.
   scope.whenVisible(() => { changed(); return changed; });
   return (message: ComposerUp) => {
@@ -351,17 +356,21 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
       if (message.id !== id) post({ ...message, ready: false }); else readiness.request(message);
       return;
     }
-    if (message.id !== id) return;
+    if (message.type === "composer-destroy") { drafts.delete(message.id); forget(message.id); if (message.id === id) { drop(); id = 0; } return; }
+    // A mount is answered for what it was asked, in front or not.
     if (message.type === "composer-acknowledge") {
-      if (receipt?.call === message.call) { const accepted = receipt; receipt = undefined; accepted.acknowledge(); }
+      const receipt = receipts.get(message.id);
+      if (receipt?.call === message.call) { receipts.delete(message.id); receipt.acknowledge(); }
       return;
     }
-    if (message.type === "composer-destroy") { drop(); id = 0; return; }
     if (message.type === "composer-answer") {
-      const pending = answers.get(message.call); answers.delete(message.call);
-      if (message.error !== undefined) pending?.reject(new Error(plain(message.error))); else pending?.resolve(message.value);
+      const pending = answers.get(message.call);
+      if (pending?.mount !== message.id) return;
+      answers.delete(message.call);
+      if (message.error !== undefined) pending.reject(new Error(plain(message.error))); else pending.resolve(message.value);
       return;
     }
+    if (message.id !== id) return;
     // What the page does to the bar's box acts only while the bar is its own and the page is in sight.
     if (!bound || !field || !visible()) return;
     if (message.type === "composer-text" && typeof message.text === "string") {

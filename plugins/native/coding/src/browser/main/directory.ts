@@ -38,8 +38,8 @@ function drawFilterCounts(page: Page) {
 /** A new row of the session list: icon, title, time and state, filled by `drawRow`. */
 function newRow(page: Page, session: SessionRecord): HTMLElement {
   const row = el("div", "", "mw-dir-row-wrap");
-  const link = el("a", "", "mw-dir-row mw-dir-row--meta coding-session-row");
-  link.href = "#session-" + encodeURIComponent(session.session_id);
+  const link = el("button", "", "mw-dir-row mw-dir-row--meta coding-session-row");
+  link.type = "button";
   link.dataset.codingSession = session.session_id;
   const icon = el("span", "", "mw-dir-row__icon");
   icon.innerHTML = page.root.querySelector("[data-coding-face=sessions] svg")?.outerHTML || "";
@@ -115,8 +115,9 @@ function drawRow(page: Page, row: HTMLElement, session: SessionRecord, visible: 
   let restore = row.querySelector<HTMLButtonElement>("[data-coding-restore]");
   if (session.archived || session.execution_state === "archived") {
     if (!restore) {
-      restore = el("button", "↩", "mw-btn mw-btn--ghost mw-btn--sm mw-btn--icon-only");
+      restore = el("button", "", "mw-btn mw-btn--ghost mw-btn--sm mw-btn--icon-only");
       restore.type = "button";
+      restore.innerHTML = `<svg aria-hidden="true"><use href="#icon-undo"></use></svg>`;
       restore.dataset.codingRestore = session.session_id;
       row.append(restore);
     }

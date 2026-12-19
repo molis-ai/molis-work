@@ -100,10 +100,10 @@ export async function loadEarlier(page: Page) {
   s.pageLoading = true;
   renderEarlier(page);
   try {
-    const older = await api<{ runs: readonly RunView[]; taskboard_plans?: typeof s.planEntries; subagents?: typeof s.subagentGroups }>(page, sessionPath(id) + "/runs?before=" + start + "&limit=" + SESSION_PAGE);
+    const older = await api<{ runs: readonly RunView[]; round_plans?: typeof s.planEntries; subagents?: typeof s.subagentGroups }>(page, sessionPath(id) + "/runs?before=" + start + "&limit=" + SESSION_PAGE);
     if (s.current !== id || ticket !== s.generation) return;
     older.runs.forEach(run => s.olderViews.set(run.ref.run_id, run));
-    s.olderPlanEntries.push(...(older.taskboard_plans || []));
+    s.olderPlanEntries.push(...(older.round_plans || []));
     s.olderSubagents.push(...(older.subagents || []));
     s.allRuns = s.allRuns.map(run => run.light && s.olderViews.get(run.ref.run_id) || run);
     s.planEntries = [...s.olderPlanEntries, ...s.planEntries.filter(entry => !s.olderPlanEntries.includes(entry))];

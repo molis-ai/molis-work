@@ -68,7 +68,7 @@ async function restore(page: Page, id: string) {
 
 /** Archives the session right away; the page goes back to the list and the toast offers it back (BP coding archive without confirm). */
 async function archive(page: Page, target: HTMLButtonElement) {
-  const { host, lifetime, root, s } = page, { changeReview, draft, taskboard } = page.refs;
+  const { host, lifetime, root, s } = page, { changeReview, draft } = page.refs;
   const id = s.current;
   if (!id) return;
   target.disabled = true;
@@ -83,7 +83,6 @@ async function archive(page: Page, target: HTMLButtonElement) {
       s.lastRun = null;
       root.dataset.codingDetail = "false";
       s.sessionOnShow = false;
-      taskboard.loading("");
       renderGoalFace(page);
     }
     await refreshState(page);

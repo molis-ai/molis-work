@@ -34,7 +34,7 @@ export const FORM_STYLES = `
     &:hover:not(:focus) { background: var(--nav-hover); }
   }
   .form-identity > * { box-sizing: border-box; inline-size: calc(100% + 16px); margin-inline: -8px; padding-inline: 8px; }
-  .form-identity .form-title { height: auto; min-height: 40px; font-size: 22px; line-height: 1.35; font-weight: var(--weight-title, 600); letter-spacing: -.02em; color: var(--ink); }
+  .form-identity .form-title { height: auto; min-height: 40px; font-size: 24px; line-height: 1.35; font-weight: var(--weight-title, 600); letter-spacing: -.02em; color: var(--ink); }
   .form-identity .form-description { min-height: 32px; max-height: none; padding-block: 5px; resize: none; overflow: hidden; font-size: 13px; line-height: 1.65; color: var(--ink-soft); }
 
   [data-form-questions] { display: flex; flex-direction: column; counter-reset: form-question; }
@@ -87,7 +87,7 @@ export const FORM_STYLES = `
   [data-form-preview], .form-fill-fields { display: grid; gap: 28px; }
   :is([data-form-preview], .form-fill-fields) .form-field {
     gap: 8px;
-    > :first-child { color: var(--ink); font-size: 14px; line-height: 1.5; font-weight: var(--weight-control, 500); }
+    > :first-child { color: var(--ink); font-size: 15px; line-height: 1.5; font-weight: var(--weight-control, 500); }
     > :is(.mw-input, .mw-select, .mw-select-picker) { inline-size: min(100%, 30rem); }
     > .mw-date-wrap { align-self: start; inline-size: min(100%, 14rem); > .mw-input { inline-size: 100%; } }
   }
@@ -110,7 +110,7 @@ export const FORM_STYLES = `
   .form-stats-origin { margin: -16px 0 -8px; color: var(--muted); font-size: 12px; }
   .form-stat { min-width: 0; > strong { display: block; } > .mw-share__total { margin-block-start: 4px; } }
   .form-stat > .mw-chart { inline-size: 100%; }
-  .form-stat :is(strong, figcaption) { overflow-wrap: anywhere; font-size: 14px; line-height: 20px; font-weight: var(--weight-title, 600); }
+  .form-stat :is(strong, figcaption) { overflow-wrap: anywhere; font-size: 15px; line-height: 20px; font-weight: var(--weight-title, 600); }
   .form-stat .mw-share__rows li > strong { color: var(--muted); font-size: 12px; font-weight: var(--weight-body, 400); }
   .form-bars__rows {
     display: grid; margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 20px;

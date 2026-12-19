@@ -34,7 +34,7 @@ export const DATASET_STYLES = `
     &:focus-visible { border-color: var(--control-input); background-color: var(--paper); }
   }
   .dataset-identity > * { box-sizing: border-box; inline-size: calc(100% + 16px); max-height: none; margin-inline: -8px; padding-inline: 8px; overflow: hidden; }
-  .dataset-identity .dataset-title { height: auto; min-height: 40px; padding-block: 4px; font-size: 22px; line-height: 1.35; font-weight: var(--weight-title, 600); letter-spacing: -.02em; color: var(--ink); }
+  .dataset-identity .dataset-title { height: auto; min-height: 40px; padding-block: 4px; font-size: 24px; line-height: 1.35; font-weight: var(--weight-title, 600); letter-spacing: -.02em; color: var(--ink); }
   .dataset-identity .dataset-description { height: auto; min-height: 32px; padding-block: 5px; font-size: 13px; line-height: 1.65; color: var(--ink-soft); }
   .dataset-toolbar { display: flex; }
   .dataset-filter { flex: 0 1 20rem; min-width: 0; }
@@ -60,7 +60,7 @@ export const DATASET_STYLES = `
   }
   /* A cell is as tall as what it says, up to four lines; never half a line. */
   .dataset-table-wrap textarea.mw-input {
-    display: block; field-sizing: content; inline-size: 100%; height: auto; --cell-pad: calc((var(--control-h, 32px) - 22px) / 2); min-height: var(--control-h, 32px); max-height: calc(82px + 2 * var(--cell-pad)); padding: var(--cell-pad) 8px; line-height: 20px; resize: none; overflow-y: auto;
+    display: block; inline-size: 100%; height: auto; --cell-pad: calc((var(--control-h, 32px) - 22px) / 2); min-height: var(--control-h, 32px); max-height: calc(82px + 2 * var(--cell-pad)); padding: var(--cell-pad) 8px; line-height: 20px;
   }
   .dataset-table-wrap input.mw-input { padding-inline: 8px; }
   .dataset-table-wrap .mw-input[type="number"] { appearance: textfield; &::-webkit-outer-spin-button, &::-webkit-inner-spin-button { appearance: none; margin: 0; } }

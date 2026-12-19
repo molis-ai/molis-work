@@ -1,5 +1,5 @@
 // Build-time packer for the plugins the app preinstalls (129-6 ①, C-10): each plugin of every workspace plugin package becomes a
-// standard code package (`PLUGIN_PACKAGE_FILES`), the same format a person installs, checked by the Host's own package reader and
+// standard code package (`PLUGIN_PACKAGE_FILES`), the same format a person installs, its page script and stylesheet included, checked by the Host's own package reader and
 // unpacked under `apps/local-host/dist/preinstalled-plugins/<plugin_uuid>/<package_digest>/`. `preinstalled.json` lists them with their
 // Manifests (`apps/local-host/src/preinstalled-packages.ts`). Every plugin's code is one self-contained `index.mjs` that runs in the
 // confined ExtensionHost like any installed package's.
@@ -40,6 +40,7 @@ const SAFE_REQUIRE_BANNER = `function require(id) {
 const hostModule = name => import(pathToFileURL(join(hostDist, name)).href);
 const { registeredPluginLocaleFiles } = await hostModule("registered-plugin-files.js");
 const { readKeptPackage } = await hostModule("plugin-package.js");
+const { tightenServedCss } = await hostModule("served-page-text.js");
 
 const hostPackage = JSON.parse(await readFile(join(root, "apps/local-host/package.json"), "utf8"));
 const listed = [];
@@ -111,6 +112,9 @@ async function packageFiles(package_name, manifest, definition, code, readLocale
   const files = new Map([[PLUGIN_PACKAGE_FILES.manifest, Buffer.from(JSON.stringify(manifest))], [PLUGIN_PACKAGE_FILES.entry, Buffer.from(code)]]);
   const missing = what => { throw new Error(`${package_name}: ${manifest.plugin_uuid} declares ${what}, which its build does not ship`); };
   if (workbench?.clientFactory) files.set(PLUGIN_PACKAGE_FILES.client, await readFile(fileURLToPath(workbench.clientFactory)));
+  // The page's stylesheet, without the comments and layout the Host never sent of it: the bytes its frame used to be served.
+  const style = workbench?.stylesheet ? await tightenServedCss(workbench.stylesheet) : "";
+  if (style) files.set(PLUGIN_PACKAGE_FILES.style, Buffer.from(style));
   for (const lang of manifest.ui.locales?.available ?? []) {
     const path = `${PLUGIN_PACKAGE_FILES.locales}/${lang}.json`;
     files.set(path, Buffer.from(readLocale(path) ?? missing(path)));

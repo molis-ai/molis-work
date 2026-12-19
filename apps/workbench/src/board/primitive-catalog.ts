@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { studio } from "./board-skin.js";
 import { catalogBoardSay, catalogInlinePageText } from "./board-text.js";
 import { CATALOG_FRAME_SCROLL } from "./frame-styles.js";
-import { WORKBENCH_LANGUAGES, DEFAULT_WEB_LOCALE, type WebLocale, PLATFORM_AREA_STYLES, renderInlinePageText, renderLanguageHead, NO_FAVICON_LINK, renderImmersiveHeader, renderPluginRail, renderWorkbenchBar, renderPersonalMenuItems, createWorkbenchSettingsNavigation, builtinPluginDirectory, manifestFor, hostSurfaceDirectory, railEntries, clientPluginDirectory, appearanceHead, type WorkbenchAppearance } from "@molis-ai/molis-work-app-workbench/board-parts";
+import { WORKBENCH_LANGUAGES, DEFAULT_WEB_LOCALE, type WebLocale, PLATFORM_AREA_STYLES, renderInlinePageText, renderLanguageHead, NO_FAVICON_LINK, renderImmersiveHeader, renderPluginRail, renderWorkbenchBar, renderPersonalMenuItems, createWorkbenchSettingsNavigation, type PluginDirectory, hostSurfaceDirectory, railEntries, clientPluginDirectory, appearanceHead, type WorkbenchAppearance } from "@molis-ai/molis-work-app-workbench/board-parts";
 import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ARRIVAL_MOTION_CLIENT_SCRIPT, COMPOSER_LOADER_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT, renderIconSprite, renderToggleGroup, SUBTASK_CONVERSATION_STYLES } from "@molis-ai/molis-work-design-system";
 import { renderPrimitiveCatalog, type CatalogChapterId, type CatalogHostSections, type CatalogOptions, type CatalogPage, type CatalogPluginIcon, type CatalogSay } from "@molis-ai/molis-work-design-board";
@@ -29,11 +29,10 @@ import type { PlatformSurfaceId } from "@molis-ai/molis-work-ui-host";
  * (`rail: "core"`); the release profile's default plugins belong to the Host and are not drawn here (Q5). Where a plugin keeps its
  * library says nothing about whether a project has it added. The board names no plugin
  * (44C, D8=A): both come from the declarations of the build-time directory, and the bar specimen draws the rest of it
- * (`pluginMarketCards()`, which already leaves developer plugins out) grey "not added". The board runs no Runtime and no Host, so it is
- * drawn from the built-in catalog's directory; a project page is drawn from the one the Host supplies.
+ * (`pluginMarketCards()`, which already leaves developer plugins out) grey "not added". The board uses the release sample
+ * drawn from the sample directory the Host supplies.
  */
-function sampleProjectPlugins(): string[] {
-  const directory = builtinPluginDirectory();
+function sampleProjectPlugins(directory: PluginDirectory): string[] {
   const backbone = railEntries(directory.map(entry => entry.plugin_id), directory).filter(entry => entry.rail === "core").map(entry => entry.id);
   return [...new Set(backbone)];
 }
@@ -49,8 +48,8 @@ const SURFACE_NAMES = {
 } as const satisfies Readonly<Record<PlatformSurfaceId | "home" | "market", string>>;
 
 /** The board draws the same tab icons as the shell, plus the Characters settings page. */
-function iconInventoryPlugins(say: CatalogSay): CatalogPluginIcon[] {
-  const directory = [...builtinPluginDirectory(), ...hostSurfaceDirectory()];
+function iconInventoryPlugins(say: CatalogSay, plugins: PluginDirectory): CatalogPluginIcon[] {
+  const directory = [...plugins, ...hostSurfaceDirectory()];
   const icons = new Map(clientPluginDirectory(directory).map(({ id, icon }) => [id, icon]));
   icons.set("characters", "user");
   const surfaces = (Object.keys(SURFACE_NAMES) as (keyof typeof SURFACE_NAMES)[]).map(id => ({ id, name: say(SURFACE_NAMES[id]) }));
@@ -61,9 +60,9 @@ function iconInventoryPlugins(say: CatalogSay): CatalogPluginIcon[] {
  * The top strip and the bottom bar exactly as the workbench composes them (decision 101): the directory's switch, the way back, the
  * tabs' place and the split above; the three circles, the one input and the tools below. Their panels open as in the product.
  */
-function renderBarSpecimen(lang: WebLocale = DEFAULT_WEB_LOCALE): string {
+function renderBarSpecimen(lang: WebLocale, directory: PluginDirectory): string {
   const say = catalogBoardSay(lang), htmlLang = htmlLangFor(lang);
-  const primitives = { readText: say, escapeHtml, icon, htmlLang: () => htmlLang }, enabled = sampleProjectPlugins(), directory = builtinPluginDirectory();
+  const primitives = { readText: say, escapeHtml, icon, htmlLang: () => htmlLang }, enabled = sampleProjectPlugins(directory);
   const project = { project_id: "project-demo", display_name: say("workbench.catalog-board.core.bar-demo-project") };
   const { renderProjectPanel } = createWorkbenchSettingsNavigation(primitives);
   const bar = renderWorkbenchBar(primitives, { nav: { enabled, directory, hostSurfaces: true, rail: renderPluginRail(primitives, enabled, directory),
@@ -72,7 +71,7 @@ function renderBarSpecimen(lang: WebLocale = DEFAULT_WEB_LOCALE): string {
 }
 
 /** The board shows the bar in its own workbench context: the page the iframe below loads. */
-export function renderMolisWorkBarSpecimen(appearance?: WorkbenchAppearance, lang: WebLocale = DEFAULT_WEB_LOCALE): string {
+export function renderMolisWorkBarSpecimen(appearance?: WorkbenchAppearance, lang: WebLocale = DEFAULT_WEB_LOCALE, directory: PluginDirectory = []): string {
   const say = catalogBoardSay(lang), htmlLang = htmlLangFor(lang);
   return `<!doctype html>
 <html lang="${htmlLang}">
@@ -89,7 +88,7 @@ export function renderMolisWorkBarSpecimen(appearance?: WorkbenchAppearance, lan
 </head>
 <body class="immersive-workbench">
   ${renderIconSprite()}
-  ${renderBarSpecimen(lang)}
+  ${renderBarSpecimen(lang, directory)}
   <script>${VISUAL_FOUNDATION_CLIENT_SCRIPT}${BAR_SPECIMEN_SCRIPT}</script>
 </body>
 </html>`;
@@ -118,7 +117,7 @@ function catalogPageHref(lang: WebLocale, chapter?: CatalogChapterId | "all", se
  * plugin-row sections are written through it and their frames start in it (the sections keep the same sample structure). `environment` is the
  * 语言与文字 section (`renderEnvironmentSection`), drawn by the Host, which has the language scopes its two renders need; without it the board has none. This entry also supplies the text environment for the presentation forms.
  */
-export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Record<string, string | number>) => string = t, lang: WebLocale = DEFAULT_WEB_LOCALE, environment: string | (() => string) = "", appearance?: WorkbenchAppearance, delivery?: string, page: CatalogPage | { readonly section: string } = "all", markUri?: (id: string) => string | undefined): string {
+export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Record<string, string | number>) => string = t, lang: WebLocale = DEFAULT_WEB_LOCALE, environment: string | (() => string) = "", appearance?: WorkbenchAppearance, delivery?: string, page: CatalogPage | { readonly section: string } = "all", markUri?: (id: string) => string | undefined, directory: PluginDirectory = [], presentations: ReadonlySet<string> = new Set()): string {
   const boardSay: CatalogSay = say === t ? catalogBoardSay(lang) : say;
   const languages = renderToggleGroup({
     label: say("workbench.primitive-catalog.language"),
@@ -140,7 +139,6 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
       { value: "workbench", label: boardSay("workbench.catalog-board.studio.workbench"), attrs: { "data-board-skin": "workbench" } },
     ],
   });
-  const directory = builtinPluginDirectory();
   // The workbench's own surfaces, each in the chapter whose question it answers; the board reads its directory and counts from them.
   const hostSections: CatalogHostSections[] = [
     { chapter: "language", id: "conditions", title: boardSay("workbench.primitive-catalog.conditions-states"), render: () => renderConditionsSection(say, lang) },
@@ -162,13 +160,13 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
     { chapter: "workspace", id: "work-line", title: boardSay("workbench.work-line-specimens.work-line"), render: () => renderWorkLineSection(lang) },
   ];
   const options: CatalogOptions = {
-    get plugins() { return iconInventoryPlugins(boardSay); },
+    get plugins() { return iconInventoryPlugins(boardSay, directory); },
     say: boardSay,
     delivery,
     ...(environment ? {
       presentationLocale: lang,
       presentationPlugins: directory.map(entry => ({
-        id: entry.plugin_id, name: entry.name, declared: (manifestFor(entry.plugin_id)?.presentation?.objects.length ?? 0) > 0,
+        id: entry.plugin_id, name: entry.name, declared: presentations.has(entry.plugin_id),
       })),
     } : {}),
     hostSections,

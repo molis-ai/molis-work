@@ -17,7 +17,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type Act
 import { PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL, pluginManifestDigest, pluginPackageDigest, PluginRuntime, PluginSupervisor, readInstalledManifest, SqlitePluginRuntimeRepository, type PluginOwners } from '@molis-ai/molis-work-plugin-runtime';
 import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, PLUGIN_PACKAGE_FILES, overviewReadAction, type OverviewReadResult, type PluginDefinition, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { t as uiText } from '@molis-ai/molis-work-plugin-sdk/ui';
-import { LocalProjectDatabase, openProjectVersionStores, runWithLocale, type PluginPlatform } from '@molis-ai/molis-work-app-local-host';
+import { LocalProjectDatabase, openProjectVersionStores, PREINSTALLED_PACKAGES, runWithLocale, type PluginPlatform } from '@molis-ai/molis-work-app-local-host';
 import { seedDemoBoard, DEMO_PROJECT_ID, runningPluginDirectory } from '@molis-ai/molis-work-app-local-host';
 import { closeHomeExtensionHost, HomeConsentLedger, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginPackageStore, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions, readKeptPackage, readPartitionPrivateValues, releaseProjectPlugins } from '@molis-ai/molis-work-app-local-host';
 import type { InstalledRelease } from '../apps/local-host/dist/installed-release.js';
@@ -57,6 +57,13 @@ const openedByHost = async (host: MolisWorkLocalHost, ref: NonNullable<Parameter
 
 /** `neverInstalled`: the Runtime has no row for the plugin yet, as for a plugin that is published but has never been installed.
  * `fixedPluginId`: the generated plugin id to use instead of a random one, so a test can control where it sorts. */
+/**
+ * 129-6 ⑤a: the installed-package host owns every installation that runs a package, the release's preinstalled ones too (their Home-scope
+ * service plugins are members of every partition). These cases are about the packages they install: their rows, without the release's.
+ */
+const ours = <Row extends { readonly pluginId?: string; readonly plugin_id?: string }>(rows: readonly Row[]): Row[] =>
+  rows.filter(row => !PREINSTALLED_PACKAGES.has(row.pluginId ?? row.plugin_id ?? ''));
+
 /**
  * A board opened without a Host: its installed plugins and the project's own platform they run on (opened with them, 47-1 B) are both
  * released, or the project's built-in plugins (Schedule's reconcile job) keep the test process alive. With no Host to end it, the test also
@@ -190,14 +197,14 @@ test('Host discovery and invocation keep the installed identity across an upgrad
     assert.equal(calls, 1);
     const installed = await (await openedByHost(host, fixture.ref)).withProject(fixture.ref, runtime => ensureInstalledPlugins({ store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId: DEMO_PROJECT_ID, homeDirectory: home,
       actions: { registry: host.actionRegistry(fixture.ref), client: { ...client, ...host.syncActionClient(fixture.ref) }, project_id: DEMO_PROJECT_ID } }));
-    assert.equal(installed.records()[0]!.manifest_digest, fixture.install.manifest_digest);
-    assert.equal(installed.records()[0]!.install_id, fixture.install.install_id);
+    assert.equal(ours(installed.records())[0]!.manifest_digest, fixture.install.manifest_digest);
+    assert.equal(ours(installed.records())[0]!.install_id, fixture.install.install_id);
     const next = fixture.next(2);
     await installed.lifecycle('upgrade', next, { consent: true });
     // A newer package of the same plugin answers under the same action: the installation is the same one, its package the new one.
     assert.equal(await client.invoke(caller, action('lookup'), null), 'looked up');
-    assert.equal(installed.records()[0]!.install_id, fixture.install.install_id);
-    assert.notEqual(installed.records()[0]!.manifest_digest, fixture.install.manifest_digest);
+    assert.equal(ours(installed.records())[0]!.install_id, fixture.install.install_id);
+    assert.notEqual(ours(installed.records())[0]!.manifest_digest, fixture.install.manifest_digest);
     await installed.lifecycle('disable', next);
     assert.equal((await client.discover(caller)).some(view => view.capability_id.startsWith('installedfixture.')), false);
     await assert.rejects(client.invoke(caller, action('read'), null), { code: 'actions.plugin_disabled' });
@@ -220,7 +227,7 @@ test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and sched
       const installed = await (await openedByHost(host, ref)).withProject(ref, runtime => ensureInstalledPlugins({ store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId: DEMO_PROJECT_ID, homeDirectory: home,
         actions: { registry: host.actionRegistry(ref), client: { ...host.actionClient(ref), ...host.syncActionClient(ref) }, project_id: DEMO_PROJECT_ID } }));
       await installed.lifecycle('install', release, { consent: true });
-      const record = installed.records()[0]!;
+      const record = ours(installed.records())[0]!;
       assert.deepEqual([record.execution, record.plugin_id, record.package_digest], ['sandbox', release.packaged.manifest.plugin_uuid, release.digest]);
       assert.ok(record.grants.includes('capabilities:call'), 'installing granted scheduling with the rest');
     }
@@ -280,7 +287,7 @@ test('explicitly disabled installations stay disabled after Host restart and onl
     await rig.host.close(); rig.reopen();
     assert.equal((await rig.host.actionClient(fixture.ref).discover(here)).some(view => view.capability_id.startsWith('installedfixture.')), false);
     await assert.rejects(rig.host.actionClient(fixture.ref).invoke(here, fixtureAction(fixture.release, 'read'), null), { code: 'actions.plugin_disabled' });
-    const restored = await rig.control(); assert.equal(restored.installations()[0]?.state, 'disabled');
+    const restored = await rig.control(); assert.equal(ours(restored.installations())[0]?.state, 'disabled');
     await rig.switchOn();
     assert.deepEqual(await rig.switchedOff(), []);
     assert.equal(await rig.generated(), 3);
@@ -318,7 +325,7 @@ test('an installation is restored from its install record alone, and a missing p
     await rm(join(home, 'plugin-packages'), { recursive: true, force: true });
     const missing = await ensureInstalledPlugins({ store: stores[1]!, ...openProjectVersionStores(stores[1]!), projectId: DEMO_PROJECT_ID, homeDirectory: home });
     assert.ok(missing.recoveryErrors.get(second.release.pluginId), 'the person is told the installation cannot be read back');
-    assert.equal(missing.installations()[0]?.state, 'failed');
+    assert.equal(ours(missing.installations())[0]?.state, 'failed');
     assert.equal((await missing.actions.client.discover(context)).some(view => view.capability_id.startsWith('installedsecond.')), false);
   } finally {
     // Both libraries say they are the demo partition of the one Home: its project platform goes only once neither runs installed plugins on it.
@@ -374,7 +381,8 @@ test('a failed initial membership read withdraws the installation directory read
     const reopened = await ensureInstalledPlugins({ ...options, membership: async () => ({ state: 'known', value: { plugins: [], disabled: [] } }) });
     manifest.mock.resetCalls();
     assert.equal(lookup(), install.plugin_id);
-    assert.equal(manifest.mock.callCount(), 1);
+    // 129-6 ⑤a: the reopened host is asked first and once; the release's Home-scope plugins it brought up here are asked after it.
+    assert.equal(manifest.mock.calls.filter(call => call.this === reopened.platform.supervisor).length, 1);
     assert.equal(manifest.mock.calls[0]?.this, reopened.platform.supervisor);
   } finally { await releaseBoard(store, projectId); store.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -516,7 +524,7 @@ test('a disabled installation switches versions and stays disabled, before and a
   const stateOnDisk = async () => ({ ...withInstalls(home, rows => { const record = rows.get(fixture.install.install_id); return record && { state: record.state, package_digest: record.package_digest }; }),
     // Read with the Host closed: the catalog is opened on its own.
     off: (await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.disabledPartitionPlugins(fixture.projectId))).includes(fixture.release.pluginId) });
-  const rows = (installed: Awaited<ReturnType<typeof rig.control>>) => installed.installations().map(({ state }) => ({ state }));
+  const rows = (installed: Awaited<ReturnType<typeof rig.control>>) => ours(installed.installations()).map(({ state }) => ({ state }));
   const action = fixtureAction;
   try {
     const installed = await rig.control();
@@ -555,7 +563,7 @@ test('a disabled installation switches versions and stays disabled, before and a
     await assert.rejects(again.lifecycle('upgrade', v2), { code: 'plugin.upgrade_required' });
     assert.deepEqual(rows(again), [{ state: 'running' }]);
     await again.lifecycle('upgrade', v2, { consent: true });
-    assert.equal(again.records()[0]!.package_digest, v2.digest);
+    assert.equal(ours(again.records())[0]!.package_digest, v2.digest);
     assert.deepEqual(rows(again), [{ state: 'running' }]);
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -689,7 +697,7 @@ test('a quarantined installation is refused a version switch with a reason, befo
     assert.deepEqual(calls, { upgrade: 0 }, 'the refused version switch never reaches the Supervisor');
     await installed.lifecycle('uninstall', fixture.release, { keepData: true });
     await installed.lifecycle('install', next, { consent: true });
-    assert.deepEqual(installed.installations().map(({ state }) => ({ state })), [{ state: 'running' }], 'uninstalling and installing again is the way out');
+    assert.deepEqual(ours(installed.installations()).map(({ state }) => ({ state })), [{ state: 'running' }], 'uninstalling and installing again is the way out');
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -751,12 +759,12 @@ test('an install that cannot start leaves nothing behind: no crashed record, and
     const broken = fixture.next(2, { code: "throw new Error('broken bundle');" });
     await assert.rejects(installed.lifecycle('install', broken, { consent: true }), { code: 'actions.execution_failed', text_key: 'workbench.installed.error.install-failed', details: { install_phase: 'start' } });
     assert.ok(installed.platform.runtime.list().some(record => record.plugin_id === pluginId), 'the failed install left its uninstalled row');
-    assert.deepEqual(installed.records(), [], 'no crashed record blocks the next install');
+    assert.deepEqual(ours(installed.records()), [], 'no crashed record blocks the next install');
     assert.equal(installed.platform.runtime.get(fixture.install.install_id).state, 'uninstalled');
     await assert.rejects(installed.lifecycle('enable', fixture.release), { code: 'actions.missing', text_key: 'workbench.installed.error.not-installed' });
 
     await installed.lifecycle('install', fixture.release, { consent: true });
-    assert.deepEqual(installed.installations().map(({ state }) => ({ state })), [{ state: 'running' }]);
+    assert.deepEqual(ours(installed.installations()).map(({ state }) => ({ state })), [{ state: 'running' }]);
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -793,7 +801,7 @@ test('an install that fails over kept data puts the uninstalled record back exac
     assert.deepEqual(row(installed), before);
 
     await installed.lifecycle('install', v2, { consent: true });
-    assert.deepEqual(installed.installations().map(({ state }) => ({ state })), [{ state: 'running' }]);
+    assert.deepEqual(ours(installed.installations()).map(({ state }) => ({ state })), [{ state: 'running' }]);
     assert.equal(await client.invoke(caller, action(v2, 'read'), null), 'old data', 'the data the person kept is still there for the UUID');
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -855,7 +863,7 @@ test('when taking back a failed install fails too, the person is told about both
     runtime.abandonInstall = abandon; pluginPlatform.start = start;
     await installed.lifecycle('uninstall', fixture.release, { keepData: true });
     await installed.lifecycle('install', fixture.release, { consent: true });
-    assert.deepEqual(installed.installations().map(({ state }) => ({ state })), [{ state: 'running' }]);
+    assert.deepEqual(ours(installed.installations()).map(({ state }) => ({ state })), [{ state: 'running' }]);
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -890,7 +898,7 @@ test('an install that fails after another install replaced it leaves that instal
     gate.resolve();
     await assert.rejects(failing, (error: Error) => error.message === 'start failed' && !(error instanceof AggregateError), 'the first install fails with its own reason: it had nothing of its own left to undo');
     assert.deepEqual(pluginPlatform.runtime.get(installId), replacing, 'the row is still the second install\'s');
-    assert.deepEqual(installed.installations().map(({ state }) => ({ state })), [{ state: 'running' }]);
+    assert.deepEqual(ours(installed.installations()).map(({ state }) => ({ state })), [{ state: 'running' }]);
     assert.equal(await client.invoke(caller, action('read'), null), 'newer data', 'the first install did not put the old data back over it');
     assert.equal(pluginPlatform.supervisor.state(pluginId)?.status, 'running', 'nor revoke it');
     assert.equal(await client.invoke(caller, action('save'), { value: 'still writable' }), 'still writable');
@@ -927,7 +935,7 @@ test('a first-ever install that fails after the person uninstalled it and instal
     gate.resolve();
     await assert.rejects(failing, (error: Error) => error.message === 'start failed' && !(error instanceof AggregateError), 'the first install fails with its own reason: it had nothing of its own left to undo');
     assert.deepEqual(pluginPlatform.runtime.get(installId), replacing, 'the row is still the second install\'s');
-    assert.deepEqual(installed.installations().map(({ state }) => ({ state })), [{ state: 'running' }]);
+    assert.deepEqual(ours(installed.installations()).map(({ state }) => ({ state })), [{ state: 'running' }]);
     assert.equal(await client.invoke(caller, action('read'), null), 'newer data', 'the first install did not delete the data');
     assert.equal(pluginPlatform.supervisor.state(pluginId)?.status, 'running', 'nor revoke it');
     assert.equal(await client.invoke(caller, action('save'), { value: 'still writable' }), 'still writable');
@@ -980,11 +988,11 @@ test('RAC-609-UNINSTALL-01 after an uninstall the directory loses the real insta
     await installed.lifecycle('uninstall', fixture.release, { keepData: true });
     assert.equal(installed.platform.runtime.get(fixture.install.install_id).state, 'uninstalled');
     assert.equal(listed(), false, 'the next directory read after a retaining Host uninstall has no entry');
-    assert.deepEqual(installed.installations(), []);
+    assert.deepEqual(ours(installed.installations()), []);
 
     const v2 = fixture.next(2);
     await installed.lifecycle('install', v2, { consent: true });
-    assert.deepEqual(installed.installations().map(({ state }) => ({ state })), [{ state: 'running' }]);
+    assert.deepEqual(ours(installed.installations()).map(({ state }) => ({ state })), [{ state: 'running' }]);
     assert.equal(listed(), true, 'the new installation returns to the directory');
     assert.equal(await client.invoke(caller, action(v2, 'read'), null), 'kept across versions', 'the data the uninstall kept is there for the new version');
     assert.equal(installed.platform.runtime.get(fixture.install.install_id).installation_generation !== fixture.install.installation_generation, true, 'it is a new installation');
@@ -994,7 +1002,7 @@ test('RAC-609-UNINSTALL-01 after an uninstall the directory loses the real insta
     assert.equal(listed(), false, 'dropping private data also leaves no entry on the next directory read');
     const v3 = fixture.next(3);
     await installed.lifecycle('install', v3, { consent: true });
-    assert.deepEqual(installed.installations().map(({ state }) => ({ state })), [{ state: 'running' }]);
+    assert.deepEqual(ours(installed.installations()).map(({ state }) => ({ state })), [{ state: 'running' }]);
     assert.equal(listed(), true, 'installing after data deletion returns the fresh installation to the directory');
     assert.equal(await client.invoke(caller, action(v3, 'read'), null), 'empty', 'deleted data stays deleted');
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
@@ -1051,11 +1059,11 @@ test('closing a project releases every owner and closes its database even when o
   try {
     const { store, installed } = await (await openedByHost(host, fixture.ref)).withProject(fixture.ref, async runtime => ({ store: runtime.store, installed: await ensureInstalledPlugins({ store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId: DEMO_PROJECT_ID, homeDirectory: home,
       actions: { registry: host.actionRegistry(fixture.ref), client: { ...host.actionClient(fixture.ref), ...host.syncActionClient(fixture.ref) }, project_id: DEMO_PROJECT_ID } }) }));
-    assert.equal(installed.installations()[0]?.state, 'running');
+    assert.equal(ours(installed.installations())[0]?.state, 'running');
     // The process really stops, then the stop reports a failure: the installed plugins are the first release to fail.
     const pluginPlatform = installed.platformFor(fixture.release.pluginId);
     const stop = pluginPlatform.runtime.stop.bind(pluginPlatform.runtime);
-    const failing = installed.installations()[0]!.record.install_id;
+    const failing = ours(installed.installations())[0]!.record.install_id;
     pluginPlatform.runtime.stop = async (...args: Parameters<typeof stop>) => { const receipt = await stop(...args); if (args[0] === failing) throw new Error('stop failed'); return receipt; };
 
     await assert.rejects(host.closeProject(fixture.ref), { code: 'actions.execution_failed', text_key: 'workbench.installed.error.stop-failed' });
@@ -1106,7 +1114,7 @@ for (const choice of ['catalog-failure', 'disable', 'disable-enable'] as const)
       if (choice === 'catalog-failure') {
         const v3 = fixture.next(3);
         await installed.lifecycle('upgrade', v3, { consent: true });
-        assert.equal(installed.records()[0]!.package_digest, v3.digest);
+        assert.equal(ours(installed.records())[0]!.package_digest, v3.digest);
       }
     } finally { release.resolve(); await releaseBoard(store, DEMO_PROJECT_ID); store.close(); await closeHomeExtensionHost(home); await rm(home, { recursive: true, force: true }); }
   });
@@ -1229,10 +1237,52 @@ test('RAC-1150 RAC-1195 disabling a crashed installation withdraws it, records i
 
     await rig.host.close(); rig.reopen();
     const restored = await rig.control();
-    assert.equal(restored.installations()[0]?.state, 'disabled', 'the restart does not try to start it again');
+    assert.equal(ours(restored.installations())[0]?.state, 'disabled', 'the restart does not try to start it again');
     assert.equal(await rig.generated(), 0);
     await rig.switchOn();
     assert.equal(await rig.generated(), 3, 'enable starts it and offers its actions again');
+  } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+// 129-6 ⑤a P8: a preinstalled plugin whose Home row is off or quarantined has no partition entry, as a person's package has none. Where it is
+// a member, the installed-package host brings it back off; taken out and added back it comes back as it was (a rejoin undoes only the stop the
+// take-out itself made, never an off the Home row holds); the person's door brings one that is off back on and it answers. A partition never writes
+// these states to a Home row (`pluginInstallRecords` keeps only installed and uninstalled there), so they come from the row itself.
+test('129-6 P8 a preinstalled plugin off or quarantined in the Home comes back off and stays so across a rejoin; one off is brought back by the person', sandboxTimeout, async () => {
+  const home = await mkdtemp(join(tmpdir(), 'installed-preinstalled-held-'));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  const GOALS = '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891', TODO = 'e09bb1cc-e709-492a-a1f8-b27ed89514c8';
+  withInstalls(home, rows => {
+    rows.save({ ...rows.get(GOALS)!, state: 'disabled' });
+    rows.save({ ...rows.get(TODO)!, state: 'quarantined' });
+  });
+  const fixture = await cataloguedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: 'user' as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: fixture.projectId,
+    permissions: PLUGIN_INSTALL_PERMISSIONS, user_action: { source: 'management' as const, conversation_ref: 'installed:p8', message_ref: 'installed:p8' } };
+  const call = async (pluginId: string, capability_id: string) => rig.host.actionClient(fixture.ref).invoke(await rig.host.localPersonContext(fixture.ref), { capability_id, provider_id: pluginId }, {});
+  try {
+    await rig.member(true, GOALS); await rig.member(true, TODO);
+    const installed = await rig.control();
+    await installed.refreshPublicActions();
+    const stateOf = (pluginId: string) => installed.installations().find(row => row.pluginId === pluginId)?.state;
+    assert.deepEqual([stateOf(GOALS), stateOf(TODO)], ['disabled', 'quarantined'], 'each comes back off where it is a member');
+    assert.deepEqual(existingPartitionPluginHost(home)!.plugins().filter(id => id === GOALS || id === TODO), [], 'neither has a partition entry');
+    await assert.rejects(call(GOALS, 'goals.resume.summary'), { code: 'actions.missing' }, 'off, it answers no call');
+    await assert.rejects(call(TODO, 'todo.items.list'), { code: 'actions.missing' }, 'quarantined, it answers no call');
+
+    // Taken out of the project and added back: it was off when it left, so it comes back off.
+    await rig.member(false, GOALS); await installed.refreshPublicActions();
+    await rig.member(true, GOALS); await installed.refreshPublicActions();
+    assert.equal(stateOf(GOALS), 'disabled', 'a rejoin does not undo the off its Home row holds');
+    await assert.rejects(call(GOALS, 'goals.resume.summary'), { code: 'actions.missing' });
+
+    // The person's door: enable the row the settings page shows, release the quarantine as the page's restart does.
+    const rows = (await rig.host.actionClient(fixture.ref).invoke(person, pluginInstallActions.installed, {}) as { plugins: ProjectPluginInstalledView[] }).plugins;
+    const goalsRow = rows.find(item => item.plugin_id === GOALS);
+    assert.ok(goalsRow?.uninstall_target, 'the settings page lists it with its installation');
+    assert.deepEqual(await rig.host.actionClient(fixture.ref).invoke(person, pluginControlActions.enable, { plugin_id: GOALS, expected_installation: projectInstallation(goalsRow) }),
+      { plugin_id: GOALS, state: 'running' });
+    assert.ok(await call(GOALS, 'goals.resume.summary'), 'switched on, it answers');
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -1333,7 +1383,7 @@ test('RAC-1196 closing the Host over a crashed installation does not fail; the c
       "the crash was the instance's: the Home's install row is as the install left it");
     rig.reopen();
     const reopened = await rig.control();
-    assert.equal(reopened.installations()[0]?.state, 'running', 'a restart runs it again');
+    assert.equal(ours(reopened.installations())[0]?.state, 'running', 'a restart runs it again');
     assert.ok(await rig.generated() > 0, 'and its actions are offered');
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -1352,7 +1402,7 @@ test('RAC-1197 closing the Host does not reject for an installation stopped with
     await rig.host.close();
     rig.reopen();
     const reopened = await rig.control();
-    assert.equal(reopened.installations()[0]?.state, 'running');
+    assert.equal(ours(reopened.installations())[0]?.state, 'running');
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -1377,10 +1427,10 @@ test('RAC-1696 disabling an installation stopped with preserve_enabled records i
 
     await rig.host.close(); rig.reopen();
     const restored = await rig.control();
-    assert.equal(restored.installations()[0]?.state, 'disabled', 'the restart does not run it again');
+    assert.equal(ours(restored.installations())[0]?.state, 'disabled', 'the restart does not run it again');
     assert.equal(await rig.generated(), 0, 'none of its actions is offered');
     await rig.switchOn();
-    assert.equal(restored.installations()[0]?.state, 'running', 'only an explicit enable runs it');
+    assert.equal(ours(restored.installations())[0]?.state, 'running', 'only an explicit enable runs it');
     assert.equal(await rig.generated(), 3, 'enable offers its actions again');
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -1401,7 +1451,7 @@ test('RAC-1198 closing the Host stops a running installation exactly once with p
     assert.deepEqual(calls, [{ install_id: id, options: { preserve_enabled: true } }], 'a second close stops nothing');
     rig.reopen();
     const reopened = await rig.control();
-    assert.equal(reopened.installations()[0]?.state, 'running');
+    assert.equal(ours(reopened.installations())[0]?.state, 'running');
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -1459,11 +1509,11 @@ for (const [order, gonePluginId, keptPluginId] of [
   try {
     const installed = await rig.control();
     const gonePlatform = installed.platformFor(gone.pluginId), keptPlatform = installed.platformFor(fixture.release.pluginId);
-    assert.deepEqual(installed.installations().map(entry => entry.state), ['running', 'running'], 'both installations run before the close');
+    assert.deepEqual(ours(installed.installations()).map(entry => entry.state), ['running', 'running'], 'both installations run before the close');
     assert.ok(gonePlatform.runtime.contribution(gone.installId), 'the installation whose record goes has a contribution before the close');
     assert.ok(keptPlatform.runtime.contribution(kept.install_id), 'the installation that stays keeps its contribution before the close');
     // The close walks owned plugin ids sorted ascending: the order is exactly both plugin ids, in the order this case built them.
-    const closeOrder = installed.installations().map(entry => entry.pluginId).sort();
+    const closeOrder = ours(installed.installations()).map(entry => entry.pluginId).sort();
     const expectedOrder = order === 'first' ? [gone.pluginId, fixture.release.pluginId] : [fixture.release.pluginId, gone.pluginId];
     assert.deepEqual(closeOrder, expectedOrder, `the close order is exactly both plugin ids, ascending (the ${order} one goes)`);
     saved = withInstalls(home, (_rows, db) => db.prepare('SELECT * FROM plugin_runtime_installs WHERE install_id = ?').get(gone.installId) as Record<string, unknown> | undefined);

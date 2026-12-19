@@ -4,7 +4,8 @@ import { icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { definePresentationOverviewAction, definePresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { defineSubjectContextAction, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LOCAL_OWNER_PERMISSIONS, MolisWorkLocalHost, pluginInstallActions, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { LOCAL_OWNER_PERMISSIONS, MolisWorkLocalHost, openHomePluginStore, pluginInstallActions, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { NOTES_CLIENT, PACKAGE_CODE, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withActionNamespace, withStage, withSubjectReader } from "./fixtures/code-package.js";
 import { SECOND_PLUGIN_ID, sandboxTimeout, person, ref } from "./fixtures/home-sandbox.js";
@@ -73,8 +74,10 @@ const groupOf = (html: string, pluginId: string) => new RegExp(`data-plugin-tile
 const directoryEntry = (html: string, pluginId: string) => (JSON.parse(/<script type="application\/json" data-plugin-directory>(.*?)<\/script>/su.exec(html)?.[1] ?? "[]") as { id: string; icon: string }[])
   .find(entry => entry.id === pluginId);
 const surfaceOf = (entry: string) => /data-work-surface-open="([^"]+)"/u.exec(entry)?.[1];
+/** The stages framed from this file's packages: since 129-6 ④a every plugin's stage is framed from its package, the project's preinstalled members' too. */
 const stagesOf = (html: string) => [...html.matchAll(/<section class="desktop-work-surface plugin-stage-shell" data-work-surface="([^"]+)"[^>]* data-installed-plugin="([^"]+)" data-plugin-page-source="([^"]+)"[^>]* data-deferred-surface hidden>/gu)]
-  .map(match => ({ surface: match[1]!, plugin_id: match[2]!, source: match[3]!.replaceAll("&amp;", "&") }));
+  .map(match => ({ surface: match[1]!, plugin_id: match[2]!, source: match[3]!.replaceAll("&amp;", "&") }))
+  .filter(stage => stage.plugin_id === PACKAGE_PLUGIN_ID || stage.plugin_id === SECOND_PLUGIN_ID);
 /** A stage frames the page of the exact installation that drew it (SCS-11): the project's. */
 const assertStageSource = (source: string, page: string) => {
   const url = new URL(source, "http://local");
@@ -169,6 +172,28 @@ test("RAC-2623 a package that did not come back stays on the tool bar, and its p
     // The placeholder marks it as not started, so the switcher and the Dock draw the amber point for it (07-1 S4b), as the Home's did.
     const at = `data-work-surface="${escaped(surface)}"`, mark = "data-project-plugin-unavailable";
     assert.match(project.text, new RegExp(`<[^>]*(?:${at}[^>]*${mark}|${mark}[^>]*${at})`, "u"));
+  } finally { await served.close(); await host.close(); }
+});
+
+test("RAC-2623.1 129-6 ⑤a a member whose package the release no longer ships stays on the tool bar as unavailable, saying why, and has no page", sandboxTimeout, async t => {
+  const h = await navHome(t);
+  await h.install();
+  assert.ok(entryOf((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID));
+  await h.home.close(); await h.home.host.close();
+  // The row as an earlier release's list would have left it: installed from the list, its package not in this release's list (withdrawn).
+  const store = openHomePluginStore(h.home.home), rows = new SqlitePluginRuntimeRepository(store.db);
+  try { rows.save({ ...rows.get(PACKAGE_PLUGIN_ID)!, package_source: "release" }); } finally { store.db.close(); }
+  const host = new MolisWorkLocalHost({ homeDirectory: h.home.home, completeText: null });
+  const served = await serveTestHost(null, { home: h.home.home, host });
+  try {
+    const reason = runWithLocale("zh", () => uiText.text("workbench.plugin-package.error.withdrawn"));
+    const project = await h.page(h.projectPath, served.origin);
+    assert.deepEqual(stagesOf(project.text), [], "no page is framed for it");
+    assert.ok(directoryEntry(project.text, PACKAGE_PLUGIN_ID), "it is still in the switcher");
+    const at = `data-work-surface="${escaped(PACKAGE_PLUGIN_ID)}"`, mark = "data-project-plugin-unavailable";
+    assert.match(project.text, new RegExp(`<[^>]*(?:${at}[^>]*${mark}|${mark}[^>]*${at})`, "u"), "its placeholder marks it as unavailable");
+    assert.ok(project.text.includes(reason), "and says it no longer comes with the app");
+    assert.equal((await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"), served.origin)).status, 404, "it has no page");
   } finally { await served.close(); await host.close(); }
 });
 

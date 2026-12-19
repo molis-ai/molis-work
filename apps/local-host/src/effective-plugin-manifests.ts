@@ -5,7 +5,7 @@ import { resolveHomeDirectory, scopedMolisWorkHome } from "@molis-ai/molis-work-
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 import { pluginChanged } from "./plugin-manifest-changes.js";
 import { installedManifestMatches, runningInstallationMatches } from "./installed-stage-identity.js";
-import { hasPackage, hasStoredPackage, isAvailableInstallState, isPersonalScopePackage } from "./installed-release.js";
+import { hasPackage, isAvailableInstallState, isPersonalScopePackage } from "./installed-release.js";
 import { heldPermissions } from "./plugin-callers.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
@@ -100,8 +100,8 @@ function readPluginDeclarations(home: string | undefined, selection: "effective"
         continue;
       }
       const shipped = entries.get(record.plugin_id);
-      // C-10 / S-75: a package kept in the Home cannot occupy a UUID the release preinstalls. Keep its status for diagnostics only.
-      if (shipped && hasStoredPackage(record)) {
+      // C-10 / S-75: a package that is not the listed one cannot occupy a UUID the release preinstalls. Keep its status for diagnostics only.
+      if (shipped && hasPackage(record) && !PREINSTALLED_PACKAGES.matches(record.plugin_id, record.package_digest, record.manifest_digest)) {
         entries.set(record.plugin_id, { plugin_id: record.plugin_id, record, source: "installed" });
         continue;
       }
@@ -120,7 +120,7 @@ function readPluginDeclarations(home: string | undefined, selection: "effective"
         continue;
       }
       const confirmed = storedManifest ?? (packages ??= new PluginPackageStore(home)).installedManifest(record);
-      if (confirmed && hasStoredPackage(record) && isAvailableInstallState(record)) {
+      if (confirmed && hasPackage(record) && isAvailableInstallState(record)) {
         installedManifestSources.set(confirmed, { home, record });
       }
       entries.set(record.plugin_id, { plugin_id: record.plugin_id, manifest: confirmed,
@@ -131,8 +131,12 @@ function readPluginDeclarations(home: string | undefined, selection: "effective"
   return entries;
 }
 
+/**
+ * The plugins whose data can be exported: a platform part's (`source: "builtin"`), and every installation by the one rule (129-6 ⑤a),
+ * preinstalled or installed by the person: its row runs the Manifest it declares, is not quarantined, and kept its data if uninstalled.
+ */
 export function exportablePluginDeclarations(home: string) {
-  return new Map([...homeInstallationDirectory(home)].filter(([, entry]) => entry.manifest && (shippedDeclaration(entry) || (entry.record && installedManifestMatches(entry.record, entry.manifest)
+  return new Map([...homeInstallationDirectory(home)].filter(([, entry]) => entry.manifest && (entry.source === "builtin" || (entry.record && installedManifestMatches(entry.record, entry.manifest)
       && entry.record.state !== "quarantined" && (entry.record.state !== "uninstalled" || entry.record.retain_private_data)))));
 }
 
@@ -149,7 +153,8 @@ export function installedPluginDeclaration(home: string | undefined, pluginId: s
   withReadOnlyHomePluginStore(home, db => {
     const record = readPluginRuntimeRecord(db, pluginId);
     if (!record || record.install_id !== record.plugin_id) return;
-    if (shipped && hasStoredPackage(record)) {
+    // C-10 / S-75: a package that is not the listed one cannot occupy a UUID the release preinstalls.
+    if (shipped && hasPackage(record) && !PREINSTALLED_PACKAGES.matches(record.plugin_id, record.package_digest, record.manifest_digest)) {
       resolved = { plugin_id: record.plugin_id, record, source: "installed" };
       return;
     }
@@ -162,7 +167,7 @@ export function installedPluginDeclaration(home: string | undefined, pluginId: s
       return;
     }
     const confirmed = readInstalledManifest(db, record) ?? new PluginPackageStore(home).installedManifest(record);
-    if (confirmed && hasStoredPackage(record) && isAvailableInstallState(record)) {
+    if (confirmed && hasPackage(record) && isAvailableInstallState(record)) {
       installedManifestSources.set(confirmed, { home, record });
     }
     resolved = {

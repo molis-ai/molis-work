@@ -10,7 +10,6 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { pluginManifestDigest, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { perPartitionPlugins } from "../apps/local-host/dist/partition-plugin-host.js";
-import { installedHomePlugins } from "../apps/local-host/dist/project-plugin-ports.js";
 import { ASSISTANT_STORE_NAME, AssistantStore, existingPartitionPluginHost, MolisWorkLocalHost, openHomePluginStore, pluginInstallActions, pluginInstallRecords, PREINSTALLED_LIST, preinstallPlan } from "@molis-ai/molis-work-app-local-host";
 
 const A = "1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a01", B = "1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a02", C = "1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a03";
@@ -111,7 +110,7 @@ test("129-6 an update moves an installation onto the new package in place; what 
   try { assert.equal(new AssistantStore(db).openNotices(LOCAL_PERSON_ACTOR_ID).filter(notice => notice.kind === "plugin").length, 1); } finally { db.close(); }
 });
 
-test("129-6 a preinstalled plugin off or quarantined in the Home keeps its partition entry, where its partitions bring it back, and is never listed as a Home plugin", { timeout: 180_000 }, async t => {
+test("129-6 ⑤a a preinstalled plugin off or quarantined in the Home follows the one rule: no partition entry, as a person's package has none, and reconciling leaves its state", { timeout: 180_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "preinstall-held-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
@@ -122,12 +121,13 @@ test("129-6 a preinstalled plugin off or quarantined in the Home keeps its parti
     rows.save({ ...rows.get(off!.plugin_uuid)!, state: "disabled" });
     rows.save({ ...rows.get(quarantined!.plugin_uuid)!, state: "quarantined" });
   } finally { store.db.close(); }
-  assert.deepEqual(held.filter(id => perPartitionPlugins(home).has(id)), held, "read from the install rows while no Host runs");
+  assert.deepEqual(held.filter(id => perPartitionPlugins(home).has(id)), [], "read from the install rows while no Host runs");
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, membersWithoutCatalog: "every shipped plugin" });
   try {
     const partitioned = existingPartitionPluginHost(home)!.plugins();
-    assert.deepEqual(held.filter(id => partitioned.includes(id)), held, "each keeps its entry: the partition's supervisor enables, restarts or releases it");
-    assert.deepEqual(installedHomePlugins(home).filter(entry => held.includes(entry.record.plugin_id)), [], "neither is listed as a Home plugin");
+    // P8 (129-6 ⑤a): the installed-package host of each partition that has it brings it back off, where it is enabled, restarted or released.
+    assert.deepEqual(held.filter(id => partitioned.includes(id)), [], "neither has an entry, the same as a person's package off or quarantined");
+    assert.ok(listed.filter(entry => !held.includes(entry.plugin_uuid) && !declaresOnly(entry.manifest)).every(entry => partitioned.includes(entry.plugin_uuid)), "the others keep theirs");
     assert.deepEqual(held.map(id => homeRows(home).find(row => row.plugin_id === id)?.state), ["disabled", "quarantined"], "reconciling leaves the person's state");
   } finally { await host.close(); }
 });

@@ -3,7 +3,7 @@ import type { PluginInstanceRecord, PluginManifest } from '@molis-ai/molis-work-
 import { type PluginArtifactReadView, type PluginConsentRecord, type PluginInstalledView, type PluginJobView, type PluginPendingDefaultSource, type PluginPermissionView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { systemOutputSource } from '@molis-ai/molis-work-contracts/platform/project-materials';
 import { consentSubject, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
-import { hasStoredPackage, isPendingUninstall } from './installed-release.js';
+import { hasPackage, isPendingUninstall } from './installed-release.js';
 import type { PluginTextReader } from '@molis-ai/molis-work-ui-host';
 import { isPreinstalledRecord } from './preinstalled-packages.js';
 import { pluginTextOwner, resolveManifestText, type ManifestTextResolver } from '@molis-ai/molis-work-plugin-sdk/ui';
@@ -16,9 +16,12 @@ export interface InstalledPluginEntry { record: PluginInstanceRecord; manifest: 
   iconDataUris?: Readonly<Record<string, string>>;
 }
 
-/** A sandbox row's uninstall target, and the first data choice of an uninstall whose clean-up has not finished (BL-915). */
+/**
+ * The uninstall target of a row that runs a package, preinstalled or installed by the person (129-6 ⑤a), and the first data choice of an
+ * uninstall whose clean-up has not finished (BL-915).
+ */
 function uninstallFields(record: PluginInstanceRecord): Pick<PluginInstalledView, 'uninstall_target' | 'pending_keep_data'> {
-  if (!hasStoredPackage(record)) return {};
+  if (!hasPackage(record)) return {};
   const uninstall_target = { install_id: record.install_id, installation_generation: record.installation_generation, manifest_digest: record.manifest_digest };
   return { uninstall_target, ...isPendingUninstall(record) ? { pending_keep_data: record.retain_private_data } : {} };
 }

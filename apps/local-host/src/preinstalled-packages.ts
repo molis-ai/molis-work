@@ -167,11 +167,13 @@ function preinstalledLocalePacks(entry: PreinstalledDeclaration): PluginLocaleRe
 /** A listed package's sanitized SVG icons (`C-05`), keyed by `svg_path`. */
 export const preinstalledIcons = (entry: PreinstalledDeclaration): Readonly<Record<string, string>> | undefined => entry.icon_data_uris;
 
-const clients = new WeakMap<PreinstalledDeclaration, boolean>();
-/** Whether a listed package ships a page script (`client.mjs`). */
-export function preinstalledHasClient(entry: PreinstalledDeclaration): boolean {
-  if (!clients.has(entry)) clients.set(entry, existsSync(join(preinstalledDirectory(entry), PLUGIN_PACKAGE_FILES.client)));
-  return clients.get(entry)!;
+const pageFiles = new WeakMap<PreinstalledDeclaration, Map<string, boolean>>();
+/** Whether a listed package ships one of its optional page files (`client.mjs`, `client.css`). */
+function preinstalledShips(entry: PreinstalledDeclaration, path: typeof PLUGIN_PACKAGE_FILES.client | typeof PLUGIN_PACKAGE_FILES.style): boolean {
+  let known = pageFiles.get(entry);
+  if (!known) pageFiles.set(entry, known = new Map());
+  if (!known.has(path)) known.set(path, existsSync(join(preinstalledDirectory(entry), path)));
+  return known.get(path)!;
 }
 
 /** One file of a listed package by its path in the package (a declared skill resource), or null when the package has none there. */
@@ -187,13 +189,20 @@ export function preinstalledRelease(entry: PreinstalledDeclaration): InstalledRe
   if (known) return known;
   const directory = preinstalledDirectory(entry), { manifest } = entry;
   const sha256 = (path: string) => createHash('sha256').update(readFileSync(join(directory, path))).digest('hex');
-  let entrySha256: string | undefined, clientSha256: string | null | undefined, publishedAt: string | undefined;
+  let entrySha256: string | undefined, publishedAt: string | undefined;
+  // An optional page file's digest, read the first time it is asked for: none when the package does not ship it.
+  const pageFile = (path: typeof PLUGIN_PACKAGE_FILES.client | typeof PLUGIN_PACKAGE_FILES.style) => {
+    let digest: string | null | undefined;
+    return () => {
+      if (digest === undefined) digest = preinstalledShips(entry, path) ? sha256(path) : null;
+      return digest ?? undefined;
+    };
+  };
+  const client = pageFile(PLUGIN_PACKAGE_FILES.client), style = pageFile(PLUGIN_PACKAGE_FILES.style);
   const code = declaresOnly(manifest) ? undefined : {
     get entrySha256() { return entrySha256 ??= sha256(PLUGIN_PACKAGE_FILES.entry); },
-    get clientSha256() {
-      if (clientSha256 === undefined) clientSha256 = preinstalledHasClient(entry) ? sha256(PLUGIN_PACKAGE_FILES.client) : null;
-      return clientSha256 ?? undefined;
-    },
+    get clientSha256() { return client(); },
+    get styleSha256() { return style(); },
   };
   let bodies: ReturnType<typeof preinstalledPackagedBodies> | undefined;
   const read = () => bodies ??= preinstalledPackagedBodies(entry);

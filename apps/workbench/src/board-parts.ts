@@ -5,14 +5,14 @@ export { AGENT_REVIEW_STYLES, renderAgentReviewSurface } from "./agent-review-su
 export { assistantComposerLabels } from "./assistant-composer-labels.js";
 export { CONNECTION_NEED_HEIGHTS, connectionNeedHtml, type ConnectionNeedView } from "./connection-need-card.js";
 export { NO_FAVICON_LINK } from "./document-shell.js";
-export { HOST_FRAMED_SURFACES, WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
+export { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 export { DEFAULT_WEB_LOCALE, WEB_LOCALES, type WebLocale } from "./i18n.js";
 export { renderImmersiveHeader, renderPluginRail, renderWorkbenchBar } from "./immersive-shell.js";
 export { renderInlinePageText, renderLanguageHead } from "./language-resource.js";
 export { packageInstallHeight, packageInstallHtml, type PackageInstallPermission, type PackageInstallSheet, type PackageInstallView } from "./package-install-card.js";
 export { readWorkbenchSubPacks, WORKBENCH_LANGUAGES, workbenchPlatformText } from "./platform-languages.js";
-export { builtinPluginDirectory, hostSurfaceDirectory, manifestFor, railEntries } from "./plugin-catalog.js";
-export { clientPluginDirectory } from "./plugin-directory.js";
+export { hostSurfaceDirectory, railEntries } from "./plugin-catalog.js";
+export { clientPluginDirectory, type PluginDirectory } from "./plugin-directory.js";
 export { pluginSurfaceClients } from "./plugin-workbench.js";
 export { createAssistantCodeGrow } from "./scripts/client/assistant-code-grow.js";
 export { assistantTextHtml } from "./scripts/client/assistant-island.js";

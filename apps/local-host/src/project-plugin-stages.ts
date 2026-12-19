@@ -1,7 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { directoryRegistry, placedDirectoryViews, stageOnlyDirectoryViews, type PluginDirectory } from "@molis-ai/molis-work-ui-host";
 import { stageContributionId, stageDataAction, stageObjectAction, stageOpeningView, stageSurfaceDescriptors, renderStagePage, viewContributionId, type PreparedStageView, type RenderedStagePage, type PluginRestartOffer, type UnavailablePluginStage } from "@molis-ai/molis-work-app-workbench";
-import { buildRegistration, type ProjectRuntimeDeclaration } from "./plugin-registry.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
@@ -9,9 +8,7 @@ import { isFrozenRegisteredManifest, type PluginRuntime, type PluginSupervisor }
 import { lookingForArea, type MolisWorkWebView } from "./web-view.js";
 import type { UiPageContribution, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginSupervisorState } from "@molis-ai/molis-work-plugin-runtime";
-import { installedProjectPlugins } from "./effective-plugin-manifests.js";
-import { hasStoredPackage } from "./installed-release.js";
-import { isPreinstalledRecord, preinstalledHasClient } from "./preinstalled-packages.js";
+import { hasPackage } from "./installed-release.js";
 import { hostLog } from "./host-log.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { PluginPlatform } from "./plugin-platform.js";
@@ -20,11 +17,11 @@ import { describePluginTablesRefusal } from "./home-unavailable-owners.js";
 import { installedManifestMatches, runningInstallationMatches, installedStageIdentity, installedStagePath } from "./installed-stage-identity.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 
-/** A plugin whose stage the project page draws: a catalog registration. */
-/** A shown plugin's stage: its Manifest, and, for the build's own installation whose package ships a page script, that the workbench draws it. */
-export interface StageEntry { readonly manifest: PluginManifest; readonly workbench?: { readonly hasClient: true } }
-const buildStage = (build: ProjectRuntimeDeclaration, manifest: PluginManifest): StageEntry =>
-  preinstalledHasClient(build) ? { manifest, workbench: { hasClient: true } } : { manifest };
+/**
+ * A shown plugin's stage: the Manifest it runs with. Its page is framed from its package (`/plugins/<id>`, 129-6 ④a), preinstalled or
+ * installed by the person alike.
+ */
+export interface StageEntry { readonly manifest: PluginManifest }
 
 /** Locate the first declared main surface on this running contribution. */
 export function projectHomeStageLocation(manifest: PluginManifest, contribution: UiPageContribution) {
@@ -36,11 +33,9 @@ export function projectHomeStageLocation(manifest: PluginManifest, contribution:
   return main && { view_id: view.view_id, surface: main.surface_id };
 }
 
-export interface ProjectRuntimeStageOptions {
+interface StagePlacementOptions {
   page_owner?: string;
   routePrefix?: string;
-  /** The plugins this project shows. */
-  shown: readonly string[];
   /** Exact contribution/surface pairs another stage path has already drawn. */
   drawn: ReadonlyArray<Pick<UiRenderRequest, "contribution_id" | "surface">>;
   /** Prepared once before reads; each wrapper retains its actual running owner. */
@@ -49,24 +44,14 @@ export interface ProjectRuntimeStageOptions {
   stage_data?: MolisWorkWebView["stage_data"];
   /** The Home the library is in: with it, a plugin whose tables an upgrade left behind gets the upgrade card (U3 §2.4). */
   homeDirectory?: string;
+  directory?: PluginDirectory;
 }
 
-/** Keep a place for an expected stage even if its partition could not start (W5-06). */
-export function renderProjectRuntimeStages(state: ProjectPluginState, store: LocalProjectDatabase,
-  options: ProjectRuntimeStageOptions) {
-  const runs = new Set(state.plugins), shown = new Set(options.shown);
-  const entries: StageEntry[] = [];
-  for (const { manifest, preinstalled } of installedProjectPlugins(options.homeDirectory)) {
-    if (!manifest || !preinstalled || !runs.has(manifest.plugin_uuid) || !shown.has(manifest.plugin_uuid)) continue;
-    const build = buildRegistration(manifest);
-    if (build && stageContributionId(manifest)) entries.push(buildStage(build, build.manifest));
-  }
-  return renderPartitionPluginStages(state, store, entries, options);
-}
-
-type StagePlacementOptions = Omit<ProjectRuntimeStageOptions, "shown"> & { directory?: PluginDirectory };
-
-/** A running owner supplies its declared surfaces. Missing or invalid surfaces get the same unavailable page in every installation. */
+/**
+ * The one stage path of a project page, for every plugin (129-6 ④a): a running owner supplies its declared surfaces, each framed from its
+ * package; a member that is not live keeps its place with the unavailable page that says why (W5-06). Missing or invalid surfaces get the
+ * same unavailable page in every installation.
+ */
 export function renderPartitionPluginStages(state: ProjectPluginState, store: LocalProjectDatabase, entries: readonly StageEntry[], options: StagePlacementOptions) {
   const html: string[] = [];
   const surfaces: Array<Pick<UiRenderRequest, "contribution_id" | "surface">> = [];
@@ -112,7 +97,7 @@ function runtimeStage(state: ProjectPluginState, store: LocalProjectDatabase, en
   try {
     return renderStagePage(owner?.entry.manifest ?? entry.manifest, view, {
       rendered: drawn, page_owner: options.page_owner, stage_request: options.stage_request, stage_data: options.stage_data,
-      hasClient: entry.workbench?.hasClient, producer: view.producer, projection: view.projection,
+      producer: view.producer, projection: view.projection,
       title: options.directory?.find(item => item.plugin_id === pluginId)?.name,
     });
   } catch (error) {
@@ -186,7 +171,7 @@ export function captureRuntimeStageOwner(platform: { runtime: PluginRuntime; sup
   };
   assertCurrent();
   return { scope, entry: { manifest }, install_id: record.install_id, installation_generation: record.installation_generation,
-    installation: identity, packaged: hasStoredPackage(record), producer: JSON.stringify([scope, identity.install_id, identity.installation_generation, identity.manifest_digest, grants]), view, assertCurrent };
+    installation: identity, packaged: hasPackage(record), producer: JSON.stringify([scope, identity.install_id, identity.installation_generation, identity.manifest_digest, grants]), view, assertCurrent };
 }
 
 /** Auxiliary views bind their own live contribution, including plugins without a main stage. */
@@ -250,14 +235,12 @@ export async function readRuntimeStageOwner(owner: RuntimeStageOwner, bind: (act
   return result;
 }
 
-/** Resolve a stage by the running partition's UUID. Client bindings belong only to the build's own installation. */
+/** Resolve a stage by the running partition's UUID: the Manifest its instance runs with, whatever installed it. */
 export function stageEntryFor(state: ProjectPluginState, pluginId: string): StageEntry | undefined {
   const platform = projectPluginPlatform(state, pluginId);
   const manifest = platform?.supervisor.manifest(pluginId);
   if (!platform || !manifest || manifest.plugin_uuid !== pluginId) return undefined;
-  const active = platform.supervisor.state(pluginId);
-  const build = active?.install_id && isPreinstalledRecord(platform.runtime.get(active.install_id)) && buildRegistration(manifest);
-  return build ? buildStage(build, manifest) : { manifest };
+  return { manifest };
 }
 
 function shownStageEntries(state: ProjectPluginState, showing: ReadonlySet<string>): StageEntry[] {
@@ -279,19 +262,24 @@ function preparedStageView(owner: RuntimeStageOwner, prefix = ""): PreparedStage
   };
 }
 
-/** Bind the available frames but only read the declared route owner for its shell presentation. */
+/**
+ * Bind the available frames but only read the declared route owner for its shell presentation. `entries` are the stages the page places:
+ * every live one, and every member this partition runs that is not live, which keeps its place with the page that says why (W5-06).
+ */
 export async function readRuntimeStageData(state: ProjectPluginState, shown: readonly string[],
   bind: (action: ActionDefinition, owner: RuntimeStageOwner) => BoundActionClient, requests: Readonly<Record<string, Readonly<Record<string, string>>>> = {}, pageOwner?: RuntimeStageOwner, prefix = "") {
   const showing = new Set(shown), data: Record<string, unknown> = {}, views: Record<string, PreparedStageView | null> = {}, errors: Record<string, ActionError> = {};
-  const entries: StageEntry[] = [];
+  const entries: StageEntry[] = [], runs = new Set(state.plugins);
   for (const entry of shownStageEntries(state, showing)) {
     if (!stageContributionId(entry.manifest)) continue;
     const selected = pageOwner?.entry.manifest.plugin_uuid === entry.manifest.plugin_uuid ? { scope: pageOwner.scope, owner: pageOwner } : runtimeStageOwner(state, entry);
     const key = `${selected.scope}:${entry.manifest.plugin_uuid}`, owner = selected.owner;
     views[key] = null;
-    if (!owner) continue;
-    // Only live pages need placement. A stopped installation may already have a recovery card.
-    if (!entry.workbench) entries.push(entry);
+    if (!owner) {
+      if (runs.has(entry.manifest.plugin_uuid)) entries.push(entry);
+      continue;
+    }
+    entries.push(entry);
     try { stageSurfaceDescriptors(owner.entry.manifest, owner.view); }
     catch (error) { hostLog.warn("plugins", "stage_surface_invalid", error, { plugin_id: entry.manifest.plugin_uuid }); continue; }
     if (owner === pageOwner) {

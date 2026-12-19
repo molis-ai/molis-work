@@ -1,9 +1,7 @@
 import { t as uiText, escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderIconSprite, THEME_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-design-system";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
-import { SHIPPED_WORKBENCH_PARTS } from "./host-surfaces.js";
 import { renderWorkbenchDocument } from "./document-shell.js";
-import { renderUnavailablePluginStatus } from "./unavailable-plugin-stage.js";
 import { OWNER_UNAVAILABLE_COPY_CLIENT_SCRIPT } from "./scripts/owner-unavailable-copy.js";
 import { renderOwnerUnavailableCard, type OwnerUnavailableCard } from "./owner-unavailable-card.js";
 import type { WorkbenchRendererPorts } from "./renderer.js";
@@ -19,15 +17,11 @@ export function renderOwnerUnavailablePage(input: {
   card: OwnerUnavailableCard;
   membership?: ProjectPluginMembership;
 }, locale: { readText(text: string, values?: Record<string, string | number>): string; htmlLang(): string; desktop: WorkbenchRendererPorts["desktop"] }): string {
-  const { readText } = locale, membership = input.membership;
+  const membership = input.membership;
   // With the ledger unreadable no plugin's name can be read: each saved plugin is a numbered plugin, whoever made it, never its UUID.
   const members = membership ? [...new Set(membership.plugins)].map((pluginId, index) =>
     `<li data-stored-project-plugin="${escapeHtml(pluginId)}">${escapeHtml(uiText.text("workbench.plugin-store-unavailable.saved-project-plugin", { number: index + 1 }))}</li>`).join("") : "";
-  // These are failure/status entries, not derived project members. Never invoke a running contribution while its ledger is unreadable.
-  const statuses = membership ? SHIPPED_WORKBENCH_PARTS.filter(entry => entry.manifest.runtime?.scope === "home").map(entry =>
-    `<section class="mw-frame__panel" data-work-surface="${escapeHtml(entry.manifest.plugin_uuid)}" data-home-plugin-unavailable="workbench">${renderUnavailablePluginStatus({
-      surface: entry.manifest.plugin_uuid, label: entry.manifest.name, scope: "home", reason: uiText.text("workbench.plugin-store-unavailable.home-plugin-store-unavailable"),
-    }, readText, false)}</section>`).join("") : "";
+  const statuses = membership ? `<p data-home-plugin-unavailable="workbench">${escapeHtml(uiText.text("workbench.plugin-store-unavailable.home-plugin-store-unavailable"))}</p>` : "";
   const saved = membership && input.project ? `<section><h2>${escapeHtml(uiText.text("workbench.plugin-store-unavailable.saved-project-plugins"))}</h2>${members ? `<ul>${members}</ul>` : `<p>${escapeHtml(uiText.text("workbench.plugin-store-unavailable.no-saved-project-plugins"))}</p>`}</section>` : "";
   const back = uiText.text("workbench.plugin-store-unavailable.back-projects");
   return renderWorkbenchDocument({

@@ -12,7 +12,7 @@ import type { PluginHostLifecycle } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextReader, pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import { directoryWordResolver, installationText } from "./ui-text-provider.js";
-import { hasStoredPackage, isPersonalSkillPack, sameInstalledRelease } from "./installed-release.js";
+import { hasPackage, isPersonalSkillPack, sameInstalledRelease } from "./installed-release.js";
 import { activationMatchesInstallation } from "./installed-stage-identity.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { personalSpaceMembershipOf, readPartitionPluginMembershipSet } from "./project-plugin-enablement.js";
@@ -191,7 +191,7 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
   return {
     reference,
     installations: [...installations.values()].filter(
-      row => (hasStoredPackage(row.record) && row.record.state === "disabled") || reaches?.(row.record.plugin_id) !== false,
+      row => (hasPackage(row.record) && row.record.state === "disabled") || reaches?.(row.record.plugin_id) !== false,
     ),
   };
 }

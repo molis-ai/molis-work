@@ -173,7 +173,7 @@ Every `tools/list` and `tools/call` reads the current catalog and grants. A clie
 
 ## Front end and the component board
 
-For UI, interaction and component choice, always check the [design guide](design/DESIGN.md). The [design Skill](../skills/molis-design-ui/SKILL.md) locates the chapter by task. [Plugin views](../skills/molis-plugin-dev/ui.md) explains the SDK and how the Host connects. 
+For UI, interaction and component choice, always check the [design guide](design/DESIGN.md). The [design Skill](../skills/molis-design-ui/SKILL.md) locates the chapter by task. [Plugin views](../skills/molis-plugin-dev/ui.md) explains the SDK and how the Host connects.
 
 Open `/__ui/catalog` in an isolated development environment to compare the shared components and variants. For the entry, the samples and the test commands see the [component board](../tooling/design-board/README.md). For who owns the shared rendering and styles see the [design system](../packages/design-system/README.md) and [UI Platform](platform/UI-PLATFORM.md). After changing behavior the person can see, go through the real page by the [verification guide](design/DESIGN.md#verification).
 
@@ -223,7 +223,7 @@ An on-demand tool that does not block CI (`113-2`). After you change styles, cli
 
 - It checks total bytes per route or plane: `workbench`, `arrival`, `settings`, `pluginFrame` (including `/assets/molis-work-plugin-frame.js`, `/assets/molis-work-composer.js` and `/desktop/pty-client.js`), `pluginPacks` (all of `/assets/molis-work-plugins/*`) and `fonts`.
 - Every non-font asset is bound by `maxSingleAssetBytes`, and every plugin bundle by `maxPluginAssetBytes`. An asset path that is not classified in the budget table fails at once, so nothing is missed.
-- Normal development changes within the route budgets need no byte-by-byte allowance file. Against the `merge-base`, the tool reports routes that exceed the caps in `page-asset-budgets.json`. To raise a cap, write the reason in the PR and have review look at it; you need not ask the person first. `--report [--json]` only measures the current build and shows bytes and gzip for each file.
+- Normal development changes within the route budgets need no byte-by-byte allowance file. Against the `merge-base`, the tool reports routes that exceed the caps in `page-asset-budgets.json`. To raise a cap, write the reason in the PR and have review look at it; you need not ask the person first. `--report [--json]` only measures the current build and shows bytes and gzip for each file. The budget groups a plugin’s `client.mjs` and `client.css` from `apps/local-host/dist/preinstalled-plugins/<uuid>/<digest>/` under the plugin pack. The frame loads these files from the keyed installation paths under `/plugins/<uuid>/`.
 
 Routes are discovered from the Host's `web-assets.ts`, the plugin registry and `dist/web/pty-client.js`. For the exact reading range and its limits see [`scripts/gates/page-assets-measure.mjs`](../scripts/gates/page-assets-measure.mjs).
 

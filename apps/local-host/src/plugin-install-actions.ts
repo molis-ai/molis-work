@@ -104,8 +104,8 @@ const uninstallOutput = { ...controlOutput, properties: { ...controlOutput.prope
 const controlled = (title: string, description: string) => ({ ...metadata, scope: "project", title, description, kind: "operation", effect: "local_write", permissions: [PLUGIN_INSTALL_WRITE] }) as const;
 
 /**
- * What the person does with a plugin installed from a package once it is installed (ac-trust BL-623): switch it off, switch it on,
- * take it off. Upgrading is confirming different contents for the same UUID (`preview`, then `confirm`). Each is the person's act
+ * What the person does with an installed plugin (ac-trust BL-623), the same for every plugin, preinstalled or installed by them (129-6 ⑤a):
+ * switch it off, switch it on, take it off. Upgrading is confirming different contents for the same UUID (`preview`, then `confirm`). Each is the person's act
  * in a project, like the install: `user` audience and the protected entry's `user_action`. A package is installed in a partition and
  * nowhere else (batch 109-3), so these have no Home counterpart.
  */
@@ -114,14 +114,14 @@ export const pluginControlActions = {
   repair: { capability_id: "plugins.installed.repair", operation: "command",
     action: { ...controlled("装回插件的已安装版本", "本人在宿主设置入口装回损坏的插件包。核对安装记录与完整包摘要，沿用已授予的权限和现有数据。"),
       input_schema: repairInput, output_schema: { type: "object", required: ["plugin_id"], properties: { plugin_id: text } } } } as ActionDefinition<InferActionInput<typeof repairInput>, { plugin_id: string }>,
-  disable: { capability_id: "plugins.installed.disable", operation: "command", action: { ...controlled("停用从包安装的插件",
-    "停用这个项目里一个从包装进来的插件：它的动作停止提供，数据保留，之后可以再启用或卸载。有常开同意的插件不能停用。"),
+  disable: { capability_id: "plugins.installed.disable", operation: "command", action: { ...controlled("停用插件",
+    "停用这个项目里的一个插件：它的动作停止提供，数据保留，之后可以再启用或卸载。"),
     input_schema: disableInput, output_schema: controlOutput } } as ActionDefinition<InferActionInput<typeof disableInput>, { plugin_id: string; state: string }>,
-  enable: { capability_id: "plugins.installed.enable", operation: "command", action: { ...controlled("启用从包安装的插件",
+  enable: { capability_id: "plugins.installed.enable", operation: "command", action: { ...controlled("启用插件",
     "启用刚才看到的、已停用的项目插件安装。安装或发行物变化后须重新查看。"),
     input_schema: enableInput, output_schema: controlOutput } } as ActionDefinition<InferActionInput<typeof enableInput>, { plugin_id: string; state: string }>,
-  uninstall: { capability_id: "plugins.installed.uninstall", operation: "command", action: { ...controlled("卸载从包安装的插件",
-    "把这个项目里一个从包装进来的插件卸载：`keep_data` 为真时它的数据留下（以后重装可以接上），为假时数据一并删除。有常开同意的插件不能卸载。"),
+  uninstall: { capability_id: "plugins.installed.uninstall", operation: "command", action: { ...controlled("卸载插件",
+    "卸载这个项目里的一个插件：`keep_data` 为真时它的数据留下（以后重装可以接上），为假时数据一并删除。"),
     effect: "destructive", input_schema: uninstallInput, output_schema: uninstallOutput } } as ActionDefinition<InferActionInput<typeof uninstallInput>, PluginUninstallResult>,
 };
 

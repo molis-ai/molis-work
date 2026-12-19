@@ -9,7 +9,7 @@ import { join } from "node:path";
 import test from "node:test";
 import type { PluginDefinition, PluginExecutor, PluginLifecycleState } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute, type ActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, handleProjectPluginHttp, openProjectVersionStores, hostDependencyCheck, runWithLocale, renderProjectRuntimeStages } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, handleProjectPluginHttp, openProjectVersionStores, hostDependencyCheck, renderPartitionPluginStages, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, releaseProjectPlugins, runningPluginPlatform, runningProjectPluginState } from "../apps/local-host/dist/project-plugins.js";
 import { readRuntimeStageData } from "../apps/local-host/dist/project-plugin-stages.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -384,7 +384,9 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
     assert.ok(stage.includes(`data-plugin-owner="${FORM_PLUGIN_ID}"`));
     const source = /<script type="application\/json" data-plugin-initial>(.*?)<\/script>/su.exec(stage);
     assert.ok(source, "the running instance provides its page to the browser");
-    assert.equal(JSON.parse(source[1]!).module, true);
+    // Framed from the package its installation runs (129-6 ④a), as every plugin's page is: no workbench bundle.
+    assert.equal(JSON.parse(source[1]!).module, undefined);
+    assert.ok(stage.includes(`data-plugin-page-source="/projects/${one.project_id}/plugins/${FORM_PLUGIN_ID}?frame=workbench&amp;installation=`));
     assert.doesNotMatch(stage, formUnavailable);
   };
   assertMounted(await page());
@@ -424,8 +426,8 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
     const state = await runningProjectPluginState(store, one.project_id);
     assert.ok(state);
     for (const [locale, reason] of [["zh", "插件页面读取失败"], ["en", "The plugin page could not be loaded"]] as const) {
-      const { html, unavailable } = runWithLocale(locale, () => renderProjectRuntimeStages(state, store, {
-        shown, drawn: [], views: prepared.views,
+      const { html, unavailable } = runWithLocale(locale, () => renderPartitionPluginStages(state, store, prepared.entries, {
+        drawn: [], views: prepared.views,
       }));
       assert.deepEqual(html, []);
       assert.deepEqual(unavailable.map(stage => [stage.surface, stage.reason]), [[FORM_PLUGIN_ID, reason]]);

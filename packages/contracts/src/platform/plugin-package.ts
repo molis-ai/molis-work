@@ -45,6 +45,11 @@ export const PLUGIN_PACKAGE_FILES = {
   entry: "index.mjs",
   /** Optional: the script of the plugin's pages, one self-contained ES module loaded into each page's `srcdoc` frame. */
   client: "client.mjs",
+  /**
+   * Optional: the stylesheet of the plugin's pages, plain CSS in UTF-8, linked into each page's `srcdoc` frame after the platform's own
+   * sheets. What it may load (`url()`, `@import`) is what the frame's policy lets in: the Host's own assets and nothing else.
+   */
+  style: "client.css",
   /** The folder of the language files: `locales/<language>.json`, one per language `ui.locales.available` declares. */
   locales: "locales",
   /**

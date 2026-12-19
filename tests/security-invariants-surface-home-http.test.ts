@@ -264,6 +264,23 @@ test("SCS-11 a committed homepage command keeps its fact if the original authori
   } finally { log.record = record; records.save(original); }
 });
 
+// 129-6 ④a: the home card follows the one package host, so a preinstalled plugin the person switched off at the settings door (F1) offers its own
+// installation back as an installed package's card does (SCS-11), and the click turns on that installation only.
+test("SCS-11 129-6 ④a a preinstalled plugin switched off at the settings door offers its own installation back on its home card", { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  await setMember(f, builtinPluginUuid("inbox"), true);
+  await f.warm();
+  assert.ok(findCard(await f.read(), INBOX), "Inbox has its home card while it runs");
+  await json(await f.post("/api/plugin-trust/installed/disable", { plugin_id: INBOX }));
+  const card = findCard(await f.read(), INBOX);
+  assert.equal(card?.state, "disabled");
+  const enable = card.plugin_card?.enable;
+  assert.ok(enable?.kind === "project_installation", "the card offers back the installation it shows");
+  assert.deepEqual(await json(await f.click(INBOX, enable)), { kind: "enabled" });
+  const { record } = await inboxRecords(f);
+  assert.equal(record().state, "running");
+});
+
 test("S-surface-composition SCS-12 a removed native plugin comes back from its home card through Projects' setter, and only with the revision it showed", { timeout: 60_000 }, async t => {
   const f = await fixture(t);
   const stale = await removedInbox(f), events = memberEvents(f).length;

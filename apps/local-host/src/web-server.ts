@@ -1,5 +1,4 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { WebSessions, webPageToken, webRequestAuthenticated, withWebSessionRequest } from "./web-sessions.js";
 import { localEnvironmentName } from "./active-release-profile.js";
 import { renderPersonalAccountEntry, renderAccountSameOriginEntry } from "@molis-ai/molis-work-app-workbench";
@@ -238,7 +237,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
           if (await handleActionGatewayHttp(request, response, url, { home: storageHome, host: localHost, withCatalog,
             credentialHome: serverOptions.mcpCredentialHomeDirectory ?? storageHome, accountCurrent: serverOptions.assertAccountCurrent,
             deletion: webProjectDeletionPorts({ isPanelAlive: panelId => pty.host?.alive(panelId) ?? false, webViewCache, localHost }) })) return;
-          if (serveWorkbenchAsset(request, response, url.pathname, id => effectivePluginManifests(undefined, storageHome).some(manifest => manifest.plugin_uuid === id))) return;
+          if (serveWorkbenchAsset(request, response, url.pathname)) return;
           if (!pty.host) throw new Error("Terminal host not ready");
           await handleMolisWorkWebRequest(
             request,

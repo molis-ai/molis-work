@@ -115,12 +115,20 @@ class Counts {
   }
 }
 
-/** Each summed column, and the columns whose source says whether its number is an estimate. */
-const SUM_COLUMNS = { ordinary: ["input", "cache_read"], matched_prompt: ["input", "cache_read", "cache_write"], matched_read: ["cache_read"], input: ["input"], prompt: ["input", "cache_read", "cache_write"], output: ["output"], cache_read: ["cache_read"], cache_write: ["cache_write"], duration_ms: [], ttft_ms: [] } as const;
-type SumColumn = keyof typeof SUM_COLUMNS;
-const COLUMNS = Object.keys(SUM_COLUMNS) as SumColumn[], TOKENS = ["input", "output", "cache_read", "cache_write"] as const;
-/** Whether the number a request has in this column rests on an estimate. */
-const estimated = (column: SumColumn) => SUM_COLUMNS[column].map(source => `(${source}_estimated AND ${source} IS NOT NULL)`).join(" OR ") || "0";
+const TOKENS = ["input", "output", "cache_read", "cache_write"] as const;
+const COLUMNS = [...TOKENS, "ordinary", "prompt", "matched_prompt", "matched_read", "duration_ms", "ttft_ms"] as const;
+type SumColumn = typeof COLUMNS[number];
+
+/** Only an estimate used to compute this column makes it estimated. A provider may report its total yet estimate the hit count. */
+function estimated(column: SumColumn): string {
+  switch (column) {
+    case "prompt": case "matched_prompt": return "input_estimated OR (includes_cache = 0 AND (cache_read_estimated OR cache_write_estimated))";
+    case "ordinary": return "input_estimated OR (includes_cache = 1 AND cache_read_estimated)";
+    case "matched_read": return "cache_read_estimated";
+    case "duration_ms": case "ttft_ms": return "0";
+    default: return `${column}_estimated`;
+  }
+}
 
 /** Read every section of the summary for one way of grouping, each in one statement over the same records. */
 function countBy(db: DatabaseSync, readable: Sql, scoped: Sql, grouping: Sql, by?: ObservationSummaryGroupBy): Map<string, Counts> {
@@ -181,6 +189,7 @@ function countBy(db: DatabaseSync, readable: Sql, scoped: Sql, grouping: Sql, by
     merged AS (
       SELECT grp, request, MAX(inference) AS inference, COALESCE(MAX(CASE WHEN receipt THEN outcome END), MAX(outcome)) AS outcome, COALESCE(MAX(CASE WHEN receipt THEN model END), MAX(model)) AS model,
         MAX(kind) AS kind, ${TOKENS.map(token => `MAX(${token}) AS ${token}, MAX(${token}_estimated) AS ${token}_estimated`).join(", ")}, MAX(cost_estimated) AS cost_estimated,
+        MAX(includes_cache) AS includes_cache,
         CASE MAX(includes_cache) WHEN 0 THEN MAX(input) WHEN 1 THEN CASE WHEN MAX(input) >= MAX(cache_read) THEN MAX(input) - MAX(cache_read) END END AS ordinary,
         CASE MAX(includes_cache) WHEN 1 THEN MAX(input) WHEN 0 THEN MAX(input) + MAX(cache_read) + MAX(cache_write) END AS prompt,
         MAX(cost) AS cost, MAX(currency) AS currency, MAX(duration_ms) AS duration_ms, MAX(ttft_ms) AS ttft_ms
@@ -213,7 +222,7 @@ function countBy(db: DatabaseSync, readable: Sql, scoped: Sql, grouping: Sql, by
     else if (row.billing !== "local") model.saving_unpriced += row.n;
   }
 
-  for (const row of read<{ stage: ObservationSkillStage; n: number }>(` SELECT grp, stage, COUNT(DISTINCT COALESCE(run_id, call_id, record_id) || char(31) || json_extract(k.value, '$.id')) AS n
+  for (const row of read<{ stage: ObservationSkillStage; n: number }>(` SELECT grp, stage, COUNT(DISTINCT json_array(project_id, source_class, COALESCE(run_id, call_id, record_id), json_extract(k.value, '$.id'))) AS n
     FROM counted, json_each(counted.subjects) k WHERE ${AGENT} AND fact = 'agent.skill' AND json_extract(k.value, '$.kind') = 'skill'
       AND stage IN (${SKILL_STAGES.map(stage => `'${stage}'`).join(", ")}) ${by === "skill" ? " AND json_extract(k.value, '$.id') = grp" : ""} GROUP BY grp, stage`)) {
     of(row.grp).skills[row.stage] = row.n;

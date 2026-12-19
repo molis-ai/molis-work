@@ -164,7 +164,7 @@ export const WAIT_FILE = {
   marker: internalPrompt("system:agent-host", "tool.wait.file.marker",
     "A file that says it is complete, relative to the round's directory."),
   failed_marker: internalPrompt("system:agent-host", "tool.wait.file.failed",
-    "A file that says it failed, relative to the round's directory."),
+    "A file that signals failure, relative to the round's directory. If the next action requires success, keep the top-level board-wait defaults until=\"success\" and onFailure=\"block\" so failure stops for human review. Use onFailure=\"continue\" only for an explicit follow-up such as diagnosis."),
   non_empty: internalPrompt("system:agent-host", "tool.wait.file.non-empty",
     "Set true to keep waiting while the file is empty."),
 } as const;

@@ -11,7 +11,7 @@ import { pluginErrors, type PluginManifest, type PluginDefinition, type PluginIn
 import type { PluginRetainedItem, PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { discardPartitionLibraries } from './partition-plugin-assembly.js';
 import { collectRetained } from './uninstall-retained.js';
-import { hasStoredPackage, sameInstalledRelease, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
+import { hasPackage, sameInstalledRelease, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
 import { installIdentity, pluginManifestDigest } from '@molis-ai/molis-work-plugin-runtime';
 import type { PluginPlatform } from './plugin-platform.js';
 import type { SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
@@ -258,7 +258,7 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
    */
   const upgradePackage = async (release: InstalledRelease, record: PluginInstanceRecord, grants: Grants) => {
     const pluginId = release.pluginId;
-    if (!hasStoredPackage(record) || !release.packaged) throw pluginErrors.definition_conflict('Package and installation sources differ', { key: 'workbench.installed.error.source-mismatch' });
+    if (!hasPackage(record) || !release.packaged) throw pluginErrors.definition_conflict('Package and installation sources differ', { key: 'workbench.installed.error.source-mismatch' });
     if (record.state === 'quarantined') throw pluginErrors.quarantined('Cannot upgrade a quarantined plugin', { key: 'workbench.installed.error.quarantined' });
     if (release.digest === record.package_digest) throw pluginErrors.upgrade_required('Upgrade package matches installed digest', { key: 'workbench.installed.error.same-package' });
     if (grants.consent !== true) throw pluginErrors.upgrade_required('Package replacement needs consent', { key: 'workbench.installed.error.confirm-upgrade' });
@@ -329,11 +329,11 @@ async function removeInstallation(c: InstalledLifecycleContext, pluginId: string
 }
 
 /**
- * Takes off an installed package's installation from its trusted row alone (BL-915): its package is not read, imported or started, so one that is gone or
- * altered comes off like any other. The row is the one the person's request names (`target`), and still that row under the lock: an installation
- * that has been reinstalled or upgraded since is not touched (`plugin.install_replaced`). An uninstall whose clean-up did not finish is retried
- * with its first data choice (`keepData` undefined, or the same); a finished one answers as it is. A standing 常开 agreement refuses first.
- * Answers what its owners kept that they would otherwise have taken off, and why; nothing for a replay.
+ * Takes off an installation that runs a package from its trusted row alone (BL-915), preinstalled or installed by a person (129-6 ⑤a): its
+ * package is not read, imported or started, so one that is gone, altered or withdrawn comes off like any other. The row is the one the person's
+ * request names (`target`), and still that row under the lock: an installation that has been reinstalled or upgraded since is not touched
+ * (`plugin.install_replaced`). An uninstall whose clean-up did not finish is retried with its first data choice (`keepData` undefined, or the
+ * same); a finished one answers as it is. Answers what its owners kept that they would otherwise have taken off, and why; nothing for a replay.
  */
 export async function uninstallInstalledRecord(given: InstalledLifecycleContext, pluginId: string, input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void }): Promise<PluginRetainedItem[]> {
   if (given.closed()) throw new ActionError('actions.host_closed', 'Installed plugin registry closed', { text_key: 'common.error.unavailable' });
@@ -344,7 +344,7 @@ export async function uninstallInstalledRecord(given: InstalledLifecycleContext,
   // The same request again after it finished: the tombstone it named, answered as it is by the Runtime, nothing withdrawn or cleaned twice.
   const removed = !live && target ? c.platform.installRecords.get(target.install_id) : null;
   const record = live ?? (removed?.plugin_id === pluginId && removed.state === 'uninstalled' ? removed : undefined);
-  if (!record || !hasStoredPackage(record)) throw pluginErrors.state_invalid('No matching package installation', { key: 'workbench.installed.error.not-installed' });
+  if (!record || !hasPackage(record)) throw pluginErrors.state_invalid('No matching package installation', { key: 'workbench.installed.error.not-installed' });
   // Asked again under the Runtime's lock; asked here first so that nothing of a newer installation is withdrawn on an old request's account.
   if (target && !sameInstalledRelease(target, record)) {
     throw pluginErrors.install_replaced('Uninstall target replaced', { key: 'workbench.installed.error.uninstall-changed' });

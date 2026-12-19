@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 // W3-05-1: the cross-reference checks on a group of action declarations (`inspectActionCrossReferences`, plugin SDK). A declaration
 // that points at another action (undo, background job, fragment and subject options) or into its own output (the result object)
@@ -8,7 +9,6 @@ import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 // also how a plugin is installed and defined. The last test sweeps every bundled Manifest.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import {
   ActionError, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineSubjectOffersAction,
   type ActionDefinition, type FragmentOfferChoice, type SubjectOfferChoice,
@@ -326,7 +326,7 @@ test("the Plugin Runtime does not install a plugin whose Manifest has a referenc
 // ---- the bundled Manifests ----------------------------------------------------------------------------------------------------
 
 test("every bundled Manifest's references hold, and the sweep sees each kind of reference", () => {
-  const manifests = BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest);
+  const manifests = PAGE_REGISTRATIONS.map(entry => entry.manifest);
   const failures = manifests.flatMap(manifest => inspectActionCrossReferences(manifest.actions).map(problem => `${manifest.plugin_uuid}: ${problem}`));
   assert.deepEqual(failures, []);
   // The sweep means something only while the bundled set exercises each kind of reference the rules check.

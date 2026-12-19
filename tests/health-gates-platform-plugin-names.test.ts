@@ -18,9 +18,11 @@ test("44B G1 definition: platform sources count plugin ids, packages, quoted sho
   assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", named, ids), 5);
   assert.equal(countPlatformPluginNames("modules/x/src/goals-link.ts", "", ids), 1, "a file named after a plugin");
   assert.equal(countPlatformPluginNames("packages/x/src/a.ts", 'import y from "@molis-ai/molis-work-integration-catalog"; io.molis.work.catalog', ids), 2);
-  // Not counted: a plugin's own code, the generated registries, an integration's short id (a platform word), and look-alikes.
+  // Not counted: a plugin's own code, an integration's short id (a platform word), and look-alikes.
   assert.equal(countPlatformPluginNames("plugins/native/goals/src/a.ts", named, ids), 0);
-  assert.equal(countPlatformPluginNames("apps/local-host/src/plugin-registry.generated.ts", named, ids), 0);
+  for (const file of ["apps/local-host/src/plugin-registry.generated.ts", "apps/workbench/src/builtin-plugins.ts"]) {
+    assert.equal(countPlatformPluginNames(file, named, ids), 5, "retired registries have no exception");
+  }
   assert.equal(countPlatformPluginNames("apps/local-host/src/catalog-commit.ts", 'const kind = "catalog";', ids), 0);
   assert.equal(countPlatformPluginNames("apps/local-host/src/b.ts", 'const b = "subgoals"; const c = ".x.goals-y"; const d = "io.molis.work.goalsx"; const e = "goalsx.read";', ids), 0);
   // P-08 (user 2026-11-24): a plugin's permission, type or action id, and a prefix test on it, name the plugin too.

@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SHIPPED_WORKBENCH_PARTS } from "./host-surfaces.js";
 import { pluginSideTab, type SideTab } from "./side-panel.js";
-import { builtinPluginDirectory, hostSurfaceDirectory } from "./plugin-catalog.js";
+import { hostSurfaceDirectory } from "./plugin-catalog.js";
 import type { PluginDirectory } from "./plugin-directory.js";
 
 /**
@@ -10,18 +9,15 @@ import type { PluginDirectory } from "./plugin-directory.js";
  * plugin directory: its tab is drawn from the platform's own surface entry, in every project. A partition plugin whose side view
  * declares a chord (`ui.views[].keys`, e.g. Issues) has its tab in every partition too, showing the personal space's view (R14, batch 108).
  */
-export function homePluginSideTabs(routePrefix = "", directory: PluginDirectory = builtinPluginDirectory()): SideTab[] {
+export function homePluginSideTabs(routePrefix = "", directory: PluginDirectory = []): SideTab[] {
   const surfaces = hostSurfaceDirectory();
   const personal = `/projects/${encodeURIComponent(PERSONAL_SPACE_PROJECT_ID)}`;
-  return SHIPPED_WORKBENCH_PARTS.filter(entry => entry.manifest.runtime?.scope === "home"
-    || entry.manifest.ui.views?.some(view => view.slot === "side" && Boolean(view.keys))).flatMap(entry => {
-    const plugin = entry.manifest.plugin_uuid;
-    const manifestSideKeys = new Map((entry.manifest.ui.views ?? []).filter(view => view.slot === "side" && view.keys).map(view => [view.view_id, view.keys!]));
-    const isHome = entry.manifest.runtime?.scope === "home";
-    return ((directory.find(item => item.plugin_id === plugin) ?? surfaces.find(item => item.plugin_id === plugin))?.ui.views ?? [])
-      .filter(view => view.slot === "side" && (isHome || Boolean(view.keys ?? manifestSideKeys.get(view.view_id))))
+  return [...directory, ...surfaces].flatMap(entry => {
+    const plugin = entry.plugin_id;
+    const isHome = entry.home === true;
+    return entry.ui.views.filter(view => view.slot === "side" && (isHome || view.keys))
       .map(view => {
-        const keys = view.keys ?? manifestSideKeys.get(view.view_id);
+        const keys = view.keys;
         const path = `/side/${encodeURIComponent(plugin)}/${encodeURIComponent(view.view_id)}`;
         return pluginSideTab({ ...view, plugin_id: plugin, ...(keys ? { keys } : {}) },
           !isHome && keys ? personal + path : routePrefix ? routePrefix + path : `/plugins/${encodeURIComponent(plugin)}?side=${encodeURIComponent(view.view_id)}`);
@@ -30,8 +26,8 @@ export function homePluginSideTabs(routePrefix = "", directory: PluginDirectory 
 }
 
 /** The chords frames hand to the shell: the Home tools', and ⌘\ / Ctrl+\, which collapses or opens the right side. */
-export function homePluginKeys(): string[] {
-  return ["Mod+Backslash", ...homePluginSideTabs().flatMap(tab => tab.keys ? [tab.keys] : [])];
+export function homePluginKeys(directory?: PluginDirectory): string[] {
+  return ["Mod+Backslash", ...homePluginSideTabs("", directory).flatMap(tab => tab.keys ? [tab.keys] : [])];
 }
 
 /**

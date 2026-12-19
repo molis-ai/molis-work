@@ -58,11 +58,12 @@ async function message(child: ChildProcess, exited: Promise<Exit>, stderr: () =>
   }
 }
 
-async function web(t: TestContext, mode: string, prepare?: (directory: string) => Promise<void>) {
+async function web(t: TestContext, mode: string, prepare?: typeof seedEntryProject) {
   const directory = mkdtempSync(join(tmpdir(), "molis-desktop-entry-")), report = join(directory, "observed.json");
   const account = await desktopEntryAccount(t);
   const businessHome = await account.prepareHome(directory);
-  try { await prepare?.(businessHome); }
+  let project;
+  try { project = await prepare?.(businessHome); }
   catch (error) { rmSync(directory, { recursive: true, force: true }); throw error; }
   const child = spawn(process.execPath, [...flags, "--import", preload, webEntry, "--home", directory, "--port", String(account.webPort)], {
     cwd: root, stdio: ["ignore", "pipe", "pipe", "ipc"],
@@ -94,7 +95,7 @@ async function web(t: TestContext, mode: string, prepare?: (directory: string) =
   assert.equal(typeof ready.port, "number");
   const origin = `http://127.0.0.1:${ready.port}`;
   const identityHeaders = await account.login(directory, origin);
-  return { directory, businessHome, identityHeaders, child, exited, origin, stdout: () => stdout, stderr: () => stderr,
+  return { directory, businessHome, project, identityHeaders, child, exited, origin, stdout: () => stdout, stderr: () => stderr,
     observed: () => JSON.parse(readFileSync(report, "utf8")) as Observed };
 }
 
@@ -172,8 +173,9 @@ test("RAC-119 Desktop Web normal signal waits for real HTTP and Host cleanup, th
 });
 
 test("RAC-119 Desktop Web stops live SSE and upgraded PTY connections with real cleanup and exit 0", async t => {
-  let projectId = "";
-  const f = await web(t, "live-streams", async directory => { projectId = await seedEntryProject(directory); });
+  const f = await web(t, "live-streams", seedEntryProject);
+  assert.ok(f.project);
+  const { projectId, pluginId, workspaceId } = f.project;
   const stream = await openEntryEventStream(t, f.origin, f.businessHome, projectId, f.identityHeaders);
   const terminal = await openEntryTerminal(t, f.origin, f.businessHome, async program => {
     const panelId = "rac119-live-pty";
@@ -182,9 +184,11 @@ test("RAC-119 Desktop Web stops live SSE and upgraded PTY connections with real 
     assert.deepEqual(await ready, { type: "pty-program-ready", panelId });
     return panelId;
   }, f.identityHeaders);
-  const state = await fetch(`${f.origin}/projects/${projectId}/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state`, { headers: f.identityHeaders });
-  assert.equal(state.status, 200);
-  assert.ok("workspace" in await state.json(), "an ordinary plugin read completes while the stream is open");
+  const state = await fetch(`${f.origin}/projects/${projectId}/api/plugins/${pluginId}/state`, { headers: f.identityHeaders });
+  const body = await state.json();
+  assert.equal(state.status, 200, JSON.stringify({ code: body.code, text_key: body.text_key }));
+  assert.ok("workspace" in body, "an ordinary plugin read completes while the stream is open");
+  assert.equal(body.workspace.workspace_id, workspaceId);
   assert.equal(stream.ended(), false);
   assert.equal(terminal.socket.readyState, terminal.socket.OPEN);
   assert.equal(f.child.kill("SIGTERM"), true);
@@ -197,9 +201,9 @@ test("RAC-119 Desktop Web stops live SSE and upgraded PTY connections with real 
 });
 
 test("RAC-119 Desktop Web ends a real SSE whose owner has not ended it before HTTP close", async t => {
-  let projectId = "";
-  const f = await web(t, "live-sse", async directory => { projectId = await seedEntryProject(directory); });
-  const stream = await openEntryEventStream(t, f.origin, f.businessHome, projectId, f.identityHeaders);
+  const f = await web(t, "live-sse", seedEntryProject);
+  assert.ok(f.project);
+  const stream = await openEntryEventStream(t, f.origin, f.businessHome, f.project.projectId, f.identityHeaders);
   assert.equal(stream.ended(), false);
   assert.equal(f.child.kill("SIGTERM"), true);
   assert.deepEqual(await f.exited, { code: 0, signal: null }, JSON.stringify({ stderr: f.stderr(), observed: f.observed() }));

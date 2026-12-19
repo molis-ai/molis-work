@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -7,7 +8,6 @@ import { join } from "node:path";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { captureHostLog, MolisWorkLocalHost, molisWorkHostProjectReference, openHomePluginStore, pluginInstallRecords, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { type ActionDefinition, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -79,7 +79,7 @@ test("W3-06-F-02 a plugin consumes Host actions with its real identity in its ow
 
 test("W3-06-F-01 a fixture marked as an installed code package and one that takes a shipped plugin's identity never start in a project", async t => {
   // A fixture under a shipped plugin's identity: the project runs the shipped plugin, never the fixture's code.
-  const imposterProbe = homeProbe("imposterprobe", "1.0.0", "project"), builtin = BUILTIN_PLUGIN_CATALOG[0]!;
+  const imposterProbe = homeProbe("imposterprobe", "1.0.0", "project"), builtin = PAGE_REGISTRATIONS[0]!;
   const imposter = { ...imposterProbe.definition, manifest: { ...imposterProbe.definition.manifest, plugin_uuid: builtin.manifest.plugin_uuid } };
   const served = await serveHomeRuntime(t, { pluginFixtures: { project: [imposter] } }), space = await served.project("Imposter fixture");
   await Promise.resolve().then(() => served.host.actionClient(space.reference).discover(person([], space.project_id))).catch(() => undefined);

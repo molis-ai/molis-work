@@ -1,3 +1,5 @@
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { BUILDER_PLUGIN_ID, SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // A plugin's tab-strip colour is its Manifest's, and the design system keeps no list of plugins (W5-02 PR-D, PG-075). The two hand-written
 // tables, `MW_PLUGINS` (id, label, hue) and `PLUGIN_ICON` (id to glyph), are gone: the glyph is the view's `icon` the Manifests already
@@ -8,9 +10,7 @@ import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { UI_VIEW_HUES, type UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import * as designSystem from "@molis-ai/molis-work-design-system";
 import {
-  BUILTIN_PLUGIN_CATALOG,
   HOST_FRAMED_SURFACES,
-  builtinPluginDirectory,
   clientPluginDirectory,
   hostSurfaceDirectory,
   renderPluginDirectoryData,
@@ -38,12 +38,12 @@ test("RAC-701 the Manifest's hue names are the design system's colour names, one
 
 test("RAC-702 each built-in plugin declares the colour it had on the tab strip before the table was deleted", () => {
   // The platform's own framed surface (the studio, 47-1 C) keeps the colour it had as a plugin.
-  const declared = Object.fromEntries([...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].flatMap(entry => {
+  const declared = Object.fromEntries([...PAGE_REGISTRATIONS, ...HOST_FRAMED_SURFACES].flatMap(entry => {
     const hue = hueOf(entry.manifest.ui?.views);
     return hue ? [[entry.manifest.plugin_uuid, hue]] : [];
   }));
   assert.deepEqual(declared, COLOURS);
-  assert.equal(BUILTIN_PLUGIN_CATALOG.some(entry => entry.manifest.plugin_uuid === "artifacts"), false, "the platform surface is not a Plugin");
+  assert.equal(PAGE_REGISTRATIONS.some(entry => entry.manifest.plugin_uuid === "artifacts"), false, "the platform surface is not a Plugin");
 });
 
 test("RAC-703 the directory keeps a design-system hue and drops anything else; the page's data carries the first one declared", () => {
@@ -78,7 +78,7 @@ test("RAC-705 the tint rule names no plugin, and no row of a directory or a tab 
   assert.ok(rule, "the workbench sheet carries the one neutral tint rule");
   for (const selector of [".plugin-rail [data-plugin-id]", "[data-plugin-section]", "[data-directory-panel]",
     "[data-market-plugin]", "[data-market-focus]", "[data-work-surface]", ".tab-item[data-plugin]"]) assert.ok(rule.includes(selector), selector);
-  for (const { manifest: { plugin_uuid: id } } of BUILTIN_PLUGIN_CATALOG) {
+  for (const { manifest: { plugin_uuid: id } } of PAGE_REGISTRATIONS) {
     assert.doesNotMatch(rule, new RegExp(`="${id}"`, "u"), `${id} has no selector of its own`);
     assert.doesNotMatch(sheet, new RegExp(`\\.mw-dir-row\\[data-settings-section="${id}"\\]`, "u"), `${id} has no settings row of its own`);
   }
@@ -98,7 +98,7 @@ test("RAC-706 the tab strip takes a plugin's colour from the page's directory, t
   assert.equal(given.hueOf("ext"), "pink", "a plugin the platform has never heard of keeps the colour it declared");
   assert.deepEqual(["home", "characters", "workspace", "settings"].map(given.hueOf), ["gray", "purple", "slate", "steel"], "the workbench's own surfaces");
   const bare = groups();
-  for (const { manifest: { plugin_uuid: id } } of BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.plugin_uuid in COLOURS)) {
+  for (const { manifest: { plugin_uuid: id } } of PAGE_REGISTRATIONS.filter(entry => entry.manifest.plugin_uuid in COLOURS)) {
     assert.ok(SPARE_HUES.includes(bare.hueOf(id)), `${id} with no directory is a spare colour, not a built-in's own`);
     assert.equal(bare.hueOf(id), bare.hueOf(id), `${id}'s spare colour is stable`);
   }
@@ -109,8 +109,8 @@ test("RAC-706 the tab strip takes a plugin's colour from the page's directory, t
 });
 
 test("RAC-707 the icon inventory on the board keeps the platform surfaces and the Manifests' glyphs", () => {
-  const board = renderMolisWorkPrimitiveCatalog();
-  const directory = [...builtinPluginDirectory(), ...hostSurfaceDirectory()];
+  const board = renderMolisWorkPrimitiveCatalog(undefined, undefined, undefined, undefined, undefined, "all", undefined, pagePluginDirectory());
+  const directory = [...pagePluginDirectory(), ...hostSurfaceDirectory()];
   const tabs = clientPluginDirectory(directory);
   assert.ok(board.includes("<strong>成果库</strong><code>package</code>"), "the board pairs the platform surface with its glyph");
   for (const { plugin_id: id, name } of directory) {
@@ -120,7 +120,7 @@ test("RAC-707 the icon inventory on the board keeps the platform surfaces and th
 });
 
 test("RAC-708 a plugin installed at run time is drawn like a built-in: its hue reaches the page's data the same way", () => {
-  const installed = sanitizePluginDirectory([...builtinPluginDirectory(), ...hostSurfaceDirectory()]);
+  const installed = sanitizePluginDirectory([...pagePluginDirectory(), ...hostSurfaceDirectory()]);
   const hues = Object.fromEntries(clientPluginDirectory(installed).flatMap(entry => entry.hue ? [[entry.id, entry.hue]] : []));
   assert.deepEqual(hues, { artifacts: "pink", sessions: "indigo", ...COLOURS });
 });

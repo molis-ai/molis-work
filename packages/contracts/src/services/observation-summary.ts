@@ -1,6 +1,7 @@
 import type { ActionDefinition } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-input.js";
 import { objectSchema } from "../platform/object-schema.js";
+import type { ModelPrice } from "../modules/model-providers.js";
 import type { ObservationCoverageState, ObservationOutcome, ObservationQueryInput, ObservationRecordingState, ObservationService } from "./observation.js";
 import { OBSERVATION_QUERY_FIELDS, OBSERVATION_USES, observationToken as token } from "./observation-types.js";
 
@@ -43,7 +44,7 @@ export const OBSERVATION_BUSINESS_SERVICES: Readonly<Partial<Record<ObservationS
  * What a summary may be split by. `day` follows `time_zone`; `plugin` is the plugin that answered a call or wrote the fact, across its
  * installations, and `provider` the exact installation or system provider; `record_set` is the caller's own sets of records.
  */
-export const OBSERVATION_SUMMARY_GROUPS = ["project", "day", "entry", "run", "role", "prompt", "plugin", "provider", "action", "model", "skill", "record_set"] as const;
+export const OBSERVATION_SUMMARY_GROUPS = ["project", "day", "entry", "run", "role", "prompt", "plugin", "provider", "action", "model", "skill", "mcp", "record_set"] as const;
 export type ObservationSummaryGroupBy = (typeof OBSERVATION_SUMMARY_GROUPS)[number];
 /** At most this many groups come back, the largest (for days, the latest) first; `groups_omitted` says how many more there were. A caller's own sets all come back. */
 export const OBSERVATION_SUMMARY_MAX_GROUPS = 500;
@@ -52,7 +53,7 @@ const { kinds: _kinds, after_seq: _afterSeq, limit: _limit, resolve_subjects: _r
 
 /**
  * The same filters as `observation.records.query`, over every record they match. Trials, replays, demonstrations and self-checks are left out
- * for every use unless `include_simulated`, `source_classes` or `replay_id` asks for them, so they never mix into real work unasked.
+ * for statistics. Other uses can ask for them with `include_simulated`, `source_classes` or `replay_id`.
  */
 export interface ObservationSummaryInput extends Omit<ObservationQueryInput, "kinds" | "after_seq" | "limit" | "resolve_subjects"> {
   readonly group_by?: ObservationSummaryGroupBy;
@@ -99,6 +100,17 @@ export interface ObservationActionSummary {
 }
 
 /**
+ * How a model is billed as the person's model settings say now (75-A): at their `price`, `local` on this machine and reached with no key
+ * (free), `unpriced` when they set no price, `unknown` when no model in the settings answers to the request's protocol and name, or several
+ * answer differently. The Host answers it from the one price table (`ObservationEnvironment.modelBilling`); the summary never guesses one.
+ */
+export type ObservationModelBilling =
+  | { readonly kind: "priced"; readonly price: ModelPrice }
+  | { readonly kind: "local" }
+  | { readonly kind: "unpriced" }
+  | { readonly kind: "unknown" };
+
+/**
  * Requests actually sent to a model, one per request handle: a request seen by the Host and its usage receipt are the same request, and a
  * receipt reported twice is one. `prompt` is the whole prompt whichever way the provider counts its cache.
  */
@@ -108,17 +120,33 @@ export interface ObservationModelSummary {
   readonly kinds: Readonly<Record<"first" | "retry" | "fallback" | "unknown", number>>;
   /** Prepared, and never sent: no usage is expected of it. */
   readonly not_sent: number;
+  /** Requests of single-call AI. The rest belong to Agent runs, including compaction. */
+  readonly inference: number;
   /** Requests whose model is not on record; their usage is in the totals and under no model's name. */
   readonly model_unknown: number;
   readonly tokens: {
     /** Input as each provider reports it: some count the cache in it and some beside it, so it is not comparable across providers. */
     readonly input: ObservationKnownSum;
     readonly prompt: ObservationKnownSum;
+    /** Input outside the cache. The hit rate uses only requests with BOTH an input total and a known cache read. */
+    readonly ordinary: ObservationKnownSum;
+    readonly matched_prompt: ObservationKnownSum;
+    readonly matched_read: ObservationKnownSum;
     readonly output: ObservationKnownSum;
     readonly cache_read: ObservationKnownSum;
     readonly cache_write: ObservationKnownSum;
   };
-  readonly cost: { readonly by_currency: readonly { readonly currency: string; readonly amount: number; readonly requests: number; readonly estimated: number }[]; readonly unknown: number };
+  /**
+   * What the requests cost: the provider's own amount, else the Runtime's estimate at the person's price when it was sent. `local` requests
+   * went to a model on this machine and cost nothing; `unknown` is every other request with no amount.
+   */
+  readonly cost: { readonly by_currency: readonly { readonly currency: string; readonly amount: number; readonly requests: number; readonly estimated: number; readonly estimated_amount: number }[]; readonly unknown: number; readonly local: number };
+  /**
+   * What the prompt cache saved, at each model's price in the settings now: cache reads at the input price less the cache-read price, less
+   * what cache writes cost above the input price (75-A). Only tokens a provider reported or the Runtime estimated count. `unpriced` is the
+   * requests with cache activity but no single price or incomplete usage at a different tier, so their saving is not known.
+   */
+  readonly cache_saving: { readonly by_currency: readonly { readonly currency: string; readonly amount: number; readonly requests: number }[]; readonly unpriced: number };
   readonly duration_ms: ObservationKnownSum;
   readonly ttft_ms: ObservationKnownSum;
 }
@@ -149,6 +177,8 @@ export interface ObservationSummaryTotals {
 
 export interface ObservationSummaryGroup extends ObservationSummaryTotals {
   readonly key: string;
+  /** Distinct rounds that started with this role or prompt, including a single-call prompt only once across retries. */
+  readonly starts?: number;
   /** Which installation's or provider's action this group is; only with `group_by: "action"`. */
   readonly provider_id?: string;
 }

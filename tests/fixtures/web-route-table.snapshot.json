@@ -301,7 +301,7 @@
   "GET <project>/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8 (page)": {
     "status": 302,
     "type": "",
-    "location": "/projects/<project>/?missing=%2Fplugins%2Fe09bb1cc-e709-492a-a1f8-b27ed89514c8"
+    "location": "/projects/<project>/?openSurface=e09bb1cc-e709-492a-a1f8-b27ed89514c8"
   },
   "GET <project>/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/no-such-operation": {
     "status": 404,

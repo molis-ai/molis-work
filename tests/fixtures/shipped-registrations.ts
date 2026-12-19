@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { PluginRegistration, PluginWorkbenchRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { WORKSPACE_PACKAGES } from "../../scripts/workspace-packages.mjs";
 
@@ -18,10 +18,15 @@ export const SHIPPED_REGISTRATIONS: readonly ShippedRegistration[] = (await Prom
   .filter(pkg => pkg.kind === "plugin").sort((a, b) => a.path < b.path ? -1 : 1)
   .map(async ({ name, path }) => {
     const { registration, workbench }: { registration: PluginRegistration | readonly PluginRegistration[]; workbench?: PluginWorkbenchRegistration } =
-      await import(`${name}/registration`);
+      await import(pathToFileURL(join(root, path, "dist/registration.js")).href);
     return (Array.isArray(registration) ? registration : [registration]).map((entry: PluginRegistration) =>
       ({ ...entry, package_name: name, directory: join(root, path), ...(workbench ? { workbench } : {}) }));
   }))).flat();
+
+/** Build fixtures only. The application shell must never import these. */
+export const PAGE_REGISTRATIONS = SHIPPED_REGISTRATIONS.filter(
+  (entry): entry is ShippedRegistration & { workbench: PluginWorkbenchRegistration } => entry.workbench !== undefined,
+);
 
 /** The registration that builds the plugin with this UUID. */
 export function shippedRegistration(pluginId: string): ShippedRegistration {

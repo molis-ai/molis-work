@@ -1,8 +1,7 @@
 // Platform code names no plugin (AGENTS.md「平台-插件彻底解耦」, decision 70; user 2026-12-05: kept as a pass/fail guardrail that
 // must reach zero; user 2026-12-06 approval #18: keep strict blocking on plugin UUIDs, packages, reverse-DNS IDs, prefixed compounds,
 // and distinct plugin names while ignoring TypeScript comments and generic HTML/VCS/PDF/UI/English bare words). Platform sources are
-// apps/, packages/, horizontal/, modules/ and server/ (TypeScript that is not a test, fixture or declaration; the two generated plugin
-// registries are not counted). The ids are read from the plugin directories and their Manifests, never written here.
+// apps/, packages/, horizontal/, modules/ and server/ (TypeScript that is not a test, fixture or declaration). The ids are read from the plugin directories and their Manifests, never written here.
 //
 // tooling/gates/platform-plugin-names.json lists every place on main that still names a plugin, one line per file, with its count
 // and the item or lane that removes it. Any other platform file that names a plugin fails at once, a listed file that names more
@@ -13,7 +12,6 @@ import ts from "typescript";
 
 export const PLATFORM_PLUGIN_NAMES_FILE = "tooling/gates/platform-plugin-names.json";
 const PLATFORM_SOURCE = /^(?:apps|packages|horizontal|modules|server)\//;
-const GENERATED_PLUGIN_REGISTRIES = new Set(["apps/local-host/src/plugin-registry.generated.ts", "apps/workbench/src/builtin-plugins.ts"]);
 const PLUGIN_PACKAGE_FILE = /^plugins\/(native|official-integrations|content)\/([a-z0-9-]+)\/package\.json$/;
 
 const PLUGIN_UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -139,7 +137,7 @@ function stripTypeScriptComments(file, text) {
 const namePatterns = new Map();
 /** Counts the plugin names one platform source carries (G1). Exported for tests. */
 export const countPlatformPluginNames = (file, text, { plugins, integrations, uuids = [] }) => {
-  if (!PLATFORM_SOURCE.test(file) || GENERATED_PLUGIN_REGISTRIES.has(file) || !plugins.length || typeof text !== "string") return 0;
+  if (!PLATFORM_SOURCE.test(file) || !plugins.length || typeof text !== "string") return 0;
   const either = (ids) => ids.map((id) => id.replace(/[-.]/g, "\\$&")).join("|");
   const distinct = plugins.filter((id) => !GENERIC_PLATFORM_WORDS.has(id));
   const key = `${plugins.join(",")};${integrations.join(",")};${uuids.join(",")}`;

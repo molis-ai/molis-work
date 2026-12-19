@@ -116,7 +116,8 @@ export const MODEL_SETTINGS_STYLES = `
 .model-row > .mw-btn { align-self:stretch; height:auto; min-width:32px; padding-inline:8px; border:0; background:transparent; box-shadow:none; color:var(--ink-soft); }
 .model-row > .mw-btn:is(:hover,[aria-expanded=true]) { color:var(--ink); background:var(--nav-hover); }
 .model-options { flex:1 0 100%; min-width:0; margin-block:4px; padding:16px; background:var(--surface-soft); border-radius:var(--r-row); }
-.model-parameters { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; align-items:end; }
+.model-options [data-model-price] { margin:14px 0 0; border-top:1px solid var(--line); }
+.model-parameters,.model-options [data-price-fields] { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; align-items:end; }
 .model-row-flag { display:flex; flex-wrap:wrap; align-items:center; gap:6px; color:var(--ink-soft); font-size:12px; min-width:0; cursor:pointer; }
 .model-row-flag .mw-input,.model-row-flag .mw-select { width:100%; min-width:0; }
 .model-row-flag:has([data-model-compact]) { display:grid; grid-template-columns:minmax(0,1fr) auto; }
@@ -135,7 +136,7 @@ export const MODEL_SETTINGS_STYLES = `
   .model-row > .mw-btn { padding-inline:4px; gap:0; }
   .model-row > .mw-btn [data-slot=button-label] { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
   .model-options { padding:12px; }
-  .model-parameters { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+  .model-parameters,.model-options [data-price-fields] { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
   .model-row-flag:has([data-model-effort]) { grid-column:2; grid-row:2; }
 }
 .model-picker [role=listbox]:empty{display:none}

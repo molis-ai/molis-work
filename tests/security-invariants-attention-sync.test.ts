@@ -5,7 +5,7 @@ import test from 'node:test';
 import { parsePluginManifest } from '@molis-ai/molis-work-plugin-sdk';
 import { ATTENTION_ENTRY_COLUMNS, ATTENTION_TABLE_SQL, type PluginSyncCollectionDefinition, type PluginSyncCollectionOwner } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { attentionOwnerPlugin } from './fixtures/attention-owner-plugin.js';
-import { LocalProjectDatabase, PLATFORM_PLUGIN_REGISTRATIONS, declaredSyncBinding } from '@molis-ai/molis-work-app-local-host';
+import { LocalProjectDatabase, PREINSTALLED_LIST, declaredSyncBinding } from '@molis-ai/molis-work-app-local-host';
 import { syncOwnerPair } from './fixtures/runtime-personal-sync.js';
 import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';
 import { GOALS_PLUGIN_ID } from '@molis-ai/molis-work-plugin-goals';
@@ -51,7 +51,7 @@ test('S-132 PCSYNC-15/17 conflicting disposition branches require explicit resol
 });
 
 test('PSD-01 S-132 two retired plugin declarations are rejected and the platform still transfers Attention dispositions', async t => {
-  const declarers = PLATFORM_PLUGIN_REGISTRATIONS.filter(row => row.manifest.sync?.collections.some(c => c.sections)).slice(0, 2);
+  const declarers = PREINSTALLED_LIST.filter(row => row.manifest.sync?.collections.some(c => c.sections)).slice(0, 2);
   assert.equal(new Set(declarers.map(row => row.manifest.plugin_uuid)).size, 2);
   for (const { manifest } of declarers) {
     assert.doesNotThrow(() => parsePluginManifest(manifest));

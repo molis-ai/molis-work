@@ -148,9 +148,13 @@ test("RAC-1034 W6-02 BL-755 a project's supervisor keeps uninstall, restarts a l
     assert.equal((await pagesAt.installation())?.install_id, pagesInstall.install_id);
     assert.deepEqual(await pagesAt.callable(), pagesCallable);
 
-    // Taken out of the project and added back: the list does not install it again either.
-    assert.equal(await answer(served.web.delete(settings, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(served.web, project.project_id) })), 200);
-    assert.equal(await answer(served.web.post(settings, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(served.web, project.project_id) })), 200);
+    // A stale settings page cannot manage a package after uninstall. Only an explicit reinstall can bring it back.
+    const revision = await projectPluginRevision(served.web, project.project_id);
+    const stale = { plugin_id: schedule.plugin_id, expected_revision: revision };
+    assert.equal(await answer(served.web.delete(settings, stale)), "400 catalog.plugin_not_found");
+    assert.equal(await answer(served.web.post(settings, stale)), "400 catalog.plugin_not_found");
+    assert.equal(await projectPluginRevision(served.web, project.project_id), revision);
+    assert.deepEqual(await scheduleAt.callable(), []);
     assert.equal(await answer(served.web.get(`${scheduleAt.routes}/list`)), "404 actions.missing", "Schedule: the project's list does not install it again");
     assert.equal((await scheduleAt.installation())?.state, "uninstalled");
   } finally {

@@ -68,8 +68,10 @@ test("a Japanese Pages title keeps its text and visible caret without a frame af
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=ja&next=" + encodeURIComponent(path) }, b.sessionId));
   const title = "document.querySelector('[data-pages-title]')";
   await pages.waitFor(`${title}?.value === ${JSON.stringify(record.title)} && document.documentElement.lang === 'ja'`);
-  const modules = await pages.evaluate<string[]>("performance.getEntriesByType('resource').map(r => new URL(r.name).pathname).filter(p => p.endsWith('.js'))");
-  assert.deepEqual(modules.filter(p => p.startsWith("/assets/molis-work-plugins/")), [`/assets/molis-work-plugins/${builtinPluginUuid("pages")}.js`]);
+  const modules = await pages.evaluate<string[]>("performance.getEntriesByType('resource').map(r => new URL(r.name).pathname).filter(p => /\\.m?js$/.test(p))");
+  // Pages' page code is its package's `client.mjs`, from the project's keyed route (129-6 ④a); no other plugin code loads.
+  assert.deepEqual(modules.filter(p => p.startsWith("/assets/molis-work-plugins/") || /\/plugins\/[^/]+\/client\.mjs$/u.test(p)),
+    [`/projects/${b.projectId}/plugins/${builtinPluginUuid("pages")}/client.mjs`]);
   assert.ok(!modules.includes("/assets/molis-work-pages-editor.js"), "the editor ships inside the Pages module");
   await pages.click("[data-pages-title]");
   await pages.waitFor(`document.activeElement === ${title}`);

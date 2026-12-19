@@ -9,7 +9,7 @@
 - [ ] 对照上个 tag 以来的变化选次版本或补丁（[POLICY.md](POLICY.md) 第 2 节）。各库与带版本文件清单见第 3 节。
 - [ ] 这个版本是 1.0.0 或之后、并且会装到开发机之外吗？用户 2026-10-08 的决定 #15：「不留兼容」到第一个装到开发机之外的版本为止；用户 2026-10-29 又定「1.0.0 之前都是开发版本」，2026-11-26 进一步明确开发前阶段零存量、零迁移、全量 v1。两样都是的话，发布 PR 把版本号、日期和提交写进 [docs/system/CONTRACT-CHANGES.md](../system/CONTRACT-CHANGES.md) 顶部的「起点日期」，把第 3 节标为已结束，并启用第 4 节的读取兼容与持久化升级链（第 5 节的前置须在发版前就位）。有一样不是的话，在这一项写明「不是外部版本」，所有合同与持久化库继续保持干净 v1、不写升级段。
 - [ ] 改版本号：同一个 PR 里改根 `package.json` 的 `version`、`apps/desktop/src-tauri/` 的 `tauri.conf.json`、`Cargo.toml` 与 `Cargo.lock` 里的 `molis-work-desktop`，以及 `apps/local-host/src/product-version.ts` 的 `PRODUCT_VERSION`（Feed、搜索运行时、MCP 客户端、Codex 会话传输的版本都从它取）。`node scripts/verify-release-versions.mjs` 核对这五处一致（[POLICY.md](POLICY.md) 第 1 节）。
-- [ ] 内置插件清单摘要：`BUILTIN_PLUGIN_CATALOG` 中的全部现行内置插件均为无版本号声明（按 `plugin_uuid` 与内容摘要随宿主构建跟随）；跑 `tests/plugin-declaration-rules.test.ts` 与 `tests/bundled-plugin-grants.test.ts` 核对构建后的目录、授权跟随及声明规则。官方集成、示例与第三方插件同样无插件版本号。按第 4.5 节方法取得实际清单摘要并写入发布说明；表应覆盖整个目录，不只覆盖早期 7 个项目 Runtime 插件。
+- [ ] 内置插件清单摘要：`PREINSTALLED_LIST` 中的全部现行内置插件均为无版本号声明（按 `plugin_uuid` 与内容摘要随宿主构建跟随）；跑 `tests/plugin-declaration-rules.test.ts` 与 `tests/bundled-plugin-grants.test.ts` 核对构建后的目录、授权跟随及声明规则。官方集成、示例与第三方插件同样无插件版本号。按第 4.5 节方法取得实际清单摘要并写入发布说明；表应覆盖整个目录，不只覆盖早期 7 个项目 Runtime 插件。
 - [ ] [CHANGELOG.md](CHANGELOG.md)：`[Unreleased]` 改成 `[<版本>] - <日期>`，上面另起一个空的 `[Unreleased]`，页尾比较链接（若有）跟着改。
 - [ ] 写 `docs/releases/v<版本>.md`，包含「兼容与升级」（开发前阶段说明干净 v1 与需手动重接的 Runtime；1.0 起列库版本变更与升级说明）和「发布范围与验证」（真实的回归数字、已知失败、没验证的东西）。
 - [ ] `node scripts/verify-release-versions.mjs` 通过（打 tag 时再加 `--tag v<版本>`）。
@@ -65,8 +65,8 @@
 ```sh
 node --input-type=module -e '
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
-for (const { manifest } of BUILTIN_PLUGIN_CATALOG) {
+import { PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
+for (const { manifest } of PREINSTALLED_LIST) {
   console.log(manifest.plugin_uuid, pluginManifestDigest(manifest));
 }'
 ```

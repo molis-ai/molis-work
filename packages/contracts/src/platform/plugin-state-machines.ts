@@ -22,7 +22,7 @@ export interface StateMachineRegistryEntry {
   /** The declaring plugin; the owning package for a platform machine. */
   readonly owner_id: string;
   readonly scope: "platform" | "home" | "project";
-  readonly source: "platform" | "builtin" | "installed";
+  readonly source: "platform" | "installed";
   /** The installation the entry was read for; null for a platform machine and for a built-in plugin not installed in the caller's scope. */
   readonly install_id: string | null;
   /** That installation's lifecycle state; null where `install_id` is. */
@@ -59,7 +59,7 @@ const ENTRY_SCHEMA = {
     owner: { type: "string", enum: ["platform", "plugin"] },
     owner_id: { type: "string", minLength: 1, maxLength: 200 },
     scope: { type: "string", enum: ["platform", "home", "project"] },
-    source: { type: "string", enum: ["platform", "builtin", "installed"] },
+    source: { type: "string", enum: ["platform", "installed"] },
     install_id: { type: ["string", "null"], maxLength: 200 },
     installation_state: { type: ["string", "null"], maxLength: 32 },
     machines: { type: "array", items: MACHINE_SCHEMA },

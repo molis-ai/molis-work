@@ -20,6 +20,10 @@ export const uninstallTarget = { type: "object", required: ["install_id", "insta
   properties: { install_id: { type: "string", minLength: 1, maxLength: 200 }, installation_generation: { type: "string", minLength: 1, maxLength: 200 }, manifest_digest: { type: "string", minLength: 1, maxLength: 200 } } } as const;
 
 export const noInput = { type: "object", properties: {} } as const;
+export const restoreInput = { type: "object", required: ["plugin_id", "target", "package_digest"],
+  properties: { plugin_id: pluginId, target: uninstallTarget, package_digest: { type: "string", pattern: "^[0-9a-f]{64}$" } } } as const;
+export type PluginRestoreInput = InferActionInput<typeof restoreInput>;
+
 export const repairInput = { type: "object", required: ["plugin_id", "target"],
   properties: { plugin_id: pluginId, target: uninstallTarget, bundle: { type: "object" } } } as const;
 export const disableInput = { type: "object", properties: { plugin_id: pluginId }, required: ["plugin_id"] } as const;

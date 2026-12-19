@@ -130,20 +130,27 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
     await shot(`4-saved-${width}-${mode}-${lang}`);
     await click("[data-model-options-toggle]");
     await waitFor("document.querySelector('[data-model-window]').checkVisibility()");
-    const overflow = await evaluate(`[document.documentElement, ...document.querySelectorAll('.model-options, .model-row')]
+    const overflow = () => evaluate(`[document.documentElement, ...document.querySelectorAll('.model-options, .model-row, [data-model-price]')]
       .filter(n => n.scrollWidth > (n === document.documentElement ? innerWidth : n.clientWidth + 1))
       .map(n => [n.className, n.scrollWidth, n.clientWidth])`);
-    assert.deepEqual(overflow, [], `expanded parameters fit at ${width} (${lang})`);
-    // Controls remain on one line. The expanded parameters belong below the edited model.
-    const row = await evaluate<{ first: number[]; tops: number[]; firstBottom: number; flagsTop: number }>(`(() => {
+    assert.deepEqual(await overflow(), [], `expanded parameters fit at ${width} (${lang})`);
+    await click("[data-model-price] summary");
+    await waitFor("document.querySelector('[data-price-amount=input]').checkVisibility()");
+    assert.deepEqual(await overflow(), [], `expanded prices fit at ${width} (${lang})`);
+    // The first line stays aligned above the five parameters and their separate price editor.
+    const row = await evaluate<{ first: number[]; tops: number[]; firstBottom: number; flags: number; flagsTop: number; flagsBottom: number; priceTop: number }>(`(() => {
       const row = document.querySelector('[data-model-row]'), box = (node) => node.getBoundingClientRect();
       const first = [row.querySelector('[data-model-id]'), row.querySelector('[data-model-test]'), row.querySelector('[data-model-remove]'), row.querySelector('[data-model-enabled]').closest('.mw-switch'), row.querySelector('[data-model-options-toggle]')].map(box);
-      return { first: first.map((b) => Math.round(b.top + b.height / 2)), tops: first.slice(0, 3).map((b) => Math.round(b.top)),
-        firstBottom: Math.max(...first.map((b) => b.bottom)), flagsTop: Math.min(...[...row.querySelectorAll('.model-row-flag')].map((n) => box(n).top)) };
+      const flags = [...row.querySelectorAll('.model-parameters > .model-row-flag')].map(box);
+      return { flags: flags.length, first: first.map((b) => Math.round(b.top + b.height / 2)), tops: first.slice(0, 3).map((b) => Math.round(b.top)),
+        firstBottom: Math.max(...first.map((b) => b.bottom)), flagsTop: Math.min(...flags.map((b) => b.top)),
+        flagsBottom: Math.max(...flags.map((b) => b.bottom)), priceTop: box(row.querySelector('[data-model-price] summary')).top };
     })()`);
     assert.ok(Math.max(...row.first) - Math.min(...row.first) <= 2, `the model row's first line stays one line at ${width} (${lang}): ${row.first}`);
     assert.ok(Math.max(...row.tops) - Math.min(...row.tops) <= 2, `ID, test and delete share their top edge at ${width} (${lang}): ${row.tops}`);
+    assert.equal(row.flags, 5, "the model controls remain together above the price editor");
     assert.ok(row.flagsTop >= row.firstBottom - 1, `the secondary settings sit under the first line at ${width} (${lang})`);
+    assert.ok(row.priceTop >= row.flagsBottom - 1, `the price editor sits below the model controls at ${width} (${lang})`);
     await evaluate("document.querySelector('.model-list').scrollIntoView({ block: 'start' })");
     await shot(`4-saved-models-${width}-${mode}-${lang}`);
   }

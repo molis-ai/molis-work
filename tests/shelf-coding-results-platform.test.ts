@@ -7,6 +7,7 @@ import { keepCodingReport } from "./fixtures/coding-kept-report.js";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { codingResultDocument } from "@molis-ai/molis-work-plugin-coding/contract";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import type { PluginActionClient, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -86,9 +87,10 @@ test("113 P 0a PW-6 PW-4 W5-01-CODING-14 a plugin declaring the consumed type re
   await assert.rejects(ungranted.invoke(codingResultDocument, input), refused("actions.plugin_permission"));
   assert.equal((await undeclared.invoke(codingResultDocument, input)).markdown, BODY);
   const elsewhere = await consumer(t, home, without, { name: "elsewhere", permissions: shelfPermission, grants: ["artifact:read"] });
-  // Batch 113 B1: Coding is declared to every partition as its own instance, so a project that has not enabled it answers as for any bundled
-  // plugin it has not enabled (W3-02-C, `actions.plugin_disabled`), no longer as an action nobody provides.
-  await assert.rejects(elsewhere.invoke(codingResultDocument, input), refused("actions.plugin_disabled"), "a project that has not installed Coding does not offer its text");
+  // A plugin client sees a missing dependency if Coding has never been a member here, even when it runs in the other project.
+  await assert.rejects(elsewhere.invoke(codingResultDocument, input), {
+    code: "actions.dependency_missing", text_key: "workbench.capabilities.capability-selection-unavailable",
+  });
   // Not an action a person, an Agent, a workflow or an MCP client can pick.
   const views = await home.inspect("runtime:coding-text", project.project_id);
   assert.ok(views.some(view => view.capability_id.startsWith("coding.")), "the same directory does list Coding's actions open to an MCP client");
@@ -98,4 +100,9 @@ test("113 P 0a PW-6 PW-4 W5-01-CODING-14 a plugin declaring the consumed type re
   for (const audience of ["user", "agent", "workflow", "mcp"] as const) {
     await assert.rejects(person(audience), { code: "actions.forbidden", text_key: "common.error.forbidden" }, `${audience}: the action is open to the plugin audience only`);
   }
+  // Explicit removal withdraws the same document that this caller could read before.
+  await home.web.delete(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, {
+    plugin_id: codingManifest.plugin_uuid, expected_revision: await projectPluginRevision(home.web, project.project_id),
+  });
+  await assert.rejects(undeclared.invoke(codingResultDocument, input), refused("actions.plugin_disabled"));
 });

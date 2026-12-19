@@ -1,3 +1,4 @@
+import { releasePage } from "./fixtures/release-pages.js";
 import { pageTextForPacks } from "./fixtures/page-text-packs.js";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
@@ -28,7 +29,7 @@ import { manifestProblems } from "./fixtures/declaration-manifest.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 
 test("UPP-04 Todo is a plugin of each partition like any other: on the rail after Goals, listed in the market, its library in the partition and none in the Home", () => runWithLocale("zh", () => {
-  assert.deepEqual(railEntries(["goals", "todo", "inbox"].map(builtinPluginUuid)).map(entry => [entry.surface, entry.label, entry.glyph]),
+  assert.deepEqual(railEntries(["goals", "todo", "inbox"].map(builtinPluginUuid), pagePluginDirectory()).map(entry => [entry.surface, entry.label, entry.glyph]),
     [[builtinPluginUuid("goals"), "Goals", "target"], [builtinPluginUuid("todo"), "待办", "list"], [builtinPluginUuid("inbox"), "Inbox", "inbox"], ["artifacts", "成果", "package"], ["sessions", "外部会话", "history"]]);
   assert.ok(pluginMarketCards(pagePluginDirectory()).some(entry => entry.id === todoManifest.plugin_uuid));
   assert.equal(typeof todoManifest.databases?.partition?.schema, "string");
@@ -44,11 +45,10 @@ test("RAC-131 the shell defers Todo to its own browser module", { timeout: 60_00
   assert.doesNotThrow(() => new Function(script));
   // The page's script only knows Todo is there; Todo's own client loads when its surface opens (#150).
   const registration = deferredSurfaceClients().find(row => row.id === todoManifest.plugin_uuid);
-  assert.equal(registration?.plugin_id, todoManifest.plugin_uuid);
-  assert.equal(registration.bundle, todoManifest.plugin_uuid);
-  const client = pluginWorkbenchClientAsset(builtinPluginUuid("todo"));
-  assert.ok(client, "Todo's client is served on its own");
-  assert.equal(registration.module, true);
+  assert.equal(registration, undefined);
+  assert.equal(pluginWorkbenchClientAsset(todoManifest.plugin_uuid), null);
+  const client = releasePage(todoManifest.plugin_uuid).client;
+  assert.ok(client, "Todo ships its own page client");
   assert.doesNotMatch(client, /window\.confirm|window\.alert|window\.prompt/);
 });
 

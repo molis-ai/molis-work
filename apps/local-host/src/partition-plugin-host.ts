@@ -792,10 +792,16 @@ export class PartitionPluginHost {
       const key = JSON.stringify([pluginId, partitionId]);
       const held = opened.leases.get(pluginId);
       if (members.has(pluginId)) {
+        // Opening a page while switched off can leave a disabled overlay in the assembly. Re-enabling in the
+        // catalog must retire that overlay before acquiring a runnable instance. Never enable a disabled Home row.
+        const overlay = opened.off.has(pluginId) && !this.installing.has(key) ? this.assembly.started(pluginId, partitionId)?.platform : undefined;
+        const installed = overlay && pluginInstallRecords(this.installDatabase()).get(pluginId);
+        const replaceOverlay = overlay?.supervisor.state(pluginId)?.code === "plugin.revoked"
+          && overlay.installRecords.get(pluginId)?.state === "disabled" && installed && isAvailableInstallState(installed);
         // Its own instance answers from now on.
         opened.off.get(pluginId)?.();
         opened.off.delete(pluginId);
-        const existing = held ? this.assembly.started(pluginId, partitionId) : undefined;
+        const existing = held && !replaceOverlay && !this.assembly.hasUnfinishedStop(pluginId, partitionId) ? this.assembly.started(pluginId, partitionId) : undefined;
         if (existing) {
           const state = existing.platform.supervisor.state(pluginId);
           const pending = this.incompleteStarts.get(key);
@@ -828,6 +834,7 @@ export class PartitionPluginHost {
         try {
           if (this.open.get(partitionId) !== opened || this.closed || this.releasing.has(partitionId)) return [];
           waited = true;
+          if (replaceOverlay) await this.assembly.stopPlugin(pluginId, partitionId);
           const lease = await this.assembly.acquire(pluginId, partitionId, reason);
           // Closed while it started: the lease goes with the partition.
           if (this.open.get(partitionId) !== opened || this.closed || this.releasing.has(partitionId)) {
@@ -868,6 +875,7 @@ export class PartitionPluginHost {
       this.incompleteStarts.delete(key);
       const existing = this.assembly.started(pluginId, partitionId);
       const stoppedDisabledOverlay = existing !== undefined
+        && !this.assembly.hasUnfinishedStop(pluginId, partitionId)
         && existing.platform.supervisor.state(pluginId)?.status !== "running"
         && existing.platform.installRecords.get(pluginId)?.state === "disabled";
       const running = !stoppedDisabledOverlay && (held !== undefined || this.assembly.hasActiveOrStarting(pluginId, partitionId));

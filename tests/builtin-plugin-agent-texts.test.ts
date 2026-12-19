@@ -1,10 +1,11 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { projectRuntimeDeclarations } from "../apps/local-host/dist/plugin-registry.js";
-import { isPreinstalledDefinition, isPreinstalledRecord, PREINSTALLED_PACKAGES, preinstalledHasClient, preinstalledRelease } from "../apps/local-host/dist/preinstalled-packages.js";
+import { isPreinstalledDefinition, isPreinstalledRecord, PREINSTALLED_PACKAGES, preinstalledRelease } from "../apps/local-host/dist/preinstalled-packages.js";
 import { packageAgentBodies } from "../apps/local-host/dist/installed-agent-bodies.js";
 import { installedPackage, PluginPackageStore } from "../apps/local-host/dist/plugin-package-store.js";
+import { exportablePackage } from "../apps/local-host/dist/installed-release.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,8 +30,12 @@ test("RAC-192 the built-in definitions are the whole catalog", () => {
     .filter(id => !id.startsWith("system.")).sort();
   const catalog = projectRuntimeDeclarations();
   assert.deepEqual(listed, catalog.map(entry => entry.manifest.plugin_uuid).sort(), "include plugins without a workbench surface");
-  assert.deepEqual(catalog.filter(entry => preinstalledHasClient(entry)).map(entry => entry.manifest.plugin_uuid).sort(),
-    BUILTIN_PLUGIN_CATALOG.filter(entry => entry.workbench.clientFactory).map(entry => entry.manifest.plugin_uuid).sort(), "the workbench and Host agree on every page");
+  const code = (entry: (typeof catalog)[number]) => preinstalledRelease(entry).packaged.code;
+  assert.deepEqual(catalog.filter(entry => code(entry)?.clientSha256).map(entry => entry.manifest.plugin_uuid).sort(),
+    PAGE_REGISTRATIONS.filter(entry => entry.workbench.clientFactory).map(entry => entry.manifest.plugin_uuid).sort(), "the workbench and Host agree on every page");
+  // 129-6 ④a: every page's stylesheet is in its package (`client.css`), the one its frame links.
+  assert.deepEqual(catalog.filter(entry => code(entry)?.styleSha256).map(entry => entry.manifest.plugin_uuid).sort(),
+    PAGE_REGISTRATIONS.filter(entry => entry.workbench.stylesheet?.trim()).map(entry => entry.manifest.plugin_uuid).sort(), "and on every page's stylesheet");
 });
 
 test("129-6 each preinstalled package ships the prompts, methods and skills its plugin's own definition carries", () => {
@@ -133,7 +138,13 @@ test("129-6 an installation's package is found one way: a listed (UUID, digest) 
       }
     }
     assert.throws(() => new PluginPackageStore(home).keptText(entry!.plugin_uuid, entry!.package_digest), (error: { code?: string; text_key?: string }) =>
-      error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-package.error.built-in");
+      error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-package.error.preinstalled");
+    // 129-6 ⑤a: the kit's and the Skill catalog's export flag follow the export's own rule (`exportablePackage`): a content package the Home
+    // keeps. The listed bytes are never one, even under a content-only Manifest; a code package is not one, wherever it is kept.
+    const contentOnly = { ...entry!.manifest, entrypoints: [] };
+    assert.equal(exportablePackage({ plugin_id: entry!.plugin_uuid, package_digest: entry!.package_digest }, contentOnly), false, "the listed bytes");
+    assert.equal(exportablePackage({ plugin_id: entry!.plugin_uuid, package_digest: "f".repeat(64) }, contentOnly), true, "a content package the Home keeps");
+    assert.equal(exportablePackage({ plugin_id: entry!.plugin_uuid, package_digest: "f".repeat(64) }, entry!.manifest), false, "a code package");
     assert.throws(() => new PluginPackageStore(home).discard(entry!.plugin_uuid, entry!.package_digest), (error: { code?: string }) => error.code === "plugin.package_invalid");
   } finally {
     rmSync(home, { recursive: true, force: true });

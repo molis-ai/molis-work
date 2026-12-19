@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -13,7 +14,6 @@ import { openShelfService } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_OWNER_FILES, shelfSurface } from "@molis-ai/molis-work-module-shelf/surface";
 import { openTestShelfFiles } from "./shelf-direct-actions.js";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -57,10 +57,10 @@ test("RAC-310 Shelf's and Images' files are their Manifests' owner_files: their 
   const shelf = shelfSurface;
   assert.equal(shelf.manifest.owner_files, SHELF_OWNER_FILES);
   assert.equal("owner_files" in shelf, false, "the registration carries no files of its own");
-  const images = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === "9be7b865-e8f0-45b5-9a69-56d79237ad94")!;
+  const images = PAGE_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === "9be7b865-e8f0-45b5-9a69-56d79237ad94")!;
   assert.equal(images.manifest.owner_files, IMAGES_OWNER_FILES);
   assert.equal("files" in images, false, "and no start entry of its own either");
-  assert.deepEqual(BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.owner_files).map(entry => entry.manifest.plugin_uuid).sort(), ["9be7b865-e8f0-45b5-9a69-56d79237ad94"]);
+  assert.deepEqual(PAGE_REGISTRATIONS.filter(entry => entry.manifest.owner_files).map(entry => entry.manifest.plugin_uuid).sort(), ["9be7b865-e8f0-45b5-9a69-56d79237ad94"]);
 });
 
 test("RAC-308 a definition that declares owner_files and is not on the Host's start list is refused to start with its own code, and reads and writes nothing", async t => {

@@ -1,11 +1,7 @@
 import type { PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { pluginDirectoryFor } from "./plugin-catalog.js";
 
-/**
- * The plugins a page deals with, whoever published them: what the Host's Runtimes run here, then what this build ships that none of them
- * runs (`pluginDirectoryFor`). A page asks it for "the plugin that does this" instead of looking one up in the build's own catalog, so an
- * installed package is found by the declaration a built-in is found by, under the same name, order and key.
- */
+/** Every settings link is resolved against the Host directory of this request. */
 export class RuntimePluginDirectory {
   readonly entries: PluginDirectory;
 

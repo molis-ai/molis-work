@@ -61,6 +61,7 @@ interface ArrivalDocumentOptions {
   bodyAttrs?: string;
   controlToken: string;
   titlebar: ArrivalTitlebarOptions;
+  directory?: import("../plugin-directory.js").PluginDirectory;
   /** Rendered into the stage and bar by the screen. */
   stage: string;
   bar: string;
@@ -105,7 +106,7 @@ export function createArrivalShell(p: ArrivalShellPrimitives) {
   }
 
   function document(options: ArrivalDocumentOptions): string {
-    const sideTabs = options.titlebar.tools === false ? [] : homePluginSideTabs();
+    const sideTabs = options.titlebar.tools === false ? [] : homePluginSideTabs("", options.directory);
     const sideViews = { projectTools: false, tasks: options.titlebar.tools !== false && options.titlebar.tasks === true };
     const hasSide = sideTabs.length > 0 || sideViews.tasks;
     const side = hasSide ? renderSidePanel(p, sideTabs, sideViews) : "";

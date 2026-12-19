@@ -1,6 +1,7 @@
 # Molis Work system architecture
 
-Status: confirmed (F1)  
+Status: confirmed (F1)
+
 Detailed contract: [`specs/molis-work-architecture-reorganization/spec.md`](../../specs/molis-work-architecture-reorganization/spec.md)
 
 ## 1. The structure in one sentence

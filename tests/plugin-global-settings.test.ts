@@ -1,4 +1,6 @@
 import { settingsEditor, settingsFrameInitial } from "./fixtures/plugin-settings-frame.js";
+import { directorySettingsNavItems } from "../apps/workbench/dist/plugin-settings-catalog.js";
+import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
 import { renderSettingsOverview } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
@@ -296,9 +298,13 @@ test("settings catalog lists registered settings-pages and ignores Feed, Inbox, 
   assert.deepEqual(listed.map((item) => item.section_id), [SHELF_PLUGIN_ID, settingsPage().plugin_id]);
   // The plugins a page shows are the Host's to work out (W5-02 B1); a new project shows its personal plugins.
   const live = listPluginSettingsNavItems([]);
-  assert.equal(findPluginSettingsNavItem(builtinPluginUuid("coding"))?.plugin_id, builtinPluginUuid("coding"));
+  const coding = builtinPluginUuid("coding");
+  assert.equal(findPluginSettingsNavItem(coding), null, "a package cannot add a permanent shell entry");
   assert.equal(findPluginSettingsNavItem("unregistered-settings"), null);
-  assert.ok(listPluginSettingsNavItems([builtinPluginUuid("coding")]).some(item => item.section_id === builtinPluginUuid("coding")));
+  installHostUiText();
+  const directory = pagePluginDirectory();
+  assert.equal(directorySettingsNavItems([coding], directory).find(item => item.section_id === coding)?.plugin_id, coding);
+  assert.equal(directorySettingsNavItems([], directory).some(item => item.plugin_id === coding), false);
   // The judgment service connection lives under Capabilities → Connections, not a plugin settings page.
   // RAC-73: Characters' page, Settings › 角色 (specs/archive/page-interaction-flow), is the Host's own section since CHR-1, not a plugin's.
   assert.deepEqual(live.map((item) => item.section_id), [SHELF_PLUGIN_ID]);
@@ -447,7 +453,7 @@ test("workbench settings directory and standalone settings list the same grouped
   // One list for the cover and the independent page (specs/archive/page-interaction-flow), in the six groups of the batch 113 settings
   // directory: 本机 (运行与更新 holds the desktop's 运行 switches; 诊断 links 调用记录, 存储占用), 个人, AI (能力包 opens 提示词, 全部能力 and the
   // judgment rules), 工具与接入 (服务连接 holds 网页搜索; 外部 AI 工具 holds what clients may use), 权限 (权限与放行 holds 本机目录), plugin pages last.
-  assert.deepEqual(sectionOrder, ["appearance", "update", "diagnostics", "storage", "sync", "memory", "work-records", "models", "assistant", "characters", "kit", "evaluation", "connections", "runtimes", "authorizations", SHELF_PLUGIN_ID]);
+  assert.deepEqual(sectionOrder, ["appearance", "update", "diagnostics", "storage", "sync", "memory", "work-records", "usage", "models", "assistant", "characters", "kit", "evaluation", "connections", "runtimes", "authorizations", SHELF_PLUGIN_ID]);
   assert.doesNotMatch(withGoals, /data-settings-cover/);
   assert.deepEqual([...withGoals.matchAll(/class="settings-directory-group"[^>]*>([^<]+)</g)].map((match) => match[1]), ["本机", "个人", "AI", "工具与接入", "权限", "插件"]);
   assert.doesNotMatch(directory, /Gmail|Inbox/);
@@ -480,7 +486,7 @@ test("workbench settings directory and standalone settings list the same grouped
   assert.match(appearance, new RegExp(String.raw`href="\/settings\/${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
   assert.doesNotMatch(appearance, /href="\/capabilities/, "every platform page lives under /settings");
   const standaloneOrder = [...appearance.matchAll(/href="\/settings\/([a-z0-9.~-]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(standaloneOrder, ["appearance", "update", "diagnostics", "storage", "sync", "memory", "work-records", "models", "assistant", "characters", "kit", "evaluation", "connections", "runtimes", "authorizations", SHELF_PLUGIN_ID]);
+  assert.deepEqual(standaloneOrder, ["appearance", "update", "diagnostics", "storage", "sync", "memory", "work-records", "usage", "models", "assistant", "characters", "kit", "evaluation", "connections", "runtimes", "authorizations", SHELF_PLUGIN_ID]);
   assert.doesNotMatch(appearance, /href="\/settings\/connectors"/);
   assert.match(appearance, /class="settings-document appearance-document"/);
   assert.doesNotMatch(appearance, new RegExp(String.raw`data-settings-panel="${SHELF_PLUGIN_ID.replace(".", "\\.")}"|name="drop_wheel_enabled"|class="shelf-settings-document"`));

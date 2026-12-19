@@ -1,10 +1,10 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { projectDeletedHooksFor, homeStores } from "@molis-ai/molis-work-app-local-host";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 
 // SC-4 (specs/archive/repository-anti-corruption/slices/sc-4-sessions-offline.md): the Sessions plugin is gone; what is left is the
 // clean Home has no retired sessions directory, offline reader or registry exemption.
@@ -32,13 +32,13 @@ function productSources(): string[] {
 
 test("RAC-210 the Work package and every `sessions` plugin entry are gone", () => {
   assert.equal(existsSync(join(root, "plugins/native/work")), false);
-  const shipped = BUILTIN_PLUGIN_CATALOG.map(entry => entry.package_name);
+  const shipped = PAGE_REGISTRATIONS.map(entry => entry.package_name);
   assert.ok(shipped.includes("@molis-ai/molis-work-plugin-coding"));
   assert.equal(shipped.some(name => name.includes("sessions")), false);
   const frozen = text("tests/builtin-plugin-assembly-gate.test.ts");
   assert.doesNotMatch(frozen, /["']sessions["']/u, "the frozen assembly list no longer names sessions");
   assert.doesNotMatch(text("apps/local-host/src/project-plugins.ts"), /molis-work-plugin-work["']/u);
-  assert.doesNotMatch(text("apps/workbench/src/builtin-plugins.ts"), /plugin-work["']|workRegistration/u);
+  assert.doesNotMatch(text("apps/workbench/src/plugin-catalog.ts"), /plugin-work["']|workRegistration/u);
 });
 
 test("RAC-211 the private work context module keeps only Runtime context bindings", () => {
@@ -123,7 +123,7 @@ test("RAC-217 SRB-08 design-system and builtin plugin lists carry no retired ses
   const workbenchOffenders = productSources().map(path => relative(root, path))
     .filter(path => path.startsWith("apps/workbench/src/") && !EXTERNAL_SESSIONS_WORKBENCH_FILES.has(path) && listed.test(text(path)));
   assert.deepEqual(workbenchOffenders, []);
-  assert.doesNotMatch(text("apps/workbench/src/builtin-plugins.ts"), listed);
+  assert.doesNotMatch(text("apps/workbench/src/plugin-catalog.ts"), listed);
   assert.doesNotMatch(text("plugins/native/goals/src/canvas-styles.ts"), listed);
 });
 

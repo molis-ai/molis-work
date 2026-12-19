@@ -483,14 +483,19 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
   const id = await browser.evaluate<string>("document.querySelector('[data-titlebar-tabs] [data-item-id=CORE]').dataset.tabId");
   const root = `[data-pane-tab="${id}"]`;
   const frame = await pluginFrameBrowser(t, browser, plugin, undefined, `${root} > iframe[data-plugin-frame="${plugin}"]`);
+  await frame.clientReady();
   await frame.waitFor("window.pageHost?.scope.visible && selected.includes('CORE')");
   await frame.waitFor("document.getElementById('goal-title-CORE')?.textContent");
   const savedTitle = await frame.evaluate<string>("document.getElementById('goal-title-CORE').textContent");
   await browser.evaluate(`window.beforeMove = document.querySelector('${root}'); window.grant = beforeMove.dataset.pluginPage`);
-  // An editing probe in the real opaque document, including a composition and a non-empty scroll range.
+  // Use a live Goals form. Its input listener marks an edit dirty, so a visibility refresh defers
+  // reselecting the stored Goal and publishing its saved title while this draft is being edited.
   await frame.evaluate(`(() => {
-    window.editor = document.body.appendChild(document.createElement('textarea'));
-    editor.style.cssText = 'position:fixed;top:10px;left:10px;width:150px;height:60px;z-index:2147483647';
+    const form = document.body.appendChild(document.createElement('form'));
+    form.dataset.liveForm = 'place-key-editor';
+    form.style.cssText = 'position:fixed;top:10px;left:10px;width:150px;height:60px;z-index:2147483647';
+    window.editor = form.appendChild(document.createElement('textarea'));
+    editor.style.cssText = 'width:100%;height:100%';
     editor.value = '草稿\\n'.repeat(30);
     window.compositions = [];
     editor.addEventListener("compositionstart", () => compositions.push("start"));
@@ -498,7 +503,7 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
     window.savedHost = pageHost;
   })()`);
   // A real press puts the focus in the frame: a cross-origin frame cannot take it with focus() alone.
-  await frame.click("textarea");
+  await frame.click('[data-live-form="place-key-editor"] textarea');
   await frame.evaluate("editor.setSelectionRange(0,0)");
   const compose = async () => {
     await frame.frameCommand("Input.imeSetComposition", { text: "wen", selectionStart: 3, selectionEnd: 3 });
@@ -507,6 +512,7 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
   await compose();
   await frame.waitFor("compositions.length === 2");
   assert.deepEqual(await frame.evaluate("compositions"), ["start", "文"]);
+  assert.equal(await frame.evaluate("editor.form.dataset.liveDirty"), "true", "Goals observed the actual composition as an unsaved edit");
   await frame.evaluate("editor.setSelectionRange(4,6); editor.scrollTop = 31");
   const editing = () => frame.evaluate("[savedHost === pageHost, pageHost.placeKey, editor.value, editor.selectionStart, editor.selectionEnd, editor.scrollTop, document.activeElement === editor]");
   const before = await editing();
@@ -531,9 +537,8 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
   assert.equal(await browser.evaluate("beforeMove.isConnected && !beforeMove.checkVisibility()"), true);
   await browser.click(fold);
   await frame.waitFor("pageHost.scope.visible && pageHost === savedHost");
-  // The editing probe changed the side label only. A real refresh republishes the title saved in Goals.
+  // A visibility refresh must leave the unsaved edit alone while the form is still dirty.
   notifyPluginPage(browser, plugin);
-  await browser.waitFor(`document.querySelector('${fold}').textContent === ${JSON.stringify(savedTitle)}`);
   const width = () => browser.evaluate<number>("Number(document.querySelector('.side-panel-divider').getAttribute('aria-valuenow'))");
   const initial = await width();
   await browser.evaluate("document.querySelector('.side-panel-divider').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft'}))");
@@ -553,7 +558,8 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
   await browser.click("[data-side-block]:not([hidden]):has([data-side-pane-tab]) [data-side-to-main]");
   await browser.waitFor(`document.querySelector('[data-tab-pane-body] > ${root}') === beforeMove && !beforeMove.hidden`);
   assert.equal(await browser.evaluate("beforeMove.dataset.pluginPage === grant"), true);
-  assert.equal(await browser.evaluate(`document.querySelector('[data-titlebar-tabs] [data-tab-id="${id}"] .tab-item-name').textContent`), savedTitle);
+  const title = `document.querySelector('[data-titlebar-tabs] [data-tab-id="${id}"] .tab-item-name').textContent`;
+  assert.equal(await browser.evaluate(title), "Edited core");
   await frame.waitFor("document.hasFocus() && document.activeElement === editor");
   assert.deepEqual(await editing(), before);
   assert.equal(await browser.evaluate(`document.querySelector('[data-side-body="${tool}"] iframe').contentDocument === toolPage`), true);
@@ -561,7 +567,14 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
   await frame.waitFor("compositions.length === 4");
   assert.deepEqual(await frame.evaluate("compositions"), ["start", "文", "start", "文"]);
   assert.equal(await frame.evaluate("editor.value"), "文草稿\n文\n" + "草稿\n".repeat(28));
+  // Discard the probe's draft. A fresh invalidation can now republish the stored title.
+  await frame.evaluate("editor.form.remove()");
+  notifyPluginPage(browser, plugin);
+  await browser.waitFor(`${title} === ${JSON.stringify(savedTitle)}`);
+  assert.equal(await browser.evaluate(`document.querySelector('[data-tab-pane-body] > ${root}') === beforeMove && beforeMove.dataset.pluginPage === grant`), true);
+  assert.equal(await frame.evaluate("pageHost === savedHost && pageHost.placeKey === " + JSON.stringify(id)), true);
   await moveTabToSide(browser, id);
+  await browser.waitFor(`document.querySelector('${fold}')?.textContent === ${JSON.stringify(savedTitle)}`);
   await frame.evaluate("pageHost.recordGone('CORE')");
   await browser.waitFor(`document.querySelector('${side} [data-tab-gone-stage="${id}"]') && !beforeMove.isConnected`);
   await browser.click(`${side} [data-tab-gone-stage] button`);

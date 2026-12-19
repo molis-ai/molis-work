@@ -30,7 +30,7 @@
 ## 2. 构建发布装配、存量开发要求与仓库卫生核对
 
 - **源码、构建产物与发行归档一致性**：
-  - 核对源码导出、构建入口、生成登记（`node scripts/generate-plugin-registry.mjs`）、`pnpm package:npm` / macOS 安装包、发布配置和宿主运行时加载的是不是同一份实现；核对锁文件、发布脚本失败回滚与 CI 实际选中范围。
+  - 核对源码导出、构建入口、预装包和清单（`scripts/build-builtin-plugins.mjs`）、`pnpm package:npm` / macOS 安装包、发布配置和宿主运行时加载的是不是同一份实现；核对锁文件、发布脚本失败回滚与 CI 实际选中范围。
   - **严查双实例加载分裂（Health 4）**：用 `node scripts/test-imports.mjs --check --chains` 核查是否存在同一测试进程同时从 `src/`（tsx）和 `dist/`（包名）各加载一次同一包导致 `instanceof`、模块缓存与 `AsyncLocalStorage` 分裂。
   - 特别排查开发环境可用而发行物漏带静态资产/原生 Helper/词包、只有测试装配了某项依赖、开发缓存或 `vendor/**/*.tgz` 源归档误打入发行包、脚本依赖某台开发机私有路径或工具等隐患。
 - **包 `README.md` 存量开发要求核对（`docs/system/DEVELOPMENT-REQUIREMENTS.md`）**：

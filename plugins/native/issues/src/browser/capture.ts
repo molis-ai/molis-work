@@ -14,9 +14,16 @@ export function remembered(write: () => void): void {
   try { write(); } catch { return; }
 }
 
-// The page the person was on, as the shell reports it; a report, never proof of what was on screen.
+// A packaged view also receives its loading configuration here. Only a reported page's two fields
+// belong in a draft. In particular the package's private module and stylesheet URLs must never be saved.
 const where = (host: IssuesHost): PageReport | null => {
-  try { return host.page?.() ?? null; } catch { return null; }
+  try {
+    const page = host.page?.();
+    if (!page || typeof page !== "object" || !("url" in page) || !("title" in page)) return null;
+    const { url, title } = page;
+    if (url !== null && typeof url !== "string" || title !== null && typeof title !== "string") return null;
+    return { url, title };
+  } catch { return null; }
 };
 // Unfinished captures are kept on this device as well, so leaving the page loses none of their words (pictures stay
 // with the page) nor why one is waiting. Coming back, one that was saved meanwhile drops out once the list shows it.

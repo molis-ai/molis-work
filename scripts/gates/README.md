@@ -11,7 +11,7 @@ runs on the working tree alone: no merge-base comparison and no per-file count b
 
 | Entry | Runs |
 | --- | --- |
-| `scripts/check-health-gates.mjs` (`pnpm health:check`) | `security-invariants.mjs`, `table-owners.mjs`, `platform-plugin-names.mjs`, `test-import-splits.mjs`, `test-assert-matchers.mjs`, the plugin registry check (`scripts/generate-plugin-registry.mjs`), `vendored-provenance.mjs`, `translations.mjs` |
+| `scripts/check-health-gates.mjs` (`pnpm health:check`) | `security-invariants.mjs`, `table-owners.mjs`, `platform-plugin-names.mjs`, `test-import-splits.mjs`, `test-assert-matchers.mjs`, `home-runtime-entries.mjs`, `vendored-provenance.mjs`, `translations.mjs` |
 | `scripts/check-package-boundaries.mjs` (`pnpm boundary:check`) | The test kit's import and cycle rules (`packages/test-kit/src/boundaries.ts`), `project-sqlite-driver.mjs`, `platform-plugin-imports.mjs`, `plugin-builtin-imports.mjs`, `plugin-package-integrity.mjs`, `action-contract-cycle.mjs`, and the workspace package list (`scripts/workspace-packages.mjs`) |
 | `scripts/check-secrets.mjs` (`pnpm secrets:check`) | The secret scan, with `tooling/gates/secret-allowlist.txt` |
 | `native-checks.mjs` | Rust, Swift, shell and Python checks |
@@ -94,11 +94,11 @@ no-throw case goes in argument 3. Tests: `tests/health-gates-test-assert-matcher
 The numbers in `patch-history.json` and the existence of a recorded commit are checked for shape only; to check them again,
 use the commands in [vendor/prologue-sdk/README.md](../../vendor/prologue-sdk/README.md). Tests: `tests/vendor-provenance.test.ts`.
 
-## Plugin registry
+## Plugin packages
 
-`pluginRegistryProblems` in `scripts/generate-plugin-registry.mjs` regenerates `apps/workbench/src/builtin-plugins.ts`,
-`apps/local-host/src/plugin-registry.generated.ts` and the built-in plugin dependencies of the three `package.json` files in
-memory and fails when the committed files differ. Fix: `node scripts/generate-plugin-registry.mjs`. Tests:
+`pluginPackageProblems` in `home-runtime-entries.mjs` checks the package declarations and factory ownership used by the standard package build.
+It rejects a second registry in the apps and any production dependency on a plugin source package.
+The tests exercise malformed inputs, stale lists, the contents of the built packages and the live installation records in
 `tests/plugin-registry-generation.test.ts`.
 
 ## Interface words (`translations.mjs`)

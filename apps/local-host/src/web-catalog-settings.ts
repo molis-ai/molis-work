@@ -1,5 +1,5 @@
 import { resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
-import { hasStoredPackage } from "./installed-release.js";
+import { hasPackage } from "./installed-release.js";
 import { assertStageInstallation, installedStageIdentity, installedStagePath } from "./installed-stage-identity.js";
 import { ActionError, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TEXT_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -34,6 +34,7 @@ import { withConnectorConnections } from "./connectors/store.js";
 import { listConnectorConnectionViews } from "./connectors/access.js";
 import { functionsConnectionStatus } from "./judgment-rules-host.js";
 import { mcpAccessPageModel } from "./mcp-action-access.js";
+import { connectorMcpProviderId } from "./local-provider-permissions.js";
 import { withModelChecks } from "./model-provider-checks.js";
 import { modelTemplatePageData } from "./model-provider-setup.js";
 import { modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress } from "./model-provider-templates.js";
@@ -88,6 +89,17 @@ async function projectDirectory(host: MolisWorkLocalHost, project: WebSettingsPr
  * lists the pages). A page that needs nothing of its own has no entry; the settings route asks the opened page's and no other's.
  */
 export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPage, SettingsPageData>>> = {
+  usage: ({ ctx: { serverOptions: { homeDirectory: home } } }) => {
+    const registrations = home ? openedAgentDefinitions(home)?.registrations() ?? [] : [];
+    const words = Object.values(agentDisplayModel(registrations, currentLocale() ?? undefined));
+    return { usage_names: {
+      plugin: pagePluginDirectory(home).map(item => [item.plugin_id, item.name] as const),
+      mcp: home ? settingsMcpConnections(home).mcp_connections.map(item => [connectorMcpProviderId(item.connection_id), item.display_name] as const) : [],
+      role: words.flatMap(owner => Object.entries(owner.roles).map(([key, row]) => [key, row.name] as const)),
+      prompt: words.flatMap(owner => Object.entries(owner.prompts).map(([key, row]) => [key, row.title] as const)),
+      skill: registrations.flatMap(owner => (owner.methods ?? []).map(method => [owner.owner_id + "/" + method.skill_id, method.name] as const)),
+    } };
+  },
   // 评测 mounts the evaluation the first time its page opens (BLIND-26), and opens on the reply it was asked to make a question of.
   evaluation: async ({ ctx: { localHost, url, composition, serverOptions: { homeDirectory } } }) => {
     localHost.mountEvaluation();
@@ -171,7 +183,8 @@ interface DiscoveredDynamicSettingsView extends DynamicPluginSettingsNavItem {
   readonly platform: PluginPlatform;
   readonly dataAction?: ActionDefinition;
   readonly localePacks: PluginLocaleReader | null;
-  readonly hasClient: boolean;
+  /** Whether its package ships a page script; asked only of the settings page that opens (a preinstalled package's is hashed on first ask). */
+  readonly hasClient: () => boolean;
 }
 
 type DiscoveredDynamicSettingsPlugin = DiscoveredDynamicSettingsEntries | DiscoveredDynamicSettingsView;
@@ -259,7 +272,7 @@ async function runningSettingsPlugins(store: LocalProjectDatabase, projectId: st
     platform: PluginPlatform,
     current: () => PluginInstanceRecord | null,
     localePacks: PluginLocaleReader | null,
-    hasClient: boolean,
+    hasClient: () => boolean,
   ) => {
     if (!manifest) return;
     const resolve = manifestWordResolver(localePacks, locale);
@@ -325,9 +338,8 @@ async function runningSettingsPlugins(store: LocalProjectDatabase, projectId: st
       const scope: "home" | "project" = manifest.runtime?.scope === "home" ? "home" : "project";
       if (!shownInProject(record.plugin_id, scope)) continue;
       registered.add(record.install_id);
-      const release = hasStoredPackage(record) ? installedHost?.releaseFor(record.plugin_id) : undefined;
       const localePacks = installationText(record, homeDirectory);
-      const hasClient = Boolean(release?.packaged.code?.clientSha256);
+      const hasClient = () => hasPackage(record) && Boolean(installedHost?.releaseFor(record.plugin_id)?.packaged.code?.clientSha256);
       register(manifest, scope, record, platform, () => platform.runtime.get(record.install_id), localePacks, hasClient);
     }
   }
@@ -491,9 +503,7 @@ async function findInactiveSettingsPlugin(
   const projectParticipation = contextProject ? await composition.withCatalog({ homeDirectory }, catalog => {
     const shown = new Set(catalog.projectPluginMembershipWithRevision(contextProject.project_id).plugins);
     const disabled = new Set(catalog.disabledPartitionPlugins(contextProject.project_id));
-    const removed = new Set(declarations
-      .filter(entry => entry.manifest && catalog.wasProjectPluginRemoved(contextProject.project_id, entry.manifest.plugin_uuid))
-      .map(entry => entry.manifest!.plugin_uuid));
+    const removed = new Set(catalog.projectPluginRemovals(contextProject.project_id));
     return { shown, disabled, removed };
   }).catch(() => null) : null;
   for (const entry of declarations) {
@@ -720,7 +730,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       ? molisWorkHostProjectReference({ databasePath: effectiveContextProject.database_path, projectId: effectiveContextProject.project_id })
       : undefined;
     const panel = runtimePanelView(target.platform, { manifest: target.manifest }, "settings", target.view.view_id);
-    if (!panel || panel.owner.install_id !== target.record.install_id || panel.owner.packaged && !target.hasClient)
+    if (!panel || panel.owner.install_id !== target.record.install_id || panel.owner.packaged && !target.hasClient())
       throw new ActionError("actions.provider_changed", "Settings page unavailable", { text_key: "workbench.web.error.plugin-settings-changed" });
     const { owner, mount } = panel;
     owner.assertCurrent();

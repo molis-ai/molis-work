@@ -270,9 +270,10 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
       : undefined;
     view = { ...view, stage_data: prepared.data, plugin_stage_views: prepared.views, plugin_directory: effectivePageDirectory(options.projectId, serverOptions.homeDirectory),
       ...(pinned_plugins !== undefined ? { pinned_plugins } : {}) };
+    // Every shown plugin's stage, each framed from its package; a member that is not live keeps its place with the page that says why.
     const partitionStages = renderPartitionPluginStages(plugins, pluginPorts.store, prepared.entries, {
-      views: prepared.views, page_owner: view.page_owner, directory: view.plugin_directory, drawn: [],
-      stage_request: view.stage_request, stage_data: view.stage_data });
+      views: prepared.views, page_owner: view.page_owner, directory: view.plugin_directory, drawn: [], routePrefix: view.route_prefix,
+      stage_request: view.stage_request, stage_data: view.stage_data, ...(serverOptions.homeDirectory ? { homeDirectory: serverOptions.homeDirectory } : {}) });
     return setStageErrors({ ...view, plugin_stages: partitionStages.html,
       plugin_stage_surfaces: partitionStages.surfaces, ...(partitionStages.page ? { page_stage: partitionStages.page } : {}), unavailable_plugin_stages: partitionStages.unavailable }, prepared.errors);
   };

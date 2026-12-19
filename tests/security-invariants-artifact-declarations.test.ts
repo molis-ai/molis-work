@@ -372,7 +372,14 @@ test("RAC-415 a built-in Plugin that is not in effect declares nothing, and Goal
   assert.equal(artifactLinkKinds(sources()).has(artifactLinkKindKey(goalsManifest.plugin_uuid, "goal.input")), true);
   p.supervisor.revoke(goalsManifest.plugin_uuid);
   assert.equal(artifactLinkKinds(sources()).size, 0, "Goals absent: no kinds");
-  assert.equal(declaredArtifactTypes(sources()).some(type => type.artifact_type_id === pagesManifest.artifacts.produces[0]!.artifact_type_id), true, "a built-in this supervisor never held is read from the build");
+  const pagesType = pagesManifest.artifacts.produces[0]!.artifact_type_id;
+  assert.equal(declaredArtifactTypes(sources()).some(type => type.artifact_type_id === pagesType), false, "the release list alone contributes no project declarations");
+  const other = await openTestHome(t);
+  const member = await other.createProject("Pages without a running supervisor", [pagesManifest.plugin_uuid]);
+  await other.host.closeProject(member.reference);
+  assert.equal(declaredArtifactTypes(artifactProducerSources(member.project_id, other.home)).some(type => type.artifact_type_id === pagesType), true,
+    "a sleeping project reads its member's installed Manifest");
+  assert.equal(declaredArtifactTypes(sources()).some(type => type.artifact_type_id === pagesType), false, "another Home's installation cannot supply it");
 });
 
 test("RAC-415 a supervisor whose project closed no longer answers; any other failure of a view is not swallowed", () => {

@@ -1353,35 +1353,33 @@ export function createTabWorkspace(host: TabHost) {
   // Choosing another record inside an item tab (a directory or relation link) takes the tab with it, so its
   // label and restore target match what it shows; a record that already has its own tab is opened there instead.
   document.addEventListener("molis-work:record-selected", (event) => {
-    const plugin = (event as CustomEvent).detail?.plugin,
-      itemId = (event as CustomEvent).detail?.itemId;
+    const { plugin, itemId, title, paneTab, paneId } = (event as CustomEvent).detail ?? {};
     if (applying || !plugin || !itemId) return;
-    const side = state.side.blocks.find((block) => block.kind === "pane" && block.id === (event as CustomEvent).detail.paneTab);
+    const side = state.side.blocks.find((block) => block.kind === "pane" && block.id === paneTab);
     if (side) {
-      if (
-        side.plugin === plugin &&
-        side.item === itemId &&
-        (event as CustomEvent).detail.title &&
-        side.title !== (event as CustomEvent).detail.title
-      ) {
-        side.title = (event as CustomEvent).detail.title;
+      if (side.plugin === plugin && side.item === itemId && title && side.title !== title) {
+        side.title = title;
         sidePane!.restore();
         panes.persist();
       }
       return;
     }
-    const pane = (event as CustomEvent).detail?.paneId ? panes.paneById((event as CustomEvent).detail.paneId) : ops.focused(state);
+    const pane = paneId ? panes.paneById(paneId) : ops.focused(state);
     const tab = pane ? pane.tabs.find((item) => item.id === pane.activeTabId) : null;
-    if (!pane || tab?.plugin !== plugin || tab!.kind !== "item" || tab!.itemId === itemId) return;
-    if ((event as CustomEvent).detail?.paneTab && (event as CustomEvent).detail.paneTab !== tab!.id) return;
-    const existing = pane.tabs.find((item) => item.plugin === plugin && item.kind === "item" && item.itemId === itemId);
-    if (existing) {
-      if (tab!.view === "work") existing.view = "work";
-      strip.activate(pane.id, existing.id);
-      return;
+    if (!pane || !tab || tab.plugin !== plugin || tab.kind !== "item" || (paneTab && paneTab !== tab.id)) return;
+    if (tab.itemId === itemId) {
+      // A refresh may publish a new title for the same record. Only its own mounted tab can rename it.
+      if (paneTab !== tab.id || !title || title === tab.title) return;
+    } else {
+      const existing = pane.tabs.find((item) => item.plugin === plugin && item.kind === "item" && item.itemId === itemId);
+      if (existing) {
+        if (tab.view === "work") existing.view = "work";
+        strip.activate(pane.id, existing.id);
+        return;
+      }
+      tab.itemId = itemId;
     }
-    tab!.itemId = itemId;
-    if ((event as CustomEvent).detail.title) tab!.title = (event as CustomEvent).detail.title;
+    if (title) tab.title = title;
     panes.apply();
     panes.persist();
   });

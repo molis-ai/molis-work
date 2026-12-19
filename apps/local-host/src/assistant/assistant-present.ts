@@ -9,7 +9,7 @@ import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions
 import { directoryKey, roundMaterialId } from "./assistant-method-materials.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { AGENT_TOOLS, ROUND_TEXT_READER } from "@molis-ai/molis-work-service-agent-host";
-import { isAgentPeerNotice, type AgentActivityKind, type AgentRecoveryReport, type AgentRunView, type AgentStopCategory, type AgentToolActivity, type AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isAgentHostNotice, isAgentPeerNotice, type AgentActivityKind, type AgentRecoveryReport, type AgentRunView, type AgentStopCategory, type AgentToolActivity, type AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { failedStep } from "./activity-failure.js";
 import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -64,8 +64,8 @@ export function spokenTurns(turns: readonly AgentTurnView[], round: Pick<StoredR
   return turns.flatMap((turn, index) => {
     if (index === first) return opening ? [{ ...turn, text: opening }] : [];
     if (round.opening?.kind === "subtask-update" && turn.kind === "notice" && turn.self_update && !turn.text) return [];
-    // The platform's own notices (62-4B-1f) carry facts, not words, and this page does not word them yet: they are left out.
-    if (turn.notice !== undefined && !isAgentPeerNotice(turn.notice)) return [];
+    // The platform's repeat and reminder notices (62-4B-1f) carry facts this page does not word yet: they are left out. Host notices are worded when drawn.
+    if (turn.notice !== undefined && !isAgentPeerNotice(turn.notice) && !isAgentHostNotice(turn.notice)) return [];
     if (turn.steer && (turn.kind === "user" || turn.kind === "notice")) {
       const text = personalInputText(turn.text, turn.steer);
       if (text !== undefined) return [{ ...turn, kind: "user" as const, text }];

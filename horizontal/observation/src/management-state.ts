@@ -21,6 +21,7 @@ export interface StoredObservationSettings {
     readonly assistant: boolean;
     readonly evaluation: boolean;
     readonly export: boolean;
+    readonly statistics: boolean;
   };
   readonly retention_mode: ObservationRetentionMode;
   readonly space_reminder_bytes: number | null;
@@ -35,7 +36,7 @@ export const DEFAULT_RETENTION_MODE: ObservationRetentionMode = "90";
 
 const DEFAULT_STORED_SETTINGS: StoredObservationSettings = {
   paused: false,
-  uses: { assistant: true, evaluation: true, export: false },
+  uses: { assistant: true, evaluation: true, export: false, statistics: false },
   retention_mode: DEFAULT_RETENTION_MODE,
   space_reminder_bytes: null,
 };
@@ -54,6 +55,8 @@ export function readStoredSettings(db: DatabaseSync): StoredObservationSettings 
       assistant: parsed.uses?.assistant !== false,
       evaluation: parsed.uses?.evaluation !== false,
       export: parsed.uses?.export === true,
+      // Counted only with the person's own yes (75-A): anything but an explicit `true` is off.
+      statistics: parsed.uses?.statistics === true,
     },
     retention_mode: mode,
     space_reminder_bytes: typeof parsed.space_reminder_bytes === "number" && parsed.space_reminder_bytes >= 0
@@ -98,6 +101,7 @@ export function usesViewOf(stored: StoredObservationSettings): ObservationUses {
     evaluation: stored.uses.evaluation,
     export: stored.uses.export,
     upload: false,
+    statistics: stored.uses.statistics,
   };
 }
 
@@ -182,6 +186,7 @@ export function recordingStateOf(
 export function settingsViewOf(
   db: DatabaseSync,
   stored: StoredObservationSettings,
+  readable: ReadonlySet<string> | undefined,
   evaluationHolds: ObservationSettingsView["evaluation_holds"] = {
     count: 0,
     bytes: 0,
@@ -192,6 +197,7 @@ export function settingsViewOf(
   return {
     recording: recordingStateOf(db, stored),
     uses: usesViewOf(stored),
+    statistics_projects: stored.uses.statistics && readable ? [...readable].sort() : [],
     retention: {
       mode: stored.retention_mode,
       requirements,

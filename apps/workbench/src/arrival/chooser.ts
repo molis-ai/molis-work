@@ -123,6 +123,7 @@ ${CHOOSER_CLIENT_SCRIPT}({ interaction: (${INTERACTION_CLIENT_SCRIPT_TYPED_DATES
 ${RUNTIME_PANEL_CLIENT_SCRIPT}${CAPABILITY_ASSET_LOADER}${AUTOMATION_RECOMMENDATIONS_LOADER}`;
     return shell.document({
       title: uiText.text("workbench.chooser.choose-project-molis-work"), screen: "chooser", controlToken, eventCursor: arrival.eventCursor,
+      directory: pluginDirectoryFor(arrival.plugin_directory),
       titlebar: { caption: true, tasks: true, account: true }, stage, bar,
       after: `${renderGlobalSearchOverlay({ icon }, { home: true })}${renderPluginDirectoryData(pluginDirectoryFor(arrival.plugin_directory))}${templates}<script type="application/json" id="arrival-data">${data}</script>${ARRIVAL_CLIENT_TAGS}`,
       scripts,

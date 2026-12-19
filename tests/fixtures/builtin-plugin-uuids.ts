@@ -1,9 +1,9 @@
-import { PLATFORM_PLUGIN_REGISTRATIONS } from "../../apps/local-host/dist/plugin-registry.generated.js";
+import { PAGE_REGISTRATIONS } from "./shipped-registrations.js";
 import { shelfSurface } from "@molis-ai/molis-work-module-shelf/surface";
 import { studioSurface } from "@molis-ai/molis-work-plugin-studio/surface";
 
 /** Resolve a fixture package to the UUID its Manifest declares. */
-const packages = new Map(PLATFORM_PLUGIN_REGISTRATIONS.map(({ package_name, manifest }) => [package_name, manifest.plugin_uuid]));
+const packages = new Map(PAGE_REGISTRATIONS.map(({ package_name, manifest }) => [package_name, manifest.plugin_uuid]));
 export const SHELF_PLUGIN_ID = shelfSurface.manifest.plugin_uuid;
 export const BUILDER_PLUGIN_ID = studioSurface.manifest.plugin_uuid;
 

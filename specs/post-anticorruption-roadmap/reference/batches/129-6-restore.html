@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>设置 › 插件 · 装回交互样稿</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light dark;--ink:light-dark(#282826,#e6e5e1);--hint:light-dark(#716f69,#a4a4a2);--bg:light-dark(#f8f8f6,#1e1f20);--paper:light-dark(white,#28292b);--edge:light-dark(#e6e6e2,#393b3c);--accent:light-dark(#24684f,#8adebd);--error:light-dark(#b5412b,#ff987c)}
+body{margin:0;font:13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:var(--ink);background:var(--bg)}
+header,aside,.line,.sample,.cap{display:flex;align-items:center;gap:12px}
+header{height:48px;border-bottom:1px solid var(--edge);padding:0 24px;font-weight:500}
+header i{width:20px;height:20px;display:grid;place-items:center;color:var(--accent);font:600 19px Georgia}
+header small{font-size:12px;color:var(--hint)}
+main{display:grid;grid-template-columns:185px minmax(0,1fr);gap:clamp(24px,6vw,96px);max-width:1060px;margin:0 auto;padding:38px 32px 80px}
+aside{align-self:start;flex-direction:column;align-items:stretch;gap:2px}
+aside b{font-size:12px;font-weight:500;color:var(--hint);margin:18px 12px 4px}
+aside span{padding:8px 12px;border-radius:7px}aside [aria-current]{background:color-mix(in srgb,var(--ink) 7%,transparent);font-weight:550}
+h1{font-size:22px;letter-spacing:-.02em;margin:0}h2{font-size:14px;font-weight:550;margin:0}
+p{margin:4px 0;color:var(--hint)}strong{font-weight:550}small{font-size:12px;color:var(--hint);display:block}
+.cap{margin:29px 0 8px;justify-content:space-between}
+article{border:1px solid var(--edge);border-radius:12px;background:var(--paper);padding:0 18px}
+.line{min-height:60px;justify-content:space-between;padding:12px 0}
+.line+.line{border-top:1px solid var(--edge)}.line span{display:grid;gap:3px}.line svg{width:15px;color:var(--hint)}
+button,select{font:inherit;color:inherit;background:var(--paper);padding:6px 12px;border-radius:7px;border:1px solid var(--edge);white-space:nowrap;cursor:pointer}
+button:enabled:hover,select:hover{background:var(--bg)}button:disabled{cursor:default;color:var(--hint)}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+[role=status]{color:var(--accent)}[role=alert]{color:var(--error)}[hidden]{display:none}
+.sample{margin-left:auto}.sample select{font-size:12px}.sample small{font-weight:400}
+summary{cursor:pointer;padding:15px 0}
+@media(max-width:680px){main{display:block;padding:22px 16px}aside,header small{display:none}header{padding:0 16px}.sample{gap:6px}}
+</style>
+<header><i>M</i>设置<small>／ 春季发布</small><div class="sample"><small>仅演示，不会更改插件</small><select id="case" aria-label="模拟场景">
+<option value="ok">样稿 · 正常装回</option><option value="fail">启动失败后重试</option><option value="lost">回执丢失后核对</option><option value="bad">应用文件损坏</option><option value="empty">没有可装回的插件</option></select><button id="reset">重置</button></div></header>
+<main><aside><b>个人设置</b><span>界面与语言</span><span>账号</span><span>服务连接</span><b>工作台</b><span>快捷键</span><span aria-current="page">插件</span><span>授权</span><span>存储空间</span></aside>
+<div><h1>插件</h1><p>查看插件能做什么、在后台做什么，以及你给过的同意。</p>
+<div class="cap"><h2>安装插件包</h2><button disabled>选择插件包</button></div>
+<article><div class="line"><p>选一个插件包。选好后先给你看它能做什么，你同意了才会安装。</p></div></article>
+<section id="restore"><div class="cap"><h2>可装回的插件</h2></div><article id="choices"></article></section>
+<p role="status" id="message"></p>
+<div class="cap"><h2>已安装的插件</h2></div><article id="active"></article>
+<div class="cap"><h2>个人空间里的插件</h2></div><article><div class="line"><span><strong>日程</strong><small>运行中</small></span>⌄</div><details><summary>只提供服务和动作的插件　45</summary><div class="line">GitHub</div><div class="line">Gmail</div></details></article>
+</div></main>
+<script>
+const byId=id=>document.getElementById(id), choices=byId("choices"), active=byId("active"), statusLine=byId("message"), scenario=byId("case");
+let generation=0;
+function row(name,note,target){
+ const line=document.createElement("div");line.className="line";
+ const copy=document.createElement("span"),label=document.createElement("strong"),detail=document.createElement("small");
+ label.textContent=name;detail.textContent=note;copy.append(label,detail);line.append(copy);target.append(line);return line;
+}
+function installed(name){row(name,"运行中",active).append("⌄")}
+function show(){
+ const revision=++generation;statusLine.textContent="";choices.replaceChildren();active.replaceChildren();installed("文稿");installed("任务");
+ byId("restore").hidden=scenario.value==="empty";
+ for(const [name,hint] of [["问题","在当前项目启用，继续使用保留的数据。"],["表单","在当前项目启用。上次卸载时已删除数据。"]]){
+  const line=row(name,hint,choices), btn=document.createElement("button"),error=document.createElement("small");error.role="alert";
+  line.firstChild.append(error);line.append(btn);btn.textContent="装回";btn.setAttribute("aria-label","装回"+name);
+  if(scenario.value==="bad"){btn.remove();error.textContent="应用内的插件文件不完整，请重新安装 Molis Work。";continue}
+  let attempts=0;
+  btn.onclick=async()=>{
+   btn.disabled=true;btn.textContent=attempts&&scenario.value==="lost"?"核对中…":"正在装回…";error.textContent="";
+   await new Promise(done=>setTimeout(done,800));if(generation!==revision)return;
+   if(!attempts++&&["lost","fail"].includes(scenario.value)){
+    const lost=scenario.value==="lost";error.textContent=lost?"没收到装回结果。请先核对已安装列表。":"插件没能启动，仍处于已卸载状态。";
+    btn.textContent=lost?"核对结果":"重试";btn.setAttribute("aria-label",btn.textContent);btn.disabled=false;return;
+   }
+   installed(name);statusLine.textContent="已装回"+name+"。";line.remove();byId("restore").hidden=!choices.childElementCount;
+   (choices.querySelector("button")||byId("reset")).focus();
+  }
+ }
+}
+scenario.onchange=byId("reset").onclick=show;show();
+</script>
+</html>

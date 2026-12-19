@@ -25,7 +25,7 @@ test("图片插件通过Manifest进入导航和市场（分区插件）", () => 
   installHostUiText();
   runWithLocale("zh", () => {
     assert.equal(pluginMarketCards(pagePluginDirectory()).find(card => card.surface === builtinPluginUuid("images"))?.id, imagesManifest.plugin_uuid);
-    assert.equal(railEntries([builtinPluginUuid("images")]).find(entry => entry.surface === builtinPluginUuid("images"))?.label, "图片");
+    assert.equal(railEntries([builtinPluginUuid("images")], pagePluginDirectory()).find(entry => entry.surface === builtinPluginUuid("images"))?.label, "图片");
   });
 });
 

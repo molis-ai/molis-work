@@ -1,6 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { settingsClientAsset, renderPluginFrameClientScript, pluginWorkbenchClientAsset, pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet as defaultPluginBaseStylesheet, renderMolisWorkCapabilitiesClientScript, platformSurfaceClientScript, BUILTIN_PLUGIN_WORKBENCH, renderMolisWorkInstalledPluginStylesheet, renderMolisWorkMemorySettingsClientScript, renderMolisWorkKnowledgeClientScript, renderMolisWorkMainlineClientScript, renderMolisWorkKitClientScript, renderMolisWorkWorkRecordsClientScript, renderMolisWorkEvaluationClientScript, renderMolisWorkAssistantSubtasksClientScript, renderMolisWorkChooserSearchClientScript, renderMolisWorkPublishingClientScript } from "@molis-ai/molis-work-app-workbench";
+import { settingsClientAsset, renderPluginFrameClientScript, pluginWorkbenchClientAsset, pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet as defaultPluginBaseStylesheet, renderMolisWorkCapabilitiesClientScript, platformSurfaceClientScript, renderMolisWorkMemorySettingsClientScript, renderMolisWorkKnowledgeClientScript, renderMolisWorkMainlineClientScript, renderMolisWorkKitClientScript, renderMolisWorkWorkRecordsClientScript, renderMolisWorkEvaluationClientScript, renderMolisWorkAssistantSubtasksClientScript, renderMolisWorkChooserSearchClientScript, renderMolisWorkPublishingClientScript } from "@molis-ai/molis-work-app-workbench";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -99,7 +98,7 @@ export function createLocalWebAssets(ports: {
     renderMolisWorkSettingsStylesheet,
     renderMolisWorkPluginBaseStylesheet = defaultPluginBaseStylesheet,
   } = ports.renderer;
-  type Asset = { body: string | Buffer; contentType: string; etag: string; module?: boolean };
+  type Asset = { body: string | Buffer; contentType: string; etag: string };
   // An asset is compacted once per process; requests that come while it is being compacted wait for the same result.
   const workbenchAssets = new Map<string, Asset | Promise<Asset>>();
   function servePtyClient(request: IncomingMessage, response: ServerResponse): boolean {
@@ -137,7 +136,6 @@ export function createLocalWebAssets(ports: {
     request: IncomingMessage,
     response: ServerResponse,
     pathname: string,
-    declaresPlugin?: (id: string) => boolean,
   ): boolean | Promise<true> {
     if (request.method !== "GET" && request.method !== "HEAD") return false;
     const script = pathname === "/assets/molis-work-arrival.js" ? arrivalScript : workbenchLanguageResource(pathname);
@@ -156,22 +154,16 @@ export function createLocalWebAssets(ports: {
       response.writeHead(status, headers); response.end(status === 200 && request.method === "GET" ? asset.body : undefined);
       return true;
     }
+    // The workbench's registered packs and the frames' feature sheets. A package's page script and stylesheet are its installation's,
+    // served from the package at their keyed addresses (`/plugins/<id>/client.mjs`, `client.css`), never here.
     const plugin = pathname.match(/^\/assets\/molis-work-plugins\/([a-z0-9.-]+)\.(js|css)$/);
-    const id = plugin?.[1];
-    let packs = BUILTIN_PLUGIN_WORKBENCH;
-    if (isPluginUuid(id) && !packs.some(pack => pack.plugin_uuid === id)) {
-      if (!declaresPlugin?.(id)) return false;
-      // Only the shared stylesheet is static. A package's module is served by its pinned installation.
-      packs = [{ plugin_uuid: id, contributions: [], stylesheet: renderMolisWorkInstalledPluginStylesheet() }];
-    }
     const key = pathname.endsWith(".woff2") ? pathname : currentLocale() + ":" + pathname;
     let asset = workbenchAssets.get(key);
     if (!asset) {
-      const client = plugin?.[2] === "js" ? pluginWorkbenchClientAsset(plugin[1]!, packs) : null;
-      const module = Boolean(client && packs.find(pack => pack.plugin_uuid === id)?.clientFactory);
-      const styles = plugin?.[2] === "css" ? pluginFrameServedStylesheet(plugin[1]!, packs) : null;
+      const client = plugin?.[2] === "js" ? pluginWorkbenchClientAsset(plugin[1]!) : null;
+      const styles = plugin?.[2] === "css" ? pluginFrameServedStylesheet(plugin[1]!) : null;
       const settingsClient = settingsClientAsset(pathname);
-      const loaded = settingsClient ? { body: settingsClient, contentType: "text/javascript; charset=utf-8" } : client ? { body: client, contentType: "text/javascript; charset=utf-8", ...(module ? { compact: true } : {}) } : styles ? { body: styles, contentType: "text/css; charset=utf-8" } : pathname === "/assets/molis-work-workbench.css"
+      const loaded = settingsClient ? { body: settingsClient, contentType: "text/javascript; charset=utf-8" } : client ? { body: client, contentType: "text/javascript; charset=utf-8" } : styles ? { body: styles, contentType: "text/css; charset=utf-8" } : pathname === "/assets/molis-work-workbench.css"
       ? { body: renderMolisWorkWorkbenchStylesheet(), contentType: "text/css; charset=utf-8" }
       : pathname === "/assets/molis-work-plugin-base.css"
         ? { body: renderMolisWorkPluginBaseStylesheet(), contentType: "text/css; charset=utf-8" }
@@ -220,7 +212,7 @@ export function createLocalWebAssets(ports: {
         const body = "compact" in loaded && loaded.compact ? loaded.body
           : loaded.contentType.startsWith("text/javascript") ? await tightenServedJs(loaded.body.toString())
           : loaded.contentType.startsWith("text/css") ? await tightenServedCss(loaded.body.toString()) : loaded.body;
-        return { body, module, contentType: loaded.contentType, etag: `"${createHash("sha256").update(body).digest("base64url")}"` };
+        return { body, contentType: loaded.contentType, etag: `"${createHash("sha256").update(body).digest("base64url")}"` };
       })();
       asset = compacting;
       workbenchAssets.set(key, compacting);
@@ -240,8 +232,6 @@ export function createLocalWebAssets(ports: {
     const { etag } = asset;
     const headers = {
       "content-type": asset.contentType,
-      // Only the opaque frame imports the plugin module. It uses the same policy as a package client.
-      ...(asset.module ? { "access-control-allow-origin": "null", vary: "Origin" } : {}),
       // Fonts and the shared mask are read from opaque srcdoc frames.
       ...(asset.contentType === "font/woff2" || asset.contentType === "image/svg+xml" ? { "access-control-allow-origin": "*" } : {}),
       "cache-control": "private, max-age=0, must-revalidate",

@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { KNOWLEDGE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/knowledge";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
@@ -22,7 +23,7 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
   // Coding reads the project's folders through `projects.directories.get`, which the Home catalog answers.
   host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const owner: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private", "materials:read", "workspace:read", "vcs:run"] };
+  const owner: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private", "materials:read", KNOWLEDGE_READ_PERMISSION, "workspace:read", "vcs:run"] };
   const client = host.actionClient(ref);
   const find = (id: string) => codingRouteActions[id]!.definition;
   try {
@@ -35,6 +36,8 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
     assert.deepEqual(forPerson.map(row => row.capability_id).sort(), codingManifest.actions!.map(row => row.capability_id).filter(id => !nonPerson.has(id)).sort());
     assert.deepEqual(directory.map(row => row.capability_id).sort(), forPerson.map(row => row.capability_id).sort());
 
+    const noKnowledge = await client.discover({ ...owner, permissions: owner.permissions.filter(id => id !== KNOWLEDGE_READ_PERMISSION) });
+    assert.ok(!noKnowledge.some(row => row.capability_id === "coding.sources.read"), "no cited original without knowledge access");
     const remove = find("coding.remove-writer-directory");
     assert.deepEqual(remove.action.audiences, ["user"]);
     for (const missing of ["workspace:read", "vcs:run"]) {

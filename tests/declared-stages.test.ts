@@ -1,9 +1,10 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { BUILDER_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 
-import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, renderStagePage, stageContributionId } from "@molis-ai/molis-work-app-workbench";
+import { HOST_FRAMED_SURFACES, renderStagePage, stageContributionId } from "@molis-ai/molis-work-app-workbench";
 import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FeedItemRecord, FeedSnapshot } from "@molis-ai/molis-work-plugin-feed";
 import { inboxFixture } from "./fixtures/inbox-frame.js";
@@ -17,7 +18,7 @@ import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
 const PROJECT = "project-declared-stages";
 
 test("FIX-2 the shared view contribution rule preserves default ids and explicit overrides", () => {
-  const manifest = { ...BUILTIN_PLUGIN_CATALOG[0]!.manifest, plugin_uuid: "5d654ab9-8adc-4fa8-9806-2b1a997d104c" };
+  const manifest = { ...PAGE_REGISTRATIONS[0]!.manifest, plugin_uuid: "5d654ab9-8adc-4fa8-9806-2b1a997d104c" };
   const view = { view_id: "main", slot: "stage" as const, title: "Probe" };
   assert.equal(stageContributionId({ ...manifest, ui: { contributions: [], views: [view] } }), "5d654ab9-8adc-4fa8-9806-2b1a997d104c.main");
   assert.equal(stageContributionId({ ...manifest, ui: { contributions: [], views: [{ ...view, contribution_id: "explicit.probe" }] } }), "explicit.probe");
@@ -25,12 +26,12 @@ test("FIX-2 the shared view contribution rule preserves default ids and explicit
 
 test("RAC-2519 a registration outside the builtin catalog mounts its declared surfaces independently and requires a browser source", () => {
   const id = "2c468bb5-40a1-4081-8b8b-a58af00cffaa", contribution_id = id + ".stage";
-  const manifest = { ...BUILTIN_PLUGIN_CATALOG[0]!.manifest, plugin_uuid: id, name: "External owner", ui: { contributions: [contribution_id], views: [{ view_id: "main", title: "External owner", slot: "stage" as const, contribution_id }] } };
+  const manifest = { ...PAGE_REGISTRATIONS[0]!.manifest, plugin_uuid: id, name: "External owner", ui: { contributions: [contribution_id], views: [{ view_id: "main", title: "External owner", slot: "stage" as const, contribution_id }] } };
   const contribution: UiPageContribution = { descriptor: { contribution_id, kind: "primary-page", label: "External owner", slots: [], surfaces: [
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
     { surface_id: "overlays", target_slot_id: "workbench.overlay", format: "declarative-html" },
   ] } };
-  const mounted = renderStagePage(manifest, contribution, { hasClient: true, title: "External owner", producer: "inst-1" });
+  const mounted = renderStagePage(manifest, contribution, { projection: "/projects/fixture/plugins/selected?frame=workbench", title: "External owner", producer: "inst-1" });
   assert.match(mounted.html, /data-plugin-owner="2c468bb5-40a1-4081-8b8b-a58af00cffaa".*data-plugin-contribution="2c468bb5-40a1-4081-8b8b-a58af00cffaa\.stage".*data-plugin-surface="workbench".*data-plugin-slot="workbench.main"/);
   assert.match(mounted.html.match(/^<section[^>]*>/)![0], /\shidden(?:\s|>)/, "main surfaces retain their existing deferred visibility");
   assert.deepEqual(mounted.surfaces.map(item => item.surface), ["workbench"]);
@@ -40,7 +41,7 @@ test("RAC-2519 a registration outside the builtin catalog mounts its declared su
   const projected = renderStagePage(manifest, contribution, { projection: "/views?entry=1", producer: "inst-1", title: "External owner" });
   assert.match(projected.html, /data-plugin-page-source="\/views\?entry=1"/);
   const fields = (collection: string, page_owner: string) => renderStagePage(manifest, contribution, {
-    hasClient: true, page_owner, stage_data: { [id]: { presentation: { collection, title: "Notes" } } },
+    projection: "/projects/fixture/plugins/selected?frame=workbench", page_owner, stage_data: { [id]: { presentation: { collection, title: "Notes" } } },
   }).page?.parts;
   assert.equal(fields("archive", id)?.collection, "archive");
   assert.equal(fields("another", id)?.collection, undefined);
@@ -126,7 +127,7 @@ const stages = (html: string, surface: string) => (html.match(new RegExp(`\\sdat
 
 /** The plugins whose Manifest view opens a stage drawn by their own contribution's `workbench` surface in the main slot. */
 // The platform's own framed surface (the studio, 47-1 C) declares its stage the same way.
-const declaredStagePlugins = () => [...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].filter(entry => {
+const declaredStagePlugins = () => [...PAGE_REGISTRATIONS, ...HOST_FRAMED_SURFACES].filter(entry => {
   const id = stageContributionId(entry.manifest);
   const contribution = entry.workbench.contributions.find(item => item.descriptor.contribution_id === id);
   return contribution?.descriptor.surfaces?.find(surface => surface.surface_id === "workbench")?.target_slot_id === "workbench.main";
@@ -143,9 +144,9 @@ test("W5-06 PRR-12 every shown plugin's stage comes from the view that opens it,
 });
 
 test("W5-06 a plugin the project does not show has no stage, and one a host path drew is not drawn again", () => {
-  const todo = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("todo"))!;
+  const todo = PAGE_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("todo"))!;
   const contribution = todo.workbench.contributions.find(item => item.descriptor.contribution_id === stageContributionId(todo.manifest))!;
-  const stage = renderStagePage(todo.manifest, contribution, { hasClient: true, producer: "live-instance" });
+  const stage = renderStagePage(todo.manifest, contribution, { projection: "/projects/fixture/plugins/selected?frame=workbench", producer: "live-instance" });
   const view = {
     ...emptyView(),
     enabled_plugins: ["goals", "pages", "todo"].map(builtinPluginUuid),

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiPageContribution, UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
-import { PLATFORM_PLUGIN_REGISTRATIONS, PREINSTALLED_LIST, pluginPackageText, DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, seedDemoBoard, captureHostLog, hostTextProblems, type HostLogEntry, installHostUiText, runBackgroundWork, runDevelopmentText, runWithLocale, runWithPluginText } from "@molis-ai/molis-work-app-local-host";
+import { PREINSTALLED_LIST, pluginPackageText, DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, seedDemoBoard, captureHostLog, hostTextProblems, type HostLogEntry, installHostUiText, runBackgroundWork, runDevelopmentText, runWithLocale, runWithPluginText } from "@molis-ai/molis-work-app-local-host";
 import { pluginTextReader, registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { MemoryPluginRuntimeRepository, PluginRuntime, definitionOrigin, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
@@ -30,7 +30,7 @@ const later = <T>(read: () => T) => new Promise<T>((resolve, reject) => setTimeo
 const SAVE = "workbench.env.save";
 const PROBE = "workbench";
 test("the Host can read every declared language from the build and never lends it to a different declaration", () => {
-  for (const { manifest } of PLATFORM_PLUGIN_REGISTRATIONS) {
+  for (const { manifest } of PREINSTALLED_LIST) {
     if (!manifest.ui.locales) continue;
     const reader = pluginPackageText(manifest);
     assert.ok(reader, manifest.plugin_uuid);

@@ -1,5 +1,5 @@
 import { declarationRefusal } from "./fixtures/declaration-manifest.js";
-import { serviceInstance, servicePlugin, startFixture, fixtureIntegrations } from "./fixtures/integration-plugins.js";
+import { serviceInstance, startFixture, fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
@@ -658,11 +658,15 @@ test("G1 an installed OAuth code method without PKCE is refused and holds nothin
   const bare = manifestOf("d18e1e0a-c270-474b-867d-7b3895deae40", [service("oauth-bare", { auth: { methods: [{ kind: "oauth" } as never] } })], [{ integration_id: "oauth-bare", kind: "source", service_id: "oauth-bare" }]);
   assert.throws(() => parsePluginManifest(bare), declarationRefusal(/要把授权流程写成数据/u));
   assert.equal(registry.oauthOwner("oauth-bare"), undefined);
-  // The release lists this stand-in for its Asana service. An arbitrary UUID would be another installed plugin.
-  const asanaId = servicePlugin("asana").manifest.plugin_uuid;
-  await startFixture(registry, fixturePlugin(asanaId, [service("asana", { origins: ["https://app.asana.com"], auth: { methods: [flow] } })], []));
+  // Keep the same method for both installations. Only the test release's listed package is confirmed.
+  const packageWithFlow = (id: string) => fixturePlugin(id, [service("asana", { origins: ["https://app.asana.com"], auth: { methods: [flow] } })], []);
+  await assert.rejects(startFixture(registry, packageWithFlow("6b2b9268-7a31-459a-9d93-0f721e4c96d6")), restriction);
+  assert.equal(registry.oauthOwner("asana"), undefined);
+  const listed = PREINSTALLED_LIST.find(item => item.manifest.connection_services?.some(service => service.service_id === "asana"));
+  assert.ok(listed);
+  await startFixture(registry, packageWithFlow(listed.plugin_uuid));
   const owner = registry.oauthOwner("asana");
-  assert.equal(owner?.plugin_id, asanaId);
+  assert.equal(owner?.plugin_id, listed.plugin_uuid);
   assert.ok(owner?.install_id);
   assert.deepEqual(owner?.method, flow);
 });

@@ -1,7 +1,8 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID, type FragmentActionOffer, type FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { BUILTIN_PLUGIN_CATALOG, clientPluginDirectory, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
+import { clientPluginDirectory, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
 import { createTodoActionHandlers, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { prepareLingguangFragmentOffers } from "../plugins/native/lingguang/dist/actions.js";
@@ -24,7 +25,7 @@ test("a plugin's place for a sentence is its entry that keeps one at once and ca
     assert.equal(placeOf(refused), undefined);
     assert.equal(placeOf(refused, entry({ intake_id: "second" })), "second", "one that cannot is passed over");
   }
-  const built = BUILTIN_PLUGIN_CATALOG.filter(({ manifest }) => projectDirectoryWords(manifest).sentence_intake).map(({ manifest }) => manifest.name).sort();
+  const built = PAGE_REGISTRATIONS.filter(({ manifest }) => projectDirectoryWords(manifest).sentence_intake).map(({ manifest }) => manifest.name).sort();
   assert.ok(built.length >= 3, `the plugins that ship offer places: ${built}`);
 });
 

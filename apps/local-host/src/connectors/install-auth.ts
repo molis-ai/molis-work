@@ -4,7 +4,7 @@ import { type PluginManifest, pluginErrors } from "@molis-ai/molis-work-contract
 import type { PluginAuthMethodDeclaration, PluginRemoteMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { oauthPublicHostName } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { PLATFORM_PLUGIN_REGISTRATIONS } from "../plugin-registry.js";
+import { PREINSTALLED_LIST } from "../preinstalled-packages.js";
 import { publicAddress } from "../public-https.js";
 
 export const OAUTH_CALLBACK = "/api/settings/connectors/methods/oauth/callback";
@@ -26,7 +26,7 @@ function publicOrigin(address: string, service: string): string {
 
 // C-06: a program name alone cannot authorize different arguments, destinations or a different child environment.
 function pinnedLaunch(method: PluginAuthMethodDeclaration): boolean {
-  return PLATFORM_PLUGIN_REGISTRATIONS.some(({ manifest }) => manifest.connection_services?.some(service =>
+  return PREINSTALLED_LIST.some(({ manifest }) => manifest.connection_services?.some(service =>
     service.auth.methods.some(candidate => candidate.kind === method.kind && isDeepStrictEqual(candidate, method))));
 }
 

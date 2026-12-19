@@ -1,3 +1,5 @@
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 // Security invariants S-01 .. S-08 (docs/system/SECURITY-INVARIANTS.md): the local control entry of the web host.
 // Every test asserts the REFUSAL itself on the production single-Home core or the real installation launcher:
 //   S-01  the launcher listens on loopback only
@@ -23,7 +25,7 @@ import test, { type TestContext } from "node:test";
 import { buildSync } from "esbuild";
 import { WebSocket } from "ws";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
-import { BUILTIN_PLUGIN_CATALOG, renderHomePluginPage } from "@molis-ai/molis-work-app-workbench";
+import { renderHomePluginPage } from "@molis-ai/molis-work-app-workbench";
 import {
   MolisWorkLocalHost,
   PLUGIN_INSTALL_PERMISSIONS,
@@ -606,7 +608,7 @@ test("F-hc2-01 malformed request URLs return 400 and never crash single-Home or 
 test("P0-04 F-wb-01 inline script JSON in Home plugin pages and side views escapes </script> payloads", () => {
   installHostUiText();
   const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
-  const entry = BUILTIN_PLUGIN_CATALOG.find(candidate => candidate.manifest.plugin_uuid === builtinPluginUuid("todo"));
+  const entry = PAGE_REGISTRATIONS.find(candidate => candidate.manifest.plugin_uuid === builtinPluginUuid("todo"));
   assert.ok(entry, "todo is registered as a Home plugin");
   const xssName = "</script><script>window.__xss=1</script>&\u2028\u2029";
   const escapedName = "\\u003c/script\\u003e\\u003cscript\\u003ewindow.__xss=1\\u003c/script\\u003e\\u0026\\u2028\\u2029";
@@ -627,7 +629,9 @@ test("P0-04 F-wb-01 inline script JSON in Home plugin pages and side views escap
       viewId: "side",
       projectId: xssProjectId,
       routePrefix: `/projects/${xssProjectId}`,
-      enabled: [builtinPluginUuid("lingguang")],
+      enabled: [builtinPluginUuid("lingguang")], directory: pagePluginDirectory(),
+      resolve: view => ({ projection: "/projects/p1/plugins/" + view.plugin_id + "?side=side",
+        mount: { contribution_id: view.contribution_id, surface: "side", target_slot_id: "workbench.side" } }),
       controlToken: TOKEN,
     }),
   }));

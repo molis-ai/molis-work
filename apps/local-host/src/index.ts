@@ -122,7 +122,7 @@ export { evaluationBench } from "./evaluation/bench.js";
 export { evaluationJudge } from "./evaluation/judge.js";
 export { ownerLabel } from "./web-project-deletion.js";
 export {
-  BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY, PLATFORM_PLUGIN_REGISTRATIONS,
+  BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY,
   catalogProblems, projectRuntimeDeclarations, requiredCompanions, type ProjectRuntimeDeclaration,
 } from "./plugin-registry.js";
 export { isPreinstalledDefinition, isPreinstalledRecord, PREINSTALLED_LIST, PREINSTALLED_PACKAGES, preinstalledIcons } from "./preinstalled-packages.js";
@@ -294,7 +294,7 @@ export { QUESTION_CARD_TYPES, hostReferenceKinds, pluginReferenceKinds, projectR
 export { referenceKindsPort } from "./agent-reference-kinds.js";
 export { agentReviewActions, agentReviewProvider, handleAgentReviewHttp, handleUnscopedAgentReviews, type AgentReviewHttpPorts } from "./agent-review-http.js";
 export { commandTierActions, type CommandTierState } from "./command-tier-entry.js";
-export { captureRuntimeStageOwner, renderProjectRuntimeStages } from "./project-plugin-stages.js";
+export { captureRuntimeStageOwner, readRuntimeStageData, renderPartitionPluginStages } from "./project-plugin-stages.js";
 export { rereadSurfaceFallback } from "./surface-home-open.js";
 export { handleProjectPluginHttp, type ProjectPluginHttpPorts } from "./project-plugin-http.js";
 export { handlePluginTrustHttp } from "./plugin-trust-http.js";
@@ -509,7 +509,7 @@ export { assertReadOnlyToolArgv, createHostSessionsPorts, type HostSessionsOptio
 export { createSourcePullPort, type SourcePullPortOptions } from "./plugin-source-pull-service.js";
 export { offerProjectAutomation } from "./automation-proactive.js";
 // A project's installed packages as pages and calls (47-1: the platform's).
-export { codeClientKey, codeClientRequest, handleInstalledPluginHttp, installedCodeClient, type InstalledPluginHttpOptions } from "./project-plugin-http.js";
+export { codeClientKey, codeClientRequest, codeStyleKey, codeStyleRequest, handleInstalledPluginHttp, installedCodeClient, installedCodeStyle, type InstalledPluginHttpOptions } from "./project-plugin-http.js";
 export { overviewReadProvider, type OverviewReadPorts } from "./overview-actions.js";
 export { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary } from "./partition-platform-services.js";
 export { assistantSettingActions, assistantSettingOwner } from "./assistant/assistant-settings-actions.js";

@@ -4,10 +4,10 @@ import { declaresOnly, pluginErrors, type PluginInstanceRecord, type PluginManif
 import { pluginManifestDigest, readInstalledManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { presentationCatalog, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { fixtureDeclarationsFor } from "./home-side.js";
-import { hasStoredPackage } from "./installed-release.js";
+import { hasPackage } from "./installed-release.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
-import { shippedPartByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
+import { PREINSTALLED_LIST } from "./preinstalled-packages.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 
 /** Composition-only read of the system registry. No caller, availability test, or plugin startup. */
@@ -37,7 +37,7 @@ async function scopedCheck<Result>(check: ScopedCheck, operation: () => Promise<
 /** What starts from a declaration in the scope: each partition's shipped instances and the Host's fixtures; nothing starts in the Home (113-4). */
 function startingManifests(catalog: SurfaceInstallCatalog, scope: "home" | "project"): readonly PluginManifest[] {
   return [
-    ...(scope === "project" ? PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.manifest) : []),
+    ...(scope === "project" ? PREINSTALLED_LIST.map(entry => entry.manifest) : []),
     ...fixtureDeclarationsFor(catalog.home, scope).map(entry => entry.definition.manifest),
   ];
 }
@@ -61,19 +61,17 @@ function installedActions(catalog: SurfaceInstallCatalog, candidate: PluginManif
     pending.delete(record.plugin_id);
     if (record.plugin_id === candidate.plugin_uuid) return [];
     const archived = manifest && hasRelease(manifest, record) ? manifest : readInstalledManifest(db, record);
-    // A preinstalled plugin's row runs the release's package once the Home is reconciled (129-6 ②), so its declared actions are the
-    // listed Manifest's; a row an earlier release left, not yet reconciled, is not refused.
-    const storedPackage = hasStoredPackage(record);
-    const followed = !storedPackage && shippedPartByManifestId(record.plugin_id) ? planned : undefined;
-    const source = followed ?? (archived && hasRelease(archived, record) ? archived : planned && hasRelease(planned, record) ? planned : undefined);
-    if (source && (declaresOnly(source) || source.actions?.length || !storedPackage)) {
+    // Every installation runs a package, preinstalled or installed by the person (129-6 ⑤a): its declared actions are its Manifest's.
+    const packaged = hasPackage(record);
+    const source = archived && hasRelease(archived, record) ? archived : planned && hasRelease(planned, record) ? planned : undefined;
+    if (source && (declaresOnly(source) || source.actions?.length || !packaged)) {
       return (source.actions ?? []).filter(action => action.action.scope === scope);
     }
-    // A retained installation may precede its declaration reader during restart, and a stored package may not be on disk.
+    // A retained installation may precede its declaration reader during restart, and a package may not be there (missing or withdrawn).
     // Either contributes no provable actions; the complete catalog still refuses actual references to them, and its pending edition
     // was already removed above. A package that is there but does not read still refuses.
-    if (!source && !storedPackage) return [];
-    const kept = storedPackage && keptPackage(packages, record);
+    if (!source && !packaged) return [];
+    const kept = packaged && keptPackage(packages, record);
     if (kept === null) return [];
     if (!kept || !hasRelease(kept.packaged.manifest, record)) {
       throw pluginErrors.declaration_invalid(`Cannot read presentation declarations for plugin ${record.plugin_id}`, { key: "common.error.invalid" });

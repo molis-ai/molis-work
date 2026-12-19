@@ -28,7 +28,7 @@ export function renderPluginDocumentShell(input: {
     + '<script>' + THEME_BOOTSTRAP_SCRIPT + '</script><link rel="stylesheet" href="/assets/molis-work-workbench.css">' + appearanceHead(input.appearance)
     + '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden}[data-work-surface]{position:relative;display:block;width:100%;height:100%}.icon-sprite{position:absolute;width:0;height:0;overflow:hidden}</style></head><body' + (input.accountRegistration ? ACCOUNT_REGISTRATION_BODY : '') + '>'
     + renderIconSprite() + renderPluginFrameSurface({
-      id: input.plugin_id, title: input.title, hidden: false, pluginId: input.plugin_id, mount: input.mount, producer: input.producer,
+      id: input.plugin_id, title: input.title, hidden: false, pluginId: input.plugin_id, mount: input.mount, producer: input.producer, packaged: true,
     }, { query: input.query })
     + '<script>' + CONTROL_CLIENT_SCRIPT + MICRO_INTERACTION_CLIENT_SCRIPT + COPY_FEEDBACK_CLIENT_SCRIPT + FEEDBACK_CLIENT_SCRIPT + CRAFT_FINISH_CLIENT_SCRIPT + REFLOW_CLIENT_SCRIPT + STATE_RING_CLIENT_SCRIPT + '</script><script src="/assets/molis-work-plugin-frame.js"></script><script>'
     + PLUGIN_DOCUMENT + "(" + literal({ pack, project: input.project_id, route: input.route_prefix, page: input.page })

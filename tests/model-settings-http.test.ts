@@ -28,15 +28,18 @@ test("模型设置经正式 HTTP 保存、验证、重开与隔离，凭据不�
     const setup = await (await fetch(origin + "/api/settings/models?setup=1")).json() as { templates: Array<{ template_id: string; fills_model: boolean }>; draft?: unknown };
     assert.equal(setup.templates.some(item => item.template_id === "deepseek" && item.fills_model && !("base_url" in item)), true);
     assert.equal(setup.draft, undefined);
-    const drafted = await (await fetch(origin + "/api/settings/models?setup=1&template=deepseek")).json() as { draft: { template_id: string; provider: { base_url: string; models: Array<{ model_id: string }> } } };
+    const drafted = await (await fetch(origin + "/api/settings/models?setup=1&template=deepseek")).json() as { draft: { template_id: string; provider: { base_url: string; models: Array<{ model_id: string; price?: unknown }> } } };
     assert.equal(drafted.draft.template_id, "deepseek");
     assert.equal(drafted.draft.provider.base_url, "https://api.deepseek.com");
     assert.equal(drafted.draft.provider.models[0]?.model_id, "deepseek-flash");
     assert.equal(JSON.stringify(drafted).includes("api_key"), false);
+    assert.deepEqual(drafted.draft.provider.models[0]?.price, { currency: "CNY", input: 1, output: 4, cache_read: 0.02 });
+    const mini = await (await fetch(origin + "/api/settings/models?setup=1&template=minimax")).json();
+    assert.deepEqual(mini.draft.provider.models[0].price, { currency: "CNY", input: 2.1, output: 8.4, cache_read: 0.42 });
     const mutate = (body: unknown, method = "POST", authorized = true) => fetch(origin + "/api/settings/models/minimax", {
       method, headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(),
         ...(authorized ? { "x-molis-work-control-token": controlToken } : {}) },
-      ...(method === "DELETE" ? {} : { body: JSON.stringify(body) }),
+      ...(body === null ? {} : { body: JSON.stringify(body) }),
     });
     assert.equal((await mutate(record, "POST", false)).status, 403);
     assert.equal((await mutate({ ...record, base_url: "https://username:password@example.com" })).status, 400);
@@ -59,6 +62,31 @@ test("模型设置经正式 HTTP 保存、验证、重开与隔离，凭据不�
     // The person moves the address on the page: the saved key follows it, nothing else uses it (user decision 108); moving back takes it back.
     assert.equal((await mutate({ ...record, display_name: "重新命名", base_url: "https://other.example/v1" })).status, 200);
     assert.equal((await mutate({ ...record, display_name: "重新命名" })).status, 200);
+    // Saving a normal form keeps the price, including a zero tier. Leaving it out clears it again.
+    const price = { currency: "USD", input: 1.5, output: 9, cache_read: 0, cache_write: 1.75 };
+    const priced = { ...record, display_name: "重新命名", models: [{ ...record.models[0], price }] };
+    const choices = async () => (await fetch(origin + "/api/settings/models?prices=1")).json();
+    const fill = (choice: object, rate: object) => fetch(origin + "/api/settings/models/minimax/price", {
+      method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": controlToken },
+      body: JSON.stringify({ ...choice, price: rate }),
+    });
+    const [first] = await choices();
+    assert.equal("credential_ref" in first || "base_url" in first, false);
+    assert.equal((await mutate(priced)).status, 200);
+    assert.deepEqual((await choices())[0].price, price);
+    assert.equal((await mutate({ ...priced, models: [{ ...record.models[0], price: { ...price, cache_read: -1 } }] })).status, 400);
+    assert.equal((await fill(first, { ...price, input: 4 })).status, 400);
+    assert.deepEqual((await choices())[0].price, price);
+    assert.equal((await mutate({ ...record, display_name: "重新命名" })).status, 200);
+    const [blank] = await choices();
+    assert.equal(blank.price, undefined);
+    assert.equal((await fill(blank, { ...price, input: null })).status, 400);
+    assert.equal((await fill({ ...blank, updated_at: "old" }, price)).status, 400);
+    assert.equal((await fill(blank, price)).status, 200);
+    assert.equal((await mutate({ ...record, expected_updated_at: first.updated_at })).status, 400, "an older form cannot silently erase the price");
+    assert.equal((await mutate({ expected_updated_at: blank.updated_at }, "DELETE")).status, 400, "an older form cannot remove a newly priced provider");
+    assert.equal((await mutate({ expected_updated_at: null }, "DELETE")).status, 400);
+    assert.deepEqual((await choices())[0].price, price);
     const beforeRestart = await (await fetch(origin + "/api/settings/models")).json();
     assert.equal(beforeRestart.health[0].status, "ready");
     assert.equal(beforeRestart.providers[0].models[0].context_tokens, 200000);
@@ -84,8 +112,19 @@ test("模型设置经正式 HTTP 保存、验证、重开与隔离，凭据不�
     const reopened = await (await fetch(origin + "/api/settings/models")).json();
     assert.equal(reopened.health[0].status, "ready");
     assert.equal(reopened.providers[0].display_name, "重新命名");
+    assert.deepEqual(reopened.providers[0].models[0].price, price);
     const otherOrigin = await start("b");
     assert.deepEqual((await (await fetch(otherOrigin + "/api/settings/models")).json()).providers, []);
+    assert.equal((await mutate({ expected_updated_at: reopened.providers[0].updated_at }, "DELETE")).status, 200);
+    const undo = { ...priced, expected_updated_at: null };
+    assert.equal((await mutate(undo)).status, 200);
+    assert.deepEqual((await choices())[0].price, price);
+    assert.equal((await mutate(null, "DELETE")).status, 200);
+    assert.equal((await mutate({ ...record, display_name: "重建的服务商" })).status, 200);
+    assert.equal((await mutate(undo)).status, 400, "undo cannot replace another provider created under the same ID");
+    const replacement = (await (await fetch(origin + "/api/settings/models")).json()).providers[0];
+    assert.equal(replacement.display_name, "重建的服务商");
+    assert.equal(replacement.models[0].price, undefined);
     assert.equal((await mutate(null, "DELETE")).status, 200);
     assert.deepEqual((await (await fetch(origin + "/api/settings/models")).json()).providers, []);
   } finally {

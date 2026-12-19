@@ -121,6 +121,8 @@ export interface MolisWorkSettingsView {
   show_project_approval_rules?: boolean;
   /** 评测: the reply the page opens to make a question of, as `project:work:run` (63-2b). */
   evaluation_draft?: string;
+  /** Display labels for the local usage panel, never model keys, prompt bodies or project paths. */
+  usage_names?: Partial<Record<"plugin" | "mcp" | "role" | "prompt" | "skill", readonly (readonly [string, string])[]>>;
   /** 评测: the text models a round can use, the Assistant's own first. */
   /** The text models a round can be done with; `default`: the one the Assistant uses when none is named. */
   evaluation_models?: readonly { readonly provider_id: string; readonly provider_name: string; readonly model_id: string; readonly default?: boolean }[];

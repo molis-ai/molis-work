@@ -1,6 +1,6 @@
 {
   "revision": "350be47f706b2519c240bcee637e7b701b8d83b1",
-  "generatedAt": "2026-12-19T09:11:34Z",
+  "generatedAt": "2026-12-19T09:16:51Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -9960,6 +9960,10 @@
     {
       "number": 3443,
       "title": "fix(inbox): emit item-unreadable for stale selection, use isAbort, escape & localize detail"
+    },
+    {
+      "number": 3485,
+      "title": "精简助理输入栏，移除重复的会话标题并合并右侧操作"
     }
   ]
 }

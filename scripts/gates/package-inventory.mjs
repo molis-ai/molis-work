@@ -17,12 +17,10 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isMainScript } from "../script-paths.mjs";
 import ts from "typescript";
-import { projectRuntimePackages } from "./home-runtime-entries.mjs";
+import { pluginPackageProblems } from "./home-runtime-entries.mjs";
 
 /** The single current inventory table; historical review evidence stays in the anti-corruption spec. */
 export const INVENTORY_DOC = "docs/system/PACKAGE-BOUNDARIES.md";
-/** The file that starts the Plugin Runtime plugins (the proof tests/builtin-plugin-assembly-gate.test.ts also uses). */
-export const PLUGIN_SUPERVISOR = "apps/local-host/src/project-plugins.ts";
 /** Root tsconfig.json compiles these into the bins of package.json (molis-work, molis-work-mcp, molis-work-web). */
 export const PRODUCT_ENTRY = "apps/desktop";
 
@@ -31,7 +29,7 @@ export const LAYERS = {
   app: "app", foundation: "foundation", module: "module", horizontal: "horizontal",
   plugin: "plugin", tooling: "tooling",
 };
-export const STATUSES = ["in use", "Runtime", "build-time", "non-product"];
+export const STATUSES = ["in use", "Runtime", "non-product"];
 export const DEPTHS = ["deep", "medium", "shallow"];
 export const REVIEWS = ["pending", "reviewed"];
 
@@ -78,27 +76,12 @@ export function measurePackages(snapshot, registry) {
     for (const dependency of fact.deps) facts.get(dependency).dependedBy.push(fact.path);
   }
   // Reachability from the product entry along imports (package code, launchers included, no tests; type-only imports count).
-  const reachable = new Set([PRODUCT_ENTRY]);
-  const queue = [PRODUCT_ENTRY];
+  // Each workspace plugin enters the release through the packer, independently of application imports.
+  const reachable = new Set([PRODUCT_ENTRY, ...registry.filter(item => item.kind === "plugin").map(item => item.path)]);
+  const queue = [...reachable];
   while (queue.length) for (const next of facts.get(queue.shift())?.imports ?? []) if (!reachable.has(next)) { reachable.add(next); queue.push(next); }
-  const supervisor = snapshot.read(PLUGIN_SUPERVISOR) ?? "";
-  const declared = projectRuntimePackages(snapshot);
-  for (const fact of facts.values()) fact.status = statusOf(fact, reachable.has(fact.path), supervisor, declared.has(fact.name));
+  for (const fact of facts.values()) fact.status = fact.kind === "plugin" ? "Runtime" : reachable.has(fact.path) ? "in use" : "non-product";
   return [...facts.values()].sort((a, b) => (a.path < b.path ? -1 : 1));
-}
-
-/**
- * in use       reached from the product entry (apps/desktop and its launchers) along shipped imports.
- * Runtime  a plugin the Plugin Runtime supervisor starts (its registration declares its factory, or
- *          its package name is in project-plugins.ts).
- * build-time   a plugin assembled by hand into the Host and the Workbench; the frozen list of
- *          tests/builtin-plugin-assembly-gate.test.ts, which may only shrink.
- * non-product  not reached from the product entry: a launcher of its own, test support, or code nothing imports.
- */
-export function statusOf(fact, reached, supervisor, declared = false) {
-  if (!reached) return "non-product";
-  if (fact.kind !== "plugin") return "in use";
-  return declared || supervisor.includes(`"${fact.name}"`) ? "Runtime" : "build-time";
 }
 
 // ---- how deep the §4.4 review goes (planned, from risk) ------------------------------------------------------------------
@@ -154,7 +137,7 @@ export function inventoryProblems(snapshot, registry) {
   if (text === null) return [`${INVENTORY_DOC}: the package inventory document is missing`];
   const rows = parseTable(text);
   if (!rows) return [`${INVENTORY_DOC}: no package table with the header | ${HEADER.join(" | ")} |`];
-  const problems = [];
+  const problems = pluginPackageProblems(snapshot, registry);
   for (const item of registry) if (!layerOf(item.kind)) problems.push(`${item.path}: registry kind "${item.kind}" has no layer name in scripts/gates/package-inventory.mjs`);
   const facts = new Map(measurePackages(snapshot, registry).map((fact) => [fact.path, fact]));
   const seen = new Set();
@@ -182,7 +165,6 @@ export function inventoryProblems(snapshot, registry) {
 }
 const statusEvidence = (fact) => (fact.status === "non-product"
   ? `nothing reachable from ${PRODUCT_ENTRY} imports it`
-  : fact.status === "build-time" ? `no registration declares a Runtime for ${fact.name} and ${PLUGIN_SUPERVISOR} does not start it`
     : fact.status === "Runtime" ? `a project or Home supervisor starts ${fact.name}` : `reached from ${PRODUCT_ENTRY}`);
 
 export async function loadRegistry(root) {

@@ -500,6 +500,7 @@ fn next_zoom(current: f64, larger: bool) -> f64 {
 fn apply_zoom(app: &tauri::AppHandle, zoom: f64) {
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.set_zoom(zoom);
+        traffic_lights::pin_main_traffic_lights(&main, Some(zoom));
     }
 }
 
@@ -1443,7 +1444,6 @@ fn show_molis_work_web(app: &tauri::AppHandle, result: Result<(), String>) {
             if let Ok(url) = Url::parse(&format!("{}/", host_port::origin())) {
                 let _ = window.navigate(url);
             }
-            traffic_lights::pin_main_traffic_lights(&window);
         }
         Err(error) => {
             eprintln!("{error}");
@@ -1467,7 +1467,11 @@ fn build_main_window(app: &tauri::App) -> tauri::Result<()> {
     else {
         return Ok(());
     };
-    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
+    // Tao reapplies a configured inset on every draw, overwriting the live
+    // header measurement. Only the initial layout uses that inset.
+    let mut runtime_config = config.clone();
+    runtime_config.traffic_light_position = None;
+    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &runtime_config)?
         .initialization_script(NATIVE_WINDOW_MARK)
         .on_new_window(|url, _features| {
             external_links::handle_new_window_request(&url);
@@ -1487,6 +1491,8 @@ fn build_main_window(app: &tauri::App) -> tauri::Result<()> {
             .maximized(placement.maximized);
     }
     let window = builder.build()?;
+    #[cfg(target_os = "macos")]
+    traffic_lights::install(&window);
     let _ = window.set_zoom(desktop_config::zoom(&home));
     Ok(())
 }
@@ -1619,7 +1625,6 @@ fn main() {
             if let Ok(mut language) = state.locale.lock() { language.navigated(); }
           }
           PageLoadEvent::Finished => {
-            traffic_lights::pin_from_handle(app);
             let home = web_service::molis_work_home();
             apply_zoom(app, desktop_config::zoom(&home));
             let _ = window.eval(placeholder_finished_script(

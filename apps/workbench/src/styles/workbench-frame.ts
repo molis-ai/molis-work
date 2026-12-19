@@ -10,9 +10,13 @@
  * These rules come after every other sheet of the shell (page-assets.ts) and are the last word on where its parts stand.
  */
 const PAGE = "html body.immersive-workbench:not(.arrival-page)";
+const NATIVE_PAGE = 'html[data-native-desktop="true"] body.immersive-workbench:not(.arrival-page)';
 const TOP = `${PAGE} .workbench-header.immersive-titlebar`;
 const BAR = "html body.immersive-workbench .workbench-bar[data-work-bar]";
 const STAGE = `${PAGE} .immersive-workspace[data-workspace]>.immersive-plugin-stage`;
+const PANE = `${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane`;
+// When a split collapses, the one visible pane touches all three titlebar edges, whatever its saved position.
+const EXPANDED = 'html[data-native-desktop="true"] .tab-workspace-panes[data-focused-only]>.is-focused';
 /** What carries a page: a pane's body, or the cover over the panes. */
 const SHEET_BODY = ":is(.tab-pane-body,.tab-workspace-exclusive)";
 const HOVER = "var(--dur-hover) var(--ease-quint)";
@@ -23,7 +27,7 @@ const SHEET = `
 ${PAGE}{--frame-gap:10px;--desktop-titlebar-height:52px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:var(--desktop-titlebar-height);--strip-safe:14px;--strip-keys:105px;--stage-start:var(--frame-gap);--stage-end:var(--frame-gap);--side-bottom:var(--bar-h);--tab-strip-h:0px;--foot-fade:8px;background:var(--page)}
 @media ${PHONE}{${PAGE}{--desktop-titlebar-height:48px;--bar-h:124px;--foot:var(--dock-h);--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
 
-html[data-native-desktop="true"] body.immersive-workbench:not(.arrival-page){--strip-safe:var(--desktop-window-safe-inline-start,88px)}
+${NATIVE_PAGE}{--strip-safe:var(--desktop-window-safe-inline-start,88px)}
 html body[data-side-open=true].immersive-workbench:not(.arrival-page){--stage-end:calc(var(--side-panel-width,320px) + var(--frame-gap)*2)}
 ${PAGE} [data-directory="open"]{--stage-start:var(--tree-width,228px)}
 ${PAGE} .immersive-workspace[data-workspace]{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:var(--desktop-titlebar-height) minmax(0,1fr);width:100%;height:100dvh;overflow:hidden;background:var(--page)}
@@ -86,10 +90,10 @@ ${STAGE} .tab-workspace[data-split]:not([data-exclusive]) .tab-workspace-panes{m
 ${STAGE} .tab-workspace[data-split] :is(.tab-pane-body,.tab-sash,.tab-strip>*,.tab-scroll>*){pointer-events:auto}
 ${STAGE} .tab-workspace[data-split] :is(.tab-strip,.tab-scroll,.tab-group,.tab-group-pages){pointer-events:none}
 ${STAGE} .tab-workspace[data-split] .tab-item{pointer-events:auto}
-${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane>.tab-strip{flex:none;height:33px;margin:2px 0 8px;padding:0}
-${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane[data-at-top]>.tab-strip{height:var(--desktop-titlebar-height);margin:0}
-${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane[data-at-top][data-at-start]>.tab-strip{padding-inline-start:max(0px,calc(var(--strip-safe) + var(--strip-keys) - var(--stage-start)))}
-${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane[data-at-top][data-at-end]>.tab-strip{padding-inline-end:max(0px,calc(53px - var(--stage-end)))}
+${PANE}>.tab-strip{flex:none;height:33px;margin:2px 0 8px;padding:0}
+${PANE}:is([data-at-top],${EXPANDED})>.tab-strip{height:var(--desktop-titlebar-height);margin:0}
+${PANE}:is([data-at-top][data-at-start],${EXPANDED})>.tab-strip{padding-inline-start:max(0px,calc(var(--strip-safe) + var(--strip-keys) - var(--stage-start)))}
+${PANE}:is([data-at-top][data-at-end],${EXPANDED})>.tab-strip{padding-inline-end:max(0px,calc(var(--strip-layout,53px) - var(--stage-end)))}
 ${STAGE} .tab-workspace[data-split] .tab-sash::before{content:none}
 ${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-split[data-direction="row"]>.tab-sash{height:calc(100% - var(--foot) + 4px)}
 ${STAGE} .tab-workspace[data-split] .tab-sash-handle{width:4px;height:44px;border-radius:2px;background:var(--line-strong);box-shadow:none;opacity:0}
@@ -257,8 +261,9 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 }
 /* A phone: the circles and one tool over the input, the block beneath the sheet, one page in front. */
 @media ${PHONE}{
-  ${TOP}{padding:0 8px}
+  ${TOP}{padding:0 8px 0 var(--desktop-window-safe-inline-start,8px)}
   ${TOP} :is(.workspace-history,.titlebar-layout){display:none}
+  ${NATIVE_PAGE} .tab-workspace[data-split]{--stage-start:8px;--strip-keys:31px;--strip-layout:0px}
   ${TOP}>.tab-strip{flex:1 1 0}
   ${TOP} .tab-scroll>:not([data-ear],:has([data-ear])),${TOP} .tab-group .tab-item:not([data-ear]){display:none}
   ${STAGE}{margin:0 8px}
@@ -290,6 +295,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${PAGE} .tab-strip :is(.tab-item .tab-item-close,.tab-view-chip .tab-view-chip-close)::after{content:"";position:absolute;inset:-10px}
   ${PAGE}{--strip-keys:144px}
 }
+@media ${PHONE} and (pointer:coarse){${NATIVE_PAGE} .tab-workspace[data-split]{--strip-keys:44px}}
 @media (prefers-reduced-motion:reduce){
   :is(.bar-panel,.work-pop),${PAGE} .workbench-directory *{animation:none!important}
   ${STAGE},:is(${TOP},${PAGE} .workbench-directory,${PAGE} .mw-side-column .mw-side-block){transition:none}

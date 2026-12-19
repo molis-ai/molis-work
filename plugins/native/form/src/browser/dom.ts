@@ -6,17 +6,3 @@ export function make<K extends keyof HTMLElementTagNameMap>(tag: K, className?: 
 }
 
 export { textCell } from "@molis-ai/molis-work-plugin-sdk/browser";
-
-export const firstLine = (value: string | undefined, fallback = "") => {
-  const line = String(value || "").trim().split("\n")[0]!.trim();
-  return line || fallback;
-};
-
-/** Replays the arrival motion on a node that just appeared. */
-export const arrive = (node: HTMLElement | null) => {
-  if (!node) return node;
-  node.classList.remove("is-arriving");
-  void node.offsetWidth;
-  node.classList.add("is-arriving");
-  return node;
-};

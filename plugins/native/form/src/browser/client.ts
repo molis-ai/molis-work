@@ -9,7 +9,8 @@ import { clearCopyMark, fillOptions } from "./questions.js";
 import { formRequest } from "./request.js";
 import { importAnswers, submitPreview } from "./results.js";
 import { queueSave, rereadForm, save } from "./save.js";
-import { draftNote, setBusy, showFailure, showNote } from "./status.js";
+import { draftNote, showFailure, showNote } from "./status.js";
+import { inTurn } from "./turns.js";
 import { mountFormWorkbench } from "./workbench.js";
 import type { FormClientHost } from "./types.js";
 
@@ -23,7 +24,6 @@ const listen = (page: FormPage) => {
   const { bench } = page;
   bench.addEventListener("click", (event) => void onClick(page, event));
   bench.addEventListener("input", (event) => {
-    if (page.busy) return;
     const target = event.target as Element;
     if (target.closest("[data-form-pane=preview]")) { markAnswersChanged(page); return; }
     if (target.closest("[data-form-ai-prompt]")) return;
@@ -31,7 +31,6 @@ const listen = (page: FormPage) => {
     if (target.closest("[data-form-title], [data-form-description], [data-form-question]")) queueSave(page);
   });
   bench.addEventListener("change", (event) => {
-    if (page.busy) return;
     const target = event.target as HTMLSelectElement;
     if (target.closest("[data-form-pane=preview]")) { markAnswersChanged(page); return; }
     clearCopyMark(target.closest<HTMLElement>("[data-form-question]"));
@@ -51,8 +50,6 @@ const listen = (page: FormPage) => {
   const { host } = page, { signal } = host.scope;
   if (host.onRefresh) host.scope.own(host.onRefresh(event => refreshForm(page, event)));
   let selection: AbortController | undefined;
-  // Opening a selected form is a command like a row click: it holds the editor busy for its whole length.
-  let holding: AbortController | undefined;
   bench.addEventListener("molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ itemId?: string | null; panel?: string; intent?: string; quiet?: boolean }>).detail;
     if (!detail) return;
@@ -66,15 +63,9 @@ const listen = (page: FormPage) => {
     if (page.sel?.id === id && (!panel || page.tab === panel)) return;
     const mine = selection = new AbortController();
     const current = AbortSignal.any([signal, mine.signal]);
-    // A click command already running keeps its own hold.
-    if (!page.busy || holding) { holding = mine; setBusy(page, true); }
-    void selectForm(page, id, panel ?? "editor", current).catch((error: unknown) => {
+    void inTurn(page, async () => { if (!current.aborted) await selectForm(page, id, panel ?? "editor", current); }).catch((error: unknown) => {
       if (current.aborted) return;
       if (!(detail.quiet || detail.intent === "restore") || statusOf(error) !== 404) showFailure(page, error);
-    }).finally(() => {
-      if (holding !== mine) return;
-      holding = undefined;
-      if (!signal.aborted) setBusy(page, false);
     });
   }, { signal });
   // Before the bar moves this form, store the editor. Preview answers stay unsent. A failed save cancels the move.
@@ -105,7 +96,7 @@ export function formClient(host: FormClientHost): void {
   const request = formRequest(host);
   const page = formPage(host, request, bench);
   page.draft = formDraft({ host, request, readText: page.readText, ask: page.one("[data-form-draft-ask]")!, prompt: page.aiPrompt,
-    button: page.one<HTMLButtonElement>("[data-form-generate-ai]")!, form: () => page.sel, done: (record) => generated(page, record),
+    button: page.one<HTMLButtonElement>("[data-form-generate-ai]")!, form: () => page.sel, done: (record, prompt) => generated(page, record, prompt),
     note: (text, isError) => draftNote(page, text, isError), failure: (error, steps) => showFailure(page, error, { steps, scope: "draft" }),
     reread: () => rereadForm(page) });
   listen(page);

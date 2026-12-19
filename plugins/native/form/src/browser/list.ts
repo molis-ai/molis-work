@@ -4,11 +4,12 @@ import { DEFAULT_PAGE_SIZE } from "../pagination.js";
 import { pagePath, type DirectoryEntry } from "./directory.js";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FormRecord } from "../contract.js";
-import { arrive, firstLine, icon, make, textCell } from "./dom.js";
+import { icon, make, textCell } from "./dom.js";
 import { renderPreview } from "./fields.js";
 import { hasUnsaved, type FormList, type FormPage } from "./page.js";
 import { loadResults } from "./results.js";
 import { renderQuestions } from "./questions.js";
+import { watchSave } from "./save.js";
 import { paintStatus, publishContext, showNote } from "./status.js";
 
 const uiText = globalThis.t;
@@ -32,6 +33,7 @@ const listRow = (page: FormPage, record: DirectoryEntry) => {
   row.type = "button";
   row.className = "mw-stage-entry directory-list-row" + (sel?.id === record.id ? " is-selected" : "");
   row.dataset.formId = record.id;
+  if (record.status === "closed") row.dataset.dimmed = "";
   row.setAttribute("aria-selected", String(sel?.id === record.id));
   const leading = make("span", "mw-stage-leading");
   const displayTitle = record.title || uiText.text("form.untitled");
@@ -45,7 +47,7 @@ const listRow = (page: FormPage, record: DirectoryEntry) => {
   row.append(
     leading,
     textCell("plugin-stage-fact", uiText.text("form.list.question-count", { count: (record.questions || []).length })),
-    textCell("plugin-stage-meta", firstLine(record.description, formatDirectoryDate(record.updated_at, uiText))),
+    textCell("plugin-stage-meta", formatDirectoryDate(record.updated_at, uiText)),
     status,
     fixedCell(record),
   );
@@ -58,6 +60,8 @@ export const renderList = (page: FormPage) => {
   const top = page.list?.scrollTop || 0;
   if (page.empty) page.empty.hidden = page.directory.records.length > 0;
   page.one<HTMLButtonElement>("[data-form-more]")!.hidden = page.directory.next === null;
+  if (page.directory.records.some(record => record.fixed_ordinal)) page.rowsEl.dataset.hasFixed = "";
+  else delete page.rowsEl.dataset.hasFixed;
   page.rowsEl.replaceChildren();
   page.directory.records.forEach((record) => page.rowsEl.append(listRow(page, record)));
   if (page.list) page.list.scrollTop = top;
@@ -98,21 +102,24 @@ export const fillEditor = (page: FormPage, record: FormRecord) => {
   }
   page.sel = record;
   showNote(page, "", false);
-  const opening = page.workspace.hidden;
   page.bench.setAttribute("data-expanded", "true");
   page.workspace.hidden = false;
-  if (opening) arrive(page.workspace);
   page.titleEl.textContent = record.title || uiText.text("form.untitled");
+  watchSave(page);
   paintStatus(page, record);
   page.titleInput.value = record.title;
   page.descriptionInput.value = record.description || "";
+  window.molisFit?.(page.descriptionInput);
   renderQuestions(page, record.questions);
   renderPreview(page, record);
   markSelected(page, record.id);
+  page.draft?.resume();
 };
 
 export const closeEditor = (page: FormPage) => {
   resetEditing(page);
+  page.autosave?.dispose();
+  page.autosave = null;
   page.sel = null;
   page.bench.querySelector("[data-form-kept]")?.setAttribute("data-draft-kept", "");
   page.bench.setAttribute("data-expanded", "false");

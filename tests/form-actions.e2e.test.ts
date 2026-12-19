@@ -99,7 +99,12 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   const {command,sessionId,navigate,reloadPage,origin,projectId,homeDirectory}=browser;
   const read=()=>{const store=openFormStore(homeDirectory,projectId!);try{const forms=store.list();return {forms,submissions:forms[0]?store.listSubmissions(forms[0].id):[]};}finally{store.close();}};
   const idle=()=>waitFor("document.querySelector('[data-form=workbench]').getAttribute('aria-busy') === 'false'");
-  const saved=()=>waitFor("['已保存','已发布'].includes(document.querySelector('[data-form-editor-status]').textContent)");
+  // At rest the save line is empty; 「已保存」 stands for a moment after a save.
+  const saved=()=>waitFor("['saved',undefined].includes(document.querySelector('[data-form-editor-status]').dataset.mwState)");
+  const moreClick=async(selector:string)=>{
+    if(!await evaluate("document.querySelector('[data-form-stage-workspace] .plugin-stage-more').open"))await click('[data-form-stage-workspace] .plugin-stage-more > summary');
+    await click(selector);
+  };
   const input=async(selector:string,value:string)=>evaluate(`(()=>{const node=document.querySelector(${JSON.stringify(selector)});node.value=${JSON.stringify(value)};node.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   const open=async()=>{
     await browser.waitFor(`document.querySelector('[data-work-surface-open="${FORM_PLUGIN_ID}"]')`);
@@ -217,10 +222,6 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   assert.equal(await evaluate("document.querySelector('[data-question-copy]')"),null);
   assert.deepEqual(read().forms[0]!.questions.filter(q=>q.copy_of).length,0);
   assert.equal(read().forms[0]!.questions[1]!.title,'两处合在一起');
-  const moreClick = async (selector: string) => {
-    if (!await evaluate("document.querySelector('[data-form-stage-workspace] .plugin-stage-more').open")) await click('[data-form-stage-workspace] .plugin-stage-more > summary');
-    await click(selector);
-  };
   // Only the title changed elsewhere: the answers still fit the questions, so the submission lands on the form as it is now and records
   // those questions (decision 70: no single-machine version check, specs/slimming-and-unified-permissions §5.9 item 52).
   // The merged question the person retitled above is a second required text question: it is answered too.
@@ -251,7 +252,7 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   const db=openPartitionLibraryDatabase(homeDirectory,projectId!, FORM_PLUGIN_ID);
   try{
     db.exec("CREATE TRIGGER fail_form_ui BEFORE INSERT ON molis_fixed_versions BEGIN SELECT RAISE(ABORT, 'fixture association failed'); END");
-    await click('[data-form-artifact-bar]');await idle();assert.deepEqual(fixedVersions(homeDirectory, projectId!, id), []);
+    await moreClick('[data-form-artifact-bar]');await idle();assert.deepEqual(fixedVersions(homeDirectory, projectId!, id), []);
     db.exec('DROP TRIGGER fail_form_ui');
     // An answer keeps the questions as they were: one removed from the form since still shows under its own title.
     db.prepare('INSERT INTO submissions (id,form_id,answers_json,submitted_at,form_version,questions_json,source) VALUES (?,?,?,?,?,?,?)').run('old-answer',id,
@@ -263,7 +264,7 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   assert.ok(error, 'the editor shows the fixed-version failure');
   await input('[data-form-description]','发布后继续编辑');await saved();await screenshot('recovery');
   assert.equal(await evaluate(failedPinNote),error);
-  await click('[data-form-artifact-bar]');await idle();
+  await moreClick('[data-form-artifact-bar]');await idle();
   assert.deepEqual(fixedVersions(homeDirectory, projectId!, id).map(row => row.ordinal), [1]);
   assert.equal(await evaluate("document.querySelector('[data-form-note]').hidden"),true, 'a successful fixed version clears its own failure');
   assert.equal(read().forms[0]!.description,'发布后继续编辑');assert.equal(read().forms[0]!.share_id,share);
@@ -321,6 +322,7 @@ test("BSH-01 Form reads its only fixed version after losing the committed HTTP r
   };
   const form = read();
   const versions = () => fixedVersions(homeDirectory, projectId, form.id);
+  const pin = async () => { await click('[data-form-stage-workspace] .plugin-stage-more > summary'); await click('[data-form-artifact-bar]'); };
   assert.deepEqual(versions(), []);
 
   // Let the real HTTP request finish and discard its successful response before Form consumes it.
@@ -343,7 +345,7 @@ test("BSH-01 Form reads its only fixed version after losing the committed HTTP r
     }, original);
   })()`);
 
-  await click('[data-form-artifact-bar]');
+  await pin();
   await idle();
   assert.match(await evaluate<string>("document.querySelector('[data-form-note].is-error:not([hidden])')?.textContent"), /fixed-version response lost/u);
   const stored = versions();
@@ -352,7 +354,7 @@ test("BSH-01 Form reads its only fixed version after losing the committed HTTP r
   assert.ok(isUuid(version_uuid));
   assert.deepEqual(await evaluate("window.observedPin"), { posts: 1, committed: { version_uuid }, reread: 1 });
   assert.deepEqual(read(), form);
-  await click('[data-form-artifact-bar]');
+  await pin();
   await idle();
   assert.equal(await evaluate("document.querySelector('[data-form-note]').hidden"), true);
   assert.deepEqual(versions(), stored);
@@ -426,4 +428,131 @@ test("Form keeps the answer on a refused card in the current language until the 
     await waitFor("document.querySelector('[data-question-title]')?.value === 'New connection'");
     assert.equal(generation, 3);
   }
+});
+
+test("91B-3 Form: the results keep the editor's column, the page stays open to typing, a failed save is retried in place and unsent answers are asked about", { timeout: 100_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["form"] });
+  if (!browser?.projectId) return;
+  const { origin, projectId, sessionId, command, navigate, web } = browser;
+  const forms = `/projects/${projectId}/api/plugins/${FORM_PLUGIN_ID}/forms`;
+  const { form } = await web.post<{ form: { id: string } }>(forms, { title: "Shop" });
+  const options = (...labels: string[]) => labels.map(label => ({ label }));
+  await web.post(`${forms}/${form.id}`, { questions: [
+    { id: "when", type: "singleChoice", title: "When?", options: options("Morning", "Evening") },
+    { id: "what", type: "multiChoice", title: "What?", options: options("Window", "Seats") }] });
+  await web.post(`${forms}/${form.id}/publish`, {});
+  for (let i = 0; i < 5; i++) await web.post(`${forms}/${form.id}/submit`, { answers: { when: i < 3 ? "Morning" : "Evening", what: i < 3 ? "Window\nSeats" : "Seats" }, request_id: crypto.randomUUID() });
+  const { waitFor, click, evaluate, frameCommand } = await pluginFrameBrowser(t, browser, FORM_PLUGIN_ID);
+  const status = "document.querySelector('[data-form-editor-status]')";
+  const left = "Math.round(document.querySelector('.form-workspace:not([hidden]) > *').getBoundingClientRect().left)";
+  const escape = async () => { for (const type of ["rawKeyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId); };
+  await browser.setViewport(1440, 900);
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${FORM_PLUGIN_ID}`)}` }, sessionId));
+  await click(`[data-form-id="${form.id}"]`);
+  await waitFor("document.querySelector('[data-form-title]').checkVisibility()");
+  assert.equal(await evaluate(status + ".textContent"), "", "a form at rest says nothing about saving");
+  const editorLeft = await evaluate<number>(left);
+
+  // UXP-24: shares of everyone who answered, in the one column the editor uses.
+  await click("[data-form-tab=results]");
+  await waitFor("document.querySelectorAll('.form-stat').length === 2");
+  assert.equal(await evaluate(left), editorLeft);
+  assert.ok(await evaluate<number>("document.querySelector('.mw-share__bar').getBoundingClientRect().width") > 600);
+  const rows = (selector: string) => evaluate<string[]>(`[...document.querySelectorAll('${selector}')].map(row => row.innerText.replace(/\\s+/g, ' ').trim())`);
+  assert.deepEqual(await rows(".mw-share__rows li"), ["Morning 3 people 60%", "Evening 2 people 40%"]);
+  assert.deepEqual(await rows(".form-bars__rows li"), ["Window 3 people 60%", "Seats 5 people 100%"], "several answers a person: each option is of everyone, so they pass 100% together");
+
+  // A request that is still out holds nothing else up: what is typed meanwhile is stored.
+  await click("[data-form-tab=editor]");
+  await evaluate(`(() => { const original = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const path = new URL(url, 'http://plugin.invalid').pathname;
+      if (window.failSaves && init?.method === 'POST' && path.endsWith('/forms/${form.id}')) throw Object.assign(new Error('fixture save failed'), { code: 'fixture.failed' });
+      const answer = await original(url, init);
+      if (path.endsWith('/close')) await new Promise(resolve => { window.releaseClose = resolve; });
+      return answer;
+    }, original); })()`);
+  await click("[data-form-stage-workspace] .plugin-stage-more > summary");
+  await click("[data-form-close]");
+  await waitFor("typeof window.releaseClose === 'function'");
+  assert.equal(await evaluate("document.querySelector('[data-form-stage-workspace]').inert"), false);
+  await click("[data-form-description]");
+  await frameCommand("Input.insertText", { text: "Two minutes" });
+  await waitFor(status + ".dataset.mwState === 'saved'");
+  await evaluate("window.releaseClose()");
+  await waitFor("document.querySelector('[data-form=workbench]').getAttribute('aria-busy') === 'false'");
+  assert.equal(await evaluate("document.querySelector('[data-form-description]').value"), "Two minutes");
+  const stored = () => web.get<{ form: { description: string; status: string } }>(`${forms}/${form.id}`).then(answer => [answer.form.description, answer.form.status]);
+  assert.deepEqual(await stored(), ["Two minutes", "closed"]);
+
+  // A save that failed says so beside the title and goes again from there; the words stay in the field.
+  await evaluate("window.failSaves = true");
+  await click("[data-form-description]");
+  await frameCommand("Input.insertText", { text: " at most" });
+  await waitFor(status + ".dataset.mwState === 'failed'");
+  const typed = await evaluate<string>("document.querySelector('[data-form-description]').value");
+  await evaluate("window.failSaves = false");
+  await click("[data-form-retry-save]");
+  await waitFor(status + ".dataset.mwState === 'saved'");
+  assert.equal(await evaluate("document.querySelector('[data-form-note]').hidden"), true);
+  assert.deepEqual(await stored(), [typed, "closed"]);
+
+  // The fill page is left at once while it is empty, and asks while it holds answers nobody sent.
+  await click("[data-form-publish]");
+  await waitFor("document.querySelector('[data-form-fill]').checkVisibility()");
+  const fill = "document.querySelector('.form-fill-page')";
+  await click("[data-form-fill]");
+  await waitFor(fill + "?.open");
+  await escape();
+  await waitFor("!" + fill);
+  await click("[data-form-fill]");
+  await waitFor(fill + "?.open");
+  await click(".form-fill-page input[type=radio]");
+  await escape();
+  const asking = "[...document.querySelectorAll('dialog[open]:not(.form-fill-page)')].some(box => box.innerText.includes('submitted'))";
+  await waitFor(asking);
+  await escape();
+  await waitFor("!" + asking);
+  assert.equal(await evaluate(fill + ".querySelector('input:checked')?.value"), "Morning", "staying keeps the answer");
+
+  // Beside another page the bar is two lines and nothing runs out of it.
+  await evaluate(fill + ".querySelector('input:checked').checked = false");
+  await escape();
+  await waitFor("!" + fill);
+  await browser.setViewport(600, 860);
+  const bar = await evaluate<{ rows: number; over: number }>(`(() => { const bar = document.querySelector('[data-form-stage-workspace] > .plugin-stage-detail-bar');
+    return { rows: new Set([...bar.children].filter(node => node.offsetWidth).map(node => Math.round((node.offsetTop + node.offsetHeight / 2) / 20))).size, over: bar.scrollWidth - bar.clientWidth }; })()`);
+  assert.ok(bar.rows <= 2 && bar.over <= 0, JSON.stringify(bar));
+});
+
+test("91B-3 Form: the form can be left while the model writes; its questions wait there and nothing lands on another form", { timeout: 90_000 }, async t => {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const browser = await openGoalBrowser(t, "user", undefined, async () => {
+    await held;
+    return JSON.stringify({ status: "needs_input", questions: [{ prompt: "Who will answer?", options: [{ label: "Visitors" }, { label: "Members" }] }] });
+  }, undefined, undefined, { chrome, projectPlugins: ["form"] });
+  if (!browser?.projectId) return;
+  const { origin, projectId, sessionId, command, navigate, web } = browser;
+  const create = (title: string) => web.post<{ form: { id: string } }>(`/projects/${projectId}/api/plugins/${FORM_PLUGIN_ID}/forms`, { title }).then(answer => answer.form.id);
+  const asked = await create("Asked"), other = await create("Other");
+  const { waitFor, click, evaluate, frameCommand } = await pluginFrameBrowser(t, browser, FORM_PLUGIN_ID);
+  const open = async (id: string, title: string) => { await click(`[data-form-id="${id}"]`); await waitFor(`document.querySelector('[data-form-title]').checkVisibility() && document.querySelector('[data-form-title]').value === '${title}'`); };
+  const card = "document.querySelector('[data-form-draft-ask]:not([hidden]) [data-ix-question]')";
+  await browser.setViewport(1440, 900);
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${FORM_PLUGIN_ID}`)}` }, sessionId));
+  await open(asked, "Asked");
+  await waitFor("!document.querySelector('[data-form-generate-ai]').disabled");
+  await click("[data-form-ai-prompt]");
+  await frameCommand("Input.insertText", { text: "A short survey" });
+  await click("[data-form-generate-ai]");
+  await waitFor("document.querySelector('[data-form-generate-ai]').disabled");
+  await click("[data-form-back]");
+  await open(other, "Other");
+  release();
+  await browser.waitFor("[...document.querySelectorAll('.mw-toast, [data-toast]')].some(toast => toast.textContent.includes('Asked'))");
+  assert.equal(await evaluate(card), null, "the questions are not shown on the form now open");
+  await click("[data-form-back]");
+  await open(asked, "Asked");
+  await waitFor(card);
 });

@@ -1,12 +1,13 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { answerColumn, DEFAULT_PAGE_SIZE, type ResultAnalysis } from "../pagination.js";
 import { pagePath } from "./directory.js";
-import { listArg, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, listArg, renderShareBar } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FormQuestion, FormSubmissionRecord } from "../contract.js";
 import { make } from "./dom.js";
 import { collectAnswers, missingRequired, questionsDiffer } from "./fields.js";
 import type { FormAnswer, FormPage } from "./page.js";
-import { setBusy, setTab, showFailure, showNote } from "./status.js";
+import { setTab, showFailure, showNote } from "./status.js";
+import { inTurn, pressing } from "./turns.js";
 import type { Translate } from "./types.js";
 
 const uiText = globalThis.t;
@@ -19,41 +20,66 @@ type Imported = { imported: number; skipped: number; rejected: Array<{ name: str
 const sourceLabel = (_L: Translate, source: string) => source === "preview" ? uiText.text("form.try.label") : source === "fill" ? uiText.text("form.source.fill") : source === "file" ? uiText.text("form.source.file")
   : source === "agent" ? uiText.text("form.source.agent") : source === "mcp" ? uiText.text("form.source.mcp") : source === "workflow" ? uiText.text("form.source.workflow") : source === "plugin" ? uiText.text("form.source.plugin") : source;
 
-/** One question's counts for choices and ratings (with the average), or its recent answers for text. */
 type ResultQuestion = Pick<FormQuestion, "id" | "title" | "type" | "options">;
+interface Tally { readonly label: string; readonly count: number }
+
+const people = (count: number) => uiText.text("form.result.people", { count });
+const shareText = (share: number) => globalThis.format.number(share, "percent");
+
+/** How many chose each option, in the form's order; an option since renamed or removed keeps the answers it was given, after the others. */
+const tallies = (question: ResultQuestion, groups: Statistics["answers"]): Tally[] => {
+  const counts = new Map<string, number>();
+  const labels = question.type === "rating" ? ["5", "4", "3", "2", "1"] : (question.options || []).map((option) => option.label);
+  labels.forEach((label) => counts.set(label, 0));
+  for (const { value, count } of groups) {
+    for (const label of question.type === "multiChoice" ? value.split("\n") : [value]) counts.set(label, (counts.get(label) || 0) + count);
+  }
+  return [...counts].map(([label, count]) => ({ label: question.type === "rating" ? uiText.text("form.result.score", { score: label }) : label, count }));
+};
+
+/** One bar to an option, each on the same scale of everyone who answered: several can apply to one person, so they do not add up to a whole. */
+const optionBars = (caption: string, total: string, rows: readonly Tally[], answered: number) => {
+  const figure = make("figure", "mw-chart form-bars");
+  const list = make("ul", "form-bars__rows");
+  for (const { label, count } of rows) {
+    const row = document.createElement("li"), track = make("span", "form-bars__track"), fill = document.createElement("i");
+    fill.style.inlineSize = (count / answered) * 100 + "%";
+    track.append(fill);
+    row.append(make("span", "form-bars__name", label), track, make("span", "mw-num", people(count)), make("strong", "mw-num", shareText(count / answered)));
+    list.append(row);
+  }
+  figure.append(make("figcaption", "", caption), make("p", "mw-share__total", total), list);
+  return figure;
+};
+
+/** One question's answers: how many chose each option and what share that is, the average of a rating, or the latest words for a text. */
 const questionStat = (question: ResultQuestion, index: number, groups: Statistics["answers"], texts: string[]) => {
   const card = make("article", "form-stat");
-  const head = make("strong", "", (index + 1) + ". " + (question.title || uiText.text("form.result.untitled-question")));
-  card.append(head);
+  const caption = (index + 1) + ". " + (question.title || uiText.text("form.result.untitled-question"));
   const answered = groups.reduce((sum, group) => sum + group.count, 0);
-  const meta = make("small", "", uiText.text("form.result.answered", { count: answered }));
-  card.append(meta);
-  if (["singleChoice", "multiChoice", "dropdown", "rating"].includes(question.type)) {
-    const counts = new Map<string, number>();
-    const labels = question.type === "rating" ? ["5", "4", "3", "2", "1"] : (question.options || []).map((option) => option.label);
-    labels.forEach((label) => counts.set(label, 0));
-    for (const { value, count } of groups) {
-      for (const label of question.type === "multiChoice" ? value.split("\n") : [value]) counts.set(label, (counts.get(label) || 0) + count);
+  const total = uiText.text("form.result.answered", { count: answered });
+  const choices = ["singleChoice", "multiChoice", "dropdown", "rating"].includes(question.type);
+  if (!answered || !choices) {
+    card.append(make("strong", "", caption), make("p", "mw-share__total", total));
+    if (answered) {
+      const list = make("ul", "form-stat-texts");
+      for (const text of texts) list.append(make("li", "", text));
+      card.append(list);
     }
-    const bars = make("div", "form-stat-bars");
-    counts.forEach((count, label) => {
-      const row = document.createElement("div");
-      const name = make("span", "", question.type === "rating" ? uiText.text("form.result.score", { score: label }) : label);
-      const track = make("span", "form-stat-track");
-      const fill = document.createElement("i"); fill.style.width = (answered ? Math.round(count / answered * 100) : 0) + "%"; track.append(fill);
-      const value = make("span", "form-stat-count"); value.textContent = String(count);
-      row.append(name, track, value); bars.append(row);
-    });
-    card.append(bars);
-    if (question.type === "rating" && answered) {
-      const average = groups.reduce((sum, { value, count }) => sum + Number(value) * count, 0) / answered;
-      meta.textContent += " · " + uiText.text("form.result.average", { score: average.toFixed(1) });
-    }
-  } else if (answered) {
-    const list = make("ul", "form-stat-texts");
-    for (const text of texts) list.append(make("li", "", text));
-    card.append(list);
+    return card;
   }
+  const rows = tallies(question, groups);
+  // One answer a person and few enough options to tell apart: parts of one whole. Otherwise each option is measured on its own.
+  if ((question.type === "singleChoice" || question.type === "dropdown") && rows.length <= 5) {
+    const template = document.createElement("template");
+    template.innerHTML = renderShareBar({ caption, total,
+      parts: rows.map(({ label, count }) => ({ name: label, value: people(count), share: count / answered, shareLabel: shareText(count / answered) })) });
+    card.append(template.content);
+    return card;
+  }
+  const average = groups.reduce((sum, { value, count }) => sum + Number(value) * count, 0) / answered;
+  card.append(optionBars(caption, question.type === "multiChoice" ? uiText.text("form.result.answered-multi", { count: answered })
+    : question.type === "rating" ? total + " · " + uiText.text("form.result.average", { score: average.toFixed(1) }) : total, rows, answered));
   return card;
 };
 
@@ -123,6 +149,9 @@ export const loadResults = (page: FormPage, more = false, signal = page.host.sco
     page.resultCursor = payload.next_cursor;
     const top = page.workspace.scrollTop, count = payload.analysis.submission_count;
     page.summaryEl.textContent = count ? uiText.text("form.result.count", { count }) : uiText.text("form.result.none");
+    page.one("[data-form-result-empty]")!.hidden = count > 0;
+    page.one("[data-form-result-each]")!.hidden = count === 0;
+    page.bench.querySelectorAll<HTMLElement>("[data-form-export-csv], [data-form-to-dataset]").forEach(button => { button.hidden = count === 0; });
     const cards = document.createDocumentFragment();
     page.submissions.forEach((row, index) => cards.append(submissionCard(page.readText, row, index)));
     page.resultListEl.replaceChildren(cards);
@@ -135,10 +164,9 @@ export const loadResults = (page: FormPage, more = false, signal = page.host.sco
 };
 
 /** The preview's 提交: a trial answer, sent once per distinct set of answers. */
-export const submitPreview = async (page: FormPage) => {
+export const submitPreview = (page: FormPage) => pressing(page.previewForm.querySelector<HTMLButtonElement>("[data-form-submit]"), () => inTurn(page, async () => {
   const { sel } = page;
-  if (!sel || page.busy) return;
-  setBusy(page, true);
+  if (!sel) return;
   try {
     const answers = collectAnswers(page.previewEl);
     if (missingRequired(page.previewQuestions, answers)) { showNote(page, uiText.text("form.fill.missing-required"), true, "required"); return; }
@@ -157,15 +185,14 @@ export const submitPreview = async (page: FormPage) => {
       ? await page.request<FormAnswer>("GET", "/" + encodeURIComponent(sel.id)).then(answer => answer.form.questions || [], () => null) : null;
     if (now && questionsDiffer(page.previewQuestions, now)) showNote(page, uiText.text("form.preview.questions-changed"), true);
     else showFailure(page, error, { fallback: uiText.text("form.fill.failed") });
-  } finally { setBusy(page, false); }
-};
+  }
+}));
 
 /** Answer files picked in 「导入答卷」: what was taken, skipped as already in, or refused, said in one note. */
-export const importAnswers = async (page: FormPage, input: HTMLInputElement) => {
+export const importAnswers = (page: FormPage, input: HTMLInputElement) => pressing(page.one<HTMLButtonElement>("[data-form-import]"), () => inTurn(page, async () => {
   const { sel } = page;
   const files = [...input.files || []];
   if (!files.length || !sel) return;
-  setBusy(page, true);
   try {
     const contents = await Promise.all(files.map(async (file) => ({ name: file.name, content: await file.text() })));
     const result = await page.request<Imported>("POST", "/" + encodeURIComponent(sel.id) + "/answers", { files: contents });
@@ -182,5 +209,5 @@ export const importAnswers = async (page: FormPage, input: HTMLInputElement) => 
     const tooLarge = (error as { code?: unknown }).code === "actions.input_too_large";
     if (tooLarge) showNote(page, uiText.text("form.import.too-large"), true);
     else showFailure(page, error, { fallback: uiText.text("form.import.failed") });
-  } finally { setBusy(page, false); input.value = ""; }
-};
+  } finally { input.value = ""; }
+}));

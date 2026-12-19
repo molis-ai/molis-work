@@ -41,15 +41,15 @@ export function formFillPageHtml(form: FormRecord, locale?: string): string {
 ${NO_FAVICON_LINK}
 <title>${esc(displayTitle)}</title>
 <style>
-:root{color-scheme:light dark;--ink:#222326;--muted:#6b6f76;--line:#d9dce1;--paper:#fff;--page:#f3f4f5;--accent:#5e6ad2}
-@media (prefers-color-scheme:dark){:root{--ink:#f2f3f5;--muted:#9a9ea6;--line:#34363c;--paper:#18191b;--page:#0f1011;--accent:#8b93f1}}
+:root{color-scheme:light dark;--ink:#1d1e22;--muted:#63666e;--line:#d9dce1;--paper:#fff;--page:#f6f6f7;--action:#1d1e22;--action-ink:#fff;--red:#b3362b}
+@media (prefers-color-scheme:dark){:root{--ink:#f2f3f5;--muted:#9a9ea6;--line:#34363c;--paper:#1b1c20;--page:#0f1012;--action:#f2f3f5;--action-ink:#1b1c20;--red:#f08a80}}
 *{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Hiragino Sans","PingFang SC","Yu Gothic UI","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif}
 :lang(ja) body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo","Noto Sans JP",system-ui,sans-serif}
 main{max-width:640px;margin:32px auto;padding:0 16px}.sheet{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:28px}
 h1{font-size:22px;margin:0 0 6px}.lede,.hint{color:var(--muted);margin:0 0 18px}.q{margin:0 0 20px}.q>:first-child{display:block;font-weight:600;margin-bottom:8px}h1,.lede,.q>:first-child,.opts label{overflow-wrap:anywhere;min-width:0}
 .opts{display:grid;gap:6px}.opts label{display:flex;gap:8px;align-items:center}input[type=text],input[type=date],select,textarea{width:100%;font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
-.rating{display:flex;gap:14px}.req{color:#c0392b}button{font:inherit;border:0;border-radius:8px;padding:10px 18px;background:var(--accent);color:#fff;cursor:pointer}
-.error{color:#c0392b;min-height:1.4em}.done{display:none}.done.on{display:block}.foot{margin-top:16px;font-size:12px;color:var(--muted)}
+.opts input{accent-color:var(--action)}.rating{display:flex;gap:14px}.req{color:var(--red)}button{font:inherit;border:0;border-radius:8px;padding:10px 18px;background:var(--action);color:var(--action-ink);cursor:pointer}:is(button,input,select):focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.error{color:var(--red);min-height:1.4em}.done{display:none}.done.on{display:block}.foot{margin-top:16px;font-size:12px;color:var(--muted)}
 </style></head>
 <body><main><div class="sheet"><form id="f" novalidate><h1 id="t"></h1><p class="lede" id="d"></p><div id="qs"></div><p class="error" id="e" role="alert"></p><button type="submit" id="go">${esc(words.go)}</button>
 <p class="hint" id="h">${esc(words.h)}</p></form>

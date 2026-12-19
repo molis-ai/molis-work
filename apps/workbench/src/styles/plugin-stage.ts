@@ -114,6 +114,8 @@ ${STAGE_DETAIL_BAR_STYLES}  .artifact-detail > .plugin-stage-detail-bar { border
   .plugin-stage-more-actions {
     position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; display: grid; min-width: 160px; max-height: min(300px, 60dvh); overflow: auto; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper);
     > .mw-btn { width: 100%; justify-content: flex-start; margin: 0; min-height: 34px; }
+    /* Choices in a menu: the menu has the edge, its items have none of their own. */
+    > .mw-btn:is(.mw-btn--ghost, .mw-btn--secondary) { border-color: transparent; box-shadow: none; }
   }
   @media(max-width: 600px) {
     .plugin-stage-list .mw-empty { padding-top: 24px; }
@@ -225,6 +227,8 @@ ${STAGE_DETAIL_BAR_STYLES}  .mw-reference-detail { position: relative; }
   .plugin-stage-more-actions {
     position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; display: grid; min-width: 160px; max-height: min(300px, 60dvh); overflow: auto; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper);
     > .mw-btn { width: 100%; justify-content: flex-start; margin: 0; min-height: 34px; }
+    /* Choices in a menu: the menu has the edge, its items have none of their own. */
+    > .mw-btn:is(.mw-btn--ghost, .mw-btn--secondary) { border-color: transparent; box-shadow: none; }
   }
   @media (max-width: 600px) {
     .plugin-stage-list .mw-empty { padding-top: 24px; }

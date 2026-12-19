@@ -25,7 +25,6 @@ import {
   renderMolisWorkWeb,
   renderMolisWorkWorkbenchClientScript,
   renderMolisWorkWorkbenchStylesheet,
-  renderMolisWorkWorkbenchWithPluginStylesheets,
   type MolisWorkWebView,
 } from "./workbench-renderer-fixture.js";
 import { BUILTIN_PLUGIN_IDS, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
@@ -102,7 +101,6 @@ test("工作台提供三个创作插件入口与共用样式", () => {
   assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("dataset")}"`));
   assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("ppt")}"`));
   assert.match(html, /data-project-id="project-creative-tools"/);
-  assert.match(renderMolisWorkWorkbenchWithPluginStylesheets(), /--tab-tone: var\(--ink-soft\)/);
   // A form pane arrives with the product's one rise on the state clock; the plugin writes no keyframes of its own.
   assert.match(renderMolisWorkWorkbenchStylesheet(), /@keyframes craft-rise \{/);
   assert.match(FORM_STYLES, /\[data-form-pane\]:not\(\[hidden\]\) \{ animation: craft-rise var\(--dur-move\)/);
@@ -122,7 +120,6 @@ test("工作台客户端脚本在挂上三个创作插件后仍能解析", () =>
   assert.match(bundle, /form\.fill\.missing-required/);
   assert.match(bundle, /form\.result\.loading/);
   assert.match(bundle, /mw-stage-entry directory-list-row/);
-  assert.match(bundle, /is-arriving/);
 });
 
 test("Dataset：画出来又删掉的行丢掉，没画出来的行（筛掉的、长表还没画到的）原样留下", () => {

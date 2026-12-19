@@ -4,6 +4,7 @@ import type { FormSubmissionRecord } from "../contract.js";
 import { Directory } from "./directory.js";
 import type { FormQuestion, FormRecord } from "../contract.js";
 import type { formDraft } from "./draft.js";
+import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { FormClientHost, FormFailure, FormRequest, Translate } from "./types.js";
 
 const uiText = globalThis.t;
@@ -46,7 +47,11 @@ export interface FormPage {
   savePromise: Promise<FormRecord | null> | null;
   saveError: FormFailure | null;
   editorSeq: number;
-  busy: boolean;
+  /** The save line beside the title (`window.molisAutosave`), for the open form. */
+  autosave: AutosaveController | null;
+  /** How many pieces of work are out (`aria-busy`), and the last of those that run in turn (turns.ts). */
+  working: number;
+  turn: Promise<void> | null;
   aiAvailable: boolean;
   aiUnavailableReason: string;
   previewQuestions: readonly FormQuestion[];
@@ -91,7 +96,7 @@ export function formPage(host: FormClientHost, request: FormRequest, bench: HTML
     importInput: one<HTMLInputElement>("[data-form-import-files]"),
     confirmDialog: one<HTMLDialogElement>("[data-form-confirm]"),
     directory: new Directory(), sel: null, tab: "editor", saveTimer: undefined, editRev: 0, savedRevision: 0, savePromise: null, saveError: null, editorSeq: 0,
-    busy: false, aiAvailable: false, aiUnavailableReason: "", previewQuestions: [], dirty: false,
+    autosave: null, working: 0, turn: null, aiAvailable: false, aiUnavailableReason: "", previewQuestions: [], dirty: false,
     submitCall: null, noteScope: "", resultsSeq: 0, resultRead: Promise.resolve(), resultCursor: null, resultDepth: DEFAULT_PAGE_SIZE, submissions: [], draft: null,
   };
 }

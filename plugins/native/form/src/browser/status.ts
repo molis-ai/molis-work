@@ -1,8 +1,9 @@
-import type { FormRecord, FormStatus } from "../contract.js";
+import type { FormRecord } from "../contract.js";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { AutosaveState } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import { make } from "./dom.js";
 import { type FormPage, hasUnsaved } from "./page.js";
 import type { UiFailureSteps } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { Translate } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -50,12 +51,18 @@ export const publishContext = (page: FormPage) => {
   page.bench.setAttribute("data-assistant-context", JSON.stringify(context));
 };
 
-const collectWord = (_L: Translate, status: FormStatus) => status === "published" ? uiText.text("form.collect.on") : status === "closed" ? uiText.text("form.collect.stopped") : uiText.text("form.collect.off");
 const paintCollect = (page: FormPage, record: FormRecord) => {
-  const { readText, one } = page;
+  const { one } = page;
   const collecting = record.status === "published";
   const state = one("[data-form-collect-state]");
-  if (state) { state.dataset.mwState = collecting ? "running" : record.status === "closed" ? "stopped" : "idle"; state.textContent = collectWord(readText, record.status); state.className = "form-collect-state mw-status mw-status--" + (collecting ? "done" : "quiet"); }
+  if (state) {
+    // Not collecting yet is what 「开始收集」 already says.
+    state.hidden = record.status === "draft";
+    state.dataset.mwState = collecting ? "running" : "stopped";
+    state.className = "form-collect-state mw-status mw-status--plain mw-status--" + (collecting ? "progress" : "quiet");
+    state.textContent = collecting ? uiText.text("form.list.collecting") : uiText.text("form.collect.stopped");
+    state.title = collecting ? uiText.text("form.collect.on") : "";
+  }
   const start = one("[data-form-publish]");
   if (start) { start.hidden = collecting; start.textContent = record.status === "closed" ? uiText.text("form.collect.restart") : uiText.text("form.collect.start"); }
   const fill = one("[data-form-fill]");
@@ -64,31 +71,38 @@ const paintCollect = (page: FormPage, record: FormRecord) => {
   if (close) close.hidden = !collecting;
 };
 
+/** Collecting, and what a reload or the Assistant is told about unsaved edits. The save line paints itself (`paintSave`). */
 export const paintStatus = (page: FormPage, record: FormRecord) => {
-  const { statusEl, saveError, savePromise, busy } = page;
   const kept = page.bench.querySelector("[data-form-kept]");
   if (kept) {
-    if (saveError) kept.removeAttribute("data-draft-kept");
+    if (page.saveError) kept.removeAttribute("data-draft-kept");
     else kept.setAttribute("data-draft-kept", "");
   }
-  const unsaved = page.editRev > page.savedRevision;
-  statusEl.className = "mw-status mw-status--" + (saveError ? "blocked" : "quiet"); statusEl.dataset.mwState = saveError ? "failed" : savePromise ? "saving" : unsaved ? "unsaved" : busy ? "running" : "saved";
-  statusEl.textContent = saveError ? uiText.text("form.save.failed") : savePromise ? uiText.text("form.save.saving") : unsaved ? uiText.text("form.save.unsaved") : busy ? uiText.text("form.save.busy") : uiText.text("form.save.saved");
   paintCollect(page, record);
   if (page.sel && page.sel.id === record.id) publishContext(page);
 };
 
-export const setBusy = (page: FormPage, value: boolean) => {
-  page.busy = value;
-  // Keep confirmation dialogs usable while preventing competing editor commands.
-  page.workspace.inert = value;
-  if (page.list) page.list.inert = value;
-  page.bench.setAttribute("aria-busy", String(value));
-  if (page.sel) paintStatus(page, page.sel);
+/**
+ * The save line beside the title, in the platform's five states: nothing at rest, then unsaved, saving (past 250ms), saved (for a
+ * moment), or failed with a way to try again in place. Why it failed is on the note line.
+ */
+export const paintSave = (page: FormPage, state: AutosaveState) => {
+  const { statusEl } = page;
+  statusEl.className = "mw-status mw-status--plain mw-status--" + (state === "error" ? "blocked" : "quiet");
+  if (state === "idle") { statusEl.removeAttribute("data-mw-state"); statusEl.replaceChildren(); return; }
+  statusEl.dataset.mwState = state === "error" ? "failed" : state === "dirty" ? "unsaved" : state;
+  statusEl.textContent = state === "error" ? uiText.text("form.save.failed") : state === "saving" ? uiText.text("form.save.saving")
+    : state === "dirty" ? uiText.text("form.save.unsaved") : uiText.text("form.save.saved");
+  if (state !== "error") return;
+  const retry = make("button", "mw-btn mw-btn--link", uiText.text("form.save.retry"));
+  retry.type = "button";
+  retry.dataset.formRetrySave = "";
+  statusEl.append(retry);
 };
 
 /** The page's confirmation dialog, through the shared box; resolves true only for its OK button (and, with `run`, once that succeeded). */
 export const ask = (page: FormPage, message: string, okLabel: string, run?: () => Promise<unknown>) => {
+  // Every question this page asks here is about losing something, so its answer is always the danger button.
   const dialog = page.confirmDialog;
   if (!dialog) return Promise.resolve(false);
   const ok = dialog.querySelector<HTMLElement>("[data-confirm-ok]")!;

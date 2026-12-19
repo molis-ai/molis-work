@@ -749,7 +749,7 @@ Manifest 顶层不写 `kind`。提供代码入口的插件用代码包，声明�
 
 `plugin pack` 优先打包根目录中的 `index.mjs`、`client.mjs`。某个入口不存在时，分别查找 `src/index.ts`、`src/client.ts`。`client.css` 放在项目根目录，按原样打包；空文件或不是 UTF-8 的会被拒绝并指名。
 
-页面的三样都从插件安装的包供给，预装的与本人装的一样：页面 `/plugins/<UUID>`（带安装实例的投影），脚本和样式在 `/plugins/<UUID>/client.mjs`、`client.css`，地址带文件的摘要和本机 Host 的钥匙，只答页面框自己的加载（`Origin: null`）。样式里的 `url()`、`@import` 和字体只能取 Host 自己的 `/assets/` 资源和这份 `client.css` 本身，取不到别的网站，也取不到别的插件包里的文件；需要图片就画在页面里或用包内 SVG 图标。
+页面的三样都从插件安装的包供给，预装的与本人装的一样：页面 `/plugins/<UUID>`（带安装实例的投影），脚本和样式在 `/plugins/<UUID>/client.mjs`、`client.css`，地址带文件的摘要和本机 Host 的钥匙，只答页面框自己的加载（`Origin: null`）。样式里 `url()` 取的图片只能是 `data:`、`blob:` 或 Host 自己的 `/assets/`，字体只能取 `/assets/`，`@import` 只能取 `/assets/` 和这份 `client.css` 自己（仍要带钥匙），取不到别的网站，也取不到别的插件包里的文件；需要图片就画在页面里或用包内 SVG 图标。
 
 动作、库、后台作业、设置与界面都照本手册前面各节在 Manifest 与 `PluginDefinition` 里写，和自带插件一样；安装确认列出 Manifest 的 `permissions`（同意即授予全部），插件要用的密钥只在连接卡片里填（S-57）。
 

@@ -19,7 +19,7 @@
   - **macOS (`darwin`)**：Seatbelt `sandbox-exec` + Node `--permission` + `--no-addons` + 空环境（双重隔离）。
   - **Linux (`linux`)**：外层隔离（每一档都用 `bwrap --unshare-net`，2026-12-12 起不再接受 `unshare -rn`；`local:files` 档强制要求 `bwrap` 遮罩凭据目录、Home 与具体真实 `.env`）+ Node `--permission` + `--no-addons` + 空环境，缺隔离工具一律 fail-closed（`extension_host.runtime_unavailable`）。
   - **其他平台（如 `win32`）**：fail-closed 拒绝启动（`extension_host.unsupported_platform`）。
-  - 页面经 `srcdoc` iframe 载入插件自己的 `client.mjs` 与 `client.css`，都从它安装的包按带钥匙的确切地址供给（预装的与本人装的同一条路，129-6 ④a），CSP 只按确切路径放行这两样，样式能取的图片、字体与 `@import` 仅限宿主自己的 `/assets/`（`C-04`）；存储统一经 `databases.partition` 落 `<partition>/libraries/<plugin_uuid>.db`（WAL），跨宿主服务调用经隔离通道并守 `beforeEffect()`（`C-09`）。
+  - 页面经 `srcdoc` iframe 载入插件自己的 `client.mjs` 与 `client.css`，都从它安装的包按带钥匙的确切地址供给（预装的与本人装的同一条路，129-6 ④a），CSP 只按确切路径放行这两样，样式取的图片仅限 `data:`、`blob:` 与宿主自己的 `/assets/`，字体仅限 `/assets/`，`@import` 仅限 `/assets/` 与这份样式自己的确切路径（`C-04`）；存储统一经 `databases.partition` 落 `<partition>/libraries/<plugin_uuid>.db`（WAL），跨宿主服务调用经隔离通道并守 `beforeEffect()`（`C-09`）。
 - **单次确认、长期有效授权（#9）**：外部插件与内置插件执行同一套规则，零按来源或官方标识的权限特权分支。需要直接使用本机文件/网络（`local_access`）、终端（`terminal:run` / `local-tools:read`）、Git（`vcs:run`）、装入个人空间或端口默认接线（`ports.inputs[].default_source` / `ports.input_groups[].default`）时，均在安装确认单以白话单行说明并征得本人一次同意；同意后默认长期有效（跨会话、重启、升级与同 UUID 重装均不失效），随时可在设置页手动撤销并即时止写（`C-09`）；`C-03`/`C-04`/`C-06`/`C-08` 永不放松。
 - **无版本号替换与前代迁移**：插件彻底去除版本号与升级兼容声明。同一 UUID、相同内容重装不问；内容不同经本人预览确认后替换，若 `databases` 声明变化则拒绝替换，须作为新插件（新 UUID）安装，并可声明 `supersedes` 在本人同意后经只读 `services.predecessor` 迁移旧数据。
 - **本机开发试跑例外**：`molis-work plugin dev` 仅用于隔离开发目录试跑，由 Runtime 的 `inProcess.admit` 守住极少数进程内例外（仅限开发目录刚加载的那一个与测试夹具，按对象身份放行，其余进程内请求一律 `plugin.in_process_denied`）。

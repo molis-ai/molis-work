@@ -2512,7 +2512,13 @@
     "coding.call.mcp-read": "Read outside materials",
     "coding.call.mcp-read.doing": "Reading outside materials",
     "coding.call.mcp-read.count": "Outside materials read: {count}",
-    "coding.process.steps": "{count} steps",
+    "coding.process.steps": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} step",
+        "other": "{count} steps"
+      }
+    },
     "coding.process.unknown": "{count} with unknown results",
     "coding.process.recovered": "{count} succeeded on retry",
     "coding.records.label": "Open in this conversation",

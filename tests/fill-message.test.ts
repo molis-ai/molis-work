@@ -26,7 +26,7 @@ test("VUX-40: fillMessage fills named values once and picks the word that agrees
   assert.equal(fillMessage("{count} items", undefined), "{count} items");
 });
 
-const countPacks = ["zh", "en"].flatMap(locale => [projectedLocalePack(catalogBoardText.pack(locale)!, catalogBoardText.textOwner), pagePack("git", locale)]);
+const countPacks = ["zh", "en"].flatMap(locale => [projectedLocalePack(catalogBoardText.pack(locale)!, catalogBoardText.textOwner), pagePack("git", locale), pagePack("coding", locale)]);
 
 test("VUX-40 FSS-39 QEA-165: Host and browser fill the same whole sentences; every plural form shows its count", () => withPagePacks("en", countPacks, () => {
   const page = { document: { documentElement: {} }, t: undefined as typeof t | undefined };
@@ -38,6 +38,7 @@ test("VUX-40 FSS-39 QEA-165: Host and browser fill the same whole sentences; eve
     assert.equal(read("workbench.import.remaining-files", { count: 1 }), "1 file remains. Select Import to continue.");
     assert.equal(read("workbench.import.remaining-files", { count: 2 }), "2 files remain. Select Import to continue.");
     for (const count of [0, 1, 2]) {
+      assert.equal(read("coding.process.steps", { count }), count === 1 ? "1 step" : `${count} steps`);
       const skills = count === 1 ? "skill" : "skills";
       const pages = pagePack("workbench", "en").messages["workbench.assistant-attachments.pages"];
       assert.ok(pages && typeof pages !== "string");

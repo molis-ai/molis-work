@@ -46,7 +46,7 @@ the published surface (contracts, plugin-sdk) is the lowest layer
 
 - 插件经 `packages/plugin-sdk` 与公开合同接入。[`UiPluginClientHost`](../../packages/contracts/src/platform/ui.ts) 提供位置、选择和嵌入接口。容器、挂载实例、页面授权和宿主控件留在宿主。
 - `packages/ui-host` 提供贡献校验、生命周期与 [`PLATFORM_SURFACES`](../../packages/ui-host/src/platform-surfaces.ts)。工作台和 Local Host 分别消费同一份描述，UI Host 不反向导入应用实现。
-- `apps/workbench` 选择根节点，管理[对象移位与嵌入](CALL-CHAINS.md#对象移位与嵌入)、端口及[原处定位](../platform/UI-PLATFORM.md#原处卡片与定位)。[`mountObject` 与浏览器模块](../../apps/workbench/README.md#浏览器模块与调试)属于工作台内部实现。`apps/local-host` 绑定[平台路由](../../apps/local-host/src/platform-surface-routes.ts)，按当前调用方、项目与安装核权。位置和目标标识都不授予访问权。
+- `apps/workbench` 选择根节点，管理[对象移位与嵌入](CALL-CHAINS.md#对象移位与嵌入)、端口及[原处定位](../platform/UI-PLATFORM.md#原处卡片与定位)。[`mountObject` 与浏览器模块](../../apps/workbench/README.md#browser-modules-and-debugging)属于工作台内部实现。`apps/local-host` 绑定[平台路由](../../apps/local-host/src/platform-surface-routes.ts)，按当前调用方、项目与安装核权。位置和目标标识都不授予访问权。
 
 ## 2. 强制禁止
 

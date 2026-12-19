@@ -1,33 +1,33 @@
-# 项目与目录事实
+# Projects and catalog facts
 
-维护项目记录、项目目录（每个文件夹只读或可读写，其中一个是默认工作目录）及相关查询，让桌面目录、项目设置和 Runtime 项目选择使用同一套事实。
+Maintains project records, project folders (each folder is read-only or read-write, and one of them is the default working folder) and the related queries, so the desktop directory, space settings and Runtime project selection use one set of facts.
 
-包名：`@molis-ai/molis-work-module-projects`。工作区内部包，通过仓库构建和 Host 装配使用。
+Package name: `@molis-ai/molis-work-module-projects`. Internal workspace package, used through the repository build and Host assembly.
 
-## 一次典型调用
+## A typical call
 
-ProjectsModule 用注入数据库在包内建立 repository 与 service，公开 query、commands 和供 Host 装配的 lifecycle；不公开 Repository 类或实例。Host 负责文件准备和跨资源操作，Desktop 负责项目目录呈现。
+ProjectsModule builds its repository and service inside the package from an injected database. It exposes queries, commands and a lifecycle for the Host to assemble; it does not expose the Repository class or instance. The Host prepares files and runs cross-resource operations. The Desktop presents project folders.
 
-## 从哪里读代码
+## Where to read the code
 
-公开入口是 [src/index.ts](src/index.ts)。生产调用使用包名或 package.json 声明的子路径；下列链接用于定位实现，不是深层导入示例。
+The public entry point is [src/index.ts](src/index.ts). Production calls use the package name or the subpaths that package.json declares. The links below help you locate the implementation; they are not examples of deep imports.
 
-| 文件 | 用途 |
+| File | Purpose |
 | --- | --- |
-| [src/index.ts](src/index.ts) | ProjectsModule 公开接口与装配 |
-| [src/project-service.ts](src/project-service.ts) | 项目记录操作 |
-| [src/workspace.ts](src/workspace.ts) | 项目目录规则：只读 / 可读写（读 Host 注入的 `directory_access`）、默认工作目录、默认位置、路径到行、来源对应 |
-| [src/workspace-repository.ts](src/workspace-repository.ts) | 成员表（`is_default`）与 `workspace_source_links` |
-| [src/project-output.ts](src/project-output.ts) | 默认位置（`outputs/<project_id>`）：id 推导、建行、碰磁盘前的检查与删除 |
-| [src/project-paths.ts](src/project-paths.ts) | 项目库/暂存目录的路径推导 |
-| [src/installation-inspection.ts](src/installation-inspection.ts) | 卸载只读检查 |
-| [src/project-root.ts](src/project-root.ts) | 项目库里的项目根行 `project_root` |
-| [src/project-guidance.ts](src/project-guidance.ts) | 项目长期说明：表与读写（`createProjectGuidance`） |
-| [src/project-guidance-replica.ts](src/project-guidance-replica.ts) | 「项目长期说明」同步集合的副本与传输表 |
+| [src/index.ts](src/index.ts) | ProjectsModule public interface and assembly |
+| [src/project-service.ts](src/project-service.ts) | Project record operations |
+| [src/workspace.ts](src/workspace.ts) | Project folder rules: read-only / read-write (reads the `directory_access` the Host injects), default working folder, default location, path to row, source mapping |
+| [src/workspace-repository.ts](src/workspace-repository.ts) | Membership table (`is_default`) and `workspace_source_links` |
+| [src/project-output.ts](src/project-output.ts) | Default location (`outputs/<project_id>`): id derivation, row creation, checks before touching disk, and removal |
+| [src/project-paths.ts](src/project-paths.ts) | Path derivation for the project database and the staging folder |
+| [src/installation-inspection.ts](src/installation-inspection.ts) | Read-only check before uninstall |
+| [src/project-root.ts](src/project-root.ts) | The project root row `project_root` in the project database |
+| [src/project-guidance.ts](src/project-guidance.ts) | Lasting project guidance: tables and reads/writes (`createProjectGuidance`) |
+| [src/project-guidance-replica.ts](src/project-guidance-replica.ts) | Replica and transfer tables for the "project guidance" sync collection |
 
-可对照现有调用方 [apps/local-host/src/project-catalog.ts](../../apps/local-host/src/project-catalog.ts) 阅读装配方式。
+To see how it is assembled, read the existing caller [apps/local-host/src/project-catalog.ts](../../apps/local-host/src/project-catalog.ts).
 
-## 接入与边界
+## Integration and boundaries
 
 Team project catalogs project the authorized tenant membership list from the existing `partition_enablement` rows. Receiving the list updates those rows and the local partition membership in one transaction, advances membership revision events and preserves local pause for members that stay. Packages missing from the local installation remain available for a later explicit install. Personal projects continue to use their own V4 enablement collection. Team guidance reuses the existing project library and checks the project key and space on receipt.
 
@@ -35,80 +35,80 @@ Before a team Home is retired, the guidance owner can read locally authored revi
 
 An ordinary received guidance snapshot with a divergent revision opens a conflict. Choosing the compared remote copy replaces that project's entries and revisions in the replica transaction that retains both branches for review.
 
-Host 通过 `ProjectsModuleOptions` 注入数据库与目录：`projects_directory` 是项目库的位置（目录库不存项目库路径，由它和 `project_id` 推导），`outputs_directory` 是默认位置的根（`<Home>/outputs`，目录库同样不存它的路径），`root_home_directory` 供另一台设备的目录对应使用，`directory_access` 读本人存在统一权限服务里的只读 / 可读写开关（`dir:write:<workspace_id>`，由 Host 的 `apps/local-host/src/directory-access.ts` 提供；未注入时每个文件夹按默认开关）；目录 Store 的固定归属用 `spaceId` 注入，项目记录查询及创建返回同一个 `spaceId`，注册记录不得声明另一个空间。模块不读取其他 owner 的技术元数据表，也不决定登录身份、空间切换或云同步。
+The Host injects the database and folders through `ProjectsModuleOptions`. `projects_directory` is where the project databases live (the catalog database does not store project database paths; they are derived from it and `project_id`). `outputs_directory` is the root of default locations (`<Home>/outputs`; the catalog database does not store its path either). `root_home_directory` serves folder mapping from another device. `directory_access` reads the person's read-only / read-write switch stored in the Unified Permission Service (`dir:write:<workspace_id>`, provided by the Host's `apps/local-host/src/directory-access.ts`; when it is not injected, every folder gets the default switch). The directory Store's fixed owner is injected as `spaceId`; project record queries and creation return the same `spaceId`, and a registration record must not declare another space. The module does not read other owners' technical metadata tables, and it does not decide the sign-in identity, space switching or cloud sync.
 
-**项目目录。** 目录两层模型（第 113 批 D-10）：项目关联的每个本机文件夹各有一个开关，只读（`read`）或可读写（`read_write`）；本人加的文件夹与默认位置默认可读写，工具绑定带入、本人还没确认的默认只读。开关不在目录库，存在统一权限服务（`dir:write:<workspace_id>`），本模块经 `directory_access` 读取；改开关时本模块核对文件夹与 revision、记 `project.workspace_access_set` 事件，Host 在提交后写开关。没有数量上限，同一个文件夹可同时关联到多个项目（包括别的项目的默认位置）。关联记在目录库的 `workspaces`、`workspace_project_memberships`（`is_default` 一列，每个项目恰好一行为 1）和 `workspace_source_links`（另一台设备的目录对应到本机的哪个文件夹，只在本机）。读是 `query.projectDirectories`（即 `projects.directories.get` 的形状），写是 `commands.changeDirectories`（对应 `projects.directories.{add,remove,set_access,set_default,repair,map_source,unmap_source,set_instructions}@1`，都带读到的 `expected_revision`）。默认工作目录是任务、终端和写入没指定文件夹时去的地方，总是可读写、不能移除（先 `set_default` 换一个）；起初是项目的默认位置 `<Home>/outputs/<project_id>/`：目录库里是真实的一行（`canonical_path` 记为 `project-output:<project_id>`，不存路径），文件夹第一次写或运行时才建；改选别的默认工作目录后之前那个仍留在项目里。`query.defaultOutputDirectoryId`、`query.workspaceIdAt` 与 `query.defaultDirectory` 给 Host 认这些行。项目不记「浏览目录」：页面看哪个文件夹是页面自己的状态。
+**Project folders.** The folder model has two layers (batch 113 D-10). Each local folder linked to a project has one switch: read-only (`read`) or read-write (`read_write`). Folders the person adds and the default location are read-write by default; folders brought in by a tool binding that the person has not yet confirmed are read-only by default. The switch is not in the catalog database. It lives in the Unified Permission Service (`dir:write:<workspace_id>`), and this module reads it through `directory_access`. To change a switch, this module checks the folder and the revision and records a `project.workspace_access_set` event; the Host writes the switch after the commit. There is no limit on the number of folders, and one folder can be linked to several projects at once (including another project's default location). The links are recorded in the catalog database's `workspaces`, `workspace_project_memberships` (with the `is_default` column, which is 1 on exactly one row per project) and `workspace_source_links` (which local folder a folder on another device maps to; local only). Reading is `query.projectDirectories` (the shape of `projects.directories.get`). Writing is `commands.changeDirectories` (corresponding to `projects.directories.{add,remove,set_access,set_default,repair,map_source,unmap_source,set_instructions}@1`, all carrying the `expected_revision` that was read). The default working folder is where tasks, the terminal and writes go when no folder is specified. It is always read-write and cannot be removed (switch to another one first with `set_default`). At first it is the project's default location `<Home>/outputs/<project_id>/`: a real row in the catalog database (`canonical_path` is recorded as `project-output:<project_id>`, no path is stored), and the folder is created only on the first write or run. After another default working folder is chosen, the earlier one stays in the project. `query.defaultOutputDirectoryId`, `query.workspaceIdAt` and `query.defaultDirectory` let the Host recognize these rows. A project does not record a "browsing folder": which folder a page is looking at is that page's own state.
 
-**最近用过。** 不在本模块：项目库的 `material_recent_uses` 和 `materials.recent`、`materials.recent.record`、`materials.origins` 三个动作都在宿主，表和读写在 `apps/local-host/src/material-recent.ts`，紧挨唯一的调用方。
+**Recently used.** Not in this module. The project database's `material_recent_uses` and the three actions `materials.recent`, `materials.recent.record` and `materials.origins` live in the Host. The table and its reads and writes are in `apps/local-host/src/material-recent.ts`, next to the only caller.
 
-**升级。** 目录库与项目库当前均为第 1 版基线（预发 v1 重置后已收平历史开发期升级段）。后续结构变更仍沿通用升级框架升级，较新的库拒绝。
+**Upgrades.** The catalog database and the project database are both at the version 1 baseline (the pre-release v1 reset flattened the upgrade steps from development). Later schema changes still go through the general upgrade framework, and a newer database is refused.
 
-**项目长期说明。** 本人确认过、项目里每次 Agent Run、助理回合和连接的客户端都先读到的说明（第 44 批从 Goals 移来，`specs/plugin-equal-standing/contract-design.md` §9）。表 `guidance_entries`、`guidance_revisions`、`guidance_proposals` 在项目库基线里；动作 `projects.guidance.{read,add,update,propose,withdraw,decide}@1` 由宿主以提供方 `system.project-guidance` 登记（`apps/local-host/src/project-guidance-actions.ts`），读要 `projects:guidance-read`（用户 2026-11-18 定，避免未授权 MCP 默认读取），写要 `projects:guidance` 与幂等键。只有本人写（`add`、`update`、`decide` 只开给 `user` 受众）：助理、Agent、工作流只能用 `propose` 提议，提议存在 `guidance_proposals`、不进 Runtime 前缀，本人在项目说明页采用后才按本人的写入生效；连接的 MCP 客户端只读（用户 2026-12-06，C-05 指令与数据分层）。本人在设置页的写入一步生效，回执里带撤销。日志与收据写在平台的 `events`、`idempotency_records`（宿主给的 `ProjectGuidanceJournal`）。Agent 用修订条数标识说明版本，编辑同一条也产生新的冻结版本。设置页的写入已成功而随后的重读被拒时，HTTP 返回保存回执和单独的重读错误，不把已保存报成失败。同步是平台的「项目长期说明」集合，本人另行勾选。本模块只存和读条目，不渲染：每轮的项目层由 Agent Host 按项目自己读取，用 `horizontal/prompts` 的 `projectGuidancePrompt` 渲染（见 [AI 手册](../../docs/platform/PROLOGUE-AI.md) §13.1）。
+**Lasting project guidance.** Guidance the person has confirmed, which every Agent Run, assistant round and connected client in the project reads first (moved from Goals in batch 44, `specs/plugin-equal-standing/contract-design.md` §9). The tables `guidance_entries`, `guidance_revisions` and `guidance_proposals` are in the project database baseline. The actions `projects.guidance.{read,add,update,propose,withdraw,decide}@1` are registered by the Host under the provider `system.project-guidance` (`apps/local-host/src/project-guidance-actions.ts`). Reading requires `projects:guidance-read` (user ruling, 2026-11-18, so that an unauthorized MCP client does not read by default). Writing requires `projects:guidance` and an idempotency key. Only the person writes (`add`, `update` and `decide` are open to the `user` audience only). The assistant, Agents and workflows can only use `propose`. A proposal is stored in `guidance_proposals` and does not enter the Runtime prefix; it takes effect, as a write by the person, only after the person adopts it on the project guidance page. Connected MCP clients are read-only (user ruling, 2026-12-06, C-05 instructions and data in separate layers). The person's write on the settings page takes effect in one step, and the receipt carries an undo. The log and receipts are written to the platform's `events` and `idempotency_records` (through the `ProjectGuidanceJournal` the Host supplies). An Agent identifies a guidance version by its revision count, and editing the same entry also produces a new frozen version. If the settings page write has succeeded but the re-read that follows is refused, HTTP returns the saved receipt and a separate re-read error; it does not report the saved write as failed. Sync is the platform's "project guidance" collection, which the person ticks separately. This module only stores and reads entries; it does not render them. The project layer of each round is read by the Agent Host per project and rendered with `projectGuidancePrompt` from `horizontal/prompts` (see [the AI handbook](../../docs/platform/PROLOGUE-AI.md) §13.1).
 
-项目身份和关联规则属于此处；Session 事实、Panel UI 和 Runtime 进程不属于此处。卸载检查只提供项目目录事实，不自行删除用户文件。
+Project identity and link rules belong here. Session facts, Panel UI and Runtime process state do not. The uninstall check only provides project folder facts; it never deletes the person's files on its own.
 
-`projectReplicationOwner` 只携带当前项目名称与时间；`validatePortableProject` 在准备目录前完整验证。各分区（含个人空间）启用了哪些插件是单独的同步种类 `partition-enablement`（V4，`partition-enablement.ts`）：本机启用、停用、移除时在 `partition_enablement` 记一条本人记录并入同步；另一台设备收到「启用」就把插件加进该分区（包未装时只留成员行，装上后生效），收到「关闭」就记为停用（可恢复，不删数据）。只认本人自己的启用记录（`S-sync-enablement-own-choice`）：业务数据、项目资料都不会启用、安装、连接插件或创建分区；分区还没到本机时等待，不代建。`projectPluginRequirements` 用启用记录对照本机安装与启用状态，供入口呈现缺失插件。被动准备项目不生成上传，路径、目录关联及执行状态不进入可携带内容。
+`projectReplicationOwner` carries only the current project name and time, and `validatePortableProject` validates it in full before folders are prepared. Which plugins each partition (the personal space included) has enabled is a separate sync kind, `partition-enablement` (V4, `partition-enablement.ts`). When a plugin is enabled, disabled or removed on this machine, the module records the person's own entry in `partition_enablement` and adds it to sync. When another device receives "enable", it adds the plugin to that partition (if the package is not installed, only the member row is kept and takes effect after installation). When it receives "disable", it records the plugin as disabled (recoverable; no data is deleted). Only the person's own enablement records count (`S-sync-enablement-own-choice`): business data and project materials never enable, install or connect plugins or create partitions. If the partition has not yet arrived on this machine, the module waits and does not create one on its behalf. `projectPluginRequirements` compares the enablement records with the local install and enablement state, so that the entry point can show missing plugins. Passively prepared projects produce no upload, and paths, folder links and execution state do not enter the portable content.
 
-项目资料当前拒绝直接接收空删除；完整删除/恢复仍须接入唯一 Host 删除服务，不能把资料同步通过记作项目生命周期已完成。错版的目录在打开可写连接前拒绝，不就地补表或改写旧库。
+Project materials currently refuse to receive an empty delete directly. A complete delete or restore must still go through the single Host deletion service, and a materials sync that passes must not be recorded as the project lifecycle being done. A catalog of the wrong version is refused before a writable connection opens; the module does not patch tables in place or rewrite the old database.
 
-`commands.renameProject` 必须带编辑器最初观察到的 `expectedDisplayName`。Projects 在同一事务内重读并比较当前名称，过期观察先于同名空操作检查而拒绝，不写事件或同步队列；调用方不能在保存旧草稿前读取新名称来补观察值。HTTP 的 `expected_display_name` 来自渲染表单的初始值，冲突保留用户草稿并要求重新核对。
+`commands.renameProject` must carry the `expectedDisplayName` the editor first observed. Within one transaction, Projects re-reads and compares the current name. A stale observation is refused before the same-name no-op check, and no event or sync queue entry is written. A caller must not read the new name before saving an old draft in order to fill in the observed value. The HTTP `expected_display_name` comes from the initial value of the rendered form; on a conflict, the person's draft is kept and a re-check is required.
 
-由 Local Host 装配数据库与协作端口；跨 Module 协作使用公开 Contract，不从另一 Module 深层导入实现。完整依赖见 [package.json](package.json)。
+The Local Host assembles the database and the collaboration ports. Cross-Module collaboration uses public Contracts and never deep-imports another Module's implementation. See [package.json](package.json) for the full dependencies.
 
 The recent-material service keeps the complete per-caller history. Read `materials.recent` with `page_size` and pass back `next_cursor` to continue in descending use order. Each page reads origins under the caller’s current authority. Reusing a reference moves it to the front.
 
-## 本地开发
+## Local development
 
-以下命令在**仓库根目录**执行，使用 Node.js 24+ 与仓库配置的 pnpm。首次准备运行 `pnpm install --frozen-lockfile` 和 `pnpm build`；之后可单独检查此包。
+Run the commands below from the **repository root**, with Node.js 24+ and the pnpm the repository configures. For first-time setup, run `pnpm install --frozen-lockfile` and `pnpm build`; after that you can check this package on its own.
 
 ```bash
 pnpm --filter @molis-ai/molis-work-module-projects typecheck
 pnpm --filter @molis-ai/molis-work-module-projects build
 ```
 
-已有行为示例与回归：[projects-module.test.ts](../../tests/projects-module.test.ts)、[project-directories.test.ts](../../tests/project-directories.test.ts)。完成上述构建后运行：
+Examples of existing behavior and regressions: [projects-module.test.ts](../../tests/projects-module.test.ts), [project-directories.test.ts](../../tests/project-directories.test.ts). After the build above, run:
 
 ```bash
 node scripts/run-tests.mjs tests/projects-module.test.ts tests/project-directories.test.ts
 ```
 
-阅读测试中的输入与断言，可以看到接入方式、结果和错误分支。
+Read the inputs and assertions in the tests to see how to integrate, what results to expect and the error branches.
 
-## 开发要求
+## Development requirements
 
-- 负责：项目身份、目录（Catalog）、项目目录的关联与默认工作目录（只读 / 可读写开关本身存在统一权限服务）、默认位置、生命周期；项目库里代表项目本身的根行（`project_root`）。
-- 不负责：Session、桌面面板、Goal、Artifact、Runtime 进程状态；「最近用过」（宿主装配 `materials.*`）。
-- 公开入口：`@molis-ai/molis-work-module-projects`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/modules/projects`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-sync-journal`。方向：只依赖 contracts、plugin-sdk、sync-journal 与 kernel；不导入另一个 Module 的实现或 Store（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
-- 不变量：
-  - 目录库不保存项目库路径：由必填的 `projects_directory` 与单段 `project_id` 推导，合同的 `database_path` 是读出值。不是普通目录名的 id 在创建和读取时拒绝，项目库不由本模块移动（W5-17、S-102）。
-  - 每个项目恰好一个默认工作目录（成员表 `is_default`，部分唯一索引保证），它总是可读写：`set_access` 不能把它改成只读，`set_default` 拒绝本人设成只读的目标（别的文件夹被本人选中即可读写，D-16），`remove` 不能移除它。换了默认工作目录，之前那个留在项目里；项目自己的默认位置除外，它离开项目、文件不动，设回时按原 id 加回。建项目时默认位置那一行就是默认工作目录，`canonical_path` 是 `project-output:<project_id>`，路径由 `outputs_directory` 与 `project_id` 推导，第一次用到才建。还没建时它的 `state` 是 `not_created`，不是 `missing`（SSC-20、SSC-24），读的人据此答「还没有」而不去建。默认位置的 id 以已写下的行为准（首个事件按 `created_at, rowid` 排，设备时钟回拨也不换 id）。
-  - 目录事实只在本模块：一个文件夹的 id 在第一次关联时定下并跟路径走；写只经 `changeDirectories`，带读到的 revision；另一台设备来的引用只经 `workspace_source_links` 对应到本机文件夹，不按同名路径猜。
-  - 身份只有 `project_id`：目录条目、项目数据库、库里的根行 `project_root` 与 Goals 的看板同值。项目库正好有一行根行，项目库里引用项目的外键（插件声明的表也一样）指向它，不指向 Goals 的表；根行不存标题，显示名只在目录里（`docs/platform/PLUGIN-DEVELOPMENT.md`「项目库里插件自己的表」）。
-  - 目录关系的来源在 `bound_by`：等于本人的 id（`LOCAL_PERSON_ACTOR_ID`）才算本人建的，别的值一律不算，这是白名单，判法只在 `workspace-repository.ts`；是不是默认工作目录同样判。别的包读 `ProjectWorkspaceDirectoryRecord.person_project_ids`，不比 actor。`lifecycle.upsertWorkspaceMembership` 是工具绑定的入口，本人打开的终端也走它，新建的关系写 `binding:<actor>`，已有的关系和目录行（含 `realpath_verified`）一概不改（用户 2026-11-09 定 A）；`addWorkspaceProject` 与 `changeDirectories` 写调用者，都只给本人。重写不降级本人的值，本人再连一次就升为本人的：新建与重写是同一句 `upsertWorkspaceMembership`，已有关系只可能改 `bound_by`——本人的值替换任何值，没有值替换本人的，工具的值不改已有关系，默认标记、id 与时间都不动；工具带入的文件夹默认只读，本人在设置页「确认连入」（对同一路径再 `add` 一次）后升为本人的、默认可读写。`lifecycle.unlinkWorkspaceMembership` 解除不了本人建的关系（`person_kept`）和默认工作目录（`default_kept`），本人解除走 `remove`。默认位置的关系记建项目的人；目录库 1→2 升级补出来的，项目原来的关联里有一条是本人建的就记本人，否则记 `molis-work-upgrade`，不算本人（用户 2026-11-09 定 A，判法同一个白名单，`projectHasPersonMembership`）。
-  - `query.projectPluginMembership` 在一次同步查询中返回存下的成员与过滤后的隐藏标记。结果不留在实例中，后续调用及等待后的写前检查仍须重新读取当前状态。`storedProjectPluginMembership` 只返回显示事实，不能代替它作可达性判断。
-  - `query.projectPluginMembershipWithRevision` 在同一目录事务内读取成员、隐藏标记和按写入顺序的最后一条成员事件，返回不透明 revision。`commands.setProjectPlugin` 取得写锁后先核对 revision，再走已有增删规则和事件写入。使用正确 revision 重复启用已有成员时，直接返回当前成员。
-  - 卸载检查只提供目录事实，不删除用户文件。
-  - `query.wasProjectPluginRemoved` 只读本项目的移除事实，供可信 Host 区分从未安装和用户主动移除；同步到达不能覆盖后者的本机选择。
-  - 卸载检查只列 `projects` 表里的项目（`listCatalogProjectsForUninstall`）；`catalog_meta` 归 storage，目录是不是本产品的，由宿主用 `LocalCatalogMetadata` 判断后再问本模块。
-  - 删除回执（`project_deletions`）带每个数据所有者的一步（`project_deletion_steps`：pending、complete），与目录自己的清理在同一个事务里写入；回执只有目录暂存已删且每一步都是 complete 时才是 complete。一步的所有者不在收尾的进程里时，这一步保持 pending 并留着上次的错误，等有这个所有者的进程来做，不会被当作无事可做。所有者清什么不归本模块。
-  - 删除回执记下的暂存目录不可信（目录库可能被手改、恢复，或随 Home 一起拷走）：只认最后一段，且必须是这个项目的 `.deleting-<project_id>-<uuid>`，上层目录一律取本 Home 的 projects 目录（`recordedStagedProjectDirectoryPath`）。宿主在清理的第一步之前先推导；推不出来就拒绝（`catalog.project_storage_invalid`）：所有者不跑、步骤保持原样，不删文件，回执保持 pending 并留下错误（S-102）。
-  - 开发前阶段（2026-11-26 决定 69）目录库与项目库固定 v1、零 `upgrades` 升级段，结构改动直接修改 v1 基线，不在打开路径补表；错版或较新的库直接拒绝，不转换（零迁移；休眠升级引擎已在第 113 批 113-8 删除）。
-- 改动后必跑：`node scripts/run-tests.mjs tests/projects-module.test.ts tests/project-plugin-registry.test.ts tests/project-directories.test.ts tests/current-project-settings.test.ts tests/project-settings-deletion.test.ts tests/project-deletion-hooks.test.ts tests/project-recycle.test.ts tests/security-invariants-project-storage.test.ts`；目录、只读开关与默认位置另跑 `node scripts/run-tests.mjs tests/project-directories-read-only.test.ts tests/default-output-first-use.test.ts`。
-- 个人资料同步另跑：`node scripts/run-tests.mjs tests/security-invariants-project-metadata-sync.test.ts tests/project-catalog.test.ts tests/personal-sync.test.ts`。
-- 项目长期说明另跑：`node scripts/run-tests.mjs tests/project-guidance-store.test.ts tests/project-guidance-characters.test.ts tests/project-guidance-actions.test.ts tests/project-guidance-sync.test.ts`。
-- 相关手册：[docs/modules/projects.md](../../docs/modules/projects.md)、[docs/platform/PROJECT-SETTINGS.md](../../docs/platform/PROJECT-SETTINGS.md)、[共同设计](../../specs/shared-sources-and-surfaces/spec.md) §3；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: project identity, the catalog, the links between a project and its folders, and the default working folder (the read-only / read-write switch itself lives in the Unified Permission Service), the default location, the lifecycle; the root row in the project database that stands for the project itself (`project_root`).
+- Does not own: Session, desktop panels, Goal, Artifact, Runtime process state; "recently used" (the Host assembles `materials.*`).
+- Public entry: `@molis-ai/molis-work-module-projects` (`src/index.ts`, exported through `dist`; do not import from inside `src/`); contract `@molis-ai/molis-work-contracts/modules/projects`.
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-sync-journal`. Direction: depends only on contracts, plugin-sdk, sync-journal and kernel; does not import another Module's implementation or Store ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
+- Invariants:
+  - The catalog database does not store project database paths. They are derived from the required `projects_directory` and the single-segment `project_id`, and the contract's `database_path` is a value read out. An id that is not an ordinary folder name is refused at creation and at read, and this module does not move project databases (W5-17, S-102).
+  - Each project has exactly one default working folder (the membership table's `is_default`, guaranteed by a partial unique index), and it is always read-write: `set_access` cannot make it read-only, `set_default` refuses a target the person set to read-only (another folder is read-write as soon as the person picks it, D-16), and `remove` cannot remove it. After the default working folder changes, the earlier one stays in the project; the project's own default location is the exception: it leaves the project, its files stay untouched, and setting it back re-adds it under its original id. When a project is created, the default location row is the default working folder, its `canonical_path` is `project-output:<project_id>`, the path is derived from `outputs_directory` and `project_id`, and the folder is created only when first used. While it is not yet created, its `state` is `not_created`, not `missing` (SSC-20, SSC-24), so a reader answers "not there yet" and does not create it. The id of the default location follows the row already written (the first event is ordered by `created_at, rowid`, so the id does not change even if the device clock moves back).
+  - Folder facts live only in this module: a folder's id is fixed at its first link and follows the path; writes go only through `changeDirectories`, carrying the revision that was read; a reference from another device maps to a local folder only through `workspace_source_links`, never by guessing from an identical path.
+  - Identity is only `project_id`: the catalog entry, the project database, the root row `project_root` in the database and the Goals board all share the same value. The project database has exactly one root row. Foreign keys in the project database that reference the project (including those on tables a plugin declares) point to it, not to a Goals table. The root row stores no title; the display name lives only in the catalog (`docs/platform/PLUGIN-DEVELOPMENT.md`, "plugin's own tables in the project database").
+  - The source of a folder relation is in `bound_by`: only a value equal to the person's id (`LOCAL_PERSON_ACTOR_ID`) counts as created by the person, and any other value never does. This is an allowlist, and the check lives only in `workspace-repository.ts`; whether a folder is the default working folder is judged the same way. Other packages read `ProjectWorkspaceDirectoryRecord.person_project_ids` and do not compare actors. `lifecycle.upsertWorkspaceMembership` is the entry for tool bindings, and a terminal the person opens also goes through it. A new relation is written as `binding:<actor>`, and an existing relation and the folder row (`realpath_verified` included) are never changed (user ruling, 2026-11-09, option A). `addWorkspaceProject` and `changeDirectories` write the caller, and both are open only to the person. A rewrite never downgrades the person's value, and when the person connects it again it is upgraded to the person's: creating and rewriting are the same `upsertWorkspaceMembership` statement, and for an existing relation only `bound_by` can change. The person's value replaces any value, no value replaces the person's, and a tool's value does not change an existing relation; the default flag, id and times are all untouched. A folder brought in by a tool is read-only by default; after the person confirms it on the settings page ("Confirm connection", which `add`s the same path once more), it is upgraded to the person's and read-write by default. `lifecycle.unlinkWorkspaceMembership` cannot remove a relation the person created (`person_kept`) or the default working folder (`default_kept`); the person removes through `remove`. The default location's relation records the person who created the project. For a relation the catalog database 1 to 2 upgrade filled in: if one of the project's earlier links was created by the person, it records the person; otherwise it records `molis-work-upgrade`, which does not count as the person (user ruling, 2026-11-09, option A; the same allowlist check, `projectHasPersonMembership`).
+  - `query.projectPluginMembership` returns the stored members and the filtered hidden marks in one synchronous query. The result is not kept in the instance, and later calls and the pre-write check after a wait must still read the current state again. `storedProjectPluginMembership` returns display facts only and cannot replace it for a reachability decision.
+  - `query.projectPluginMembershipWithRevision` reads the members, the hidden marks and the last member event in write order within the same catalog transaction, and returns an opaque revision. After `commands.setProjectPlugin` takes the write lock, it checks the revision first, then runs the existing add/remove rules and writes the event. Enabling an existing member again with the correct revision returns the current member directly.
+  - The uninstall check only provides folder facts and does not delete the person's files.
+  - `query.wasProjectPluginRemoved` reads only this project's removal fact, so the trusted Host can tell "never installed" from "removed by the person"; a sync arrival cannot overwrite the latter's local choice.
+  - The uninstall check lists only projects in the `projects` table (`listCatalogProjectsForUninstall`); `catalog_meta` belongs to storage, and the Host decides with `LocalCatalogMetadata` whether a catalog belongs to this product before it asks this module.
+  - The deletion receipt (`project_deletions`) carries one step per data owner (`project_deletion_steps`: pending, complete), written in the same transaction as the catalog's own cleanup. The receipt is complete only when the catalog staging is deleted and every step is complete. When a step's owner is not in the finishing process, that step stays pending and keeps its last error until a process that has that owner does it; it is not treated as nothing to do. What an owner cleans up is not this module's concern.
+  - The staging folder a deletion receipt records is not trusted (the catalog database may have been edited by hand, restored, or copied away with the Home): only the last segment counts, and it must be this project's `.deleting-<project_id>-<uuid>`, and the parent folder is always this Home's projects folder (`recordedStagedProjectDirectoryPath`). The Host derives it before the first cleanup step. If it cannot be derived, it refuses (`catalog.project_storage_invalid`): the owners do not run, the steps stay as they are, no file is deleted, and the receipt stays pending with the error kept (S-102).
+  - Pre-1.0 phase (decision 69, 2026-11-26): the catalog database and the project database are fixed at v1 with zero `upgrades` steps. Schema changes edit the v1 baseline directly and do not patch tables on the open path. A database of the wrong or a newer version is refused outright and never converted (zero migration; the dormant upgrade engine was deleted in batch 113, `113-8`).
+- Run after a change: `node scripts/run-tests.mjs tests/projects-module.test.ts tests/project-plugin-registry.test.ts tests/project-directories.test.ts tests/current-project-settings.test.ts tests/project-settings-deletion.test.ts tests/project-deletion-hooks.test.ts tests/project-recycle.test.ts tests/security-invariants-project-storage.test.ts`; for folders, the read-only switch and the default location, run `node scripts/run-tests.mjs tests/project-directories-read-only.test.ts tests/default-output-first-use.test.ts` as well.
+- Run in addition for personal data sync: `node scripts/run-tests.mjs tests/security-invariants-project-metadata-sync.test.ts tests/project-catalog.test.ts tests/personal-sync.test.ts`.
+- Run in addition for lasting project guidance: `node scripts/run-tests.mjs tests/project-guidance-store.test.ts tests/project-guidance-characters.test.ts tests/project-guidance-actions.test.ts tests/project-guidance-sync.test.ts`.
+- Related handbooks: [docs/modules/projects.md](../../docs/modules/projects.md), [docs/platform/PROJECT-SETTINGS.md](../../docs/platform/PROJECT-SETTINGS.md), [shared design](../../specs/shared-sources-and-surfaces/spec.md) §3; for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
-## 进一步阅读
+## Further reading
 
-- [职责与接入说明](../../docs/modules/projects.md)
-- [架构与当前实现索引](../../docs/SSOT-MATRIX.md)
+- [Responsibilities and integration](../../docs/modules/projects.md)
+- [Architecture and current implementation index](../../docs/SSOT-MATRIX.md)
 
 
-上述状态用于追踪架构实现范围；当前行为以本包公开入口、调用方和对应测试为准。
+The status above tracks the architecture implementation scope. Current behavior is defined by this package's public entry point, its callers and the matching tests.
 
-`ProjectsModule.recycle` 保留原项目、插件与目录事实，以持久操作回执提交回收/恢复：同一操作号重试返回原回执，请求项目已处的状态时原样返回，不带确认标记，也不比对观察指纹（D-16，单机不靠 CAS 拦保存）。回收项目从正常查询与选择中隐藏；普通同步准备不能复活它。状态世代阻止旧回执在恢复后重放。本机 observed_at 仅作诊断，不作为服务端 30 天期限。Host 的 `ProjectDeletionService.changeRecycled` 在运行环境释放后再提交；同步接收与 UI、服务端期限和各 owner GC 仍待连接，不能据此声称项目生命周期已交付。
+`ProjectsModule.recycle` keeps the original project, plugin and folder facts, and commits recycle/restore with a durable operation receipt. Retrying with the same operation id returns the original receipt. A request for the state the project is already in returns as is, carries no confirmation marker and does not compare an observation fingerprint (D-16: a single machine does not block saves with CAS). A recycled project is hidden from normal queries and selection, and ordinary sync preparation cannot revive it. A state generation stops an old receipt from replaying after a restore. The local observed_at is for diagnostics only and is not a server-side 30-day deadline. The Host's `ProjectDeletionService.changeRecycled` commits after the Runtime releases. Sync receipt, the UI, the server-side deadline and each owner's GC are still to be connected, so none of this supports claiming the project lifecycle is delivered.
 
-回收状态独立保留未知项目的删除事实，不创建占位项目；正常回收列表只展示仍有项目原件的记录。`projectReplicationOwner` 仅在可信 `authorizeLifecycle` 许可下于接收事务写入删除/恢复状态，缺少许可仍拒绝；不写本机命令事件或回执，最终版本和幂等性由同事务同步日志维护。已回收项目的普通非空写入同样要求恢复许可。这是 Host 接线的 owner 能力，尚未代表生产入口已启用。
+The recycle state keeps the deletion facts of unknown projects on its own and creates no placeholder project. The normal recycle list shows only records whose project original still exists. `projectReplicationOwner` writes deletion/restore state in the receive transaction only under a trusted `authorizeLifecycle` permit, and still refuses without one. It writes no local command event or receipt, and the final version and idempotency are kept by the sync journal in the same transaction. An ordinary non-empty write to a recycled project likewise requires the restore permit. This is an owner capability wired by the Host, and it does not mean a production entry point is enabled.
 
 A partition membership batch checks every named plugin against the catalog, then commits the ordered changes in one transaction. Empty or duplicated selections fail before any write.

@@ -7,7 +7,7 @@ An edit takes effect in one call. Batch changes, scope clears and session clears
 
 **类别：** 平台产品服务（[系统架构 §3](../system/ARCHITECTURE.md)），不是技术性的横向运行服务。哪些内容可以记、怎样从工作里提出建议、召回时先带哪些，是跨插件的产品策略；这类策略可以放在这里，但记忆不拥有任何插件或 Module 的业务事实：业务对象的事实永远向所有者读取，记忆只记「用户想让系统记住什么」。位置暂不变动，仍在 `horizontal/memory`。
 
-**首期策略接入（P0 已随 #2020 合入，收官项持续推进）：** [现役 spec](../../specs/prologue-memory-strategy/spec.md) 是新方案的范围与验收来源，[包合同](../../horizontal/memory/README.md#首期策略接入合同) 定义本包边界。M1/M2/B4/A4-M 已落地，Agent Host 已接线 `memory-extractor` 槽（`horizontal/agent-host/src/adapters/prologue-node-port.ts`），收官项（BL-1071–1077）仍在 spec 中跟踪。Molis 声明场景、类型、生命周期、使用方读写矩阵和产品批准政策；Prologue 执行共同的候选、写入、状态、异步召回、token 预算和最终使用回执。分类不是授权，Coding 与助理也不是两个记忆库。
+**首期策略接入（P0 已随 #2020 合入，收官项持续推进）：** [现役 spec](../../specs/prologue-memory-strategy/spec.md) 是新方案的范围与验收来源，[包合同](../../horizontal/memory/README.md#first-phase-policy-wiring-contract) 定义本包边界。M1/M2/B4/A4-M 已落地，Agent Host 已接线 `memory-extractor` 槽（`horizontal/agent-host/src/adapters/prologue-node-port.ts`），收官项（BL-1071–1077）仍在 spec 中跟踪。Molis 声明场景、类型、生命周期、使用方读写矩阵和产品批准政策；Prologue 执行共同的候选、写入、状态、异步召回、token 预算和最终使用回执。分类不是授权，Coding 与助理也不是两个记忆库。
 
 现有管理入口、恢复/导入、历史/撤销、配对/维护和项目删除一起接到新门，不能只切换 Agent 的读取入口。不以「没有保存设置」判断为新用户，不把未知场景默认放到 common。P0 不搬历史正文、不换 `molis.memory` 信封。SDK 由 Agent Host 单一适配入口采用可追溯构建包，SDK 源码存在某项能力不等于本产品已消费。
 

@@ -2,7 +2,7 @@
 
 ## 1. 分工
 
-- `apps/workbench` 持有产品 Shell、导航、页面装配、嵌入和隔离框端口。构建与调试入口见[工作台 README](../../apps/workbench/README.md#浏览器模块与调试)。
+- `apps/workbench` 持有产品 Shell、导航、页面装配、嵌入和隔离框端口。构建与调试入口见[工作台 README](../../apps/workbench/README.md#browser-modules-and-debugging)。
 - `packages/ui-host` 负责 UI 贡献与槽位校验、平台页面描述和客户端生命周期，见[包边界](../system/PACKAGE-BOUNDARIES.md#工作台与插件视图)。
 - `packages/design-system`：token、基础组件、图标、可访问性、主题和视觉基线。
 - 插件 UI：实际产品页面、Inspector、设置和嵌入内容。
@@ -118,7 +118,7 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 
 ### 原生客户端生命周期
 
-Workbench 或独立页面实例化 UI Host 的 `UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT`，用 `mountPluginClient(root)` 管理挂载。同源子页只接收直接父页的 `molis:frame-visible`。父页根据自身可见性和 `iframe.checkVisibility()` 在加载和变化时逐层下发。隔离的 `srcdoc` 插件页沿用 `MessagePort` 的状态消息。隐藏会暂停可见期间的工作，重新显示时可在原挂载上恢复。实际销毁时释放挂载，取消任务并清理监听。见 [UI Host 生命周期](../../packages/ui-host/README.md#浏览器生命周期)和[宿主接线](../../skills/molis-plugin-dev/host.md)。
+Workbench 或独立页面实例化 UI Host 的 `UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT`，用 `mountPluginClient(root)` 管理挂载。同源子页只接收直接父页的 `molis:frame-visible`。父页根据自身可见性和 `iframe.checkVisibility()` 在加载和变化时逐层下发。隔离的 `srcdoc` 插件页沿用 `MessagePort` 的状态消息。隐藏会暂停可见期间的工作，重新显示时可在原挂载上恢复。实际销毁时释放挂载，取消任务并清理监听。见 [UI Host 生命周期](../../packages/ui-host/README.md#browser-lifecycle)和[宿主接线](../../skills/molis-plugin-dev/host.md)。
 
 工作区位置由 [`UiPluginClientHost.placeKey`](../../packages/contracts/src/platform/ui.ts) 表示。同一对象可以在两个标签中有不同的选择和草稿，原位置刷新后仍可恢复。宿主管理每次挂载的端口，重挂不要求更改偏好键。插件端的[位置用法](../../skills/molis-plugin-dev/ui.md#position-and-selection)与[按可见性订阅定向刷新](../../skills/molis-plugin-dev/ui.md#side-view-lifecycle)见开发指引。
 

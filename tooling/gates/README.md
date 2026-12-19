@@ -38,7 +38,7 @@ git fetch origin main && pnpm secrets:check        # guardrail 1, every commit o
 
 Exit codes of `check-health-gates.mjs`: 0 passed, 1 a guardrail failed, 2 the command or the environment is unusable. A
 failure names the guardrail, the file and line, and what to do; there is never a number to raise. Changing a guardrail or
-CI is a red line: ask the user first (`AGENTS.md`, "协作").
+CI is a red line: ask the user first (`AGENTS.md`, "Red Lines (Ask User First)").
 
 <a id="g1-g5"></a>
 
@@ -47,7 +47,7 @@ CI is a red line: ask the user first (`AGENTS.md`, "协作").
 [Decision 66](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-66) approved five gates against the retired plugin kinds, and
 decision 88 D13 keeps them merge-blocking. Each is held by a guardrail above or by a test on what the product really does, so there is no
 script of its own, no count and no baseline. A pull request runs the tests its change selects (`scripts/affected-tests.mjs`,
-decision 85), so each gate test is in the "改动后必跑" list of every package that can break it: G2 in each built-in plugin's README,
+decision 85), so each gate test is in the "Run after a change" list of every package that can break it: G2 in each built-in plugin's README,
 G4 and G5 for publishing in `horizontal/placement`; a change to the Manifest contract, to storage or to the sync core selects the
 full suite. Anything else meets them in the nightly full run. Weakening one of these tests is weakening the gate: ask the user first.
 
@@ -75,11 +75,11 @@ successful change selection (`scripts/ci-test-selection.mjs`).
 | `account-login` | the P1 login contract and regression against the pinned Auth revision |
 
 No CI step runs a test that scans source text with a pattern or counts occurrences per file against a recorded number. The rules such
-tests once held (the Host registers no 成果 version for a plugin, platform code holds no plugin's internal objects, a new whole-page
+tests once held (the Host registers no artifact version for a plugin, platform code holds no plugin's internal objects, a new whole-page
 producer needs a shell-page exception, interface words are not glued to Chinese punctuation) are norms in
 [`docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md`](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md) §5, checked in review
 (user 2026-12-09, sweep-11). The behaviour behind them stays tested where it can be observed: `artifact-declaration-gate` refuses an
-undeclared 成果 write, and `shell-page-gate` crawls a seeded workbench.
+undeclared artifact write, and `shell-page-gate` crawls a seeded workbench.
 
 The full suite (`.github/workflows/full-suite.yml`, the `full-suite` label, nightly and manual) runs every test file on 14
 shards (ratified by Decision 87 A4-1; was 30/60). The full-screen visual crawl tests run there too and are informative only; the separate visual-audit workflow
@@ -102,16 +102,16 @@ None of these block CI. Run them when the change calls for it and say what they 
 
 | Tool | What it shows |
 | --- | --- |
-| `pnpm page-assets:check` (`scripts/gates/page-assets.mjs`) | Static asset sizes per route against `page-asset-budgets.json` (see `docs/cli-and-development.md`, "页面资源体积") |
-| `node scripts/gates/first-screen.mjs` | First-screen bytes sampled over HTTP from an isolated Home (see `docs/cli-and-development.md`, "首屏字节") |
+| `pnpm page-assets:check` (`scripts/gates/page-assets.mjs`) | Static asset sizes per route against `page-asset-budgets.json` (see `docs/cli-and-development.md`, "Page asset size") |
+| `node scripts/gates/first-screen.mjs` | First-screen bytes sampled over HTTP from an isolated Home (see `docs/cli-and-development.md`, "First-screen bytes") |
 | `pnpm visual:compare` | Pixel comparison of shared styles and the shell |
-| `node scripts/check-spec-coverage.mjs` | Whether the acceptance criteria of specs in progress have IDs and tests that cite them (`--strict` exits 1 on a problem; `specs/README.md`, "验收编号") |
+| `node scripts/check-spec-coverage.mjs` | Whether the acceptance criteria of specs in progress have IDs and tests that cite them (`--strict` exits 1 on a problem; `specs/README.md`, "Acceptance IDs") |
 | `node scripts/gates/translations.mjs --missing` | Print every repository failure, including dynamic calls and unreferenced words |
 | `node scripts/test-imports.mjs --check --chains` / `--report` / `--write` | Which test processes load a package twice, and the rewrite plan that fixes them |
 | `node scripts/gates/package-inventory.mjs --table` / `--check` | Prints (`--table`) or verifies (`--check`) the machine columns of the package inventory in `docs/system/PACKAGE-BOUNDARIES.md` §7 |
 | `pnpm typecheck:tests` | TypeScript diagnostics of `tests/` (no baseline; fix what you touch) |
 | `pnpm lint` | Biome over the code folders, see below |
-| `node scripts/audit-ui-copy.mjs --strict` | The interface copy and language hygiene audit (`apps/workbench/README.md`, "界面文字") |
+| `node scripts/audit-ui-copy.mjs --strict` | The interface copy and language hygiene audit (`apps/workbench/README.md`, "UI text") |
 
 <a id="test-import-splits-guardrail-5"></a>
 ## Test import splits (Health 4, guardrail 6)
@@ -173,7 +173,7 @@ The SDK compares keys and named arguments across declared languages.
   `cargo clippy -D warnings` run (`node scripts/gates/native-checks.mjs rust`). See the
   [desktop coverage limits](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-界面文字归属决定-97).
 
-See [Workbench interface words](../../apps/workbench/README.md#界面文字稳定键和翻译检查).
+See [Workbench interface words](../../apps/workbench/README.md#ui-text-stable-keys-and-translation-checks).
 Tests cover both policies in `tests/translation-check.test.ts` and `tests/ui-text-locale-files.test.ts`.
 
 The copy audit `node scripts/audit-ui-copy.mjs --strict` is separate and on demand: it checks the Chinese wording rules,

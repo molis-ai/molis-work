@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 import { build } from "esbuild";
 import { CODING_STYLES } from "@molis-ai/molis-work-plugin-coding";
 import { openStudioChrome } from "./fixtures/plugin-builder-browser.js";
@@ -73,14 +74,18 @@ test("old extra opening stays readable but is absent from next and restarted mod
     const sent = text(f.requests.at(-1)!);
     assert.match(sent, /EXACT_CALLER/); assert.match(sent, /LEGIT_PEER/); assert.match(sent, /ORDINARY_REPLY/);
     assert.doesNotMatch(sent, /UNKNOWN_OLD_MEMORY/);
-    const notice = second.turns.find(turn => turn.kind === "notice" && /旧|背景/.test(turn.text));
+    const notice = second.turns.find(turn => turn.kind === "notice" && turn.notice === "history-omitted");
     assert.ok(notice, "the actual omission event must be visible");
+    assert.equal(notice.history?.omitted, 1);
+    assert.equal(notice.text, "");
+    const packs = chinesePagePacks("coding");
     // Draw the actual projected turn with the production renderer and its shipped styles in a real browser.
     const profile = await mkdtemp(join(tmpdir(), "molis-c3-notice-browser-"));
     const browser = await openStudioChrome(profile); assert.ok(browser, "a dedicated test browser is required");
     try {
       const page = await browser.page();
       const bundle = await build({ entryPoints: ["plugins/native/coding/src/browser/main/run-turn.ts"], bundle: true, write: false, platform: "browser", format: "iife", globalName: "C3Turn" });
+      await page.evaluate(pageTextScriptForPacks("zh", packs));
       await page.evaluate(bundle.outputFiles[0]!.text);
       const visible = await page.evaluate<{ text: string; visible: boolean }>(`(() => {
         const style = document.createElement('style'); style.textContent = ${JSON.stringify(CODING_STYLES)}; document.head.append(style);
@@ -92,7 +97,7 @@ test("old extra opening stays readable but is absent from next and restarted mod
         const node = C3Turn.turnNode(page, block, ${JSON.stringify(notice)}, run, [run]); block.append(node);
         return { text: node.innerText, visible: node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' };
       })()`);
-      assert.equal(visible.text, notice.text); assert.equal(visible.visible, true);
+      assert.equal(visible.text, pageTextForPacks("zh", packs)("common.agent.history.omitted", { count: 1 })); assert.equal(visible.visible, true);
       const evidence = join(REVIEW_EVIDENCE, "memory-session-opening");
       await mkdir(evidence, { recursive: true });
       await page.screenshot(join(evidence, "history-notice.png"));
@@ -144,7 +149,7 @@ test("repeated opening claims the earliest match and omits the rest without send
     assert.doesNotMatch(sent, /BEFORE_CALLER/);
     assert.equal(sent.split("EXACT_CALLER").length - 1, 1, "only the attributed opening reaches the model");
     assert.doesNotMatch(sent, /UNKNOWN/); assert.match(sent, /LEGIT_PEER/); assert.match(sent, /ORDINARY_REPLY/);
-    assert.ok(next.turns.some(turn => turn.kind === "notice" && /旧|背景/.test(turn.text)), "the omission is visible");
+    assert.ok(next.turns.some(turn => turn.kind === "notice" && turn.notice === "history-omitted" && turn.history?.omitted === 3), "the omission is visible");
     assert.ok((await adapter.read({ session_id: old.ref.id, run_id: old.run.id })).turns.some(turn => turn.text === "UNKNOWN"), "raw history stays readable");
   } finally { await adapter.close(); await f.close(); }
 });

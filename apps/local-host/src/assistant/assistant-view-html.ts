@@ -4,7 +4,7 @@ import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-glo
 import { renderInteractionNextSteps } from "@molis-ai/molis-work-design-system";
 import type { AssistantCard, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantTextHtml, assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
-import { isAgentPeerNotice, readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostNoticeText, isAgentPeerNotice, readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { escapeHtml, renderSkillLine, say as uiSay } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentQuestionHtml } from "../agent-question-card.js";
 import { interactionNextSteps, type NextStep, type NextStepSay } from "../agent-next-steps.js";
@@ -143,7 +143,7 @@ export function drawAssistantRounds(rounds: AssistantWorkView["rounds"], objects
 /** Ordinary reads and streamed turn replacements use the same escaping, link and language rules. */
 export function drawAssistantTurn(turn: AssistantWorkView["rounds"][number]["turns"][number], objects: AssistantWorkView["objects"],
   say: Parameters<typeof replyHtml>[3], objectsKey = JSON.stringify(objects), materials?: SourceMaterials) {
-  if (turn.kind === "notice" && !turn.text && isAgentPeerNotice(turn.notice)) turn.text = say(NOTICE[turn.notice]);
+  if (turn.kind === "notice" && !turn.text) turn.text = isAgentPeerNotice(turn.notice) ? say(NOTICE[turn.notice]) : agentHostNoticeText(turn, say) ?? turn.text;
   if (turn.kind === "assistant") Object.assign(turn, { html: replyHtml(turn.text, objects, objectsKey, say, materials) });
   return turn;
 }

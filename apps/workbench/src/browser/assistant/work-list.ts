@@ -48,6 +48,7 @@ export function createWorkList({
   nav, toggle, island, spacious, field, heading, readText, session, store, scoped, stateLabel, scopeLabel, ringState, problem, refresh, select,
 }: Options) {
   const more = island.querySelector<HTMLElement>("[data-assistant-more]");
+  let fromAdd = false;
   const fresh = el("button", "assistant-works-item assistant-works-new");
   fresh.type = "button"; fresh.dataset.workId = "new";
   fresh.addEventListener("click", () => { setWorks(false); heading.startNew(); typeableOrCap(field, session.signal); });
@@ -118,7 +119,8 @@ export function createWorkList({
     for (const item of [...nav.children]) if (!kept.has(item)) item.remove();
     if (focused && document.activeElement !== focused) (focused.isConnected ? focused : fresh).focus({ preventScroll: true });
   }
-  function setWorks(open: boolean, explicit = true) {
+  function setWorks(open: boolean, explicit: boolean | "add" = true) {
+    if (open) fromAdd = explicit === "add";
     nav.hidden = !open;
     toggle.setAttribute("aria-expanded", String(open));
     if (explicit && spacious()) store.set(scoped("works-open"), open ? "1" : null);
@@ -135,7 +137,11 @@ export function createWorkList({
   const restore = () => setWorks(spacious() && store.get(scoped("works-open")) === "1", false);
   toggle.addEventListener("click", () => setWorks(nav.hidden), { signal: session.signal });
   nav.addEventListener("keydown", event => {
-    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setWorks(false); more?.focus(); return; }
+    if (event.key === "Escape") {
+      event.preventDefault(); event.stopPropagation(); setWorks(false);
+      (fromAdd ? island.querySelector<HTMLElement>("[data-composer-add]") : more)?.focus({ preventScroll: true });
+      return;
+    }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     const items = [...nav.querySelectorAll<HTMLElement>("a,button:enabled")];
     const at = items.indexOf(document.activeElement as HTMLElement);

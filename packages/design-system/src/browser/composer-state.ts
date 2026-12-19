@@ -66,6 +66,7 @@ export interface Composer {
   readonly options: ComposerOptions; readonly labels: MwComposerLabels; readonly ai: AiOptions | null;
   readonly signal: AbortSignal; readonly queries: ReturnType<typeof composerGenerations>; readonly fill: Fill; readonly lang: string | undefined;
   readonly offersSources: boolean;
+  readonly toolsInAdd: boolean;
   delivery: AgentSteerMode; running: boolean; phase: "" | "sending" | "failed" | "unknown"; failure: string; recovery?: ActionRecovery; check: Check | null; requestId: string;
   heldDrafts: EditorSnapshot[]; items: Item[]; note: Status; unsaved: boolean; restored: string; stopping: boolean; pausing: boolean;
   /** Why the page holds the composer now (`hold`), or "". */
@@ -90,12 +91,12 @@ export const parentPicker = () => (globalThis as { molisComposerSourcePicker?: C
 export const storage = () => localStorage;
 
 /** What a mount knows before anything is drawn: its options and how it words things. */
-export type ComposerBasics = Pick<Composer, "options" | "labels" | "ai" | "fill" | "lang" | "offersSources">;
-export function composerBasics(options: ComposerOptions): ComposerBasics {
+export type ComposerBasics = Pick<Composer, "options" | "labels" | "ai" | "fill" | "lang" | "offersSources" | "toolsInAdd">;
+export function composerBasics(options: ComposerOptions, root: HTMLElement): ComposerBasics {
   const lang = document.documentElement.lang || undefined;
   const fill: Fill = (text, values) => formatMessage(text, Object.entries(values).map(([name, value]) => ({ name, kind: "text", text: value })), lang);
   const ai = options.kind === "ai" ? options : null;
-  return { options, labels: options.labels, ai, fill, lang, offersSources: options.sources ?? Boolean(ai) };
+  return { options, labels: options.labels, ai, fill, lang, offersSources: options.sources ?? Boolean(ai), toolsInAdd: root.hasAttribute("data-composer-tools-in-add") };
 }
 
 /** The state a new mount starts with; the parts fill in `paint` and `close`. */

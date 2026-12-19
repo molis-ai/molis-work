@@ -293,15 +293,18 @@ test("the input is one row while the words fit, and the last line of a page is r
   await b.command("Input.insertText", { text: "Move the entry to the east gate" }, b.sessionId);
   await b.settle();
   assert.equal((await b.box(".mw-capsule")).height, rest.height, "a short sentence stays on the row");
-  assert.deepEqual(await b.evaluate(`(() => {
-    const menu = getComputedStyle(document.querySelector('.mw-bar-circle:not([hidden])'));
-    return ['[data-work-state]', '.work-expand', '[data-composer-add]', '[data-composer-send]'].filter(selector => {
-      const key = document.querySelector('.work-line-slot ' + selector);
-      if (!key) return true;
-      const style = getComputedStyle(key);
-      return ['width', 'height', 'borderRadius', 'boxShadow'].some(prop => style[prop] !== menu[prop]);
-    });
-  })()`), [], "the input uses the work line's round menu keys");
+  assert.ok(await b.evaluate(`(() => {
+    const at = selector => document.querySelector('.work-line-slot ' + selector);
+    const [clock, field, expand, add, send] = ['[data-work-state]', 'textarea', '.work-expand', '[data-composer-add]', '[data-composer-send]'].map(at);
+    const menu = document.querySelector('.mw-bar-circle:not([hidden])');
+    const rect = el => el.getBoundingClientRect(), center = el => rect(el).top + rect(el).height / 2;
+    return !at('[data-composer-more], .mw-composer__to') && rect(clock).width === rect(menu).width
+      && getComputedStyle(clock).boxShadow === getComputedStyle(menu).boxShadow
+      && Math.abs(rect(field).left - rect(clock).right - 12) < 1
+      && [field, expand, add, send].every(el => Math.abs(center(el) - center(menu)) < 1)
+      && [expand, add].every(el => rect(el).width === rect(menu).width && getComputedStyle(el).boxShadow === 'none')
+      && send.innerText.trim() === '发送' && rect(send).height === rect(menu).height;
+  })()`), "clock, draft and actions share the menu buttons' center line, with only send emphasized");
   // A sentence that fitted the desktop has to wrap when the same window becomes narrow.
   await b.setViewport(320, 800);
   await b.settle();

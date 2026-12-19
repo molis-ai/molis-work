@@ -133,7 +133,7 @@ Complete the main path by keyboard. Keep `:focus-visible` and the shared `--focu
 
 **Touch windows.** Coarse-pointer and touch viewports use a 44px target floor ([tests/touch-targets.e2e.test.ts](../../tests/touch-targets.e2e.test.ts)).
 
-In a touch window the Assistant's composer stays reachable and holds on the line from 320px. Secondary controls fold behind 更多 when the composer is narrower than 480px.
+The Assistant’s composer keeps a short message on the same center line as the status circle. The expanded header names the conversation. The composer indicates a different destination when needed. Expand and ＋ have no resting background. At every width ＋ offers files, references and conversation actions. Send and its optional delivery arrow form one pill with two independent targets. Keep 44px touch targets and room for the message from 320px. See [the input specification](../../specs/unified-input-voice/spec.md#1041-工作台助理输入栏2026-12-19-一骏看过交互稿后确认).
 
 **Exception: the desktop window's chrome.** In a fine-pointer window the titlebar, tabs and compact chrome keep desktop dimensions because touch sizing goes by the input, not by the width.
 

@@ -10,6 +10,33 @@ const field = "document.querySelector('[data-assistant-composer] textarea')";
 const about = "document.querySelector('[data-assistant-head-title]')?.parentElement.dataset.about";
 const list = async (page: SendBrowser) => { await page.click("[data-assistant-more]"); await page.click("[data-assistant-works-toggle]"); };
 
+test("the ＋ menu starts and switches conversations without mixing their drafts", { timeout: 90_000 }, async t => {
+  const page = await sendBrowser(t, true, [], {}, chrome);
+  if (!page) return;
+  const { waitFor, click, evaluate } = page;
+  const work = await seedWork(page, "你好"), add = "[data-assistant-composer] [data-composer-add]";
+  const action = async (id: string) => {
+    await click(add);
+    await click(`[data-assistant-composer] [data-composer-control=${id}]`);
+  };
+  await openWork(page, work);
+  await waitFor("document.querySelector('[data-assistant-head-title]').textContent.includes('你好')");
+  await click("[data-assistant-panel-close]");
+  await putInput(page, "你好");
+  await waitWork(page, work, view => view.work.draft === "你好");
+  assert.equal(await evaluate("!!document.querySelector('[data-assistant-composer] :is([data-composer-receiver], [data-composer-more])')"), false);
+  await action("new");
+  await waitFor(`${about} === "new" && ${field}.value === "" && document.activeElement === ${field}`);
+  await putInput(page, "单独的草稿");
+  await action("conversations");
+  await waitFor(`${nav}.querySelector('[data-work-id="${work}"]')?.checkVisibility()`);
+  await click(`[data-assistant-works] [data-work-id="${work}"]`);
+  await waitFor(`${about} === "${work}" && ${field}.value === "你好"`);
+  await action("new");
+  await waitFor(`${about} === "new" && ${field}.value === "单独的草稿"`);
+  assert.equal(page.model!.requests.length, 1);
+});
+
 test("D-41: repeated genuine modifier and middle clicks open the chosen conversation without switching the original", { timeout: 90_000 }, async t => {
   const page = await sendBrowser(t, true, [], {}, chrome);
   if (!page) return;
@@ -17,6 +44,13 @@ test("D-41: repeated genuine modifier and middle clicks open the chosen conversa
   const first = await seedWork(page, "原来的工作"), second = await seedWork(page, "查看另一个项目的进展");
   await openWork(page, first);
   await putInput(page, "这里的草稿不动");
+  await page.click("[data-assistant-panel-close]");
+  await page.click("[data-assistant-composer] [data-composer-add]");
+  await page.click("[data-assistant-composer] [data-composer-control=conversations]");
+  await waitFor(`!${nav}.hidden && ${nav}.contains(document.activeElement)`);
+  for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape" }, sessionId);
+  await waitFor(`${nav}.hidden && document.activeElement.matches('[data-composer-add]')`);
+  assert.deepEqual(await evaluate(`[${about}, ${field}.value]`), [first, "这里的草稿不动"]);
   await list(page);
   const link = `${nav}.querySelector('[data-work-id="${second}"]')`;
   await waitFor(`${link}?.checkVisibility()`);
@@ -210,8 +244,8 @@ test("First role picker uses this work’s live tools and directory in personal 
   const ids = [await seedWork(page, "项目里的资料"), await seedWork(page, "自己的资料", "personal")];
   const initial = page.model!.requests.length;
   const open = async () => {
-    await page.waitFor("document.querySelector('[data-assistant-composer] [data-composer-more]')?.checkVisibility()");
-    await page.click("[data-assistant-composer] [data-composer-more]");
+    await page.waitFor("document.querySelector('[data-assistant-composer] [data-composer-add]')?.checkVisibility()");
+    await page.click("[data-assistant-composer] [data-composer-add]");
     await page.click("[data-assistant-composer] [data-composer-control=character]");
   };
   const focused = "document.activeElement.matches('[data-task-role-picker] [role=combobox]')";
@@ -232,7 +266,7 @@ test("First role picker uses this work’s live tools and directory in personal 
     await page.waitFor(focused);
     await page.click("[data-task-role-act=close]");
     await page.waitFor("!document.querySelector('[data-task-role-picker]')");
-    await page.waitFor("document.activeElement.matches('[data-composer-more]')");
+    await page.waitFor("document.activeElement.matches('[data-composer-add]')");
   }
   const barrier = await sendBarrier(page, [{ urlPattern: "*/api/assistant/characters*", requestStage: "Response" }]);
   try {
@@ -267,14 +301,14 @@ test("Send to preserves keyboard focus during a slow role load, shows failure in
     records.service.roles.addMember(projectId!, role.character_id);
   } finally { records.close(); }
   await page.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
-  // A new project conversation has no named receiver. More opens the same Send to menu.
-  const more = "[data-assistant-composer] [data-composer-more]";
+  // A new project conversation has no named receiver. ＋ opens the same Send to menu.
+  const add = "[data-assistant-composer] [data-composer-add]";
   const open = async () => {
-    await page.click(more);
+    await page.click(add);
     await page.click("[data-assistant-composer] [data-composer-control=to]");
   };
   const menu = "document.querySelector('[data-assistant-send-to]:popover-open')";
-  await waitFor(`document.querySelector('${more}')?.checkVisibility()`);
+  await waitFor(`document.querySelector('${add}')?.checkVisibility()`);
   await putInput(page, "还在写，请保留");
   const barrier = await sendBarrier(page, [{ urlPattern: "*/api/assistant/characters*", requestStage: "Response" }]);
   try {
@@ -286,7 +320,7 @@ test("Send to preserves keyboard focus during a slow role load, shows failure in
     await waitFor(`${menu}?.textContent.includes('排版校对')`);
     assert.equal(await evaluate("window.intended === document.activeElement"), true);
     await evaluate(`${menu}.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
-    await waitFor(`document.activeElement.matches('${more}')`);
+    await waitFor(`document.activeElement.matches('${add}')`);
     await open();
     await barrier.drop(await barrier.next());
     await waitFor(`${menu}?.querySelector('[role=menuitem]')?.textContent.includes("重试")`);

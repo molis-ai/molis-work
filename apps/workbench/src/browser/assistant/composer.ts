@@ -55,7 +55,7 @@ interface Options {
   editorState: Editor;
   compose: HTMLElement;
   workNav: HTMLElement | null;
-  setWorks: (open: boolean) => void;
+  setWorks: (open: boolean, source?: "add") => void;
   worksToggle: HTMLElement | null;
   materials: ReturnType<typeof createMaterials>;
   notifications: ReturnType<typeof createNotices>;
@@ -76,8 +76,9 @@ export function createComposer({
 }: Options) {
 
   /* ─── The input: the platform's composer ──────────────────────────────── */
-  const composerWords = () => assistantComposerLabels(readText, /Mac|iPhone|iPad/.test(navigator.platform));
-  const words = composerWords();
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const words = assistantComposerLabels(readText, mac);
+  const assistantWords = assistantComposerLabels(readText, mac, "conversations");
   const folders = folderPicker(api, readText, () => {
     const work = getWork();
     if (display.discussionMode || editorState.boundPage || !session.project || choices.selectedPartition() !== session.project.id
@@ -119,7 +120,15 @@ export function createComposer({
     if (detail.showUnreadDot) host.lineConversation?.({ unread: true });
     refreshDiscussion();
   }, { signal: session.signal });
-  /** Who the next Send goes to: the work in front, a discussion topic, or a new work — 助理 by default (POLISH-11: this page's own place is never said); a place is named first only when it is not this page's (#1919), so words typed here are not filed elsewhere unseen. */
+  // A draft carried into a fresh conversation no longer belongs to the work we left.
+  function startNew() {
+    const from = session.curId, carried = input.value;
+    void Promise.resolve(heading.startNew()).then(() => {
+      if (from && carried.trim() && input.value === carried) void drafts.draftFor(from).write("").catch(() => undefined);
+    });
+    input.focus();
+  }
+  /** Only name a destination the person cannot infer from this page. Conversation titles live in the panel header. */
   const receiverNow = () => {
     const work = getWork();
     // With a project or a page in front that takes words, the tag opens 「发给」 (O4 + BLIND-25), so the person can switch between Assistant and Discussion.
@@ -144,21 +153,23 @@ export function createComposer({
     };
     const where = work.scope?.project_id !== session.project?.id ? scopeLabel(work.scope, work.scope_title) : "";
     // With a page in front that takes words, say plainly that this Send goes to the Assistant, not to that page.
-    const to = globalThis.molisBarReceivers?.front() ? readText("workbench.common.assistant") + " · " : "";
-    return { open, icon: "sparkles" as const, label: to + (work.reply_target ? readText("workbench.assistant-composer.original-comment-title", { title: work.reply_target.title }) : (where ? where + " · " : "") + work.title),
-      // Words carried from this work into a new one are no longer this work's draft: they would come back on returning to it.
-      // The cross starts a separate new work (its label says so).
-      reset: () => { const from = session.curId, carried = String(input.value || ""); void Promise.resolve(heading.startNew()).then(() => {
-        if (from && carried.trim() && String(input.value || "") === carried) void drafts.draftFor(from).write("").catch(() => undefined); }); input.focus(); }, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") };
+    const to = globalThis.molisBarReceivers?.front() ? readText("workbench.common.assistant") : "";
+    const destination = work.reply_target ? readText("workbench.assistant-composer.original-comment-title", { title: work.reply_target.title }) : where;
+    const label = [to, destination].filter(Boolean).join(" · ");
+    return label ? { open, icon: "sparkles" as const, label, reset: startNew, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") } : null;
   };
   /* The choices that are the next Send's, in the bar only once they differ from the default and while the side pane, where they
      are chosen, is not shown: who carries a new work, the plugin session's mode, the Character. What the next Send does while the
      turn waits on its question is the receipt chip above the input (ai-input-receipts §4.1), not a control here. */
   const controlsNow = () => {
     if (display.discussionMode) return [];
-    const work = getWork(), list: ComposerControl[] = [], nobody = Boolean(session.project) && !receiverNow();
-    // A new conversation names nobody in the input, so who it goes to is chosen here: the same 「发给」 the tag opens, Characters among them.
-    if (nobody) list.push({ kind: "button", id: "to", label: readText("workbench.assistant-composer.send-to") + " " + readText("workbench.common.assistant"), run: openSendTo });
+    const work = getWork(), list: ComposerControl[] = [], needsTo = Boolean(session.project) && !receiverNow();
+    const page = materials.pageToAdd();
+    if (page) list.push({ kind: "button", id: "page:" + page.key, icon: "file", label: readText("workbench.assistant-composer.quote-page"),
+      title: page.title, disabled: page.disabled, run: () => { page.add(); input.focus(); } });
+    list.push({ kind: "button", id: "conversations", icon: "message", label: readText("workbench.assistant-composer.switch-conversation"), run: () => { setPanel(true); setWorks(true, "add"); } });
+    if (needsTo) list.push({ kind: "button", id: "to", icon: "send", label: readText("workbench.assistant-composer.send-to") + " " + readText("workbench.common.assistant"), run: openSendTo });
+    if (work || session.curEvent) list.push({ kind: "button", id: "new", icon: "plus", label: readText("workbench.assistant-composer.new-conversation"), run: startNew });
     // With the side pane shown, its summary (「谁来做」「方式」, the Character) is where these are chosen, as before K3: one place for
     // each choice, so the composer does not repeat them (implementation-plan §3.2's 「更多」 is the narrow composer's fold, not this).
     if (island.hasAttribute("data-side-shown")) return list;
@@ -170,7 +181,7 @@ export function createComposer({
     if (offer && offer.modes.length && (work || !materials.executorSession(targeting.nextExec))) list.push({ kind: "select", id: "mode", label: readText(work ? "workbench.assistant-dock.mode-next-turn" : "workbench.assistant-island.mode-first-turn"),
       options: choices.modeRows(offer).map((mode) => ({ value: mode.id, label: mode.label })), value: work?.executor.kind === "plugin" ? work.executor.mode || offer.default_mode : targeting.nextMode || offer.default_mode,
       change: (value) => void choices.applyMode(value) });
-    if (!nobody && choices.allowsCharacter()) list.push({ kind: "button", id: "character", label: choices.roleButtonLabel(),
+    if ((!needsTo || work) && choices.allowsCharacter()) list.push({ kind: "button", id: "character", icon: "user", label: choices.roleButtonLabel(),
       title: readText("workbench.assistant-dock.which-character-carries"), run: choices.openRolePicker });
     return list;
   };
@@ -263,6 +274,7 @@ export function createComposer({
   // A framed composer can remount in the same object tab. Keep the tab identity only for restoring its editor.
 
   const mountPage = (target: BarReceiver) => {
+    compose.removeAttribute("data-composer-tools-in-add");
     const tab = target.itemTabId();
     editorState.mountedEditor = tab ? "tab:" + tab : null;
     editorState.draftRestoredMount = null;
@@ -286,6 +298,7 @@ export function createComposer({
 
   const composerKey = () => display.discussionMode && globalThis.molisWorkDiscussion ? globalThis.molisWorkDiscussion.draftKey(display.discussionThreadId) : (session.curId || newDraftKey());
   const mountComposer = () => {
+    compose.toggleAttribute("data-composer-tools-in-add", !display.discussionMode);
     if (display.discussionMode) island.dataset.receiver = "discussion"; else island.removeAttribute("data-receiver");
     heading.drawHead(); paintAim(false);
     refreshComposerWords = assistantInputName; refreshComposerWords();
@@ -303,7 +316,7 @@ export function createComposer({
     painted = shown();
     // The SDK keys retained attachments and unconfirmed sends by adapter identity.
     // It awaits write() for persistence. Only prepare() consumes the work's revision.
-    composer = window.molisComposer!(compose, { kind: "ai", entry: "assistant", labels: words, draft: { adapter: draftHere as ComposerDraftAdapter },
+    composer = window.molisComposer!(compose, { kind: "ai", entry: "assistant", labels: display.discussionMode ? words : assistantWords, draft: { adapter: draftHere as ComposerDraftAdapter },
       notice: display.discussionMode ? undefined : sender.previousReceipt(() => composer?.refresh("lines"), (edit, id) => {
         // Only the original, unedited opening can be put away after reload.
         // Even retyping the same words or adding a single file keeps the new draft.

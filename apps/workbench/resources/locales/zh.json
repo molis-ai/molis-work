@@ -7289,7 +7289,7 @@
     "workbench.plugin-settings.runtime.write-command": "可读写文件并运行命令；写入与命令均需审查批准。",
     "workbench.plugin-settings.runtimes": "执行环境",
     "workbench.plugin-store-unavailable.back-projects": "返回项目列表",
-    "workbench.plugin-store-unavailable.home-plugin-store-unavailable": "Home 插件运行库不可用",
+    "workbench.plugin-store-unavailable.home-plugin-store-unavailable": "个人空间的插件暂时不可用。",
     "workbench.plugin-store-unavailable.no-saved-project-plugins": "没有已保存的项目插件",
     "workbench.plugin-store-unavailable.saved-project-plugins": "已保存的项目插件",
     "workbench.plugin-store-unavailable.saved-project-plugin": "插件 {number}",

@@ -5,10 +5,10 @@ import type { UiContributionDescriptor } from "@molis-ai/molis-work-contracts/pl
 import { pluginTextOwner, resolveManifestText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { registeredIconNames } from "@molis-ai/molis-work-design-system";
 import { viewContributionId } from "./declared-stages.js";
-import { builtinPluginDirectory, settingsEntries } from "./plugin-catalog.js";
+import { settingsEntries } from "./plugin-catalog.js";
 import type { PluginDirectory } from "./plugin-directory.js";
 import type { DynamicPluginSettingsNavItem } from "./settings-view.js";
-import { SHIPPED_WORKBENCH_PARTS } from "./host-surfaces.js";
+import { HOSTED_SURFACES } from "./host-surfaces.js";
 import { isHostGlobalSettingsSection } from "./platform-settings-registry.js";
 import { listWorkbenchUiContributions, WORKBENCH_UI_SLOTS } from "./ui-composition.js";
 
@@ -44,7 +44,7 @@ export interface ManifestSettingsViewDescriptor {
 
 /**
  * Derives settings view descriptors directly from any plugin's runtime Manifest (`ui.views` with `slot: "settings"`),
- * shared across built-in registrations and externally installed packages (host-02).
+ * shared across installations (host-02).
  */
 export function manifestSettingsViews(
   manifest: PluginManifest,
@@ -92,7 +92,7 @@ export function manifestSettingsViews(
 /** The directory reads view declarations independently of runtime activation. */
 let declaredViews: ReadonlyMap<string, ManifestSettingsViewDescriptor> | undefined;
 function settingsByContribution(): ReadonlyMap<string, ManifestSettingsViewDescriptor> {
-  declaredViews ??= new Map(SHIPPED_WORKBENCH_PARTS.flatMap(entry =>
+  declaredViews ??= new Map(HOSTED_SURFACES.flatMap(entry =>
     manifestSettingsViews(entry.manifest).map(view => [view.contribution_id, view] as const)));
   return declaredViews;
 }
@@ -144,7 +144,7 @@ export function listPluginSettingsNavItems(shown: readonly string[] = []): Plugi
 /** Project every settings view using the same directory and placement order as the stage. */
 export function directorySettingsNavItems(
   shown: readonly string[] = [],
-  directory: PluginDirectory = builtinPluginDirectory(),
+  directory: PluginDirectory = [],
 ): DynamicPluginSettingsNavItem[] {
   const scope = [...new Set(shown)] as ProjectPluginId[];
   const placed = settingsEntries(scope, directory);

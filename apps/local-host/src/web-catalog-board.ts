@@ -1,3 +1,5 @@
+import { pagePluginDirectory } from "./plugin-directory.js";
+import { PREINSTALLED_LIST } from "./preinstalled-packages.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { builtinIntegrationDeclarations } from "./integration-registry.js";
 import { catalogTextPacks } from "./workbench-renderer.js";
@@ -52,9 +54,10 @@ export async function handleComponentBoardHttp(request: IncomingMessage, respons
   const environmentSection = (locale: WebLocale) => inLocale(locale, () => parts.renderEnvironmentSection(parts.renderEnvironmentSpecimen(locale), locale));
   const page = url.pathname === "/__ui/catalog"
     ? () => inLocale(resolved, () => parts.renderMolisWorkPrimitiveCatalog(t, resolved, () => environmentSection(resolved), currentAppearance, t.text("workbench.composer.next-boundary"), boardPage,
-      id => builtinIntegrationDeclarations().connectionService(id)?.markUri))
+      id => builtinIntegrationDeclarations().connectionService(id)?.markUri, pagePluginDirectory(),
+      new Set(PREINSTALLED_LIST.filter(({ manifest }) => manifest.presentation?.objects.length).map(entry => entry.plugin_uuid))))
     : url.pathname === "/__ui/catalog/bar"
-      ? () => inLocale(resolved, () => parts.renderMolisWorkBarSpecimen(currentAppearance, resolved))
+      ? () => inLocale(resolved, () => parts.renderMolisWorkBarSpecimen(currentAppearance, resolved, pagePluginDirectory()))
       : url.pathname === "/__ui/catalog/work-line"
         ? () => inLocale(resolved, () => parts.renderMolisWorkLineSpecimen(htmlLang(), currentAppearance))
         : url.pathname === "/__ui/catalog/conditions"

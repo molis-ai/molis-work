@@ -7149,7 +7149,7 @@
     "workbench.plugin-settings.runtime.write-command": "ファイルの読み書きとコマンド実行が可能。書き込みとコマンドにはレビュー承認が必要です。",
     "workbench.plugin-settings.runtimes": "実行環境",
     "workbench.plugin-store-unavailable.back-projects": "プロジェクト一覧に戻る",
-    "workbench.plugin-store-unavailable.home-plugin-store-unavailable": "Homeプラグインのランタイムストアが利用できません",
+    "workbench.plugin-store-unavailable.home-plugin-store-unavailable": "個人スペースのプラグインは現在利用できません。",
     "workbench.plugin-store-unavailable.no-saved-project-plugins": "保存済みのプロジェクトプラグインはありません",
     "workbench.plugin-store-unavailable.saved-project-plugins": "保存済みのプロジェクトプラグイン",
     "workbench.plugin-store-unavailable.saved-project-plugin": "プラグイン {number}",

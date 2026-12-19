@@ -1,5 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { settingsClientAsset, renderPluginFrameClientScript, pluginWorkbenchClientAsset, pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet as defaultPluginBaseStylesheet, renderMolisWorkCapabilitiesClientScript, platformSurfaceClientScript, BUILTIN_PLUGIN_WORKBENCH, renderMolisWorkMemorySettingsClientScript, renderMolisWorkKnowledgeClientScript, renderMolisWorkMainlineClientScript, renderMolisWorkKitClientScript, renderMolisWorkWorkRecordsClientScript, renderMolisWorkEvaluationClientScript, renderMolisWorkAssistantSubtasksClientScript, renderMolisWorkChooserSearchClientScript, renderMolisWorkPublishingClientScript } from "@molis-ai/molis-work-app-workbench";
+import { settingsClientAsset, renderPluginFrameClientScript, pluginWorkbenchClientAsset, pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet as defaultPluginBaseStylesheet, renderMolisWorkCapabilitiesClientScript, platformSurfaceClientScript, renderMolisWorkMemorySettingsClientScript, renderMolisWorkKnowledgeClientScript, renderMolisWorkMainlineClientScript, renderMolisWorkKitClientScript, renderMolisWorkWorkRecordsClientScript, renderMolisWorkEvaluationClientScript, renderMolisWorkAssistantSubtasksClientScript, renderMolisWorkChooserSearchClientScript, renderMolisWorkPublishingClientScript } from "@molis-ai/molis-work-app-workbench";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -157,16 +157,13 @@ export function createLocalWebAssets(ports: {
     // The workbench's registered packs and the frames' feature sheets. A package's page script and stylesheet are its installation's,
     // served from the package at their keyed addresses (`/plugins/<id>/client.mjs`, `client.css`), never here.
     const plugin = pathname.match(/^\/assets\/molis-work-plugins\/([a-z0-9.-]+)\.(js|css)$/);
-    const id = plugin?.[1];
-    const packs = BUILTIN_PLUGIN_WORKBENCH;
     const key = pathname.endsWith(".woff2") ? pathname : currentLocale() + ":" + pathname;
     let asset = workbenchAssets.get(key);
     if (!asset) {
-      const client = plugin?.[2] === "js" ? pluginWorkbenchClientAsset(plugin[1]!, packs) : null;
-      const module = Boolean(client && packs.find(pack => pack.plugin_uuid === id)?.clientFactory);
-      const styles = plugin?.[2] === "css" ? pluginFrameServedStylesheet(plugin[1]!, packs) : null;
+      const client = plugin?.[2] === "js" ? pluginWorkbenchClientAsset(plugin[1]!) : null;
+      const styles = plugin?.[2] === "css" ? pluginFrameServedStylesheet(plugin[1]!) : null;
       const settingsClient = settingsClientAsset(pathname);
-      const loaded = settingsClient ? { body: settingsClient, contentType: "text/javascript; charset=utf-8" } : client ? { body: client, contentType: "text/javascript; charset=utf-8", ...(module ? { compact: true } : {}) } : styles ? { body: styles, contentType: "text/css; charset=utf-8" } : pathname === "/assets/molis-work-workbench.css"
+      const loaded = settingsClient ? { body: settingsClient, contentType: "text/javascript; charset=utf-8" } : client ? { body: client, contentType: "text/javascript; charset=utf-8" } : styles ? { body: styles, contentType: "text/css; charset=utf-8" } : pathname === "/assets/molis-work-workbench.css"
       ? { body: renderMolisWorkWorkbenchStylesheet(), contentType: "text/css; charset=utf-8" }
       : pathname === "/assets/molis-work-plugin-base.css"
         ? { body: renderMolisWorkPluginBaseStylesheet(), contentType: "text/css; charset=utf-8" }

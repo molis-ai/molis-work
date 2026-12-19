@@ -3,7 +3,7 @@ import { escapeHtml, renderHelpDeclarationScript, t as uiText } from "@molis-ai/
 import { workbenchSurfaceHelpDeclaration } from "./settings-help-topics.js";
 import { renderMaterialsStage } from "./materials-stage.js";
 import { renderUnavailablePluginStage, type UnavailablePluginStage } from "./unavailable-plugin-stage.js";
-import { HOST_FRAMED_SURFACES, WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
+import { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 import { directorySettingsNavItems } from "./plugin-settings-catalog.js";
 import type { UiRenderRequest, WorkbenchDocumentRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 
@@ -129,7 +129,7 @@ function resolveShellStageSelection<TView extends WorkbenchShellPageView>(
   declared: ReturnType<typeof renderDeclaredStages>,
   places: ReturnType<typeof sidePlaces>,
 ): ResolvedShellStageSelection {
-  const page = view.page_stage ?? declared.page;
+  const page = view.page_stage;
   const parts = page?.parts;
   const requested = view.initial_plugin;
   const surfaces = [...(view.plugin_stage_surfaces ?? []), ...declared.surfaces];
@@ -142,7 +142,7 @@ function resolveShellStageSelection<TView extends WorkbenchShellPageView>(
   const contributions = requested
     ? [
         view.plugin_stage_views?.[`project:${requested}`],
-        ...(view.plugin_stage_views ? HOST_FRAMED_SURFACES : WORKBENCH_SURFACE_CATALOG).filter(entry => entry.manifest.plugin_uuid === requested).flatMap(entry => entry.workbench.contributions),
+        ...HOST_FRAMED_SURFACES.filter(entry => entry.manifest.plugin_uuid === requested).flatMap(entry => entry.workbench.contributions),
       ]
     : [];
   const requestedMain = Boolean(
@@ -251,14 +251,9 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
   function renderMolisWorkWeb(view: TView, controlToken = "", eventCursor?: string): string {
     const enabledPlugins = shownPagePlugins(view);
     const declared = renderDeclaredStages({
-      enabled: view.plugin_stage_views ? [] : enabledPlugins,
-      hostSurfaces: true,
       rendered: view.plugin_stage_surfaces ?? [],
       unavailable: (view.unavailable_plugin_stages ?? []).map(stage => stage.surface),
-      page_owner: view.page_owner,
-      stage_request: view.stage_request, stage_data: view.stage_data,
     });
-    // What the Runtimes run in this project, as their Manifests declare it; a page drawn with no Runtime reads the built-in catalog.
     const directory = pluginDirectoryFor(view.plugin_directory);
     const places = sidePlaces(directory);
     const selection = resolveShellStageSelection(view, enabledPlugins, directory, declared, places);

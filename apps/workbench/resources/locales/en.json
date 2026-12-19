@@ -7725,7 +7725,7 @@
     "workbench.plugin-settings.runtime.write-command": "Reads and edits files and runs commands; writes and commands require approval.",
     "workbench.plugin-settings.runtimes": "Execution environments",
     "workbench.plugin-store-unavailable.back-projects": "Back to projects",
-    "workbench.plugin-store-unavailable.home-plugin-store-unavailable": "Home plugin store unavailable",
+    "workbench.plugin-store-unavailable.home-plugin-store-unavailable": "Personal space plugins are unavailable right now.",
     "workbench.plugin-store-unavailable.no-saved-project-plugins": "No saved project plugins",
     "workbench.plugin-store-unavailable.saved-project-plugins": "Saved project plugins",
     "workbench.plugin-store-unavailable.saved-project-plugin": "Plugin {number}",

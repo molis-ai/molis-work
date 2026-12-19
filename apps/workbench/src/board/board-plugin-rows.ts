@@ -17,7 +17,9 @@ export function boardPluginStyleLinks(): string {
   const drawn = new Set(manifests.map(manifest => manifest.plugin_uuid));
   const ids = new Set(pluginSurfaceClients().filter((client) => drawn.has(client.id)).flatMap((client) => client.styles));
   const features = manifests.flatMap(manifest => (manifest.ui.style_features ?? []).map(feature => "feature-" + feature));
-  return [...new Set([...features, ...ids])].map((id) => `<link rel="stylesheet" href="/assets/molis-work-plugins/${encodeURIComponent(id)}.css">`).join("");
+  // Trusted specimen styles stay on this developer-only page. No plugin file is exposed at an unkeyed asset URL.
+  const own = Object.values(DEV_BOARD_PLUGINS).flatMap(row => "stylesheet" in row ? [row.stylesheet] : []).join("\n");
+  return "<style>" + own.replaceAll("<", "\\3c ") + "</style>" + [...new Set([...features, ...ids])].map((id) => `<link rel="stylesheet" href="/assets/molis-work-plugins/${encodeURIComponent(id)}.css">`).join("");
 }
 
 /** The board page's own rule for the section's frame: as tall as its rows need, not the conditions frame's height. */

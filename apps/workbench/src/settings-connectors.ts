@@ -11,8 +11,6 @@ import type { ConnectorSettingsCardView, ConnectorSettingsConnection, MolisWorkS
 import { renderConnectorRequest } from "./settings-connector-request.js";
 import { renderPluginSlots } from "./settings-plugin-slots.js";
 import { RuntimePluginDirectory } from "./runtime-plugin-directory.js";
-import { pluginSettingsNavItemsFrom } from "./plugin-settings-catalog.js";
-import { listWorkbenchUiContributions } from "./ui-composition.js";
 
 const GROUP_WORD = {
   models: "workbench.settings-connectors.models",
@@ -33,10 +31,14 @@ const USE_WORD = {
   category: "workbench.connection-uses.category",
 } as const;
 
-const agentToolsSettingsHref = () => {
-  const section = pluginSettingsNavItemsFrom(listWorkbenchUiContributions()).find(item => item.settings_mcp_connections);
-  return section ? `/settings/${section.section_id}` : "/settings/runtimes";
-};
+function agentToolsSettingsHref(plugins: RuntimePluginDirectory): string {
+  for (const entry of plugins.entries) {
+    const settings = entry.ui.views.filter(view => view.slot === "settings");
+    const tools = settings.find(view => view.settings_mcp_connections);
+    if (tools) return "/settings/" + entry.plugin_id + (settings.length > 1 ? "~" + tools.view_id : "");
+  }
+  return "/settings/runtimes";
+}
 
 /**
  * 设置 › 服务连接, plan A of the service-connection decision (specs/assistant-service-connections §13.1, 2026-11-04): one column of
@@ -75,7 +77,7 @@ function renderNextSteps(card: ConnectorSettingsCardView, connections: readonly 
   const active = connections.filter(connection => connection.state === "connected" && connection.enabled !== false);
   if (!active.length || card.availability !== "live") return "";
   const instructions: Array<{ text: string; label?: string; projectLabel?: string; href?: string; plugin?: string; kind?: string }> = [];
-  if (active.some(row => row.auth_method === "mcp" && row.agent_available !== false) || (card.ui_kind === "mcp" && card.declared_by === null)) instructions.push({ text: uiText.text("workbench.settings-connectors.choose-authorized-account-in-mcp-settings"), label: uiText.text("workbench.settings-connectors.set-up-agent-tools"), href: agentToolsSettingsHref(), kind: "mcp-tools" });
+  if (active.some(row => row.auth_method === "mcp" && row.agent_available !== false) || (card.ui_kind === "mcp" && card.declared_by === null)) instructions.push({ text: uiText.text("workbench.settings-connectors.choose-authorized-account-in-mcp-settings"), label: uiText.text("workbench.settings-connectors.set-up-agent-tools"), href: agentToolsSettingsHref(plugins), kind: "mcp-tools" });
   if (active.some(row => row.auth_method === "mcp" && row.agent_available === false)) instructions.push({ text: uiText.text("workbench.settings-connectors.connection-uses-provider-s-native-transport-under-advanced") });
   if (active.some(row => row.auth_method === "cli")) instructions.push({ text: uiText.text("workbench.settings-connectors.account-managed-client-machine-can-check-connection-view") });
   if (active.some(row => row.auth_method === "oauth" || row.auth_method === "token")) {

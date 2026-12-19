@@ -34,8 +34,21 @@ test("BL Goals: generic search, selection, persisted references and visible owne
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(route) }, b.sessionId));
   await b.openGoalWork(goalId);
   const g = b.goals;
-  await g.click('[data-event-form-open="concern"]');
-  await g.waitFor("document.querySelector('[data-reference-kind]')?.options.length > 0");
+  const openConcernPicker = async () => {
+    await g.click("[data-record-menu] > summary");
+    // Check the whole menu before the click helper scrolls its target into view.
+    const menu = await g.evaluate<{ left: number; top: number; right: number; bottom: number; frameWidth: number; frameHeight: number } | null>(`(() => {
+      const options = document.querySelector("[data-record-menu][open] .timeline-compose-options");
+      if (!options?.checkVisibility()) return null;
+      const { left, top, right, bottom } = options.getBoundingClientRect();
+      return { left, top, right, bottom, frameWidth: innerWidth, frameHeight: innerHeight };
+    })()`);
+    assert.ok(menu && menu.left >= 0 && menu.right <= menu.frameWidth && menu.top >= 0 && menu.bottom <= menu.frameHeight,
+      "The open record menu must fit inside the Goals frame " + JSON.stringify(menu));
+    await g.click('[data-record-menu][open] [data-event-form-open="concern"]');
+    await g.waitFor("document.querySelector('[data-reference-kind]')?.options.length > 0");
+  };
+  await openConcernPicker();
   await g.evaluate(`(() => { const kind = document.querySelector('[data-reference-kind]'); kind.value='risk'; kind.dispatchEvent(new Event('change',{bubbles:true})); const query=document.querySelector('[data-reference-query]'); query.value='供应商'; query.dispatchEvent(new Event('input',{bubbles:true})); })()`);
   assert.equal(await g.evaluate("document.querySelector('[data-reference-kind] option[value=risk]').textContent"), "风险");
   await g.click("[data-reference-search]");
@@ -71,8 +84,7 @@ test("BL Goals: generic search, selection, persisted references and visible owne
     await b.evaluate(`localStorage.setItem('molis-work:theme','${theme}')`);
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(route) }, b.sessionId));
     await b.openGoalWork(goalId);
-    await g.click('[data-event-form-open="concern"]');
-    await g.waitFor("document.querySelector('[data-reference-kind]')?.options.length > 0");
+    await openConcernPicker();
     await g.evaluate("document.querySelector('[data-reference-kind]').value='risk';document.querySelector('[data-reference-query]').value='供应商'");
     await g.click("[data-reference-search]");
     await g.waitFor("document.querySelectorAll('[data-reference-results] button').length===1");

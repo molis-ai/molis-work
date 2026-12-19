@@ -47,6 +47,22 @@ const goesOnOnce = async (t: TestContext, f: Checks, before: Awaited<ReturnType<
   return wake;
 };
 
+test("P3c: the Coding builder with its role skills can register a wait before the result arrives", { timeout: 60_000 }, async t => {
+  const f = await externalChecks(t, turn => turn === 1 ? openStep() : turn === 2
+    ? boardWait("molis.file-present", { path: "out/report.json", marker: "out/report.done" })
+    : { text: "在等结果文件。" }, undefined, { roleSkills: true });
+  const started = await f.start("等外部程序写好 out/report.json 和完成标记。");
+  const run = await f.adapter.read(started.ref);
+  assert.equal(run.phase, "completed", run.stop_reason);
+  assert.ok(run.frozen.text_materials.some(item => item.material_id === "role-skills"));
+  assert.equal(f.requests.length, 3);
+  assert.ok(f.requests[0]!.includes("background-commands"), "the builder's wait method reached the model");
+  const wait = await f.wait();
+  assert.ok(wait);
+  assert.equal(wait.state, "waiting");
+  assert.deepEqual(wait.conditions.map(condition => condition.ref), ["molis.file-present"]);
+});
+
 test("PA-17 PA-18: a step waits on a result file — an old file, one without its completion marker or none at all is not it; no model call while it waits; once it is there the step may go on", { timeout: 60_000 }, async t => {
   const f = await externalChecks(t, turn => turn === 1 ? openStep() : turn === 2 ? boardWait("molis.file-present", { path: "out/result.json", marker: "out/done" }) : { text: "在等结果文件。" });
   await mkdir(join(f.root, "out"));
@@ -89,6 +105,20 @@ test("PA-18: a failure marker ends the wait as failed, and the step is held for 
   assert.equal(wait.conditions[0]!.last.status, "failed");
   assert.notEqual((await f.continuation())?.state, "eligible", "a failure does not go on by itself");
   assert.equal(f.requests.length, 3);
+});
+
+test("PA-18: a step asked to diagnose failure can resume on a failed marker without treating it as success", { timeout: 60_000 }, async t => {
+  const check = boardWait("molis.file-present", { path: "out/result.json", failed_marker: "out/failed" });
+  const f = await externalChecks(t, turn => turn === 1 ? openStep() : turn === 2
+    ? { ...check, input: { ...check.input, onFailure: "continue" } }
+    : { text: "等任务结束，失败时查明原因。" }, undefined, { roleSkills: true });
+  await f.start("等外部任务，失败时查明原因。");
+  assert.equal((await f.wait())?.state, "waiting");
+  await mkdir(join(f.root, "out"));
+  await writeFile(join(f.root, "out/failed"), "exit 1");
+  await until("failure is available for diagnosis", async () => (await f.continuation())?.state === "eligible");
+  assert.equal((await f.wait())?.state, "failed");
+  assert.equal(f.requests.length, 3, "the checker itself never calls the model");
 });
 
 test("PA-17 PA-18: a step waits on a read-only query — its states map as given; one it does not list, or a query that fails, is unknown, not a result", { timeout: 90_000 }, async t => {

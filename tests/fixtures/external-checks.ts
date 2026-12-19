@@ -172,7 +172,15 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
   const authority: AgentStartAuthority = { manifest: codingAgentManifest, prompts: [...codingPrompts], authorizedDirectories: [root],
     ...(skills ? { roleSkills: async (_consumer: string, refs: readonly SkillRef[]) => refs.flatMap(ref => {
       const found = skills.get(ref.skill_id);
-      return found ? [{ ref: { ...ref, install_id: "i" }, name: found.name, description: found.description, resources: [], availability: { available: true }, assembled: true } as unknown as SkillCatalogEntry] : [];
+      if (!found) return [];
+      const entry: SkillCatalogEntry = {
+        ref: { ...ref, install_id: "i" }, name: found.name, description: found.description,
+        applies_to: ref.skill_id === "project-materials" ? "both" : "coding", user_invocable: true,
+        tools: [], resources: [], connector_categories: [], runs_scripts: false, excerpt: "",
+        pack: { plugin_id: ref.source.plugin_id, title: "Test methods", publisher_label: "Fixture", scope: "project" },
+        state: "manual", settings_revision: 0, availability: { available: true }, assembled: true,
+      };
+      return [entry];
     }) } : {}),
     worktrees: async () => [{ worktree_id: "writer-0", canonical_path: writer }],
     // The plugin instance that started the round: the real one throws this once the instance stops (apps/local-host/src/plugin-host-services.ts).

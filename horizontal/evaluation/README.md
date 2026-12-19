@@ -46,7 +46,7 @@ node scripts/run-tests.mjs tests/evaluation-service.test.ts tests/security-invar
 
 ## 开发要求
 
-- 负责：Home 块 `observation` 里的 `evaluation_samples`、`evaluation_runs`、`evaluation_reviews`（由宿主名单 `HOME_DATABASE_TABLES` 登记；不开自己的库，宿主启动时不为评测开库，存储按调用借用），以及 `evaluation.samples.{put,list,remove}@1`、`evaluation.runs.{execute,get,list,compare}@1`、`evaluation.reviews.record`、`evaluation.metrics.summarize` 九个动作、隔离回放外部副作用门卫与删项目时的评测记录清理。
+- 负责：基于采集层公开动作的离线评测、独立出题与做题轮次、人工复查、指标汇总、隔离回放外部副作用门卫及删项目时的评测记录清理（评测表登记在宿主 `HOME_DATABASE_TABLES` 的 `observation` 块中按调用借用，完整表结构与 `evaluation.*` 公开动作清单以 [evaluation.ts](../../packages/contracts/src/services/evaluation.ts) 和 [docs/horizontal/evaluation.md](../../docs/horizontal/evaluation.md) 为准）。
 - 不负责：原始工作记录、证据密文、覆盖登记与样本留存本身（归 `horizontal/observation`）；任何插件业务事实与成果库（归各自事实主人）；模型执行核（归 `horizontal/agent-host`）。
 - 公开入口：`@molis-ai/molis-work-service-evaluation`（`src/index.ts`）；合同 `@molis-ai/molis-work-contracts/services/evaluation`。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`。依赖方向只向下：不 import `apps/`、任何插件包或另一个横向服务的实现（隔离回放作用域由宿主通过 `runInReplayScope` 端口注入）。

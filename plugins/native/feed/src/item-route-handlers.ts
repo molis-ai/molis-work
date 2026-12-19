@@ -4,7 +4,7 @@ import type { FeedPluginRouteHandler } from "./routes.js";
 import type { FeedRouteHandlerPorts } from "./route-handler-ports.js";
 import { feedItemActions } from "./item-actions.js";
 
-const ITEM_ACTIONS = new Set(["read", "inbox", "save", "archive", "restore", "promote"]);
+const ITEM_ACTIONS = new Set(["read", "inbox", "save", "archive", "restore", "undo-ignore", "promote"]);
 
 export function createFeedItemRouteHandlers(options: FeedRouteHandlerPorts): Record<string, FeedPluginRouteHandler> {
   return {
@@ -19,6 +19,7 @@ export function createFeedItemRouteHandlers(options: FeedRouteHandlerPorts): Rec
         return { status: 200, body: await options.actions.invoke(feedItemActions.promote, at) };
       }
       const result = action === "restore" ? await options.actions.invoke(feedItemActions.restore, at)
+        : action === "undo-ignore" ? await options.actions.invoke(feedItemActions.undoIgnore, at)
         : action === "inbox" ? await options.actions.invoke(feedItemActions.inbox, at)
         : await options.actions.invoke(feedItemActions.disposition, { ...at, disposition: action === "save" ? "saved" : "archived" });
       return { status: 200, body: result };

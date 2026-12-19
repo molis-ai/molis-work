@@ -77,7 +77,7 @@ async function hydrateCommandReceipts(
   if (!readCommandOutput || !view.command_outputs?.length) return;
   const knownOutputs = new Set(view.command_outputs.map(ref => ref.call_id));
   await Promise.all([...view.activity].map(async item => {
-    if ((item.name !== "start-command" && item.name !== "run-command") || item.state !== "completed" || !knownOutputs.has(item.call_id) || item.command_end !== undefined) return;
+    if (item.activity_kind !== "command" || item.state !== "completed" || !knownOutputs.has(item.call_id) || item.command_end !== undefined) return;
     try {
       const receipt = await readCommandOutput(run.session_id, { run_id: run.run_id, call_id: item.call_id });
       replaceActivity(view.activity, item, { command_end: commandEndOf(receipt) });

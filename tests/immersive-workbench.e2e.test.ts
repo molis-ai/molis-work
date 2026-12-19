@@ -233,7 +233,7 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
   await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("inbox")}"]`);
   await waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("inbox")}' && document.querySelector('[data-directory-toggle]').ariaExpanded === 'false'`);
   await inbox.waitFor("document.querySelector('[data-inbox-stage-shell]')");
-  assert.match(await inbox.evaluate<string>("document.querySelector('[data-inbox-stage-group-empty]')?.textContent || document.querySelector('[data-inbox-detail-empty]')?.textContent || ''"), /现在没有需要你介入的事项/);
+  assert.match(await inbox.evaluate<string>("document.querySelector('[data-inbox-empty]:not([hidden]) [data-inbox-empty-title]')?.textContent || ''"), /现在没有需要你介入的事项/);
   assert.equal(await evaluate("document.querySelector('[data-feed-views]')"), null);
   await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("feed")}"]`);
   await waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("feed")}'`);

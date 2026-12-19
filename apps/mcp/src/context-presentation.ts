@@ -1,12 +1,16 @@
 import type { MolisWorkRuntimeContextHost, RuntimeProjectConnectionState } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MolisWorkRuntimeContextResolution } from "@molis-ai/molis-work-contracts/modules/private-work-context";
+import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { mcpRefusalWords } from "./tool-error.js";
 import { ActionError, objectLink, type ResumeItem, type ResumeSummary } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mcpWebUrl } from "./goal-presentation.js";
 import type { McpPresentationErrorFactory } from "./goal-presentation.js";
 
-/** What a Runtime is told of the project's guidance: the confirmed text its first turn starts with. */
-export interface McpGuidanceFacts { readonly runtime_prompt_prefix: string }
+/**
+ * What a Runtime is told of the project's guidance: the guidance as the project holds it, and the text its first turn starts with, which
+ * the Host renders with the same renderer as every round's project layer.
+ */
+export interface McpGuidanceFacts { readonly guidance: ProjectGuidanceView; readonly runtime_prompt_prefix: string }
 
 type ProjectConnection = NonNullable<MolisWorkRuntimeContextResolution["connection"]>;
 
@@ -58,7 +62,7 @@ export function createMcpContextPresenter(ports: McpContextPresentationPorts) {
       next: section.summary.next.map(entry => item(connection.project_id, entry)) }) } : null
       : { sections: [] };
     return JSON.stringify({
-      ...resolution, connection, project_guidance: projectGuidance,
+      ...resolution, connection, project_guidance: projectGuidance?.guidance ?? null,
       runtime_prompt_prefix: projectGuidance?.runtime_prompt_prefix ?? null, resume,
       ...(guidance.error ? { project_guidance_error: guidance.error } : {}),
       ...(facts.error ? { resume_error: facts.error } : {}),

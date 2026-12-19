@@ -453,3 +453,42 @@ test("at every width the bar's parts keep clear of each other", sandboxTimeout, 
     assert.ok(await b.evaluate("document.documentElement.scrollWidth <= innerWidth"), `${width}: nothing scrolls sideways`);
   }
 });
+
+test("an unfocused window delivers molis-work:select-item immediately, and aborted direct toasts do not mark elements failed", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.plugin(PAGES);
+  await b.click("[data-directory-toggle]");
+  await b.row("Entry guide");
+  await b.waitFor("document.title.startsWith('Entry guide')");
+  const pages = await pluginFrameBrowser(t, b, PAGES);
+  await pages.waitFor("document.querySelector('.ProseMirror')?.textContent.startsWith('Paragraph 1')");
+
+  // Simulate an unfocused top-level browser window: frame.focus() still makes document.activeElement === frame,
+  // while document.hasFocus() is false in both parent and child.
+  const thanksId = await b.evaluate<string>("document.querySelector('[data-directory-list] button[title=\"Thanks\"]')?.dataset.directoryRow || ''");
+  assert.ok(thanksId, "directory lists Thanks item id");
+  await b.evaluate("document.activeElement?.blur?.(); Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false });");
+  await pages.evaluate("Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false });");
+
+  await b.evaluate(`document.querySelector('[data-tab-panes] [data-work-surface="${PAGES}"]').dispatchEvent(new CustomEvent('molis-work:select-item', { detail: { itemId: ${JSON.stringify(thanksId)}, intent: 'open' } }))`);
+  assert.equal(await b.evaluate(`document.activeElement === document.querySelector('[data-tab-panes] [data-work-surface="${PAGES}"] iframe')`), true, "focus handoff branch ran on unfocused window");
+  await pages.waitFor("document.querySelector('[data-pages-title]')?.value === 'Thanks'");
+
+  // Direct molisWorkRequest.toast calls inside the frame ignore AbortError without setting data-mw-state="failed".
+  const toastStates = await pages.evaluate<{ afterAbort: { state: string | null; errorClass: boolean }; afterError: { state: string | null; errorClass: boolean } }>(`(() => {
+    const el = document.createElement('div');
+    document.body.append(el);
+    try {
+      molisWorkRequest.toast(el, new DOMException('cancelled', 'AbortError'));
+      const afterAbort = { state: el.getAttribute('data-mw-state'), errorClass: el.classList.contains('is-error') };
+      molisWorkRequest.toast(el, new Error('boom'));
+      const afterError = { state: el.getAttribute('data-mw-state'), errorClass: el.classList.contains('is-error') };
+      return { afterAbort, afterError };
+    } finally {
+      el.remove();
+    }
+  })()`);
+  assert.deepEqual(toastStates.afterAbort, { state: null, errorClass: false });
+  assert.deepEqual(toastStates.afterError, { state: "failed", errorClass: true });
+});

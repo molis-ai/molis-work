@@ -648,9 +648,9 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
   assert.equal(prog.status, 200, JSON.stringify(prog.body));
   assert.equal(prog.body.board.progress_summary?.completed_points, 1);
 
-  const reread = await call<{ taskboard_plans: Array<{ board: AgentStepBoard }> }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/taskboard`);
+  const reread = await call<{ round_plans: Array<{ board: AgentStepBoard }> }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}`);
   assert.equal(reread.status, 200);
-  const persisted = reread.body.taskboard_plans[0]?.board;
+  const persisted = reread.body.round_plans[0]?.board;
   assert.equal(persisted?.progress_summary?.total_points, 13);
   assert.equal(persisted?.progress_summary?.completed_points, 1);
   assert.equal(persisted?.progress_summary?.weighted_percent, 7.7);

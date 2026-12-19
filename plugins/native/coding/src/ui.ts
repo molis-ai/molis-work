@@ -9,6 +9,7 @@ export const codingUiDescriptor: UiContributionDeclaration = {
   label: "Coding",
   surfaces: [
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
+    { surface_id: "tasks", target_slot_id: "workbench.side", format: "declarative-html" },
   ],
   slots: [],
 };

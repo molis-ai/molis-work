@@ -184,8 +184,8 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   release.resolve(); await finished;
   const board = (await fixture.adapter.read(execution)).step_board!;
   assert.deepEqual(board.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "succeeded"]]);
-  const persisted = body<{ taskboard_plans: { board: typeof board }[] }>(await fixture.call("/sessions/A/taskboard"));
-  assert.deepEqual(persisted.taskboard_plans.map(item => item.board), [board]);
+  const persisted = body<{ round_plans: { board: typeof board }[] }>(await fixture.call("/sessions/A"));
+  assert.deepEqual(persisted.round_plans.map(item => item.board), [board]);
   const evaluation = `/sessions/A/runs/${execution.run_id}/steps/user-1`;
   body(await fixture.call(evaluation, { action: "accepted", taskboard_id: board.taskboard_id, board_version: board.version, expected_revision: 0, notes: "Verified inserted evidence." }));
   const path = `/sessions/A/runs/${execution.run_id}/report`, saved = body<{ report: { body_markdown: string; steps: { board: typeof board; verdicts: Record<string, { status: string }> } }; reference: ArtifactReference }>(await fixture.call(path, {}));

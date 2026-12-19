@@ -176,6 +176,8 @@ export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean
   const style = document.createElement("style"); style.textContent = STYLE; document.head.append(style);
   // Mounting the same root again lets the last one go first, as the composer itself does.
   const mounted = new WeakMap<HTMLElement, () => void>();
+  // Every AI receiver still mounted, in the order they came: when the one with the bar goes, the bar is the last of these again.
+  const standing: Array<{ readonly id: number; again(): void }> = [];
 
   window.molisComposer = (root, options) => {
     // B58-03: the child conversation stays inside the task float. Mounting it must never replace the main bar's receiver.
@@ -188,8 +190,8 @@ export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean
       return { ...handle, destroy };
     }
     if (options.kind !== "ai" || options.draft && "conversation" in options.draft) return local(root, options);
-    // One AI receiver per frame: the bar follows the latest mount (`live`); an earlier one on another root stays mounted but no longer
-    // takes the bar.
+    // One AI receiver per frame has the bar: the latest mount (`live`). An earlier one on another root stays mounted, keeps its words and
+    // files, and takes the bar back when the later one goes (a page's own conversation, under a subtask's).
     mounted.get(root)?.();
     refuseReady?.();
     const id = live = ++sequence, field = root.querySelector<HTMLTextAreaElement>(".mw-composer__input");
@@ -303,9 +305,12 @@ export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean
       for (const controller of calls.values()) controller.abort();
       calls.clear(); checks.clear();
       delete root.dataset.composerRemote;
-      if (live === id) send({ type: "composer-destroy", id });
+      standing.splice(standing.findIndex(one => one.id === id), 1);
+      send({ type: "composer-destroy", id });
+      if (live === id) standing.at(-1)?.again();
     }
     scope.own(destroy); mounted.set(root, destroy);
+    standing.push({ id, again() { live = id; refuseReady = readiness.discard; last = ""; changed(); } });
     changed();
     const handle: ComposerHandle = {
       ready: readiness.request,

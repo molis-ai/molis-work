@@ -4,6 +4,7 @@ import { renderCommandRows } from "./command-rows.js";
 import { drawEnvironmentReadiness } from "./configuration.js";
 import { following, holdPlace } from "./helpers.js";
 import { drawRun } from "./run-block.js";
+import { drawRecords } from "./records.js";
 import { renderFacts } from "./run-facts.js";
 import { renderNextSteps, renderOutcomes, renderPill } from "./run-summary.js";
 import type { Page } from "./page.js";
@@ -58,6 +59,7 @@ export function renderRuns(page: Page, runs: readonly RunView[], all: readonly R
     drawEnvironmentReadiness(page, s.state.environment_readiness, new Set(runs.map(run => run.ref.run_id)));
     renderFacts(page, all);
     renderPill(page);
+    if (s.records.length) drawRecords(page);
   });
   q("[data-coding-latest]").hidden = Boolean(s.reportRun) || following(page);
   controls(page);

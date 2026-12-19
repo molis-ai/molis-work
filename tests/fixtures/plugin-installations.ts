@@ -1,11 +1,24 @@
 import type { PluginInstanceRecord, PluginLifecycleState, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ensurePreinstalled, installDatabaseOf, openHomePluginStore, pluginInstallRecords, runningProjectPluginPlatforms, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensurePreinstalled, installDatabaseOf, openHomePluginStore, pluginInstallRecords, PREINSTALLED_LIST, readHomePluginInstallations, runningProjectPluginPlatforms, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import assert from "node:assert/strict";
 import { pluginManifestDigest, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
 import path from "node:path";
 
 type InstallDatabase = PluginRuntimeDatabase;
 const homeTables = new WeakMap<PluginRuntimeDatabase, InstallDatabase>();
+
+/** Compare every install and manifest on a fresh Home without printing entire packages in a failing assertion. */
+export function assertReleaseInstallations(home: string) {
+  const installed = readHomePluginInstallations(home);
+  assert.ok(PREINSTALLED_LIST.length);
+  assert.deepEqual(installed.map(row => row.install_id).sort(), PREINSTALLED_LIST.map(row => row.plugin_uuid).sort());
+  const expected = new Map(PREINSTALLED_LIST.map(row => [row.plugin_uuid, row.manifest_digest]));
+  for (const row of installed) {
+    assert.equal(row.manifest.plugin_uuid, row.install_id);
+    assert.equal(pluginManifestDigest(row.manifest), expected.get(row.install_id), row.install_id);
+  }
+}
 
 /** Give a catalog-only test an installed release without leaving a running Host or plugin instance. */
 export function installTestRelease(home: string): void {

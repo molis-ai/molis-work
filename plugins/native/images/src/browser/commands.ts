@@ -1,5 +1,6 @@
-import { editConnection, loadConnections, openConnections, paintConn, paintConnections, syncParameters, usePreset } from "./connections.js";
+import { editConnection, loadConnections, openConnections, paintConn, paintConnections, pickSize, syncParameters, usePreset } from "./connections.js";
 import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { firstCharacters } from "./dom.js";
 import { loadJobs, readJob, rememberJob } from "./jobs.js";
 import { paintList, showCompose } from "./list.js";
 import { paintResult } from "./result.js";
@@ -9,12 +10,9 @@ const uiText = globalThis.t;
 
 type Run = (page: ImagesPage, target: HTMLButtonElement, value: string) => void | Promise<void>;
 
-/** A button that stays disabled while its request runs, and is released when the view goes away too. */
-async function whileBusy(page: ImagesPage, target: HTMLButtonElement, work: () => Promise<void>): Promise<void> {
-  target.disabled = true;
-  const enable = page.life.own(() => { target.disabled = false; });
-  try { await work(); } finally { enable(); }
-}
+/** The pressed button alone waits; leaving the page ends its request, and with it the wait. */
+const whileBusy = (page: ImagesPage, target: HTMLButtonElement, work: () => Promise<void>): Promise<void> =>
+  page.work.press(target, () => page.work.track(work));
 
 async function deleteConnection(page: ImagesPage, target: HTMLButtonElement, id: string): Promise<void> {
   const { s } = page;
@@ -101,6 +99,7 @@ function reuse(page: ImagesPage, id: string): void {
   el.ratio.value = job.aspect_ratio || "";
   s.cid = job.connection_id;
   s.pending = null;
+  s.ownSize = false;
   syncParameters(page);
   page.say("");
   showCompose(page, true);
@@ -135,13 +134,18 @@ async function openJob(page: ImagesPage, id: string, quiet = false): Promise<voi
   page.saveDraft();
 }
 
-function back(page: ImagesPage): void {
+/** Back to the list, whoever asks: the page's own arrow, or the workbench showing the plugin's list tab. */
+function leaveJob(page: ImagesPage): void {
   page.s.jobId = "";
   page.s.selectedJob = null;
   page.publishContext(null);
   page.root.dataset.expanded = "false";
   page.field("workspace").hidden = true;
   page.saveDraft();
+}
+
+function back(page: ImagesPage): void {
+  leaveJob(page);
   // A refresh can replace the original button while the editor is open.
   const id = page.s.openerJobId;
   const row = id ? page.field("rows").querySelector<HTMLButtonElement>(`[data-images-job="${CSS.escape(id)}"]`) : null;
@@ -162,7 +166,12 @@ const COMMANDS: readonly { attr: string; run: Run }[] = [
   { attr: "data-images-add-connection", run: (page) => { if (!page.s.saving) editConnection(page, ""); } },
   { attr: "data-images-edit-connection", run: (page, _target, value) => { if (!page.s.saving) editConnection(page, value); } },
   { attr: "data-images-delete-connection", run: (page, target, value) => deleteConnection(page, target, value) },
-  { attr: "data-images-use-connection", run: (page, _target, value) => { page.s.cid = value; page.el.serviceMenu.open = false; syncParameters(page); page.saveDraft(); } },
+  { attr: "data-images-use-connection", run: (page, _target, value) => { page.s.cid = value; page.s.ownSize = false; page.el.serviceMenu.open = false; syncParameters(page); page.saveDraft(); } },
+  { attr: "data-images-pick-size", run: (page, _target, value) => pickSize(page, value) },
+  { attr: "data-images-enlarge", run: (page, target) => {
+    const image = target.querySelector("img"), job = page.s.selectedJob;
+    if (image && job) window.molisPicture?.(target, { src: image.currentSrc || image.src, title: firstCharacters(job.prompt, 60) });
+  } },
   { attr: "data-images-new", run: (page) => { page.s.openerJobId = undefined; page.say(""); showCompose(page, true); } },
   { attr: "data-images-back", run: (page) => back(page) },
   { attr: "data-images-refresh", run: refresh },
@@ -194,6 +203,7 @@ export function installCommands(page: ImagesPage): void {
   page.life.listen(page.root, "click", (event) => { void click(page, event); });
   page.life.listen(page.host.root, "molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: boolean }>).detail;
+    if (detail?.itemId === null) { if (page.s.jobId) { leaveJob(page); paintList(page); } return; }
     if (typeof detail?.itemId !== "string" || !detail.itemId) return;
     event.preventDefault();
     void openJob(page, detail.itemId, detail.quiet).catch(error => page.showFailure(error, uiText.text("images.error.history")));

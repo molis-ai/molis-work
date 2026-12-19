@@ -2,7 +2,7 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { IMAGES_PAGE_SIZE } from "../limits.js";
 import { syncParameters } from "./connections.js";
 import { statusOf } from "./dom.js";
-import { paintList, showCompose } from "./list.js";
+import { listFailure, paintList, showCompose } from "./list.js";
 import { paintResult } from "./result.js";
 import type { ImageJob, ImagesPage } from "./types.js";
 
@@ -126,12 +126,12 @@ export function loadJobs(page: ImagesPage, signal = page.life.signal, options: {
       } catch (error) {
         if (!current()) continue;
         const retry = () => { if (current()) void loadJobs(page, signal, options).catch(() => undefined); };
-        page.showFailure(error, uiText.text("images.error.history"), "[data-images-list-note]", { retry });
+        listFailure(page, { error, fallback: uiText.text("images.error.history"), retry });
         if (s.jobId) page.showFailure(error, uiText.text("images.error.progress"), undefined, { retry });
         throw error;
       }
       if (current()) {
-        page.say("", false, "[data-images-list-note]");
+        listFailure(page);
         return;
       }
     }

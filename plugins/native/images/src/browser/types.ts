@@ -1,3 +1,4 @@
+import type { PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { GeneratedImage, ImageApiFormat, ImageConnection, ImageJob } from "../contract.js";
 
@@ -55,6 +56,10 @@ export interface ImagesState {
   templates?: readonly import("@molis-ai/molis-work-contracts/modules/model-providers").ImageModelTemplate[];
   context: string;
   conns: ImageConnection[];
+  /** Whether the services were read: until they are, nothing says there are none. */
+  services: "" | "read" | "failed";
+  /** The person writes the size or ratio in their own words instead of picking one of the model's. */
+  ownSize: boolean;
   jobs: ImageJob[];
   olderPage?: { cursor: string; after: Pick<ImageJob, "created_at" | "id"> } | null;
   historyRead: Promise<void>;
@@ -86,6 +91,7 @@ export interface ImagesPage {
   readonly el: Elements;
   readonly s: ImagesState;
   readonly request: ImagesRequest;
+  readonly work: PageWork;
   readonly statuses: Readonly<Record<string, string>>;
   field<T extends HTMLElement = HTMLElement>(name: string): T;
   projectId(): string;

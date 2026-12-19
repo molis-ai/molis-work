@@ -1,6 +1,6 @@
 {
   "revision": "bfc507da5f891399ad16e767e1b2149f482acd0e",
-  "generatedAt": "2026-12-19T16:48:43Z",
+  "generatedAt": "2026-12-19T16:59:33Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -5219,17 +5219,19 @@
         "3499",
         "3504",
         "3506",
-        "3508"
+        "3508",
+        "3509"
       ],
       "openPrs": [
         "3499",
         "3504",
         "3506",
-        "3508"
+        "3508",
+        "3509"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3499 lane/91b-3-form、#3504 lane/91b-3-dataset、#3506 lane/91b-3-ppt、#3508 lane/91b-3-images",
+      "note": "开放 PR：#3499 lane/91b-3-form、#3504 lane/91b-3-dataset、#3506 lane/91b-3-ppt、#3508 lane/91b-3-images、#3509 lane/91b-3-lingguang",
       "waiting": [],
       "partial": [],
       "externalPrereqs": [],

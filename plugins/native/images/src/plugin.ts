@@ -21,8 +21,8 @@ export function createImagesPlugin(): PluginDefinition {
     },
     async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
-    const { database, ownerFiles, imageGeneration, background, personSettings, due, ui, fixedVersions } = context.services ?? {};
-    if (!database || !ownerFiles || !imageGeneration || !background || !personSettings || !fixedVersions) throw new ActionError("actions.unredeemed", "Images is missing required runtime services", { text_key: "common.error.unavailable" });
+    const { database, ownerFiles, imageGeneration, background, personSettings, due, ui, fixedVersions, artifacts } = context.services ?? {};
+    if (!database || !ownerFiles || !imageGeneration || !background || !personSettings || !fixedVersions || !artifacts) throw new ActionError("actions.unredeemed", "Images is missing required runtime services", { text_key: "common.error.unavailable" });
     const connections = new ImagesConnections(personSettings);
     if (!context.project_id) throw new ActionError("actions.unredeemed", "Images needs a project at startup", { text_key: "common.error.unavailable" });
     const current = new ImagesService({ installationGeneration: context.installation_generation, projectId: context.project_id, database, connections, ...(due ? { due } : {}), files: ownerFiles, imageGeneration, background, ui, sync:context.sync, syncClient:context.services?.sync });
@@ -56,7 +56,7 @@ export function createImagesPlugin(): PluginDefinition {
     try { connections.list(); } catch { /* None to remember: a generation then asks the person to add one. */ }
     return { views: [imagesUiContribution], actions: [
         ...createImagesActionHandlers({ service: () => current, directory: context.services?.actions?.directory }),
-        ...bindImagePublications(current, context.project_id, fixedVersions),
+        ...bindImagePublications(current, context.project_id, fixedVersions, artifacts),
       ],
       routes: imagesRoutes(context),
       onDue: (entry, due) => current.due(entry.entry_key, { signal: due.signal, beforeEffect: async () => due.beforeEffect(), assert_authority_current: () => due.beforeEffect() }) };

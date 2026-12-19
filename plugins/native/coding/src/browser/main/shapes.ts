@@ -131,6 +131,8 @@ export interface CommandReceipt {
 
 /** The setup a round was frozen with: what it was allowed to use. */
 export interface FrozenSetup {
+  /** Whether the round could write: `read-only` or `workspace-write`. */
+  readonly execution?: string;
   /** Pictures the round was sent with (A3): names and references only; the bytes are read back through the session's route. */
   readonly image_materials?: readonly { readonly material_id: string; readonly title: string; readonly media_type: string }[];
   readonly model_id: string;
@@ -174,7 +176,7 @@ export interface RunView {
   readonly ref: { readonly run_id: string };
   /** How Coding put the round's text together, when Coding started it (rounds.ts). */
   readonly round?: import("../../rounds.js").CodingRound;
-  readonly original_input?: { readonly text: string; readonly written_by: string };
+  readonly original_input?: { readonly ref?: { readonly input_id: string }; readonly text: string; readonly written_by: string };
   readonly phase: string;
   /** For developers; the person reads `stop_category` and `model_failure` (`explainFailure`). */
   readonly stop_reason?: string;
@@ -270,10 +272,14 @@ export interface SessionData extends UsageData {
     readonly runtime_session_id: string;
     readonly queued_inputs?: readonly import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInput[];
     readonly queued?: QueuedRound | null;
+    /** The Host is taking in a request for a round: it has none to show yet. */
+    readonly submitting?: boolean;
     readonly priority?: boolean;
     readonly goal_title?: string;
   };
   readonly runs: RunView[];
+  /** The session's rounds could not be read: `runs` says nothing about them. */
+  readonly unreadable?: true;
   readonly earlier?: RunView[];
   readonly earlier_fingerprint?: string;
   readonly recovery_required?: boolean;
@@ -378,10 +384,8 @@ export interface Overlap {
   readonly paths: readonly string[];
 }
 
-/** `GET /sessions/<id>/runs/<run>/continuation`: how the Host would go on from where a round stopped. */
+/** `GET /sessions/<id>/runs/<run>/continuation`: how a round goes on from where it stopped; the Host states what it did when the next round starts. */
 export interface ContinuationRead {
-  readonly material_notice_offsets?: readonly number[];
-  readonly task?: string;
   readonly intent: string;
   readonly plan_revision?: number;
   readonly plan_version_uuid?: string;

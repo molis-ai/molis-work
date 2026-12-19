@@ -87,7 +87,7 @@ Jelly 的日历、随手记和编辑面板由隔离框按需加载的 `client.mj
   - 按 id 打开（`molis-work:select-item`）时：对象已经不在，就在页面上说出来（`[data-jelly-notice]`），并发 `molis-work:item-unreadable`；没有权限读的，用平台的话说，不说成「不在了」；`quiet` 的重开不出声。
 - 界面文字用 `jelly.*` 键，`locales/{zh,en,ja}.json` 三种语言齐全，并在 Manifest 的 `ui.locales` 声明。
 - 运行前构建：`pnpm --filter @molis-ai/molis-work-plugin-jelly run build`。改过共享依赖的，先在仓库根目录运行 `pnpm build`。
-- 改动后必跑：`node scripts/run-tests.mjs tests/jelly-calendar.test.ts tests/jelly-actions.test.ts tests/jelly-mcp.test.ts tests/jelly-replication.test.ts tests/plugin-client-bundles.test.ts tests/lingguang-material.test.ts tests/shelf-jelly-cognia-images-error-model.test.ts`
+- 改动后必跑：`node scripts/run-tests.mjs tests/jelly-calendar.test.ts tests/jelly-actions.test.ts tests/jelly-mcp.test.ts tests/jelly-replication.test.ts tests/plugin-client-bundles.test.ts tests/lingguang-material.test.ts tests/shelf-jelly-cognia-images-error-model.test.ts tests/security-invariants-plugin-installations.test.ts`
 - 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
 项目回收检查：项目里的日程和随手记在该项目的分区库里，随项目删除；个人空间里的不受影响。同步适配器对任何项目都回答「没有未结算的内容」。

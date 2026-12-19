@@ -11,6 +11,7 @@ import { ActionError, bindActionClient, defineArtifactLinkSubjectsAction, isArti
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { artifactBrowserUiContribution } from "@molis-ai/molis-work-app-workbench";
 import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
+import { keepLibraryVersion, libraryHome } from "./fixtures/library-versions.js";
 import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
 // 「被谁引用」 (specs/artifact-positioning A4b): the objects that use a version, by how. An Agent's proposal to use a version
@@ -33,10 +34,13 @@ test("RAC-2080: a Goal's proposed input, deliverable and confirmed ones are each
   const artifacts = new ArtifactsModule({ db, appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid), eventCursor: eventCursorOf(db) });
   const ledger = createContextLedger(db, { authorize: () => true });
   const at = { actor_id: "web-user", scope: { kind: "personal" as const, id: projectId } };
-  const register = (artifactId: string) => artifacts.commands.registerVersion({ project_id: projectId, actor_id: "web-user", artifact_id: artifactId, version: 1,
+  // The bodies the 成果库 keeps (batch 111-3b) need a Home; nothing here reads them.
+  const home = libraryHome(t);
+  const register = (artifactId: string) => keepLibraryVersion(home, artifacts, { project_id: projectId, actor_id: "web-user", artifact_id: artifactId, version: 1,
     artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1, producer: { plugin_id: "io.example", binding_signature: "s" },
-    content: { kind: "inline", payload: { title: artifactId } }, ...pinnedArtifact(artifactId) });
-  const versions = new Map(["input-proposed", "output-proposed", "input-confirmed", "output-confirmed"].map(id => [id, register(id).artifact.version_uuid]));
+    payload: { title: artifactId }, ...pinnedArtifact(artifactId) });
+  const versions = new Map<string, string>();
+  for (const id of ["input-proposed", "output-proposed", "input-confirmed", "output-confirmed"]) versions.set(id, (await register(id)).artifact.version_uuid);
   const edge = (goal: string, type: string, artifactId: string) => ledger.commands.put(at, { key: `${type}:${goal}:${artifactId}@1`, type, cause: "an Agent's reason",
     source: { module: "plugins", plugin_id: GOALS, object_type: "goal", id: goal, version: null, scope: at.scope }, target: { module: "artifacts", id: versions.get(artifactId)!, version: null, scope: at.scope } });
   edge("G1", "goal.input.proposal", "input-proposed");
@@ -92,8 +96,8 @@ test("RAC-420: with no Plugin declaring link kinds (Goals absent) the links and 
   const artifacts = new ArtifactsModule({ db, appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid), eventCursor: eventCursorOf(db) });
   const ledger = createContextLedger(db, { authorize: () => true });
   const at = { actor_id: "web-user", scope: { kind: "personal" as const, id: projectId } };
-  const { artifact } = artifacts.commands.registerVersion({ project_id: projectId, actor_id: "web-user", artifact_id: "a", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
-    producer: { plugin_id: "io.example", binding_signature: "s" }, content: { kind: "inline", payload: { title: "a" } }, ...pinnedArtifact("a") });
+  const { artifact } = await keepLibraryVersion(libraryHome(t), artifacts, { project_id: projectId, actor_id: "web-user", artifact_id: "a", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
+    producer: { plugin_id: "io.example", binding_signature: "s" }, payload: { title: "a" }, ...pinnedArtifact("a") });
   ledger.commands.put(at, { key: "goal.input:G1:a@1", type: "goal.input", cause: "reason", source: { module: "plugins", plugin_id: GOALS, object_type: "goal", id: "G1", version: null, scope: at.scope },
     target: { module: "artifacts", id: artifact.version_uuid, version: null, scope: at.scope } });
   const actions = new ActionService();
@@ -108,7 +112,7 @@ test("RAC-420: with no Plugin declaring link kinds (Goals absent) the links and 
 });
 
 /** One version with edges from any module, read through `artifacts.links` with the given declarers and naming port. */
-function linkedVersion(t: { after(fn: () => void): void }, sources: readonly ArtifactProducerSource[], linkSubjects?: Parameters<typeof createArtifactActionHandlers>[0]["linkSubjects"]) {
+async function linkedVersion(t: { after(fn: () => void): void }, sources: readonly ArtifactProducerSource[], linkSubjects?: Parameters<typeof createArtifactActionHandlers>[0]["linkSubjects"]) {
   const db = openTestSqlite(":memory:");
   t.after(() => db.close());
   db.exec(`CREATE TABLE project_root (project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES ('${projectId}'); CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL);`);
@@ -117,8 +121,8 @@ function linkedVersion(t: { after(fn: () => void): void }, sources: readonly Art
   const artifacts = new ArtifactsModule({ db, appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid), eventCursor: eventCursorOf(db) });
   const ledger = createContextLedger(db, { authorize: () => true });
   const at = { actor_id: "web-user", scope: { kind: "personal" as const, id: projectId } };
-  const { artifact } = artifacts.commands.registerVersion({ project_id: projectId, actor_id: "web-user", artifact_id: "a", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
-    producer: { plugin_id: "io.example", binding_signature: "s" }, content: { kind: "inline", payload: { title: "a" } }, ...pinnedArtifact("a") });
+  const { artifact } = await keepLibraryVersion(libraryHome(t), artifacts, { project_id: projectId, actor_id: "web-user", artifact_id: "a", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
+    producer: { plugin_id: "io.example", binding_signature: "s" }, payload: { title: "a" }, ...pinnedArtifact("a") });
   const actions = new ActionService();
   actions.registerProvider({
     provider: { provider_id: ARTIFACTS_PROVIDER_ID, plugin_id: ARTIFACTS_PROVIDER_ID, title: ARTIFACTS_PROVIDER_TITLE, kind: "plugin", project_id: projectId },
@@ -141,7 +145,7 @@ const declarers = () => [...artifactProducerSources().filter(source => source.pl
 
 test("RAC-2081: a second Plugin's linking object is listed under that Plugin with the name it gives, never as a Goal or by Goals' naming", async t => {
   const asked: Array<[string, string[]]> = [];
-  const r = linkedVersion(t, declarers(), async (pluginId, ids) => {
+  const r = await linkedVersion(t, declarers(), async (pluginId, ids) => {
     asked.push([pluginId, [...ids]]);
     return pluginId === NOTES ? new Map([["N1", { title: "Field notes", open: { surface: NOTES, id: "N1" } }]]) : goalNames(pluginId, ids);
   });
@@ -157,7 +161,7 @@ test("RAC-2081: a second Plugin's linking object is listed under that Plugin wit
 test("RAC-2082: an object its Plugin does not name (no port, an id left out) shows its id and opens on its edges' surface", async t => {
   const fallback = { id: "N1", title: "N1", role: "output", proposal: false, open: { surface: NOTES, id: "N1" } };
   for (const port of [undefined, async () => new Map()]) {
-    const r = linkedVersion(t, declarers(), port);
+    const r = await linkedVersion(t, declarers(), port);
     r.edge(NOTES, "note.cites", "N1");
     assert.deepEqual(await r.links(), { plugins: [{ plugin_id: NOTES, plugin_title: "Notes", objects: [fallback] }], other: 0 });
   }
@@ -165,14 +169,14 @@ test("RAC-2082: an object its Plugin does not name (no port, an id left out) sho
 
 test("BL-986: a naming port that rejects (its contract is to report and answer) fails the list with a diagnosable internal error", async t => {
   const broken = new Error("port broke");
-  const r = linkedVersion(t, declarers(), async () => { throw broken; });
+  const r = await linkedVersion(t, declarers(), async () => { throw broken; });
   r.edge(NOTES, "note.cites", "N1");
   await assert.rejects(r.links(), (error: unknown) => error instanceof ActionError && error.code === "artifacts.link_subjects_failed" && error.kind === "internal"
     && error.details?.plugin_id === NOTES && error.cause === broken);
 });
 
 test("RAC-2083: one Plugin's answer cannot name another Plugin's object, and opens only on its own surface", async t => {
-  const r = linkedVersion(t, declarers(), async (pluginId, ids) => pluginId === NOTES
+  const r = await linkedVersion(t, declarers(), async (pluginId, ids) => pluginId === NOTES
     ? new Map([["N1", { title: "Field notes", open: { surface: GOALS, id: "G1" } }], ["G1", { title: "Hijacked", open: { surface: NOTES, id: "G1" } }]])
     : goalNames(pluginId, ids));
   r.edge(GOALS, "goal.output", "G1");
@@ -185,7 +189,7 @@ test("RAC-2083: one Plugin's answer cannot name another Plugin's object, and ope
 
 test("RAC-2087: a Plugin with more linking objects than one call takes is asked in batches, and every object is named", async t => {
   const asked: number[] = [];
-  const r = linkedVersion(t, declarers(), async (_pluginId, ids) => {
+  const r = await linkedVersion(t, declarers(), async (_pluginId, ids) => {
     asked.push(ids.length);
     return new Map(ids.map(id => [id, { title: `Note ${id}`, open: { surface: NOTES, id } }] as const));
   });
@@ -270,7 +274,7 @@ test("RAC-2705 a workflow caller reads 「被谁引用」 named by the declaring
     asked.push(caller);
     return { objects: input.ids.map(id => ({ id, title: `Note ${id}`, open: { surface: NOTES, id } })) };
   } };
-  const r = linkedVersion(t, declarers(), artifactLinkSubjectsPort(client as never, notesDeclarer));
+  const r = await linkedVersion(t, declarers(), artifactLinkSubjectsPort(client as never, notesDeclarer));
   r.edge(NOTES, "note.cites", "N1");
   assert.deepEqual(await r.links(workflowCaller), { plugins: [{ plugin_id: NOTES, plugin_title: "Notes", objects: [notesRow] }], other: 0 });
   assert.deepEqual(asked.map(caller => [caller.audience, caller.actor_id, caller.project_id]), [["workflow", "web-user", projectId]],
@@ -281,7 +285,7 @@ test("RAC-2705 a workflow caller reads 「被谁引用」 named by the declaring
   const restore = captureHostLog(entries);
   try {
     const refusing = { invoke: async () => { throw new ActionError("actions.forbidden", "not for this caller"); } };
-    const removed = linkedVersion(t, declarers(), artifactLinkSubjectsPort(refusing as never, notesDeclarer));
+    const removed = await linkedVersion(t, declarers(), artifactLinkSubjectsPort(refusing as never, notesDeclarer));
     removed.edge(NOTES, "note.cites", "N1");
     assert.deepEqual(await removed.links(workflowCaller), { plugins: [{ plugin_id: NOTES, plugin_title: "Notes", objects: [notesIdRow] }], other: 0 });
   } finally { restore(); }

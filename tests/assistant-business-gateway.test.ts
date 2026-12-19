@@ -1260,7 +1260,7 @@ test("APR-08/11: stopping after the SDK permit but before ActionService invocati
       const receipt = inAssistantPage("zh", () => f.queue.receipt(pending.review_id));
       return receipt?.effect_error ? receipt : undefined;
     }, "the SDK's original not-dispatched receipt");
-    assert.equal(refused.effect_error, pageText("zh")("workbench.prologue.error.not-run"));
+    assert.deepEqual(refused.effect_error?.text, { owner: "workbench", key: "workbench.prologue.error.not-run" });
     assert.equal(refused.effect_uncertain, undefined);
     assert.deepEqual(f.calls, []);
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);

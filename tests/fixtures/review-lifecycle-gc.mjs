@@ -18,17 +18,17 @@ async function create(id, finish) {
     return await commit();
   });
   if (finish === "reject") await queue.respond({ review_id: id, version: "proposal-1", decision: "reject", actor_id: "person" });
-  else if (finish === "cancel") queue.cancel(id, "Cancelled");
+  else if (finish === "cancel") queue.cancel(id, { code: "actions.cancelled", text_key: "common.workspaces.cancelled" });
   else {
     await queue.respond({ review_id: id, version: "proposal-1", decision: "approve", actor_id: "person" });
     queue.consumeApproval(id);
-    queue.settle(id, { ok: finish === "success", error: "Failed" });
+    queue.settle(id, { ok: finish === "success", error: { code: "actions.execution_failed", text_key: "workbench.agent-review.error.effect-failed" } });
   }
 }
 function cancelDuringPublication() {
   const caller = { id: "observed" };
   references.push(new WeakRef(caller));
-  const stop = queue.observe(request => queue.cancel(request.review_id, "Withdrawn by observer"));
+  const stop = queue.observe(request => queue.cancel(request.review_id, { code: "actions.cancelled", text_key: "common.workspaces.cancelled" }));
   queue.request({ reference: { owner: { kind: "agent-review", project_id: "project", plugin_id: "plugin", install_id: "install" }, id: "observed", version: "proposal-1" }, review_id: "observed", project_id: "project", plugin_id: "plugin", run: null,
     operation: { kind: "example-write", operation_id: "observed", workspace_id: "workspace", writes_workspace: true, directory: "/workspace", plugin_text: { owner: "review-plugin", key: "review-plugin.name" } }, kind: "operation",
     document: { kind: "operation", title_text: { owner: "review-plugin", key: "review-plugin.review.write" }, action_text: { owner: "review-plugin", key: "review-plugin.review.write.action" }, fields: [] },
@@ -46,5 +46,5 @@ try {
   }
   assert.ok(collected, "terminal reviews retain neither caller nor execution closures");
   assert.equal(queue.receipt("success").effect_settled, true);
-  assert.equal(queue.receipt("failure").effect_error, "Failed");
+  assert.deepEqual(queue.receipt("failure").effect_error, { code: "actions.execution_failed", text: { owner: "workbench", key: "workbench.agent-review.error.effect-failed" } });
 } finally { queue.close(); }

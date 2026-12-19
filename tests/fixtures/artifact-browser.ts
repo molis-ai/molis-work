@@ -9,6 +9,7 @@ import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./local-web-core.js";
 import { installProducers } from "./installed-producers.js";
 import { pinnedArtifact } from "./artifacts.js";
+import { keepLibraryVersion } from "./library-versions.js";
 import { GoalProjectApplication } from "./goal-application.js";
 
 const directory = mkdtempSync(join(tmpdir(), "molis-work-ar3-browser-"));
@@ -40,9 +41,10 @@ for (const [artifact_id, version, title, key] of [
   ["架构迁移核对报告（测试数据）", 2, "第二版补充了包边界检查", "output"],
   ["导入检查记录（测试数据）", 1, "来源引用不可用时保留原始元数据"],
 ] as const) {
-  const { artifact } = library.artifacts.commands.registerVersion({ ...pinnedArtifact(title), project_id: DEMO_PROJECT_ID, artifact_id, version,
+  // The 成果库 keeps the body in the Home the server reads (batch 111-3b).
+  const { artifact } = await keepLibraryVersion(home, library.artifacts, { ...pinnedArtifact(title), project_id: DEMO_PROJECT_ID, artifact_id, version,
     actor_id: "fixture-user", artifact_type_id, schema_version: 1, producer,
-    content: { kind: "inline", payload: { title, sections: ["公开 API", "精确版本引用", "现有功能核对"], synthetic: true } },
+    payload: { title, sections: ["公开 API", "精确版本引用", "现有功能核对"], synthetic: true },
     metadata: { source: "本地验收数据，不是真实项目结论" } });
   if (!key) continue;
   const type = key === "input" ? "goal.input" : "goal.output";

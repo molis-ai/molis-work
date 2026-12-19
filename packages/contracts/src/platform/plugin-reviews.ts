@@ -9,6 +9,9 @@
  */
 import type { ActionReference } from "./actions.js";
 import type { OwnedTextRef } from "./ui-text.js";
+import type { ReviewNotice } from "./reviews.js";
+export type { ReviewNotice } from "./reviews.js";
+export { readReviewNotice } from "./reviews.js";
 import type { PluginVcsSourceRun, PluginVcsWriteClient } from "./plugin-vcs.js";
 
 /** The Manifest permission for one declared kind: this prefix followed by the kind, e.g. `review:git-index`. */
@@ -163,7 +166,8 @@ export interface PluginReviewRecord {
   readonly requested_at: string;
   readonly decided_by: string | null;
   readonly decided_at: string | null;
-  readonly failure_reason?: string;
+  /** Why it failed: the platform's code, with the words for a person already read in the caller's language (a `literal`). */
+  readonly failure?: ReviewNotice;
   /** Set when a person settled an uncertain outcome, with the evidence they gave (after the kind's reconcile action answered). */
   readonly reconciliation?: { readonly actor_id: string; readonly at: string; readonly reason: string };
 }

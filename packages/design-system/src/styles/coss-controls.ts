@@ -89,8 +89,7 @@ export const COSS_CONTROL_STYLES = `
   .dialog-body textarea,
   .dialog-body select,
   .runtime-plan-dialog input:not([type=checkbox]),
-  .artifact-reference-label input,
-  .artifact-content-reference input {
+  .artifact-reference-label input {
     min-height: var(--control-h);
     height: var(--control-h);
     padding: 0 12px;

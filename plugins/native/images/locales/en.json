@@ -155,6 +155,7 @@
     "images.result.caption": "Image caption",
     "images.result.save": "Save changes",
     "images.status.saved": "Saved",
+    "images.permission.artifact-read.reason": "Read pictures restored from a work-asset package",
     "images.permission.artifact-write.reason": "Save a fixed version of an image generation task or a single image",
     "images.permission.images-write.reason": "Save and edit local copies of tasks or images",
     "images.cap.jobs-edit-copy.title": "Edit a copy",

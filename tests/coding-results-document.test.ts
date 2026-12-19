@@ -77,11 +77,11 @@ test("W5-01-CODING-04 archived, other-project, other-kind, forged and unavailabl
   await assert.rejects(ask(held({ lifecycle_state: "archived" }), REPORT_REFERENCE), { code: "coding.shelf_material_invalid", text_key: "coding.error.result-inactive" }, "the person is told in words");
 });
 
-test("W5-01-CODING-05 a version another producer pinned is refused by the platform before Coding looks at it", async () => {
+// A report is looked up among the fixed versions Coding keeps itself (batch 111), so another producer's never reaches Coding: it is refused in
+// Coding's own code, as one the project does not hold. A change set is a process item, refused by the platform as before.
+test("W5-01-CODING-05 a version another producer pinned is refused before Coding reads it", async () => {
   const other = reportRecord({ producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" });
-  await assert.rejects(ask(fakePlatform({ artifacts: [other] }, CODING_TYPES), REPORT_REFERENCE), refused("artifacts.plugin_denied"));
-  // Decision 70: the binding is the producer's UUID, stamped by the platform; a version bound otherwise is refused there, as another producer's is.
-  await assert.rejects(ask(fakePlatform({ artifacts: [reportRecord({ producer_binding_signature: "unofficial" })] }, CODING_TYPES), REPORT_REFERENCE), refused("artifacts.plugin_denied"));
+  await assert.rejects(ask(fakePlatform({ artifacts: [other] }, CODING_TYPES), REPORT_REFERENCE), refused("coding.shelf_material_invalid"));
   await assert.rejects(ask(fakePlatform({ processItems: [changeSetRecord({ producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" })] }, CODING_TYPES), CHANGESET_REFERENCE), refused("artifacts.plugin_denied"));
 });
 

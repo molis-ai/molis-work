@@ -3,6 +3,7 @@ import type { ActionDefinition, ActionExecutionContext, ActionHandlerBinding } f
 import { ActionError, actionViewFor } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactReference, ArtifactVersionRecord, FixedVersionRecord, ProcessItemRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { CodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import type { PluginFixedVersion, PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { PluginActionClient, PluginArtifactClient, PluginConsumableFilter, PluginHostServices, PluginProcessItemClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingResultDocumentHandler } from "@molis-ai/molis-work-plugin-coding";
 import { codingResultDocument } from "@molis-ai/molis-work-plugin-coding/contract";
@@ -27,10 +28,14 @@ const fixed = (over: Partial<FixedVersionRecord> & Pick<FixedVersionRecord, "ver
 export const REPORT_REFERENCE: ArtifactReference = { version_uuid: "422cdc12-098e-5d53-b96f-e0261eb1f1cd" };
 export const REPORT_BODY = "## 完整原文\r\n含 ``` 与 <script>，不重新请求模型。\n最后一行🌲";
 
-/** A Coding run report as the 成果库 holds it. */
+/**
+ * A Coding run report as the 成果库 holds it: a reference to the version Coding keeps itself (batch 111-3b), whose body is `payload` here. The
+ * fake platform answers that body from `content` and Coding's `readJson`, and `read` answers the record without it, as the 成果库 does.
+ */
 export function reportRecord(over: Partial<ArtifactVersionRecord> = {}): ArtifactVersionRecord {
   return { ...fixed({ ...REPORT_REFERENCE, artifact_id: "coding-report:session-a:run-1", artifact_type_id: "coding.report.v1", metadata: { title: "已固定的原报告" },
     payload: { title: "已固定的原报告", run_id: "run-1", source: { session_id: "session-a" }, body_markdown: REPORT_BODY } }),
+  content_kind: "reference", content_ref: over.version_uuid ?? REPORT_REFERENCE.version_uuid,
   origin: { kind: "pinned", subject: { kind: "coding_session", id: "session-a" }, revision: "run-1" }, title: "已固定的原报告", media_type: "application/json", trace: [], ...over };
 }
 
@@ -75,12 +80,15 @@ export function changeSetRecord(over: Partial<ProcessItemRecord> = {}): ProcessI
 
 /**
  * What the platform answers one plugin about the project's versions: `read` only what the plugin may still use (the Manifest's consumed
- * types, nothing archived or unavailable), `readOwn` by UUID or by line and number for its own recovery, and the listing of both stores. Whose Manifest consumes what is
- * `consumes`; the real service is the artifacts plugin's `plugin-operations.ts`, which these answers follow.
+ * types, nothing archived or unavailable), a 成果 without its body, which `content` answers; a process item's `readOwn` by UUID or by line and
+ * number for its own recovery, and the listing of both stores. Whose Manifest consumes what is `consumes`; the real service is the artifacts
+ * plugin's `plugin-operations.ts`, which these answers follow.
  */
 export interface FakePlatform {
   artifacts(pluginId: string): PluginArtifactClient;
   processItems(pluginId: string): PluginProcessItemClient;
+  /** The versions a plugin keeps itself: the library's records it produced, with their content as kept. */
+  fixedVersions(pluginId: string): Pick<PluginFixedVersionsClient, "get" | "list" | "readJson">;
 }
 
 export function fakePlatform(held: { artifacts?: readonly ArtifactVersionRecord[]; processItems?: readonly ProcessItemRecord[] }, consumes: ReadonlySet<string>): FakePlatform {
@@ -95,7 +103,9 @@ export function fakePlatform(held: { artifacts?: readonly ArtifactVersionRecord[
   const usable = <T extends FixedVersionRecord>(record: T | undefined): T | null => {
     if (!record) return null;
     if (!consumes.has(record.artifact_type_id)) throw new ActionError("artifacts.plugin_incompatible", "插件没有声明消费这个类型");
-    if (record.lifecycle_state !== "active" || record.availability !== "available") throw new ActionError("artifacts.plugin_incompatible", "原成果已归档或已失效");
+    // As the real service: the reason travels in `details`, so a plugin can say it in its own words.
+    if (record.lifecycle_state !== "active") throw new ActionError("artifacts.plugin_incompatible", "原成果已归档", { details: { reason: "artifact_archived" } });
+    if (record.availability !== "available") throw new ActionError("artifacts.plugin_incompatible", "原成果已失效", { details: { reason: "artifact_unavailable" } });
     return record;
   };
   const listed = (record: FixedVersionRecord, kind: "artifact" | "process_item") => ({ version_uuid: record.version_uuid, artifact_id: record.artifact_id, version: record.version, kind,
@@ -107,13 +117,27 @@ export function fakePlatform(held: { artifacts?: readonly ArtifactVersionRecord[
     && (filter.artifact_type_id === undefined || record.artifact_type_id === filter.artifact_type_id)
     && (filter.producer_plugin_id === undefined || record.producer_plugin_id === filter.producer_plugin_id));
   return {
-    artifacts: pluginId => ({
-      read: ref => usable(artifacts.get(ref.version_uuid) ?? processItems.get(ref.version_uuid)),
-      readOwn: line => own(pluginId, artifacts, line),
-      head: () => null,
-      publish: () => { throw new Error("publishing is not under test"); },
+    artifacts: () => ({
+      // As the real service: a 成果's record holds no body (its owner keeps it, or the 成果库 does); a process item's holds its content.
+      read: ref => { const record = usable(artifacts.get(ref.version_uuid) ?? processItems.get(ref.version_uuid)); return record && "origin" in record ? { ...record, payload: null } : record; },
+      content: async ref => usable(artifacts.get(ref.version_uuid) ?? processItems.get(ref.version_uuid))?.payload ?? null,
       listConsumable: filter => [...usableRows(artifacts.values(), filter).map(record => listed(record, "artifact")), ...usableRows(processItems.values(), filter).map(record => listed(record, "process_item"))],
     }),
+    fixedVersions: pluginId => {
+      const keptBy = (record: ArtifactVersionRecord | undefined) => record && record.producer_plugin_id === pluginId && record.origin.kind === "pinned" ? record : undefined;
+      const view = (record: ArtifactVersionRecord): PluginFixedVersion => {
+        const origin = record.origin as Extract<ArtifactVersionRecord["origin"], { kind: "pinned" }>;
+        return { version_uuid: record.version_uuid as PluginFixedVersion["version_uuid"], object_kind: origin.subject.kind, object_id: origin.subject.id, ordinal: record.version,
+          source_revision: origin.revision, artifact_type_id: record.artifact_type_id, schema_version: record.schema_version, title: record.title, media_type: record.media_type,
+          sha256: "0".repeat(64), size: record.size_bytes, fixed_at: record.created_at, fixed_by: record.created_by, withdrawn_at: null, local_refs_json: null };
+      };
+      return {
+        get: uuid => { const record = keptBy(artifacts.get(uuid)); return record ? view(record) : null; },
+        list: (kind, id) => [...artifacts.values()].flatMap(record => { const kept = keptBy(record); return kept ? [view(kept)] : []; })
+          .filter(version => version.object_kind === kind && version.object_id === id).sort((a, b) => b.ordinal - a.ordinal),
+        readJson: async uuid => { const record = keptBy(artifacts.get(uuid)); if (!record) throw new ActionError("actions.not_found", "没有这一版"); return record.payload; },
+      };
+    },
     processItems: pluginId => ({
       readOwn: line => own(pluginId, processItems, line),
       head: () => null,
@@ -140,7 +164,8 @@ export function handlerOf(handlers: readonly ActionHandlerBinding[], definition:
 
 /** Coding's own start context over the fake platform, and its text action as a plugin asks for it. */
 export function codingDocumentHandler(platform: FakePlatform): ActionHandlerBinding {
-  return codingResultDocumentHandler(startContext(CODING_PLUGIN, { artifacts: platform.artifacts(CODING_PLUGIN), processItems: platform.processItems(CODING_PLUGIN) }));
+  return codingResultDocumentHandler(startContext(CODING_PLUGIN, { artifacts: platform.artifacts(CODING_PLUGIN), processItems: platform.processItems(CODING_PLUGIN),
+    fixedVersions: platform.fixedVersions(CODING_PLUGIN) as PluginFixedVersionsClient }));
 }
 
 /**

@@ -18,7 +18,7 @@ import type { PluginSourcePullClient } from "@molis-ai/molis-work-contracts/plat
 import type { PluginDirectoryService } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { createPluginArtifactClient, ownerVersionRegistration } from "@molis-ai/molis-work-module-artifacts";
-import { pluginFixedVersionsFor } from "./plugin-fixed-versions.js";
+import { pluginFixedVersionsFor, pluginKeptContentFor } from "./plugin-fixed-versions.js";
 import {
   assertPluginActionCurrent,
   createPluginInputsClient,
@@ -141,7 +141,9 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     const artifactService = createPluginArtifactClient({ assertInput: assertActionInput, api: options.artifacts, process: options.processItems, manifest, context, actions: options.actions, plugin_caller: pluginCaller,
       project_id: options.project_id, actor_id: options.actor_id, assertCallerCurrent: () => assertPluginActionCurrent(context),
       // A version pinned inside one of this installation's actions is the caller's (an Agent, a workflow, an MCP client, the person).
-      author: () => fixedVersionAuthor(context) });
+      author: () => fixedVersionAuthor(context),
+      ...(options.home && options.project_id ? { keptContent: pluginKeptContentFor({ homeDirectory: options.home.directory, partitionId: options.project_id, manifest, context,
+        permissions: () => homePermissionServiceNow(options.home!.directory), assertActive, record: () => options.record?.(context.install_id) ?? null }) } : {}) });
     disposeArtifacts = artifactService.dispose;
     library = openDeclaredLibrary(options, definition, context, assertActive);
     const ownerFiles = pluginOwnerFilesFor(options, definition, context, assertActive);

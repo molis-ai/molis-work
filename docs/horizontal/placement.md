@@ -7,11 +7,12 @@
 **提供：**
 
 - 系统动作（提供方 `system.placement`，Host 装配在 `apps/local-host/src/placement-actions.ts`）：`placement.describe`、`placement.spaces`、`placement.related`、`placement.locate`、`placement.link`、`placement.unlink`、`placement.move`、`placement.copy`、`placement.convert`、`placement.create`、`placement.attach.targets`、`placement.attach`。
+- 发布与引用（`PublishingService`，动作 `placement.publish`、`placement.publish.*`、`placement.references`、`placement.references.*`）：把个人空间里固定的一版发布给项目，项目只读打开、换版、另存，本人可以撤回。设计见[发布与引用](../../specs/unified-partition-plugins/publish-and-reference.md)，底线见 [S-publishing](../system/security-invariants/S-publishing.md)。
 - 位置与访问范围的描述、用于项目的关联、Goal 资料的绑定、来自与复制自的来源记录。
 - 移动、复制、转成：经插件声明的放置协议动作（输入输出类型 `PLACEMENT_MOVE_INPUT_TYPE`、`PLACEMENT_COPY_INPUT_TYPE` 等，定义在 `packages/contracts/src/platform/placement.ts`）和工作流内容站的 `receive`，不在 Host 或服务里认识任何具体插件。
 - 移动后的位置索引：旧引用经它找到新位置。
 
-**技术状态：** Home 块 `home`（`<Home>/home/home.db`，见 [HOME-DATA.md](../system/HOME-DATA.md)，建表代码在 `apps/local-host/src/placement-actions.ts` 的 `PLACEMENT_HOME_TABLES`）：Context Ledger Module 的表（`modules/context-ledger`，关联以 `ObjectRef` 记录）加一张 `placement_titles` 缓存，只存最近见过的标题，用于对象被删或读不到时仍能说出它叫什么。
+**技术状态：** Home 块 `home`（`<Home>/home/home.db`，见 [HOME-DATA.md](../system/HOME-DATA.md)，建表代码在 `apps/local-host/src/placement-actions.ts` 的 `PLACEMENT_HOME_TABLES`）：Context Ledger Module 的表（`modules/context-ledger`，关联以 `ObjectRef` 记录）加一张 `placement_titles` 缓存，只存最近见过的标题，用于对象被删或读不到时仍能说出它叫什么。发布与引用的四张 `push_*` 表在各分区主库（`horizontal/placement/src/publishing-store.ts`）。
 
 **不拥有：** 对象的正文、存在与否和业务规则（所有者）；挂接的事实（声明「挂到…」关系的主人插件）；权限的授予和可信身份（动作服务与各入口的授权）。改变位置与访问范围的动作只对本机用户（`user` 受众）开放；读取描述的动作（`placement.describe`、`placement.spaces`、`placement.related`、`placement.locate`、`placement.attach.targets`）对 `user` 和 `agent`（助理、Agent）开放，创作台生成的插件也看得到（受众规则 `actionReachesAudience`，在 `packages/contracts/src/platform/actions.ts`：声明了 `plugin` 受众，或对 `agent` 开放且没有 `plugin: false`，撤不回的除外），工作流不在其内。
 

@@ -529,7 +529,7 @@ test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 
   });
   queue.registerDecisionHandler(review.review_id, async (_input, commit) => {
     await commit();
-    return queue.deliveryFailed(review.review_id, "执行方连接中断");
+    return queue.deliveryFailed(review.review_id, { code: "actions.delivery_unknown", text_key: "workbench.agent-review.error.delivery-unknown" });
   });
   const service = new AssistantService(store, {
     personalSpace,

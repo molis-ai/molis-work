@@ -8,6 +8,7 @@ import { molisWorkHostProjectReference, openProjectVersionStores, pluginPagesFor
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { boardSnapshot, goalApplicationFor, seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { installProducers } from "./fixtures/installed-producers.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -360,7 +361,7 @@ test("a restored Goal frame expands the pinned artifact version with a scoped st
 test("long titles on a Goal keep the original progress link and the fixed version usable", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals", "pages"], chrome });
   if (!b) return;
-  const { store, goals, projectId, localHost } = b;
+  const { store, goals, projectId, localHost, homeDirectory } = b;
   assert.ok(localHost && projectId);
   const project = molisWorkHostProjectReference({ projectId, databasePath: b.databasePath });
   const caller = await localHost.localPersonContext(project);
@@ -372,12 +373,13 @@ test("long titles on a Goal keep the original progress link and the fixed versio
   const release = installProducers(store.db, { plugin_id, artifact_types: ["io.molis.work.pages.document"] });
   let version_uuid: string;
   try {
-    version_uuid = artifacts.commands.registerVersion({
+    // A 成果 is a reference to its body, kept in the Home's store (batch 111-3b).
+    version_uuid = (await keepLibraryVersion(homeDirectory, artifacts, {
       project_id: projectId, actor_id: "web-user", artifact_id: "fixed-input", version: 1, artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
       producer: { plugin_id, binding_signature: "official-pages-binding" },
-      content: { kind: "inline", payload: { title, body: { type: "doc", content: [] } } },
+      payload: { title, body: { type: "doc", content: [] } },
       ...pinnedArtifact(title, { kind: "pages_document", id: document.id }),
-    }).artifact.version_uuid;
+    })).artifact.version_uuid;
   } finally { release(); }
   const { goalEvents } = goalApplicationFor(store, projectId);
   const at = { project_id: projectId, goal_id: "ORDER", actor_kind: "runtime" as const, actor_id: "runtime-1" };

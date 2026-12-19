@@ -1,6 +1,8 @@
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { pageText } from "./fixtures/page-text.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { readReviewNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
@@ -144,7 +146,7 @@ for (const freeReader of [false, true]) test(`${freeReader ? "R38-GIT-RECEIVER-0
   assert.equal(receipt.decided_by, "original-reviewer");
   assert.equal(receipt.note, "the original decision");
   assert.deepEqual(receipt.reconciliation, fixture.decision.reconciliation);
-  assert.equal(receipt.effect_error, pageText("en")("workbench.agent-review.not-happened"));
+  assert.deepEqual(receipt.effect_error?.text, { owner: "workbench", key: "workbench.agent-review.not-happened" });
   assert.equal(receipt.effect_settled, false);
   if (!freeReader) assert.equal(fixture.ports.reads, 1, "only the production settlement reads the projection, on the original Ports instance");
 }));
@@ -361,7 +363,7 @@ for (const decision of ["approve", "reject"] as const) test(`APR-07/12: Git ${de
     release.resolve(); await answering;
     const receipt = f.ports.queue.receipt(review.review_id)!;
     assert.equal(receipt.delivery_error, undefined); assert.equal(receipt.effect_uncertain, undefined);
-    if (decision === "approve") assert.equal(receipt.effect_error, pageText("en")("workbench.prologue.error.not-run"));
+    if (decision === "approve") assert.deepEqual(receipt.effect_error?.text, { owner: "workbench", key: "workbench.prologue.error.not-run" });
     else assert.equal(receipt.status, "rejected");
     await f.ports.queue.refresh("board"); assert.deepEqual(f.ports.queue.receipt(review.review_id), receipt);
   } finally { release.resolve(); await answering; }
@@ -379,7 +381,7 @@ test("BL-359: a real Git decision storage failure cancels before dispatch, relea
   assert.equal(sdk.effects.get(effect.ref)?.state, "cancelled");
   assert.equal((await sdk.effects.inspectDispatch(effect.ref)).state, "not-dispatched");
   assert.equal(ports.decisions.size, 0);
-  assert.equal(ports.queue.receipt(first.review_id)?.effect_error, pageText("en")("workbench.prologue.error.not-run"));
+  assert.deepEqual(ports.queue.receipt(first.review_id)?.effect_error?.text, { owner: "workbench", key: "workbench.prologue.error.not-run" });
   assert.equal(ports.queue.receipt(first.review_id)?.effect_uncertain, undefined);
   assert.deepEqual(events, []);
   ports.decisionFailure = undefined;
@@ -395,8 +397,8 @@ test("BL-359: a failed Git dispatch inspection cannot turn a delivery failure in
   const inspection = t.mock.method(sdk.effects, "inspectDispatch", async () => { throw new Error("dispatch ledger unavailable"); });
   await assert.rejects(ports.queue.respond({ review_id: first.review_id, version: first.reference.version, decision: "approve", actor_id: "person" }), /decision storage unavailable/);
   assert.equal(ports.queue.receipt(first.review_id)?.effect_error, null);
-  assert.equal(ports.queue.receipt(first.review_id)?.delivery_error, pageText("en")("workbench.prologue.error.decision-undelivered"));
-  assert.equal(ports.queue.receipt(first.review_id)?.effect_uncertain, pageText("en")("workbench.assistant-card-view.status-unknown"));
+  assert.deepEqual(ports.queue.receipt(first.review_id)?.delivery_error?.text, { owner: "workbench", key: "workbench.prologue.error.decision-undelivered" });
+  assert.deepEqual(ports.queue.receipt(first.review_id)?.effect_uncertain?.text, { owner: "workbench", key: "workbench.assistant-card-view.status-unknown" });
   await assert.rejects(prepare("not-allowed-yet"), { code: "actions.conflict", text_key: "workbench.prologue.error.operation-busy" });
   inspection.mock.restore();
 }));
@@ -428,7 +430,7 @@ test("BL-359: closing while a Git decision is saving proves cancellation without
   assert.equal(executions, 0);
   assert.equal(ports.decisions.size, 1, "saving finished before the original wait rejected the answer");
   const en = pageText("en");
-  assert.equal(ports.queue.receipt(request.review_id)?.effect_error, en("workbench.prologue.error.not-run-reason", { reason: en("workbench.prologue.error.decision-expired") }));
+  assert.deepEqual([ports.queue.receipt(request.review_id)?.effect_error?.text, ports.queue.receipt(request.review_id)?.effect_error?.reason], [{ owner: "workbench", key: "workbench.prologue.error.not-run-reason" }, { owner: "workbench", key: "workbench.prologue.error.decision-expired" }]);
   assert.equal(ports.queue.receipt(request.review_id)?.delivery_error, undefined);
   assert.deepEqual(events, []);
 }));
@@ -509,7 +511,7 @@ test("BL-359: Git close waits for accepted recovery to save its result and rejec
   } finally { release.resolve(); }
   const result = await recovery; await closing;
   assert.equal(result.receipt.effect_uncertain, undefined);
-  assert.equal(result.receipt.effect_error, pageText("en")("workbench.agent-review.not-happened"));
+  assert.deepEqual(result.receipt.effect_error?.text, { owner: "workbench", key: "workbench.agent-review.not-happened" });
   assert.equal(result.receipt.reconciliation?.reason, input.reason);
   assert.equal((await sdk.effects.readRecovery()).effects.find(effect => effect.pending?.ref.id === request.review_id.slice("prologue-plugin:".length))?.state, "failed");
   assert.deepEqual(events, [request.review_id]);
@@ -628,8 +630,8 @@ test("104-2: an uncertain plugin operation whose error carries only its kind's s
     } });
     const result = await queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "tester" });
     assert.equal(result.effect_settled, false);
-    assert.equal(result.effect_uncertain, pageText("en")("workbench.assistant-card-view.status-unknown"), operation_id);
-    assert.doesNotMatch(result.effect_uncertain!, /try again/iu, operation_id);
+    assert.deepEqual(result.effect_uncertain?.text, { owner: "workbench", key: "workbench.assistant-card-view.status-unknown" }, operation_id);
+    assert.doesNotMatch(readReviewNotice(result.effect_uncertain!, text => say.text(text)), /try again/iu, operation_id);
   }
 }));
 

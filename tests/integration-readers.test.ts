@@ -14,6 +14,7 @@ import { payloadOf } from "./fixtures/code-package.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { withBody } from "./fixtures/artifacts.js";
 
 function documentPorts(t: TestContext) {
   const db = openTestSqlite(":memory:");
@@ -89,7 +90,8 @@ test("installed readers use the selected account and public fetch, and cannot ov
     const add = () => withConnectorConnections(home, store => store.createToken({ serviceId, displayName: "Me", token: "private-reader" }));
     const row = add();
     const saved = await importLocalArtifactDocument(input, ports);
-    const version = artifacts.query.getArtifactVersion(projectId, saved)!;
+    // The body is the 成果库's asset in the Home (batch 111-3b), read with the row.
+    const version = withBody(home, artifacts.query.getArtifactVersion(projectId, saved))!;
     assert.partialDeepStrictEqual(version.payload, { content: "/book", connection_id: row.connection_id });
     assert.ok(!JSON.stringify(version).includes("private-reader"));
     const mail = await readOnboardingMail(home, { kind: "mail", selected: true, days: 7 });
@@ -101,7 +103,7 @@ test("installed readers use the selected account and public fetch, and cannot ov
     await assert.rejects(importLocalArtifactDocument({ ...input, connection_id: second.connection_id }, {
       ...ports, beforeSave: () => { withConnectorConnections(home, store => store.disconnect(second.connection_id)); },
     }), { code: "artifacts.document.connection_revoked" });
-    assert.deepEqual(artifacts.query.latestArtifactVersion(projectId, saved.artifact_id), version);
+    assert.deepEqual(withBody(home, artifacts.query.latestArtifactVersion(projectId, saved.artifact_id)), version);
   });
   const url = "https://one.essay.example/index", more = "https://one.essay.example/more";
   const read = (source: string, link: string) => readMaterialSource(source, {
@@ -159,7 +161,7 @@ test("shipped document workers receive signed responses and a revoked grant stop
     });
     for (const [input, content] of [[google, "Plain text"], [{ source: "feishu", url: "https://team.feishu.cn/docx/" + id }, "Document body"]] as const) {
       const saved = await importLocalArtifactDocument(input, ports);
-      const version = artifacts.query.getArtifactVersion(projectId, saved)!;
+      const version = withBody(home, artifacts.query.getArtifactVersion(projectId, saved))!;
       assert.partialDeepStrictEqual(version.payload, { content, source_id: id, format: "text" });
       assert.ok(!JSON.stringify(version).includes("private-reader"));
     }

@@ -1,4 +1,4 @@
-import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { stepRow } from "../run-parts.js";
 import { el } from "../dom.js";
@@ -67,11 +67,14 @@ export function renderOutcomes(page: Page, all: readonly RunView[]) {
   }
 }
 
-/** The header's pill names the state of a round that is still going. */
+/** The round stopped for the person: it waits for an answer or an approval, or they paused it. */
+const STOPPED_FOR_PERSON = new Set(["awaiting-input", "awaiting-review", "pausing", "paused"]);
+
+/** The header's pill is for a round that has stopped for the person, wherever they are reading; one that works says so on its own line. */
 export function renderPill(page: Page) {
-  const { q, s } = page, pill = q("[data-coding-phase]"), run = s.lastRun, live = Boolean(run) && !isTerminalOrReconcilingAgentPhase(run!.phase);
-  pill.hidden = !live;
-  if (!live || !run) return;
+  const { q, s } = page, pill = q("[data-coding-phase]"), run = s.lastRun, shown = Boolean(run && STOPPED_FOR_PERSON.has(run.phase));
+  pill.hidden = !shown;
+  if (!shown || !run) return;
   pill.dataset.phase = run.phase;
   pill.dataset.mwState = phaseRing(run.phase);
   pill.textContent = s.phases[run.phase] || run.phase;

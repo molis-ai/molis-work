@@ -10,7 +10,7 @@ import {
   renderMolisWorkSettingsStylesheet,
   renderMolisWorkWorkbenchStylesheet,
 } from "../apps/workbench/dist/page-assets.js";
-import { pluginFrameServedStylesheet } from "@molis-ai/molis-work-app-workbench";
+import { releasePage } from "./fixtures/release-pages.js";
 
 // Soft Workbench visual refinement (specs/archive/soft-workbench-rollout/spec.md → 精修): guards for the fixed scales.
 
@@ -91,7 +91,7 @@ const NATURAL_HEIGHT_ROWS = [/\.mw-collapsible::details-content$/,
 test("motion never animates layout properties", () => {
   const layout = /^(?:width|height|min-width|max-width|min-height|max-height|margin(?:-[a-z]+)?|padding(?:-[a-z]+)?|top|left|right|bottom|inset|gap|grid-template-(?:columns|rows)|flex-basis|font-size|letter-spacing|border-width)$/;
   const folds = new Set<RegExp>();
-  const codingCss = pluginFrameServedStylesheet(builtinPluginUuid("coding"));
+  const codingCss = releasePage(builtinPluginUuid("coding")).style;
   assert.ok(codingCss, "Coding plugin stylesheet is served");
   for (const [name, css] of [...sheets(), ["coding", codingCss] as const]) {
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*?(?<![\w-])transition(?:-property)?\s*:\s*([^;}]+)/g)) {

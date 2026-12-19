@@ -1,4 +1,4 @@
-import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -7,20 +7,19 @@ import test from "node:test";
 import { HOST_FRAMED_SURFACES, pluginMarketCards, railEntries, renderPlatformFrameSurface, renderPluginFrameSurface, renderStagePage } from "@molis-ai/molis-work-app-workbench";
 import { renderMolisWorkBarSpecimen, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { uiHelpDeclarationProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // The platform's words, as the Host installs them when it starts: pages say stable keys (`t`) as well as `L`.
 installHostUiText();
 
-// W5-06 余项第一片（PG-060，RAC-80～84）：/__ui/catalog 的底栏样张（/__ui/catalog/bar）用同一个构建期插件目录画插件格，
-// 并像新项目那样分亮格与灰格。亮格是新项目默认就有的插件（骨干插件加项目模块的新项目预设插件，D-01），灰格是目录里其余插件；
-// 格子数随目录增减，不再写插件名单。
+// W5-06 PG-060，RAC-80～84：底栏样张用 Host 提供的发行目录画插件格。样例项目只启用声明为骨干的插件，
+// 其余可添加的插件显示灰格。
 // PG-077 / BL-177: the platform Artifact and Sessions tiles are always available to open and have no Plugin membership toggle.
 
 // The backbone is what the Manifests declare (`rail: "core"`, W5-02 PG-074), the plugins a new project starts with, before any
 // personal plugin is added.
-const BACKBONE = railEntries(pagePluginDirectory().map(entry => entry.plugin_id)).filter(entry => entry.rail === "core").map(entry => entry.id);
+const BACKBONE = PAGE_REGISTRATIONS.filter(entry => entry.manifest.ui.views?.some(view => view.slot === "navigator" && view.rail === "core"))
+  .map(entry => entry.manifest.plugin_uuid);
 const studio = HOST_FRAMED_SURFACES.find(entry => entry.manifest.plugin_uuid === BUILDER_PLUGIN_ID);
 assert.ok(studio, "the build registers the Plugin Studio surface");
 
@@ -29,12 +28,15 @@ const toggles = (html: string) => [...html.matchAll(/data-plugin-toggle="([^"]+)
   .map(match => ({ id: match[1]!, state: match[2]! as "added" | "available" }));
 
 test("RAC-80/81: the bar specimen draws the plugin directory with the sample project's plugins bright and the rest grey", () => {
-  const html = renderMolisWorkBarSpecimen();
+  const catalog = pagePluginDirectory();
+  const core = railEntries(catalog.map(entry => entry.plugin_id), catalog).filter(entry => entry.rail === "core");
+  assert.deepEqual(core.map(entry => entry.id).sort(), [...BACKBONE].sort(), "the directory carries every declared core view");
+  const html = renderMolisWorkBarSpecimen(undefined, "zh", catalog);
   const states = toggles(html);
   const bright = states.filter(toggle => toggle.state === "added").map(toggle => toggle.id);
   const grey = states.filter(toggle => toggle.state === "available").map(toggle => toggle.id);
   const enabled = new Set(BACKBONE);
-  const directory = pluginMarketCards(pagePluginDirectory()).map(card => card.id);
+  const directory = pluginMarketCards(catalog).map(card => card.id);
 
   assert.ok(BACKBONE.length > 0, "the Manifests declare a backbone");
   for (const id of BACKBONE) assert.ok(bright.includes(id), `${id} is the backbone and stays bright`);

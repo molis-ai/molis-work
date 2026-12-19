@@ -389,8 +389,11 @@ test("RAC-606 the page carries the directory for its scripts: a plugin that decl
   assert.deepEqual(parsed.filter(entry => entry.accepts_objects).map(entry => entry.id).includes(installed("notes").plugin_id), true);
   assert.equal(parsed.find(entry => entry.id === installed("plain").plugin_id)?.accepts_objects, false);
   assert.equal(parsed.find(entry => entry.id === builtinPluginUuid("pages"))?.accepts_objects, true, "a built-in the Host did not list is the market's, read the same way");
-  assert.deepEqual(clientPluginDirectory(pagePluginDirectory()).map(entry => entry.id), ["home", "market", "artifacts", "sessions", ...PAGE_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid)]);
-
+  // All installed declarations reach the client in release order, including plugins without a page.
+  const ids = clientPluginDirectory(pagePluginDirectory()).map(entry => entry.id);
+  assert.deepEqual(ids, ["home", "market", "artifacts", "sessions", ...PREINSTALLED_LIST.map(entry => entry.plugin_uuid)]);
+  const pages = PAGE_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid);
+  assert.deepEqual(ids.filter(id => pages.includes(id)), pages, "the released page registrations keep their order");
 });
 
 test("RAC-607 the rail lists an installed plugin with its declared group and order", () => {

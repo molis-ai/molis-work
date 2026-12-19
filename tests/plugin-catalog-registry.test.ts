@@ -1,4 +1,4 @@
-import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -7,6 +7,8 @@ import {
 } from "@molis-ai/molis-work-app-workbench";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { creatableKinds, UiViewRegistry, type PluginDirectory } from "@molis-ai/molis-work-ui-host";
+
+installHostUiText();
 
 const sharedId = testPluginUuid("selected");
 const directory: PluginDirectory = [

@@ -494,7 +494,7 @@ test("APR-13: cancelled pending projection is refused at the original session in
     () => f.adapter.control(run.ref, { kind: "stop" }));
   await writeEntered.promise; focusRelease.resolve();
   const review = await until(async () => f.queue.list(f.owner.project_id, "pending")[0], "refusal-only card did not appear while original index write was held");
-  f.queue.cancel(review.review_id, "Original pending ended while its projection was queued");
+  f.queue.cancel(review.review_id, { code: "actions.cancelled", text_key: "common.workspaces.cancelled" });
   writeRelease.resolve(); await stopping; await f.finished(run.ref); await f.adapter.close();
   const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
   const sdk: { createNodeHost(input: { storageRoot: string }): { storage: { readSecure(input: { kind: string; id: string }): Promise<Uint8Array> } } } = await import(requireSdk.resolve("@prologue/sdk/node"));

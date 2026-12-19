@@ -29,14 +29,18 @@ export function languageRow(row: AgentRunCodeIntelligence["languages"][number]):
   };
 }
 
+/** The languages a round could not look definitions and errors up in. */
+export const missingLanguages = (found: Pick<AgentRunCodeIntelligence, "languages"> | undefined): string[] =>
+  (found?.languages ?? []).filter(row => row.state === "missing").map(row => languageName(row.language));
+
 /**
- * Coding A4 scheme A: one process line under the person's request, "Code understanding · tools found for N languages", that opens to which
- * program each language uses and where it came from. A language that is not ready opens the line and says, right under its row,
- * that its files are not checked this round — never that they have no errors — and what the person can do.
+ * Coding A4 scheme A: which program each language uses and where it came from, among what the round was prepared with (prep-fold.ts). A
+ * language that is not ready says, right under its row, that its files are not checked this round — never that they have no errors —
+ * and what the person can do.
  */
 export function buildCodeIntelligenceHtml(found: AgentRunCodeIntelligence | undefined): string {
   if (!found || (found.problem === undefined && !found.languages.length)) return "";
-  const missing = found.languages.filter(row => row.state === "missing");
+  const missing = missingLanguages(found);
   const rows: MwEnvCheckRowOptions[] = found.problem !== undefined
     ? [{
       state: "failed",
@@ -46,10 +50,8 @@ export function buildCodeIntelligenceHtml(found: AgentRunCodeIntelligence | unde
       recovery: { tone: "danger", title: uiText.text("coding.code-intel.config-title"), body: uiText.text("coding.code-intel.config-body") },
     }]
     : found.languages.map(languageRow);
-  const trouble = found.problem !== undefined || missing.length > 0;
   const summary = found.problem !== undefined ? uiText.text("coding.code-intel.config-summary")
-    : missing.length ? uiText.text("coding.code-intel.not-ready", { languages: listArg(missing.map(row => languageName(row.language))) })
+    : missing.length ? uiText.text("coding.code-intel.not-ready", { languages: listArg(missing) })
       : uiText.text("coding.code-intel.ready", { count: found.languages.length });
-  const mark = `<span aria-hidden="true" data-mw-state="${trouble ? "blocked" : "done"}"></span>`;
-  return `<details class="coding-activity coding-code-intel" data-coding-code-intel${trouble ? " open" : ""}><summary><span class="coding-tools-summary">${mark}<span>${escapeHtml(summary)}</span></span></summary><div class="mw-rec-list">${rows.map(renderEnvCheckRow).join("")}</div></details>`;
+  return `<div class="mw-rec-list"><div class="mw-rec-list__head"><span class="mw-rec-grow">${escapeHtml(summary)}</span></div>${rows.map(renderEnvCheckRow).join("")}</div>`;
 }

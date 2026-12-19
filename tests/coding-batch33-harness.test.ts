@@ -251,7 +251,7 @@ test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unkno
     assert.ok(staleHtml.includes("data-coding-rerun-checks=\"r-stale\""), "offers rerun-checks button on stale verification");
     assert.ok(staleHtml.includes('data-coding-check-call="c1"'), "a later background call without a receipt is not the passed check");
     assert.match(staleHtml, /结果已过期/);
-    assert.match(staleHtml, /改代码前跑过，改后未重跑/);
+    assert.match(staleHtml, /改之前 pnpm test:unit → 成功，没有重跑/);
     assert.match(staleHtml, /开始前已红/);
 
     const unknownBlock = makeFakeBlock();

@@ -1,6 +1,8 @@
 // SLIM-13: Prologue SDK approval bridge aligns with host UnifiedPermissionService and permanent-by-default grants.
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { pageText } from "./fixtures/page-text.js";
+import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readReviewNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
@@ -128,7 +130,7 @@ test("the execution owner decides whether the effect was authorized, not our rec
   }));
   assert.equal(receipt.status, "approved", "用户确实批准了");
   assert.equal(receipt.effect_settled, false, "但执行主人没认，就不能说已经发生");
-  assert.equal(receipt.effect_error, pageText("en")("workbench.prologue.error.operation-unapproved"));
+  assert.deepEqual(receipt.effect_error, { code: "agent.review_not_approved", text: { owner: "workbench", key: "workbench.prologue.error.operation-unapproved" } });
 });
 
 test("a failure answering the execution owner is reported, not swallowed", async () => {
@@ -144,8 +146,11 @@ test("a failure answering the execution owner is reported, not swallowed", async
   assert.equal(receipt.effect_settled, false);
   assert.equal(receipt.effect_error, null);
   const key = "workbench.agent-review.error.delivery-unknown";
-  assert.equal(receipt.delivery_error, pageText("en")(key));
-  assert.equal(inAssistantPage("ja", () => queue.receipt("prologue:pending-1")?.delivery_error), pageText("ja")(key));
+  // The receipt names the reason by its code and words, read by whoever shows it in their own language: the same in every page.
+  const notice = { code: "actions.delivery_unknown", text: { owner: "workbench", key } };
+  assert.deepEqual(receipt.delivery_error, notice);
+  assert.deepEqual(inAssistantPage("ja", () => queue.receipt("prologue:pending-1")?.delivery_error), notice);
+  assert.equal(inAssistantPage("ja", () => readReviewNotice(notice, text => say.text(text))), pageText("ja")(key));
   assert.deepEqual(ledger.answers, ["allow"]);
 });
 
@@ -155,7 +160,7 @@ test("failed durable rejection feedback does not wake the SDK or pretend the dec
     recordDecision: async (_pending, receipt) => { assert.equal(receipt.note, "修改第 2 行"); throw new Error("反馈保存失败"); } });
   bridge.mirror({ pending: ledger.pending, run: RUN, owner: { project_id: BOARD, plugin_id: PLUGIN }, kind: "text-edit", document, reference: REFERENCE, approval: APPROVAL });
   const receipt = await inAssistantPage("en", () => bridge.decide({ review_id: "prologue:pending-1", version: "proposal-1", decision: "reject", actor_id: "user", note: "修改第 2 行" }));
-  assert.equal(receipt.status, "rejected"); assert.equal(receipt.delivery_error, pageText("en")("workbench.agent-host.error.decision-not-sent"));
+  assert.equal(receipt.status, "rejected"); assert.deepEqual(receipt.delivery_error?.text, { owner: "workbench", key: "workbench.agent-host.error.decision-not-sent" });
   assert.equal(receipt.effect_settled, false); assert.deepEqual(ledger.answers, []);
   await assert.rejects(bridge.decide({ review_id: "prologue:pending-1", version: "proposal-1", decision: "approve", actor_id: "user" }), { code: "agent.review_already_decided" });
 });
@@ -247,7 +252,7 @@ test("failed deny delivery remains visible and cannot be mistaken for an SDK den
   const receipt = await inAssistantPage("en", () => bridge.decide({ review_id: request.review_id, version: request.reference.version, decision: "reject", actor_id: "user" }));
   assert.equal(receipt.status, "rejected");
   assert.equal(receipt.effect_error, null);
-  assert.equal(receipt.delivery_error, pageText("en")("workbench.agent-review.error.delivery-unknown"));
+  assert.deepEqual(receipt.delivery_error?.text, { owner: "workbench", key: "workbench.agent-review.error.delivery-unknown" });
   assert.deepEqual(ledger.answers, ["deny"]);
 });
 
@@ -258,7 +263,7 @@ test("an open restored pending without a live waiter cannot receive approval", a
   await assert.rejects(queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "user" }),
     { code: "agent.review_already_decided" });
   assert.equal(queue.receipt(request.review_id)?.status, "cancelled");
-  assert.equal(inAssistantPage("ja", () => queue.receipt(request.review_id)?.note), pageText("ja")("workbench.agent-review.no-waiter"));
+  assert.deepEqual(queue.receipt(request.review_id)?.note, { code: "agent.pending_not_open", text: { owner: "workbench", key: "workbench.agent-review.no-waiter" } });
   assert.deepEqual(ledger.answers, []);
 });
 
@@ -286,7 +291,7 @@ test("approval must be durably recorded before SDK answer; a storage failure nev
     const receipt = await inAssistantPage("en", () => bridge.decide({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "tester" }));
     assert.equal(receipt.effect_settled, false);
     assert.deepEqual(ledger.answers, fail ? [] : ["allow"]);
-    if (fail) assert.equal(receipt.delivery_error, pageText("en")("workbench.agent-host.error.decision-not-sent"));
+    if (fail) assert.deepEqual(receipt.delivery_error?.text, { owner: "workbench", key: "workbench.agent-host.error.decision-not-sent" });
     else {
       const restored = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
       restored.restoreDecision(request, receipt);
@@ -410,12 +415,13 @@ test("approval delivery failure before consumeApproval still locks one-time cons
   const request = bridge.mirror({ pending: ledger.pending, run: RUN, owner: { project_id: BOARD, plugin_id: PLUGIN }, kind: "text-edit", document, reference: REFERENCE, approval: APPROVAL });
   const receipt = await inAssistantPage("en", () => bridge.decide({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "tester" }));
   assert.equal(receipt.status, "approved");
-  assert.equal(receipt.delivery_error, pageText("en")("workbench.agent-host.error.decision-not-sent"));
+  assert.deepEqual(receipt.delivery_error?.text, { owner: "workbench", key: "workbench.agent-host.error.decision-not-sent" });
   assert.deepEqual(ledger.answers, [], "never answered execution owner after recordDecision failed");
   assert.throws(() => queue.consumeApproval(request.review_id), { code: "agent.review_not_approved" },
     "committed approval whose delivery failed cannot be consumed again");
-  const settled = queue.settle(request.review_id, { ok: false, error: "执行未完成" });
+  const failed = { code: "actions.execution_failed", text_key: "workbench.prologue.error.result-incomplete" };
+  const settled = queue.settle(request.review_id, { ok: false, error: failed });
   assert.equal(settled.effect_settled, false);
-  assert.equal(settled.effect_error, "执行未完成");
+  assert.deepEqual(settled.effect_error, { code: failed.code, text: { owner: "workbench", key: "workbench.prologue.error.result-incomplete" } });
   assert.equal(settled.delivery_error, undefined);
 });

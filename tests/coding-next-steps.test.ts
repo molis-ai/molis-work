@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { installHostUiText, NEXT_STEP, pluginInteraction, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
-import { CODING_NEXT_STEP, codingInteractionData, codingManifest, type CodingFollowUpRun } from "@molis-ai/molis-work-plugin-coding";
+import { codingInteractionData, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { InteractionOperationView, InteractionStepRow } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderInteractionOperation } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { stepRow } from "../plugins/native/coding/dist/browser/run-parts.js";
@@ -9,10 +9,11 @@ import type { ActionCard } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 
-// specs/ai-interaction-experience AC-25 (first part): Coding's next steps beside its composer are its round's questions and
-// the round card's own follow-ups, each one a press of a control already on screen (specs/context-program FLOW-01).
+// specs/ai-interaction-experience AC-25 (first part): Coding's next steps beside its composer are its round's questions and cards, each
+// one a press of a control already on screen (specs/context-program FLOW-01). What follows a round is the main button of its own card,
+// right above the row, and is not said twice (conversation-execution-ui 91-4).
 // PG062-12: Coding draws the steps prepared by the platform in its page.
-type Run = CodingFollowUpRun & { awaiting_input: AgentPendingQuestion[] };
+type Run = { ref: { run_id: string }; phase: string; activity?: unknown[]; awaiting_input: AgentPendingQuestion[] };
 type Card = ActionCard & { run_id: string };
 type Drawn = { runs: Array<Run & { turns: unknown[]; cards: Array<Card & { view?: InteractionOperationView }>; next_steps?: InteractionStepRow }> };
 const wrote = (target: string, state = "completed") => ({ name: "edit", activity_kind: "file-change" as const, state, target });
@@ -44,38 +45,8 @@ test("AC-25: a waiting round's steps are its question, derived as the Assistant'
   assert.match(two, /去回答（2 题）/, "anything else only leads to the card");
 });
 
-test("AC-25: an ended round offers what its card offers — check and continue, and its changes", async () => {
-  assert.deepEqual(await codingNextSteps(run("completed", { activity: [wrote("src/a.ts")] })), [CODING_NEXT_STEP.changes("run-1")]);
-  assert.deepEqual(await codingNextSteps(run("reconcile-required", { activity: [wrote("src/a.ts")] })),
-    [CODING_NEXT_STEP.recover("run-1"), CODING_NEXT_STEP.changes("run-1")], "checking the result comes first");
-  assert.deepEqual(await codingNextSteps(run("reconcile-required")), [CODING_NEXT_STEP.recover("run-1")]);
-  for (const phase of ["failed", "stopped", "cancelled"]) assert.deepEqual(await codingNextSteps(run(phase, { activity: [wrote("a")] })), [CODING_NEXT_STEP.changes("run-1")], phase);
-});
-
-test("AC-25: nothing to view, nothing to continue — no step; a live round has none of its follow-ups yet", async () => {
-  assert.deepEqual(await codingNextSteps(run("completed")), []);
-  assert.deepEqual(await codingNextSteps(run("completed", { activity: [wrote("a", "failed"), { name: "read", activity_kind: "file-read" as const, state: "completed", target: "a" }, { name: "write", activity_kind: "file-change" as const, state: "completed", target: null }] })), [],
-    "a file is counted as the card counts it: a completed edit or write with a target");
-  assert.deepEqual(await codingNextSteps(run("running", { activity: [wrote("a")] })), []);
-  assert.equal(await codingStepRow(run("running")), "", "no row at all");
-});
-
-test("AC-25: a step's id is the selector of the control it presses, and the row draws every step", async () => {
-  assert.equal(CODING_NEXT_STEP.recover("run-1"), '[data-coding-recover-continue="run-1"]');
-  assert.equal(CODING_NEXT_STEP.changes('a"b'), '[data-coding-change-open="a\\"b"]', "a run id cannot end the attribute it is named in");
-  const html = await codingStepRow(run("reconcile-required", { awaiting_input: [question([pick])], activity: [wrote("a")] }));
-  assert.equal((html.match(/data-ix-step-id=/g) ?? []).length, 4, "two options, check and continue, the changes");
-  assert.match(html, /data-ix-step-id="\[data-coding-recover-continue=&quot;run-1&quot;\]"/);
-  assert.match(html, /aria-label="下一步"/);
-  assert.match(html, /核对并继续/); assert.match(html, /这一轮需要核对结果/); assert.match(html, /看改动/); assert.match(html, /这一轮改过的文件/);
-  assert.doesNotMatch(html, /data-ix-steps-more/);
-});
-
-test("PG062-12: the row is in the page's language — Coding's follow-ups in Coding's own words, the rest in the platform's", async () => {
-  const html = await codingStepRow(run("reconcile-required", { activity: [wrote("a")] }), [], "en");
-  assert.deepEqual(ids(html), [CODING_NEXT_STEP.recover("run-1"), CODING_NEXT_STEP.changes("run-1")]);
-  for (const words of ["Check and continue", "This turn’s results need checking", "View changes", "Files this turn changed"]) assert.ok(html.includes(words), words);
-  assert.doesNotMatch(html.replace(/<[^>]*>/g, ""), /[一-鿿]/u, "nothing in the English row is Chinese");
+test("AC-25, 91-4: what follows an ended round is on its card alone, and a live round has nothing to follow yet", async () => {
+  for (const phase of ["completed", "reconcile-required", "failed", "stopped", "cancelled", "running"]) assert.equal(await codingStepRow(run(phase, { activity: [wrote("src/a.ts")] })), "", phase);
 });
 
 // specs/ai-interaction-experience §15.11 (AC-06, H4): the result of the round's card that ran last, in Coding's row.
@@ -85,10 +56,10 @@ const ranCard = (id: string, status: ActionCard["status"], at: string): Card => 
   ...(status === "done" ? { presentation: { summary: "已建好", title: "报销", link: { label: "打开待办", href: "/todo?item=t1" } } } : {}),
   created_at: "2026-10-13T00:00:00.000Z", updated_at: at });
 
-test("AC-06-5: once the round is over, the card that ran last offers its result before the round's follow-ups, by the selector of its 「打开」", async () => {
+test("AC-06-5: once the round is over, the card that ran last offers its result, by the selector of its 「打开」", async () => {
   const cards = [ranCard("c1", "done", "2026-10-13T01:05:00.000Z"), ranCard('c"2', "done", "2026-10-13T01:09:00.000Z")];
   const round = await drawn(run("completed", { activity: [wrote("src/a.ts")] }), cards);
-  assert.deepEqual(ids(stepRow(round.next_steps)), ['[data-card="c\\"2"] [data-ix-press="open"]', CODING_NEXT_STEP.changes("run-1")], "the later card, then the round's changes; a card id cannot end its attribute");
+  assert.deepEqual(ids(stepRow(round.next_steps)), ['[data-card="c\\"2"] [data-ix-press="open"]'], "the later card; a card id cannot end its attribute");
   assert.match(stepRow(round.next_steps), /打开「报销」/);
   assert.match(renderInteractionOperation(round.cards[0]!.view!), /<a href="\/todo\?item=t1"[^>]*data-ix-press="open"/, "the control the selector names is drawn on the card Coding shows");
   for (const phase of ["running", "awaiting-input", "reconcile-required"]) assert.deepEqual((await codingNextSteps(run(phase), cards)).filter(id => id.startsWith("[data-card")), [], phase);

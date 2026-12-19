@@ -3,9 +3,7 @@ import type { PluginInteractionClient } from "@molis-ai/molis-work-contracts/pla
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { actionCardView, type ActionCard } from "@molis-ai/molis-work-plugin-sdk";
-import { codingFollowUps, type CodingFollowUpRun } from "./next-steps.js";
 import { catalogLabels } from "./material-labels.js";
-import { codingText } from "./words.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
@@ -22,7 +20,7 @@ export function roundSkillPicks(run: SkillFacts, label = catalogLabels([])): Ski
   return [...named, ...(run.skill_reads ?? []).filter(read => !keys.has(skillSelectionKey(read.ref))).map(read => ({ ref: read.ref, name: label(read), picked: "auto" as const }))];
 }
 
-type RoundsBody = { runs?: Array<CodingFollowUpRun & SkillFacts & { turns?: unknown; awaiting_input?: AgentPendingQuestion[]; cards?: Array<ActionCard & { run_id?: string }> }> };
+type RoundsBody = { runs?: Array<{ ref: { run_id: string }; phase: string } & SkillFacts & { turns?: unknown; awaiting_input?: AgentPendingQuestion[]; cards?: Array<ActionCard & { run_id?: string }> }> };
 
 /** Attach display data only to full page reads, after the action computed its fingerprint. */
 export async function codingInteractionData<T>(body: T, interaction: PluginInteractionClient | undefined,
@@ -34,7 +32,6 @@ export async function codingInteractionData<T>(body: T, interaction: PluginInter
   }));
   const page = body as RoundsBody | undefined;
   if (!interaction || !Array.isArray(page?.runs)) return body;
-  const say = codingText;
   const needsNames = page.runs.some(run => Array.isArray(run.turns) && (run.skill_reads?.length || run.frozen?.skills?.some(skill => skill.origin === "catalog")));
   const label = catalogLabels(needsNames && listSkills ? await listSkills() : []);
   await Promise.all(page.runs.map(async run => {
@@ -46,13 +43,14 @@ export async function codingInteractionData<T>(body: T, interaction: PluginInter
       Promise.all(questions.map(question => interaction.question(question, { reask: true }))),
       // Coding keeps its cards and runs them; the platform only prepares their labels and controls.
       Promise.all(views.map(view => interaction.card(view))),
-      interaction.nextSteps({ questions, cards: views, finished: isTerminalAgentPhase(run.phase), follow_ups: codingFollowUps(run, say) }),
+      // What follows a round is on its own card, right above the row, and said there alone.
+      interaction.nextSteps({ questions, cards: views, finished: isTerminalAgentPhase(run.phase), follow_ups: [] }),
     ]);
     questions.forEach((question, index) => Object.assign(question, { view: questionViews[index] }));
     cards.forEach((card, index) => Object.assign(card, { view: cardViews[index] }));
     const picks = roundSkillPicks(run, label);
-    // An empty list distinguishes a finished round which used no skills from one still running.
-    Object.assign(run, { next_steps: next, ...(picks.length || isTerminalAgentPhase(run.phase) ? { skill_picks: picks } : {}) });
+    // The Skills the round used (SKL-11). A round that used none says nothing (POLISH-19), as the Assistant's.
+    Object.assign(run, { next_steps: next, ...(picks.length ? { skill_picks: picks } : {}) });
   }));
   return body;
 }

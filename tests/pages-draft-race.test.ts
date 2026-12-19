@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { editedBlocks } from "../plugins/native/pages/src/editor-block-ids.js";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
 import { mountPagesClient, pagesHost } from "./fixtures/pages-host.js";
 import { chinesePagePacks, installPageClientText } from "./fixtures/page-text-packs.js";
 
 interface FakeNode {
   hidden: boolean;
+  disabled: boolean;
   textContent: string;
   value: string;
   title: string;
@@ -38,6 +40,7 @@ interface FakeNode {
 function element(): FakeNode {
   const node = {
     hidden: true,
+    disabled: false,
     textContent: "",
     value: "",
     title: "",
@@ -84,6 +87,17 @@ function click(targetSelector: string, dataset: Record<string, string>) {
 async function flush() {
   for (let i = 0; i < 8; i += 1) await new Promise((resolve) => setImmediate(resolve));
 }
+
+test("Pages 省略只有默认属性差异的正文，保留移动、删除和协作进度", () => {
+  const blocks = ["A", "B"].map(id => ({ type: "paragraph", attrs: { id } }));
+  const base = { type: "doc", content: blocks };
+  const normalized = { ...base, content: blocks.map(({ type, attrs }) => ({ type, attrs: { ...attrs, note: "" } })) };
+  assert.equal(editedBlocks(normalized, base), null);
+  assert.equal(editedBlocks(normalized, { ...base, room_checkpoint: "old" }), null);
+  assert.deepEqual(editedBlocks({ ...base, content: [...blocks].reverse() }, base), []);
+  assert.deepEqual(editedBlocks({ ...base, content: blocks.slice(0, 1) }, base), []);
+  assert.deepEqual(editedBlocks({ ...base, room_checkpoint: "new" }, { ...base, room_checkpoint: "old" }), []);
+});
 
 test("Pages 切换文档和关联目标时保留未保存的编辑", async t => {
   const posts: Array<{ url: string; body: { title?: string; body?: string } }> = [];
@@ -192,7 +206,8 @@ test("Pages 切换文档和关联目标时保留未保存的编辑", async t => 
   globalThis.fetch = fetchStub;
   const restoreText = installPageClientText("zh", chinesePagePacks("pages"));
   try {
-    mountPagesClient(pagesHost(fakeLifetime(), { root: workbench, mountPluginClient: undefined }));
+    const host = pagesHost(fakeLifetime(), { root: workbench, mountPluginClient: undefined });
+    mountPagesClient(host);
     await flush();
     await workbench.listeners.click(click("button[data-page-id]", { pageId: "A" }));
     await flush();
@@ -310,6 +325,34 @@ test("Pages 切换文档和关联目标时保留未保存的编辑", async t => 
       assert.equal(documents.get("A")?.body, "恢复后的内容");
       assert.equal(statusEl.dataset.mwState, "saved");
       assert.equal(note.hidden, true);
+    });
+
+    await t.test("团队文档连接期间关联目标与编辑器同时禁用，连接就绪后恢复", async () => {
+      const goal = parts.get("[data-pages-goal]")!;
+      const sent = posts.length;
+      let lock!: (locked: boolean) => void;
+      Object.assign(host, { realtime: {} });
+      Object.assign(windowStub.editor, {
+        connectPageEditor(_view: unknown, _host: unknown, _id: string, setReadOnly: typeof lock) {
+          lock = setReadOnly;
+          lock(true);
+          return () => {};
+        },
+        confirmedForSave: async () => true,
+      });
+      await workbench.listeners.click(click("button[data-page-id]", { pageId: "B" }));
+      assert.equal(titleInput.disabled, true);
+      assert.equal(goal.disabled, true);
+      lock(false);
+      assert.equal(titleInput.disabled, false);
+      assert.equal(goal.disabled, false);
+      assert.equal(posts.length, sent);
+      goal.value = "V1";
+      goal.listeners.change({});
+      await flush();
+      assert.equal(documents.get("B")?.goal_id, "V1");
+      lock(true);
+      assert.equal(goal.disabled, true);
     });
   } finally {
     restoreText();

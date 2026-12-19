@@ -440,6 +440,54 @@ test("Pages linking a goal after a failed autosave keeps the edited title and bo
   assert.deepEqual(await read(), expected);
 });
 
+test("Pages linking and unlinking a goal alone preserve the order saved by another window", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { projectId, homeDirectory, command, sessionId, origin } = browser;
+  const id = builtinPluginUuid("pages"), frame = await pluginFrameBrowser(t, browser, id);
+  const store = openPagesStore(homeDirectory, projectId!);
+  try {
+    const doc = store.create({ title: "顺序", body: { type: "doc", content: ["甲", "乙"].map(text => ({
+      type: "paragraph", content: [{ type: "text", text }],
+    })) } });
+    const url = `${origin}/projects/${projectId}/?openPlugin=${id}&openItem=${doc.id}`;
+    await browser.navigate(() => command("Page.navigate", { url }, sessionId));
+    const goal = "document.querySelector('[data-pages-goal]')";
+    await frame.waitFor(`${goal}?.options.length > 1 && document.querySelectorAll('.ProseMirror > p').length === 2`);
+    const target = await frame.evaluate<string>(`${goal}.options[1].value`);
+    for (const option of [1, 0]) {
+      const before = store.get(doc.id);
+      const content = [...before.body.content!].reverse();
+      await browser.evaluate(`(() => {
+        const path = "/projects/${projectId}/api/plugins/${id}/pages/${doc.id}";
+        const original = window.fetch.bind(window);
+        window.releaseGoal = null;
+        window.fetch = async (input, init) => {
+          if (new URL(input instanceof Request ? input.url : input, location.href).pathname === path && (init?.method || input.method) === "POST") {
+            window.fetch = original;
+            window.goalPatch = await new Request(input instanceof Request ? input.clone() : input, init).json();
+            await new Promise(resolve => { window.releaseGoal = resolve; });
+          }
+          return original(input, init);
+        };
+      })()`);
+      try {
+        if (await frame.evaluate("document.querySelector('[data-pages-more-menu]').hidden")) await frame.click("[data-pages-more]");
+        await frame.click(".pages-more-field [data-mw-select-trigger]");
+        await frame.click(`.pages-more-field [data-mw-select-option="${option}"]`);
+        await browser.waitFor("!!window.releaseGoal");
+        store.update(doc.id, { body: { ...before.body, content }, read_version: before.version });
+      } finally { await browser.evaluate("window.releaseGoal?.()"); }
+      await frame.waitFor("document.querySelector('[data-pages-editor-status]').dataset.mwState === 'saved'");
+      const saved = store.get(doc.id);
+      assert.equal(saved.goal_id, option ? target : "");
+      assert.deepEqual(saved.body.content, content);
+      assert.deepEqual(await frame.evaluate("[...document.querySelectorAll('.ProseMirror > p')].map(p => p.textContent)"), option ? ["乙", "甲"] : ["甲", "乙"]);
+      assert.deepEqual(await browser.evaluate("window.goalPatch"), { goal_id: saved.goal_id, read_version: before.version });
+    }
+  } finally { store.close(); }
+});
+
 test("Pages checklist clicks keep the box and text in step before the pointer leaves and after reload", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
@@ -604,6 +652,7 @@ test("the open page never saves over what it cannot show or has not seen: change
   await open(unreadable.id);
   await waitFor(`["仍可读", "原来的要点"].every(word => document.querySelector("[data-pages-editor] .ProseMirror").textContent.includes(word))`);
   await waitFor("/暂时不能在编辑器里显示/.test(document.querySelector('[data-pages=workbench]').textContent) && document.querySelector('[data-pages-editor] .ProseMirror').getAttribute('contenteditable') === 'false'");
+  assert.equal(await evaluate("document.querySelector('[data-pages-goal]').disabled"), true);
   await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.notEqual(await evaluate<string>("document.querySelector('[data-pages-editor-status]')?.textContent?.trim() ?? ''"), "正在保存");
   const serverRow = await browser.web.get<{ document: { version: number; body: unknown } }>(

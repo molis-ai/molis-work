@@ -20,6 +20,13 @@ export function setDraftKept(page: PagesPage, kept: boolean) {
   keepDraft(fields, kept);
 }
 
+function syncEditability(page: PagesPage) {
+  const locked = page.unshowable || Boolean(page.roomReadOnly);
+  page.editor?.view?.setProps({ editable: () => !locked });
+  page.titleInput.disabled = locked;
+  if (page.goalSelect) page.goalSelect.disabled = locked;
+}
+
 /** Adopt an external revision in the existing EditorView. Its undo history, caret and open controls belong to this page. */
 export function remember(page: PagesPage, record: PagesRecord) {
   const prior = page.sel;
@@ -37,8 +44,7 @@ export function remember(page: PagesPage, record: PagesRecord) {
     }
   }
   page.unshowable = unsupported;
-  page.editor?.view?.setProps({ editable: () => !page.unshowable });
-  page.titleInput.disabled = unsupported;
+  syncEditability(page);
   if (page.titleInput.value !== record.title) {
     const { selectionStart, selectionEnd, selectionDirection } = page.titleInput;
     page.titleInput.value = record.title;
@@ -160,8 +166,8 @@ export function enqueueSave(page: PagesPage, draft: Draft): Promise<PagesRecord>
     const sending = page.sel?.id === draft.id ? draftOf(page) ?? draft : draft;
     const goalId = page.sel?.id === draft.id ? page.pendingGoalId : undefined;
     const titleChanged = sending.title !== sending.baseTitle;
-    const bodyChanged = JSON.stringify(sending.body) !== JSON.stringify(sending.base);
-    if (goalId === undefined && !titleChanged && !bodyChanged && page.sel?.id === sending.id) {
+    const edited = sending.body === sending.base ? null : page.Editor.editedBlocks(sending.body, sending.base);
+    if (goalId === undefined && !titleChanged && edited === null && page.sel?.id === sending.id) {
       if (page.editRev === sending.version && !page.saveTimer) {
         page.statusEl.textContent = uiText.text("pages.status.saved");
         page.statusEl.dataset.mwState = "saved";
@@ -172,7 +178,7 @@ export function enqueueSave(page: PagesPage, draft: Draft): Promise<PagesRecord>
     const payload = await page.api<DocumentAnswer>("POST", pageTail(draft.id), {
       ...(goalId !== undefined ? { goal_id: goalId } : {}),
       ...(titleChanged ? { title: sending.title } : {}),
-      ...(bodyChanged ? { body: sending.body, edited_blocks: page.Editor.editedBlocks(sending.body, sending.base) } : {}),
+      ...(edited !== null ? { body: sending.body, edited_blocks: edited } : {}),
       read_version: sending.server_version,
     });
     if (!payload.document || payload.document.id !== draft.id) throw new Error(uiText.text("pages.error.request"));
@@ -212,16 +218,14 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
   } finally {
     page.filling = false;
   }
-  if (page.editor?.view) page.editor.view.setProps({ editable: () => !page.unshowable && !page.roomReadOnly });
-  page.titleInput.disabled = page.unshowable || Boolean(page.roomReadOnly);
+  syncEditability(page);
   if (page.unshowable) leaveRoom(page);
   else if (roomKey && !sameRoom && page.editor) {
     page.roomKey = roomKey;
     page.closeRoom = Editor.connectPageEditor(page.editor.view, page.host, record.id, locked => {
       if (page.roomKey !== roomKey) return;
       page.roomReadOnly = locked;
-      page.titleInput.disabled = locked || page.unshowable;
-      page.editor?.view.setProps({ editable: () => !page.unshowable && !page.roomReadOnly });
+      syncEditability(page);
       if (locked) {
         clearTimeout(page.saveTimer);
         page.saveTimer = 0;

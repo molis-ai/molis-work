@@ -467,7 +467,6 @@
     "feed.permission.attention-write.reason": "Add or remove Feed items in this project’s Inbox",
     "feed.permission.context-ledger-read.reason": "Read links between Feed items and goals",
     "feed.permission.context-ledger-write.reason": "Record links between Feed items and goals",
-    "feed.permission.artifact-read.reason": "Check previous artifact versions saved by your capture rules",
     "feed.permission.artifact-write.reason": "Save captured Feed items into the artifact library",
     "feed.permission.journal-project.reason": "Record Feed item updates in project history",
     "feed.permission.evidence-read.reason": "Read saved original text of Feed items",

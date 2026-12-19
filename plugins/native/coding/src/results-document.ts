@@ -2,9 +2,9 @@ import { ActionError, bindActionHandler, defineErrorCodes, type ActionHandlerBin
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { codingResultDocument, type CodingResultDocument } from "./contract.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { codingArtifacts, type CodingChangeSet } from "./artifacts.js";
+import { CODING_REPORT_TYPE, codingArtifacts, type CodingChangeSet } from "./artifacts.js";
 import { codingChangeSetPreview } from "./changeset.js";
-import { codingReportPreview } from "./report.js";
+import { codingFixedVersions, codingReportPreview } from "./report.js";
 
 /** The refusal of a result that is not a fixed Coding report or change set of this project, or is no longer current. */
 const codingResultErrors = defineErrorCodes("coding", { shelf_material_invalid: "invalid" });
@@ -25,20 +25,30 @@ function codingChangeSetMarkdown(change: CodingChangeSet): string {
   }).join("\n\n") + (change.files.length ? "" : "这一轮没有可读取的文本改动审查；命令及外部操作请查看下方执行记录。");
 }
 
+/** The 成果库's record of a report Coding keeps itself; an archived or unavailable one is null, refused below in Coding's words. */
+function keptRecord(context: PluginStartContext, ref: ArtifactReference) {
+  try { return codingArtifacts(context).read(ref); }
+  catch (error) {
+    const reason = error instanceof ActionError ? error.details?.reason : undefined;
+    if (reason === "artifact_archived" || reason === "artifact_unavailable") return null;
+    throw error;
+  }
+}
+
 /**
- * The version is read as this plugin's own (the platform refuses another producer's), so an archived one is still found and refused
- * here in Coding's words, as is one of another project or another kind.
+ * The version is read as this plugin's own: a report from the fixed versions Coding keeps, a change set from its process items. An archived
+ * one, one of another project or another kind is refused here in Coding's words.
  */
-function readCodingResultDocument(context: PluginStartContext, ref: ArtifactReference): CodingResultDocument {
-  const artifacts = codingArtifacts(context);
+async function readCodingResultDocument(context: PluginStartContext, ref: ArtifactReference): Promise<CodingResultDocument> {
+  const versions = codingFixedVersions(context);
   if (!context.services?.processItems) throw new ActionError("actions.unredeemed", "Process item service is missing", { text_key: "common.error.unavailable" });
-  const record = artifacts.readOwn(ref) ?? context.services.processItems.readOwn(ref);
+  const kept = versions.get(ref.version_uuid), record = kept ? keptRecord(context, ref) : context.services.processItems.readOwn(ref);
   if (!record || record.project_id !== context.project_id || record.lifecycle_state !== "active") throw codingResultErrors.shelf_material_invalid("Result is inactive or outside the project", { key: "coding.error.result-inactive" });
-  const report = codingReportPreview(record), changes = codingChangeSetPreview(record);
+  const report = kept ? codingReportPreview(record, await versions.readJson(kept.version_uuid, CODING_REPORT_TYPE)) : null, changes = codingChangeSetPreview(record);
   if (!report && !changes) throw codingResultErrors.shelf_material_invalid("Result is not a fixed report or change set", { key: "coding.error.result-unsupported" });
   const value = report ?? changes!;
   return { reference: value.reference, title: value.title, saved_at: value.saved_at, markdown: report ? report.body_markdown : codingChangeSetMarkdown(changes!.change) };
 }
 
 export const codingResultDocumentHandler = (context: PluginStartContext): ActionHandlerBinding =>
-  bindActionHandler(codingResultDocument, ({ reference }) => readCodingResultDocument(context, reference), { execution: "sync" });
+  bindActionHandler(codingResultDocument, ({ reference }) => readCodingResultDocument(context, reference));

@@ -213,7 +213,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const continueOf = body.continue_plan_of === undefined ? undefined : text(body.continue_plan_of, "coding.field.continued-run", 200);
   const draft = body.plan_revision === undefined || continueOf !== undefined ? null : execution.sessions.plan(projectId, record.session_id);
   const plan = planForExecution(context, record.session_id, body, draft, continueOf !== undefined);
-  const { opening, continued_from, receipt, savedOrigin, reask, image_materials, selectedMaterials } = await roundOpening(
+  const { opening, continued_from, resume, receipt, savedOrigin, reask, image_materials, selectedMaterials } = await roundOpening(
     context, codingActions(context, beforeWrite), record, body, plan, savedInput.question_drafts);
   // An explicit continuation must neither replay nor replace the original start of this confirmed version.
   const planStartKey = plan && continueOf === undefined ? `plan-start:${record.session_id}:${plan.confirmed.version_uuid}` : undefined;
@@ -356,7 +356,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const answer = body.resume_answer as AgentStartRequest["resume_answer"];
   const queued = answer && body.resumes !== "parked_question_answered" ? [answer.queued_input_id] : "carry";
   const start = async (mode: "session" | "digest") => codingActions(a.context, beforeWrite).invoke(agent.startRun, [record.runtime_id, { session, directory,
-    ...taskFields(mode === "digest" ? await digestFor() : task), ...(original_input ? { original_input } : {}), ...(continued_from ? { continued_from } : {}), role_id: role, text_materials: mode === "digest" ? [...text_materials, ...[earlierWordsMaterial(await earlierRuns())].filter(item => item !== null)] : text_materials, ...picks, ...(image_materials.length ? { image_materials } : {}), character, ...(character_skill_ids === undefined ? {} : {character_skill_ids}), ...(subagent_workspaces.length ? { subagent_workspaces } : {}),
+    ...taskFields(mode === "digest" ? await digestFor() : task), ...(original_input ? { original_input } : {}), ...(continued_from ? { continued_from } : {}), ...(resume ? { resume } : {}), role_id: role, text_materials: mode === "digest" ? [...text_materials, ...[earlierWordsMaterial(await earlierRuns())].filter(item => item !== null)] : text_materials, ...picks, ...(image_materials.length ? { image_materials } : {}), character, ...(character_skill_ids === undefined ? {} : {character_skill_ids}), ...(subagent_workspaces.length ? { subagent_workspaces } : {}),
     ...(reask ? { reask: true as const } : {}),
     ...(plan ? { execution_plan: { source: plan.confirmed!, title: plan.content.title, steps: executionSteps(plan.content) } } : {}),
     ...(continueOf !== undefined ? { continue_plan_of: continueOf } : {}),

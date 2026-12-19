@@ -1816,7 +1816,7 @@ test("an owner's refusal is stored as its code under the call id before it cross
   const order: string[] = [];
   const client = { discover: async () => [view], invoke: async () => { throw new ActionError("todo.item_locked", "这条待办正被别人改"); } };
   const { executors } = prologueActionGateway({ client, operate: true } as never, 65_000, undefined, undefined, undefined,
-    async (callId, code) => { order.push(`stored ${callId} ${code}`); });
+    async (callId, refusal) => { order.push(`stored ${callId} ${refusal.code}`); });
   await assert.rejects(Promise.resolve(executors["change-capability"]!({ callId: "call-7", args: { capability_id: "fixture.notes.write", provider_id: view.provider.provider_id, input: { text: "x" } } } as never)
     .catch(error => { order.push(`thrown ${error.code}`); throw error; })), (error: any) => error.code === "HOST_RESPONSE_INVALID");
   assert.deepEqual(order, ["stored call-7 todo.item_locked", "thrown HOST_RESPONSE_INVALID"]);

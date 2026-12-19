@@ -128,6 +128,8 @@ CREATE TABLE artifact_versions (
       (content_kind = 'inline' AND payload_json IS NOT NULL AND content_ref IS NULL)
       OR (content_kind = 'reference' AND payload_json IS NULL AND content_ref IS NOT NULL)
     ),
+    -- A 成果 is a reference to its body (batch 111-3b): its owner's version, or the body the 成果库 keeps itself. Only a process item keeps its content in the row.
+    CHECK (visibility = 'internal' OR content_kind = 'reference'),
     CHECK (
       visibility = 'internal'
       OR (origin_json IS NOT NULL AND title IS NOT NULL AND length(title) > 0 AND media_type IS NOT NULL)

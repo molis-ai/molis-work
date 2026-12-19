@@ -1,7 +1,6 @@
 import { joinMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentDraftTextResult, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { HISTORY_DIGEST_MARKER, HISTORY_DIGEST_TASK_HEAD } from "./continuation.js";
 import { personalSupplement, roundTaskText, type CodingRunView } from "./rounds.js";
 import { planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingRefusalText } from "./words.js";
@@ -24,7 +23,12 @@ import { activeLeafSteps } from "./active-steps.js";
  * round and input it came from, so neither the summary nor the record-based digest can drop one (spec ai-input-receipts §20).
  */
 
-export { HISTORY_DIGEST_MARKER } from "./continuation.js";
+/**
+ * A round that started from the digest of earlier rounds carries it ahead of its own request. These headings are for
+ * the model to read; what each part is, Coding keeps in the round's record (rounds.ts), never by finding them again.
+ */
+export const HISTORY_DIGEST_MARKER = "【前面的对话摘要】";
+const HISTORY_DIGEST_TASK_HEAD = "\n\n【本轮任务】\n";
 /** Past this share of the window, replaying the session leaves a round too little room for its own work (decisions 70 and 84: 75–80%). */
 export const HISTORY_DIGEST_RATIO = 0.8;
 const LIMIT = 24_000;

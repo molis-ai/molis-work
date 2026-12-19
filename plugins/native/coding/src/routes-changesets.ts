@@ -8,14 +8,15 @@ import { codingDraft } from "./drafts.js";
 import { runGoalContext } from "./goal-context.js";
 import { artifactReferenceOf } from "./materials.js";
 import { codingReportSteps } from "./report-steps.js";
-import { codingReportPreview, codingReportPublication, codingReportLine, createCodingExecutionReport, readCodingExecutionReport } from "./report.js";
+import { codingReportEntry, codingReportKept, createCodingExecutionReport, keepCodingReport, readCodingExecutionReport, type CodingSavedReport } from "./report.js";
+import { codingRouteActions } from "./route-actions.js";
 import { type CodingActivation, selected } from "./route-activation.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import { bodyOf } from "./route-selections.js";
 import { text } from "./run-inputs.js";
 import { sessionTitleFor } from "./session-title.js";
 import type { CodingSessionRecord } from "./store.js";
-import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginRouteBinding, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingErrors, codingText } from "./words.js";
 import { GIT_ACTIONS, gitAnswers, type WriterIntegrationResult } from "./git-actions.js";
@@ -33,8 +34,7 @@ const queryReference = (query: Readonly<Record<string, string>>) => query.versio
 /** A round's report: the fixed version when there is one; built from the round and, when asked, fixed now. */
 export const roundReport = async (a: CodingActivation, record: CodingSessionRecord, runId: string, save: boolean, beforeWrite: CodingBeforeWrite, fixedOnly = false, pinned?: ArtifactReference) => {
   const { context } = a;
-  const artifacts = codingArtifacts(context);
-  const existing = readCodingExecutionReport(artifacts, record.session_id, runId, pinned);
+  const existing = await readCodingExecutionReport(context, record.session_id, runId, pinned);
   if (existing) return existing;
   if (fixedOnly || pinned) throw codingErrors.invalid("Cannot read the original report", { key: "coding.server.report-unreadable" });
   if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution", { key: "coding.server.session-no-run" });
@@ -53,20 +53,27 @@ export const roundReport = async (a: CodingActivation, record: CodingSessionReco
   // The round number keeps two fixed reports of one session apart wherever they are listed.
   const report = createCodingExecutionReport({ session_id: record.session_id, runtime_id: record.runtime_id, title: `${sessionTitleFor(record)} · ${codingText("coding.turn.number", { number: snapshot.runs.indexOf(ref) + 1 })}`, run, commands, steps: codingReportSteps(context, record.session_id, run), ...runGoalContext(context, run) });
   if (!save) return { report, reference: null, saved_at: null };
-  // No asynchronous gap between recheck and publish: concurrent clicks share
-  // the existing fixed version, even if their evidence reads finished later.
   await beforeWrite(); beforeWrite.assert_current();
-  const saved = readCodingExecutionReport(artifacts, record.session_id, runId);
-  if (saved) return saved;
-  const result = artifacts.publish({ artifact_id: codingReportLine(record.session_id, runId), version: 1, artifact_type_id: CODING_REPORT_TYPE, schema_version: 1,
-    content: { kind: "inline", payload: JSON.parse(JSON.stringify(report)) }, ...codingReportPublication(report, record.session_id, runId, context) });
-  return { report, reference: { version_uuid: result.artifact.version_uuid }, version: result.artifact.version, saved_at: result.artifact.created_at };
+  // One save of a round at a time: concurrent clicks share the version the first one keeps, even if their evidence reads finished later.
+  return a.reports.run(`${record.session_id}\n${runId}`, async () => {
+    const saved = await readCodingExecutionReport(context, record.session_id, runId);
+    if (saved) return saved;
+    const { version } = await keepCodingReport(context, report);
+    return { report, reference: { version_uuid: version.version_uuid }, version: version.ordinal, saved_at: version.fixed_at };
+  });
 };
 const reportRoute = (a: CodingActivation, save: boolean) => a.route(save ? "coding.save-report" : "coding.read-report", async (request, _api, execution, beforeWrite) =>
   roundReport(a, selected(a, request, execution), text(request.params.runId, "coding.field.run"), save, beforeWrite, request.query?.fixed === "1", queryReference(request.query)));
+/**
+ * A round's fixed report, for a route that runs outside a declared action: its body is read through Coding's own `coding.reports.read` for the
+ * caller, as reading kept bytes takes a call made for someone (S-asset-bytes). Null when the round has none.
+ */
+export const savedRoundReport = async (a: CodingActivation, request: PluginRouteRequest, sessionId: string, runId: string): Promise<CodingSavedReport | null> =>
+  codingReportKept(a.context, sessionId, runId) ? await a.context.services!.actions!.invoke(codingRouteActions["coding.read-report"]!.definition,
+    { session_id: sessionId, run_id: runId, fixed: true }, request.execution) as CodingSavedReport : null;
 const reportOutput = (a: CodingActivation, write: boolean) => a.route(write ? "coding.select-report-output" : "coding.report-output", async (request, _api, execution) => {
   const session = selected(a, request, execution);
-  const saved = readCodingExecutionReport(codingArtifacts(a.context), session.session_id, text(request.params.runId, "coding.field.run"));
+  const saved = await savedRoundReport(a, request, session.session_id, text(request.params.runId, "coding.field.run"));
   if (!saved) throw codingErrors.invalid("Selecting report output requires a fixed report", { key: "coding.server.report-save-first" });
   const outputs = a.context.services!.outputs!;
   if (write) {
@@ -131,12 +138,7 @@ const ROUTES: RouteMaker[] = [
   (a) => {
     const { context, route } = a;
     return route("coding.reports", async () => {
-      const reports = codingOutputs(context, [CODING_REPORT_TYPE]).flatMap(({ record }) => {
-        const value = codingReportPreview(record);
-        if (!value) return [];
-        const { body_markdown: _body, ...entry } = value;
-        return [entry];
-      });
+      const reports = codingOutputs(context, [CODING_REPORT_TYPE]).flatMap(({ record }) => codingReportEntry(record) ?? []);
       return { reports };
     });
   },
@@ -146,8 +148,8 @@ const ROUTES: RouteMaker[] = [
       const reference = queryReference(request.query);
       const records = reference ? [codingArtifacts(context).read(reference)] : codingOutputs(context, [CODING_REPORT_TYPE, CODING_CHANGESET_TYPE]).map(item => item.record);
       const artifacts = records.flatMap(record => {
-        const report = codingReportPreview(record);
-        if (report) { const { body_markdown: _body, ...entry } = report; return [{ ...entry, kind: "report", file_count: 0 }]; }
+        const report = codingReportEntry(record);
+        if (report) return [{ ...report, kind: "report", file_count: 0 }];
         const saved = codingChangeSetPreview(record);
         if (!saved) return [];
         const { change, ...entry } = saved;

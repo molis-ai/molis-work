@@ -21,7 +21,9 @@ export const inboxPresentation = {
     kind: "inbox_entry",
     fields: [{ key: "title", role: "title" }, { key: "status", role: "status" }, { key: "updated_at", role: "updated_at" },
       { key: "origin", role: "origin" }, { key: "summary", role: "summary" }, { key: "judgment", role: "judgment" }],
-    status: { field: "status", map: { open: { ring: "waiting" }, in_progress: { ring: "running" } } },
+    // Only open entries are shown (presentation.ts); each state reads as on the Inbox page (待处理、处理中), not as the ring family's word.
+    status: { field: "status", map: { open: { ring: "waiting", label: { key: "inbox.projection.open" } },
+      in_progress: { ring: "running", label: { key: "inbox.projection.working" } } } },
     forms: { chip: { fields: ["title"] }, row: { fields: ["title", "status", "updated_at", "origin"] },
       card: { fields: ["title", "status", "updated_at", "origin", "summary", "judgment"] }, peek: { fields: ["title", "status", "updated_at", "origin", "summary", "judgment"] } },
     text: { lines: ["title", "status", "updated_at", "origin", "summary", "judgment"] },

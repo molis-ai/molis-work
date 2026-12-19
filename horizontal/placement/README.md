@@ -6,7 +6,7 @@
 
 ## 一次典型调用
 
-用户在项目 Q4 里把个人空间的一篇文档“用于项目”：Host 的 `placement.link` 系统动作交给 `PlacementService.link`。服务按位置索引找到文档现在在哪个分区，用本机用户在那个分区的权限向 Pages 的对象读取器（`pages.subject.read`）确认它存在，再在自己的 Context Ledger 分区记一条 `placement.used_in` 关系。项目首页经 `placement.related` 列出它；读取时总是回到 Pages，文档删除后显示“原对象已删除”。
+本人把个人空间的一篇文档发布给项目 Q4：Host 的 `placement.publish` 交给 `PublishingService`。服务调 Pages 的固定动作得到一版，在个人空间的 `push_targets` 记下发给谁，给 Q4 读取这一版的授权，再在 Q4 登记一条引用。Q4 的目录经 `placement.references` 列出它，打开时只读取这一版；原件后来改了或删了，这一版照常能打开，直到本人撤回。
 
 ## 从哪里读代码
 
@@ -53,7 +53,7 @@ pnpm --filter @molis-ai/molis-work-service-placement build
   - 移动、复制与移回原处只选择唯一可用的匹配动作；多个匹配时报 `placement.target_unavailable`，`kind: conflict`，`details.actions` 列出冲突动作，不调用任一方或写放置账本。只执行移动/复制时不解析另一协议；描述会检查两者。payload 转换只在目标创建成功且原调用控制允许后缓存源标题。
   - 删除与读不到分开：所有者报 `not_found` 才是“原对象已删除”，其余是“暂时读不到”并带原因。
   - 改变位置与访问范围的动作只对本机用户开放；助理和工作流只能读取描述。
-- 改动后必跑：`node scripts/run-tests.mjs tests/work-placement-restart.test.ts tests/work-placement.test.ts tests/placement-relation.test.ts tests/placement-relation-declarations.test.ts tests/placement-provider-ambiguity.test.ts`
+- 改动后必跑：`node scripts/run-tests.mjs tests/work-placement-restart.test.ts tests/work-placement.test.ts tests/placement-relation.test.ts tests/placement-relation-declarations.test.ts tests/placement-provider-ambiguity.test.ts tests/call-budget.test.ts tests/security-invariants-sync-outbound-scan.test.ts`
 
 - 项目复制预览改动另跑：`node scripts/run-tests.mjs tests/security-invariants-project-copy-preview.test.ts tests/security-invariants-project-copy.test.ts`。
 - 相关手册：[specs/archive/work-placement/spec.md](../../specs/archive/work-placement/spec.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。

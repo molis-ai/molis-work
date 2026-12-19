@@ -23,12 +23,10 @@ export {
   FEED_CAPTURE_ARTIFACT_TYPE_ID,
   FEED_CAPTURE_SCHEMA_VERSION,
   FeedOutRuleStore,
-  feedCaptureArtifactId,
   feedOutRuleMatches,
   parseFeedOutRulePatch,
   parseFeedOutRuleWrite,
 } from "./out-rules.js";
-export type { FeedArtifactProducer } from "./out-rules.js";
 export type { AddFeedAccountSourceInput, FeedOutRuleWrite, FeedSourceRegistration, UpdateFeedSourceInput } from "./action-schema.js";
 
 

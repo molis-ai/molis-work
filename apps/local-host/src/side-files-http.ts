@@ -15,7 +15,10 @@ import type { MolisWorkLocalHost } from "./project-host.js";
 import { matchingActions } from "./local-host-types.js";
 import { projectArtifactDeclaration } from "./declared-types.js";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
-import { ARTIFACT_SUBJECT_KIND, parseArtifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { ARTIFACT_SUBJECT_KIND, parseArtifactSubjectId, type ArtifactReference, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { ARTIFACTS_PROVIDER_ID, artifactsActions } from "@molis-ai/molis-work-module-artifacts";
+
+const artifactsRead = { capability_id: artifactsActions.read.capability_id, provider_id: ARTIFACTS_PROVIDER_ID };
 
 /**
  * The side panel's file tab (specs/archive/side-panel P3): the file sources plugins declare in this project, their entries,
@@ -56,14 +59,16 @@ function safeFileContent(raw: unknown): FileContent | null {
   };
 }
 
-/** The owner's preview of one 成果 version, or null to fall back to the 成果库's own reading of it. */
-async function ownerPreview(subjectId: string, views: readonly ActionView[], invoke: (view: ActionView, input: unknown) => Promise<unknown>, ports: SideFilesPorts): Promise<FileContent | null> {
+/**
+ * The owner's preview of one 成果 version, or null to fall back to the 成果库's own reading of it. The version is read through the 成果库 as the
+ * person (`read`), so one whose body the 成果库 keeps in the store comes with that body, as the owner's preview expects it (batch 111-3b).
+ */
+async function ownerPreview(subjectId: string, views: readonly ActionView[], invoke: (view: ActionView, input: unknown) => Promise<unknown>,
+  read: (reference: ArtifactReference) => Promise<ArtifactVersionRecord | null>, ports: SideFilesPorts): Promise<FileContent | null> {
   const reference = parseArtifactSubjectId(subjectId);
   if (!reference) return null;
-  const { artifact, declaration } = await ports.localHost.withProject(ports.reference, runtime => {
-    const artifact = runtime.artifacts.query.getArtifactVersion(runtime.project_id, reference);
-    return { artifact, declaration: artifact && projectArtifactDeclaration(runtime.store.db, artifact) };
-  });
+  const artifact = await read(reference);
+  const declaration = artifact && await ports.localHost.withProject(ports.reference, runtime => projectArtifactDeclaration(runtime.store.db, artifact));
   // Only the declared owner previews its type, and only versions it produced. A Host-owned type (an imported file's `system.artifacts`)
   // is declared by a system provider, which has no plugin id: its provider id is its owner.
   if (!artifact || artifact.availability !== "available" || !declaration?.preview || artifact.producer_plugin_id !== declaration.plugin_id) return null;
@@ -156,7 +161,8 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
     if (!source.action.file_source!.kinds.some(entry => entry.kind === kind)) throw missingPreview();
     const provider = source.provider.provider_id;
     // A 成果 version previews through its type's owner (artifact-positioning A4b), the same as in the 成果库.
-    const owned = kind === ARTIFACT_SUBJECT_KIND ? await ownerPreview(id, views, (view, input) => client.invoke(caller, referenceOf(view), input), ports) : null;
+    const owned = kind === ARTIFACT_SUBJECT_KIND ? await ownerPreview(id, views, (view, input) => client.invoke(caller, referenceOf(view), input),
+      async reference => (await client.invoke(caller, artifactsRead, { reference }) as { selected: ArtifactVersionRecord | null }).selected, ports) : null;
     if (owned && route !== "raw") { json(200, { content: owned, via: "owner" }); return true; }
     // The owner's preview of a 成果 also gives the frame its bytes (an imported PDF in the side panel), under the same rule as below.
     if (owned) return sendRaw(owned);

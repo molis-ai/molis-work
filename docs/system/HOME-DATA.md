@@ -284,7 +284,7 @@ MCP 授权当前完整格式固定为 v1，保留 owner 代次、精确动作引
 
 **换下来的原内容：** 放在 `<Home>/restore-originals-<op>`，不自动删；恢复结束时报告位置与大小。`molis-work home originals` 列出每一份（多次恢复各自一份），`molis-work home originals --remove <名字>` 只清那一份，由人明确执行。
 
-测试：`tests/security-invariants-home-backup.test.ts`（C-03 路径与链接、哈希不符、C-12 独占写锁忙、C-11 他处 Home、C-02 凭据不复制且未知条目拒绝、记忆/候选/授权换回快照、保留设备状态的往返与原内容的列出和清理、目录权限收窄、运行记录作为一个 SQLite 库备份、旧版逐条记录目录拒绝、MCP 客户端凭据随密钥库回到快照那一刻、快照之后才接入的客户端拿不到任何东西、加密内容认证不过拒绝、账号 Home 的备份与恢复），`tests/security-invariants-personal-partition.test.ts`（分区归属与 `projects/personal/` 边界）。用法见 [CLI 与开发](../cli-and-development.md#home-备份与恢复)。
+测试：`tests/security-invariants-home-backup.test.ts`（C-03 路径与链接、哈希不符、C-12 独占写锁忙、C-11 他处 Home、C-02 凭据不复制且未知条目拒绝、记忆/候选/授权换回快照、保留设备状态的往返与原内容的列出和清理、目录权限收窄、运行记录作为一个 SQLite 库备份、旧版逐条记录目录拒绝、MCP 客户端凭据随密钥库回到快照那一刻、快照之后才接入的客户端拿不到任何东西、加密内容认证不过拒绝、账号 Home 的备份与恢复），`tests/security-invariants-personal-partition.test.ts`（分区归属与 `projects/personal/` 边界）。用法见 [CLI 与开发](../cli-and-development.md#home-backup-and-restore)。
 
 下表按类别列出 Home 里有什么，仅供阅读，不是备份策略；逐项登记以 `homeStores()` 为准，不另列静态名单。
 

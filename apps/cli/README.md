@@ -10,7 +10,7 @@
 
 所有命令端口（含 `plugin`）的同步抛错与异步拒绝都由 dispatchCli 输出一次现有错误文本并返回 1；成功时保留端口的返回码和输出。
 
-`home snapshot --to <目录> [--home <原Home>] [--json]` 复制整个 Home，Host 在运行时经 Host 在线完成，否则由 Local Host 在 Home 写锁下离线完成；`home restore --from <目录> [--home <Home>] [--json]` 只离线运行、要求写锁，恢复即换回快照，被换下的内容保留在 `<Home>/restore-originals-<op>/`；`home originals [--remove <名称>] [--home <Home>] [--json]` 列出或清理被换下的备份目录。参数和同 Home 存储所有权在业务初始化前检查，不构造项目 Host。范围、限制与失败处理见 [CLI 与开发](../../docs/cli-and-development.md#home-备份与恢复)。修改此入口加跑 `tests/security-invariants-home-backup.test.ts`。
+`home snapshot --to <目录> [--home <原Home>] [--json]` 复制整个 Home，Host 在运行时经 Host 在线完成，否则由 Local Host 在 Home 写锁下离线完成；`home restore --from <目录> [--home <Home>] [--json]` 只离线运行、要求写锁，恢复即换回快照，被换下的内容保留在 `<Home>/restore-originals-<op>/`；`home originals [--remove <名称>] [--home <Home>] [--json]` 列出或清理被换下的备份目录。参数和同 Home 存储所有权在业务初始化前检查，不构造项目 Host。范围、限制与失败处理见 [CLI 与开发](../../docs/cli-and-development.md#home-backup-and-restore)。修改此入口加跑 `tests/security-invariants-home-backup.test.ts`。
 
 `uninstall --purge-user-data` 在活 App/离线操作占用 Home 时先拒绝，用户显式关闭后再试。成功提示为业务数据与密钥清空，Home 文件夹仍留原互斥锁骨架；不会说整个 Home 已删除。具体保留清单及数据保护见 [Host 开发要求](../local-host/README.md)。
 

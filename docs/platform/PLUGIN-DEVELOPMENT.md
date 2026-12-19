@@ -704,7 +704,7 @@ JSON 文件或私有 KV owner 的同步可用 SDK `createSyncDocument`，将业�
 - 在 `LocalMcpServer.callTool` 里按名称写 `if`。
 - 复用 `agent.mcp`。
 
-Host 侧改哪里、调用链怎么走，见 [CLI 与开发 · 对外 MCP](../cli-and-development.md#对外-mcp)。协议与 Runtime Skill 仍以 [MCP 接入](../mcp.md) 为准。
+Host 侧改哪里、调用链怎么走，见 [CLI 与开发 · 对外 MCP](../cli-and-development.md#external-mcp)。协议与 Runtime Skill 仍以 [MCP 接入](../mcp.md) 为准。
 
 ## 事件去向的动作名单
 

@@ -65,7 +65,7 @@ T-01 接续记录见文末；已整理提交并进入远端评审。K-06 及首�
 
 全部验证使用临时 Home 和隔离 Auth D1；主检出、4207 服务与真实 Home 未修改。
 
-2026-11-04 已修复上述工具链阻断：使用经过签名和摘要验证的官方 Swift 6.3.3 完整工具链与 macOS 26.5 SDK，整体基础构建实际编译全部 64 个工作区包及原生助手并通过。激活方式见 [开发环境](../../docs/cli-and-development.md#macos-构建运行时)，未更改系统 xcode-select。账号环境与边界说明见 [中央账号服务](../../docs/horizontal/account.md)。
+2026-11-04 已修复上述工具链阻断：使用经过签名和摘要验证的官方 Swift 6.3.3 完整工具链与 macOS 26.5 SDK，整体基础构建实际编译全部 64 个工作区包及原生助手并通过。激活方式见 [开发环境](../../docs/cli-and-development.md#macos-build-runtime)，未更改系统 xcode-select。账号环境与边界说明见 [中央账号服务](../../docs/horizontal/account.md)。
 
 复现专项联调（先构建 Auth 的 WASM；路径必须显式指定）：
 

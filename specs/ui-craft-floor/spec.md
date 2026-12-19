@@ -42,7 +42,7 @@ UI 切片的完成条件包括工艺，不只功能：
 
 ## 输入输出与依赖
 
-输入：既有 token、`mw-*`、Lucide、select 增强脚本。输出：开发合同。依赖 [DESIGN.md](../../DESIGN.md) 与 [CLI 与开发](../../docs/cli-and-development.md#前端与控件板)。
+输入：既有 token、`mw-*`、Lucide、select 增强脚本。输出：开发合同。依赖 [DESIGN.md](../../DESIGN.md) 与 [CLI 与开发](../../docs/cli-and-development.md#front-end-and-the-component-board)。
 
 ## 文件 / 模块边界
 

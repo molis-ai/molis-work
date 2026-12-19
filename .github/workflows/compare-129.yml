@@ -1,0 +1,78 @@
+name: Integration comparison for 129-6
+
+on:
+  push:
+    branches: [integration/codex-close-75-127-129-62]
+
+permissions:
+  contents: read
+
+jobs:
+  compare-installed-packages:
+    name: Measure startup, pages and packed releases (129-6)
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/integration/codex-close-75-127-129-62' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-work
+        timeout-minutes: 8
+      - uses: ./.github/actions/setup-linux-sandbox
+        timeout-minutes: 3
+      - name: Prepare the two builds and the dedicated test browser
+        run: |
+          set -euo pipefail
+          export MOLIS_WORK_HOME="$(mktemp -d "$RUNNER_TEMP/comparison-current.XXXXXX")"
+          pnpm build
+          chrome="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -x "$chrome"
+          "$chrome" --version
+          printf '#!/bin/sh\nexec "%s" --no-sandbox "$@"\n' "$chrome" > "$RUNNER_TEMP/chrome-ci"
+          chmod +x "$RUNNER_TEMP/chrome-ci"
+          echo "MOLIS_WORK_TEST_CHROME=$RUNNER_TEMP/chrome-ci" >> "$GITHUB_ENV"
+          echo "MOLIS_WORK_BROWSER_PATH=$RUNNER_TEMP/chrome-ci" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/previous" a65cc0d4285ce5cdd2f06c60572800747378bccf
+      - name: Prepare baseline dependencies
+        timeout-minutes: 8
+        run: |
+          cd "$RUNNER_TEMP/previous"
+          export MOLIS_WORK_HOME="$(mktemp -d "$RUNNER_TEMP/comparison-build.XXXXXX")"
+          export npm_config_nodedir="$(dirname "$(dirname "$(command -v node)")")"
+          pnpm install --frozen-lockfile --prefer-offline
+      - name: Build the baseline
+        run: |
+          cd "$RUNNER_TEMP/previous"
+          export MOLIS_WORK_HOME="$(mktemp -d "$RUNNER_TEMP/comparison-base.XXXXXX")"
+          pnpm build
+          cp "$GITHUB_WORKSPACE/.github/measure-129.mjs" .github/measure-129.mjs
+      - name: Pack each application and alternate fresh Home runs
+        run: |
+          set -euo pipefail
+          export NODE_ENV=test MOLIS_WORK_SECRET_BACKEND=file
+          measure() (
+            if [[ "$2" == base ]]; then cd "$RUNNER_TEMP/previous"; fi
+            export MOLIS_WORK_HOME="$(mktemp -d "$RUNNER_TEMP/comparison-$2.XXXXXX")"
+            echo "Measuring $1 $2 $3"
+            timeout 100s node --import tsx .github/measure-129.mjs "$@"
+          )
+          measure package base 0
+          measure package current 0
+          for n in {0..8}; do
+            if (( n % 2 )); then order="base current"; else order="current base"; fi
+            for build in $order; do measure timings "$build" "$n"; done
+          done
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, os, statistics
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "comparison.jsonl")) as f:
+              rows = [json.loads(s) for s in f]
+          print("Medians of 8 alternating pairs, excluding pair 0. All times in milliseconds.\n")
+          print("| Metric | a65cc0d428 | Integration | Difference |\n|---|---:|---:|---:|")
+          for metric in [k for k in dict.fromkeys(k for r in rows for k in r) if k.endswith(("Bytes", "Ms"))]:
+              old, new = (statistics.median(r[metric] for r in rows if r["build"] == v and metric in r and (r["round"] or metric.endswith("Bytes"))) for v in ("base", "current"))
+              print(f"| {metric} | {old:.2f} | {new:.2f} | {new-old:+.2f} |")
+          PY

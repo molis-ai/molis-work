@@ -192,6 +192,7 @@ test("Inbox restores an unedited preset in the current language and retries the 
   assert.deepEqual(uses(), [], "closing the editor does not use an instruction");
 
   await open("en", 1024);
+  await inbox.click("[data-inbox-collapse]");
   await inbox.click('[data-inbox-compose-open=""]');
   await checkEditor(en(verify), "verify-en");
   const original = await submitOriginal(en("pages.generate.empty-result"));

@@ -2,6 +2,8 @@
 
 完成等级：**4 内部完整**（视觉可内部试用）。不宣称可发布。
 
+2026-12-19 修订。清理主题样式后，标题与正文又套上了公共焦点框。按一骏确认的交互，书写时用光标和选区指示位置，普通段落悬停只显示左侧操作。调整限于 Pages 的书写区，保留其他控件的键盘焦点提示、其他块的悬停效果和拖拽反馈。
+
 ## 背景目标
 
 WI1–WI7 功能已接通，但阅读面仍是毛坯：顶栏像后台表单，块/卡/目录是灰盒+硬边框，手柄是 `+↑↓○`，动作一直在。要对标 Notion 的纸面：内容先到，chrome 适时出现。顺带收调用链与无用代码。
@@ -30,7 +32,7 @@ WI1–WI7 功能已接通，但阅读面仍是毛坯：顶栏像后台表单，�
 
 1. 打开一篇：大标题无框，正文像纸，顶栏只有返回、标题、保存态、星标、更多。
 2. 列表页建夹、把一篇拖进夹或用行上「移到文件夹」；点文件夹只展开这一组，不离开列表。
-3. 鼠标划过块：整行浅底加一层短阴影画在块上（不盖住文字），行头左沟出现 + 和手柄，不压到正文第一个字。
+3. 鼠标划过普通段落，段落底色保持不变，不画圆角框或阴影。行头左沟显示 + 和手柄，不压到正文第一个字。
 3b. 按住 grip 拖动：原块变淡，一块半透明预览跟手，蓝线标落点；松开后面块到新位置。点一下 grip 仍打开上移/下移/备注菜单。
 4. 划词：浮动格式条，选区是 `--content-select`，编辑器没有焦点蓝框。敲 `/`：带图标的命令列表。Esc：菜单关、`/` 消失。
 5. Callout/引用卡/月历没有厚灰盒和粗左边线。
@@ -64,9 +66,9 @@ WI1–WI7 功能已接通，但阅读面仍是毛坯：顶栏像后台表单，�
 1b. 列表页能建/改名/删文件夹、在夹里新建、把已有文档移进夹或未分类；编辑页不能改所属文件夹。
 2. 列表行没有「文档」状态芯片。
 3. 列表搜索不是 `tree-search` 填充条；默认纸面发丝边，聚焦没有灰蓝洗底。
-4. 块手柄默认是图标 + / grip，不是 `+↑↓○`；悬停行才出现。`+` 和 grip 画在 ProseMirror 左沟（`--pages-gutter`），左边缘对齐编辑器 padding，不与该行文字重叠。点 grip 不拖时打开菜单；行洗底用 ProseMirror decoration class，不用整行覆盖层。
+4. 光标在下一段时，鼠标移到上一段，+ 和 grip 跟到上一段左沟（`--pages-gutter`）。悬停的段落仍无底色、外框和阴影，点击 grip 后打开菜单并显示选中底色。
 4d. 拖 grip：出现 `.pages-block-ghost` 跟手和 `.pages-drop-line` 落点；松手后顶层块顺序按落点更新。同一位置放下不改文档。
-4b. 划词或点进正文没有蓝色 focus 描边；文字选区是 `--content-select`；块选中是同一套铺底，没有 outline。
+4b. 新建后自动聚焦标题、在标题和正文间切换或划词时，两处都没有焦点外框。切换浅色和深色主题时，标题保留原文、焦点和可见光标。文字选区和块选中仍用 `--content-select` 铺底。
 4c. 列表顶栏只有「新建」和一颗展开更多（模板 / 建夹）；模板项各自有图标。
 5. Callout 没有 3px 左边线。
 6. Slash Esc 后当前段不再留下 `/`。
@@ -78,6 +80,7 @@ WI1–WI7 功能已接通，但阅读面仍是毛坯：顶栏像后台表单，�
 ```bash
 pnpm --filter @molis-ai/molis-work-plugin-pages --filter @molis-ai/molis-work-app-workbench build
 node --import tsx --test --test-concurrency=1 tests/pages-plugin.test.ts
+node scripts/machine-slot.mjs run browser -- node --import tsx --test --test-concurrency=1 --test-name-pattern="Pages writing surface|Japanese Pages title" tests/pages-actions.e2e.test.ts tests/plugin-theme-controls.e2e.test.ts
 ```
 
 浏览器：验证服 4179 或当前工作台，桌面宽度走主路径。

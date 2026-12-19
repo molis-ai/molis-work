@@ -24,6 +24,7 @@ export const PAGES_STYLES = `
   [data-pages="workbench"] .pages-block-ghost { position: fixed; }
   .pages-stage-chrome { pointer-events: auto; }
   .pages-workspace {
+    --pages-gutter: 76px;
     display: flex; flex-direction: column; gap: 0;
     flex: 1; min-height: 0; overflow: auto;
     background: var(--content-paper, var(--paper));
@@ -55,13 +56,17 @@ export const PAGES_STYLES = `
   }
   .pages-title {
     display: block; width: min(46rem, calc(100% - 48px)); margin: 48px auto 4px;
-    padding: 0 24px 0 76px; border: 0; border-radius: 0; background: transparent;
+    padding: 0 24px 0 var(--pages-gutter); border: 0; border-radius: 0; background: transparent;
     color: var(--content-ink, var(--ink)); font-size: 40px; line-height: 1.2; font-weight: 600;
     letter-spacing: -0.03em;
     /* Says it is cut while not being edited. */
     text-overflow: ellipsis;
   }
   .pages-title::placeholder { color: var(--faint); font-weight: 600; }
+  /* The caret shows focus while writing. Keep the shared focus ring on controls. */
+  [data-pages="workbench"] .pages-workspace :is(.pages-title, .ProseMirror):focus {
+    outline: none;
+  }
   .pages-title::selection,
   .pages-editor-host .ProseMirror::selection,
   .pages-editor-host .ProseMirror ::selection {
@@ -71,7 +76,6 @@ export const PAGES_STYLES = `
     position: relative;
     width: min(46rem, calc(100% - 48px)); margin: 0 auto 64px;
     min-height: 12rem;
-    --pages-gutter: 76px;
   }
   .pages-editor-host .ProseMirror {
     min-height: 12rem; padding: 4px 24px 120px var(--pages-gutter);
@@ -79,14 +83,14 @@ export const PAGES_STYLES = `
     caret-color: var(--content-ink, var(--ink));
     white-space: pre-wrap; overflow-wrap: break-word;
   }
-  .pages-editor-host .ProseMirror > :not(.pages-insert-line) {
+  .pages-editor-host .ProseMirror > :not(.pages-insert-line, p) {
     border-radius: 6px;
   }
   .pages-editor-host .ProseMirror > * {
     transition: background var(--dur-hover, 130ms) var(--ease-quint),
       box-shadow var(--dur-hover, 130ms) var(--ease-quint);
   }
-  .pages-editor-host .ProseMirror .is-block-hover {
+  .pages-editor-host .ProseMirror .is-block-hover:where(:not(p)) {
     background: var(--content-hover, color-mix(in srgb, var(--ink) 5.5%, var(--paper)));
     box-shadow: var(--lift-1);
     border-radius: 6px;
@@ -798,11 +802,11 @@ export const PAGES_STYLES = `
     background: color-mix(in srgb, var(--ink-soft) 16%, transparent); color: var(--ink); font-weight: 600;
   }
   @media (max-width: 760px) {
+    .pages-workspace { --pages-gutter: 36px; }
     .pages-title, .pages-editor-host { width: calc(100% - 32px); }
-    .pages-title { margin-top: 24px; font-size: 32px; padding-left: 32px; }
+    .pages-title { margin-top: 24px; font-size: 32px; }
     /* It is in ⋯ as well; the room goes to where the document is and what can be done with it. */
     [data-pages-artifact-bar] { display: none; }
-    .pages-editor-host { --pages-gutter: 36px; }
     .pages-block-handle { width: 44px; }
     .pages-block-handle [data-pages-grip] { display: grid; }
     .pages-editor-host .ProseMirror .pages-columns { grid-template-columns: 1fr !important; }

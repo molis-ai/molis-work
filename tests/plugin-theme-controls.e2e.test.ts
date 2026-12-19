@@ -56,7 +56,7 @@ test("the open Goals filter follows the skin's popover surface in both themes", 
   }
 });
 
-test("a Japanese Pages title keeps its text and shows keyboard focus after a theme change", async t => {
+test("a Japanese Pages title keeps its text and visible caret without a frame after a theme change", async t => {
   const b = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!b) return;
   const store = openPagesStore(b.homeDirectory, b.projectId!);
@@ -77,11 +77,16 @@ test("a Japanese Pages title keeps its text and shows keyboard focus after a the
     await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, b.sessionId);
     await pages.waitFor(`document.documentElement.dataset.resolvedTheme === '${theme}'`);
     assert.equal(await pages.evaluate(`${title}.value`), record.title);
-    const focus = await pages.evaluate<{ visible: boolean; outline: string; shadow: string }>(`(() => {
+    const focus = await pages.evaluate(`(() => {
       const el = ${title}, style = getComputedStyle(el);
-      return { visible: el.matches(':focus-visible'), outline: style.outlineStyle, shadow: style.boxShadow };
+      const paper = getComputedStyle(el.parentElement).backgroundColor;
+      return {
+        focused: el.matches(':focus-visible'),
+        caret: el.selectionStart === el.selectionEnd && style.caretColor === style.color && style.caretColor !== paper,
+        outline: style.outlineStyle, shadow: style.boxShadow,
+      };
     })()`);
-    assert.ok(focus.visible && (focus.outline !== "none" || focus.shadow !== "none"), `${theme}: ${JSON.stringify(focus)}`);
+    assert.deepEqual(focus, { focused: true, caret: true, outline: "none", shadow: "none" }, theme);
   }
 });
 

@@ -22,7 +22,10 @@ export async function save(page: PagesPage): Promise<PagesRecord | null> {
   if (!draft) return null;
   try {
     const saved = await enqueueSave(page, draft);
-    if (page.editRev === draft.version && !page.saveTimer) page.dirty = false;
+    if (page.editRev === draft.version && !page.saveTimer) {
+      page.dirty = false;
+      if (page.note?.dataset.autosaveFailure) showNote(page, "");
+    }
     publishContext(page);
     return saved;
   } catch (error) {
@@ -33,15 +36,23 @@ export async function save(page: PagesPage): Promise<PagesRecord | null> {
   }
 }
 
-/** A change was made: say so, and save it after a short quiet. */
-export function queueSave(page: PagesPage) {
+/** A goal choice flushes typing immediately, so its response acknowledges the same draft. */
+export function queueSave(page: PagesPage, goalId?: string) {
   if (page.unshowable || page.roomReadOnly) return;
+  if (goalId !== undefined) page.pendingGoalId = goalId;
   page.statusEl.textContent = uiText.text("pages.status.saving"); page.statusEl.dataset.mwState = "saving";
   page.editRev += 1;
   page.dirty = true;
   publishContext(page);
   clearTimeout(page.saveTimer);
-  page.saveTimer = setTimeout(() => { void save(page).catch((error) => noteFailure(page, error, uiText.text("pages.error.save"))); }, 400);
+  const flush = () => {
+    void save(page).catch((error) => {
+      const note = noteFailure(page, error, uiText.text("pages.error.save"));
+      if (note) note.dataset.autosaveFailure = "true";
+    });
+  };
+  if (goalId !== undefined) flush();
+  else page.saveTimer = setTimeout(flush, 400);
 }
 
 export async function persist(page: PagesPage) {
@@ -77,10 +88,10 @@ export async function openDocument(page: PagesPage, record: PagesRecord | null |
 /** Tell the workbench what just happened, so it can say where the result is and what comes next. */
 export const placed = (detail: PlacedDetail) => { window.dispatchEvent(new CustomEvent("molis:placement-result", { detail })); };
 
-const safeName = (_page: PagesPage, value: string | undefined) => [...String(value || uiText.text("pages.doc.untitled")).replace(/[\\/:*?"<>|]/g, "_")].slice(0, 80).join("");
+const safeName = (title: string) => [...title.replace(/[\\/:*?"<>|]/g, "_")].slice(0, 80).join("");
 
-const htmlDocument = (page: PagesPage, body: unknown) => {
-  const title = escapeHtml(page.sel!.title);
+const htmlDocument = (page: PagesPage, rawTitle: string, body: unknown) => {
+  const title = escapeHtml(rawTitle);
   // The exported/printed page keeps the language the page is shown in; the frame's `lang` already follows the language switch.
   const lang = escapeHtml(document.documentElement.lang || "");
   return '<!doctype html><html lang="' + lang + '"><head><meta charset="utf-8"><title>' + title
@@ -92,24 +103,30 @@ export const assertReadable = (page: PagesPage, record: PagesRecord | null = pag
   if (record?.body && !page.Editor.canShow(record.body)) throw new Error(uiText.text("pages.note.unsupported-op"));
 };
 
+function outputDraft(page: PagesPage) {
+  assertReadable(page);
+  const draft = draftOf(page);
+  return draft && { title: draft.title || uiText.text("pages.doc.untitled"), body: draft.body };
+}
+
 export function exportDocument(page: PagesPage, format: string) {
-  const { sel, editor, Editor } = page;
-  assertReadable(page); if (!sel) return;
-  const body = editor ? Editor.getDoc(editor) : sel.body;
+  const draft = outputDraft(page);
+  if (!draft) return;
+  const { title, body } = draft;
   const markdown = format === "md";
-  const content = markdown ? "# " + (sel.title || uiText.text("pages.doc.untitled")) + "\n\n" + Editor.toMarkdown(body) : htmlDocument(page, body);
+  const content = markdown ? "# " + title + "\n\n" + page.Editor.toMarkdown(body) : htmlDocument(page, title, body);
   const blob = new Blob([content], { type: markdown ? "text/markdown;charset=utf-8" : "text/html;charset=utf-8" });
-  const name = safeName(page, sel.title) + (markdown ? ".md" : ".html");
+  const name = safeName(title) + (markdown ? ".md" : ".html");
   void page.host.download(blob, name).then(() => {
-    placed({ verb: "exported", title: sel.title, file: { name, format: markdown ? "Markdown" : uiText.text("pages.export.web") } });
+    placed({ verb: "exported", title, file: { name, format: markdown ? "Markdown" : uiText.text("pages.export.web") } });
   }).catch((error: unknown) => noteFailure(page, error, uiText.text("pages.error.save")));
 }
 
 export function printDocument(page: PagesPage) {
-  const { sel, editor, Editor } = page;
-  assertReadable(page); if (!sel) return;
-  page.host.printDocument(htmlDocument(page, editor ? Editor.getDoc(editor) : sel.body));
-  placed({ verb: "printed", title: sel.title });
+  const draft = outputDraft(page);
+  if (!draft) return;
+  page.host.printDocument(htmlDocument(page, draft.title, draft.body));
+  placed({ verb: "printed", title: draft.title });
 }
 
 /** Makes a document (blank, from a template, in a folder, from a text) and opens it with its title selected. */

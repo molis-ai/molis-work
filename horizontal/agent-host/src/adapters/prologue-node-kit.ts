@@ -75,9 +75,9 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
    * round that asks for the tool is told no server is configured for that file type; nothing is downloaded.
    */
   codeIntelligence?: {
-    readonly servers: readonly import("../code-intelligence/index.js").LanguageServerSpec[];
+    readonly servers: readonly import("@molis-ai/molis-work-service-code-intelligence").LanguageServerSpec[];
     /** Finds a server's program, and npm for a download, on this machine (the Host's `resolveLocalExecutable`, C-06). */
-    readonly findProgram: import("../code-intelligence/readiness.js").FindProgram;
+    readonly findProgram: import("@molis-ai/molis-work-service-code-intelligence").FindProgram;
     /** Q5: the person's download switch, the registry, and this Home's isolated tools root. */
     readonly downloadsAllowed?: boolean;
     readonly registry?: string;

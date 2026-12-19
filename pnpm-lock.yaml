@@ -103,6 +103,9 @@ importers:
       '@molis-ai/molis-work-service-blueprints':
         specifier: workspace:*
         version: link:horizontal/blueprints
+      '@molis-ai/molis-work-service-code-intelligence':
+        specifier: workspace:*
+        version: link:horizontal/code-intelligence
       '@molis-ai/molis-work-service-evaluation':
         specifier: workspace:*
         version: link:horizontal/evaluation
@@ -372,6 +375,9 @@ importers:
       '@molis-ai/molis-work-service-blueprints':
         specifier: workspace:*
         version: link:../../horizontal/blueprints
+      '@molis-ai/molis-work-service-code-intelligence':
+        specifier: workspace:*
+        version: link:../../horizontal/code-intelligence
       '@molis-ai/molis-work-service-evaluation':
         specifier: workspace:*
         version: link:../../horizontal/evaluation
@@ -525,6 +531,9 @@ importers:
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-service-code-intelligence':
+        specifier: workspace:*
+        version: link:../code-intelligence
       '@molis-ai/molis-work-service-prompts':
         specifier: workspace:*
         version: link:../prompts
@@ -567,6 +576,15 @@ importers:
       '@molis-ai/molis-work-sync-journal':
         specifier: workspace:*
         version: link:../../packages/sync-journal
+
+  horizontal/code-intelligence:
+    dependencies:
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
 
   horizontal/evaluation:
     dependencies:

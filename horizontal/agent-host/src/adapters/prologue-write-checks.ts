@@ -9,7 +9,7 @@ import type { ResolveCheck, Runtime, WriteCheckContext } from "@prologue/sdk";
 import type { AgentWriteCheckNote, AgentWriteCheckerStore, AgentWriteChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SelectPrompt } from "../model-dispatch.js";
 import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
-import type { CodeIntelligence } from "../code-intelligence/index.js";
+import type { CodeIntelligence } from "@molis-ai/molis-work-service-code-intelligence";
 
 /**
  * The check before review of a round's writes (Coding A4-2): before a `write` or `edit` is proposed, the round's language server

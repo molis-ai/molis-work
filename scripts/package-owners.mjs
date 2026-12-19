@@ -48,6 +48,7 @@ const SHARED_CORE = new Set([
 const ALSO_REVIEWED_BY_CODING_REVIEWER = new Set([
   "plugins/native/coding",
   "horizontal/agent-host",
+  "horizontal/code-intelligence",
   "plugins/native/jelly",
   "modules/shelf",
   "plugins/native/diff",

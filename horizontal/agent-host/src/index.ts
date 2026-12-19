@@ -99,10 +99,6 @@ export { boundReferenceKinds, type ReferenceKindCandidate, type ReferenceKindPro
 export { resolveModelHostname, resolveSystemAddressRecords } from "./adapters/node-model-dns.js";
 export type { PrologueUsageReceipt } from "./adapters/prologue-stream.js";
 export type { PrologueNodeAdapterOptions } from "./adapters/prologue-node.js";
-export { documentSymbols } from "./code-intelligence/document-symbols.js";
-export { connectLanguageServer } from "./code-intelligence/lsp-client.js";
-export { codeIntelligenceReadiness, installedLanguageServer } from "./code-intelligence/readiness.js";
-export { serverFor, BUILTIN_LANGUAGE_SERVERS, languageServerSettings, type LanguageServerSpec } from "./code-intelligence/index.js";
 export type { PrologueModelConfiguration } from "./adapters/prologue.js";
 
 /** A session names the role its rounds run as when it names one at all: that role must be the plugin's own. Where it works is each round's. */

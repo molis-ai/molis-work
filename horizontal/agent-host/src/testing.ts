@@ -60,6 +60,6 @@ export {
   type PrologueStreamState,
 } from "./adapters/prologue-stream.js";
 export { registerWriteChecks, writeCheckKey } from "./adapters/prologue-write-checks.js";
-export { createCodeIntelligence, ensureTool, languageServersFrom } from "./code-intelligence/index.js";
 export type { PrologueRunRef } from "./inference.js";
 export type { PrologueMemoryOptions } from "./adapters/prologue-memory-authority.js";
+export { symbolReplies } from "./adapters/prologue-symbol-tools.js";

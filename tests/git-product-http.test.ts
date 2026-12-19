@@ -171,7 +171,8 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     assert.equal(savedResult.body.result.outcome, "succeeded"); assert.equal(savedResult.body.result.review.review_id, approved);
     assert.deepEqual(savedResult.body.result.review.paths, ["note"]); assert.equal(savedResult.body.result.review.decided_by, "web-user");
     assert.deepEqual((await saveResult(approved)).body, savedResult.body, "retry reuses the fixed version");
-    const savedFailure = await saveResult(staleReview); assert.equal(savedFailure.body.result.outcome, "failed"); assert.deepEqual(savedFailure.body.result.review.failure, staleResult.body.receipt.effect_error);
+    const savedFailure = await saveResult(staleReview); assert.equal(savedFailure.body.result.outcome, "failed"); assert.deepEqual(savedFailure.body.result.review.failure,
+      { code: staleResult.body.receipt.effect_error.code, text: { literal: zh("workbench.prologue.error.not-run") } }, "the plugin gets the platform's words already read, which its page can show");
     assert.notDeepEqual(savedFailure.body.reference, savedResult.body.reference);
     const concurrent = await Promise.all([saveResult(rejected), saveResult(rejected)]);
     assert.equal(concurrent[0].status, 200); assert.deepEqual(concurrent[0].body, concurrent[1].body);

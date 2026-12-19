@@ -19,6 +19,8 @@ import {
 import { assertCapturedPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, isPluginRaised, platformRefusal, pluginCallSignal, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import { ownedTextRef, pluginTextOwner, type TextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reviewAuthority } from "./plugin-callers.js";
+import { readWorkbenchRef } from "./ui-error-words.js";
+import { readReviewNotice, type ReviewNotice } from "@molis-ai/molis-work-contracts/platform/reviews";
 import { activePermissionService } from "./permission-host.js";
 import { derivedDirectory } from "./plugin-vcs-files.js";
 import { DERIVED_NAME } from "./plugin-vcs-arguments.js";
@@ -475,6 +477,13 @@ function pluginDocumentOf(document: AgentPluginReviewDocument): PluginReviewDocu
   return { shape, ...rest } as PluginReviewDocument;
 }
 
+/**
+ * A plugin's page reads only its own words and the shared ones, so a platform notice reaches the plugin already read in the caller's
+ * language, as an error's words do: the code stays for the plugin to act on, the words are a literal it can show.
+ */
+const readableNotice = (notice: ReviewNotice): ReviewNotice =>
+  ({ code: notice.code, text: { literal: readReviewNotice(notice, text => "literal" in text ? text.literal : readWorkbenchRef(text)) } });
+
 /** One review as the asking installation reads it back; the outcome follows the queue's receipt. */
 function recordOf(row: AgentReviewRequest, operation: AgentPluginOperation, receipt: AgentReviewReceipt | null): PluginReviewRecord {
   const outcome: PluginReviewOutcome = !receipt ? "unknown" : receipt.effect_uncertain ? "unknown" : receipt.status === "pending" ? "pending"
@@ -484,7 +493,7 @@ function recordOf(row: AgentReviewRequest, operation: AgentPluginOperation, rece
     review_id: row.review_id, kind: operation.kind, operation_id: operation.operation_id, workspace_id: operation.workspace_id,
     document: pluginDocumentOf(row.document as AgentPluginReviewDocument), outcome, requested_at: row.requested_at,
     decided_by: receipt?.decided_by ?? null, decided_at: receipt?.decided_at ?? null,
-    ...(receipt?.effect_error ? { failure: structuredClone(receipt.effect_error) } : {}),
+    ...(receipt?.effect_error ? { failure: readableNotice(receipt.effect_error) } : {}),
     ...(receipt?.reconciliation ? { reconciliation: { ...receipt.reconciliation } } : {}),
   });
 }

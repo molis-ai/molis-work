@@ -1174,8 +1174,10 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   uncertain(reviewId: string, reason: QueueNotice, options?: { restored?: boolean }): void {
     const row = this.#rows.get(reviewId);
     if (!row || row.receipt.effect_settled || row.receipt.effect_error !== null) return;
-    if (isDeepStrictEqual(row.receipt.effect_uncertain, reason)) return;
-    row.receipt.effect_uncertain = reviewNotice(reason);
+    // Compared in the shape it is kept in: a repeat (every refresh asks again) changes nothing and tells no one.
+    const notice = reviewNotice(reason);
+    if (isDeepStrictEqual(row.receipt.effect_uncertain, notice)) return;
+    row.receipt.effect_uncertain = notice;
     if (!options?.restored) this.#notifySettlement(row);
   }
 

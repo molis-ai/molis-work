@@ -1,4 +1,4 @@
-import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pagePluginDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError as ContractsError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -16,6 +16,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import {
+  pluginWorkbenchPacks,
   islandEntries,
   railEntries,
 } from "@molis-ai/molis-work-app-workbench";
@@ -119,7 +120,7 @@ test("Home 存储登记列出全部个人库、讨论库 server/ 和 Home 里的
     "home", "observation", "search", "sync",
     "projects", "outputs", "logs", "backups", "plugin-packages",
     "blobs", "context-onboarding", "conversation-attachments", "memory-forgetting.json", "security", "server",
-    "artifacts", "agent-runtime", "runtime-config-backups", "runtime-integrations", "runtime-integration-attempts",
+    "agent-runtime", "runtime-config-backups", "runtime-integrations", "runtime-integration-attempts",
     "browser", "plugin-files", "cache",
     "config/automation-recommendations.json", "config/automation-offers.json", "config/onboarding.json",
     "config/project-arrival.json", "config/ui-locale.json",
@@ -187,8 +188,10 @@ test("灵光在岛上，不在侧栏轨；Manifest 声明 island 槽", () => {
   // #901 (PRR-12) put the stage view first; a view is placed by its slot, not its position in the list.
   assert.equal(lingguangManifest.ui.views?.find((view) => view.view_id === "island")?.slot, "island");
   const enabled = ["goals", "lingguang", "pages"].map(builtinPluginUuid);
-  assert.equal(railEntries([...enabled], pagePluginDirectory()).some((entry) => entry.id === builtinPluginUuid("lingguang")), false);
-  assert.deepEqual(islandEntries([...enabled], pagePluginDirectory()).map((entry) => entry.surface), [builtinPluginUuid("lingguang")]);
+  installHostUiText();
+  const directory = runWithLocale("zh", () => pagePluginDirectory());
+  assert.equal(railEntries([...enabled], directory).some((entry) => entry.id === builtinPluginUuid("lingguang")), false);
+  assert.deepEqual(islandEntries([...enabled], directory).map((entry) => entry.surface), [builtinPluginUuid("lingguang")]);
 });
 
 test("个人插件 Manifest 声明 storage:private，Pages 另有 artifact:write", () => {
@@ -371,7 +374,9 @@ test("Workbench 静态装配和实际 Runtime 贡献覆盖 catalog 的页面", a
         }
       }
       // The platform's own framed surfaces (the studio, 47-1 C) are packed too, from the platform's list rather than the catalog.
-      const owners = [...shipped, ...HOST_FRAMED_SURFACES];
+      const packed = new Set(pluginWorkbenchPacks().map(pack => pack.plugin_uuid));
+      assert.ok(packed.size > 0);
+      const owners = HOST_FRAMED_SURFACES;
       for (const id of packed) assert.ok(owners.some(entry => entry.manifest.plugin_uuid === id), `${id} 是孤立的静态装配`);
     } finally {
       await releaseProjectPlugins(store, DEMO_PROJECT_ID);

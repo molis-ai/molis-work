@@ -183,8 +183,9 @@ test("RAC-119 Desktop Web stops live SSE and upgraded PTY connections with real 
     return panelId;
   }, f.identityHeaders);
   const state = await fetch(`${f.origin}/projects/${projectId}/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state`, { headers: f.identityHeaders });
-  assert.equal(state.status, 200);
-  assert.ok("workspace" in await state.json(), "an ordinary plugin read completes while the stream is open");
+  const body = await state.json();
+  assert.equal(state.status, 200, JSON.stringify({ code: body.code, text_key: body.text_key }));
+  assert.ok("workspace" in body, "an ordinary plugin read completes while the stream is open");
   assert.equal(stream.ended(), false);
   assert.equal(terminal.socket.readyState, terminal.socket.OPEN);
   assert.equal(f.child.kill("SIGTERM"), true);

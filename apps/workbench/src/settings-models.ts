@@ -496,24 +496,26 @@ function renderModelPicker(providerId: string, p: ModelSettingsPrimitives): stri
 
 function renderModelRow(providerId: string, model: ModelRecord, p: ModelSettingsPrimitives, template?: string): string {
   const badges = model.vision === true ? `<span class="model-badge">${uiText("workbench.settings-models.vision")}</span>` : "";
-  return `<div class="model-row" data-model-row="${p.escape(model.model_id)}" data-model-record="${p.escape(JSON.stringify(model))}">
-    <input class="mw-input model-row-id" data-model-id value="${p.escape(model.model_id)}" aria-label="${uiText("workbench.settings-models.model-id")}" placeholder="MiniMax-M3">
-    ${badges}
-    <span class="model-row-spacer"></span>
-    <label class="model-row-flag">${uiText("workbench.settings-models.max-window")}<input class="mw-input model-row-number" data-model-window value="${model.context_tokens === undefined ? "" : p.escape(formatContext(model.context_tokens))}" placeholder="${formatContext(ASSUMED_MODEL_WINDOW_TOKENS)}" autocomplete="off" spellcheck="false"></label>
-    <label class="model-row-flag">${uiText("workbench.settings-models.max-output")}<input class="mw-input model-row-number" data-model-max-output value="${model.max_output_tokens === undefined ? "" : p.escape(formatContext(model.max_output_tokens))}" placeholder="${uiText("workbench.settings-models.max-output-automatic")}" autocomplete="off" spellcheck="false"></label>
-    <label class="model-row-flag">${uiText("workbench.settings-models.compaction-rate")}<input class="mw-input model-row-number" type="number" min="${COMPACT_AT_PERCENT.minimum}" max="${COMPACT_AT_PERCENT.maximum}" step="1" data-model-compact value="${model.compact_at_percent ?? ""}" placeholder="${uiText("workbench.settings-models.compaction-rate-automatic")}">%</label>
-    <span class="model-row-break"></span>
-    <label class="model-row-flag">${uiText("workbench.settings-models.image-input")}<select class="mw-select" data-model-vision>
-      <option value="">${uiText("workbench.settings-models.vision-unsure")}</option>
-      <option value="true"${model.vision === true ? " selected" : ""}>${uiText("workbench.settings-models.can-read-images")}</option>
-      <option value="false"${model.vision === false ? " selected" : ""}>${uiText("workbench.settings-models.cannot-read-images")}</option>
-    </select></label>
-    <label class="model-row-flag" title="${uiText("workbench.settings-models.tick-only-when-model-accepts-reasoning-effort-quick")}"><input type="checkbox" data-model-effort${model.reasoning_effort === true ? " checked" : ""}>${uiText("workbench.settings-models.reasoning-effort")}</label>
+  return `<div data-model-row="${p.escape(model.model_id)}" data-model-record="${p.escape(JSON.stringify(model))}">
+    <div class="model-row">
+      <input class="mw-input model-row-id" data-model-id value="${p.escape(model.model_id)}" aria-label="${uiText("workbench.settings-models.model-id")}" placeholder="MiniMax-M3">
+      ${badges}
+      <span class="model-row-spacer"></span>
+      <label class="model-row-flag">${uiText("workbench.settings-models.max-window")}<input class="mw-input model-row-number" data-model-window value="${model.context_tokens === undefined ? "" : p.escape(formatContext(model.context_tokens))}" placeholder="${formatContext(ASSUMED_MODEL_WINDOW_TOKENS)}" autocomplete="off" spellcheck="false"></label>
+      <label class="model-row-flag">${uiText("workbench.settings-models.max-output")}<input class="mw-input model-row-number" data-model-max-output value="${model.max_output_tokens === undefined ? "" : p.escape(formatContext(model.max_output_tokens))}" placeholder="${uiText("workbench.settings-models.max-output-automatic")}" autocomplete="off" spellcheck="false"></label>
+      <label class="model-row-flag">${uiText("workbench.settings-models.compaction-rate")}<input class="mw-input model-row-number" type="number" min="${COMPACT_AT_PERCENT.minimum}" max="${COMPACT_AT_PERCENT.maximum}" step="1" data-model-compact value="${model.compact_at_percent ?? ""}" placeholder="${uiText("workbench.settings-models.compaction-rate-automatic")}">%</label>
+      <span class="model-row-break"></span>
+      <label class="model-row-flag">${uiText("workbench.settings-models.image-input")}<select class="mw-select" data-model-vision>
+        <option value="">${uiText("workbench.settings-models.vision-unsure")}</option>
+        <option value="true"${model.vision === true ? " selected" : ""}>${uiText("workbench.settings-models.can-read-images")}</option>
+        <option value="false"${model.vision === false ? " selected" : ""}>${uiText("workbench.settings-models.cannot-read-images")}</option>
+      </select></label>
+      <label class="model-row-flag" title="${uiText("workbench.settings-models.tick-only-when-model-accepts-reasoning-effort-quick")}"><input type="checkbox" data-model-effort${model.reasoning_effort === true ? " checked" : ""}>${uiText("workbench.settings-models.reasoning-effort")}</label>
+      <button type="button" class="mw-btn" data-model-test="${p.escape(model.model_id)}" aria-label="${uiText("workbench.settings-models.test-model")}">${p.icon("link")}</button>
+      <button type="button" class="mw-btn" data-model-remove="${p.escape(model.model_id)}" aria-label="${uiText("common.control.delete")}">${p.icon("trash")}</button>
+      ${renderSwitch({ checked: model.enabled, attrs: { "data-model-enabled": `${providerId}:${model.model_id}`, "aria-label": uiText.text("workbench.settings-models.enable-model") } })}
+    </div>
     ${renderPriceEditor(model.price, template)}
-    <button type="button" class="mw-btn" data-model-test="${p.escape(model.model_id)}" aria-label="${uiText("workbench.settings-models.test-model")}">${p.icon("link")}</button>
-    <button type="button" class="mw-btn" data-model-remove="${p.escape(model.model_id)}" aria-label="${uiText("common.control.delete")}">${p.icon("trash")}</button>
-    ${renderSwitch({ checked: model.enabled, attrs: { "data-model-enabled": `${providerId}:${model.model_id}`, "aria-label": uiText.text("workbench.settings-models.enable-model") } })}
   </div>`;
 }
 

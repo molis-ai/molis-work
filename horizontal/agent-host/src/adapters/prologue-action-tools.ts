@@ -65,6 +65,9 @@ function knowledgeSubjectHashRef(subject: ActionSubject): string {
 export function pinnedMaterialRevisions(materials: readonly AgentTextMaterial[] | undefined): ReadonlyMap<string, string> {
   const map = new Map<string, string>();
   const pinOne = (entry: { material_id?: string; subject?: ActionSubject; material_ref?: AgentTextMaterial["material_ref"]; source_version_uuid?: string; read_revision?: string }) => {
+    // Only a live pick pins its piece: a quote, a snapshot or a fixed version was read as its own version, never as the live file or
+    // piece it came from, which the round may still read as it is.
+    if (entry.material_ref && entry.material_ref.pin.mode !== "current") return;
     const rev = entry.read_revision ?? (entry.material_ref?.pin.mode === "current" ? entry.material_ref.pin.read_revision : undefined);
     let subject: ActionSubject | undefined = entry.subject
       ?? entry.material_ref?.subject

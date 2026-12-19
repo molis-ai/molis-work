@@ -114,7 +114,7 @@ async function setUp(t: TestContext) {
   await waitFor("document.readyState === 'complete' && typeof globalThis.molisWorkControlHeaders === 'function'", 20_000);
   const opened = await writeLongChinese(evaluate, projectId!);
   const pages = builtinPluginUuid("pages");
-  const { folder } = await browser.web.post<{ folder: { id: string } }>(`/projects/${projectId}/api/plugins/${pages}/folders`, { title: "目录交互验证" });
+  const { folder } = await browser.web.post<{ folder: { id: string } }>(`/projects/${projectId}/api/plugins/${pages}/pages/folders`, { title: "目录交互验证" });
   const screens: [string, string][] = [["project", `/projects/${projectId}/`],
     ...DETAILS.map((name): [string, string] => [name, `/projects/${projectId}/?openPlugin=${builtinPluginUuid(name)}`]),
     ["project-settings", `/projects/${projectId}/?openPlugin=project-settings`],

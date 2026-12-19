@@ -12,7 +12,11 @@ import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { everyShippedPluginWithoutCatalog } from "./home-side.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { readPartitionReachSync } from "./partition-plugin-reach.js";
-import { BUILTIN_PLUGIN_REGISTRY, projectCompanions, shippedParts, type ProjectPluginDeclaration } from "./plugin-registry.js";
+import { projectCompanions, shippedParts, type ProjectPluginDeclaration } from "./plugin-registry.js";
+import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
+import { activeReleaseProfile } from "./active-release-profile.js";
+import { defaultProjectPluginUuids } from "./release-profile.js";
+import { PREINSTALLED_PACKAGES } from "./preinstalled-packages.js";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 
 export { onPluginChanged, pluginChanged } from "./plugin-manifest-changes.js";
@@ -40,10 +44,20 @@ export interface PluginDeclaration {
   readonly plugin_id: string;
   readonly manifest?: PluginManifest;
   readonly record?: PluginInstanceRecord;
+  /** `builtin`: a platform part the Host mounts (Shelf); `installed`: a plugin, preinstalled or installed by a person. */
   readonly source: "builtin" | "installed";
+  /**
+   * A plugin the release preinstalls (129-6 ②): its Manifest is the release list's, read for its installation row (or, before the Home
+   * has one, the list's own). Until the pages, words, settings and export read every plugin the one way (129-6 ③–⑤), those paths ask it.
+   */
+  readonly preinstalled?: true;
   /** Q3: absent without a confirmed installation of this declaration; an empty grant set is valid. */
   readonly confirmedGrants?: readonly string[];
 }
+
+/** Whether a declaration is one the application ships: a platform part, or a package the release preinstalls. */
+export const shippedDeclaration = (entry: Pick<PluginDeclaration, "source" | "preinstalled"> | undefined): boolean =>
+  entry?.source === "builtin" || entry?.preinstalled === true;
 
 // A data or schema change advances the stamp. Package files are checked live even when the rows are unchanged.
 const storedDeclarations = new WeakMap<object, { stamp: string; rows: ReadonlyArray<{ record: PluginInstanceRecord; manifest: PluginManifest | null }> }>();
@@ -55,14 +69,16 @@ const declarations = new WeakMap<PluginManifest, PluginDeclaration>();
 function buildDeclaration(manifest: PluginManifest): PluginDeclaration {
   const known = declarations.get(manifest);
   if (known) return known;
-  const entry: PluginDeclaration = Object.freeze({ plugin_id: manifest.plugin_uuid, manifest, source: "builtin",
-    confirmedGrants: Object.freeze(manifest.permissions.map(item => item.permission)) });
+  const preinstalled = PREINSTALLED_PACKAGES.has(manifest.plugin_uuid);
+  const entry: PluginDeclaration = Object.freeze({ plugin_id: manifest.plugin_uuid, manifest, source: preinstalled ? "installed" : "builtin",
+    ...(preinstalled ? { preinstalled: true as const } : {}), confirmedGrants: Object.freeze(manifest.permissions.map(item => item.permission)) });
   if (isFrozenRegisteredManifest(manifest)) declarations.set(manifest, entry);
   return entry;
 }
 
 function readPluginDeclarations(home: string | undefined, selection: "effective" | "installed" | "reach"): Map<string, PluginDeclaration> {
-  // R8 product decision Q3: the current build confirms its own Manifest. A package uses only its locally confirmed installation.
+  // R8 product decision Q3: the release confirms the Manifests it lists, for the installation row running that package. A package a person
+  // installed uses only its locally confirmed installation.
   const entries = new Map<string, PluginDeclaration>(shippedParts().map(({ manifest }) =>
     [manifest.plugin_uuid, buildDeclaration(manifest)]));
   if (home) withReadOnlyHomePluginStore(home, (db, stamp) => {
@@ -83,14 +99,14 @@ function readPluginDeclarations(home: string | undefined, selection: "effective"
         continue;
       }
       const shipped = entries.get(record.plugin_id);
-      // C-10 / S-75: a packaged installation cannot occupy a build-owned UUID. Keep its status for diagnostics only.
+      // C-10 / S-75: a package kept in the Home cannot occupy a UUID the release preinstalls. Keep its status for diagnostics only.
       if (shipped && hasStoredPackage(record)) {
         entries.set(record.plugin_id, { plugin_id: record.plugin_id, record, source: "installed" });
         continue;
       }
       if (record.state === "uninstalled") {
         if (selection === "reach") {
-          entries.set(record.plugin_id, { plugin_id: record.plugin_id, record, source: shipped?.source ?? "installed",
+          entries.set(record.plugin_id, { plugin_id: record.plugin_id, record, source: shipped?.source ?? "installed", ...(shipped?.preinstalled ? { preinstalled: true } : {}),
             manifest: shipped ? shipped.manifest : storedManifest ?? (packages ??= new PluginPackageStore(home)).installedManifest(record) });
         } else if (shipped) {
           entries.set(record.plugin_id, { ...shipped, confirmedGrants: undefined });
@@ -98,7 +114,7 @@ function readPluginDeclarations(home: string | undefined, selection: "effective"
         continue;
       }
       if (shipped) {
-        // followHostBuild may not have run yet. The row identifies the installation, the build declares its permissions.
+        // The row runs the listed package (the Home reconciled it at start): the list declares its Manifest and permissions.
         entries.set(record.plugin_id, { ...shipped, record });
         continue;
       }
@@ -115,9 +131,8 @@ function readPluginDeclarations(home: string | undefined, selection: "effective"
 }
 
 export function exportablePluginDeclarations(home: string) {
-  return new Map([...homeInstallationDirectory(home)].filter(([, { source, manifest, record }]) =>
-    manifest && (source === "builtin" || (record && installedManifestMatches(record, manifest)
-      && record.state !== "quarantined" && (record.state !== "uninstalled" || record.retain_private_data)))));
+  return new Map([...homeInstallationDirectory(home)].filter(([, entry]) => entry.manifest && (shippedDeclaration(entry) || (entry.record && installedManifestMatches(entry.record, entry.manifest)
+      && entry.record.state !== "quarantined" && (entry.record.state !== "uninstalled" || entry.record.retain_private_data)))));
 }
 
 export function installedPluginDeclarations(home?: string): PluginDeclaration[] {
@@ -127,14 +142,7 @@ export function installedPluginDeclarations(home?: string): PluginDeclaration[] 
 /** Single-key installation declaration read for `pluginId`, avoiding a full `plugin_runtime_installs` table scan. */
 export function installedPluginDeclaration(home: string | undefined, pluginId: string): PluginDeclaration | undefined {
   const builtin = shippedParts().find(({ manifest }) => manifest.plugin_uuid === pluginId);
-  const shipped: PluginDeclaration | undefined = builtin
-    ? {
-        plugin_id: builtin.manifest.plugin_uuid,
-        manifest: builtin.manifest,
-        source: "builtin",
-        confirmedGrants: builtin.manifest.permissions.map(item => item.permission),
-      }
-    : undefined;
+  const shipped: PluginDeclaration | undefined = builtin ? buildDeclaration(builtin.manifest) : undefined;
   if (!home) return shipped;
   let resolved: PluginDeclaration | undefined = shipped;
   withReadOnlyHomePluginStore(home, db => {
@@ -212,15 +220,16 @@ export function effectivePluginManifests(projectId?: string | null, home = scope
   const reach = home && projectId ? readPartitionReachSync(home, projectId) : undefined;
   const unscoped = !home || !projectId || (reach === undefined && everyShippedPluginWithoutCatalog(home));
   const declarations = new Map<string, PluginManifest>();
-  const include = (manifest: PluginManifest, source: PluginDeclaration["source"]) => {
+  const include = (manifest: PluginManifest, entry: PluginDeclaration) => {
     if (home && projectId === null) return HOST_SURFACE_REGISTRATIONS.some(entry => entry.manifest.plugin_uuid === manifest.plugin_uuid);
-    // R8, directory data: a bare Home without a partition catalog still has the build's declarations. Its scoped runtime supplies active installations below.
-    if (reach === undefined) return unscoped || source === "builtin";
+    // R8, directory data: a bare Home without a partition catalog still has the release's declarations. Its scoped runtime supplies active installations below.
+    if (reach === undefined) return unscoped || shippedDeclaration(entry);
     return !!reach && partitionReachesPlugin(manifest.plugin_uuid, manifest, reach.reachable, reach.disabled);
   };
   const inventory = readPluginDeclarations(home, "effective");
-  for (const { manifest, source } of inventory.values()) {
-    if (manifest && (!matches || matches(manifest)) && include(manifest, source)) declarations.set(manifest.plugin_uuid, manifest);
+  for (const entry of inventory.values()) {
+    const { manifest } = entry;
+    if (manifest && (!matches || matches(manifest)) && include(manifest, entry)) declarations.set(manifest.plugin_uuid, manifest);
   }
   for (const scope of [shared, local]) {
     for (const view of scope) for (const id of view.knownPluginIds()) declarations.delete(id);
@@ -245,7 +254,10 @@ export function projectPluginCatalog(home?: string): ProjectPluginDeclaration[] 
 export function homeProjectPlugins(home: string): ProjectPluginRegistry {
   return {
     has: id => projectPluginCatalog(home).some(entry => entry.manifest.plugin_uuid === id),
-    initial: BUILTIN_PLUGIN_REGISTRY.initial,
+    // The release profile's defaults, restricted to the Home's available installations (129-6 ②): a plugin the person uninstalled is not
+    // added to a new project. A listed plugin the Home has no row for yet is installed when the Home is next reconciled.
+    initial: () => defaultInitialProjectPluginIds([...homeInstallationDirectory(home).values()].flatMap(({ manifest, record }) =>
+      manifest && (!record || isAvailableInstallState(record)) ? [{ manifest }] : []), defaultProjectPluginUuids(activeReleaseProfile())),
     companions: id => projectCompanions(id, projectPluginCatalog(home), "all"),
     requires: id => projectCompanions(id, projectPluginCatalog(home), "required"),
   };

@@ -41,7 +41,7 @@ const listRow = (page: FormPage, record: DirectoryEntry) => {
   const published = record.status === "published";
   const status = document.createElement("span");
   status.className = "mw-status mw-status--plain mw-status--" + (published ? "progress" : "quiet") + " mw-entry-status";
-  status.dataset.mwState = published ? "doing" : record.status === "closed" ? "stopped" : "idle"; status.textContent = published ? uiText.text("form.list.collecting") : record.status === "closed" ? uiText.text("form.collect.stopped") : uiText.text("form.collect.off");
+  status.dataset.mwState = published ? "running" : record.status === "closed" ? "stopped" : "idle"; status.textContent = published ? uiText.text("form.list.collecting") : record.status === "closed" ? uiText.text("form.collect.stopped") : uiText.text("form.collect.off");
   row.append(
     leading,
     textCell("plugin-stage-fact", uiText.text("form.list.question-count", { count: (record.questions || []).length })),

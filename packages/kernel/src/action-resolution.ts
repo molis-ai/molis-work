@@ -12,7 +12,6 @@ export interface ActionCandidate {
   readonly provider_id: string;
   readonly plugin_id?: string;
   readonly title: string;
-  readonly official?: boolean;
   readonly summary?: string;
 }
 
@@ -87,14 +86,13 @@ export function resolveAction(registry: ActionResolutionSource, context: { reado
 
 const MISSING = Object.freeze({ kind: "refused" as const, code: "actions.missing" as const, reason: "Action not registered", text_key: "common.error.not-found" });
 
-/** One provider as a candidate: its identity, plugin and name, optional display-only official badge, and summary. */
-export function actionCandidate(provider: Pick<ActionProvider, "provider_id" | "plugin_id" | "title" | "official" | "summary"> | undefined, summary?: string): ActionCandidate {
+/** One provider as a candidate: its identity, plugin and name, and summary. */
+export function actionCandidate(provider: Pick<ActionProvider, "provider_id" | "plugin_id" | "title" | "summary"> | undefined, summary?: string): ActionCandidate {
   const description = summary ?? provider?.summary;
   return {
     provider_id: provider?.provider_id ?? "",
     ...(provider?.plugin_id ? { plugin_id: provider.plugin_id } : {}),
     title: provider?.title ?? "",
-    ...(provider?.official ? { official: true } : {}),
     ...(description ? { summary: description } : {}),
   };
 }

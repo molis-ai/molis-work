@@ -9,6 +9,11 @@ import { PLUGIN_LIFECYCLE_MACHINE } from "./lifecycle-machine.js";
 export interface StateMachinePluginSource {
   readonly plugin_id: string;
   readonly source: "builtin" | "installed";
+  /**
+   * A package the release preinstalls (129-6 ②): an installed plugin, still projected as `builtin`, as the application's own plugins were,
+   * until 129-6 ⑦ settles the field.
+   */
+  readonly preinstalled?: boolean;
   readonly manifest?: PluginManifest;
   readonly record?: Pick<PluginInstanceRecord, "install_id" | "state">;
 }
@@ -40,8 +45,8 @@ function declaredMachines(manifest: PluginManifest): { machines: readonly StateM
  * host ships, with the state of its installation in the caller's scope when it has one.
  */
 export function projectStateMachines(sources: readonly StateMachinePluginSource[]): StateMachineRegistryEntry[] {
-  return [...PLATFORM_ENTRIES, ...sources.map(({ plugin_id, source, record, manifest }): StateMachineRegistryEntry => ({
-    owner: "plugin", owner_id: plugin_id, scope: manifest?.runtime?.scope ?? "project", source,
+  return [...PLATFORM_ENTRIES, ...sources.map(({ plugin_id, source, preinstalled, record, manifest }): StateMachineRegistryEntry => ({
+    owner: "plugin", owner_id: plugin_id, scope: manifest?.runtime?.scope ?? "project", source: preinstalled ? "builtin" : source,
     install_id: record?.install_id ?? null, installation_state: record?.state ?? null,
     ...(manifest?.plugin_uuid === plugin_id ? declaredMachines(manifest) : { machines: [], unknown: "manifest_unavailable" }),
   }))];

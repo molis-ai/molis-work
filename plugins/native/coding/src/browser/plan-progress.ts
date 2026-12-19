@@ -142,7 +142,7 @@ function stateMark(d: Drawing, node: StepNode, decided: string | null) {
   const unknownOutcome = Boolean(node.unknown_outcome);
   const state = el("span", "", "coding-board-state coding-plan-state");
   state.dataset.tone = decided === "accepted" ? "accepted" : decided === "needs-work" || unknownOutcome ? "attention" : skipped(node) || removed ? "quiet" : TONE[node.state] || "idle";
-  const running = node.owner?.kind === "person" ? "doing" : ["starting", "running", "compacting"].includes(run.phase) ? "running" : ({ paused: "paused", pausing: "paused", "awaiting-input": "answer", "awaiting-review": "approval" } as Readonly<Record<string, string>>)[run.phase] || "doing";
+  const running = node.owner?.kind === "person" ? "running" : ({ paused: "paused", pausing: "paused", "awaiting-input": "answer", "awaiting-review": "approval" } as Readonly<Record<string, string>>)[run.phase] || "running";
   state.dataset.mwState = decided === "accepted" ? "done" : decided === "needs-work" ? "blocked" : unknownOutcome ? "verify" : skipped(node) || removed ? "cancelled" : node.state === "running" ? running : MARK[node.state] || "idle";
   const yours = node.owner?.kind === "person" && ["succeeded", "failed"].includes(node.state);
   state.append(el("span", decided === "accepted" ? uiText.text("coding.board.state.accepted") : decided === "needs-work" ? uiText.text("coding.board.state.needs-work") : removed ? uiText.text("coding.board.state.removed") : unknownOutcome ? uiText.text("coding.board.state.unknown-outcome") : skipped(node) ? uiText.text("coding.plan.you-skipped") : yours ? (node.state === "succeeded" ? uiText.text("coding.board.state.you-done") : uiText.text("coding.board.state.you-failed")) : word(node.state)));

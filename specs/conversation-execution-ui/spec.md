@@ -240,7 +240,7 @@
 3. **执行过程层次、乐观上屏、渲染卫生与微交互精修（含[决定 63](../post-anticorruption-roadmap/reference/decisions.md#decision-63)）**：
    - 将 `reasoning` 从 `.coding-activity` 工具行中分离为独立的轻量思考折行（流式预览最新思考句与秒数；进入工具或正文后自动收拢为 `已思考 N 秒 ▸`，但**若用户在流式期间已手动点开 `<details>`（`data-user-toggled`），完成后绝不自动合上**，守 `VUX-13`），不打断连续工具聚合统计；思考折行、折叠工具输出、长命令尾窗与已折叠的历史长消息（刚发出的用户原文即使 `> 300px` 也不自动折起，复用共享 `[data-overflow-fade][data-more]` 纵向 `--mw-fd: to bottom` 渐隐守 `VUX-27`）统一接入 `hidden="until-found"` + `beforematch` 自动展开（同步标 `data-user-toggled`）。
    - 在工具行内呈现大文件生成目标预览与长命令紧凑 3 行实时尾窗（未手动展开的预览在命令完成后收起，用户已手动展开的保持打开；若第 91 批未换 `vendor/prologue-sdk`，本批先完成 `AgentHost`／UI 承接与模拟流验证，真模上游预览随第 62 批换包闭环）；嵌套工具组与子代理步骤用 `:not(:where([data-mw-step] *))` 隔离悬停/聚焦并保持单一焦点环；活跃状态短语加零高 `flex-1` 稳位座，轮次操作条采用 `100ms` 独立 `transition-delay` 慢进快出（进 `--dur-hover`、出 `--dur-stagger` `60ms`，`--ease-quint`），引用材料胶囊共用富 Hover 详情卡状态机。
-   - 发送 `<16ms` 乐观上屏（共享 `packages/design-system/src/composer-rules.ts` 与 `packages/design-system/src/browser/composer.ts` WebKit/Tauri `500ms` 输入法合成后卫）：若发送前范围重叠确认（`scope-check` 的 `askOverlap`）被用户取消、触发 `coding.material_unreadable` 或确认未送达，撤回 `pending`，按 CUI-18 恢复该版正文、引用材料与 `cleared_input_revision`。响应丢失时先核对，迟到的回执不得覆盖新稿。
+   - 发送 `<16ms` 乐观上屏（共享 `packages/design-system/src/composer-rules.ts` 与 `packages/design-system/src/browser/composer.ts` WebKit/Tauri `500ms` 输入法合成后卫）：若发送前范围重叠确认（`scope-check` 的 `askOverlap`）被用户取消、触发 `agent.material_unreadable` 或确认未送达，撤回 `pending`，按 CUI-18 恢复该版正文、引用材料与 `cleared_input_revision`。响应丢失时先核对，迟到的回执不得覆盖新稿。
    - 清理 `styles.ts` 残留的 `animation: none` 死渐变文字与 `run-facts.ts` 重复的上下文压缩行；将 `renderRuns()` 改为「先读几何 → 后写 DOM」并为 `awaiting-review` 查询加 `runId:updatedAt` 防抖守卫。
 
 ---

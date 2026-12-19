@@ -10,13 +10,14 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseDeclaration, PluginDefinition, PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
 
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openHomePluginStore, partitionPluginScope, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openHomePluginStore, partitionPluginScope, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ownerLineId, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { installIdentity, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 const ID = "3b27a6b4-a678-4dea-bb94-b2de3c12f928", EVENT = `${ID}.written`, PERMISSION = "sceneprobe:write", READ_PERMISSION = "sceneprobe:read";
 // A 成果 is fixed through `services.fixedVersions` (batch 111), which keeps its record in the plugin's partition library: the probe declares one.
@@ -157,7 +158,7 @@ async function setup(t: TestContext) {
     try { await platform.closeCoordination(); for (const install of platform.runtime.list()) if (install.state === "running") await platform.runtime.stop(install.install_id); }
     finally { homeInstalls.db.close(); store.close(); rmSync(directory, { recursive: true, force: true }); }
   });
-  assert.deepEqual((await platform.start([{ definition: registerHostCode(definition) }])).running, [ID]);
+  assert.deepEqual((await platform.start([preinstalledEntry(platform, definition)])).running, [ID]);
   services!.storage!.set("seed", "readable");
   const caller = (): ActionCallContext => ({ actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [PERMISSION] });
   const invoke = (kind: Mutation, context = caller()) => {

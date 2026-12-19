@@ -16,7 +16,7 @@ export type RoleInput = InferActionInput<typeof roleInput>;
 /** Keep the option value literal for InferActionInput. Both title and $comment are standard JSON Schema annotations. */
 const option = <const T extends keyof typeof ACTION_FIELD_CHOICE_KEYS>(value: T, title: string) => ({ const: value, title,
   $comment: "i18n:" + ACTION_FIELD_CHOICE_KEYS[value] } as const);
-const KINDS = [["failed", "turn failed"], ["needs-decision", "confirmation or answer required"], ["completed", "completed in your absence"], ["result", "plugin result"], ["material", "new material relevant to the work"], ["reminder", "reminder due"], ["connection", "connection needs attention (sign-in, denied credentials or repeated failures)"]] as const;
+const KINDS = [["failed", "turn failed"], ["needs-decision", "confirmation or answer required"], ["completed", "completed in your absence"], ["result", "plugin result"], ["material", "new material relevant to the work"], ["reminder", "reminder due"], ["connection", "connection needs attention (sign-in, denied credentials or repeated failures)"], ["plugin", "a plugin is no longer included with the app"]] as const;
 export const addRuleInput = { type: "object", required: ["kind", "label"], properties: {
   kind: { type: "string", title: "规则类型", oneOf: [option("quiet", "在某些页面不提醒"), option("pause", "暂停提醒到某时")], description: "quiet mutes selected pages. pause mutes until the specified time." },
   surfaces: { type: "array", title: "在哪些页面", maxItems: 20, items: { type: "string", pattern: "^(?:[a-z0-9][a-z0-9-]{0,80}|system\\.[a-z][a-z0-9-]{0,73})$" },

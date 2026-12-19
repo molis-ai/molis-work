@@ -7,7 +7,7 @@ import type { ActionCallContext, ActionLocale } from "@molis-ai/molis-work-contr
 import type { PluginDefinition, PluginManifest, PluginOutputsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { createDiffPlugin, DIFF_LABELS, DIFF_PLUGIN_ID, diffActions, type DiffView } from "@molis-ai/molis-work-plugin-diff";
 import { renderDiff } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { escapeHtml, icon, installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -20,6 +20,7 @@ import { shownDiff } from "./diff-browser.js";
 import { diffPageText } from "./fixtures/diff-page-text.js";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 // PG-062. Diff owns its words and its comparison. The page receives data and renders it in its own browser.
 
 const SOURCE = "ed2c566f-e8cf-4967-ab3d-74c8b30ce39b", ACTOR = "tester", HAN = /[一-鿿]/;
@@ -56,7 +57,7 @@ async function withPlatform(run: (project: Platform) => Promise<void>) {
   try {
     // Diff reads the 成果 bound to `before` through `services.artifacts.content`; without a Home, the test's store answers for the Host's reader.
     const diff = createDiffPlugin();
-    const report = await platform.start([{ definition: source }, { definition: registerHostCode({ ...diff, start: context => diff.start(withLibraryBodies(context, directory)) }) }]);
+    const report = await platform.start([{ definition: source }, preinstalledEntry(platform, { ...diff, start: context => diff.start(withLibraryBodies(context, directory)) })]);
     assert.deepEqual(report.failed, []); assert.deepEqual(report.blocked, []);
     platform.wiring.selectInputGroup(DIFF_PLUGIN_ID, "snapshots");
     platform.wiring.bind({ project_id: DEMO_PROJECT_ID, actor_id: ACTOR,

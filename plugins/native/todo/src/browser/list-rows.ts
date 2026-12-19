@@ -1,3 +1,4 @@
+import { STATUS_RINGS } from "./detail-head.js";
 import { iconSvg, make } from "./dom.js";
 import type { TodoFlag, TodoPage, TodoRow } from "./types.js";
 
@@ -129,7 +130,7 @@ export function renderRow(page: TodoPage, item: TodoRow, group = ""): HTMLElemen
   }
   if (item.status === "doing" || item.status === "cancelled" || (item.status === "waiting" && state.view !== "waiting")) {
     const status = make("span", `mw-status mw-status--${item.status === "doing" ? "progress" : "quiet"}`, page.statusName(item.status));
-    status.dataset.mwState = item.status;
+    status.dataset.mwState = STATUS_RINGS[item.status] ?? "idle";
     trail.append(status);
   }
   entry.append(title, line, trail);

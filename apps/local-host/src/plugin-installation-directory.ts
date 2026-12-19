@@ -6,6 +6,7 @@ import { installedManifestMatches } from "./installed-stage-identity.js";
 import { installDatabaseOf, pluginInstallRecords } from "./plugin-install-records.js";
 import { pluginInstalledProjects } from "./plugin-installed-projects.js";
 import { PLUGINS_READ_PERMISSION } from "./plugin-service-permissions.js";
+import { preinstalledEntryOf } from "./preinstalled-packages.js";
 
 /** What the Runtime's repository can answer for the scope it is in; `projects()` is added where the Host knows the Home. */
 export type InstallationDirectoryClient = Pick<PluginInstallationClient, "list" | "get">;
@@ -29,8 +30,13 @@ export function openPluginInstallationDirectory(db: PluginRuntimeDatabase, recor
   return { client, dispose() { active = false; sources.delete(manifest); if (!sources.size) readers.delete(db); } };
 }
 
-/** The Manifest an installation was installed with: a running platform's, else its stored installation manifest. */
+/**
+ * The Manifest an installation was installed with: the release's list's for a row running a listed package (its UUID, package digest and
+ * Manifest digest are the list's, so the stored copy is the same Manifest), else a running platform's, else its stored installation manifest.
+ */
 function declaredManifest(given: PluginRuntimeDatabase, record: PluginInstanceRecord): PluginManifest | undefined {
+  const listed = preinstalledEntryOf(record)?.manifest;
+  if (installedManifestMatches(record, listed)) return listed;
   // A partition keeps no installation of its own: its installations, and their manifests, are in the Home install table (batch 109).
   const db = installDatabaseOf(given) ?? given;
   for (const read of readers.get(db) ?? []) { const candidate = read(record.plugin_id); if (installedManifestMatches(record, candidate)) return candidate; }

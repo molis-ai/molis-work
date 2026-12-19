@@ -40,7 +40,6 @@ export { forgetPluginImageBindings, pluginImageNamespace } from "./plugin-image-
 // Only for tests (the installation-bindings invariants); goes with installed-* in wave 3.
 export { forgetHomeChoicesOf } from "./plugin-installation-cleanup.js";
 export { createPluginPlatform } from "./plugin-platform.js";
-export { registerHostCode } from "./host-code-registration.js";
 export { bindDeclaredDefaults } from "./plugin-default-bindings.js";
 export { HOME_DATABASE_TABLES, homeStores } from "./home-stores.js";
 export { pluginReachesPersonalSpace } from "./personal-space.js";
@@ -126,7 +125,8 @@ export {
   BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY, PLATFORM_PLUGIN_REGISTRATIONS,
   catalogProblems, projectRuntimeDeclarations, requiredCompanions, type ProjectRuntimeDeclaration,
 } from "./plugin-registry.js";
-export { preinstalledIcons } from "./preinstalled-packages.js";
+export { isPreinstalledDefinition, isPreinstalledRecord, PREINSTALLED_LIST, PREINSTALLED_PACKAGES, preinstalledIcons } from "./preinstalled-packages.js";
+export { ensurePreinstalled, preinstallPlan } from "./preinstall-reconcile.js";
 export { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
 export { exists } from "./file-reads.js";
 export type { CreateMolisWorkProjectInput } from "./project-catalog-contract.js";
@@ -525,7 +525,7 @@ export { handlePluginStudioSandboxPreviewHttp } from "./plugin-studio-sandbox-ht
 export { STUDIO_SANDBOX_DIRECTORY } from "./plugin-studio-sandbox-folder.js";
 export { EXTENSION_HOST_LOG_LINE_CHARS, extensionHostStderrLines } from "./extension-host/stderr-lines.js";
 export { readCodePackage, type CodePackage } from "./code-package.js";
-export { builtinCodeDefinition, codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
+export { codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
 export { assertCodeRoots, PREINSTALLED_PLUGINS_DIRECTORY, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, linuxIsolatedLaunch, protectedLocalRoots, seatbeltProfile, type ExtensionHostLaunch, type ExtensionHostLaunchOptions, type LinuxNetworkSandbox, type LocalAccessPolicy } from "./extension-host/launch.js";
 export { runRefreshAction } from "./refresh-action.js";
 export { mcpToolEffect } from "./connectors/outbound-mcp.js";

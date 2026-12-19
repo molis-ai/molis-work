@@ -16,6 +16,8 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 type Admission = "none" | "loaded-plugin" | "fixtures" | "given";
 const ALLOWED: Readonly<Record<string, readonly Admission[]>> = {
   "apps/local-host/src/installed-plugin-host.ts": ["none"],
+  // 129-6 ②: the Home's reconciliation with the release's list installs packages that run in the extension process; it admits nothing.
+  "apps/local-host/src/preinstall-reconcile.ts": ["none"],
   "apps/local-host/src/plugin-development.ts": ["loaded-plugin"],
   "apps/local-host/src/project-plugins.ts": ["fixtures"],
   "apps/local-host/src/plugin-platform.ts": ["given"],

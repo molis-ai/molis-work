@@ -15,7 +15,7 @@ import type {
   PluginConnectionServiceDeclaration,
   PluginIntegrationDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { registerHostCode, closeHomeExtensionHost, createConnectorSourcePort, IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, PluginInstallService, readCodePackage, resolveOAuthSettings, runWithLocale, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { closeHomeExtensionHost, createConnectorSourcePort, IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, PluginInstallService, PREINSTALLED_LIST, readCodePackage, resolveOAuthSettings, runWithLocale, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { platformDefinition, MemoryPluginConsentLedger, pluginLocaleReader, parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { integrationCode, integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { packageAuthor, payloadOf } from "./fixtures/code-package.js";
@@ -27,6 +27,7 @@ import { definePlugin, parsePluginManifest, pollingSource } from "@molis-ai/moli
 import { githubIntegrationManifest, gmailIntegrationManifest, gmailSourcePresentation, rssIntegrationManifest, rssSourcePresentation } from "@molis-ai/molis-work-integration-catalog";
 import { registration } from "@molis-ai/molis-work-integration-catalog/registration";
 import ts from "typescript";
+import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
 // D5-07 (user decision 100: only the Manifest in code is kept): GitHub, Gmail and RSS came into the catalog's package with the plugin
 // identities they had, and the integrations stand in the order the separate packages were started in.
@@ -877,12 +878,30 @@ test("FSS-36 a locale preview cannot start an unopened integration registry", as
 
 test("RAC-490 a service registration belongs to the definition the Host runs", () => {
   const registry = new IntegrationRegistry(), id = "81f78f8e-4983-45b2-82de-3a3dea0b12eb";
-  const original = registerHostCode({ ...holderOf(id, "offered") });
+  const original = preinstalled({ ...holderOf(id, "offered") });
   const definition = platformDefinition(original);
   original.manifest = holderOf(id, "unrelated").manifest;
   registry.attach({ ...serviceInstance(definition.manifest, id), definition });
   assert.equal(registry.connectionService("unrelated"), undefined);
   assert.equal(registry.connectionService("offered")?.owner, id);
+});
+
+test("RAC-490 S-104 129-6 on a preinstalled UUID only the release's own package is confirmed; a copy with another Manifest is refused as the release's id", () => {
+  // Asana's UUID, which the release preinstalls; the test's release lists this fixture's Manifest for it (`preinstalled`), restored after.
+  const ASANA = "e13d1e0b-e5de-4316-bf55-485216f244a2";
+  const entry = PREINSTALLED_LIST.find(item => item.plugin_uuid === ASANA)! as { manifest: PluginManifest; manifest_digest: string };
+  const kept = { manifest: entry.manifest, manifest_digest: entry.manifest_digest };
+  try {
+    const registry = new IntegrationRegistry();
+    const listed = platformDefinition(preinstalled({ ...holderOf(ASANA, "offered") }));
+    registry.attach({ ...serviceInstance(listed.manifest, ASANA), definition: listed });
+    assert.equal(registry.connectionService("offered")?.owner, ASANA, "the listed package holds what it declares");
+    // The listed UUID and package digest, another Manifest: not the release's package, so its UUID is the release's and it is refused.
+    const copy: PluginDefinition = { ...listed, manifest: holderOf(ASANA, "copied").manifest };
+    assert.throws(() => registry.attach({ ...serviceInstance(copy.manifest, ASANA), definition: copy }), { code: "plugin.integration_declaration_conflict" });
+    assert.equal(registry.connectionService("copied"), undefined);
+    assert.equal(registry.connectionService("offered")?.owner, ASANA, "the listed package's registration is untouched");
+  } finally { Object.assign(entry, kept); }
 });
 
 test("RAC-490 a source switched off in personal space never borrows a project's instance", async () => {

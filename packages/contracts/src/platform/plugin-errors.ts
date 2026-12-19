@@ -26,6 +26,11 @@ export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
   package_invalid: "invalid",
   /** The package an installation names is not in the package store: no bundle, or no entry file (BL-915). Not the same as one there and not valid. */
   package_missing: "not_found",
+  /**
+   * The release that preinstalled a package no longer ships it and the Home never kept one of that UUID (129-6 ②): the plugin does not
+   * run; its installation and data stay until the person uninstalls it, and a later release shipping it again brings it back.
+   */
+  package_withdrawn: "unavailable",
   permission_invalid: "invalid",
   preview_unknown: "not_found",
   quarantined: "invalid",

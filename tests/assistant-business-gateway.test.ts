@@ -2184,7 +2184,7 @@ test("S12 D-09: find-capabilities returns all same-name candidates by default wi
   const providers = Array.from({ length: 11 }, (_, index) => `51356ef3-5972-4da7-acd6-${String(index).padStart(12, "0")}`);
   const views = providers.map((provider_id, index) => ({
     ...write,
-    provider: { kind: "plugin", provider_id, plugin_id: provider_id, title: index === providers.length - 1 ? "別のプラグイン" : "Notes", official: index === 0, summary: `Notes plugin #${index}` },
+    provider: { kind: "plugin", provider_id, plugin_id: provider_id, title: index === providers.length - 1 ? "別のプラグイン" : "Notes", summary: `Notes plugin #${index}` },
     availability: { available: true },
   }) as ActionView);
   let calls = 0;

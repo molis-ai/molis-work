@@ -326,6 +326,10 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   scope.own(() => { waiting = null; });
   port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
     const message = event.data;
+    if (message.type === "page-column") {
+      document.documentElement.style.setProperty("--mw-page-insets", message.insets);
+      return;
+    }
     if (waiting && !(message.type === "focus" || message.type === "environment" || message.type.startsWith("interaction-credential")
       || (message.type === "state" && message.visible))) deliver();
     if (message.type === "refresh") { const { trigger, target } = message; refresh.receive({ trigger, ...(target ? { target } : {}) }); }

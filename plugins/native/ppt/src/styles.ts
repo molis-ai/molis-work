@@ -4,8 +4,8 @@ export const PPT_STYLES = `
   body.immersive-workbench .creative-artifact-row > .mw-stage-entry { flex: 1 1 auto; min-width: 0; width: auto; }
   /* The facts of a row stand under each other from deck to deck: what it is about, how many slides, when, the fixed version. */
   @container plugin-stage (min-width: 761px) {
-    body.immersive-workbench [data-ppt-rows] .mw-stage-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 5rem 5rem; }
-    body.immersive-workbench [data-ppt-rows][data-has-fixed] .mw-stage-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 5rem 5rem 7.5rem; }
+    body.immersive-workbench [data-ppt-rows] .mw-stage-entry { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 4.5rem 4.5rem; }
+    body.immersive-workbench [data-ppt-rows][data-has-fixed] .mw-stage-entry { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 4.5rem 4.5rem 7rem; }
   }
   [data-ppt-rows]:not([data-has-fixed]) .mw-entry-status[aria-hidden] { display: none; }
   [data-ppt-rows] .mw-stage-entry .mw-entry-status { justify-self: start; }

@@ -8,7 +8,8 @@ import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
-import { saveFirstModel } from "./fixtures/first-model-browser.js";
+import { saveFirstModel, type GoalBrowser } from "./fixtures/first-model-browser.js";
+import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
@@ -21,6 +22,100 @@ import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/revie
 
 const goodKey = "stand-in-good-key-0123456789";
 const wrongKey = "stand-in-wrong-key-0123456789";
+
+async function saveShot(browser: GoalBrowser, name: string) {
+  if (!shouldSaveReviewScreenshots()) return;
+  const dir = reviewEvidenceUrl("first-model-setup/");
+  await mkdir(dir, { recursive: true });
+  const picture = await browser.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, browser.sessionId);
+  await writeFile(new URL(name, dir), Buffer.from(picture.data, "base64"));
+}
+
+test("sending again after leaving model settings unconfigured keeps the failure and a way back", { timeout: 120_000 }, async t => {
+  const standIn = await startModelStandIn(goodKey);
+  t.after(() => standIn.close());
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId } = browser;
+  await browser.setViewport(1440, 960);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
+  const input = "[data-assistant-composer] .mw-composer__input";
+  const send = "[data-assistant-composer] [data-composer-send]";
+  const settings = "[data-assistant-thread] .assistant-problem a[href]";
+  const checkRecovery = async () => {
+    const layout = await evaluate<{ space: number; gap: number; visible: boolean; contained: boolean }>(`(() => {
+      const message = document.querySelector('.assistant-problem p'), text = document.createRange();
+      text.selectNodeContents(message.firstChild);
+      const action = message.querySelector('a[href]'), copy = message.querySelector('[data-molis-call-id]');
+      const a = action.getBoundingClientRect(), c = copy.getBoundingClientRect();
+      return { space: a.top - text.getBoundingClientRect().bottom,
+        gap: Math.max(c.left - a.right, c.top - a.bottom),
+        visible: [action, copy].every(el => {
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        }), contained: message.scrollWidth <= message.clientWidth };
+    })()`);
+    assert.ok(layout.space >= 8 && layout.gap >= 8 && layout.visible && layout.contained, JSON.stringify(layout));
+  };
+  await waitFor(`document.querySelector('${input}')?.checkVisibility()`);
+  await click(input);
+  await command("Input.insertText", { text: "你好" }, sessionId);
+  await click(send);
+  await waitFor(`document.querySelector('${settings}')?.checkVisibility()`, 15_000);
+  const work = await evaluate<string>("document.querySelector('[data-assistant-head]').dataset.about");
+  await checkRecovery();
+  await saveShot(browser, "retry-first.png");
+  await click(settings);
+  await waitFor("document.querySelector('[data-model-template]') && document.querySelector('[data-settings-return-bar] [data-return-bar-back]')", 15_000);
+  await click("[data-settings-return-bar] [data-return-bar-back]");
+  await waitFor(`!document.querySelector('[data-cover-chip=settings]') && !document.querySelector('${send}').disabled`);
+  assert.equal(await evaluate(`document.querySelector('${input}').value`), "你好");
+
+  // Hold the real refusal to observe the pending row in the same conversation.
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
+  try {
+    await click(send);
+    const response = await barrier.next(15_000);
+    assert.ok(response.responseStatusCode! >= 400);
+    assert.equal(JSON.parse(response.request.postData!).work_id, work);
+    await waitFor("document.querySelector('[data-pending] [role=status] .mw-state-ring')?.checkVisibility()");
+    for (const width of [1440, 390]) {
+      await browser.setViewport(width, width === 390 ? 844 : 960);
+      await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+      const [mark, title, note, ring, label] = await evaluate<{ x: number; y: number; left: number }[]>(`(() => {
+        const box = selector => {
+          const b = document.querySelector(selector).getBoundingClientRect();
+          return { x: b.x + b.width / 2, y: b.y + b.height / 2, left: b.left };
+        };
+        return ['[data-assistant-head-mark] svg', '[data-assistant-head-title]', '[data-assistant-head-note]',
+          '[data-pending] .mw-state-ring', '[data-pending] [role=status] > span:last-child'].map(box);
+      })()`);
+      assert.ok(Math.abs(mark.y - title.y) < 1 && Math.abs(note.y - title.y) < 1, `header at ${width}px`);
+      assert.ok(Math.abs(ring.y - label.y) < 1, `sending indicator at ${width}px`);
+      assert.ok(Math.abs(mark.x - ring.x) < 1 && Math.abs(title.left - label.left) < 1, `shared columns at ${width}px`);
+      await saveShot(browser, `retry-pending-${width}.png`);
+    }
+    await barrier.release(response);
+    await waitFor(`!document.querySelector('[data-assistant-thread] [data-pending]') && !document.querySelector('${send}').disabled`);
+  } finally { await barrier.close(); }
+  assert.equal(await evaluate("document.querySelector('[data-assistant-head]').dataset.about"), work);
+  assert.equal(await evaluate(`document.querySelector('${input}').value`), "你好");
+  assert.equal(await evaluate(`document.querySelectorAll('${settings}').length`), 1, "one settings link after the second refusal");
+  await checkRecovery();
+  assert.match(await evaluate<string>("document.querySelector('[data-assistant-thread] [role=alert]').innerText"), /模型/u);
+  assert.ok(await evaluate(`(() => {
+    const row = document.querySelector('.assistant-problem .assistant-card-kicker');
+    const center = el => { const b = el.getBoundingClientRect(); return b.top + b.height / 2; };
+    return row.checkVisibility() && Math.abs(center(row) - center(row.querySelector('.mw-state-ring'))) < 1;
+  })()`), "the error mark is centered with its label");
+  await saveShot(browser, "retry-after.png");
+  await click(settings);
+  await waitFor("document.querySelector('[data-settings-return-bar]')");
+  await saveFirstModel(browser, standIn.baseUrl, true);
+  await waitFor("!document.querySelector('[data-cover-chip=settings]') && !document.querySelector('.assistant-problem')", 15_000);
+  assert.equal(await evaluate(`document.querySelector('${input}').value`), "你好");
+  assert.equal(standIn.requests.length, 1, "only the connection check ran, the question is still a draft");
+});
 
 test("no model → settings → template → a failing check saves nothing → a passing check returns to the page that asked", { timeout: 120_000 }, async t => {
   const standIn = await startModelStandIn(goodKey);
@@ -59,12 +154,7 @@ test("no model → settings → template → a failing check saves nothing → a
   const templates = await evaluate<string[]>("[...document.querySelectorAll('[data-model-settings] [data-model-template]')].map(button => button.dataset.modelTemplate)");
   assert.ok(templates.includes("deepseek") && templates.includes("anthropic") && templates.includes("openai-compatible") && templates.includes("anthropic-compatible"), `templates: ${templates.join(",")}`);
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "no horizontal scrolling");
-  const saveShot = async (name: string) => {
-    if (!shouldSaveReviewScreenshots()) return;
-    const shot = reviewEvidenceUrl("first-model-setup/"); await mkdir(shot, { recursive: true });
-    await writeFile(new URL(name, shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
-  };
-  await saveShot("1-no-model-templates.png");
+  await saveShot(browser, "1-no-model-templates.png");
 
   // 3. One click on a template fills the form; the cursor lands on the key, the only thing left to type.
   await click("[data-model-settings] [data-model-template=deepseek]");
@@ -73,7 +163,7 @@ test("no model → settings → template → a failing check saves nothing → a
     model: document.querySelector('[data-model-rows] [data-model-id]').value, key: document.querySelector('[data-model-api-key]').value,
     focus: document.activeElement?.hasAttribute('data-model-api-key'), chosen: document.querySelector('[data-model-template=deepseek]').getAttribute('aria-pressed') })`),
   { name: "DeepSeek", format: "openai-chat-completions", model: "deepseek-flash", key: "", focus: true, chosen: "true" });
-  await saveShot("2-template-chosen.png");
+  await saveShot(browser, "2-template-chosen.png");
 
   // 4. The stand-in plays the provider: point the template at it and offer a key it rejects.
   await setValue("[data-model-base-url]", standIn.baseUrl);
@@ -106,7 +196,7 @@ test("no model → settings → template → a failing check saves nothing → a
   assert.deepEqual(await (await fetch(origin + "/api/settings/connectors/connections?service_id=model-api")).json(), { connections: [] }, "the rejected key did not become a connection");
   assert.equal(standIn.requests.length, 1);
   assert.equal(standIn.requests[0]!.offeredKey, wrongKey);
-  await saveShot("3-check-failed.png");
+  await saveShot(browser, "3-check-failed.png");
 
   // 5. The right key: the check passes, the provider is saved, and the settings give way to the page that asked.
   await setValue("[data-model-api-key]", goodKey);
@@ -128,7 +218,7 @@ test("no model → settings → template → a failing check saves nothing → a
   assert.equal(standIn.requests.length, 2, "one check per save");
   assert.equal(standIn.requests[1]!.offeredKey, goodKey);
   assert.equal(standIn.requests[1]!.model, "deepseek-flash");
-  await saveShot("4-back-on-the-page.png");
+  await saveShot(browser, "4-back-on-the-page.png");
 
   // Project changes schedule knowledge.organize on this same Home model. Wait for its real card before the rename so the
   // foreground count cannot pass merely because the background timer has not fired yet (specs/project-knowledge §5).

@@ -107,10 +107,14 @@ export const COMPOSER_STYLES = `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_ST
   .mw-composer__status > .mw-status { flex: none; }
   .mw-composer__status > span:not(.mw-status) { flex: 1; min-width: 0; }
   .mw-composer__status .mw-btn--link { flex: none; min-height: 0; padding: 0; }
+  .mw-composer__status:has(> .mw-btn--primary) { align-items: center; column-gap: 12px; }
+  .mw-composer__status > .mw-btn--primary { flex: none; max-width: 100%; white-space: normal; }
   /* The foot is no wider than its box: what does not fit is shortened inside it (the longest setting first), never pushed out. */
   .mw-composer__foot { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 44px; padding: 6px 8px 8px; }
   .mw-composer__start, .mw-composer__end, .mw-composer__controls { display: flex; align-items: center; gap: 4px; min-width: 0; }
   .mw-composer__start { flex: 1; }
+  .mw-composer__choice { display: contents; }
+  .mw-composer__choice > svg { display: none; }
   /* A scene control is as wide as its choice and gives way when the bar is crowded, the longest first; a short one stays whole. */
   .mw-composer__controls .mw-select-picker { flex: 0 1 auto; width: auto; min-width: 4.5rem; max-width: 15rem; }
   .mw-composer__controls .mw-select-picker__trigger { width: 100%; min-width: 0; }
@@ -155,6 +159,28 @@ export const COMPOSER_STYLES = `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_ST
   .mw-composer__folder .mw-btn { flex: none; }
   .mw-composer__box > .mw-cmdchip { justify-self: start; max-width: calc(100% - 24px); margin: 10px 12px 0; }
   .mw-composer__box > .mw-cmdprompt { margin: 0 12px; }
+  /* The one action that can unblock a send sits above the whole input, outside its focus ring. */
+  .mw-composer-requirement {
+    box-sizing: border-box; display: flex; align-items: center; gap: 10px; min-width: 0; margin-bottom: 9px;
+    padding: 6px 7px 6px 16px; border-radius: 25px; background: var(--paper); color: var(--ink);
+    box-shadow: 0 0 0 1px var(--line), var(--lift-1); font-size: 13px; font-weight: 500; line-height: 1.45;
+    pointer-events: auto; animation: craft-rise var(--dur-move) var(--ease-quint);
+  }
+  .mw-composer-requirement > svg { flex: none; width: 16px; height: 16px; color: var(--amber); }
+  .mw-composer-requirement > span { min-width: 0; overflow-wrap: anywhere; }
+  .mw-composer-requirement > .mw-btn {
+    flex: none; flex-direction: row-reverse; gap: 6px; margin-inline-start: auto; max-width: 54%; min-height: 32px;
+    padding: 4px 13px; border-radius: 22px; font-size: 12px; white-space: normal; overflow-wrap: anywhere;
+  }
+  @media (max-width: 760px), (pointer: coarse) {
+    .mw-composer-requirement { padding: 5px 5px 5px 14px; border-radius: 28px; gap: 8px; }
+    .mw-composer-requirement > .mw-btn { min-height: 44px; padding-inline: 12px; }
+  }
+  @container work-input (max-width: 340px) {
+    .mw-composer-requirement { gap: 6px; font-size: 12px; }
+    .mw-composer-requirement > .mw-btn > svg { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .mw-composer-requirement { animation: none; } }
   /* The page's line above the box (\`notice\`): what holds for the next send. Read-only takes the box's outline too, focused or not; a failure's outline comes first. */
   .mw-composer__notice { display: flex; align-items: center; gap: 8px; margin: 0 2px 6px; color: var(--muted); font-size: 12px; line-height: 18px; animation: craft-rise var(--dur-move, 250ms) var(--ease-quint); }
   .mw-composer__notice > svg { flex: none; width: 14px; height: 14px; }
@@ -170,6 +196,7 @@ export const COMPOSER_STYLES = `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_ST
     .mw-composer__status { display: block; }
     .mw-composer__status > .mw-status { margin-right: 8px; vertical-align: 1px; }
     .mw-composer__status .mw-btn--link { margin-left: 8px; vertical-align: baseline; }
+    .mw-composer__status > .mw-btn--primary { display: flex; width: fit-content; margin-block-start: 10px; }
 ${composerFoldRules("")}
     .mw-composer__notice { flex-wrap: wrap; }
     .mw-composer__notice-text { flex-basis: calc(100% - 22px); }
@@ -181,7 +208,7 @@ ${composerFoldRules("")}
     .mw-composer__text > .mw-composer__input:not(#mw-composer) { font-size: 16px; line-height: 22px; }
     .mw-composer__foot .mw-btn--sm, .mw-composer__foot .mw-btn--icon { min-height: 44px; }
     .mw-composer__foot .mw-btn--icon-only { width: 44px; min-width: 44px; }
-    .mw-composer__status .mw-btn--link, .mw-composer__restore .mw-btn--link, .mw-composer__notice > .mw-btn { min-height: 44px; min-width: 44px; }
+    .mw-composer__status > .mw-btn, .mw-composer__restore .mw-btn--link, .mw-composer__notice > .mw-btn { min-height: 44px; min-width: 44px; }
     .mw-composer__to { gap: 12px; }
     .mw-composer__to .mw-tag:has([data-composer-receiver]) { height: 44px; padding: 0; gap: 0; }
     .mw-composer__to [data-composer-receiver] { min-height: 44px; min-width: 44px; padding-inline: 8px; }

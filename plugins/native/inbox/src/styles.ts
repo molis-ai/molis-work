@@ -93,7 +93,7 @@ export const INBOX_STYLES = `
   /* A narrow pane (the frame's own width): the search and tools take their own line, the row's mark grows to a finger's size,
      the reading column keeps 16px at its sides and handling spans the foot's first line. */
   @container plugin-stage (max-width: 720px) {
-    body.immersive-workbench .plugin-stage-shell[data-inbox-workbench] > .inbox-list.plugin-stage-list { padding-inline: 12px; }
+    body.immersive-workbench .plugin-stage-shell[data-inbox-workbench] > .inbox-list.plugin-stage-list { padding-inline: var(--mw-page-insets, 12px); }
     .inbox-tools { flex: 1 1 100%; }
     .inbox-search { width: auto; flex: 1; }
     .inbox-compose-trigger { padding-inline: 8px; }

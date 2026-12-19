@@ -1,4 +1,4 @@
-import { escapeHtml, icon, mountPluginStage, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, mountPluginStage, renderButton, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ScheduleJobRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
 import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ScheduleListPage } from "../actions.js";
@@ -74,8 +74,12 @@ function renderTaskForm(workspaces: string): string {
         <div class="mw-field schedule-time-field"><label class="mw-field__label" for="schedule-daily-time">${uiText("schedule.form.daily")}</label>${renderClock('id="schedule-daily-time" name="time" required aria-describedby="schedule-daily-time-hint"', "09:00")}<small class="mw-field__hint" id="schedule-daily-time-hint">${uiText("schedule.form.time-hint")}</small></div>
         <div class="mw-field schedule-once-field" data-schedule-form-once hidden><span class="mw-field__label">${uiText("schedule.form.once")}</span><p class="schedule-once-at" data-schedule-form-once-at></p><small class="mw-field__hint">${uiText("schedule.form.once-hint")}</small></div>
         <label class="mw-check-row"><input class="mw-check" type="checkbox" name="notify_important" checked><span>${uiText("schedule.form.notify")}</span></label>
-        <div class="mw-alert mw-alert--warning" data-schedule-hint="model" role="status" hidden><span>${uiText("schedule.hint.model")} <a href="/settings/models" style="white-space:nowrap">${uiText("schedule.hint.model-link")}</a></span></div>
-        <div class="mw-alert mw-alert--warning" data-schedule-hint="workspace" role="status" hidden><span>${uiText("schedule.hint.workspace")} <a href="${escapeHtml(workspaces)}" style="white-space:nowrap">${uiText("schedule.hint.workspace-link")}</a></span></div>
+        <div class="mw-alert mw-alert--warning" data-schedule-hint="model" role="status" hidden>
+          <span>${uiText("schedule.hint.model")}<span class="mw-failure-actions">${renderButton({ href: "/settings/models", label: uiText.text("schedule.hint.model-link") })}</span></span>
+        </div>
+        <div class="mw-alert mw-alert--warning" data-schedule-hint="workspace" role="status" hidden>
+          <span>${uiText("schedule.hint.workspace")}<span class="mw-failure-actions">${renderButton({ href: workspaces, variant: "secondary", label: uiText.text("schedule.hint.workspace-link") })}</span></span>
+        </div>
         <p class="form-error" data-schedule-create-error role="alert" hidden></p>
       </div>
       <footer class="mw-form__footer">

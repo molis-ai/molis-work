@@ -45,6 +45,39 @@ const LOSE_ANSWER = `{ const send = window.fetch; window.fetch = async (input, i
 }; }`;
 const CARDS = "[...document.querySelectorAll('.placement-toast strong')].map(node => node.textContent)";
 
+test("personal home stays aligned with the composer when a failed read recovers its sources", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "empty", undefined, undefined, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, sessionId, evaluate, waitFor, click, setViewport } = browser;
+  const check = async (width: number, sources: "beside" | "below" | "missing") => {
+    await setViewport(width, 900, width <= 760);
+    const result = await evaluate<{ edges: number[]; overflow: number; sources: string }>(`(() => {
+      const box = sel => document.querySelector(sel)?.getBoundingClientRect();
+      const line = box('[data-work-line-slot]'), note = box('[data-home-sources]');
+      const body = box('.mw-first-page__column'), scroll = document.querySelector('[data-home-scroll]');
+      const edges = ['[data-home-scroll] h1', '[data-first-run]', '[data-home-scroll] [data-jot]'].flatMap(sel => {
+        const r = box(sel);
+        return [r.left - line.left, r.right - line.right];
+      });
+      return { edges, overflow: scroll.scrollWidth - scroll.clientWidth,
+        sources: !note ? 'missing' : note.left >= body.right ? 'beside' : note.top >= body.bottom ? 'below' : 'overlap' };
+    })()`);
+    assert.ok(result.edges.every(d => Math.abs(d) < 1), `home vs composer at ${width}px: ${result.edges}`);
+    assert.equal(result.overflow, 0);
+    assert.equal(result.sources, sources);
+  };
+  await command("Network.enable", {}, sessionId);
+  await command("Network.setBlockedURLs", { urls: ["*api/host/surface-home*"] }, sessionId);
+  await helpers(browser).go("/");
+  await waitFor("document.querySelector('[data-home-status] button')?.checkVisibility()");
+  await check(1440, "missing");
+  await command("Network.setBlockedURLs", { urls: [] }, sessionId);
+  await click("[data-home-status] button");
+  await waitFor("document.querySelector('[data-home-sources]')?.checkVisibility() && !document.querySelector('[data-home-status] button')");
+  await check(1440, "beside");
+  for (const width of [1112, 820, 390]) await check(width, "below");
+});
+
 test("a fresh Home opens in the personal space: one card, put off for good, and a sentence that is in the to-dos", { timeout: 180_000 }, async t => {
   const browser = await openGoalBrowser(t, "empty", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;

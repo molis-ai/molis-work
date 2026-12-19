@@ -4,8 +4,8 @@ export const DATASET_STYLES = `
   body.immersive-workbench .creative-artifact-row > .mw-stage-entry { flex: 1 1 auto; min-width: 0; width: auto; }
   /* The facts of a row stand under each other from table to table: what it is about, its size, when, the fixed version. */
   @container plugin-stage (min-width: 761px) {
-    body.immersive-workbench [data-dataset-rows] .mw-stage-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 9rem 5rem; }
-    body.immersive-workbench [data-dataset-rows][data-has-fixed] .mw-stage-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 9rem 5rem 7.5rem; }
+    body.immersive-workbench [data-dataset-rows] .mw-stage-entry { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 7rem 4.5rem; }
+    body.immersive-workbench [data-dataset-rows][data-has-fixed] .mw-stage-entry { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 7rem 4.5rem 7rem; }
   }
   [data-dataset-rows]:not([data-has-fixed]) .mw-entry-status[aria-hidden] { display: none; }
   [data-dataset-rows] .mw-stage-entry .mw-entry-status { justify-self: start; }

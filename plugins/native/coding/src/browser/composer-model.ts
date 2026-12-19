@@ -211,7 +211,6 @@ export function composerModels(ports: ComposerModelPorts): ComposerModels {
     fill(next) {
       list = next;
       settle();
-      q("[data-coding-model-setup]").hidden = next.length > 0;
       paint();
     },
     value: () => value,

@@ -12,7 +12,7 @@ export const LINGGUANG_STYLES = `
     &[aria-selected="true"] { background: var(--nav-active); }
   }
   @container plugin-stage (min-width: 761px) {
-    body.immersive-workbench .plugin-stage-shell:not([data-expanded="true"]) [data-lingguang-rows] .mw-stage-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 9rem 4.5rem; }
+    body.immersive-workbench .plugin-stage-shell:not([data-expanded="true"]) [data-lingguang-rows] .mw-stage-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 6.5rem 4rem; }
     [data-lingguang-rows] .mw-stage-entry { .mw-entry-status { grid-column: 3; grid-row: 1; justify-self: start; } .plugin-stage-meta { grid-column: 4; grid-row: 1; justify-self: end; } }
   }
   [data-lingguang="directory"] > .mw-selection-bar { max-inline-size: 36rem; margin-inline: auto; margin-block-start: 16px; }

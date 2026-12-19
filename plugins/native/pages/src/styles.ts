@@ -32,7 +32,7 @@ export const PAGES_STYLES = `
     color: var(--content-ink, var(--ink));
   }
   [data-pages-stage-workspace] { background: var(--content-paper, var(--paper)); }
-  [data-pages="directory"] .pages-search { width: min(36rem, 100%); margin: 0 0 16px; box-sizing: border-box; }
+  [data-pages="directory"] .pages-search { width: 100%; margin: 0 0 16px; box-sizing: border-box; }
   /* Name, fixed version, date: the date keeps one column down the list whether or not a version is named. */
   body.immersive-workbench [data-pages="directory"] .mw-stage-entry { grid-template-columns: minmax(0, 1fr) max-content minmax(5rem, max-content); column-gap: 16px; }
   [data-pages="directory"] .mw-entry-status { grid-column: 2; }

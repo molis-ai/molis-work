@@ -172,7 +172,13 @@ export function bindContext(page: PagesPage) {
     if (event.key !== "Escape" || !page.picked.size || document.querySelector("dialog[open]")) return;
     if ([page.moveMenu, page.createMenu, page.moreMenu].every((menu) => !menu || menu.hidden)) clearPicked(page);
   });
-  page.selectionBar?.addEventListener("animationend", () => { if (page.picked.size > 1) reportFocus(page); });
+  // The workbench's bar stands against ours, which moves as it arrives, with the pane, and with a line said above it.
+  const moved = () => { if (page.picked.size > 1) reportFocus(page); };
+  page.selectionBar?.addEventListener("animationend", moved);
+  if (typeof ResizeObserver === "function") {
+    const sizes = new ResizeObserver(moved);
+    for (const part of [page.rowsEl, page.listNote]) if (part) sizes.observe(part);
+  }
   document.addEventListener?.("scroll", () => { if (page.picked.size) reportFocus(page); }, true);
   bench.addEventListener("molis:context-tool-invoke", (event) => {
     const picked = (event as CustomEvent<{ context_id: string; id: string }>).detail;

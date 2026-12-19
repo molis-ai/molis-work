@@ -18,7 +18,8 @@ const missingOr = (error: unknown, message: string) => (error as NodeJS.ErrnoExc
 
 function keptCode(pkg: KeptPackage): Array<readonly [string, Uint8Array]> {
   if (!isCodePackage(pkg)) return [];
-  return [[PLUGIN_PACKAGE_FILES.entry, pkg.code], ...(pkg.client ? [[PLUGIN_PACKAGE_FILES.client, pkg.client] as const] : [])];
+  return [[PLUGIN_PACKAGE_FILES.entry, pkg.code], ...(pkg.client ? [[PLUGIN_PACKAGE_FILES.client, pkg.client] as const] : []),
+    ...(pkg.style ? [[PLUGIN_PACKAGE_FILES.style, pkg.style] as const] : [])];
 }
 export function packagedRelease(pkg: KeptPackage, directory: string, publishedAt: string, digest: string): InstalledRelease {
   const { manifest } = pkg;
@@ -30,7 +31,8 @@ export function packagedRelease(pkg: KeptPackage, directory: string, publishedAt
       ...('promptBodies' in pkg ? { promptBodies: pkg.promptBodies } : {}),
       ...(isContentPackage(pkg) && pkg.blueprint ? { blueprint: pkg.blueprint } : {}),
       ...(isCodePackage(pkg) && pkg.iconDataUris ? { iconDataUris: pkg.iconDataUris } : {}),
-      ...(isCodePackage(pkg) ? { code: { entrySha256: sha256(pkg.code), ...(pkg.client ? { clientSha256: sha256(pkg.client) } : {}) } } : {}) },
+      ...(isCodePackage(pkg) ? { code: { entrySha256: sha256(pkg.code), ...(pkg.client ? { clientSha256: sha256(pkg.client) } : {}),
+        ...(pkg.style ? { styleSha256: sha256(pkg.style) } : {}) } } : {}) },
   };
 }
 

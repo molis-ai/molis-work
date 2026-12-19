@@ -12328,6 +12328,7 @@
     "workbench.plugin-cli.error.bundle-invalid": "プラグインパッケージには {limit} MiB 以下の通常のファイルを選んでください。",
     "workbench.plugin-cli.error.bundle-limit": "プラグインパッケージが {limit} MiB を超えています。ファイルを小さくしてから再度パッケージ化してください。",
     "workbench.plugin-cli.error.utf-8": "{file} のテキストを読み込めません。UTF-8 で保存してからもう一度お試しください。",
+    "workbench.plugin-cli.error.empty-file": "{file} は空のファイルです。内容を書き込むか、ファイルを削除してください。",
     "workbench.plugin-cli.error.entry-limit": "パッケージ化した {file} が {limit} MiB を超えました。サイズを小さくしてからもう一度お試しください。",
     "workbench.plugin-cli.error.translations": "言語ファイルに {count} 件の問題があります。検査結果を確認し、修正してからもう一度お試しください。",
     "workbench.plugin-cli.error.field-required": "{file} の {field} に空でない文字列を入力してください。",

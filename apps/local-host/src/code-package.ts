@@ -1,6 +1,6 @@
 /**
  * Reads a code package (the install format in `PLUGIN_PACKAGE_FILES`: the standard Manifest, the plugin's code as `index.mjs`, its page as
- * an optional `client.mjs`, its words under `locales/`, the bodies its Manifest's methods name, and its prompts under `prompts/`) into what the Host keeps and runs.
+ * an optional `client.mjs` with an optional stylesheet `client.css`, its words under `locales/`, the bodies its Manifest's methods name, and its prompts under `prompts/`) into what the Host keeps and runs.
  * It is the format every plugin is built to (the plugin studio's build writes it), and an installed plugin runs it in the ExtensionHost
  * (`extension-host/`), as any plugin does. It writes nothing: it runs after the package is checked and before the first
  * record of an install is written, and a package that does not fit stops here with `plugin.declaration_invalid`.
@@ -29,6 +29,8 @@ export interface CodePackage {
   readonly code: Uint8Array;
   /** The plugin's page (`client.mjs`), when it has one. */
   readonly client?: Uint8Array;
+  /** The stylesheet of the plugin's pages (`client.css`), when it has one. */
+  readonly style?: Uint8Array;
   /** Sanitized `data:image/svg+xml;charset=utf-8,...` URIs for declared packaged SVG icons (`C-05`), keyed by `svg_path`. */
   readonly iconDataUris?: Readonly<Record<string, string>>;
 }
@@ -85,6 +87,10 @@ export function readCodePackage(payload: PluginPackagePayload): CodePackage {
   if (!code?.length) return refuse(PLUGIN_PACKAGE_FILES.entry + ' is empty');
   const client = files.get(PLUGIN_PACKAGE_FILES.client);
   if (client && !client.length) refuse(PLUGIN_PACKAGE_FILES.client + ' is empty');
+  const style = files.get(PLUGIN_PACKAGE_FILES.style);
+  if (style && !style.length) refuse(PLUGIN_PACKAGE_FILES.style + ' is empty');
+  // Served as `text/css; charset=utf-8`: a sheet that is not UTF-8 text is not one.
+  if (style) validated(PLUGIN_PACKAGE_FILES.style, () => utf8(style));
 
   const iconDataUris: Record<string, string> = {};
   const iconProblems: Array<{ path: string; reason: string }> = [];
@@ -118,5 +124,6 @@ export function readCodePackage(payload: PluginPackagePayload): CodePackage {
     ...(agentSkillBodies.length ? { agentSkillBodies } : {}),
     promptBodies: prompts.bodies, code,
     ...(client ? { client } : {}),
+    ...(style ? { style } : {}),
     ...(Object.keys(iconDataUris).length ? { iconDataUris } : {}) };
 }

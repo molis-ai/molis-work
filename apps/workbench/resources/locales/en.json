@@ -13351,6 +13351,7 @@
     "workbench.plugin-cli.error.bundle-invalid": "Choose a plugin package that’s a regular file no larger than {limit} MiB.",
     "workbench.plugin-cli.error.bundle-limit": "The plugin package exceeds {limit} MiB. Reduce the file sizes and pack again.",
     "workbench.plugin-cli.error.utf-8": "Can’t read the text in {file}. Save it as UTF-8 and try again.",
+    "workbench.plugin-cli.error.empty-file": "{file} is empty. Add its content or remove the file.",
     "workbench.plugin-cli.error.entry-limit": "The bundled file {file} exceeds {limit} MiB. Reduce its size and try again.",
     "workbench.plugin-cli.error.translations": "The language files failed validation. Review the reported issues ({count}) and try again.",
     "workbench.plugin-cli.error.field-required": "Enter a nonempty text value for {field} in {file}.",

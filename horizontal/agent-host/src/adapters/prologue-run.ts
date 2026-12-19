@@ -33,7 +33,7 @@ import { isTerminalAgentPhase, agentTextMaterialContent, type AgentFrozenStart }
 import { agentErrors } from "../errors.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 import { projectPeerNotice } from "./prologue-peer-notices.js";
-import { MANIFEST_BYTES, executionReminders, projectReminder, remindersOn } from "./prologue-execution-reminders.js";
+import { MANIFEST_BYTES, executionReminders, projectReminder, remindersOn, withoutQueuedReminders } from "./prologue-execution-reminders.js";
 import { DEFAULT_AGENT_EXECUTION_REMINDERS, isAgentExecutionReminders } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
@@ -858,8 +858,10 @@ function roundReminders(deps: RunDeps, input: PrologueStartInput, switches: NonN
       .filter(checkpoint => ids.includes(checkpoint.checkpointId)).flatMap(checkpoint => checkpoint.paths),
     previewRewind: (checkpointId, contents) => deps.effects.host.previewRewind({ rootRef: root.ref, checkpointId, ...(contents ? { includeContents: true, maxBytes: MANIFEST_BYTES } : {}) }),
     steer: (text, prompt, reminder) => active().steer(text, prompt, reminder),
+    // Only "withdrawn" settles it: a note that went into a call the round never got the answer to is "already-applied" here, yet goes
+    // back to the session's queue when the round ends, as does one the ended round no longer holds ("not-found").
     withdraw: async steerId => {
-      if ((await started.control.withdrawSteer(steerId)).outcome !== "not-found") return;
+      if ((await started.control.withdrawSteer(steerId)).outcome === "withdrawn") return;
       await session.withdrawQueuedInput(steerId).catch((error: unknown) => {
         if ((error as { code?: string }).code !== "SESSION_INPUT_NOT_QUEUED") throw error;
       });
@@ -1217,6 +1219,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       const compact = config.compactor;
       return runtime.startAgentRun(compact ? { ...config, compactor: request => dispatchCompaction(() => compact(request)) } : config);
     };
+    // A reminder an earlier round never got the answer to may wait in the session's queue: it is not carried into this round.
+    if (input.queued) await withoutQueuedReminders(index, session);
     const started = await deps.memoryAuthority.forAttempt(input.session_id, attemptIndex, () =>
       deps.dispatchGuards.run(dispatchGuard, async () => {
         try { return await start(); }

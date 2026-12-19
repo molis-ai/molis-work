@@ -4,7 +4,7 @@ import test from "node:test";
 import { DEFAULT_AGENT_EXECUTION_REMINDERS, type AgentExecutionReminderFacts, type AgentExecutionReminders } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { COORDINATION_PROMPTS, applyRunEvent, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
-import { executionReminders, projectReminder, type SessionIndex } from "@molis-ai/molis-work-service-agent-host/testing";
+import { executionReminders, projectReminder, supplementIdentity, withoutQueuedReminders, type SessionIndex } from "@molis-ai/molis-work-service-agent-host/testing";
 
 // 62-4B-1f: the platform's execution reminders judge only what the Host recorded of each write (path, length, SHA-256), with the
 // file's earlier bytes read back through the Host to tell an append from a rewrite. These tests stand in for the Host's ports with
@@ -88,12 +88,13 @@ const only = (kind: "scope" | "macro"): AgentExecutionReminders =>
   ({ scope: kind === "scope", macro: kind === "macro", repeat_notice: true, living_document: { ...DEFAULT_AGENT_EXECUTION_REMINDERS.living_document, enabled: false } });
 
 test("62-4B-1f: a file that only grows by appending is pointed out once it reaches the count and size, then counting starts again", async () => {
-  const { steers, index, write, reminders, withdrawn } = harness(switched({ enabled: true, appends: 2, min_bytes: 10 }));
+  const { steers, index, write, reminders, withdrawn, calls } = harness(switched({ enabled: true, appends: 2, min_bytes: 10 }));
   await write("notes.md", "one\n");
   await write("notes.md", "one\ntwo\n");
   assert.equal(steers.length, 0, "one append is not yet the count");
   await write("notes.md", "one\ntwo\nthree\n");
   assert.equal(steers.length, 1, "the second append in a row reaches it");
+  assert.equal(calls.reads, 2, "each write is judged on one read of the file's earlier bytes");
   const [sent] = steers;
   assert.equal(sent!.prompt, living);
   assert.ok(sent!.text.startsWith(living.body), "the registered wording, then the facts as fenced data");
@@ -316,4 +317,17 @@ test("62-4B-1f: the run view shows a reminder by which one it is and its facts, 
   // A note of the Host's that is not a reminder keeps its text.
   staged = false;
   assert.equal(projectReminder(index, "session", event), event);
+});
+
+test("62-4B-1f: the session's queue is read without the platform's reminders, each taken back by the Host's record of it, never by its words", async () => {
+  const reminder: AgentExecutionReminderFacts = { kind: "living-document", path: "notes.md", bytes: 9000, appends: 3 };
+  const note = { inputId: "steer-1", text: "Platform notice, not from the person. …", source: "app" as const, key: "host.1", atMs: 1, from: { run: "run-1", applied: true, endedBy: { state: "stopped" as const } } };
+  const other = { inputId: "steer-2", text: "Plan board updated.", source: "app" as const, key: "host.2", atMs: 2 };
+  const person = { inputId: "input-3", text: "Platform notice, not from the person. …", source: "person" as const, key: "send.3", atMs: 3 };
+  const index = { supplements: { [supplementIdentity(note.key, note.text)]: { clauses: [], named: [], categories: [], reminder },
+    [supplementIdentity(other.key, other.text)]: { clauses: [], named: [], categories: [] } } };
+  const withdrawn: string[] = [];
+  const kept = await withoutQueuedReminders(index, { inputQueue: async () => ({ queued: [note, other, person] }), withdrawQueuedInput: async id => { withdrawn.push(id); } });
+  assert.deepEqual(withdrawn, ["steer-1"]);
+  assert.deepEqual(kept.map(input => input.inputId), ["steer-2", "input-3"], "the Host's other notes and the person's words, even in the same wording, stay");
 });

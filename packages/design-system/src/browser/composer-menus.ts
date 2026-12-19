@@ -1,7 +1,7 @@
 import { mentionSearchHits, searchHitCaption } from "../search-hit-caption.js";
 import type { ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { SearchHit, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
-import type { ComposerChoiceMention, ComposerMention } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { ComposerChoiceMention, ComposerMention, ComposerMentionPick } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { narrowComposerCommands, renderComposerAddMenu, renderComposerCommands, renderComposerDeliveryMenu, renderComposerMention, renderComposerPick } from "../composer-parts.js";
 import { composerDeliveries } from "../composer-rules.js";
 import { http, itemKey, mac, parentPicker, route, type Composer, type Source } from "./composer-state.js";
@@ -27,8 +27,14 @@ export interface ComposerMenus {
   toggleDelivery(toggle: HTMLElement): void; pick(source: Source): void; untype(): void;
   /** Follows the text after an `@` (opened when `at` is given); closes when the caret leaves the words after it. */
   mention(at?: number): void;
-  /** Takes the `@words` out of the text and gives the chosen hit. */
-  mentioned(index: number): SearchHit | ComposerMention | ComposerChoiceMention | null;
+  /** Takes the `@words` out of the text and gives the chosen hit (a search hit or a named group's row). */
+  mentioned(index: number): SearchHit | ComposerChoiceMention | null;
+  /**
+   * The chosen row is the page's own (`ComposerMention`): waits for its `take`, then takes the `@words` out of the text and gives the
+   * pick and where its label goes. A failure is said in the menu and leaves the text as it was; a menu closed meanwhile takes nothing.
+   * False when the row is not the page's own.
+   */
+  takeMention(index: number, taken: (pick: ComposerMentionPick, at: number) => void): boolean;
   /** In a menu opened by typing, moves the active row (`1` down, `-1` up); false when no such menu is open. */
   step(delta: 1 | -1): boolean;
   /** In a menu opened by typing, takes the active row; false when there is none (Enter then writes a line break as always). */
@@ -129,7 +135,12 @@ export function composerMenus(c: Composer): ComposerMenus {
   }
   /** What `@` found, as its rows say it: the search's hits with their plugin, the page's own with where they are. */
   const mentionRows = (found: readonly (SearchHit | ComposerMention | ComposerChoiceMention)[] | string | undefined) => Array.isArray(found)
-    ? found.map((one) => "pick" in one ? one : "insert" in one ? { title: one.title, ...(one.hint ? { hint: one.hint } : {}) } : { title: one.title, hint: searchHitCaption(one, globalThis.t!.text!) }) : found as string | undefined;
+    ? found.map((one) => "pick" in one ? one : "take" in one ? { title: one.title, ...(one.hint ? { hint: one.hint } : {}) } : { title: one.title, hint: searchHitCaption(one, globalThis.t!.text!) }) : found as string | undefined;
+  /** Draws the open `@` menu again for what it holds now. */
+  const drawMention = (now: NonNullable<typeof c.mention>, glyph: Parameters<typeof renderComposerMention>[2]) => {
+    const menu = addMenu();
+    if (menu && c.mention === now) { show(menu, renderComposerMention(labels, mentionRows(now.found), glyph), false); c.mention = now; }
+  };
   return {
     openAdd(focus, toggle = false, opener) {
       if (toggle && c.open === addMenu()) return c.close(true);
@@ -198,7 +209,7 @@ export function composerMenus(c: Composer): ComposerMenus {
       // A bare `@` has nothing to look for yet (the search takes one word at least): the menu waits for it. A page's own `@` lists
       // what it has from the first keystroke (Coding: the workspace's files).
       if (!words && !own && !options.mentionChoices) { c.close(); c.mention = now; return; }
-      const draw = () => { if (c.mention === now) { show(menu, renderComposerMention(labels, mentionRows(now.found), glyph), false); c.mention = now; } };
+      const draw = () => drawMention(now, glyph);
       draw();
       later(() => c.mention === now, 250, () => void c.queries.latest(
         async (aborted): Promise<readonly (SearchHit | ComposerMention | ComposerChoiceMention)[]> => {
@@ -213,12 +224,38 @@ export function composerMenus(c: Composer): ComposerMenus {
     },
     mentioned(index) {
       const now = c.mention, hit = now && Array.isArray(now.found) ? now.found[index] : undefined;
-      if (!now || !hit || ("pick" in hit && hit.disabled)) return null;
+      if (!now || !hit || "take" in hit || ("pick" in hit && hit.disabled)) return null;
       const end = now.at + 1 + now.query.length;
       field.value = field.value.slice(0, now.at) + field.value.slice(end);
       field.setSelectionRange(now.at, now.at);
       c.close();
       return hit;
+    },
+    takeMention(index, taken) {
+      const now = c.mention, hit = now && Array.isArray(now.found) ? now.found[index] : undefined;
+      if (!now || !hit || !("take" in hit)) return false;
+      if (now.taking) return true;
+      now.taking = true;
+      const own = hit as ComposerMention, words = now.query;
+      // One take at a time, ended with the menu or by the next keystroke: a pick that comes back after either puts nothing in. The words it
+      // was chosen for are kept as they were then (a keystroke changes `now.query` in place), so only those words, still there, give way.
+      void c.queries.latest<ComposerMentionPick>(
+        aborted => own.take(aborted).finally(() => { delete now.taking; }),
+        (pick) => {
+          const end = now.at + 1 + words.length;
+          if (c.mention !== now || now.query !== words || !"@＠".includes(field.value[now.at] ?? " ") || field.value.slice(now.at + 1, end) !== words) return;
+          field.value = field.value.slice(0, now.at) + field.value.slice(end);
+          field.setSelectionRange(now.at, now.at);
+          c.close();
+          taken(pick, now.at);
+        },
+        (error) => {
+          if (c.mention !== now) return;
+          now.found = error instanceof Error && error.message ? error.message : c.fill(labels.unavailable, { name: "@" });
+          drawMention(now, "file");
+        },
+      );
+      return true;
     },
     /** A `/` typed on an empty line (and the words after it) is taken out once its menu chose something. */
     untype() {

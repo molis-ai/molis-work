@@ -202,7 +202,7 @@ test("Coding P0-10 & P1-26: coding.files has zero 30s TTL, isolates concurrent a
     execution: { beforeEffect: async () => {}, assert_authority_current: () => {} },
   } as never);
   assert.equal(firstFiles.status, 200);
-  assert.deepEqual((firstFiles.body as { files: string[] }).files, ["initial.ts"]);
+  assert.deepEqual(firstFiles.body, { entries: [{ path: "initial.ts", kind: "file" }], truncated: false });
 
   diskFiles.push("brand-new.ts");
   const secondFiles = await filesRoute.handle({
@@ -210,7 +210,8 @@ test("Coding P0-10 & P1-26: coding.files has zero 30s TTL, isolates concurrent a
     execution: { beforeEffect: async () => {}, assert_authority_current: () => {} },
   } as never);
   assert.equal(secondFiles.status, 200);
-  assert.deepEqual((secondFiles.body as { files: string[] }).files, ["brand-new.ts", "initial.ts"], "new file appears immediately with no 30s TTL");
+  assert.deepEqual(secondFiles.body, { entries: [{ path: "brand-new.ts", kind: "file" }, { path: "initial.ts", kind: "file" }], truncated: false },
+    "new file appears immediately with no 30s TTL");
 
   // 2. Concurrent coding.files coalesces into one scan; aborting Caller 1 does NOT kill Caller 2; revoked Caller 3 is refused.
   const scansBefore = dirScans;

@@ -71,8 +71,11 @@ export interface Composer {
   /** Why the page holds the composer now (`hold`), or "". */
   held: string;
   sources: Source[] | "unavailable" | undefined; picking: { source: Source; query: string; found?: ComposerPickItem[] | string } | null;
-  /** `@` typed at `at` in the text: what the system search, or the page's own `mentions`, found for the words after it. */
-  mention: { at: number; query: string; found?: readonly (SearchHit | ComposerMention | ComposerChoiceMention)[] | string } | null;
+  /**
+   * `@` typed at `at` in the text: what the system search, or the page's own `mentions`, found for the words after it; `taking` while a
+   * chosen row of the page's own is being taken (`ComposerMention.take`).
+   */
+  mention: { at: number; query: string; found?: readonly (SearchHit | ComposerMention | ComposerChoiceMention)[] | string; taking?: true } | null;
   typed: string; open: HTMLElement | null; painted: string; paintedStrip?: string;
   /** Draws the parts again (composer-view.ts). */
   paint(controls?: boolean): void;

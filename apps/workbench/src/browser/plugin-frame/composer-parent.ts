@@ -1,5 +1,6 @@
-import type { ComposerControl, ComposerDraftAdapter, ComposerFileFact, ComposerHandle, ComposerOptions, ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { ComposerControl, ComposerDraftAdapter, ComposerFileFact, ComposerHandle, ComposerMention, ComposerMentionPick, ComposerOptions, ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { PLUGIN_ICON_NAMES, type MwComposerAiLabels, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { BarReceiver, BridgedOutcome, ComposerCalls, ComposerDown, ComposerOp, ComposerSnapshot, ComposerUp } from "./composer-bridge.js";
 import { parentComposerReadiness } from "./composer-readiness.js";
@@ -154,10 +155,31 @@ function bounded(snapshot: ComposerSnapshot): ComposerSnapshot | null {
   } catch { return null; }
 }
 
-/** A page's `@` answer, kept only as the composer reads one: a title, a hint perhaps, and the words it puts in. */
-const mentionsOf = (found: unknown) => Array.isArray(found) ? found.flatMap(one => {
-  try { const item = record(one); return [{ title: text(item.title), ...optional("hint", maybe(item.hint)), insert: text(item.insert) }]; } catch { return []; }
-}) : [];
+/**
+ * A page's `@` answer, kept only as the composer reads one: a title and a hint perhaps, each row taken by asking the page for it by its
+ * place in this answer (`mention-take`).
+ */
+function mentionsOf(answer: unknown, take: (list: number, index: number, signal: AbortSignal) => Promise<ComposerMentionPick>): ComposerMention[] {
+  let named: number, rows: unknown[];
+  try { const raw = record(answer); named = raw.list as number; want(Number.isSafeInteger(named)); rows = list(raw.rows); } catch { return []; }
+  return rows.flatMap((one, index) => {
+    try { const item = record(one); return [{ title: text(item.title), ...optional("hint", maybe(item.hint)), take: (signal: AbortSignal) => take(named, index, signal) }]; } catch { return []; }
+  });
+}
+
+/**
+ * What a page's `take` gave, before the bar puts it on the strip: an exact reference (`assertMaterialRef`: a file's path inside its
+ * folder, a revision of the right form), a title and the words for the text. Anything else is not taken, and the menu says so in the
+ * bar's own words.
+ */
+function pickOf(value: unknown): ComposerMentionPick {
+  try {
+    const raw = record(value), title = text(raw.title), label = text(raw.label);
+    want(title.trim() !== "" && label.trim() !== "");
+    assertMaterialRef(raw.ref);
+    return { ref: raw.ref, title, label, ...optional("hint", maybe(raw.hint)) };
+  } catch { throw new Error(""); }
+}
 
 /** Files a page named to be replaced, as plain facts; anything else names none. */
 const factsOf = (value: unknown): ComposerFileFact[] => Array.isArray(value) ? value.flatMap(one => {
@@ -268,7 +290,8 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
       pause: () => { const pause = now().pause; return pause ? { ...pause, run: (signal: AbortSignal) => call(mine, "pause", undefined, signal) } : null; },
       get controls() { return now().controls.map(control); },
       get commands() { return now().commands.map(command => ({ ...command, icon: command.icon as PluginIconName | undefined, run: () => act(mine, "command", command.slash) })); },
-      ...(at.mentions ? { mentions: (query: string, signal: AbortSignal) => call(mine, "mentions", query, signal).then(mentionsOf) } : {}),
+      ...(at.mentions ? { mentions: (query: string, signal: AbortSignal) => call(mine, "mentions", query, signal)
+        .then(answer => mentionsOf(answer, (list, index, aborted) => call(mine, "mention-take", { list, index }, aborted).then(pickOf))) } : {}),
       ...(at.newDraftOnSend ? { newDraftOnSend: at.newDraftOnSend } : {}),
       ...(at.attachments ? { attachments: { accept: at.attachments.accept, pictures: at.attachments.pictures,
         ...(at.attachments.release ? { release: (ref: string) => act(mine, "release", ref) } : {}), upload: (file: File, signal: AbortSignal) => call(mine, "upload", file, signal).then(uploadOf) } } : {}),

@@ -2,7 +2,7 @@ import { codingPiece } from "./coding-piece.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -57,7 +57,7 @@ function commandReview(f: Environment, originalRef: AgentRunRef) {
   });
 }
 
-test("Skill redo replays the requested check after restarting, never the original development task or its @ grants", { timeout: 60_000 }, async t => {
+test("Skill redo replays the requested check after restarting, never the original development task or its @ grants", { timeout: 90_000 }, async t => {
   const paths = ["before.ts", "parser.ts", "broken.ts"];
   const f = await codingProductHost(t, (_request, turn) => turn <= paths.length
     ? cogniaScriptedResponse({ name: "run-command", input: { executable: "node", argv: ["--check", paths[turn - 1]] } })
@@ -73,7 +73,10 @@ test("Skill redo replays the requested check after restarting, never the origina
   await writeFile(join(f.directory, "broken.ts"), "const bad = ;");
   await writeFile(source, "initial-parser-body");
   const task = "Modify @parser.ts and run the parser tests.";
-  const first = await start(f, id, task, { intent: "execute", original_input: { input_id: randomUUID(), text: task } });
+  // 62-4B-1a: the `@` the person chose goes as a structured pick of the file, read as it is when the round starts; the words stay words.
+  const parser = { ref: { subject: { kind: "workspace_file", id: `${f.workspaceId}:parser.ts` },
+    pin: { mode: "current", read_revision: createHash("sha256").update("initial-parser-body").digest("hex") } }, title: "parser.ts", changed: "read-latest" };
+  const first = await start(f, id, task, { intent: "execute", original_input: { input_id: randomUUID(), text: task }, materials: [parser] });
   assert.equal(first.status, 200, JSON.stringify(first.body));
   for (let i = 0; i < paths.length; i++) {
     const review = await commandReview(f, first.body.run.ref);
@@ -81,6 +84,7 @@ test("Skill redo replays the requested check after restarting, never the origina
     assert.equal(approved.status, 200, JSON.stringify(approved.body));
   }
   const initial = await completed(f, first);
+  assert.ok(f.requests.some(request => JSON.stringify(request.messages).includes("initial-parser-body")), "the first round read the file picked with @");
   const host = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
   const commands = (await host.read(initial.ref)).activity.filter(item => item.name === "run-command");
   assert.deepEqual(commands.map(item => item.command_end), [0, 0, 1]);
@@ -146,6 +150,10 @@ test("Skill redo replays the requested check after restarting, never the origina
     assert.notEqual(run.round.request, task);
     assert.ok(!JSON.stringify(run.round).includes(activity.target));
   }
+  // An `@parser.ts` typed in the words of a new round is words only: nothing is read for it (decision 91).
+  const mark = f.requests.length;
+  await completed(f, await start(f, await session(f), "Read @parser.ts"));
+  assert.ok(f.requests.slice(mark).every(request => !JSON.stringify(request.messages).includes("edited-after-check")), "a typed name attaches nothing");
 });
 
 function waitingQuestion(f: Environment, ref: AgentRunRef) {

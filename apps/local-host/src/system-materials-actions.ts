@@ -7,9 +7,10 @@ import type { ArtifactJsonValue, ArtifactReference, ArtifactsApplicationApi, Fix
 import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION, FILES_COLLECTION_TYPE,
   fileSnapshotFitsInline, parseFilePath, parseFileSnapshot, parseFileTextSelection, parseTextSelectionRange, resolveWorkspaceFileSubject, resolveWorkspaceId, workspaceFileSubjectId,
-  workspaceReadActions, WORKSPACE_FILE_SUBJECT_KIND, type FileSnapshot, type FilesCollection, type FileTextSelection, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { MATERIALS_PORTS, MATERIALS_PROVIDER_ID, MATERIALS_SURFACE, materialsActions, materialsFileSource, SYSTEM_MATERIALS_SOURCE, type MaterialRef, type MaterialsCaptureInput,
-  type MaterialsPinnedResult, type MaterialsPosition, type MaterialsReadResult, type MaterialsWorkspace } from "@molis-ai/molis-work-contracts/platform/project-materials";
+  workspaceFolderRevision, workspaceReadActions, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND, type FileSnapshot, type FilesCollection, type FileTextSelection,
+  type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { MATERIALS_PORTS, MATERIALS_PROVIDER_ID, MATERIALS_SURFACE, materialsActions, materialsFileSource, SYSTEM_MATERIALS_SOURCE, type MaterialRef,
+  type MaterialsCaptureInput, type MaterialsPinnedResult, type MaterialsPosition, type MaterialsReadResult, type MaterialsWorkspace } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { projectWorkspaceFiles, type ProjectCapabilityPorts } from "./project-capabilities.js";
 import { WORKSPACE_WINDOW_BYTES, type WorkspaceWindowPosition, type WorkspaceWindowResult } from "./workspace-files.js";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
@@ -88,6 +89,34 @@ function notText(result: WorkspaceFileResult | WorkspaceWindowResult): ActionErr
     case "too-large": return new ActionError("actions.input_too_large", "File exceeds single read limit", { text_key: "workbench.materials-stage.error.read-limit", text_args: { size: Math.round(result.bytes / 1024), limit: Math.round(result.limit / 1024) } });
     default: return new ActionError("actions.subject_incompatible", "Expected a text file", { text_key: "workbench.materials-stage.error.not-text" });
   }
+}
+
+/** Why a folder read gave no listing, in the words the person sees. */
+function notFolder(result: WorkspaceFileResult): ActionError {
+  if (result.outcome === "missing") return new ActionError("actions.subject_unavailable", "Folder missing", { text_key: "workbench.projects.error.folder-inaccessible" });
+  if (result.outcome === "denied") return new ActionError("actions.forbidden", "Workspace folder read denied", { text_key: "workbench.projects.error.folder-inaccessible" });
+  return new ActionError("actions.subject_incompatible", "Expected a folder", { text_key: "common.error.invalid" });
+}
+
+/**
+ * Whole lines `line` to `line + length - 1` of a text (1-based, split at each line feed, as a pick's envelope splits them), without the
+ * line feed after the last, and where they fall in it (UTF-16, half-open). Lines past the end are not there to give; null when the first
+ * line is past it.
+ */
+function wholeLines(text: string, line: number, length: number): { text: string; selection: { start: number; end: number } } | null {
+  let start = 0;
+  for (let at = 1; at < line; at += 1) {
+    const feed = text.indexOf("\n", start);
+    if (feed < 0) return null;
+    start = feed + 1;
+  }
+  let end = start;
+  for (let at = 0; at < length; at += 1) {
+    const feed = text.indexOf("\n", end);
+    if (feed < 0) { end = text.length; break; }
+    end = at === length - 1 ? feed : feed + 1;
+  }
+  return { text: text.slice(start, end), selection: { start, end } };
 }
 
 /** What every step of the service shares: its stored values, its cursors, the caller's reads and the one write window. */
@@ -203,10 +232,28 @@ export function pinnedFile(caller: Pick<ActionExecutionContext, "actor_id">, rec
   return { record, content, selection: selection ? { start: (content as FileTextSelection).start, end: (content as FileTextSelection).end } : undefined };
 }
 
-/** Reading a reference back under the caller's current authority: a pinned version exactly, a current file whole or in windows. */
+/**
+ * Reading a reference back under the caller's current authority: a pinned version exactly, a current file whole or in windows, or only
+ * the whole lines its range names; a current folder as its listing.
+ */
 function materialsReader({ projectId, ports, cursors, folders, read }: MaterialsCore) {
+  const title = (path: readonly string[]) => path.at(-1) ?? "资料";
+  /** A folder as it is now: its one-level listing, folders first and each with a trailing "/", under its revision (`workspaceFolderRevision`). */
+  async function readFolder(caller: ActionExecutionContext, ref: MaterialRef, withText: boolean): Promise<MaterialsReadResult> {
+    if (ref.pin.mode !== "current" || ref.range) throw new ActionError("actions.subject_incompatible", "A folder is read as it is now, whole", { text_key: "common.error.invalid" });
+    const named = resolveWorkspaceFileSubject(ref.subject, await folders(caller));
+    if (!named) throw new ActionError("actions.subject_unavailable", "Folder no longer in project", { text_key: "workbench.materials-stage.error.folder-missing" });
+    const result = await read(caller, named.workspace_id, named.path, "directory");
+    if (result.outcome !== "directory") throw notFolder(result);
+    const revision = await workspaceFolderRevision(result.entries);
+    // Every name the workspace read listed: its own limit is the only one, and its `truncated` says when it stopped short.
+    const names = [...result.entries].sort((a, b) => Number(b.kind === "directory") - Number(a.kind === "directory") || a.name.localeCompare(b.name))
+      .map(entry => entry.kind === "directory" ? `${entry.name}/` : entry.name);
+    return { ref: { subject: ref.subject, pin: { mode: "current", read_revision: ref.pin.read_revision } }, title: title(named.path), read_revision: revision, comparable: true,
+      state: revision === ref.pin.read_revision ? "ok" : "changed", ...(withText ? { text: names.join("\n") } : {}), ...(result.truncated ? { truncated: true as const } : {}) };
+  }
   async function readRef(caller: ActionExecutionContext, ref: MaterialRef, withText: boolean, cursor?: string): Promise<MaterialsReadResult> {
-    const title = (path: readonly string[]) => path.at(-1) ?? "资料";
+    if (ref.subject.kind === WORKSPACE_FOLDER_SUBJECT_KIND) return readFolder(caller, ref, withText);
     // A fixed version is the 成果库's: the source owner checks its own permission, as every other reader of it does. snapshots are this
     // service's own process items, so the action's workspace:read is the whole gate for them.
     const artifactRead = caller.permissions.includes("artifact:read") || caller.permissions.includes("artifacts:read");
@@ -229,12 +276,29 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
       ref: { subject: ref.subject, pin: { mode: "current", read_revision: ref.pin.mode === "current" ? ref.pin.read_revision : revision }, ...(ref.range ? { range: ref.range } : {}) },
       title: title(named.path), read_revision: revision, comparable: !revision.startsWith("size:"),
       state: ref.pin.mode === "current" && revision === ref.pin.read_revision ? "ok" : "changed", ...extra });
+    // Whole lines of a file are cut from it read whole: every later read of the same reference gives the same lines of the same revision.
+    const line = ref.range?.line;
+    if (line !== undefined && cursor !== undefined) throw new ActionError("actions.input_invalid", "A line range is read whole, without a cursor", { text_key: "common.error.invalid" });
     const result = withText && cursor !== undefined ? null : await read(caller, named.workspace_id, named.path, "text", WORKSPACE_WINDOW_BYTES);
-    if (result && result.outcome === "text") return answer(result.fingerprint, withText ? { text: result.text } : {});
+    if (result && result.outcome === "text") {
+      if (line === undefined) return answer(result.fingerprint, withText ? { text: result.text } : {});
+      const lines = wholeLines(result.text, line, ref.range?.length ?? 1);
+      if (!lines) {
+        // The lines are gone because the file changed since the reference was read: said as that change, so a caller that keeps what was
+        // picked names it `changed`. In the file as read, they were never there.
+        if (ref.pin.mode === "current" && ref.pin.read_revision !== result.fingerprint) {
+          throw new ActionError("actions.subject_changed", "Line range outside the file as it is now", { text_key: "workbench.materials-stage.error.selection-stale" });
+        }
+        throw new ActionError("actions.input_invalid", "Line range outside the file", { text_key: "workbench.materials-stage.error.selection-stale" });
+      }
+      return answer(result.fingerprint, { ...(withText ? { text: lines.text } : {}), selection: lines.selection });
+    }
     if (result && result.outcome !== "too-large") {
-      if (!withText && "fingerprint" in result) return answer(result.fingerprint, {});
+      if (!withText && line === undefined && "fingerprint" in result) return answer(result.fingerprint, {});
       throw notText(result);
     }
+    // A file too long for one read has no whole lines to cut: it is read in windows, from the start.
+    if (line !== undefined) throw notText(result!);
     if (!withText) return answer(`size:${result!.outcome === "too-large" ? result!.bytes : 0}`, {});
     // Too long for one read: in windows, each read again under the caller's authority and from the same file as the one before.
     if (!ports.windows) throw result ? notText(result) : new ActionError("actions.service_unavailable", "Ranged file read unavailable", { text_key: "workbench.materials-stage.error.no-range" });

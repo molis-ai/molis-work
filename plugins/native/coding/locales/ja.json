@@ -1037,6 +1037,7 @@
     "coding.palette.no-service": "この種類のファイルに対応する言語サービスがインストールされていません。",
     "coding.palette.service-unavailable": "読み取り専用モードで言語サービスから定義を取得できませんでした。",
     "coding.palette.unreadable": "このファイルを読み込めませんでした",
+    "coding.palette.folder-unreadable": "このフォルダーを読み込めませんでした",
     "coding.palette.usage-hint": "ウィンドウ使用率、セッション使用量、予算",
     "coding.palette.workspace-hint": "次のターンで作業するフォルダ",
     "coding.phase.awaiting-input": "回答待ち",
@@ -1776,19 +1777,6 @@
     "coding.turn-changes.rewind-label": "{path} への書き込み前への巻き戻しをプレビュー",
     "coding.turn-changes.summary": "書き込み前に戻せます",
     "coding.turn.ask-again": "AIに聞き直してもらう",
-    "coding.turn.attached": "{what} を添付（送信時点の内容）",
-    "coding.turn.attached-files": {
-      "plural_arg": "count",
-      "forms": {
-        "other": "{count} ファイル"
-      }
-    },
-    "coding.turn.attached-folders": {
-      "plural_arg": "count",
-      "forms": {
-        "other": "{count} フォルダ"
-      }
-    },
     "coding.server.invalid-material-offsets": "資料の参照位置が送信内容と一致しません。資料を選び直してください。",
     "coding.turn.redo-unavailable": "このターンの操作または資料を再確認する必要があります。元の操作からやり直してください。",
     "coding.turn.request-unavailable": "このターンの依頼の原文を確認できません。もう一度入力してください。",

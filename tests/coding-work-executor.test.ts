@@ -335,12 +335,21 @@ test("Coding receipts follow the delivered task, handover and queued supplement 
   assert.equal((await invoke<{ queued_inputs?: unknown[] }>("session.read", { session_id })).queued_inputs?.length ?? 0, 0, "no invalid supplement is queued");
   assert.equal(f.requests.length, beforeRefusal);
   assert.equal(notices().length, beforeUses, "a rejected coordinate consumes neither a request nor a notice");
+  // 62-4B-1a: what the person types is words, never read back for references (decision 91): an `@` is a pick the person chose, sent
+  // as its exact reference, so an `@other.ts` typed in the words reads nothing.
   const manual = joinMaterialText("Read @other.ts 📖\n\n", fencedMaterialText({ source: "supplement", selection: "private note" }));
-  const picked = await start(await open(), { task: manual.text, material_notice_offsets: manual.material_notice_offsets }, true);
-  assert.ok(picked.messages[0]!.includes("unselected-file-body"), "a manual reference before the attachment still reads the file");
-  assert.equal(picked.messages[0]!.split(MATERIALS_NOTICE.body).length, 3, "both the selection and the file are evidenced");
-  const absent = await start(await open(), { task: "Check @absent.ts" }, true);
-  assert.ok(absent.messages[0]!.includes("workspace_mentions") && absent.messages[0]!.includes("missing"));
+  const typedName = await start(await open(), { task: manual.text, material_notice_offsets: manual.material_notice_offsets }, true);
+  assert.ok(!typedName.messages[0]!.includes("unselected-file-body"), "a typed @name reads no file");
+  assert.equal(typedName.messages[0]!.split(MATERIALS_NOTICE.body).length, 2, "only the selection is evidenced");
+  // A file picked with @ that is gone refuses the round before it starts, named by the platform as not found.
+  const beforeAbsent = f.requests.length, absentSession = await open();
+  const absent = await f.call<{ code: string; details: { failed_materials: Array<{ index: number; title: string; failure_kind: string }> } }>(f.project.project_id,
+    `/api/plugins/${CODING}/sessions/${absentSession}/runs`, { task: "Check absent.ts", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model",
+      materials: [{ ref: { subject: { kind: "workspace_file", id: `${f.workspaceId}:absent.ts` }, pin: { mode: "current", read_revision: "0".repeat(64) } }, title: "absent.ts", changed: "read-latest" }] });
+  assert.equal(absent.status, 400, JSON.stringify(absent.body));
+  assert.equal(absent.body.code, "agent.material_unreadable");
+  assert.deepEqual(absent.body.details.failed_materials.map(item => [item.index, item.title, item.failure_kind]), [[0, "absent.ts", "not_found"]]);
+  assert.equal(f.requests.length, beforeAbsent, "nothing is sent for a round refused before it starts");
 
   const unrequested = await start(await open(), { task: "Summarize the title.", material }, false);
   assert.ok(!unrequested.messages[0]!.includes("handover-last-line"));

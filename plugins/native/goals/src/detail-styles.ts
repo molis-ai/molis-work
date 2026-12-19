@@ -135,6 +135,7 @@ export const GOALS_DETAIL_STYLES = `
     body.immersive-workbench .goal-node-workspace :is(.goal-event-document, .trash-goal-document) { padding: 4px 16px 56px; }
     body.immersive-workbench .goal-node-workspace .goal-event-document.is-editing-goal { padding: 4px 16px 0; }
     .goal-doc-head { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "line" "acts"; }
+    body.immersive-workbench .goal-node-workspace .timeline-compose-options { left: 0; right: auto; }
     body.immersive-workbench .goal-node-workspace .goal-doc-head h1 { font-size: 18px; }
     body.immersive-workbench .goal-node-workspace .goal-info-outcome { margin-top: 12px; font-size: 14px; }
     body.immersive-workbench .goal-node-workspace .goal-doc-facts > .goal-info-requirements,

@@ -88,7 +88,7 @@ import { WORK_POLICIES } from "./work-policies.js";
 export { WORK_POLICIES };
 export { TASKBOARD_PROMPT, TASKBOARD_PROMPT_OWNER } from "./taskboard-prompt.js";
 export { ROLE_SKILLS_PROMPT } from "./role-skills.js";
-export { AGENT_RUNTIME, AGENT_TOOLS, isAgentTool, RUNTIME_TOOLS_NOT_OFFERED, worksOnBoard, type AgentToolEntry } from "./tool-catalog.js";
+export { AGENT_RUNTIME, AGENT_TOOLS, agentToolActivityKind, isAgentTool, RUNTIME_TOOLS_NOT_OFFERED, worksOnBoard, type AgentToolEntry } from "./tool-catalog.js";
 export {
   PrologueCredentialBridge,
   prologueAcceptsProtocol,

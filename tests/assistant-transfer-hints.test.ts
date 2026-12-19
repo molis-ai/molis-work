@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import type { AssistantActivity } from "@molis-ai/molis-work-contracts/services/assistant";
+import { agentToolActivityKind } from "@molis-ai/molis-work-service-agent-host";
 import { presentActivity } from "../apps/local-host/src/assistant/assistant-service.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
@@ -17,7 +18,7 @@ test("T-23 T-24 a read or write a plugin completed carries where it went; an unf
     ["pages.read", { title: "读文档", provider: "文档", plugin_id: PAGES }],
     ["memory.read", { title: "读记忆", provider: "记忆" }],
   ]);
-  const step = (name: string, target: string, state: "started" | "completed" | "failed") => ({ call_id: `${target}:${state}`, name, target, state, summary: "", at: null });
+  const step = (name: string, target: string, state: "started" | "completed" | "failed") => ({ call_id: `${target}:${state}`, name, activity_kind: agentToolActivityKind(name), target, state, summary: "", at: null });
   const hints = presentActivity([
     step("read-capability", "pages.read", "completed"), step("change-capability", "todo.create", "completed"),
     step("change-capability", "todo.create", "started"), step("change-capability", "todo.create", "failed"),

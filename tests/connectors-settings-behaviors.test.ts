@@ -22,7 +22,7 @@ import {
 import { startService, tokenCard } from "./fixtures/integration-plugins.js";
 import { feedManifest, FEED_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-work-plugin-feed";
 import { renderFeedWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
-import { DEMO_PROJECT_ID, PREINSTALLED_LIST, LocalProjectDatabase, liveHostJudgmentRuleAuthoringCatalog, pluginPackageText, runWithLocale, runWithRegisteredText, seedDemoBoard, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, PREINSTALLED_LIST, LocalProjectDatabase, liveHostJudgmentRuleAuthoringCatalog, pagePluginDirectory, pluginPackageText, runWithLocale, runWithRegisteredText, seedDemoBoard, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { connectorAccountActions, readConnectorAccount } from "../apps/local-host/dist/connectors/actions.js";
@@ -701,8 +701,9 @@ test("SCAF-06 Connector next steps follow the active connection method and Feed 
     source: "managed" as const, state: "connected" as const, auth_method: "mcp" as const, enabled: true };
   const p = { readText: (value: string) => value, escapeHtml: (value: unknown) => String(value ?? ""), icon: () => "" };
   // Next steps are shown once there is an account to use; before that the row says what the service can do.
-  const render = (connections: NonNullable<Parameters<typeof renderConnectorsSettings>[0]["connector_connections"]>, hasFeedSlot = true) =>
-    renderConnectorsSettings({ connectors: [{ ...entry, source_available: true, uses: hasFeedSlot ? ["source_pull"] : [] }], connector_connections: connections }, p)
+  const directory = pagePluginDirectory();
+  const render = (connections: NonNullable<Parameters<typeof renderConnectorsSettings>[0]["connector_connections"]>, hasFeedSlot = true, plugin_directory = directory) =>
+    renderConnectorsSettings({ connectors: [{ ...entry, source_available: true, uses: hasFeedSlot ? ["source_pull"] : [] }], connector_connections: connections, plugin_directory }, p)
       .split('data-connector-next>')[1]?.split('</section>')[0] ?? "";
   const feedLink = new RegExp(`data-connector-next-link="${FEED_PLUGIN_ID}"`);
   assert.doesNotMatch(render([]), /data-connector-next-link/);
@@ -710,6 +711,8 @@ test("SCAF-06 Connector next steps follow the active connection method and Feed 
   assert.doesNotMatch(render([row]), feedLink);
   assert.match(render([{ ...row, auth_method: "oauth" }]), feedLink);
   assert.doesNotMatch(render([{ ...row, auth_method: "oauth" }], false), feedLink);
+  assert.ok(render([row], true, []).includes('href="/settings/runtimes"'));
+  assert.doesNotMatch(render([{ ...row, auth_method: "oauth" }], true, []), feedLink);
   assert.doesNotMatch(render([{ ...row, state: "disconnected" }]), /data-connector-next-link/);
   assert.doesNotMatch(render([{ ...row, agent_available: false }]), new RegExp(String.raw`settings\/${builtinPluginUuid("coding")}`));
 });

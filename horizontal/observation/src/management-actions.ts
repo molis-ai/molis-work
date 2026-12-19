@@ -68,6 +68,7 @@ export async function handleSettingsSet(
         assistant: input.uses?.assistant !== undefined ? input.uses.assistant : previous.uses.assistant,
         evaluation: input.uses?.evaluation !== undefined ? input.uses.evaluation : previous.uses.evaluation,
         export: input.uses?.export !== undefined ? input.uses.export : previous.uses.export,
+        statistics: input.uses?.statistics !== undefined ? input.uses.statistics : previous.uses.statistics,
       },
       retention_mode: previous.retention_mode,
       space_reminder_bytes: previous.space_reminder_bytes,

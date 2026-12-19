@@ -21,7 +21,7 @@
 | [src/exit.ts](src/exit.ts) | 动作调用记什么（设计 §7 的出口表） |
 | [src/attempt-scope.ts](src/attempt-scope.ts) | 工具尝试范围 `withToolAttempt`：范围内的记录自动带上运行与工具编号，工具结束前已发出的动作结束得再晚也算它的 |
 | [src/failure-class.ts](src/failure-class.ts) | 由错误码推出失败类别，不读错误原文 |
-| [src/summary.ts](src/summary.ts) | `observation.records.summarize`：唯一数工作记录的地方，一条 SQL 出一类合计 |
+| [src/summary.ts](src/summary.ts) | `observation.records.summarize`：唯一数工作记录的地方，一条 SQL 出一类合计；模型的费用、本机免费与缓存节省按 Host 注入的本人单价（`ObservationEnvironment.modelBilling`，75-A）计 |
 | [src/report.ts](src/report.ts) | `observation.report`：上报方、前缀、单次与每天限额、暂停短路 |
 | [src/read-actions.ts](src/read-actions.ts) | `observation.records.query`、`evidence.get`、`evidence.list`、`coverage.get`：查询、增量游标、证据解封、对象可解析性核对 |
 | [src/management-actions.ts](src/management-actions.ts) | `observation.settings.get/set`、`space.get`、`cleanup.preview/apply`：暂停／恢复、用途开关、保留期限与手动清理 |
@@ -64,6 +64,7 @@ node scripts/run-tests.mjs tests/observation-layer.test.ts
   - 记录从不抛进、不等待、不拖慢它记的那件事：入队只追加，读库、加密、写盘都在写批里；写失败记成缺口（OCL-15）。
   - 主人、身份、项目、入口只从可信上下文来；写入方只能写自己前缀下的事实，外壳只经 Host 签发入口凭据的路由（安全不变量 `S-observation-records`）。
   - 读取动作严格遵守跨项目边界（S-observation-records）与用途开关（OCL-11）：非本人受众只能读当前项目上下文、不得跨项目或用 `lookback`；任一用途关闭后查询与凭已缓存 `record_id` 读证据立即拒 `observation.use_disabled`。
+  - 单价只来自 Host 注入的 `modelBilling`（本人模型设置里那一份，75-A）：本包不存价格、不猜价格，没有注入时每个模型都按 `unknown` 计，既不算免费也不算省钱。用途 `statistics` 默认关，只认本人。
   - 汇总与明细用同一套筛选和权限；谁能证明哪类成果、按什么计只写在合同 `observation-summary.ts`，消费方不另列名单、不自己累加。分不清、读不到的单列，不补零，不按时间或名称配对。
   - 工具编号只由范围或平台服务写，插件与外壳在 `detail` 里写同名字段会被丢掉。在某轮的范围里上报时，运行编号以范围为准，插件写的 `work.run_id` 不算；不在范围里时，它只是主人自己的说法。
   - 管理与清理动作仅对本人（`user`）开放；清理只删工作记录与无引用快照并记 `expired` 缺口，绝不删业务原内容；容量提醒线到达后只提醒不自动删记录、不阻断写入（OCL-12）。

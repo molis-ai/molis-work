@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   OBSERVATION_BUSINESS_SERVICES, OBSERVATION_INTERACTION_STAGES, OBSERVATION_SUMMARY_MAX_GROUPS, OBSERVATION_WORK_STAGES,
-  type ObservationCoverageState, type ObservationKnownSum, type ObservationModelSummary, type ObservationOutcome, type ObservationSkillStage,
+  type ObservationCoverageState, type ObservationKnownSum, type ObservationModelBilling, type ObservationModelSummary, type ObservationOutcome, type ObservationSkillStage,
   type ObservationSummary, type ObservationSummaryGroup, type ObservationSummaryGroupBy, type ObservationSummaryInput, type ObservationSummaryTotals,
   type ObservationWorkStage,
 } from "@molis-ai/molis-work-contracts/services/observation";
@@ -76,7 +76,8 @@ class Counts {
   readonly tools = { attempts: 0, outcomes: {} as Tally<ObservationOutcome>, linked: 0, no_action: 0, runtime: 0, unlinked: 0, ambiguous: 0 };
   readonly actions = { calls: 0, commands: 0, queries: 0, outcomes: {} as Tally<ObservationOutcome>, commands_succeeded: 0, from_tools: 0 };
   readonly model = { requests: 0, outcomes: {} as Tally<ObservationOutcome>, kinds: { first: 0, retry: 0, fallback: 0, unknown: 0 }, not_sent: 0, model_unknown: 0,
-    sums: {} as Tally<SumColumn>, given: {} as Tally<SumColumn>, estimated: {} as Tally<SumColumn>, cost: [] as { currency: string; amount: number; requests: number; estimated: number }[] };
+    sums: {} as Tally<SumColumn>, given: {} as Tally<SumColumn>, estimated: {} as Tally<SumColumn>, cost: [] as { currency: string; amount: number; requests: number; estimated: number }[],
+    local: 0, saving: [] as { currency: string; amount: number; requests: number }[], saving_unpriced: 0 };
   readonly skills: Record<ObservationSkillStage, number> = { offered: 0, selected: 0, rejected_over_limit: 0, effective: 0 };
   readonly work: Tally<ObservationWorkStage | "undone_or_reworked" | "completed_then_undone" | "referenced" | "referenced_unconfirmed"> = {};
 
@@ -90,7 +91,8 @@ class Counts {
     const summary: ObservationModelSummary = {
       requests: model.requests, outcomes: model.outcomes, kinds: model.kinds, not_sent: model.not_sent, model_unknown: model.model_unknown,
       tokens: { input: sum("input"), prompt: sum("prompt"), output: sum("output"), cache_read: sum("cache_read"), cache_write: sum("cache_write") },
-      cost: { by_currency: model.cost, unknown: model.requests - costed },
+      cost: { by_currency: model.cost, unknown: model.requests - costed - model.local, local: model.local },
+      cache_saving: { by_currency: model.saving, unpriced: model.saving_unpriced },
       duration_ms: sum("duration_ms"), ttft_ms: sum("ttft_ms"),
     };
     return {
@@ -167,18 +169,29 @@ function countBy(db: DatabaseSync, readable: Sql, scoped: Sql, grouping: Sql, by
         MAX(cost) AS cost, MAX(currency) AS currency, MAX(duration_ms) AS duration_ms, MAX(ttft_ms) AS ttft_ms
       FROM seen GROUP BY grp, request)`;
   type Sums = { [Column in SumColumn as `${Column}_sum` | `${Column}_n` | `${Column}_e`]: number };
-  for (const row of read<{ outcome: ObservationOutcome; kind: string | null; no_model: number; n: number } & Sums>(`${request} SELECT grp, outcome, kind, model IS NULL AS no_model, COUNT(*) AS n,
+  for (const row of read<{ outcome: ObservationOutcome; kind: string | null; no_model: number; n: number; local: number } & Sums>(`${request} SELECT grp, outcome, kind, model IS NULL AS no_model, COUNT(*) AS n,
+    SUM(CASE WHEN cost IS NULL AND observation_billing(model) = 'local' THEN 1 ELSE 0 END) AS local,
     ${COLUMNS.map(column => `COALESCE(SUM(${column}), 0) AS ${column}_sum, COUNT(${column}) AS ${column}_n, SUM(CASE WHEN ${column} IS NOT NULL AND (${estimated(column)}) THEN 1 ELSE 0 END) AS ${column}_e`).join(", ")} FROM request GROUP BY grp, outcome, kind, no_model`)) {
     const { model } = of(row.grp);
     if (row.outcome === "no_action") { model.not_sent += row.n; continue; }
     model.requests += row.n; add(model.outcomes, row.outcome, row.n);
     model.kinds[row.kind === "first" || row.kind === "retry" || row.kind === "fallback" ? row.kind : "unknown"] += row.n;
     if (row.no_model) model.model_unknown += row.n;
+    model.local += row.local;
     for (const column of COLUMNS) { add(model.sums, column, row[`${column}_sum`]); add(model.given, column, row[`${column}_n`]); add(model.estimated, column, row[`${column}_e`]); }
   }
   for (const row of read<{ currency: string; amount: number; n: number; estimated: number }>(`${request} SELECT grp, currency, SUM(cost) AS amount, COUNT(*) AS n, SUM(cost_estimated) AS estimated FROM request
     WHERE cost IS NOT NULL AND currency IS NOT NULL AND outcome <> 'no_action' GROUP BY grp, currency ORDER BY currency`)) {
     of(row.grp).model.cost.push({ currency: row.currency, amount: row.amount, requests: row.n, estimated: row.estimated });
+  }
+  // What the cache saved is read at each model's price in the settings now (75-A); a model with no single price saves an unknown amount.
+  for (const row of read<{ billing: ObservationModelBilling["kind"]; currency: string | null; amount: number | null; n: number }>(`${request}, billed AS (
+      SELECT grp, observation_billing(model) AS billing, observation_saving_currency(model) AS currency, observation_saving(model, cache_read, cache_write) AS amount
+      FROM request WHERE outcome <> 'no_action' AND (COALESCE(cache_read, 0) > 0 OR COALESCE(cache_write, 0) > 0))
+    SELECT grp, billing, currency, SUM(amount) AS amount, COUNT(*) AS n FROM billed GROUP BY grp, billing, currency ORDER BY currency`)) {
+    const { model } = of(row.grp);
+    if (row.billing === "priced" && row.currency !== null) model.saving.push({ currency: row.currency, amount: row.amount ?? 0, requests: row.n });
+    else if (row.billing !== "local") model.saving_unpriced += row.n;
   }
 
   for (const row of read<{ stage: ObservationSkillStage; n: number }>(` SELECT grp, stage, COUNT(DISTINCT COALESCE(run_id, call_id, record_id) || char(31) || json_extract(k.value, '$.id')) AS n
@@ -224,6 +237,33 @@ function countBy(db: DatabaseSync, readable: Sql, scoped: Sql, grouping: Sql, by
   return groups;
 }
 
+/**
+ * How each model is billed, for SQLite to read per request (75-A): one answer per model name from the Host's one price table, asked once per
+ * summary. A request's model is `protocol/model_id` (`MODEL`); without the Host's table every model is `unknown`, never free and never priced.
+ */
+function registerBilling(db: DatabaseSync, lookup: ((target: { protocol: string; model: string }) => ObservationModelBilling) | undefined): void {
+  const held = new Map<string, ObservationModelBilling>();
+  const billingOf = (model: unknown): ObservationModelBilling => {
+    if (typeof model !== "string" || !lookup) return { kind: "unknown" };
+    let answer = held.get(model);
+    if (answer === undefined) {
+      const slash = model.indexOf("/");
+      try { answer = slash < 0 ? { kind: "unknown" } : lookup({ protocol: model.slice(0, slash), model: model.slice(slash + 1) }); }
+      catch { answer = { kind: "unknown" }; }
+      held.set(model, answer);
+    }
+    return answer;
+  };
+  db.function("observation_billing", { deterministic: true }, model => billingOf(model).kind);
+  db.function("observation_saving_currency", { deterministic: true }, model => { const billing = billingOf(model); return billing.kind === "priced" ? billing.price.currency : null; });
+  db.function("observation_saving", { deterministic: true }, (model, read, write) => {
+    const billing = billingOf(model);
+    if (billing.kind !== "priced") return null;
+    const { input, cache_read = input, cache_write = input } = billing.price;
+    return ((Number(read ?? 0) * (input - cache_read)) + (Number(write ?? 0) * (input - cache_write))) / 1_000_000;
+  });
+}
+
 /** A day in the person's time zone, for SQLite to group by. Quarter hours are remembered: no zone's day begins inside one. */
 function dayOf(timeZone: string | undefined): (at: unknown) => string {
   const held = new Map<string, string>();
@@ -258,7 +298,11 @@ export async function handleRecordsSummarize(deps: ReadActionDeps, caller: Actio
   const scope = await authorizeObservationScope(deps.env, caller, input), projects = recordsProjectFilter(scope), coverage = coverageProjectFilter(scope);
   const sets = input.group_by === "record_set" ? { record_ids: [...new Set((input.record_sets ?? []).flatMap(set => set.record_ids))] } : {};
   const filters = recordFilters({ ...input, ...sets }, projects, input.include_simulated === true);
+  // The person's prices as they stand now, read once and outside the borrow: the price table is the Host's, not this store's.
+  let billing: ReturnType<NonNullable<ReadActionDeps["env"]["modelBilling"]>>;
+  try { billing = deps.env.modelBilling?.(); } catch { billing = undefined; }
   return deps.writer.withDatabaseForAction(db => {
+    registerBilling(db, billing);
     const scoped: Sql = { sql: filters.where.join(" AND "), params: filters.params };
     const totals = countBy(db, projects, scoped, { sql: "SELECT seq, '' AS grp FROM scoped", params: [] }).get("") ?? new Counts();
     let groups: ObservationSummaryGroup[] = [];

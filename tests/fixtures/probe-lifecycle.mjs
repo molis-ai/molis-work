@@ -5,7 +5,7 @@ import { oauthNetwork } from "./oauth-network.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -14,6 +14,7 @@ import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-s
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createDesktopWebCore, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { withConnectorConnections, bindPersonalSpaceAuthority, discoverRuntimeSyncCollections, homeAgentDefinitions, homeIntegrationRegistry, existingPartitionPluginHost, MolisWorkLocalHost, molisWorkHostProjectReference,
+  PluginHostExecutor, PREINSTALLED_PLUGINS_DIRECTORY,
   installDatabaseOf, pluginInstallRecords, pluginPackageExport, projectArtifactDeclaration, readArtifactDisplayFor, runningPluginDirectory, runningPluginPlatform, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 
 const [mode, scratch, saved] = process.argv.slice(2);
@@ -404,6 +405,38 @@ async function walk() {
       assert.equal(refused.body.code, "actions.provider_changed");
     }
     assert.equal((await records())[0]?.state, "uninstalled");
+    // Only the probe's private build may be moved. Keep the release list intact so this cannot look like a withdrawn plugin.
+    const directory = join(realpathSync(scratch), "repo/apps/local-host/dist/preinstalled-plugins", id, item.package_digest);
+    assert.equal(realpathSync(join(PREINSTALLED_PLUGINS_DIRECTORY, id, item.package_digest)), directory);
+    const aside = join(scratch, "missing-probe");
+    renameSync(directory, aside);
+    try {
+      const damaged = (await choices()).find(row => row.plugin_id === id);
+      assert.equal(damaged?.damaged, true);
+      assert.deepEqual(damaged.target, item.target);
+      const refused = await restore(item.target, item.package_digest);
+      assert.equal(refused.body.code, "plugin.package_invalid");
+      assert.equal((await records())[0]?.state, "uninstalled");
+    } finally {
+      renameSync(aside, directory);
+    }
+    // Failure after the new installation was written must restore the exact old target so the same request can be retried.
+    const start = PluginHostExecutor.prototype.start;
+    let attempted = false;
+    const startup = mock.method(PluginHostExecutor.prototype, "start", async function (...args) {
+      if (args[0].manifest.plugin_uuid !== id) return start.apply(this, args);
+      attempted = true;
+      throw new Error("Probe startup interrupted");
+    });
+    try {
+      const failed = await restore(item.target, item.package_digest);
+      assert.ok(attempted);
+      assert.equal(failed.body.code, "actions.execution_failed");
+    } finally {
+      startup.mock.restore();
+    }
+    assert.equal((await records())[0]?.state, "uninstalled");
+    assert.deepEqual((await choices()).find(row => row.plugin_id === id), item);
     const restored = await restore(item.target, item.package_digest);
     assert.equal(restored.status, 200, JSON.stringify(restored.body));
     assert.notEqual((await overview())[0].uninstall_target.installation_generation, item.target.installation_generation);

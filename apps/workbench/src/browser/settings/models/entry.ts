@@ -60,7 +60,21 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
   };
   const progress = (at: number, state: ConnectionProgressState) => {
     const node = find("[data-connection-progress]");
-    if (node) updateConnectionProgress(node, { at, state });
+    if (!node) return;
+    // Direct save skips the connection check, including when validating or saving fails.
+    if (state === "running") find("[data-model-check-progress]").hidden = false;
+    updateConnectionProgress(node, { at, state });
+  };
+  const markEdited = () => {
+    edits += 1;
+    dirty = true;
+    // A retry and its progress describe the submitted values, never the draft after another edit.
+    clearTimeout(recheck);
+    for (const node of root.querySelectorAll<HTMLElement>("[data-model-limited], [data-model-check-progress]")) node.hidden = true;
+  };
+  const showOptions = (row: HTMLElement, open: boolean) => {
+    row.querySelector<HTMLElement>(".model-options")!.hidden = !open;
+    row.querySelector("[data-model-options-toggle]")!.setAttribute("aria-expanded", String(open));
   };
   root.addEventListener("input", (event) => {
     const target = event.target as HTMLInputElement;
@@ -75,8 +89,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
       return;
     }
     if (target.matches?.("[data-model-api-key], [data-model-connection]")) clearRefusal();
-    edits += 1;
-    dirty = true;
+    markEdited();
     status(globalThis.t.text("workbench.settings-models.unsaved-changes"));
   });
   const picks = () => [...root.querySelectorAll<HTMLButtonElement>("[data-model-pick]")];
@@ -111,12 +124,11 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
       return status(globalThis.t.text("workbench.settings-models.model-already-list", { model: id }));
     let input = ids().find((field) => !field.value.trim());
     if (!input) {
-      find("[data-model-rows] .model-field-hint")?.remove();
       find("[data-model-rows]").append(find<HTMLTemplateElement>("[data-model-row-template]").content.cloneNode(true));
       input = ids().at(-1)!;
     }
     input.value = id;
-    dirty = true;
+    markEdited();
     markListed();
     status(globalThis.t.text("workbench.settings-models.added-model-save-use", { model: id }));
   };
@@ -268,18 +280,22 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
             (button.matches("[data-model-add-provider]") && !find('[data-model-template][aria-pressed="true"]')))) {
         return choose(false);
       }
+      if (button.matches("[data-model-options-toggle]")) {
+        showOptions(button.closest<HTMLElement>("[data-model-row]")!, button.getAttribute("aria-expanded") !== "true");
+        return;
+      }
       if (button.matches("[data-model-add]")) {
         find("[data-model-rows]").append(find<HTMLTemplateElement>("[data-model-row-template]").content.cloneNode(true));
-        find("[data-model-rows]")
-          .querySelectorAll<HTMLElement>(".model-field-hint")
-          .forEach((node) => node.remove());
-        [...root.querySelectorAll<HTMLInputElement>("[data-model-id]")].at(-1)?.focus();
-        dirty = true;
+        ids().at(-1)?.focus();
+        markEdited();
         return;
       }
       if (button.matches("[data-model-remove]")) {
-        button.closest<HTMLElement>("[data-model-row]")!.remove();
-        dirty = true;
+        const row = button.closest<HTMLElement>("[data-model-row]")!;
+        const neighbour = row.nextElementSibling ?? row.previousElementSibling;
+        row.remove();
+        (neighbour?.querySelector<HTMLInputElement>("[data-model-id]") ?? find("[data-model-add]")).focus();
+        markEdited();
         markListed();
         return;
       }
@@ -358,8 +374,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
         const wrong = invalidField();
         if (wrong) {
           status(wrong[1], true);
-          const folded = wrong[0].closest("details");
-          if (folded) folded.open = true;
+          showOptions(wrong[0].closest<HTMLElement>("[data-model-row]")!, true);
           wrong[0].focus();
           return;
         }
@@ -373,6 +388,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
           ),
         );
         if (checking) progress(1, "running");
+        else if (detail.hasAttribute("data-model-draft")) find("[data-model-check-progress]").hidden = true;
         const saved = await mutate<SavedProvider>(encodeURIComponent(provider), {
           ...snapshotProvider(),
           check_connection: checking,
@@ -474,7 +490,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
           globalThis.t.text(target.checked ? "workbench.settings-models.check-service" : "workbench.settings-models.check-key"),
           globalThis.t.text("workbench.settings-models.ready"),
         ]);
-        progress(0, "running");
+        updateConnectionProgress(steps, { at: 0, state: "running" });
       }
       clearRefusal();
     }

@@ -207,6 +207,13 @@ test("分组选择支持免密钥接入、保留草稿、手动配置、管理�
   await shot("local");
   await evaluate(`(() => { const field = document.querySelector('[data-model-id]'); field.value = 'qwen3:8b';
     field.dispatchEvent(new Event('input', { bubbles:true })); })()`);
+  await click("[data-model-add]");
+  await visible("[data-model-row]:nth-child(2) [data-model-id]");
+  assert.equal(await evaluate("document.activeElement.matches('[data-model-row]:nth-child(2) [data-model-id]')"), true);
+  await click("[data-model-row]:nth-child(2) [data-model-options-toggle]");
+  await click("[data-model-row]:nth-child(2) [data-model-remove]");
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('[data-model-rows] [data-model-id]'), field => field.value)"), ["qwen3:8b"]);
+  assert.equal(await evaluate("document.activeElement === document.querySelector('[data-model-id]')"), true, "focus returns to the remaining model");
   await click("[data-model-choose]");
   await visible("[data-model-resume]");
   assert.equal(await evaluate("document.activeElement.dataset.modelTemplate"), "ollama");

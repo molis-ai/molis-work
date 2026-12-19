@@ -282,19 +282,22 @@ function renderProviderDetail(provider: ModelProviderRecord, model: ModelSetting
   const name = `<div class="model-field"><label for="model-provider-name">${uiText("workbench.settings-models.name")}</label><input class="mw-input" id="model-provider-name" data-model-name value="${p.escape(provider.display_name)}"></div>`;
   const noKey = `<div class="model-field">${renderSwitch({ label: uiText.text("workbench.settings-models.no-key-needed-local-service"), checked: provider.auth_mode === "none", attrs: { "data-model-no-key": provider.provider_id } })}
     <p class="model-field-note">${uiText("workbench.settings-models.local-service-no-key-only-this-computer")}</p></div>`;
-  const advancedTitle = askFormat ? uiText.text("workbench.settings-models.advanced-manual")
-    : askAddress ? uiText.text("workbench.settings-models.advanced-compatible")
-    : uiText.text("workbench.settings-models.advanced-name-address-api-format-prompt-cache-thinking");
-  const advanced = [
+  const connection = [
     askFormat ? "" : name,
-    template ? noKey : "",
     askAddress ? "" : renderAddressField(provider, p, model.address_from_template === true
       ? uiText.text("workbench.settings-models.filled-template-change-only-proxy-own-deployment") : uiText.text("workbench.settings-models.services-api-address-change-here-when-switch-proxy")),
     askFormat ? "" : renderFormatField(provider, p),
-    renderPromptCacheField(provider, p),
-    renderThinkingField(provider, p),
-    draft ? "" : renderDiagnostics(provider, health, model, p),
+    template || !draft ? noKey : "",
   ].join("");
+  const advanced = `${connection ? `<section class="model-advanced-group">
+      <h3>${uiText("workbench.settings-models.interface-settings")}</h3>${connection}
+    </section>` : ""}
+    <section class="model-advanced-group">
+      <h3>${uiText("workbench.settings-models.model-behavior")}</h3>
+      ${renderPromptCacheField(provider, p)}
+      ${renderThinkingField(provider, p)}
+    </section>
+    ${draft ? "" : renderDiagnostics(provider, health, model, p)}`;
   // Removal undo can restore only what was saved, never a draft key or changes in the live form.
   const restore = draft ? "" : p.escape(JSON.stringify({
     check_connection: false, display_name: provider.display_name, base_url: provider.base_url,
@@ -316,13 +319,13 @@ function renderProviderDetail(provider: ModelProviderRecord, model: ModelSetting
       ${askFormat ? name : ""}
       ${askAddress ? renderAddressField(provider, p, uiText.text("workbench.settings-models.find-base-url-services-documentation-stop-domain-version")) : ""}
       ${askFormat ? renderFormatField(provider, p) : ""}
-      ${template ? "" : noKey}
+      ${askFormat ? noKey : ""}
       ${renderCredentialField(provider, hasCredential, model)}
       ${renderModelList(provider, p, draft)}
-      ${renderCollapsible({ summary: advancedTitle, body: advanced, className: "model-advanced" })}` })}
+      ${renderCollapsible({ summary: uiText.text("workbench.settings-models.advanced"), body: advanced, className: "model-advanced" })}` })}
     <div class="mw-alert mw-alert--warning" role="status" data-model-limited hidden><strong>${uiText("workbench.settings-models.name-says-too-many-requests-out-credit", { name: provider.display_name })}</strong><p></p>${renderButton({ label: uiText.text("workbench.settings-models.check-now"), variant: "secondary", size: "sm", attrs: { "data-model-recheck": "" } })}</div>
     <footer class="model-settings-actions model-save-bar">
-      ${draft ? renderConnectionProgress({ steps: keySteps(provider.auth_mode === "none"), at: 0, state: "running" }, p.readText) : ""}
+      ${draft ? `<div data-model-check-progress hidden>${renderConnectionProgress({ steps: keySteps(provider.auth_mode === "none"), at: 0, state: "running" }, p.readText)}</div>` : ""}
       <div class="model-save-buttons">
       ${renderButton({ variant: "ghost", label: draft ? uiText.text("common.control.cancel") : uiText.text("workbench.settings-models.discard-unsaved-changes"), attrs: { "data-model-discard": "" } })}
       ${renderButton({ label: uiText.text("workbench.settings-models.save-check"), variant: "secondary", attrs: { "data-model-save-check": "" } })}
@@ -497,8 +500,8 @@ function renderCredentialField(provider: ModelProviderRecord, hasCredential: boo
   const keyless = provider.auth_mode === "none";
   const keyField = `<div class="model-field" data-model-key-field${selectedId ? " hidden" : ""}>
       <label for="model-api-key">${replacing ? uiText("workbench.settings-models.new-api-key") : uiText("workbench.settings-models.name-api-key", { name: provider.display_name })}</label>
-      <input class="mw-input" id="model-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" data-model-api-key>
-      <p class="model-field-note">${replacing ? uiText("workbench.settings-models.replacement-key-hint") : uiText("workbench.settings-models.encrypted-computer-never-shown-again-after-saving", { where })}</p>
+      <input class="mw-input" id="model-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" aria-describedby="model-key-tip" data-model-api-key>
+      <p class="model-field-note" id="model-key-tip">${replacing ? uiText("workbench.settings-models.replacement-key-hint") : uiText("workbench.settings-models.encrypted-computer-never-shown-again-after-saving", { where })}</p>
     </div>`;
   if (!usable.length && !missing) return `<div data-model-key-area${keyless ? " hidden" : ""}>${keyField}</div>`;
   return `<div data-model-key-area${keyless ? " hidden" : ""}><div class="model-field"><label for="model-connection">${uiText("workbench.settings-models.which-key")}</label>
@@ -514,18 +517,18 @@ function renderCredentialField(provider: ModelProviderRecord, hasCredential: boo
 function renderModelList(provider: ModelProviderRecord, p: ModelSettingsPrimitives, draft: boolean): string {
   const empty = { model_id: "", enabled: true };
   const models = draft && !provider.models.length ? [empty] : provider.models;
-  const rows = models.length === 0
-    ? `<p class="model-field-hint">${uiText("workbench.settings-models.no-models-added-yet")}</p>`
-    : models.map((model) => renderModelRow(provider.provider_id, model, p, draft)).join("");
+  const rows = models.map((model) => renderModelRow(provider.provider_id, model, p, draft)).join("");
   return `<section class="model-list" aria-label="${uiText("workbench.settings-models.models-2")}">
-    <header class="model-list-head">
-      <h3>${draft ? uiText("workbench.settings-models.model-id") : uiText("workbench.settings-models.models-2")}</h3>
-      <button type="button" class="mw-btn" data-model-fetch="${p.escape(provider.provider_id)}">${p.icon("download")}${uiText("workbench.settings-models.fetch-models")}</button>
-      <button type="button" class="mw-btn" data-model-add="${p.escape(provider.provider_id)}">${p.icon("plus")}${uiText("workbench.settings-models.add-model")}</button>
-    </header>
-    ${renderModelPicker(provider.provider_id, p)}
-    ${draft ? "" : `<p class="model-field-note">${uiText("workbench.settings-models.window-note", { tokens: formatContext(ASSUMED_MODEL_WINDOW_TOKENS) })}</p>`}
-    <div data-model-rows>${rows}</div>
+    <h3>${draft ? uiText("workbench.settings-models.model-id") : uiText("workbench.settings-models.models-2")}</h3>
+    <div class="model-list-body">
+      <div data-model-rows>${rows}</div>
+      <p class="model-field-hint">${uiText("workbench.settings-models.no-models-added-yet")}</p>
+      <div class="model-list-actions">
+        ${renderButton({ variant: "link", icon: "plus", label: uiText.text("workbench.settings-models.add-model"), attrs: { "data-model-add": provider.provider_id } })}
+        ${renderButton({ variant: "link", icon: "download", label: uiText.text("workbench.settings-models.fetch-models"), attrs: { "data-model-fetch": provider.provider_id } })}
+      </div>
+      ${renderModelPicker(provider.provider_id, p)}
+    </div>
     <template data-model-row-template>${renderModelRow(provider.provider_id, empty, p, draft)}</template>
   </section>`;
 }
@@ -548,22 +551,31 @@ function renderModelRow(providerId: string, model: ModelRecord, p: ModelSettings
     <label class="model-row-flag">${uiText("workbench.settings-models.max-window")}<input class="mw-input model-row-number" data-model-window value="${model.context_tokens === undefined ? "" : p.escape(formatContext(model.context_tokens))}" placeholder="${formatContext(ASSUMED_MODEL_WINDOW_TOKENS)}" autocomplete="off" spellcheck="false"></label>
     <label class="model-row-flag">${uiText("workbench.settings-models.max-output")}<input class="mw-input model-row-number" data-model-max-output value="${model.max_output_tokens === undefined ? "" : p.escape(formatContext(model.max_output_tokens))}" placeholder="${uiText("workbench.settings-models.max-output-automatic")}" autocomplete="off" spellcheck="false"></label>
     <label class="model-row-flag">${uiText("workbench.settings-models.compaction-rate")}<input class="mw-input model-row-number" type="number" min="${COMPACT_AT_PERCENT.minimum}" max="${COMPACT_AT_PERCENT.maximum}" step="1" data-model-compact value="${model.compact_at_percent ?? ""}" placeholder="${uiText("workbench.settings-models.compaction-rate-automatic")}">%</label>
-    <span class="model-row-break"></span>
     <label class="model-row-flag">${uiText("workbench.settings-models.image-input")}<select class="mw-select" data-model-vision>
       <option value="">${uiText("workbench.settings-models.vision-unsure")}</option>
       <option value="true"${model.vision === true ? " selected" : ""}>${uiText("workbench.settings-models.can-read-images")}</option>
       <option value="false"${model.vision === false ? " selected" : ""}>${uiText("workbench.settings-models.cannot-read-images")}</option>
     </select></label>
     <label class="model-row-flag" title="${uiText("workbench.settings-models.tick-only-when-model-accepts-reasoning-effort-quick")}"><input type="checkbox" data-model-effort${model.reasoning_effort === true ? " checked" : ""}>${uiText("workbench.settings-models.reasoning-effort")}</label>`;
-  const badges = model.vision === true ? `<span class="model-badge">${uiText("workbench.settings-models.vision")}</span>` : "";
+  const options = uiText.text("workbench.settings-models.model-options");
+  const actions = [
+    renderButton({ variant: "ghost", icon: "link", iconOnly: !draft, label: uiText.text("workbench.settings-models.test-model"),
+      attrs: { "data-model-test": model.model_id, title: uiText.text("workbench.settings-models.test-model") } }),
+    renderButton({ variant: "ghost", icon: "trash", iconOnly: !draft, label: uiText.text("workbench.settings-models.remove-model"),
+      attrs: { "data-model-remove": model.model_id, title: uiText.text("workbench.settings-models.remove-model") } }),
+  ].join("");
   return `<div class="model-row" data-model-row="${p.escape(model.model_id)}" data-model-record="${p.escape(JSON.stringify(model))}">
     <input class="mw-input model-row-id" data-model-id value="${p.escape(model.model_id)}" aria-label="${uiText("workbench.settings-models.model-id")}" placeholder="${uiText("workbench.settings-models.model-id")}">
-    ${badges}
-    <span class="model-row-spacer"></span>
-    ${draft ? renderCollapsible({ summary: uiText.text("workbench.settings-models.model-options"), className: "model-options", body: `${parameters}<p class="model-field-note">${uiText("workbench.settings-models.window-note", { tokens: formatContext(ASSUMED_MODEL_WINDOW_TOKENS) })}</p>` }) : parameters}
-    <button type="button" class="mw-btn" data-model-test="${p.escape(model.model_id)}" aria-label="${uiText("workbench.settings-models.test-model")}">${p.icon("link")}</button>
-    <button type="button" class="mw-btn" data-model-remove="${p.escape(model.model_id)}" aria-label="${uiText("common.control.delete")}">${p.icon("trash")}</button>
+    ${model.vision === true ? `<span class="model-badge">${uiText("workbench.settings-models.vision")}</span>` : ""}
+    ${renderButton({ variant: "ghost", icon: "tune", label: options,
+      attrs: { "data-model-options-toggle": "", "aria-expanded": "false", title: options } })}
+    ${draft ? "" : actions}
     ${renderSwitch({ checked: model.enabled, attrs: { "data-model-enabled": `${providerId}:${model.model_id}`, "aria-label": uiText.text("workbench.settings-models.enable-model") } })}
+    <div class="model-options" hidden>
+      <div class="model-parameters">${parameters}</div>
+      <p class="model-field-note">${uiText("workbench.settings-models.window-note", { tokens: formatContext(ASSUMED_MODEL_WINDOW_TOKENS) })}</p>
+      ${draft ? `<div class="model-row-actions">${actions}</div>` : ""}
+    </div>
   </div>`;
 }
 

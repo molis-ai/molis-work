@@ -104,6 +104,24 @@ test("SLIM-20 K1 author checks and packing report the same notes and preserve th
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
+test("129-6 ④a the CLI packs the pages' stylesheet client.css as written, and refuses an empty or non-UTF-8 one by name", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-work-author-sheet-"));
+  try {
+    writeFileSync(join(directory, "manifest.json"), JSON.stringify({ ...manifest(), entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }] }));
+    writeFileSync(join(directory, "index.mjs"), "export default {};\n");
+    const sheet = "/* the page */\n.notes { color: red; }\n";
+    writeFileSync(join(directory, "client.css"), sheet);
+    const packed = await packPluginProject(directory, join(directory, "bundle.json"));
+    const file = packed.payload.files.find(item => item.path === "client.css");
+    assert.equal(file && Buffer.from(file.content_base64, "base64").toString(), sheet, "packed as written, at its path in the package");
+    for (const [bytes, key] of [[Buffer.alloc(0), "workbench.plugin-cli.error.empty-file"], [Buffer.from([0x2e, 0x61, 0xff, 0x7b, 0x7d]), "workbench.plugin-cli.error.utf-8"]] as const) {
+      writeFileSync(join(directory, "client.css"), bytes);
+      await assert.rejects(packPluginProject(directory, join(directory, "refused-" + key + ".json")), (error: unknown) =>
+        error instanceof ActionError && error.code === "plugin.package_invalid" && error.text_key === key && error.text_args?.file === "client.css");
+    }
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
 test("wire Manifest rejects missing shapes, invalid permissions and incompatible Artifact declarations", () => {
   for (const input of [null, [], { ...manifest(), publisher: null },
     { ...manifest(), capabilities: { provides: [false] } },

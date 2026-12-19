@@ -104,6 +104,23 @@ test("RAC-759 C-10 a frame's page links strictly its own plugin stylesheet (neve
     "a standalone view takes strictly its own sheet");
 });
 
+test("129-6 ④a C-10 a package's page links its own client.css from the address its page names, after the platform's sheets, and no workbench sheet of its id", () => {
+  const id = builtinPluginUuid("coding"), page = `/projects/p1/plugins/${id}`;
+  const style = `http://127.0.0.1:4173${page}/client.css?v=abc&k=def`;
+  for (const surface of [
+    renderPluginFrameSurface({ id, title: id, pluginId: id, installed: { owner: id, page: page + "?frame=workbench" } }),
+    renderPluginFrameSurface({ id, title: id, pluginId: id, packaged: true }),
+  ]) {
+    assert.ok(!surface.includes('"module":true'), "its page code is its package's, not a workbench bundle");
+    const doc = frameDocumentFor(surface, id, [], style);
+    assert.deepEqual(frameSheets(doc), [], "no sheet of the same id from the workbench's assets");
+    const own = doc.indexOf(`<link rel="stylesheet" crossorigin="anonymous" href="${style.replaceAll("&", "&amp;")}">`);
+    assert.ok(own > doc.indexOf("/assets/molis-work-plugin-base.css"), "its own sheet, linked as CORS after the platform's");
+  }
+  const bare = frameDocumentFor(renderPluginFrameSurface({ id, title: id, pluginId: id, packaged: true }), id);
+  assert.ok(!bare.includes('crossorigin="anonymous"'), "a package without a stylesheet links none");
+});
+
 const serve = (assets: ReturnType<typeof createLocalWebAssets>, pathname: string): Promise<{ status: number; type: string; body: string }> => new Promise((resolve, reject) => {
   const server = createServer((request, response) => { if (!assets.serveWorkbenchAsset(request, response, pathname)) { response.statusCode = 404; response.end(); } });
   server.listen(0, "127.0.0.1", () => {

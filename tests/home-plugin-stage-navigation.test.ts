@@ -74,8 +74,10 @@ const groupOf = (html: string, pluginId: string) => new RegExp(`data-plugin-tile
 const directoryEntry = (html: string, pluginId: string) => (JSON.parse(/<script type="application\/json" data-plugin-directory>(.*?)<\/script>/su.exec(html)?.[1] ?? "[]") as { id: string; icon: string }[])
   .find(entry => entry.id === pluginId);
 const surfaceOf = (entry: string) => /data-work-surface-open="([^"]+)"/u.exec(entry)?.[1];
+/** The stages framed from this file's packages: since 129-6 ④a every plugin's stage is framed from its package, the project's preinstalled members' too. */
 const stagesOf = (html: string) => [...html.matchAll(/<section class="desktop-work-surface plugin-stage-shell" data-work-surface="([^"]+)"[^>]* data-installed-plugin="([^"]+)" data-plugin-page-source="([^"]+)"[^>]* data-deferred-surface hidden>/gu)]
-  .map(match => ({ surface: match[1]!, plugin_id: match[2]!, source: match[3]!.replaceAll("&amp;", "&") }));
+  .map(match => ({ surface: match[1]!, plugin_id: match[2]!, source: match[3]!.replaceAll("&amp;", "&") }))
+  .filter(stage => stage.plugin_id === PACKAGE_PLUGIN_ID || stage.plugin_id === SECOND_PLUGIN_ID);
 /** A stage frames the page of the exact installation that drew it (SCS-11): the project's. */
 const assertStageSource = (source: string, page: string) => {
   const url = new URL(source, "http://local");

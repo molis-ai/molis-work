@@ -16,12 +16,12 @@ const frame = browserModule("plugin-frame/document", {
 });
 
 /** Pass the actual carrier through the same page reader and srcdoc assembly as the browser. */
-export function frameDocumentFor(surface: string, bundle: string, styleFeatures: readonly string[] = []): string {
+export function frameDocumentFor(surface: string, bundle: string, styleFeatures: readonly string[] = [], style?: string): string {
   const scripts = new Map([...surface.matchAll(/<script type="application\/json" (data-[a-z-]+)>(.*?)<\/script>/gs)]
     .map(match => [`:scope > script[${match[1]}]`, { textContent: match[2] }]));
   const root = {
     dataset: { pluginSlot: /data-plugin-slot="([^"]+)"/.exec(surface)?.[1] ?? "workbench.main" },
     querySelector: (selector: string) => scripts.get(selector),
   };
-  return frame.frameDocument(root, { id: bundle, bundle, styleFeatures }, "challenge", undefined, undefined, frame.framePage(root));
+  return frame.frameDocument(root, { id: bundle, bundle, styleFeatures }, "challenge", undefined, undefined, frame.framePage(root), style);
 }

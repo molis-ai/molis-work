@@ -54,19 +54,29 @@ async function page(prefix, surface, record) {
   const initial = JSON.parse(body.match(/data-plugin-initial>(.*?)<\/script>/s)[1]);
   const bundle = body.match(/data-plugin-client="([^"]+)"/)[1];
   const style = "/assets/molis-work-plugin-base.css";
+  // The frame links the platform's feature sheets by name; the plugin's own sheet is its package's, which its page names (`page.style`).
   for (const sheet of initial.styles) {
-    assert.equal(sheet, id);
+    assert.ok(sheet.startsWith("feature-"), sheet);
     assert.equal((await request("/assets/molis-work-plugins/" + sheet + ".css")).status, 200);
   }
   const script = "/assets/molis-work-plugins/" + bundle + ".js";
   const session = html.match(/name="molis-work-page-session" content="([^"]+)"/)?.[1];
   const cookie = shell.headers.getSetCookie().find(row => row.startsWith("molis-work-web-"))?.split(";")[0];
   const projection = source && await fetch(origin + source, { headers: { accept: "application/json", cookie, "x-molis-work-page-session": session } });
-  const client = projection ? (await projection.json()).page.client : script;
+  const projected = projection ? (await projection.json()).page : null;
+  const client = projected ? projected.client : script;
   const module = await fetch(origin + client, { headers: { origin: "null", "sec-fetch-dest": "script" } });
   assert.equal(module.headers.get("access-control-allow-origin"), "null");
   assert.match(module.headers.get("content-type"), /javascript/);
   await module.arrayBuffer();
+  // The frame links its own sheet as CORS, so it arrives from the opaque frame with `Origin: null` as a style load.
+  const sheet = projected?.style && await fetch(origin + projected.style, { headers: { origin: "null", "sec-fetch-dest": "style" } });
+  if (sheet) {
+    assert.equal(sheet.headers.get("access-control-allow-origin"), "null");
+    assert.match(sheet.headers.get("content-type"), /^text\/css/);
+    assert.equal(sheet.headers.get("x-content-type-options"), "nosniff");
+    await sheet.arrayBuffer();
+  }
   const address = path => {
     const url = new URL(path, origin);
     if (url.searchParams.has("installation")) {
@@ -85,6 +95,7 @@ async function page(prefix, surface, record) {
     frame: source ? [address(source), frame.status, projection.status] : null,
     style: [style, (await request(style)).status],
     client: [address(client), module.status],
+    sheet: sheet ? [address(projected.style), sheet.status] : null,
     query: initial.query,
   };
 }

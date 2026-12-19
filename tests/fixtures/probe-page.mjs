@@ -16,10 +16,12 @@ export async function exercisePage(home, project, id, create, disable, server) {
       on: browser.on.bind(browser), evaluate: expression => page.evaluate(expression) };
     const assets = "/assets/molis-work-plugins/" + id;
     const clients = [assets + ".js", new URL(project).pathname + "/plugins/" + id + "/client.mjs"];
+    // The page's own stylesheet is its package's, at the same keyed route as its script (129-6 ④a).
+    const sheet = new URL(project).pathname + "/plugins/" + id + "/client.css";
     const requests = [];
     const observe = request => {
       const path = new URL(request.url, project).pathname;
-      if (clients.includes(path) || path === assets + ".css") requests.push(path);
+      if (clients.includes(path) || path === assets + ".css" || path === sheet) requests.push(path);
     };
     server.on("request", observe);
     cleanups.push(() => server.off("request", observe));
@@ -35,6 +37,8 @@ export async function exercisePage(home, project, id, create, disable, server) {
     await page.click(entry);
     await stage.waitFor(rows + ".length === 1");
     assert.ok(requests.some(path => clients.includes(path)), "opening the plugin loads its client");
+    assert.ok(requests.includes(sheet), "opening the plugin links its own stylesheet from its package");
+    assert.ok(!requests.includes(assets + ".css"), "and not a sheet of the same id from the workbench's assets");
     assert.deepEqual(await stage.evaluate(rows), ["<b>Notebook</b>"]);
     // The shell consumes openPlugin. Wait for this document's load, not a persistent query string.
     await page.command("Page.enable");
@@ -55,6 +59,8 @@ export async function exercisePage(home, project, id, create, disable, server) {
     await aside.waitFor(rows + ".length === 2");
     for (const frame of [stage, aside]) {
       assert.equal(await frame.evaluate("!!document.querySelector('link[href$=\"/molis-work-plugin-base.css\"]')?.sheet"), true);
+      // The frame's policy and the route let its own sheet in, and it applies: the probe's one rule (`src/styles.ts`).
+      assert.equal(await frame.evaluate("getComputedStyle(document.querySelector('.probe-notes')).paddingInlineStart"), "20px");
       assert.equal(await frame.evaluate("(() => { try { return parent.document.title; } catch (error) { return error.name; } })()"), "SecurityError");
     }
     const side = await aside.evaluate(rows);

@@ -21,15 +21,11 @@ const id = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
 const service = { owner: id, cursor: { source: "notebook", account: true, connection: null, credential: null }, title: "notes",
   document: "/document", mail: "/mail?days=7", page: "Note/more" };
 const kept = ["kept probe note"];
-const assets = "/assets/molis-work-plugins/";
 const page = "/projects/:project/plugins/" + id;
 const unavailable = (reason: string) => ({ code: "plugin.export_unavailable", reason });
 
 // Each entry names the step that removes it. A changed, new or resolved difference fails the same comparison.
 const KNOWN_DIFFERENCES = {
-  // 129-6 owns the different locations of built assets and installation-pinned packages.
-  frame: { shipped: null, installed: [page + "?frame=workbench&installation=project", 200, 200] },
-  client: { shipped: [assets + id + ".js", 200], installed: [page + "/client.mjs?v=digest&k=key", 200] },
   // Turning a shipped plugin on again after the settings door took it off leaves it uninstalled: one-click reinstall is 129-6 ⑤b.
   reinstalled: { shipped: { status: 404, code: "actions.missing", state: "uninstalled" },
     installed: { status: 200, notes: kept, state: "running" } }, // 4.x
@@ -53,6 +49,9 @@ function checkLifecycle(walk: Walk, manifest: PluginManifest) {
     enabled: 200, accountRead: { first: { title: "/first" }, second: { title: "/second" } }, service, serviceAgain: service, installation, discovered, stage: "/projects/:project/?openSurface=" + id, views: ["navigator", "stage", "side"],
     side: ["/projects/:project/side/" + id + "/aside", 200], label: "探针笔记",
     style: ["/assets/molis-work-plugin-base.css", 200], query: true,
+    // One page path (129-6 ④a): the page, its script and its stylesheet from the package the installation runs, at keyed addresses.
+    frame: [page + "?frame=workbench&installation=project", 200, 200], client: [page + "/client.mjs?v=digest&k=key", 200],
+    sheet: [page + "/client.css?v=digest&k=key", 200],
     locales: { zh: "探针笔记", en: "Probe notes", ja: "テスト用ノート" },
     settings_listed: { personal: false, project: true, page: 200 },
     settings: [{ source: "provider_default", value: "Notes" }, { source: "personal", value: "Mine" },

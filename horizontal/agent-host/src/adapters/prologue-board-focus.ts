@@ -2,13 +2,14 @@ import { createHash } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentBoardTask, AgentBoardTaskState, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
-import { BOARD_FOCUS } from "../coordination-prompts.js";
+import { BOARD_FOCUS, BOARD_FOCUS_READ } from "../coordination-prompts.js";
 
 /**
- * The task board as a round starts on it (62-4B-1f): read once, frozen for the round, and put at the tail of its dynamic system
- * part. The same board gives the same bytes: only what a task is and where it stands is kept, never the board's version, a
- * task's generation, its times or the ids of the rounds, sessions, commands and checkpoints doing it. Finished tasks fold into
- * one count, so a step finishing elsewhere changes that count and nothing else.
+ * The task board as a round starts on it (62-4B-1f): read once, frozen for the round, and given as one of its opening materials,
+ * never in the system part, since task titles reach the model only as fenced data (S-13). The same board gives the same bytes:
+ * only what a task is and where it stands is kept, never the board's version, a task's generation, its times or the ids of the
+ * rounds, sessions, commands and checkpoints doing it. Finished tasks fold into one count, so a step finishing elsewhere changes
+ * that count and nothing else.
  */
 export interface BoardFocusTask {
   readonly id: string;
@@ -56,10 +57,12 @@ export function boardFocus(view: Pick<AgentConversationBoardView, "tasks">, node
 }
 
 /**
- * The snapshot as the model reads it: the registered note, then the board as fenced data. The fence is named by the digest of
- * the board's own JSON, so the same board gives the same bytes, and no title can close the fence early.
+ * The snapshot as the model reads it: the registered note, then the board as fenced data. The note points to board-read only for
+ * a round that holds it (`boardRead`). The fence is named by the digest of the board's own JSON, so the same board gives the same
+ * bytes, and no title can close the fence early.
  */
-export function boardFocusText(focus: BoardFocus): string {
+export function boardFocusText(focus: BoardFocus, boardRead: boolean): string {
   const json = JSON.stringify(focus);
-  return composePrompt(BOARD_FOCUS.body, fencedMaterials(focus, "BOARD_" + createHash("sha256").update(json).digest("hex")));
+  return composePrompt(BOARD_FOCUS.body, ...(boardRead ? [BOARD_FOCUS_READ.body] : []),
+    fencedMaterials(focus, "BOARD_" + createHash("sha256").update(json).digest("hex")));
 }

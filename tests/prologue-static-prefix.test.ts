@@ -1,13 +1,15 @@
 import { resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { COORDINATION_PROMPTS, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentRunView, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { roundSourceTexts } from "./fixtures/round-parts.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -58,18 +60,32 @@ test("decision 92 ⑤: two rounds of one session send the same cached static sys
   }
 });
 
+type ModelRequest = { system: SystemBlock[]; messages: unknown[]; tools?: unknown };
+
+const promptBody = (id: string) => COORDINATION_PROMPTS.find(prompt => prompt.prompt_id === id)!.body;
+
+/** The board snapshots among a request's materials: each from its registered note to the fence closing the board's one JSON line. */
+function snapshots(request: ModelRequest): string[] {
+  return roundSourceTexts(JSON.stringify(request)).flatMap(text => {
+    if (!text.startsWith(promptBody("board.focus"))) return [];
+    const lines = text.split("\n"), begin = lines.findIndex(line => line.startsWith("BEGIN_BOARD_"));
+    assert.ok(begin > 0, "the board is fenced after its note");
+    assert.equal(lines.at(-1), "END_" + lines[begin]!.slice("BEGIN_".length), "the fence closes the material, right after the board's one JSON line");
+    assert.equal(begin + 3, lines.length);
+    return [text];
+  });
+}
+
 /**
- * 62-4B-1f: the task board as a round starts on it is frozen into that round's dynamic tail, right after the plan's own words and
- * before the reply language. It never reaches the cached static part, which stays byte for byte the same (its project guidance at
- * the same place, the runtime's `prefixHash` the same), and within one round every model call sees the same snapshot, a task
- * added to the board mid-round included. An empty board gives no snapshot at all.
+ * Two rounds of one session, a planner on the conversation's board holding `tools`: round one plans two tasks on an empty board,
+ * round two adds a third while it runs. Each round is told its own reply language. Real Prologue SDK, real adapter, only the model
+ * stood in for; every model request and the static prefix the runtime reported for each come back.
  */
-test("62-4B-1f: the board as a round starts on it rides that round's dynamic tail and stays fixed for the round; the cached static part and its guidance do not move", { timeout: 30_000 }, async t => {
+async function boardRounds(t: TestContext, tools: readonly string[]) {
   const home = await mkdtemp(join(tmpdir(), "board-focus-prefix-"));
-  const requests: Array<{ system: SystemBlock[] }> = [], prefixes: string[] = [];
+  const requests: ModelRequest[] = [], prefixes: string[] = [];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
-    // Round one plans two tasks on an empty board; round two adds a third while it runs.
     if (requests.length === 1) return cogniaScriptedResponse({ name: "board-plan", input: { nodes: [
       { id: "draft", title: "Draft the note", dependsOn: [] }, { id: "review", title: "Review the note", dependsOn: ["draft"] }] } });
     if (requests.length === 3) return cogniaScriptedResponse({ name: "board-plan", input: { nodes: [{ id: "publish", title: "Publish the note", dependsOn: ["review"] }] } });
@@ -83,7 +99,7 @@ test("62-4B-1f: the board as a round starts on it rides that round's dynamic tai
   const session = await adapter.createSession({ ...owner, title: "Focus" });
   const guidance = "Project guidance: notes stay under one page.";
   const round = async (task: string, reply: string): Promise<AgentRunView> => {
-    const role: NonNullable<AgentStartRequest["role"]> = { role_id: "planner", execution: "read-only", host_tools: ["read-file", "board-plan"], prompts: [
+    const role: NonNullable<AgentStartRequest["role"]> = { role_id: "planner", execution: "read-only", host_tools: [...tools], prompts: [
       resolvedPrompt("base", "You plan the work on the conversation's board.", { layer: "base" }),
       resolvedPrompt("guidance", guidance, { layer: "project" }),
       { ...resolvedPrompt("reply-language", reply), position: "round_tail" }] };
@@ -98,32 +114,56 @@ test("62-4B-1f: the board as a round starts on it rides that round's dynamic tai
   assert.equal((await round("Plan the note", english)).phase, "completed");
   assert.equal((await round("Go on with the note", japanese)).phase, "completed");
   assert.equal(requests.length, 4, "two model calls per round");
+  for (const deadline = Date.now() + 5_000; prefixes.length < requests.length && Date.now() < deadline;) await new Promise(resolve => setTimeout(resolve, 20));
+  return { requests, prefixes, guidance, english, japanese };
+}
 
-  const systems = requests.map(request => request.system);
-  const focus = COORDINATION_PROMPTS.find(prompt => prompt.prompt_id === "board.focus")!;
-  for (const system of systems) {
-    assert.equal(system.length, 2, "a cached static part and an uncached dynamic part");
-    assert.deepEqual(system[0], systems[0]![0], "the static part is byte for byte the same in every call of both rounds");
-    assert.ok(!system[0]!.text.includes("BEGIN_BOARD_") && !system[0]!.text.includes(focus.body), "no board in the static part");
+/**
+ * 62-4B-1f: the task board as a round starts on it reaches the model as fenced material in that round's opening messages, never in
+ * the system part (S-13: a task's title is data). Both system parts stay as they were: the cached static part byte for byte the
+ * same (its project guidance at the same place, the runtime's `prefixHash` the same), the dynamic part moved by neither the board
+ * nor a mid-round board-plan. Within one round every model call reads the same snapshot, a task added mid-round included. An empty
+ * board gives no snapshot at all.
+ */
+test("62-4B-1f: the board as a round starts on it is fenced opening material, fixed for the round; neither system part moves", { timeout: 30_000 }, async t => {
+  const { requests, prefixes, guidance, english, japanese } = await boardRounds(t, ["read-file", "board-plan"]);
+  const systems = requests.map(request => request.system), note = promptBody("board.focus");
+  for (const request of requests) {
+    assert.equal(request.system.length, 2, "a cached static part and an uncached dynamic part");
+    assert.deepEqual(request.system[0], systems[0]![0], "the static part is byte for byte the same in every call of both rounds");
+    for (const text of [request.system[0]!.text, request.system[1]!.text, JSON.stringify(request.tools ?? [])])
+      assert.ok(!text.includes("BEGIN_BOARD_") && !text.includes(note) && !text.includes("Draft the note"), "no board, note or title in the system part or the tools");
   }
   assert.ok(systems[0]![0]!.text.includes(guidance), "the project's guidance is in the static part, at one place in every call");
-  for (const deadline = Date.now() + 5_000; prefixes.length < requests.length && Date.now() < deadline;) await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(prefixes.length, requests.length, "the runtime reported each call's static prefix");
   assert.equal(new Set(prefixes).size, 1, "and it is the same prefix every time");
 
-  // Round one started on an empty board: no snapshot, even after it planned two tasks.
+  // Round one starts on an empty board, round two on two planned tasks, and each plans more while it runs: the dynamic part changes
+  // with the round's reply language alone.
   assert.equal(systems[1]![1]!.text, systems[0]![1]!.text, "a round's dynamic part does not change while it runs");
-  assert.ok(!systems[0]![1]!.text.includes("BEGIN_BOARD_") && !systems[0]![1]!.text.includes(focus.body), "an empty board gives no snapshot");
+  assert.equal(systems[3]![1]!.text, systems[2]![1]!.text, "a mid-round board-plan included");
+  assert.ok(systems[0]![1]!.text.endsWith(english) && systems[2]![1]!.text.endsWith(japanese), "the round's own reply language still closes the dynamic part");
+  assert.equal(systems[2]![1]!.text.slice(0, -japanese.length), systems[0]![1]!.text.slice(0, -english.length), "the board moves nothing else in it");
 
+  assert.deepEqual([snapshots(requests[0]!), snapshots(requests[1]!)], [[], []], "an empty board gives no snapshot, even after the round planned two tasks");
   // Round two started on the two planned tasks; the third, added while it ran, stays out of its snapshot.
-  const [opening, later] = [systems[2]![1]!.text, systems[3]![1]!.text];
-  assert.equal(later, opening, "the snapshot is the same bytes in every call of the round, after a mid-round board-plan too");
-  const fence = opening.split("\n"), begin = fence.findIndex(line => line.startsWith("BEGIN_BOARD_"));
-  assert.ok(begin > 0 && opening.includes(focus.body), "the snapshot is the registered note and the board as fenced data");
-  assert.equal(fence[begin + 2], "END_" + fence[begin]!.slice("BEGIN_".length), "the fence closes right after the board's one JSON line");
-  const board = JSON.parse(fence[begin + 1]!) as { tasks: Array<{ id: string; title: string; after?: string[] }> };
+  const [opening, later] = [snapshots(requests[2]!), snapshots(requests[3]!)];
+  assert.equal(opening.length, 1, "the snapshot is in the round's opening messages once");
+  assert.deepEqual(later, opening, "the same bytes in every call of the round, after a mid-round board-plan too");
+  for (const request of requests.slice(2)) assert.equal(JSON.stringify(request.messages).split("BEGIN_BOARD_").length, 2, "one board fence in each call's messages");
+  const lines = opening[0]!.split("\n"), begin = lines.findIndex(line => line.startsWith("BEGIN_BOARD_"));
+  assert.equal(lines[begin - 1], UNTRUSTED_MATERIALS_NOTICE, "the board is fenced as untrusted material");
+  const board = JSON.parse(lines[begin + 1]!) as { tasks: Array<{ id: string; title: string; after?: string[] }> };
   assert.deepEqual(board.tasks.map(task => task.title), ["Draft the note", "Review the note"]);
   assert.deepEqual(board.tasks[1]!.after, [board.tasks[0]!.id]);
-  assert.ok(opening.endsWith(japanese), "the round's own reply language still closes the dynamic part");
-  assert.ok(opening.indexOf(focus.body) < opening.indexOf(japanese));
+  assert.ok(!opening[0]!.includes("board-read"), "a round without board-read is pointed to no tool");
+});
+
+test("62-4B-1f: a round holding board-read is pointed to it for the finished tasks, in the same fixed snapshot", { timeout: 30_000 }, async t => {
+  const { requests } = await boardRounds(t, ["read-file", "board-plan", "board-read"]);
+  const [opening, later] = [snapshots(requests[2]!), snapshots(requests[3]!)];
+  assert.equal(opening.length, 1, "the snapshot is in the round's opening messages once");
+  assert.deepEqual(later, opening, "the same bytes in every call of the round");
+  assert.ok(opening[0]!.includes(promptBody("board.focus.read")), "the note points to board-read");
+  for (const request of requests) assert.ok(!JSON.stringify(request.system).includes(promptBody("board.focus.read")), "and not from the system part");
 });

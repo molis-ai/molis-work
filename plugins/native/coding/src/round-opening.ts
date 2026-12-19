@@ -22,6 +22,17 @@ function continuedOriginal(body: Record<string, unknown>, sessionId: string | nu
 }
 
 /**
+ * `resume: "from-stop"`: the round goes on from where `continued_from` stopped. Its task is that round's own; what that round
+ * did is the Agent Host's to state, from its own records, when the round starts (agent-host continuation-facts.ts).
+ */
+function resumesFromStop(body: Record<string, unknown>, continued: boolean): boolean {
+  if (body.resume === undefined) return false;
+  if (body.resume !== "from-stop" || !continued || body.task !== undefined || body.material_notice_offsets !== undefined
+    || body.rerun_check !== undefined || body.reask !== undefined) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
+  return true;
+}
+
+/**
  * The person's original, this round's opening, and the text a person sees can all be different.
  * A skill change repeats the opening before fresh mentions, skills and history are attached. It never
  * authorizes repeating a confirmed plan, an assignment, a consumed answer or a separate handover.
@@ -31,6 +42,7 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
   const continued_from = continuedOriginal(body, record.runtime_session_id);
   const check = !!continued_from && body.rerun_check !== undefined;
   const repeat = body.repeat_run_id !== undefined;
+  const fromStop = resumesFromStop(body, !!continued_from);
   const priorId = repeat ? body.repeat_run_id : body.resumes ? body.origin_run_id : undefined;
   const prior = continued_from ?? (priorId !== undefined && record.runtime_session_id
     ? { session_id: record.runtime_session_id, run_id: text(priorId, "coding.field.continued-run") } : undefined);
@@ -45,6 +57,10 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
     throw codingErrors.invalid("Cannot replay the original round", { key: "coding.turn.redo-unavailable" });
   const previous = stored ? roundTaskText({ round: stored }) : source ? roundTaskText(source) : undefined;
   if (repeat && !previous?.text) throw codingErrors.invalid("Original round request is missing", { key: "coding.turn.request-unavailable" });
+  if (fromStop && !previous?.text.trim()) throw codingErrors.invalid("Original task is missing", { key: "coding.server.continue-missing-task" });
+  // Repeating a round that went on from a stop goes on from that same stop again: the Host states that round's record afresh.
+  const resumedFrom = fromStop ? continued_from : repeat && stored?.replay?.resume_from && record.runtime_session_id
+    ? { session_id: record.runtime_session_id, run_id: stored.replay.resume_from } : undefined;
 
   // Session selections are current. A one-time pick cannot be re-granted by a run id, or silently omitted.
   const saved = savedMaterials(context, record.session_id);
@@ -65,6 +81,7 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
         operation: "rerun_checks", run: continued_from, call_id: activity.call_id, tool: activity.name, target_summary: activity.target,
       })
     : repeat ? stored?.replay?.opening ?? previous!
+    : fromStop ? previous!
     : body.reask !== undefined ? { text: QUESTION_REASK.task }
     : { text: filled(body.task, "coding.field.task", body.command_prompt === true || body.material_notice_offsets !== undefined), ...noticeFields(body.material_notice_offsets) };
   // A reask is a single operation. A later answer or wake takes up the session, not the old reask event or its draft.
@@ -83,6 +100,7 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
     ...(opening !== origin ? { opening } : {}),
     ...(reask ? { reask: reask.reference } : {}),
     ...(rerun ? { rerun_check: true } : {}),
+    ...(resumedFrom ? { resume_from: resumedFrom.run_id } : {}),
     ...(image_materials.length ? { images: image_materials } : {}),
     ...(temporary.length ? { required_materials: temporary } : {}),
     ...(planned || body.intent === "parallel" || body.executor_material !== undefined || body.resume_answer !== undefined ? { unavailable: true } : {}),
@@ -93,5 +111,5 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
     ...(line ? { continues: { line } } : {}),
     ...(resumes === "wait" || resumes === "parked_question_answered" ? { resumes } : {}) };
   const savedOrigin = reask || eventOnly ? {} : { origin_task: origin.text, ...(origin.material_notice_offsets ? { origin_material_notice_offsets: origin.material_notice_offsets } : {}) };
-  return { opening, continued_from, receipt, savedOrigin, reask, image_materials, selectedMaterials };
+  return { opening, continued_from: continued_from ?? resumedFrom, resume: resumedFrom ? "from-stop" as const : undefined, receipt, savedOrigin, reask, image_materials, selectedMaterials };
 }

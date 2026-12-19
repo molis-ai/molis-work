@@ -1,7 +1,8 @@
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { TASKBOARD_PROMPT } from "./taskboard-prompt.js";
 import { ROLE_SKILLS_PROMPT, assembledSkills, roleSkillsMaterial } from "./role-skills.js";
-import { CHARACTER_IMPORT, modelPersona, PARKED_ANSWER, REASK_QUESTION, SKILL_BINDINGS } from "./run-prompts.js";
+import { CHARACTER_IMPORT, modelPersona, PARKED_ANSWER, REASK_QUESTION, SKILL_BINDINGS, STOPPED_ROUND } from "./run-prompts.js";
+import { stoppedRoundMaterial } from "./continuation-facts.js";
 import { randomUUID } from "node:crypto";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -514,6 +515,9 @@ export class AgentHost implements AgentHostApi {
     if (request.execution_plan && STEP_TOOLS.some(tool => !characterTools.includes(tool))) {
       throw agentErrors.role_execution_exceeded("Character does not allow plan reporting", { key: "workbench.agent-host.error.plan-tools" });
     }
+    // A round going on from where an earlier one stopped is given the Host's own record of that round (continuation-facts.ts).
+    if (request.resume === "from-stop") resolvedTextMaterials.push(await stoppedRoundMaterial({ adapter, reviews: this.reviews, manifest: authority.manifest },
+      request, session, characterTools.includes(SUBMIT_RESULT_TOOL) && Boolean(role.result_schema)));
     // A round without a plan of its own keeps the board tools its role grants: it reads the project's board, and reads and
     // reports on steps handed to its session, even ones handed while it runs. The Host's board hook allows nothing else.
 
@@ -583,6 +587,7 @@ export class AgentHost implements AgentHostApi {
     if (character?.import_snapshot && !instructions.includes(CHARACTER_IMPORT)) instructions.push(CHARACTER_IMPORT);
     if (request.reask) instructions.push(REASK_QUESTION);
     if (request.resume_answer && !instructions.includes(PARKED_ANSWER)) instructions.push(PARKED_ANSWER);
+    if (request.resume === "from-stop") instructions.push(STOPPED_ROUND);
     if (!instructions.includes(SKILL_BINDINGS) && (bindings.length
       || roleSkills.some(entry => entry.resources.length > 0 || entry.connector_categories.length > 0)
       || actions?.tools.some(view =>

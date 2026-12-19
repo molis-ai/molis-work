@@ -13098,6 +13098,7 @@
     "workbench.sessions.error.search-unsupported": "このツールではセッションの内容を検索できません。",
     "workbench.sessions.error.too-many-groups": "分類の提案を受けるフォルダグループは、一度に {limit} 件まで選べます。",
     "common.question.reask-draft": "未送信の回答下書き",
+    "common.material.stopped-round": "前のターンが止まった時点の記録",
     "workbench.cli.install-next-memory": "新しい Home では、記憶を保存する前に確認します。",
     "workbench.cli.install-next": "Molis Work をインストールしました。プロジェクトの作成や外部ツールの設定、プロジェクトファイルの変更は行っていません。ツールの接続、プロジェクトの設定、常駐サービスのインストールは別途行ってください。Codex または Claude Code の接続後は、新しいセッションを開いて MCP とスキルを読み込み、「Molis Work で続けて」と伝えてください。セッションとフォルダの関連付けに従って再開し、候補が複数ある場合は選択を求めます。",
     "workbench.cli.install-next-service": "常駐サービスを有効にしている場合は、まず service status を実行してください。needs_repair の場合は service_install_command を実行します。running または unhealthy で再読み込みだけが必要な場合のみ service_restart_command を実行します。インストーラーは不明なプロセスを終了しません。",

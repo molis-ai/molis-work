@@ -1,4 +1,3 @@
-import { requestData } from "./coding-request-data.js";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
@@ -460,12 +459,10 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
   assert.match(digest, /未完成计划步骤：「未知结果叶步」（needs-reconciliation）/);
   assert.doesNotMatch(digest, /父分组/, "digest excludes parent container steps");
 
-  const cont = codingContinuation({ number: 1, run: sampleRun, reviews: [], commands: [] });
-  assert.ok(cont, "stopped run produces continuation");
-  const resumedSteps = requestData(cont.task, "continuation").steps.items as Array<{ id: string; state: string; title: string }>;
-  assert.deepEqual(resumedSteps.find(step => step.id === "step-2"), { id: "step-2", title: "未知结果叶步", state: "unknown" });
-  assert.ok(!resumedSteps.some(step => step.id === "epic-1"), "continuation excludes parent container steps");
-  assert.deepEqual(resumedSteps.find(step => step.id === "step-3"), { id: "step-3", title: "用户跳过步", state: "cancelled" });
+  // The steps a stopped round left are the Host's record of it now (tests/agent-continuation-facts.test.ts); Coding offers to go on the same way.
+  const cont = codingContinuation({ number: 1, run: sampleRun });
+  assert.equal(cont.intent, "edit", "stopped run produces continuation");
+  assert.deepEqual(Object.keys(cont).sort(), ["intent", "line"]);
 
   // CodingRecordedMaterial (material_id = kind:id@rev, material_ref = undefined) pins both inline and overflow subjects.
   const knowledgeReadRef = { provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: knowledgeActions.read.capability_id };

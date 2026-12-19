@@ -1,4 +1,4 @@
-import type { AgentFrozenSkill } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { STOPPED_ROUND_MATERIAL_PREFIX, type AgentFrozenSkill } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -18,6 +18,7 @@ export function materialLabel(item: { material_id: string; title?: string }): st
   }
   if (item.material_id.startsWith("coding-earlier-words-")) return t.text("coding.material.earlier-words");
   if (item.material_id.startsWith("reask-")) return t.text("common.question.reask-draft");
+  if (item.material_id.startsWith(STOPPED_ROUND_MATERIAL_PREFIX)) return t.text("common.material.stopped-round");
   if (item.material_id === knowledgeCatalogId) return t.text("coding.material.knowledge-catalog");
   return item.title;
 }

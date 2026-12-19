@@ -1,10 +1,8 @@
 import { forgetAutomationOffers, forgetAutomationPreferences } from "./automation-recommender/index.js";
-import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
+import { installedPluginDeclarations, shippedDeclaration } from "./effective-plugin-manifests.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { forgetPartitionPlatformRecords } from "./partition-platform-services.js";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
-import type { ProjectDataDeclaration } from "@molis-ai/molis-work-contracts/modules/projects";
-import { artifactsProjectData } from "@molis-ai/molis-work-module-artifacts";
 import { existsSync } from "node:fs";
 import { rm, rmdir } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -83,10 +81,9 @@ function searchOwnerWithoutService(home: string): ProjectDeletedOwner {
 /**
  * The owners of a project's data in the Home that are plain files, as the packages that keep them declare it. A built-in plugin's
  * own library (`databases.partition`) lives in the project's directory and goes with it, running no code of the plugin's. These come
- * from the catalog without the Host naming the plugin. The modules that are no plugin and keep plain files (the 成果库's originals)
- * export a declaration of what they keep (`ProjectDataDeclaration`), and the Host names them here; their rows in the Home's
- * blocks go by their own `forgetProject` in `HOME_DATABASE_TABLES`. They run in the order the declarations
- * ask (`order`, then catalog order), which is the order the confirmation dialog lists them in.
+ * from the catalog without the Host naming the plugin. Their rows in the Home's blocks go by their own `forgetProject` in
+ * `HOME_DATABASE_TABLES` (the 成果库's bodies and big originals are assets, which `asset_blobs` forgets with the project). They run in the
+ * order the declarations ask (`order`, then catalog order), which is the order the confirmation dialog lists them in.
  */
 type DeclaredOwner = ProjectDeletedOwner & { order?: number };
 
@@ -112,7 +109,7 @@ export function declaredProjectOwners(home: string): ProjectDeletedOwner[] {
       // A partition's own library (U2): its file and journals live inside the project directory, so deletion removes them (and lists the
       // plugin in confirmation), while a demo rebuild replaces the project directory atomically from staging (`resetDemoProject`) and must
       // not wipe the newly seeded libraries just promoted into place.
-      const text = entry.source === "builtin"
+      const text = shippedDeclaration(entry)
         ? registeredBuiltinText(manifest)
         : entry.record ? packages.installedDeclaration(entry.record)?.localePacks ?? null : null;
       return [{ id: manifest.plugin_uuid, order: partition.deletion?.order, survivesRebuild: true,
@@ -124,8 +121,6 @@ export function declaredProjectOwners(home: string): ProjectDeletedOwner[] {
           for (const directory of [dirname(file), root]) if (!await removeIfEmpty(directory)) break;
         } }];
     }),
-    // The 成果库's originals, kept by the module that writes them (the receipt's id is the one the plugin's entry gave it).
-    ownerOf(home, "artifacts", artifactsProjectData),
   ];
   return declared.map((item, position) => ({ ...item, position }))
     .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || a.position - b.position)
@@ -141,11 +136,6 @@ function homeBlockProjectOwners(home: string, block: HomeBlock, overridden: Read
     tables.block === block && tables.forgetProject !== undefined && !overridden.has(tables.forgetProject.id))
     .map(tables => ({ id: tables.forgetProject.id, label: tables.forgetProject.label, ...block === "observation" ? { priority: WORK_RECORDS_PRIORITY } : {},
       clear: (projectId: string) => forgetHomeProject(home, tables, projectId) }));
-}
-
-/** A module of the Host's own: its label is in the Host's words. */
-function ownerOf(home: string, id: string, data: ProjectDataDeclaration) {
-  return { id, label: data.label, order: data.order, clear: (projectId: string) => data.purge(home, projectId) };
 }
 
 /**

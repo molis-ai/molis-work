@@ -71,7 +71,7 @@ test("Coding P1-20: timeline disables commit draft button when Git handoff is un
         phase: "completed",
         started_at: "2026-12-13T00:00:00.000Z",
         ended_at: "2026-12-13T00:00:05.000Z",
-        activity: [{ name: "write", state: "completed", target: "src/app.ts", at: "2026-12-13T00:00:02.000Z" }],
+        activity: [{ name: "write", activity_kind: "file-change", state: "completed", target: "src/app.ts", at: "2026-12-13T00:00:02.000Z" }],
         turns: [],
       } as never, 0, true, false);
     });

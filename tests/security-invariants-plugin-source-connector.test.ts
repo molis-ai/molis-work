@@ -9,7 +9,7 @@ import test, { type TestContext } from "node:test";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createGithubIntegrationPlugin, createGmailIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 import { startFixture, tokenCard } from "./fixtures/integration-plugins.js";
-import { connectorPluginSlotActions, createConnectorSourcePort, createPluginPlatform, homeIntegrationRegistry, IntegrationRegistry, pluginInstallActions, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { connectorPluginSlotActions, createConnectorSourcePort, createPluginPlatform, homeIntegrationRegistry, IntegrationRegistry, pluginInstallActions, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { FEED_PLUGIN_ID, feedManifest, feedQueryActions, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -27,6 +27,7 @@ import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { payloadOf } from "./fixtures/code-package.js";
 import { person } from "./fixtures/home-sandbox.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // FI-4 step 4c-4 (S-97 provisional, specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §12): `services.sourcePull.connector` lets a
 // plugin pull an account source through the Home's integration registry. The account is the one the person bound to the plugin's `per_record`
@@ -573,7 +574,7 @@ test("S-97 RAC-1023: through the platform, a plugin pulls with the person's bind
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run],
       connections: { slots: [{ slot_id: "github", service_id: "github", reason: "按来源取", binding: "per_record" }] } },
     async start(value) { contexts.push({ services: value.services }); return { actions: [{ ...run, handle: (caller: ActionExecutionContext) => work(value.services!, caller) }] }; } };
-    const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);
+    const report = await platform.start([preinstalledEntry(platform, definition)]); assert.deepEqual(report.failed, []);
     await test_.withCatalog({ homeDirectory: test_.home }, catalog =>
       catalog.addProjectPlugin({ project_id: reference.project_id, plugin_id: id, actor_id: "owner" }));
     const install = platform.runtime.list().find(record => record.plugin_id === id)!;

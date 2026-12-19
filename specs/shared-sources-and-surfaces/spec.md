@@ -369,8 +369,12 @@ interface PresentationObject {
   /** 必须是本插件已经声明过的搜索 kind 或动作的 subject kind，不另起类型。 */
   kind: string;
   fields: Array<{ key: string; role: FieldRole; label?: TextRef }>;   // label 用插件自己的文字键，不收 literal
-  /** 插件自己的状态映射到状态环（status-ring-system）和显示用的提醒标记。ring 写族名或别名，和 renderStateRing 一致。 */
-  status?: { field: string; map: Record<string, { ring: StateRingState; attention?: AttentionState }> };
+  /**
+   * 插件自己的状态映射到状态环（status-ring-system）和显示用的提醒标记。ring 写族名或别名，和 renderStateRing 一致。
+   * label 是插件自己对这个状态的叫法（自己的文字键，不收 literal）：四种形态和文本形态都显示它，环和提醒色调不变；
+   * 不写时显示平台给环族或提醒标记的词（决定 97，2026-12-18 本人定）。
+   */
+  status?: { field: string; map: Record<string, { ring: StateRingState; attention?: AttentionState; label?: TextRef }> };
   /** 每种形态显示哪些字段；没写的形态平台不用，按梯度降一级（IUI-03）。 */
   forms: Partial<Record<FormKind, { fields: string[] }>>;
   actions?: Array<{

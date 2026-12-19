@@ -42,7 +42,7 @@ Manifest 内部的一致性由解析器保证，而不是留到运行时才炸�
 
 成果与过程项分开存（`specs/archive/artifact-positioning` A2）：成果是人要留存、引用的固定版本，进成果库；过程项是插件之间交换的数据
 （文件快照、变更集、运行回执），记在生产插件名下，不出现在成果库、侧栏文件和搜索里。端口发布（`outputs.publish`）一律记成过程项；
-插件直接记过程项用 `services.processItems.record`，固定成果用 `services.artifacts.publish`；按引用读取两边都能读到。下一次固定要用的版本号，用 `services.artifacts.head(artifact_id)` 读自己这条成果线的最新版本和它固定时的修订号（项目里还没有就是 `null`，交给 `nextPinnedVersion`）；别的插件开的成果线读不了。读回自己固定的某一版（恢复中断的固定、核对已写的版本）用 `services.artifacts.readOwn`，给版本编号 `{ version_uuid }`，或自己成果线的 `{ artifact_id, version }`：已归档的、不在自己 `consumes` 里的也读得到，别的生产者固定的拒绝；`read` 按版本编号读，只答插件消费且仍可用的版本；别的插件自己存的固定版本现在还不能作为输入，会说明原因后拒绝。
+插件直接记过程项用 `services.processItems.record`，固定成果用 `services.fixedVersions.fix`：插件自己存这一版，成果库只登记引用（第 111 批）；按引用读取两边都能读到。成果库里的版本一律是引用，记录里没有正文，正文用 `services.artifacts.content(引用)` 读：同一项目里、插件声明消费这个类型、持有 `artifact:read` 即可，读的是插件自己，撤权或停用后正在读的也会停。插件自己产出的版本（已归档的、不在自己 `consumes` 里的、从工作资产包还原后由成果库自存的）也能用 `content` 读到正文，别的生产者的不行；`read` 按版本编号读，只答插件消费且仍可用的版本。自己的版本列表、最新一版和读回某一版用 `services.fixedVersions` 的 `list`、`latest`、`get`、`readJson`。
 
 ## 4. v2 的四条运行机制
 
@@ -97,7 +97,7 @@ Plugin 只能在 Manifest 上限和用户实际 grant 的交集内调用；Secre
 
 ## 7. 当前实现边界
 
-v2 覆盖构建清单 `dist/builtin-plugins/catalog.json` 中的所有插件，复用 `createPluginPlatform` 的生命周期、Artifact、连线、事件及能力合同；真实 SQLite 重启路径有工程验证。构建期组合自第 44B 批起已清零（`APPROVED_BUILD_TIME_EXCEPTIONS` 为空），新的内置插件只走 Plugin Runtime。
+v2 覆盖预装清单 `dist/preinstalled-plugins/preinstalled.json` 中的所有插件，复用 `createPluginPlatform` 的生命周期、Artifact、连线、事件及能力合同；真实 SQLite 重启路径有工程验证。构建期组合自第 44B 批起已清零（`APPROVED_BUILD_TIME_EXCEPTIONS` 为空），新的内置插件只走 Plugin Runtime。
 每个插件的具体产品完成度以自身需求书和正式运行证据为准。
 
 Runtime 以稳定 `install_id`（就是插件 UUID）关联安装记录和私有数据。安装与替换只按插件 UUID 加内容摘要认：装好的包看整包摘要 `package_digest`，没有包的定义看 Manifest 摘要 `manifest_digest`；内容相同就是同一份安装（重复安装原样返回），内容不同就是替换，只能经本人确认的替换进行，启动和重复安装都不会静默换上别的内容。插件没有版本号（Manifest 没有 `version`），也没有版本号顺序：替换不分升级、降级，没有升级兼容声明，也没有升级预检或回滚引擎。替换时执行边界不能变（S-75 ⑥），已有授权必须被目标 Manifest 保留；同 UUID 换包平台不校验 `databases.partition` 表结构变化（决定 88 / 口径二十八 D11），由插件在打开时自行补字段；确需另起新库时作为新插件（新 UUID）装，并在 Manifest 声明 `supersedes` 经本人同意通过只读 `services.predecessor` 迁移（见第 9 节台账）。卸载时保留的数据属于插件 UUID，**卸载与重装绝不清理统一权限服务中的长期授权**；重装同一 UUID（不论内容）平滑续用既有长期授权与保留数据；想从头开始，卸载时选删除数据。内置插件随 Host 构建同步更新清单，保留 `install_id` 与私有数据，也不进市场候选（[发布策略](../releases/POLICY.md)第 7 节）。

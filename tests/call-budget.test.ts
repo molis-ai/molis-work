@@ -96,6 +96,33 @@ function median(runs: readonly Counts[]): Counts {
   return result;
 }
 
+/** A personal document already published into the fixture's first project; each call changes it and publishes the new version there. */
+async function publishedDocument(home: Awaited<ReturnType<typeof import("./fixtures/test-home.js")["openTestHome"]>>, openCatalog: typeof import("@molis-ai/molis-work-app-desktop")["openMolisWorkProjectCatalog"]) {
+  const { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } = await import("@molis-ai/molis-work-contracts/platform/actions");
+  const { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, publishingActions } = await import("@molis-ai/molis-work-contracts/services/placement");
+  const { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } = await import("@molis-ai/molis-work-plugin-pages");
+  const { molisWorkHostProjectReference } = await import("@molis-ai/molis-work-app-local-host");
+  const { space, target } = await home.host.ensureWebCatalog(home.home, openCatalog).withCatalog({ homeDirectory: home.home }, async catalog => {
+    const space = await catalog.ensurePersonalSpace();
+    catalog.addProjectPlugin({ project_id: space.project_id, plugin_id: PAGES_PLUGIN_ID, actor_id: LOCAL_PERSON_ACTOR_ID });
+    return { space, target: catalog.listProjects()[0]!.project_id };
+  });
+  const reference = molisWorkHostProjectReference({ databasePath: space.database_path, projectId: space.project_id });
+  const person = await home.host.localPersonContext(reference);
+  const permissions = [...new Set([...person.permissions, PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, ...PAGES_ACTION_PERMISSIONS])];
+  const personal = bindActionClient(home.host.actionClient(reference), () => ({ ...person, project_id: PERSONAL_SPACE_PROJECT_ID, permissions }));
+  const me = bindActionClient(home.host.homeActionClient(), () => ({ ...person, project_id: null, permissions }));
+  const words = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
+  const { document } = await personal.invoke(pagesActions.create, { title: "Published", body: words("0") });
+  let edition = 0;
+  return async () => {
+    const { document: current } = await personal.invoke(pagesActions.get, { id: document.id });
+    await personal.invoke(pagesActions.update, { id: document.id, body: words(String(++edition)), read_version: current.version });
+    const { targets } = await me.invoke(publishingActions.publish, { subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, to_partition_ids: [target] });
+    assert.deepEqual(targets.map(row => row.error_code), [null]);
+  };
+}
+
 // S-partition-wake-scope (G4, batch 108, specs/unified-partition-plugins §6.1): the personal overview reads the Home's overview index,
 // never the projects. With 20 projects of which 19 sleep, it opens no project, starts no plugin instance and opens as many databases
 // as it does with two; a backlog of dirty sources opens at most one in the foreground and rebuilds each exactly once in the background.
@@ -128,6 +155,10 @@ test("S-partition-wake-scope · the personal overview opens no sleeping project,
   const { installIdentity } = await import("@molis-ai/molis-work-plugin-runtime");
   const { execFileSync } = await import("node:child_process");
   const dormantIds: string[] = [];
+  // A published version (batch 111) is in place before either overview reading, so the two differ only by the sleeping projects.
+  const publishAgain = await publishedDocument(home, openMolisWorkProjectCatalog);
+  await publishAgain();
+  const publishedWithFew = await measure(publishAgain);
   const withFew = await overviewCounts();
   // Seed the real owner databases while the projects sleep. Bringing up 19 workbenches just to
   // arrange the sample dominated this test on Linux runners.
@@ -153,6 +184,13 @@ test("S-partition-wake-scope · the personal overview opens no sleeping project,
   assert.equal(existingPartitionPluginHost(home.home)?.assembly.instances().length ?? 0, instances, "and starts no plugin instance in one");
   const children = () => execFileSync("ps", ["-axo", "pid=,ppid=,comm="], { encoding: "utf8" }).split("\n")
     .map(line => line.trim().split(/\s+/u)).filter(([, parent, command]) => parent === String(process.pid) && !/(?:^|\/)ps$/u.test(command)).map(([pid]) => pid).sort();
+  // Publishing a version (batch 111) reaches the personal space and the project it is sent to: the sleeping ones cost it nothing.
+  const beforePublishing = children();
+  const publishedWithMany = await measure(publishAgain);
+  assert.equal(publishedWithMany.sqliteOpens, publishedWithFew.sqliteOpens, "publishing opens as many databases with 20 projects as with one");
+  assert.equal(home.host.projects().length, open, "publishing opens no sleeping project");
+  assert.equal(service.assembly.instances().length, instances, "and starts no plugin instance in one");
+  assert.deepEqual(children(), beforePublishing, "or any process");
   const initialChildren = children(), install = installIdentity(todoManifest);
   for (const dirty of [1, dormantIds.length]) {
     for (const id of dormantIds.slice(0, dirty)) service.services!.overview.markDirty(id, install);

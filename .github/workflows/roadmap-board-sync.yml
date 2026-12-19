@@ -40,17 +40,41 @@ jobs:
           # Always build from trusted main; PR metadata is read purely as data via GitHub API.
           ref: main
           persist-credentials: false
+      - name: Read previous gh-pages status cache (if present)
+        if: github.event_name != 'workflow_dispatch'
+        continue-on-error: true
+        uses: actions/checkout@v6
+        with:
+          ref: gh-pages
+          path: .gh-pages-cache
+          sparse-checkout: status.json
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: 24.15.0
       - name: Read open PRs, merged PR numbers, and post-cutoff delivery receipts
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
+          cache_args=()
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            cache_args+=(--full-backfill)
+          elif [ -f .gh-pages-cache/status.json ]; then
+            cp .gh-pages-cache/status.json "$RUNNER_TEMP/prev-status.json"
+            cache_args+=(
+              --merged-cache "$RUNNER_TEMP/prev-status.json"
+              --baseline-status "specs/post-anticorruption-roadmap/reference/delivery-status.json"
+            )
+          fi
+          rm -rf .gh-pages-cache
           python3 -IB tooling/roadmap-panorama/fetch_prs.py \
             --open "$RUNNER_TEMP/open-prs.jsonl" \
             --merged-numbers "$RUNNER_TEMP/merged-prs.jsonl" \
-            --merged-receipts "$RUNNER_TEMP/merged-receipts.jsonl"
+            --merged-receipts "$RUNNER_TEMP/merged-receipts.jsonl" \
+            "${cache_args[@]}"
       - name: Generate and check the site
         run: |
           sh tooling/roadmap-panorama/render.sh \

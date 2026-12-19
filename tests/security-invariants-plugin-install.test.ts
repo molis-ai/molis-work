@@ -24,7 +24,7 @@ import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { MemoryPluginConsentLedger, parsePluginPackage, PluginRuntime, pluginManifestDigest, pluginPackageDigest, SqlitePluginRuntimeRepository, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { createHostPermissions, recordInstallConsent, recordProjectEnabledConsentAtHome, DEMO_PROJECT_ID, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, molisWorkHostProjectReference,
+import { createHostPermissions, recordInstallConsent, recordProjectEnabledConsentAtHome, DEMO_PROJECT_ID, HOST_PLUGIN_IDS, PREINSTALLED_PACKAGES, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, molisWorkHostProjectReference,
   pluginConsentProvider, pluginInstallActions, pluginInstallProvider, runLocalPluginDevelopment, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -303,7 +303,7 @@ test("A3 S-84 a replacement installation receives only its own confirmed subset 
   assert.deepEqual(await enable("second-project"), [[capability.service("vcs:run"), "allow"]]);
 });
 
-test("A3 S-84 enabling before followHostBuild uses the current build's permissions and leaves the old installation untouched", async t => {
+test("A3 S-84 enabling before the Home is reconciled uses the release's permissions and leaves the old installation untouched", async t => {
   const home = await mkdtemp(join(tmpdir(), "a3-previous-build-"));
   const { db } = openHomePluginStore(home), records = new SqlitePluginRuntimeRepository(db);
   const permissions = createHostPermissions(home, { partition: () => [], home: () => undefined });
@@ -584,7 +584,9 @@ test("RAC-1680 S-84 S-reserved-host-prefix a package with a UUID the Host's buil
     const todo = "e09bb1cc-e709-492a-a1f8-b27ed89514c8", git = "920e5488-c8d1-41dc-a336-5bcfd3581a69", studio = "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca";
     // A built-in integration (its drivers declare it) and a Skill pack that comes with the system are the Host's build too.
     const github = "07f1ab23-3499-4e60-b804-8c6150d9c277", planning = "475194e3-663f-4855-87af-a64ff4b4b3d0";
-    for (const id of [todo, git, studio, github, planning]) assert.ok(HOST_PLUGIN_IDS.has(id), `${id} is one of the Host's`);
+    // 129-6 ②: Todo, Git and GitHub are packages the release preinstalls; the studio and the Skill pack are the platform's own parts.
+    for (const id of [todo, git, github]) assert.ok(PREINSTALLED_PACKAGES.has(id), `${id} is preinstalled`);
+    for (const id of [studio, planning]) assert.ok(HOST_PLUGIN_IDS.has(id), `${id} is one of the platform's`);
     const publisher = packageAuthor();
     const cases: Array<[string, PluginPackageBundle]> = [
       ["RAC-1680 a package with the Todo plugin's UUID", codeBundle(publisher, undefined, { pluginId: todo })],
@@ -902,7 +904,8 @@ test("W1-c2 S-reserved-host-prefix a development plugin whose text_prefix is the
     const database = homeSqlitePath(join(state, "home"), "home");
     if (existsSync(database)) {
       const db = openTestSqlite(database);
-      try { assert.deepEqual(new SqlitePluginRuntimeRepository(db).list(), [], "no installation is kept"); } finally { db.close(); }
+      // The Home's own preinstalled plugins are installed as it opens (129-6 ②); the refused development plugin left nothing.
+      try { assert.deepEqual(new SqlitePluginRuntimeRepository(db).list().filter(row => !PREINSTALLED_PACKAGES.has(row.plugin_id)), [], "no installation is kept"); } finally { db.close(); }
     }
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

@@ -8,13 +8,9 @@ export function wiringRefusal(code: PluginWiringError["code"], message: string, 
   return Object.assign(new PluginWiringError(code, message), words);
 }
 
-/**
- * A version a port can hand on: still readable, not archived, and with its content in the record. One its owner keeps itself has none there
- * (`content_ref` is its own UUID); handing the record on would look like an empty version.
- */
+/** A version a port can hand on: still readable and not archived. Its content is read by its reference (`services.artifacts.content`). */
 export function usableVersion(record: FixedVersionRecord | null): boolean {
-  return Boolean(record && record.availability === "available" && record.lifecycle_state === "active"
-    && !(record.content_kind === "reference" && record.content_ref === record.version_uuid));
+  return Boolean(record && record.availability === "available" && record.lifecycle_state === "active");
 }
 
 export function acceptsLibraryVersion(manifest: PluginManifest, record: ArtifactVersionRecord): boolean {

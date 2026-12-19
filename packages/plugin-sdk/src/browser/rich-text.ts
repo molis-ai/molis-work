@@ -3,42 +3,72 @@ import { escapeHtml } from "../ui/html.js";
 import { BLOCK_TAG_PATTERN, HELD_CR, markdown } from "../rich-text/markdown.js";
 import { safeExternalHref } from "../ui/external-href.js";
 import { frameReading } from "../rich-text/reading.js";
-import { citationHtml, citationOf } from "../ui/citations.js";
+import { citationHtml, citationOf, type Citation } from "../ui/citations.js";
 import type { RichTextOptions } from "../rich-text.js";
 import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
 
 const allowed = new Set<string>(CONTENT_TAGS);
 const nonText = new Set<string>(NON_TEXT_TAGS);
+// C-05 / parity with server sanitizeHtml nestingLimit (packages/plugin-sdk/src/rich-text.ts).
+const NESTING_LIMIT = 30;
 
-/** Parse in an inert template. Only content vocabulary may enter the live page. A link to a line its answer cites becomes the words and
- * their marker (`citationHtml`), its words still cleaned here as they were. */
+function cleanAttributes(element: Element, tag: string): void {
+  for (const attribute of Array.from(element.attributes)) {
+    const { name, value } = attribute;
+    if (name === "title" && tag === "a" || name === "open" && tag === "details") continue;
+    if (tag === "code" && name === "class" && /^language-\S+$/.test(value)) continue;
+    if ((tag === "th" || tag === "td") && ["colspan", "rowspan", "align"].includes(name)) continue;
+    if (tag === "a" && name === "href") {
+      const href = safeExternalHref(value);
+      if (href) { element.setAttribute("href", href); continue; }
+    }
+    element.removeAttributeNode(attribute);
+  }
+  if (tag === "a" && element.hasAttribute("href")) {
+    element.setAttribute("target", "_blank");
+    element.setAttribute("rel", "noopener noreferrer");
+  }
+}
+
+/** A link to a line its answer cites becomes its words, already cleaned, followed by their marker (`citationHtml`). */
+function cite(element: Element, cited: Citation, label: string): void {
+  const marker = element.ownerDocument.createElement("template");
+  marker.innerHTML = citationHtml("", cited, label);
+  marker.content.firstElementChild!.append(...Array.from(element.childNodes));
+  element.replaceWith(marker.content);
+}
+
+/** Parse in an inert template. Only content vocabulary may enter the live page. */
 function clean(fragment: DocumentFragment, citations: RichTextOptions["citations"]): void {
-  for (const element of Array.from(fragment.querySelectorAll("*"))) {
-    const tag = element.localName;
-    if (element.namespaceURI !== "http://www.w3.org/1999/xhtml" || nonText.has(tag)) { element.remove(); continue; }
-    if (!allowed.has(tag)) { element.replaceWith(...Array.from(element.childNodes)); continue; }
-    const cited = citations && tag === "a" ? citationOf(element.getAttribute("href") ?? "", citations.sources) : null;
-    if (cited) {
-      const marker = element.ownerDocument.createElement("template");
-      marker.innerHTML = citationHtml("", cited, citations!.label(cited));
-      marker.content.firstElementChild!.append(...Array.from(element.childNodes));
-      element.replaceWith(marker.content);
-      continue;
-    }
-    for (const attribute of Array.from(element.attributes)) {
-      const { name, value } = attribute;
-      if (name === "title" && tag === "a" || name === "open" && tag === "details") continue;
-      if (tag === "code" && name === "class" && /^language-\S+$/.test(value)) continue;
-      if ((tag === "th" || tag === "td") && ["colspan", "rowspan", "align"].includes(name)) continue;
-      if (tag === "a" && name === "href") {
-        const href = safeExternalHref(value);
-        if (href) { element.setAttribute("href", href); continue; }
+  // Iterative post-order traversal strips comments/PIs, drops non-text subtrees, and enforces NESTING_LIMIT without deep JS recursion.
+  const stack: Array<{ node: Node; depth: number; visited: boolean }> = [{ node: fragment, depth: 0, visited: false }];
+  while (stack.length > 0) {
+    const frame = stack.pop()!;
+    if (!frame.visited) {
+      if (frame.node !== fragment) {
+        if (frame.node.nodeType === 3) continue;
+        if (frame.node.nodeType !== 1) { (frame.node as ChildNode).remove(); continue; }
+        const element = frame.node as Element;
+        if (element.namespaceURI !== "http://www.w3.org/1999/xhtml" || nonText.has(element.localName)) {
+          element.remove();
+          continue;
+        }
       }
-      element.removeAttributeNode(attribute);
-    }
-    if (tag === "a" && element.hasAttribute("href")) {
-      element.setAttribute("target", "_blank");
-      element.setAttribute("rel", "noopener noreferrer");
+      stack.push({ node: frame.node, depth: frame.depth, visited: true });
+      const children = Array.from(frame.node.childNodes);
+      for (let i = children.length - 1; i >= 0; i--) {
+        stack.push({ node: children[i]!, depth: frame.depth + 1, visited: false });
+      }
+    } else if (frame.node !== fragment) {
+      const element = frame.node as Element;
+      const tag = element.localName;
+      if (frame.depth > NESTING_LIMIT || !allowed.has(tag)) {
+        element.replaceWith(...Array.from(element.childNodes));
+        continue;
+      }
+      const cited = citations && tag === "a" ? citationOf(element.getAttribute("href") ?? "", citations.sources) : null;
+      if (cited) { cite(element, cited, citations!.label(cited)); continue; }
+      cleanAttributes(element, tag);
     }
   }
 }

@@ -1023,9 +1023,41 @@ test("S-30 molis:side-open strips close and molis:side-key Mod+Backslash/chord e
     const sendMessage = (data: unknown, source: unknown, origin = ORIGIN) => {
       for (const fn of windowListeners.message ?? []) fn({ origin, source, data });
     };
+    const openFromDocument = (detail: Record<string, unknown>) => {
+      for (const fn of documentListeners["molis:side-open"] ?? []) fn({ detail, preventDefault() {} });
+    };
 
-    // Open both blocks via molis:side-open (testing tab+view and direct tab).
-    sendMessage({ type: "molis:side-open", tab: "plugin", view: issuesView }, a.frame.contentWindow);
+    // S-30: while side panel is closed/hidden, neither foreign frames nor hidden side frames may open blocks via postMessage.
+    sendMessage({ type: "molis:side-open", tab: "plugin", view: issuesView, focus: true }, foreignFrame.contentWindow);
+    sendMessage({ type: "molis:side-open", tab: "plugin", view: issuesView, focus: true }, a.frame.contentWindow);
+    sendMessage({ type: "molis:side-open", tab: keyB, focus: true }, a.frame.contentWindow);
+    assert.equal(a.block.hidden, true, "hidden/foreign postMessage molis:side-open cannot open plugin block");
+    assert.equal(b.block.hidden, true, "hidden/foreign postMessage molis:side-open cannot open browser block");
+    assert.notEqual(docBody.dataset.sideOpen, "true", "side panel stays closed on refused postMessage molis:side-open");
+
+    // Main-stage CustomEvent path remains unaffected and opens block A.
+    openFromDocument({ tab: "plugin", view: issuesView });
+    assert.equal(a.block.hidden, false, "main-stage CustomEvent opens side block A");
+    assert.equal(docBody.dataset.sideOpen, "true");
+
+    // S-30: molis:side-open via postMessage refuses foreign, wrong-origin, hidden, visibility:hidden, inert, and folded frames.
+    sendMessage({ type: "molis:side-open", tab: keyB, focus: true }, foreignFrame.contentWindow);
+    sendMessage({ type: "molis:side-open", tab: keyB, focus: true }, a.frame.contentWindow, "https://wrong-origin.invalid");
+    a.body.hidden = true;
+    sendMessage({ type: "molis:side-open", tab: keyB, focus: true }, a.frame.contentWindow);
+    a.body.hidden = false;
+    a.frame.style.visibility = "hidden";
+    sendMessage({ type: "molis:side-open", tab: keyB, focus: true }, a.frame.contentWindow);
+    a.frame.style.visibility = "";
+    a.body.inert = true;
+    sendMessage({ type: "molis:side-open", tab: keyB, focus: true }, a.frame.contentWindow);
+    a.body.inert = false;
+    a.block.toggleAttribute("data-folded", true);
+    sendMessage({ type: "molis:side-open", tab: keyB, focus: true }, a.frame.contentWindow);
+    a.block.toggleAttribute("data-folded", false);
+    assert.equal(b.block.hidden, true, "foreign, wrong-origin, hidden, visibility:hidden, inert, and folded frames cannot open side blocks");
+
+    // Visible, active, non-inert side frame CAN open another block via molis:side-open.
     sendMessage({ type: "molis:side-open", tab: keyB, target: { url: "https://example.com" }, focus: false }, a.frame.contentWindow);
     assert.equal(a.block.hidden, false);
     assert.equal(b.block.hidden, false);
@@ -1074,8 +1106,14 @@ test("S-30 molis:side-open strips close and molis:side-key Mod+Backslash/chord e
     sendMessage({ type: "molis:side-key", keys: "Mod+Backslash" }, a.frame.contentWindow);
     assert.equal(docBody.dataset.sideOpen, "false", "closed panel frame cannot toggle column back open");
 
-    // Reopen and verify molis:side-close still closes ONLY the sender's own block.
+    // Closed panel also refuses molis:side-open from foreign or hidden side frames.
     sendMessage({ type: "molis:side-open", tab: keyB }, foreignFrame.contentWindow);
+    sendMessage({ type: "molis:side-open", tab: keyB }, a.frame.contentWindow);
+    assert.equal(docBody.dataset.sideOpen, "false", "closed panel refuses postMessage molis:side-open");
+
+    // Reopen via trusted document CustomEvent and verify molis:side-close still closes ONLY the sender's own block.
+    openFromDocument({ tab: "plugin", view: issuesView });
+    openFromDocument({ tab: keyB });
     assert.equal(a.block.hidden, false);
     assert.equal(b.block.hidden, false);
     sendMessage({ type: "molis:side-close" }, a.frame.contentWindow);
@@ -1127,9 +1165,17 @@ test("S-30 molis:side-open strips close and molis:side-key Mod+Backslash/chord e
     assert.equal(b.block.hidden, false, "main-stage MessagePort molis:side-open with close: true cannot close another block");
     assert.equal(a.block.hidden, false, "main-stage MessagePort molis:side-open with close: true cannot close a plugin block");
 
-    // Side-hosted plugin forwarding to parent window also strips close before postMessage.
+    // Side-hosted plugin forwarding to parent window also strips close before postMessage, and only forwards while visible (S-30).
     sideReceive({ type: "molis:side-open", tab: keyB, target: { id: "x" }, focus: true, close: true });
     assert.deepEqual(JSON.parse(JSON.stringify(forwardedParentPosts)), [{ type: "molis:side-open", tab: keyB, target: { id: "x" }, focus: true }]);
+    sendMessage({ type: "molis:side-close" }, a.frame.contentWindow);
+    assert.equal(a.block.hidden, true);
+    fakeScope.visible = false;
+    sideReceive({ type: "molis:side-open", tab: keyB, target: { id: "hidden" }, focus: true });
+    mainReceive({ type: "molis:side-open", tab: "plugin", view: issuesView, focus: true });
+    assert.equal(forwardedParentPosts.length, 1, "hidden side plugin frame does not forward molis:side-open to parent");
+    assert.equal(a.block.hidden, true, "hidden main-stage plugin frame does not dispatch molis:side-open");
+    fakeScope.visible = true;
   } finally { uninstall(); }
 });
 
@@ -1237,4 +1283,113 @@ test("S-30 FBR-05 FBR-06 cold frame-assets pagination drops all candidates on la
   assert.notEqual(publishedHandle, oldHandle);
   assert.equal(await mod.frameAssets.localDrag({ handle: oldHandle, reference: { kind: "note_item", id: "n1" } }), undefined);
   assert.equal((await mod.frameAssets.localDrag({ handle: publishedHandle, reference: { kind: "note_item", id: "n2" } }))?.id, "n2");
+});
+
+test("pageModal restores and recomputes aside inert nodes on reparent without making new ancestors or cover inert", () => {
+  const modalEntry = fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/modal.ts", import.meta.url));
+  const modalBundle = buildSync({
+    entryPoints: [modalEntry], bundle: true, write: false, platform: "browser", format: "iife", globalName: "pluginFrameModal",
+  }).outputFiles[0]!.text;
+
+  class MockElement {
+    tagName: string;
+    className = "";
+    popover = "";
+    inert = false;
+    style: Record<string, string> = {};
+    attrs = new Map<string, string>();
+    parentElement: MockElement | null = null;
+    children: MockElement[] = [];
+    popoverShown = false;
+
+    constructor(tagName: string, attrs: Record<string, string> = {}) {
+      this.tagName = tagName.toUpperCase();
+      for (const [k, v] of Object.entries(attrs)) this.attrs.set(k, v);
+    }
+
+    append(...nodes: MockElement[]) {
+      for (const node of nodes) {
+        if (node.parentElement) {
+          node.parentElement.children = node.parentElement.children.filter(c => c !== node);
+        }
+        node.parentElement = this;
+        this.children.push(node);
+      }
+    }
+
+    remove() {
+      if (!this.parentElement) return;
+      this.parentElement.children = this.parentElement.children.filter(c => c !== this);
+      this.parentElement = null;
+    }
+
+    setAttribute(k: string, v: string) { this.attrs.set(k, v); }
+    removeAttribute(k: string) { this.attrs.delete(k); }
+    hasAttribute(k: string) { return this.attrs.has(k); }
+
+    closest(sel: string): MockElement | null {
+      for (let cur: MockElement | null = this; cur; cur = cur.parentElement) {
+        if (sel === "[data-work-surface]" && cur.attrs.has("data-work-surface")) return cur;
+      }
+      return null;
+    }
+
+    showPopover() { this.popoverShown = true; }
+    getBoundingClientRect() { return { left: 100, top: 80, right: 900, bottom: 700 }; }
+  }
+
+  const body = new MockElement("body");
+  const chrome = new MockElement("header");
+  const workspace = new MockElement("main");
+  const pane1 = new MockElement("section");
+  const pane2 = new MockElement("section");
+  const surface = new MockElement("div", { "data-work-surface": "pages" });
+  const frame = new MockElement("iframe");
+  const siblingInPane1 = new MockElement("div");
+  const otherSurfaceInPane2 = new MockElement("div");
+  surface.append(frame);
+  pane1.append(surface, siblingInPane1);
+  pane2.append(otherSurfaceInPane2);
+  workspace.append(pane1, pane2);
+  body.append(chrome, workspace);
+
+  const ownedCleanups: Array<() => void> = [];
+  const doc = { body, createElement: (tag: string) => new MockElement(tag) };
+  const sandbox: Record<string, unknown> = { HTMLElement: MockElement, document: doc };
+  vm.runInNewContext(modalBundle, sandbox);
+  const { pageModal } = sandbox.pluginFrameModal as {
+    pageModal(scope: { own(fn: () => void): void; frame(fn: () => void): void }, frame: MockElement, visible: () => boolean): {
+      sync(shown: boolean): void;
+      report(value: unknown): void;
+    };
+  };
+
+  const modal = pageModal({ own: fn => ownedCleanups.push(fn), frame: () => {} }, frame, () => true);
+  modal.report(true);
+  const cover = body.children.find(el => el.className === "mw-modal-cover")!;
+  assert.ok(cover && cover.popoverShown, "modal cover popover is mounted");
+  assert.equal(chrome.inert, true);
+  assert.equal(pane2.inert, true, "other pane is inert while modal is in pane1");
+  assert.equal(siblingInPane1.inert, true);
+  assert.equal(pane1.inert, false);
+  assert.equal(surface.hasAttribute("data-page-dialog"), true);
+  assert.equal(cover.inert, false);
+
+  // Reparent the surface containing the frame into pane2 (simulating moveBefore while modal stays open).
+  pane2.append(surface);
+  modal.sync(true);
+
+  assert.equal(pane2.inert, false, "new ancestor pane2 must no longer be inert after reparent");
+  assert.equal(pane1.inert, true, "old pane1 becomes inert after reparent");
+  assert.equal(siblingInPane1.inert, false, "old pane1 sibling inert state was restored");
+  assert.equal(otherSurfaceInPane2.inert, true, "new sibling in pane2 becomes inert");
+  assert.equal(chrome.inert, true, "top-level chrome remains inert");
+  assert.equal(cover.inert, false, "modal cover itself is never marked inert on recompute");
+  assert.equal(body.children.filter(el => el.className === "mw-modal-cover").length, 1, "existing cover is reused");
+
+  modal.report(false);
+  for (const el of [chrome, workspace, pane1, pane2, surface, siblingInPane1, otherSurfaceInPane2]) {
+    assert.equal(el.inert, false, "all inert flags restored on modal close");
+  }
+  assert.equal(body.children.some(el => el.className === "mw-modal-cover"), false, "cover removed on modal close");
 });

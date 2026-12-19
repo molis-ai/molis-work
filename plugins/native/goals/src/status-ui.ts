@@ -30,14 +30,14 @@ export function createStatusRenderer(primitives: GoalsStatusPrimitives) {
             return renderStatus(status, attributes, labelAttributes);
         }
         const label = item.status_label ?? goalDisplayStatusLabel(status as GoalDisplayStatus);
-        const state = item.status === "executing" && status === "in_progress" ? "running" : DISPLAY_STATUS_MARKS[status as GoalDisplayStatus];
+        const state = DISPLAY_STATUS_MARKS[status as GoalDisplayStatus];
         return `<span class="mw-object-status mw-object-status--${status} goal-status goal-status--${status}"${attributes ? ` ${attributes}` : ""} title="${escapeHtml(label)}">${renderStateRing({ state })}<span${labelAttributes ? ` ${labelAttributes}` : ""}>${escapeHtml(label)}</span></span>`;
     }
     function visibleGoalStatusIcon(item: Pick<GoalsTreeItem, "status" | "display_status">): string {
         const status = visibleGoalStatus(item);
         return renderStateRing({ state: status === "archived" || status === "trashed"
             ? STATUS_MARKS[status]
-            : item.status === "executing" && status === "in_progress" ? "running" : DISPLAY_STATUS_MARKS[status] });
+            : DISPLAY_STATUS_MARKS[status] });
     }
     return { renderStatus, renderActionStatus, renderVisibleGoalStatus, visibleGoalStatusIcon };
 }

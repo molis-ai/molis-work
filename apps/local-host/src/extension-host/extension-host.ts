@@ -58,7 +58,8 @@ function matchesRefusal(original: ActionError, sent: { readonly code?: unknown; 
 
 platformErrorsAs((error, scope) => {
   // What arrived from a plugin's own code — even when another plugin's door attributed it — is never the Host's to vouch for.
-  if (!(error instanceof ActionError) || isPluginRaised(error)) return undefined;
+  // An explicitly unscoped refusal (`scope === null`, e.g. a refused incoming worker call) never mints a `platform_ref`.
+  if (!(error instanceof ActionError) || isPluginRaised(error) || scope === null) return undefined;
   if (scope instanceof HostCall) return scope.owner.issueRefusal(error, scope);
   const ref = randomBytes(16).toString("base64url");
   standaloneRefusals.set(ref, error);
@@ -66,6 +67,7 @@ platformErrorsAs((error, scope) => {
   return ref;
 }, (ref, sent, scope) => {
   if (scope instanceof HostCall) return scope.owner.consumeRefusal(ref, sent, scope);
+  if (scope === null) return undefined;
   const original = standaloneRefusals.get(ref);
   if (!original || !matchesRefusal(original, sent)) return undefined;
   standaloneRefusals.delete(ref);
@@ -248,7 +250,9 @@ class PluginChannel {
     };
   }
 
-  issueRefusal(error: ActionError, call: HostCall): string {
+  issueRefusal(error: ActionError, call: HostCall): string | undefined {
+    // Do not mint a lingering `platform_ref` on `this.activation` when no activation call is in flight to clear it.
+    if (call === this.activation && this.#activationCalls === 0) return undefined;
     const ref = randomBytes(16).toString("base64url");
     this.refusals.set(ref, { error, call });
     if (this.refusals.size > SENT_REFUSALS_PER_PLUGIN) this.refusals.delete(this.refusals.keys().next().value!);

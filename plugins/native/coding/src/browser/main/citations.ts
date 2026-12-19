@@ -9,13 +9,10 @@ import type { RunView } from "./shapes.js";
 /** A material the round gave a citation address, named so that two of one title can be told apart. */
 interface CitedSource { readonly material_id: string; readonly anchor: string; readonly lines: number; readonly name: string }
 
-/** The materials a round's answer may cite, in the order the round addressed them (materials.ts `CodingCitation`), named as the round names them. */
+/** The materials a round's answer may cite, in the order the Host addressed them (each one's frozen `cite`), named as the round names them. */
 export function citedSources(run: RunView): readonly CitedSource[] {
   const materials = run.frozen.text_materials, names = materialLabels(materials);
-  return (run.round?.citations ?? []).map(cite => {
-    const at = materials.findIndex(item => item.material_id === cite.material_id);
-    return { ...cite, name: names[at] ?? materials[at]?.title ?? "" };
-  });
+  return materials.flatMap((item, at) => item.cite ? [{ material_id: item.material_id, anchor: item.cite.anchor, lines: item.cite.lines, name: names[at] ?? item.title ?? "" }] : []);
 }
 
 /** How a round's answer is drawn so its links to cited lines become markers (SDK `renderRichText`). */

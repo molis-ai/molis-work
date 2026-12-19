@@ -2,15 +2,19 @@ import { pressSideTool } from "./fixtures/workbench-bar.js";
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, openProjectVersionStores, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import test from "node:test";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { codeBundle } from "./fixtures/code-package.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { GoalProjectApplication, seedBoard } from "./fixtures/goal-application.js";
 import { installProducers } from "./fixtures/installed-producers.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
@@ -652,12 +656,13 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
 
   // Seed one project artifact version and one Feed item.
   installProducers(browser.store.db, { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", artifact_types: ["example.note"] });
-  const { artifact } = openProjectVersionStores(browser.store).artifacts.commands.registerVersion({
+  // The 成果库 keeps the body in the Home the browser's Host reads (batch 111-3b).
+  const { artifact } = await keepLibraryVersion(browser.homeDirectory, openProjectVersionStores(browser.store).artifacts, {
     ...pinnedArtifact("Secret frame artifact", undefined, "1"),
     project_id: projectId, actor_id: "security-test", artifact_id: "sec-artifact", version: 1,
     artifact_type_id: "example.note", schema_version: 1,
     producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", binding_signature: "fixture" },
-    content: { kind: "inline", payload: { text: "Top secret artifact body" } }, metadata: {},
+    payload: { text: "Top secret artifact body" }, metadata: {},
   });
   const feed = createLocalFeedApplication(browser.store.db);
   const now = new Date().toISOString();
@@ -749,4 +754,140 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
     `globalThis.__blockHost.frameAssets.readBlock({ kind: 'stage', surface: '${builtinPluginUuid("feed")}', objectId: ${JSON.stringify(feedItem.item_id)} }).then(() => ({ ok: true }), error => ({ ok: false, error: error.message }))`,
   );
   assert.equal(revokedStageRead.ok, false, "denied feed.items.reader immediately blocks stage frame-block read (C-09/C-11)");
+});
+
+// Gate 1 · U-01/C-09/C-10/S-15/S-47: `host.frameAssets.list()`, `resolve()` and `drag()` carry `x-molis-plugin-page`
+// + `x-molis-work-fragment: frame-assets`, enforce UnifiedPermissionService (including U-01 explicit `feed:read` on
+// Feed and Inbox and live C-09 denies), and return only `{ producer, frame_assets }` display projections.
+test("SEC: U-01 C-09 C-10 S-15 S-47 host.frameAssets.list and resolve enforce UPS authorization and minimal projection", { timeout: 60_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, {
+    chrome, projectPlugins: ["goals", "feed", "inbox"],
+  }); if (!browser) return;
+  const projectId = browser.projectId!;
+  const feedUuid = builtinPluginUuid("feed");
+  const goalsUuid = builtinPluginUuid("goals");
+  const inboxUuid = builtinPluginUuid("inbox");
+
+  // Seed one Feed item and one Inbox attention entry so BOTH Feed and Inbox have live frame_assets.
+  const feed = createLocalFeedApplication(browser.store.db);
+  const now = new Date().toISOString();
+  const source = feed.sources.upsert({
+    project_id: projectId, source_id: "sec-assets-feed-source", kind: "rss", definition_id: "rss", sync_kind: "manual",
+    name: "Private account feed", description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work",
+    config: {}, schedule: { mode: "manual" }, cursor: null, credential_ref: null, account_label: null,
+    last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
+  });
+  const feedItem = feed.ingestItem({
+    source, externalId: "sec-assets-feed-item", title: "Private account Feed secret title",
+    summary: "Private account Feed summary", body: "Private account Feed body", occurredAt: now, attention: false,
+  }).item;
+  feed.ensureInboxEntryForFeedItem(projectId, feedItem.item_id, "manual");
+
+  // Install a zero-permission external plugin (`permissions: []`) with a stage iframe.
+  const zeroPermId = "9d8a597c-2f2e-4f16-a011-7a9944c3185e";
+  const zeroBundle = codeBundle(undefined, (files, manifest) => {
+    const contribution_id = manifest.plugin_uuid + ".main";
+    const descriptor = {
+      contribution_id, kind: "primary-page", label: manifest.name, slots: [],
+      surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }],
+    };
+    manifest.permissions = [];
+    manifest.actions = [];
+    manifest.ui = { contributions: [contribution_id], views: [{ slot: "stage", view_id: "probe", title: manifest.name, contribution_id }] };
+    files[PLUGIN_PACKAGE_FILES.entry] = `export default { start() { return { views: [{ descriptor: ${JSON.stringify(descriptor)} }], actions: [] }; } };`;
+    files[PLUGIN_PACKAGE_FILES.client] = "export default host => { globalThis.__assetsHost = host; host.root.dataset.ready = 'true'; };";
+  }, { pluginId: zeroPermId, name: "Zero Perm Probe" });
+  const reference = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId });
+  const person = {
+    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const,
+    principal: { kind: "human" as const, entry: "workbench" as const },
+    permissions: PLUGIN_INSTALL_PERMISSIONS, project_id: projectId,
+    user_action: { source: "management" as const, conversation_ref: "sec-assets:install", message_ref: "sec-assets:confirm" },
+  };
+  const installClient = browser.localHost!.actionClient(reference);
+  const preview = await installClient.invoke(person, { capability_id: pluginInstallActions.preview.capability_id }, { bundle: zeroBundle }) as { preview_id: string };
+  await installClient.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id }, { preview_id: preview.preview_id, consent: true });
+
+  for (const owner of [goalsUuid, inboxUuid]) {
+    browser.observePageClient(owner, "globalThis.__assetsHost = host;");
+  }
+
+  // 1. Goals lacks `feed:read` (U-01): host.frameAssets.list() returns ZERO Feed items and ZERO Inbox items.
+  const goals = await pluginFrameBrowser(t, browser, goalsUuid);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${goalsUuid}` }, browser.sessionId));
+  await browser.surfaceReady(goalsUuid);
+  await goals.waitFor("Boolean(globalThis.__assetsHost?.frameAssets?.list)");
+
+  const goalsListed = await goals.evaluate<Array<{ kind: string; id: string }>>("globalThis.__assetsHost.frameAssets.list()");
+  assert.deepEqual(goalsListed.filter(item => item.kind === "feed"), [], "Goals without feed:read gets zero Feed items from frameAssets.list (U-01)");
+  assert.deepEqual(goalsListed.filter(item => item.kind === "inbox"), [], "Goals without feed:read gets zero Inbox items from frameAssets.list (U-01)");
+
+  // Plain unfragmented GET /api/stage/<producer> and undeclared frame-assets producers are refused 403 for plugin pages.
+  assert.equal(await goals.evaluate<number>(`fetch(${JSON.stringify(`/projects/${projectId}/api/stage/${feedUuid}`)}).then(r => r.status)`), 403,
+    "plugin page cannot read raw stage data without frame-assets fragment");
+  assert.equal(await goals.evaluate<number>(
+    `fetch(${JSON.stringify(`/projects/${projectId}/api/stage/${goalsUuid}`)}, { headers: { "x-molis-work-fragment": "frame-assets" } }).then(r => r.status)`,
+  ), 403, "plugin page cannot request frame-assets from a stage that does not declare stage_data.frame_assets");
+
+  // 2. Zero-permission external plugin calling host.frameAssets.list() gets ZERO Feed items and ZERO Inbox items.
+  const zeroFrame = await pluginFrameBrowser(t, browser, zeroPermId);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${zeroPermId}` }, browser.sessionId));
+  await browser.surfaceReady(zeroPermId);
+  await zeroFrame.waitFor("Boolean(globalThis.__assetsHost?.frameAssets?.list)");
+
+  const zeroListed = await zeroFrame.evaluate<Array<{ kind: string; id: string }>>("globalThis.__assetsHost.frameAssets.list()");
+  assert.deepEqual(zeroListed.filter(item => item.kind === "feed"), [], "zero-permission plugin gets zero Feed items from frameAssets.list");
+  assert.deepEqual(zeroListed.filter(item => item.kind === "inbox"), [], "zero-permission plugin gets zero Inbox items from frameAssets.list");
+
+  // 3. Inbox declares and holds `feed:read`: host.frameAssets.list() lists Feed items using only minimal `{ producer, frame_assets }`
+  //    (never full stage `page`/`data`/`snapshot`/`context`), and denying `feed:read` in UPS immediately blocks both `list()` and `resolve()` (C-09).
+  await browser.command("Network.enable", {}, browser.sessionId);
+  const feedStageRequestIds: string[] = [];
+  t.after(browser.on("Network.responseReceived", params => {
+    const response = params.response as { url: string; status: number };
+    if (response.url.includes(`/projects/${projectId}/api/stage/${feedUuid}?`) && response.status === 200) {
+      feedStageRequestIds.push(String(params.requestId));
+    }
+  }));
+
+  const inbox = await pluginFrameBrowser(t, browser, inboxUuid);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${inboxUuid}` }, browser.sessionId));
+  await browser.surfaceReady(inboxUuid);
+  await inbox.waitFor("Boolean(globalThis.__assetsHost?.frameAssets?.list)");
+
+  const inboxListed = await inbox.evaluate<Array<{ kind: string; id: string; sourceId?: string; reference: { kind: string; id: string } }>>("globalThis.__assetsHost.frameAssets.list()");
+  const feedAsset = inboxListed.find(item => item.kind === "feed" && item.id === feedItem.item_id);
+  assert.ok(feedAsset, "authorized plugin declaring feed:read lists Feed frame assets");
+  assert.ok(feedStageRequestIds.length > 0, "observed authorized GET /api/stage/<feed> response");
+  const { body: rawStageBody } = await browser.command<{ body: string }>(
+    "Network.getResponseBody", { requestId: feedStageRequestIds.at(-1)! }, browser.sessionId,
+  );
+  const parsedStageBody = JSON.parse(rawStageBody) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(parsedStageBody).sort(), ["frame_assets", "producer"],
+    "plugin-page frame-assets stage read returns ONLY { producer, frame_assets } without full stage data or context (C-10/S-47)");
+  assert.equal("page" in parsedStageBody || "snapshot" in parsedStageBody || "context" in parsedStageBody, false);
+
+  const resolvedWhileGranted = await inbox.evaluate<{ id: string } | null>(
+    `globalThis.__assetsHost.frameAssets.resolve(${JSON.stringify(feedAsset)}).then(asset => asset ?? null)`,
+  );
+  assert.equal(resolvedWhileGranted?.id, feedItem.item_id, "resolve succeeds while feed:read is granted");
+
+  const me = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: projectId };
+  const permissions = browser.localHost!.permissions!.service;
+  await permissions.recordGrant(me, {
+    scope: { kind: "partition", partitionId: projectId },
+    subjectKey: pluginSubjectKey(inboxUuid),
+    capability: capability.service("feed:read"),
+    origin: "explicit_grant",
+    effect: "deny",
+  });
+
+  const inboxAfterDeny = await inbox.evaluate<Array<{ kind: string; id: string }>>("globalThis.__assetsHost.frameAssets.list()");
+  assert.deepEqual(inboxAfterDeny.filter(item => item.kind === "feed"), [],
+    "explicit UPS deny on feed:read immediately yields zero Feed items from frameAssets.list even for a plugin declaring feed:read (C-09)");
+
+  const resolveAfterDeny = await inbox.evaluate<{ ok: boolean; error?: string }>(
+    `globalThis.__assetsHost.frameAssets.resolve(${JSON.stringify(feedAsset)}).then(() => ({ ok: true }), error => ({ ok: false, error: error.message }))`,
+  );
+  assert.equal(resolveAfterDeny.ok, false, "explicit UPS deny on feed:read immediately blocks frameAssets.resolve on previously listed source (C-09)");
 });

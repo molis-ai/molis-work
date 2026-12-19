@@ -10,7 +10,7 @@ import { ActionError, parseExactActionReferences, type ExactActionReference } fr
 import type { PluginJobControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 import { projectFolders } from "./project-folders.js";
-import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentStartRequest, type AgentSubagentWorkspace } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentStartRequest, type AgentSubagentWorkspace, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { characterSelection, characterSkillSelection, saveCharacter, savedCharacter, savedCharacterSkills } from "./characters.js";
 import { codingDraft } from "./drafts.js";
 import { CODING_RUN_UPDATED_EVENT } from "./events.js";
@@ -20,7 +20,7 @@ import { codingData, taskFields, noticeFields } from "./model-data.js";
 import { nextHistoryMode, writeHistoryDigest, type HistoryDigest, earlierWordsMaterial } from "./history-digest.js";
 import { knowledgeCatalogMaterial, withKnowledgeTools } from "./knowledge-tools.js";
 import { autoSkillMaterial, roundSkillsOf, withSkillTools } from "./skill-tools.js";
-import { resolveCitedMaterials } from "./materials.js";
+import { citationPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { attachMentions, workspaceFileReader } from "./mentions.js";
 import { executionSteps } from "./plan-content.js";
 import { planForExecution, planMaterial } from "./plans.js";
@@ -29,6 +29,7 @@ import { requireLocalPlanningRun } from "./plan-execution.js";
 import { limitsCharacters } from "./runtime-choice.js";
 import type { Capabilities, CodingActivation } from "./route-activation.js";
 import { codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite } from "./route-entry.js";
+import { checkPicks } from "./materials.js";
 import { skillSelection, mcpSelection, mcpSources, savedActions } from "./route-selections.js";
 import type { CodingExecution } from "./routes.js";
 import { startDelegation } from "./delegation-dispatch.js";
@@ -213,7 +214,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const continueOf = body.continue_plan_of === undefined ? undefined : text(body.continue_plan_of, "coding.field.continued-run", 200);
   const draft = body.plan_revision === undefined || continueOf !== undefined ? null : execution.sessions.plan(projectId, record.session_id);
   const plan = planForExecution(context, record.session_id, body, draft, continueOf !== undefined);
-  const { opening, continued_from, receipt, savedOrigin, reask, image_materials, selectedMaterials } = await roundOpening(
+  const { opening, continued_from, resume, receipt, savedOrigin, reask, image_materials, selectedMaterials } = await roundOpening(
     context, codingActions(context, beforeWrite), record, body, plan, savedInput.question_drafts);
   // An explicit continuation must neither replay nor replace the original start of this confirmed version.
   const planStartKey = plan && continueOf === undefined ? `plan-start:${record.session_id}:${plan.confirmed.version_uuid}` : undefined;
@@ -237,6 +238,9 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const workspaces = await projectFolders(api!);
   const workspace = workspaces.find(entry => entry.workspace_id === body.workspace_id);
   if (!workspace?.realpath_verified) throw codingErrors.invalid("No authorized project directory selected", { key: "coding.server.authorize-workspace" });
+  // The person's picks are checked before anything is opened, created or paid for here (a worktree, a session, a history digest): by
+  // their head only, to refuse early, as the start reads them again with their text as Coding's own call.
+  await checkPicks(context, selectedMaterials, codingActionControl(beforeWrite), 0);
   const tree = await chosenWorktree(a, body, workspace.workspace_id, role === "writers", beforeWrite);
   const directory = { canonical_path: tree?.canonical_path ?? workspace.canonical_path, realpath_verified: true };
   if (plan) await requireLocalPlanningRun(api, record, plan, directory.canonical_path);
@@ -297,9 +301,15 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   if (role === "planner" && (selectedActions.some(tool => !offered.some(action => action.capability_id === tool.capability_id
     && action.provider.provider_id === tool.provider_id && action.operation === "query")))) throw codingErrors.invalid("Planning only permits query actions", { key: "coding.server.plan-tools" });
   const action_tools = withSkillTools(selectedActions, offered, characterTools, roundSkills);
-  // Validate the session's Goal, picked materials and reask source before listing project knowledge so unreadable picks fail fast.
+  // Validate the session's Goal and reask source before listing project knowledge.
   const goal = await resolveGoalContext(context, record.session_id, record.goal_id ?? null, control);
-  const { materials: text_materials, citations } = await resolveCitedMaterials(context, selectedMaterials, control);
+  const text_materials: AgentTextMaterial[] = [];
+  if (plan) text_materials.push(planMaterial(plan));
+  if (goal) text_materials.push(goal.material);
+  // The person's picks go as they are: the Host reads each as the round starts and puts them here, after the plan and the Goal. A live
+  // file changed since it was picked is refused, as the person picked that revision (C13). Each one that travels with its text gets the
+  // address this send's answer cites it by (CUI-11), recorded with the round's frozen material.
+  const picks = selectedMaterials.length ? { materials: selectedMaterials, materials_at: text_materials.length, materials_changed: "refuse" as const, materials_cite: citationPrefix() } : {};
   if (body.executor_material !== undefined) {
     const material = body.executor_material as { material_id?: unknown; title?: unknown; text?: unknown; material_notice_offsets?: unknown } | null;
     if (!material || typeof material.material_id !== "string" || typeof material.title !== "string" || typeof material.text !== "string")
@@ -307,8 +317,6 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     text_materials.push({ material_id: material.material_id, title: material.title, text: material.text, ...noticeFields(material.material_notice_offsets),
       delivery: "on-demand", read_by_range: true, total_chars: material.text.length, delivered_chars: 0 });
   }
-  if (goal) text_materials.unshift(goal.material);
-  if (plan) text_materials.unshift(planMaterial(plan));
   // 「请 AI 重新问」: the closed question and the person's draft, read here, never from the request.
   if (reask) text_materials.push(reask.material);
   const catalog = await knowledgeCatalogMaterial(context.services?.actions, action_tools, `${record.title}\n${task.text}`, control);
@@ -350,7 +358,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const answer = body.resume_answer as AgentStartRequest["resume_answer"];
   const queued = answer && body.resumes !== "parked_question_answered" ? [answer.queued_input_id] : "carry";
   const start = async (mode: "session" | "digest") => codingActions(a.context, beforeWrite).invoke(agent.startRun, [record.runtime_id, { session, directory,
-    ...taskFields(mode === "digest" ? await digestFor() : task), ...(original_input ? { original_input } : {}), ...(continued_from ? { continued_from } : {}), role_id: role, text_materials: mode === "digest" ? [...text_materials, ...[earlierWordsMaterial(await earlierRuns())].filter(item => item !== null)] : text_materials, ...(image_materials.length ? { image_materials } : {}), character, ...(character_skill_ids === undefined ? {} : {character_skill_ids}), ...(subagent_workspaces.length ? { subagent_workspaces } : {}),
+    ...taskFields(mode === "digest" ? await digestFor() : task), ...(original_input ? { original_input } : {}), ...(continued_from ? { continued_from } : {}), ...(resume ? { resume } : {}), role_id: role, text_materials: mode === "digest" ? [...text_materials, ...[earlierWordsMaterial(await earlierRuns())].filter(item => item !== null)] : text_materials, ...picks, ...(image_materials.length ? { image_materials } : {}), character, ...(character_skill_ids === undefined ? {} : {character_skill_ids}), ...(subagent_workspaces.length ? { subagent_workspaces } : {}),
     ...(reask ? { reask: true as const } : {}),
     ...(plan ? { execution_plan: { source: plan.confirmed!, title: plan.content.title, steps: executionSteps(plan.content) } } : {}),
     ...(continueOf !== undefined ? { continue_plan_of: continueOf } : {}),
@@ -392,7 +400,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     const folders = attached.filter(path => path.endsWith("/")).length;
     saveRound(context.services!.storage!, run.ref, { ...receipt,
       ...(history === "digest" && digest ? { digest: { account: digest.account, truncated: digest.truncated, by: digest.source, rounds: digest.rounds } } : {}),
-      ...(attached.length ? { mentions: { files: attached.length - folders, folders, paths: attached } } : {}), ...(writers ? { writers } : {}), ...(citations.length ? { citations } : {}) });
+      ...(attached.length ? { mentions: { files: attached.length - folders, folders, paths: attached } } : {}), ...(writers ? { writers } : {}) });
     context.services!.storage!.set(`last-start:${record.session_id}`, JSON.stringify({ intent: body.intent === "parallel" ? "execute" : body.intent, provider_id: body.provider_id, model_id: body.model_id,
       ...(effort ? { reasoning_effort: effort } : {}),
       workspace_id: body.workspace_id, ...(tree ? { worktree_id: tree.worktree_id } : {}),

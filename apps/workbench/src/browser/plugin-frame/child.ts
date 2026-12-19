@@ -1,4 +1,4 @@
-import { createFailureToast } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createFailureToast, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -145,6 +145,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     text: view.text,
     show: view.show,
     toast: ((target, error, fallback, options) => {
+      if (isAbort(error)) return;
       view.toast(target, error, fallback, options);
       if (target instanceof Element) target.setAttribute("data-mw-state", "failed");
     }) as typeof view.toast,

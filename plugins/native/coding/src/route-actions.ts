@@ -239,7 +239,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => ({ ...fromRequest(request, ["version_uuid"]), ...(request.query.fixed === "1" ? { fixed: true } : {}) }),
     toRequest: input => ({ method: "GET", params: params(input), query: { ...query(input, ["version_uuid"]), ...(input.fixed ? { fixed: "1" } : {}) }, body: {} }) }),
   "coding.save-report": entry(define<unknown>()("reports.save", "保存执行报告", "Save a finished turn as a fixed report version. Saving again returns the existing version.",
-      "local_write", roundInput, ["artifact:read", "artifact:write"], LOCAL), {
+      "local_write", roundInput, ["artifact:read", "artifact:write"], LOCAL, undefined, "concurrent"), {
     toInput: request => fromRequest(request), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: {} }) }),
   "coding.reports": entry(define<unknown>()("reports.list", "执行报告目录", "List saved run reports in this project. Use coding.reports.read for an unsaved preview.",
       "query", closed({}), ["artifact:read"], READS), {

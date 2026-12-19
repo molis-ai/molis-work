@@ -1,6 +1,6 @@
 import { contentHtml, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
-import { citationOptions } from "./citations.js";
+import { citationOptions, citedSources } from "./citations.js";
 import { turnHtml, writtenHtml } from "../rich-text.js";
 import { el } from "../dom.js";
 import { enrichCode, linkedText } from "./code.js";
@@ -13,7 +13,7 @@ import type { RunView, TurnView } from "./shapes.js";
  * record arrived is drawn again with the addresses it cites (CUI-11). */
 function renderKeyOf(turn: TurnView, run: RunView): string {
   const titleReply = turn.kind === "user" && !turn.steer ? run.round?.title_draft_reply : undefined;
-  const cites = turn.kind === "assistant" ? run.round?.citations?.map(cite => cite.anchor).join(" ") ?? "" : "";
+  const cites = turn.kind === "assistant" ? citedSources(run).map(source => source.anchor).join(" ") : "";
   return (titleReply === undefined ? "" : "title-draft-reply|") + (cites && cites + "|") + turn.text;
 }
 
@@ -83,7 +83,7 @@ export function turnNode(page: Page, block: HTMLElement, turn: TurnView, run: Ru
     s.renderedText.set(node, renderKey);
     enrichCode(page, node);
   }
-  if (turn.kind === "assistant" && run.round?.citations?.length) page.refs.citations.markers(node, run);
+  if (turn.kind === "assistant" && citedSources(run).length) page.refs.citations.markers(node, run);
   if (turn.kind === "user" && run.frozen.image_materials?.length && run.turns.find(one => one.kind === "user") === turn) roundPictures(page, node, run);
   const receipt = host.receipts.line(turns, turn, { run_id: run.ref.run_id, awaiting_input: run.awaiting_input, step_board: run.step_board }, inputReceipts.act(s.current, run.ref.run_id));
   if (receipt && receipt.parentNode !== node) node.append(receipt);

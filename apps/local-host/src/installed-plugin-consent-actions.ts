@@ -73,7 +73,7 @@ export function pluginConsentHandlers(ledger: PluginConsentLedger, now: () => st
     bindActionHandler(pluginConsentActions.grantDefaultSource, async (input, caller) => {
       pluginConsentSettingsDoor.entryOf(caller);
       const { installedPluginDeclarations } = await import("./effective-plugin-manifests.js");
-      const current = () => installedPluginDeclarations(home).find(entry => entry.plugin_id === input.plugin_id && entry.source === "builtin");
+      const current = () => installedPluginDeclarations(home).find(entry => entry.plugin_id === input.plugin_id && entry.preinstalled);
       const selected = current(), manifest = selected?.manifest;
       const source = manifest?.ports?.inputs?.find(port => port.port === input.port)?.default_source;
       const system = source ? systemOutputSource(source.plugin_id) : undefined;

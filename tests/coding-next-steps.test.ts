@@ -16,7 +16,7 @@ import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/servic
 type Run = { ref: { run_id: string }; phase: string; activity?: unknown[]; awaiting_input: AgentPendingQuestion[] };
 type Card = ActionCard & { run_id: string };
 type Drawn = { runs: Array<Run & { turns: unknown[]; cards: Array<Card & { view?: InteractionOperationView }>; next_steps?: InteractionStepRow }> };
-const wrote = (target: string, state = "completed") => ({ name: "edit", state, target });
+const wrote = (target: string, state = "completed") => ({ name: "edit", activity_kind: "file-change" as const, state, target });
 const run = (phase: string, extra: Partial<Run> = {}): Run => ({ ref: { run_id: "run-1" }, phase, awaiting_input: [], activity: [], ...extra });
 const question = (questions: AgentPendingQuestion["questions"]): AgentPendingQuestion =>
   ({ pending_id: "p1", pending_revision: 2, kind: "questionnaire", prompt: "先修哪一个？", options: [], allows_free_text: false, questions });

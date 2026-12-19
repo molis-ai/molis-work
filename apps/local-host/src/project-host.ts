@@ -473,7 +473,7 @@ export class MolisWorkLocalHost {
       this.placement.settlePublishing();
       // The per-partition assembly runs while the Host does (batch 107): its due timer and idle sweep start now; a partition a due entry wakes
       // is opened from the catalog, without starting the project's platform.
-      declarePartitionPlugins(home);
+      declarePartitionPlugins(home, this.host.actionRegistry());
       partitionPluginHostFor(home, startPartitionPluginInstance).startServices(async (partitionId, work) => {
         const record = this.catalogRunner ? await this.catalogRunner({ homeDirectory: home }, catalog => catalog.listPartitions().find(project => project.project_id === partitionId)) : undefined;
         if (!record) throw new ActionError("actions.plugin_unavailable", "Plugin partition no longer exists", { text_key: "workbench.index.project-not-found" });

@@ -252,6 +252,7 @@
       "operation": "command",
       "action": {
         "owner_only": true,
+        "scheduling": "concurrent",
         "title": "Save my sample result",
         "description": "Publish the next personal Artifact version and update the original private counter.",
         "kind": "operation",

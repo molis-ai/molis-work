@@ -33,8 +33,11 @@ const homebrewCellars = ["/opt/homebrew/Cellar", "/usr/local/Cellar"];
 /** The bundled ExtensionHost (`extension-host.js`, `worker.js`), alone in its own directory: the build puts nothing else there. */
 export const EXTENSION_HOST_DIRECTORY = fileURLToPath(new URL("../../dist/extension-host-process/", import.meta.url));
 
-/** The bundled built-in plugins (`<plugin_uuid>/index.mjs`), alone in their own directory: the build puts nothing else there. */
-export const BUILTIN_PLUGINS_DIRECTORY = fileURLToPath(new URL("../../dist/builtin-plugins/", import.meta.url));
+/**
+ * The packages the release preinstalls (`preinstalled-packages.ts`: `<plugin_uuid>/<package_digest>/` and their list), alone in their own
+ * directory: the build puts nothing else there.
+ */
+export const PREINSTALLED_PLUGINS_DIRECTORY = fileURLToPath(new URL("../../dist/preinstalled-plugins/", import.meta.url));
 
 /**
  * `cwd` is the ExtensionHost's own directory, a code root: Node lets a worker read under the process's working directory whatever
@@ -76,9 +79,9 @@ const linuxSandboxUnavailable = (reason: string) => new ActionError("extension_h
   `Plugins cannot start on Linux without OS isolation. ${reason}`,
   { kind: "unavailable", text_key: "common.error.unavailable" });
 
-/** The code roots of a Home: the ExtensionHost itself, the shipped built-in plugin bundles, and the plugin packages the Home installed. */
-export function extensionHostCodeRoots(home: string, directory = EXTENSION_HOST_DIRECTORY, builtins = BUILTIN_PLUGINS_DIRECTORY): string[] {
-  return [directory, builtins, join(home, "plugin-packages")];
+/** The code roots of a Home: the ExtensionHost itself, the release's preinstalled packages, and the plugin packages the Home installed. */
+export function extensionHostCodeRoots(home: string, directory = EXTENSION_HOST_DIRECTORY, preinstalled = PREINSTALLED_PLUGINS_DIRECTORY): string[] {
+  return [directory, preinstalled, join(home, "plugin-packages")];
 }
 
 const within = (path: string, root: string) => {
@@ -142,7 +145,7 @@ export function assertCodeRoots(roots: readonly string[], forbidden: { readonly 
   const home = forbidden.home ? installationDataRoot(forbidden.home) : undefined;
   const packages = forbidden.home && join(resolveHomeDirectory(forbidden.home), "plugin-packages");
   const allowed = (forbidden.allowedInHome ?? []).map(root => join(resolveHomeDirectory(dirname(root)), basename(root)));
-  const shipped = [EXTENSION_HOST_DIRECTORY, BUILTIN_PLUGINS_DIRECTORY].map(root => resolveHomeDirectory(root));
+  const shipped = [EXTENSION_HOST_DIRECTORY, PREINSTALLED_PLUGINS_DIRECTORY].map(root => resolveHomeDirectory(root));
   const refused = () => new ActionError("extension_host.code_root_refused", "A code root reaches a place of data or secrets", { text_key: "common.error.forbidden", kind: "forbidden" });
   if (allowed.some(root => !packages || !within(root, packages) || resolveHomeDirectory(root) !== root)) throw refused();
   const secrets = [join(homedir(), ".ssh"), join(homedir(), ".aws"), join(homedir(), ".gnupg")].map(canonicalRoot);

@@ -165,23 +165,30 @@ async function walk() {
     out.sync = await serviceCalls(registry);
     return out;
   }
-  const install = async file => {
-    if (mode === "shipped") {
-      const result = await membership("POST");
-      assert.equal(result.status, 200, JSON.stringify(result.body));
-    } else {
-      const { stdout } = await promisify(execFile)(process.execPath, ["--import", "tsx", "apps/desktop/launchers/cli/main.ts", "plugin", "install", join(scratch, file), projectId],
-        { env: { ...process.env, MOLIS_WORK_HOME: home, MOLIS_WORK_WEB_URL: origin }, timeout: 60_000 });
-      assert.deepEqual(JSON.parse(stdout.trim().split("\n").at(-1)).installed, { plugin_id: id });
-    }
+  const installInto = async (file, project) => {
+    const { stdout } = await promisify(execFile)(process.execPath, ["--import", "tsx", "apps/desktop/launchers/cli/main.ts", "plugin", "install", join(scratch, file), project],
+      { env: { ...process.env, MOLIS_WORK_HOME: home, MOLIS_WORK_WEB_URL: origin }, timeout: 60_000 });
+    assert.deepEqual(JSON.parse(stdout.trim().split("\n").at(-1)).installed, { plugin_id: id });
   };
+  const enableHere = async () => {
+    const result = await membership("POST");
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+  };
+  const install = file => mode === "shipped" ? enableHere() : installInto(file, projectId);
   const visible = async () => {
     const route = await request(notes);
     return { route: route.status, code: route.body.code ?? null, actions: (await actions()).map(view => view.capability_id), methods: methods() };
   };
   if (!restart) {
+    // 129-6 ②: a plugin installed in the Home that a project does not run is off there, whichever way it came. The shipped probe is
+    // preinstalled in the Home; the installed one is first installed into another project, then this project turns it on the same way.
+    if (mode === "installed") {
+      const other = await request("/api/settings/projects", "POST", { display_name: "Another project", user_confirmed: true });
+      assert.equal(other.status, 201, JSON.stringify(other.body));
+      await installInto("initial.json", other.body.project.project_id);
+    }
     out.before = await visible();
-    await install("initial.json");
+    await enableHere();
     if (browser) {
       const { exercisePage } = await import("./probe-page.mjs");
       const create = async title => assert.equal((await request(notes, "POST", { title })).status, 200);
@@ -191,9 +198,8 @@ async function walk() {
     out.installation = await installation();
     const views = await actions();
     out.discovered = views.map(({ capability_id, action }) => [capability_id, action.audiences]);
-    const { project_id, official, ...provider } = views[0].provider;
+    const { project_id, ...provider } = views[0].provider;
     for (const view of views) assert.deepEqual(view.provider, views[0].provider);
-    out.official = official ?? null;
     assert.equal(project_id, projectId);
     out.provider = provider;
     out.service = await serviceCalls(await homeIntegrationRegistry(home), projectId);

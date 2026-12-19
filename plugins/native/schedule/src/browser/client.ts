@@ -1,9 +1,11 @@
 import { onWorkbenchClick } from "./actions.js";
+import { wireClocks } from "./clock.js";
 import { wireForm } from "./form.js";
 import { wireMore } from "./more.js";
 import { wireOperation } from "./operation.js";
 import { createPage } from "./page.js";
 import { detailOf } from "./dom.js";
+import { wireReschedule } from "./reschedule.js";
 import { openNow, refreshStage, select } from "./stage.js";
 import type { ScheduleHost } from "./types.js";
 
@@ -19,6 +21,8 @@ export function scheduleClient(host: ScheduleHost): void {
   const { list, workbench } = page;
   wireOperation(page);
   wireForm(page);
+  wireClocks(workbench, page.scope.signal);
+  wireReschedule(workbench, page.scope.signal);
   let pendingTask: { id: string; quiet: boolean; markRead: boolean } | undefined;
   // The frame stops waiting for a quiet restore on user input. A late page may add rows but must not open one.
   const interruptRestore = (event: Event) => {
@@ -60,11 +64,11 @@ export function scheduleClient(host: ScheduleHost): void {
     if (!row) return;
     const kind = row.dataset.scheduleKind === "task" ? "task" : "job";
     select(page, kind === "task" ? row.dataset.scheduleTaskId : row.dataset.scheduleJobId, kind);
-  });
+  }, { signal: page.scope.signal });
   workbench.addEventListener("click", event => {
     if ((event.target as Element).closest("[data-schedule-list], [data-schedule-stage-workspace]")) pendingTask = undefined;
     void onWorkbenchClick(page, event);
-  });
+  }, { signal: page.scope.signal });
   // The directory orders tasks by due time, the page by last change. Each appended page, including
   // a successful retry, advances only the latest choice. Returning to the list cancels it.
   const reveal = () => {
@@ -89,7 +93,7 @@ export function scheduleClient(host: ScheduleHost): void {
     const quiet = detail?.quiet === true;
     pendingTask = { id: itemId, quiet, markRead: !quiet && detail?.intent !== "restore" };
     reveal();
-  });
+  }, { signal: page.scope.signal });
   const pending = sessionStorage.getItem(OPEN_KEY);
   if (pending) {
     sessionStorage.removeItem(OPEN_KEY);

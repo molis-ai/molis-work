@@ -2,6 +2,21 @@ import type { ActionSubject } from "./action-subjects.js";
 import type { ActionProvider, ActionUserAction, StageSceneMetadataAuthority } from "./actions.js";
 import type { OwnedTextRef } from "./ui-text.js";
 
+/**
+ * Why a review stands where it does, as the platform's queue recorded it: `code` for code that reads it, `text` for a person, read in
+ * their language (decision 97). A refusal the notice reports keeps its own words in `reason`, which fills the `{reason}` of `text`.
+ */
+export interface ReviewNotice {
+  readonly code: string;
+  readonly text: OwnedTextRef;
+  readonly reason?: OwnedTextRef;
+}
+
+/** A notice as one sentence, each piece read by `read` in the reader's language: the reason first, set into the sentence. */
+export function readReviewNotice({ text, reason }: ReviewNotice, read: (text: OwnedTextRef) => string): string {
+  return reason && "key" in text ? read({ ...text, args: [...(text.args ?? []), { name: "reason", kind: "text", text: read(reason) }] }) : read(text);
+}
+
 /** The owner's current availability of an individual decision option. */
 export type ReviewDecisionAvailability = { readonly available: true } | {
   readonly available: false;

@@ -1,13 +1,14 @@
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { TASKBOARD_PROMPT } from "./taskboard-prompt.js";
 import { ROLE_SKILLS_PROMPT, assembledSkills, roleSkillsMaterial } from "./role-skills.js";
-import { CHARACTER_IMPORT, modelPersona, PARKED_ANSWER, REASK_QUESTION, SKILL_BINDINGS } from "./run-prompts.js";
+import { CHARACTER_IMPORT, modelPersona, PARKED_ANSWER, REASK_QUESTION, SKILL_BINDINGS, STOPPED_ROUND } from "./run-prompts.js";
+import { stoppedRoundMaterial } from "./continuation-facts.js";
 import { randomUUID } from "node:crypto";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { OwnedPrompt, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
-import { REPLY_LANGUAGE, promptHash, promptKey } from "@molis-ai/molis-work-service-prompts";
+import { PROJECT_GUIDANCE, REPLY_LANGUAGE, promptHash, promptKey } from "@molis-ai/molis-work-service-prompts";
 import { modelDispatch, promptDispatch, type ChildPromptDispatch } from "./model-dispatch.js";
 export type PromptMaterial = import("./model-dispatch.js").MaterialSpan & { readonly material_id: string };
 /** A Host-supplied task may pass through an executor. No source field in its public request can create this proof. */
@@ -20,6 +21,7 @@ export { dispatchParts, modelDispatch } from "./model-dispatch.js";
 export {readSavedAgentHistory,savedAgentHistoryView,type PrologueSavedHistoryPort,type SavedHistoryOwner} from './adapters/prologue-saved-history.js';
 import { trustedOriginalInput } from "./original-inputs.js";
 import { attachedImages } from "./run-images.js";
+import { withPickedMaterials, type AgentMaterialReaders } from "./start-materials.js";
 import { subagentExecution } from "./subagent-authority.js";
 import { agentErrors } from "./errors.js";
 import { onDemandTextMaterial, planTextMaterial, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -54,8 +56,8 @@ import { AgentReviewQueue } from "./reviews.js";
 import { freezeExecutionPlan, STEP_TOOLS } from "./execution-plan.js";
 import {
   assertKnownRoleTools, assertMaySuggest, checkStartRole, checkStartSession, composeRolePrompts, missingRuntimeCapabilities,
-  frozenActions, frozenGateway, frozenMcp, frozenCompaction, frozenSubagents, runDirectoriesOf, selectStartCharacter, startGuards, widensFrozen, worktreesFor,
-  type AgentHostWorktree,
+  frozenActions, frozenGateway, frozenMcp, frozenCompaction, frozenSubagents, projectLayer, runDirectoriesOf, selectStartCharacter, startGuards, widensFrozen, worktreesFor,
+  type AgentHostWorktree, type AgentProjectGuidance,
 } from "./run-start.js";
 
 export { AgentReviewQueue, assertPluginReviewHeld, isPluginOperationReview, pluginOperationOf, type RecoveryObserver, type ReviewAuthority, type DecisionOwner } from "./reviews.js";
@@ -77,17 +79,21 @@ export { SURFACE_PROMPTS } from "./surface-prompts.js";
 export { rolePromptDelivery } from "./adapters/prologue-role-materials.js";
 export { promptBody, promptReadResult } from "./material-instructions.js";
 export { hostSupplement, supplementMaterial } from "./supplement-context.js";
+export { JUDGMENT_ANSWER, judgmentInput, judgmentResult, judgmentStructure, type AgentJudgment, type AgentJudgmentQuestion, type AgentJudgmentRequest, type AgentJudgmentResult } from "./judgment.js";
 export { PARKED_ANSWER, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, RUN_PROMPTS, SKILL_BINDINGS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
 export { attachedImages } from "./run-images.js";
-export { presentToolReview, reviewField, reviewPresentation, reviewText, type ReviewWord, type ReviewWords } from "./review-presentation.js";
+export { reviewField, reviewText } from "./review-presentation.js";
+export { AGENT_PICK_LIMITS, checkPickedMaterials, pickedTextMaterial, pickedTextMaterials, readPickedMaterials, withPickedMaterials,
+  type AgentMaterialReaders, type AgentOwnerRead, type AgentPickFailure, type AgentPickLimits, type AgentPickMaterialOptions, type AgentPickRead, type AgentPickReadOptions,
+  type AgentPickText, type AgentSubjectReader } from "./start-materials.js";
 export type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } from "./round-skills.js";
-export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";
+export { roleWorksInFolder, type AgentHostWorktree, type AgentProjectGuidance } from "./run-start.js";
 export { emptyCapabilityMatrix } from "./capabilities.js";
 import { WORK_POLICIES } from "./work-policies.js";
 export { WORK_POLICIES };
 export { TASKBOARD_PROMPT, TASKBOARD_PROMPT_OWNER } from "./taskboard-prompt.js";
 export { ROLE_SKILLS_PROMPT } from "./role-skills.js";
-export { AGENT_RUNTIME, AGENT_TOOLS, isAgentTool, RUNTIME_TOOLS_NOT_OFFERED, worksOnBoard, type AgentToolEntry } from "./tool-catalog.js";
+export { AGENT_RUNTIME, AGENT_TOOLS, agentToolActivityKind, isAgentTool, RUNTIME_TOOLS_NOT_OFFERED, worksOnBoard, type AgentToolEntry } from "./tool-catalog.js";
 export {
   PrologueCredentialBridge,
   prologueAcceptsProtocol,
@@ -223,6 +229,12 @@ export interface AgentStartAuthority {
    * platform's material service. Absent: the caller cannot bring pictures.
    */
   attachmentImage?(ref: import("@molis-ai/molis-work-contracts/platform/project-materials").MaterialRef): Promise<{ media_type: string; bytes: Uint8Array }>;
+  /**
+   * Reads the person's picks for the round (`AgentStartInput.materials`), and the picks it checks for a later one (`agent.materials.check`),
+   * as the caller itself reads them: its own call, grants and installation, never the round's and never wider. Absent: the caller cannot
+   * bring picks, and a start or check with any is refused.
+   */
+  materialReaders?: AgentMaterialReaders;
   /** Current runtime grants, resolved by Host; selecting a tool grants nothing. */
   /** The trusted guard must run again at dispatch, including after the Host queue. */
   /**
@@ -285,12 +297,6 @@ export interface AgentStartAuthority {
   roleSkills?: AgentRoleSkillList;
   /** Whose MCP servers a round of this Plugin may use: this project's, this Plugin's. */
   mcp_owner?: AgentSkillOwner;
-  /**
-   * The project's own instructions, from a source the Host owns — today the
-   * confirmed project guidance. Absent means this project has stated none,
-   * which is different from stating an empty one and is shown differently.
-   */
-  project_prompts?: readonly AgentPromptText[];
   /** Fixed directives for this start alone. Placed in the dynamic tail, before the language and never inherited by a child. */
   round_instructions?: readonly OwnedPrompt[];
   /** Body locations from the Host's scoped reads. These never come from an AgentStartRequest. */
@@ -340,10 +346,12 @@ export class AgentHost implements AgentHostApi {
 
   /** The Home's prompt register, read when a run starts. A Host without a register cannot run any prompt. */
   readonly #prompts: AgentPromptResolver | undefined;
+  /** The project layer's source, read when a run starts. */
+  readonly #projectGuidance: AgentProjectGuidance | undefined;
 
-  constructor(options:
-    | { reviews: AgentReviewQueue; prompts?: AgentPromptResolver; permissions?: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService }
-    | { reviews?: undefined; prompts?: AgentPromptResolver; permissions: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService }) {
+  constructor(options: { prompts?: AgentPromptResolver; projectGuidance?: AgentProjectGuidance } & (
+    | { reviews: AgentReviewQueue; permissions?: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService }
+    | { reviews?: undefined; permissions: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService })) {
     if (options?.reviews) {
       this.reviews = options.reviews;
       if (options.permissions) this.reviews.bindPermissions(options.permissions);
@@ -352,6 +360,7 @@ export class AgentHost implements AgentHostApi {
       this.reviews = new AgentReviewQueue({ permissions: options.permissions });
     }
     this.#prompts = options.prompts;
+    this.#projectGuidance = options.projectGuidance;
   }
 
   register(adapter: AgentRuntimeAdapter & {
@@ -370,9 +379,9 @@ export class AgentHost implements AgentHostApi {
       dispatch.select(TASKBOARD_PROMPT);
       for (const { owner_id, prompt_id, layer, hash, user_revision, position } of role.prompts) {
         if (position === "round_tail") { dispatch.select(REPLY_LANGUAGE); continue; }
-        // Only the separately owned project document uses a wrapper. A plugin can declare its own project layer.
+        // Only the separately owned project document uses a wrapper, the Agent Host's own (`projectLayer`). A plugin can declare its own project layer.
         if (layer === "project" && owner_id) {
-          dispatch.add(register.inForce(owner_id, prompt_id).use);
+          dispatch.add(register.inForce(owner_id, prompt_id, PROJECT_GUIDANCE).use);
           continue;
         }
         dispatch.add({ key: promptKey(owner_id ?? pluginId, prompt_id), hash, user_revision: user_revision ?? null });
@@ -462,6 +471,8 @@ export class AgentHost implements AgentHostApi {
     const disposeDispatch = () => { if (!disposed) { disposed = true; originalDispose?.(); } };
     try {
     request = { ...request, original_input: trustedOriginalInput(request, authority.original_input), continued_from: request.continued_from && structuredClone(request.continued_from), budget: parseAgentRunBudget(request.budget), execution_plan: freezeExecutionPlan(request) };
+    // The person's picks are read now, under the caller's own authority, and join its materials where it put them.
+    request = await withPickedMaterials(request, authority.materialReaders, authority.revocationSignal);
     // What runs is the registered prompt as the person left it: their version when they edited it, otherwise the
     // default. Same id either way — the frozen record says which, and no text widens what the role may do.
     const callId = authority.call_id;
@@ -486,7 +497,7 @@ export class AgentHost implements AgentHostApi {
       return { ...origin, prompt_id: prompt.prompt_id, body, hash: use.hash, ...layer, ...(use.user_revision === null ? {} : { user_revision: use.user_revision }) };
     };
     const declared = authority.prompts?.filter(prompt => prompt.kind === "agent") ?? [];
-    const promptAuthority = { manifest: authority.manifest, project_prompts: authority.project_prompts, reply_language: authority.reply_language,
+    const promptAuthority = { manifest: authority.manifest, project_prompts: projectLayer(await this.#projectGuidance?.(request.project_id) ?? []), reply_language: authority.reply_language,
       follows: new Set(declared.filter(p => p.reply_language === "follow").map(p => p.prompt_id)),
       policies: authority.manifest.work_policies ? WORK_POLICIES.map(p => resolvePart(p, p.owner_id)) : [],
       prompts: declared.map(prompt => resolvePart(prompt)) };
@@ -507,6 +518,9 @@ export class AgentHost implements AgentHostApi {
     if (request.execution_plan && STEP_TOOLS.some(tool => !characterTools.includes(tool))) {
       throw agentErrors.role_execution_exceeded("Character does not allow plan reporting", { key: "workbench.agent-host.error.plan-tools" });
     }
+    // A round going on from where an earlier one stopped is given the Host's own record of that round (continuation-facts.ts).
+    if (request.resume === "from-stop") resolvedTextMaterials.push(await stoppedRoundMaterial({ adapter, reviews: this.reviews, manifest: authority.manifest },
+      request, session, characterTools.includes(SUBMIT_RESULT_TOOL) && Boolean(role.result_schema)));
     // A round without a plan of its own keeps the board tools its role grants: it reads the project's board, and reads and
     // reports on steps handed to its session, even ones handed while it runs. The Host's board hook allows nothing else.
 
@@ -568,7 +582,7 @@ export class AgentHost implements AgentHostApi {
       if (prompt.position === "round_tail") dispatch.select(REPLY_LANGUAGE);
       else if (prompt.layer === "project" && prompt.owner_id) {
         if (!resolve) throw agentErrors.capability_unavailable("Runtime has no prompt registry", { key: "common.error.invalid" });
-        dispatch.add(resolve.inForce(prompt.owner_id, prompt.prompt_id).use);
+        dispatch.add(resolve.inForce(prompt.owner_id, prompt.prompt_id, PROJECT_GUIDANCE).use);
       } else roundPrompts.add(promptKey(prompt.owner_id ?? request.plugin_id, prompt.prompt_id));
     }
     const tailAt = prompts.at(-1)?.position === "round_tail" ? prompts.length - 1 : prompts.length;
@@ -576,6 +590,7 @@ export class AgentHost implements AgentHostApi {
     if (character?.import_snapshot && !instructions.includes(CHARACTER_IMPORT)) instructions.push(CHARACTER_IMPORT);
     if (request.reask) instructions.push(REASK_QUESTION);
     if (request.resume_answer && !instructions.includes(PARKED_ANSWER)) instructions.push(PARKED_ANSWER);
+    if (request.resume === "from-stop") instructions.push(STOPPED_ROUND);
     if (!instructions.includes(SKILL_BINDINGS) && (bindings.length
       || roleSkills.some(entry => entry.resources.length > 0 || entry.connector_categories.length > 0)
       || actions?.tools.some(view =>

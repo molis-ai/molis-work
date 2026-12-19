@@ -7,7 +7,7 @@ import {
   type PluginDataSectionSnapshot, type PluginDatabaseDeclaration, type PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
-import { exportablePluginDeclarations, type PluginDeclaration } from "./effective-plugin-manifests.js";
+import { exportablePluginDeclarations, shippedDeclaration, type PluginDeclaration } from "./effective-plugin-manifests.js";
 import { pluginSyncBusinessTables } from "./plugin-sync-database.js";
 import { openHomeSqliteFile, readDatabaseSpace, readStorageSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
@@ -111,7 +111,7 @@ function readOwnerFileSnapshots(
   const declaration = manifest.owner_files;
   if (!declaration || section.files.length === 0) return [];
   // C-03: only host-owned code or an isolated installation can own this file tree.
-  if (discovered.source !== "builtin" && discovered.record?.execution !== "sandbox") {
+  if (!shippedDeclaration(discovered) && discovered.record?.execution !== "sandbox") {
     throw new ActionError("actions.forbidden", `Plugin ${manifest.plugin_uuid} cannot read owner files directly`, { text_key: "common.error.forbidden" });
   }
   if (projectId !== null && section.scope === "home") {

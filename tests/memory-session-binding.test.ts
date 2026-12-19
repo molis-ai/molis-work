@@ -5,10 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { AssistantStore, DEMO_PROJECT_ID, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, DEMO_PROJECT_ID, isPreinstalledDefinition } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { ownsDefinition } from "@molis-ai/molis-work-plugin-runtime";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
@@ -398,9 +397,9 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   const altArtifactRead = (enabled: boolean) => setServiceSwitch(f.host.permissions!.service, ALT_CODER_PLUGIN_ID, project, "artifact:read", enabled);
   await altArtifactRead(true);
   const altProviderId = alt.providerId(project)!;
-  // Alt Coder is the test's own object, not code the Host owns; like every in-process installation it answers as its plugin id
-  // (`resolveActionProviderId`), which no shipped plugin can share (`assertInstallIdentity`).
-  assert.equal(ownsDefinition(HOST_CODE_OWNERS, alt.definition), false, "the Host does not own the fixture");
+  // Alt Coder is the test's own object, not a package the release preinstalls; like every in-process installation it answers as its plugin
+  // id (`resolveActionProviderId`), which no preinstalled plugin can share (`assertInstallIdentity`).
+  assert.equal(isPreinstalledDefinition(alt.definition), false, "the fixture is not the release's");
   assert.equal(altProviderId, ALT_CODER_PLUGIN_ID, "an in-process fixture registers under its plugin id");
 
   // 1. Memory formation + source session reading in BOTH plugins sharing `memory_scene: "coding"`, using the EXACT SAME business session_id!

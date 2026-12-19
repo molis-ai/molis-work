@@ -520,7 +520,7 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-activity .assistant-state-ring { width: 20px; height: 20px; }
   ${ASSIST} :is(.assistant-activity, .assistant-recovery > li)[data-state="unknown"] { color: var(--tone-attention, #b7791f); }
   /* Pressing gives a little everywhere in the panel, the same 130ms spring as the bar. */
-  ${ASSIST} :is(.assistant-side-action, .assistant-segment, .assistant-head .dock-window-action, .assistant-control, .assistant-start, .assistant-copy):active:not(:disabled) { transform: scale(.94); }
+  ${ASSIST} :is(.assistant-side-action, .assistant-segment, .assistant-head .dock-window-action, .assistant-control, .assistant-start, .assistant-copy, .assistant-reply-more):active:not(:disabled) { transform: scale(.94); }
   ${ASSIST} .assistant-head .dock-window-action { transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-spring); }
   ${ASSIST} .info-tab:active { transform: scale(.98); }
   ${ASSIST} .assistant-segment { transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
@@ -559,25 +559,18 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
     &:nth-child(4 of .assistant-start) { animation-delay: calc(var(--dur-stagger) * 3); }
   }
   ${ASSIST} .assistant-empty-hint { margin: 12px 0 0; color: var(--faint); font-size: 12px; }
-  /* Copy an answer: it appears with the pointer over the round (always on touch) and says when it is done. */
-  ${ASSIST} .assistant-copy { color: var(--muted);
+  /* The reply actions: shown on hover or keyboard focus, always visible on touch. */
+  ${ASSIST} :is(.assistant-copy, .assistant-reply-more) { color: var(--muted);
     opacity: 0; transition: opacity var(--dur-stagger) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
   /* BL-127: the small copy keys keep their size; what can be pressed is 28px tall. */
   ${ASSIST} :is(.assistant-code-copy, .assistant-code-more)::after { content: ""; position: absolute; inset: -3px 0; }
-  ${ASSIST} .assistant-round:hover .assistant-copy { opacity: 1; transition-duration: var(--dur-hover), var(--dur-hover), var(--dur-press); transition-delay: 100ms, 0ms, 0ms; }
-  ${ASSIST} .assistant-round :is(.assistant-copy:focus-visible, .assistant-copy[data-copy]) { opacity: 1; transition-delay: 0ms; }
-  ${ASSIST} .assistant-copy:hover { background: var(--nav-hover); color: var(--ink); }
+  ${ASSIST} .assistant-round:hover :is(.assistant-copy, .assistant-reply-more) { opacity: 1; transition-duration: var(--dur-hover), var(--dur-hover), var(--dur-press); transition-delay: 100ms, 0ms, 0ms; }
+  ${ASSIST} .assistant-round :is(.assistant-copy:focus-visible, .assistant-copy[data-copy], .assistant-reply-more:focus-visible, .assistant-reply-more[aria-expanded=true]) { opacity: 1; transition-delay: 0ms; }
+  ${ASSIST} :is(.assistant-copy, .assistant-reply-more):hover { background: var(--nav-hover); color: var(--ink); }
   ${ASSIST} .assistant-copy[data-copy=done] { color: var(--hue-green-fill); }
-  /* Copy and 「…」 under a reply, side by side; the menu opens under its key (63-2b: 存成一道题). */
-  ${ASSIST} .assistant-reply-keys { display: flex; gap: 4px; align-self: flex-start; margin: -6px 0 0 -6px; }
-  ${ASSIST} .assistant-reply-keys .assistant-copy { margin: 0; }
-  ${ASSIST} .assistant-reply-more { position: relative; display: inline-flex; }
-  ${ASSIST} .assistant-reply-more:has([aria-expanded=true]) .assistant-copy { opacity: 1; }
-  ${ASSIST} .assistant-reply-menu { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; display: grid; min-width: 160px; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--paper); box-shadow: var(--shadow-pop, 0 8px 24px rgb(0 0 0 / .14)); }
-  ${ASSIST} .assistant-reply-menu[hidden] { display: none; }
-  ${ASSIST} .assistant-reply-menu button { min-height: 32px; padding: 0 10px; border: 0; border-radius: var(--r-row); background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
-  ${ASSIST} .assistant-reply-menu button:is(:hover, :focus-visible) { background: var(--nav-hover); }
-  @media (hover: none) { ${ASSIST} .assistant-copy { opacity: 1; } }
+  ${ASSIST} .assistant-reply-keys { display: flex; gap: 4px; }
+  ${ASSIST} .assistant-reply-menu[popover] { position: fixed; inset: auto; margin: 0; width: max-content; max-width: calc(100vw - 32px); }
+  @media (hover: none) { ${ASSIST} :is(.assistant-copy, .assistant-reply-more) { opacity: 1; } }
   /* A later round opens with when it began. */
   ${ASSIST} .assistant-round-time { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; color: var(--faint); font-size: 11px; }
   ${ASSIST} .assistant-round-time::before, ${ASSIST} .assistant-round-time::after { content: ""; flex: 1; height: 1px; background: var(--line); }
@@ -589,12 +582,11 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-thread::before { content: ""; flex: none; margin-top: var(--reading-lead, auto); margin-bottom: -10px; }
   ${ASSIST} .assistant-empty { max-width: 94%; margin: 0; color: var(--ink); }
   ${ASSIST} .assistant-empty[hidden] { display: none; }
-  /* Keep each copy control beside its reply or source list. It retains a
-     full touch target without a separate row between short explanations. */
+  /* Keep the reply actions (or the board's single copy key) beside the text. */
   ${ASSIST} .assistant-round { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
   ${ASSIST} .assistant-round > * { grid-column: 1 / -1; min-width: 0; }
-  ${ASSIST} .assistant-round > .assistant-copy { grid-column: 2; align-self: end; }
-  ${ASSIST} .assistant-round > :has(+ .assistant-copy) { grid-column: 1; align-self: center; max-width: 100%; }
+  ${ASSIST} .assistant-round > :is(.assistant-copy, .assistant-reply-keys) { grid-column: 2; align-self: end; }
+  ${ASSIST} .assistant-round > :has(+ :is(.assistant-copy, .assistant-reply-keys)) { grid-column: 1; align-self: center; max-width: 100%; }
   ${ASSIST} .assistant-thread[data-posting] :is([data-assistant-empty], .assistant-starters) { display:none }
   ${ASSIST} .assistant-round[data-pending] > .assistant-activity { display:flex; align-items:center; gap:6px; color:var(--muted) }
   ${ASSIST} .assistant-round > .assistant-msg--user[data-fresh] { animation:none }
@@ -1124,7 +1116,7 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
     ${PAGES} *, ${PAGES} *::before, ${PAGES} *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; animation-delay: 0ms !important; transition-duration: 0s !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
     ${PAGES} :is(.mw-btn, .mw-toggle, .tree-create, .tab-item, .tab-view-chip, .home-day, [data-kanban-card], .mw-check, .mw-radio):is(:active, :hover) { transform: none !important; }
     ${PAGES} :is(.mw-btn, .tab-item, [data-kanban-card], .plugin-market-body .mw-card, .plugin-market-installed-row > *):hover { transform: none !important; }
-    ${PAGES} :is(.assistant-side-action, .assistant-segment, .assistant-head .dock-window-action, .info-tab, .assistant-control, .assistant-start, .assistant-copy, .assistant-jump):active { transform: none !important; }
+    ${PAGES} :is(.assistant-side-action, .assistant-segment, .assistant-head .dock-window-action, .info-tab, .assistant-control, .assistant-start, .assistant-copy, .assistant-reply-more, .assistant-jump):active { transform: none !important; }
     .craft-burst, .craft-tip { transition: none; }
     .craft-burst { display: none; }
   }

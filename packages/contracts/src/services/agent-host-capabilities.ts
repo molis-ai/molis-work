@@ -3,7 +3,7 @@ import { MATERIAL_NOTICE_OFFSETS_SCHEMA } from "../platform/model-prompts.js";
 import { ARTIFACT_REFERENCE_SCHEMA } from "../modules/artifact-reference.js";
 import { MODEL_PROVIDER_REASONS } from "../modules/model-providers.js";
 import { MAX_TIMER_MS } from "../platform/timer.js";
-import { AGENT_USAGE_UNAVAILABLE_CODES } from "./agent-host-run-view.js";
+import { AGENT_ACTIVITY_KINDS, AGENT_USAGE_UNAVAILABLE_CODES } from "./agent-host-run-view.js";
 import { AGENT_QUESTION_UNAVAILABLE_CODES } from "./agent-interaction.js";
 import type { ActionDefinition, ActionView } from "../platform/actions.js";
 import { inputSchemaFor, type FlatUnion } from "../platform/action-input.js";
@@ -21,7 +21,7 @@ import type { AgentReviewReceipt, AgentReviewRequest } from "./agent-host-review
 import type { AgentWriteCheckResult, AgentCommandOutput, AgentCommandOutputRef, AgentEvidenceCheck, AgentEvidenceCheckRequest, AgentRunControl, AgentRunHandle, AgentRunView, AgentSessionStatus, AgentSessionView } from "./agent-host-run-view.js";
 import type { AgentConversationEnded, AgentRunRef, AgentRuntimeDescriptor, AgentSessionLifecycleView, AgentSessionRef } from "./agent-host-runtime.js";
 import type { AgentBackgroundTask, AgentMessageAttachment, AgentPeopleMessageAction, AgentPeopleMessageInput, AgentProjectConversation, AgentProjectConversationOverlap, AgentSessionMessage } from "./agent-host-session.js";
-import type { AgentCreateSessionInput, AgentStartInput } from "./agent-host-start.js";
+import { AGENT_PICK_CHANGED_POLICIES, AGENT_PICKED_MATERIALS_MAX, type AgentCreateSessionInput, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentStartInput } from "./agent-host-start.js";
 import { skillSelectionSchema } from "./skill-ref-schema.js";
 
 /** The parts of a session-message or background-command action's input (BL-364): a runtime, a session, a message or task id. */
@@ -104,11 +104,12 @@ const list = <const I>(items: I) => ({ type: "array", items }) as const;
 const coverage = { enum: ["unknown", "reported", "estimated", "partial", "partial-estimated"] } as const;
 const turnOutput = shape(["turn_id", "kind", "text", "at"], { turn_id: string, kind: { enum: ["user", "assistant", "system", "notice"] }, text: string, at: { type: ["string", "null"] }, sequence: number,
   report_for: string, steer: shape(["id", "state"], { id: string, state: { enum: ["received", "applied", "read", "unread", "withdrawn"] }, key: string, about: string, questions: objects }) });
-const activityOutput = shape(["call_id", "name", "target", "state", "summary", "at"], { call_id: string, name: string, target: string, state: { enum: ["started", "completed", "failed", "unknown"] },
+const activityOutput = shape(["call_id", "name", "target", "state", "summary", "at"], { call_id: string, name: string, activity_kind: { enum: AGENT_ACTIVITY_KINDS }, target: string, state: { enum: ["started", "completed", "failed", "unknown"] },
   skill: shape(["id", "revision", "mode", "source", "status"], {
     id: string, revision: number, name: string, mode: { enum: ["inline", "fork"] },
     source: { enum: ["model", "person", "derived"] }, status: { enum: ["succeeded", "failed"] } }),
   provider_id: string, read_material_id: string, error_code: string, error_kind: { enum: ACTION_ERROR_KIND_NAMES },
+  error_fields: list(shape(["path", "rule"], { path: string, rule: string })),
   failure_reason: { enum: ["declined", "not-authorized", "interrupted", "unavailable"] }, command_end: { anyOf: [{ type: "integer" }, { enum: ["signal", "cancelled", "timed-out"] }] },
   summary: string, answers: list(strings), output: string, output_truncated: { type: "boolean" }, output_hidden_lines: number, at: { type: ["string", "null"] }, sequence: number });
 const usageOutput = shape(["tokens"], { tokens: shape(["input", "output"], { input: number, output: number, cached_input: number, cache_creation: number, reasoning: number }),
@@ -142,6 +143,7 @@ const materialFields = { material_id: { type: "string", minLength: 1 }, subject:
   delivery: materialDelivery, total_chars: materialChars, delivered_chars: materialChars,
   overflow_materials: { type: "array", items: materialOverflowItem } } as const;
 const materialSource = { source_version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid } as const;
+const materialCite = shape(["anchor", "lines"], { anchor: { type: "string", pattern: "^#ref-[0-9a-f]{8}-[1-9][0-9]*$" }, lines: { type: "integer", minimum: 1 } });
 const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skills", "mcp_tools", "host_tools", "text_materials", "budget"], {
   role_id: string, execution: { enum: ["read-only", "text-edit", "operate"] }, provider_id: string, model_id: string, budget: { type: ["object", "null"] },
   directory: object, call_id: string,
@@ -155,8 +157,8 @@ const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skil
   directories: shape(["directories_revision", "default", "read_write", "read", "execution"], { directories_revision: string, default: string, read_write: strings, read: strings, review_each_change: { const: true },
     execution: { anyOf: [shape(["kind", "workspace_id"], { kind: { const: "folder" }, workspace_id: string }), shape(["kind", "worktree_id"], { kind: { const: "worktree" }, worktree_id: string })] } }),
   text_materials: list({ anyOf: [
-    { type: "object", required: ["material_id"], properties: materialFields },
-    { type: "object", required: ["material_id", "source_version_uuid"], properties: { ...materialFields, ...materialSource } },
+    { type: "object", required: ["material_id"], properties: { ...materialFields, cite: materialCite } },
+    { type: "object", required: ["material_id", "source_version_uuid"], properties: { ...materialFields, cite: materialCite, ...materialSource } },
   ] }),
   compaction: shape(["prompt_id", "hash", "above_tokens"], { prompt_id: string, hash: string, above_tokens: number }),
   model_context: shape(["window_tokens", "prompt_includes_cache"], { window_tokens: number, prompt_includes_cache: { type: "boolean" }, stated_window_tokens: number, window_unknown: { const: true }, compact_at_percent: number }),
@@ -223,10 +225,13 @@ const createSessionInput = { type: "object", required: ["title"], properties: { 
 const ids = { type: "array", items: entryId } as const;
 const mcpRef = { server: entryId, configuration_version: { type: "integer", minimum: 0 }, server_label: string } as const;
 /** What a plugin starts a round with: no owner and no role, the Host adds both (§9.3②). */
+/** The person's picks for a round, by exact reference (`AgentPickedMaterial`). */
+const pickedMaterials = { type: "array", maxItems: AGENT_PICKED_MATERIALS_MAX, items: { type: "object", required: ["ref", "title"], properties: { ref: MATERIAL_REF_SCHEMA, title: string,
+  changed: { enum: [...AGENT_PICK_CHANGED_POLICIES] } } } } as const;
 const startInput = { type: "object", required: ["session", "task", "role_id"], properties: {
   original_input: { type: "object", required: ["input_id", "text", "written_by", "occurred_at"], properties: {
     input_id: entryId, text: string, written_by: { enum: ["person", "host"] }, occurred_at: string } },
-  continued_from: runRef,
+  continued_from: runRef, resume: { enum: ["from-stop"] },
   resume_answer: shape(["run_id", "pending_id", "queued_input_id"], { run_id: entryId, pending_id: entryId, queued_input_id: entryId }),
   action_tools: { type: "array", items: { type: "object", required: ["capability_id", "provider_id"], properties: { capability_id: entryId, provider_id: entryId } } },
   reask: { const: true }, action_gateway: { type: "boolean" }, character_skill_ids: ids,
@@ -247,6 +252,10 @@ const startInput = { type: "object", required: ["session", "task", "role_id"], p
   ] } },
   image_materials: { type: "array", items: { type: "object", required: ["material_id", "title", "attachment", "media_type"], properties: { material_id: entryId, title: string,
     attachment: MATERIAL_REF_SCHEMA, media_type: entryId } } },
+  materials: pickedMaterials,
+  materials_at: { type: "integer", minimum: 0 },
+  materials_changed: { enum: [...AGENT_PICK_CHANGED_POLICIES] },
+  materials_cite: { type: "string", pattern: "^[0-9a-f]{8}$" },
   skills: { type: "array", items: skillSelectionSchema }, auto_skills: { const: false },
   mcp_tools: { type: "array", items: { type: "object", required: ["server", "tool", "version", "configuration_version"], properties: { ...mcpRef, tool: entryId, version: entryId } } },
   mcp_sources: { type: "array", items: { type: "object", required: ["server", "configuration_version"], properties: mcpRef } },
@@ -495,6 +504,19 @@ export const agentHostCapabilities = {
       input_schema: inputSchemaFor<[runtimeId: string, input: FlatUnion<AgentStartInput>]>()({ type: "array", minItems: 2, maxItems: 2, items: [runtimeId, startInput], additionalItems: false }),
       output_schema: { type: "object", required: ["ref", "frozen"], properties: { ref: runRefOutput, frozen: frozenOutput } } },
   } as ActionDefinition<[runtimeId: string, input: AgentStartInput], AgentRunHandle>,
+  /**
+   * Checks picks a plugin carries for a later round before a write of its own (a queued round, a delegation, an accepted delivery,
+   * a supplement): each read now as the plugin reads it, the same way and with the same refusal as a start that brings them
+   * (`agent.material_unreadable`). Returns each one's reader and the revision it was read at; nothing read is kept.
+   */
+  checkMaterials: {
+    capability_id: "agent.materials.check", operation: "query",
+    action: { title: "Check picked materials", description: "Read each picked material as the calling plugin, the first `inline` with their text and the rest by their head, and return the revision each was read at. Refuse with agent.material_unreadable, naming every one that cannot be read.", kind: "query", effect: "read", ...pluginOnly,
+      input_schema: inputSchemaFor<AgentMaterialsCheckRequest>()({ type: "object", required: ["materials", "changed", "inline"], properties: {
+        materials: pickedMaterials, changed: { enum: [...AGENT_PICK_CHANGED_POLICIES] }, inline: { type: "integer", minimum: 0, maximum: AGENT_PICKED_MATERIALS_MAX } } }),
+      output_schema: { type: "object", required: ["materials"], properties: { materials: { type: "array", items: { type: "object", required: ["via", "ref", "read_revision"], properties: {
+        via: { enum: ["materials.read", "knowledge.read"] }, ref: { type: "object" }, read_revision: { type: "string" } } } } } } },
+  } as ActionDefinition<AgentMaterialsCheckRequest, AgentMaterialsCheckResult>,
   readRun: {
     capability_id: "agent.run.read", operation: "query",
     action: { title: "Read an agent turn", description: "Read events, status and usage for a turn in the caller's own session.", kind: "query", effect: "read", ...pluginOnly,

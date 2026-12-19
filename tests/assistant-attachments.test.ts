@@ -71,7 +71,8 @@ test("CUI-11: only supplied editions get destinations, regardless of page claims
   const [current, prior] = materials;
   assert.notEqual(current!.citation!.anchor, "#claim");
   assert.notEqual(current!.citation!.anchor, prior!.citation!.anchor);
-  assert.equal(current!.citation!.lines, 4);
+  // Lines end at line feeds, as the platform gives a pick's `lines`: a CRLF ends one, a lone carriage return stays in its line.
+  assert.equal(current!.citation!.lines, raw.split("\n").length);
   assert.deepEqual(materials.slice(2).map(item => item.citation), [undefined, undefined, undefined]);
   for (const [i, material] of [current!, prior!].entries()) {
     const block = formatSentMaterialBlock(material);
@@ -79,7 +80,7 @@ test("CUI-11: only supplied editions get destinations, regardless of page claims
     assert.equal(block.text.slice(split + 2), raw);
     const head = JSON.parse(block.text.slice(0, split));
     assert.equal(head.content, i === 0 ? "provided" : "excerpt");
-    assert.deepEqual(head.cite, { first_line: material.citation!.anchor + "-L1", lines: 4 });
+    assert.deepEqual(head.cite, { first_line: material.citation!.anchor + "-L1", lines: 3 });
   }
 });
 

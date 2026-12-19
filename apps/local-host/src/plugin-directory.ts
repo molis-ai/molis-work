@@ -3,7 +3,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { directoryWordResolver, drawRegisteredText, registeredBuiltinText } from "./ui-text-provider.js";
 import { pluginTextReader, projectDirectoryWords, type DirectoryWordSource, type PluginDirectory, type PluginDirectoryEntry, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { projectCompanions, type ProjectPluginDeclaration, PLATFORM_PLUGIN_REGISTRATIONS, buildRegistration } from "./plugin-registry.js";
-import { effectiveManifestText, effectivePluginManifests, homeInstallationDirectory, installedProjectPlugins } from "./effective-plugin-manifests.js";
+import { effectiveManifestText, effectivePluginManifests, homeInstallationDirectory, installedProjectPlugins, shippedDeclaration } from "./effective-plugin-manifests.js";
 import { activationMatchesInstallation } from "./installed-stage-identity.js";
 import { isPersonalScopePackage } from "./installed-release.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
@@ -38,8 +38,8 @@ export function runningPluginDirectory(source: DirectorySource, home?: string): 
     if (installation?.record && (producer ? !activationMatchesInstallation(installation.record, producer) : state.status === "running")) return [];
     const manifest = producer ? producer.manifest : installation?.record ? installation.manifest : source.manifest(pluginId);
     if (!manifest || manifest.plugin_uuid !== pluginId || hostedPart(manifest)) return [];
-    const builtin = installation?.source === "builtin" ? buildRegistration(manifest as PluginManifest) : undefined;
-    if (installation && (!installation.manifest || installation.source === "builtin" && !builtin)) return [];
+    const builtin = installation?.preinstalled ? buildRegistration(manifest as PluginManifest) : undefined;
+    if (installation && (!installation.manifest || installation.preinstalled && !builtin)) return [];
     return [{ manifest, producer, builtin }];
   });
   const catalog = new Map<string, ProjectPluginDeclaration>([...installations].flatMap(([id, entry]) => entry.manifest ? [[id, { manifest: entry.manifest }] as const] : []));
@@ -72,7 +72,7 @@ export function pluginDirectoryMarks(id: string, manifest: Pick<PluginManifest, 
 export function builtinMarketDirectory(home?: string): PluginDirectoryEntry[] {
   const installed = installedProjectPlugins(home);
   const catalog = installed.flatMap(({ manifest }) => manifest ? [{ manifest }] : []);
-  const bundled = new Set(installed.filter(entry => entry.source === "builtin").map(entry => entry.plugin_id));
+  const bundled = new Set(installed.filter(entry => entry.preinstalled).map(entry => entry.plugin_id));
   return PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => bundled.has(entry.manifest.plugin_uuid)).map(entry => ({ plugin_id: entry.manifest.plugin_uuid,
     ...pluginDirectoryMarks(entry.manifest.plugin_uuid, entry.manifest, catalog), ...drawRegisteredText(entry.manifest, resolve => projectDirectoryWords(entry.manifest, resolve)) }));
 }
@@ -105,7 +105,7 @@ export function pagePluginDirectory(home?: string): PluginDirectoryEntry[] {
   const seen = new Set(builtins.map(entry => entry.plugin_id));
   const external: PluginDirectoryEntry[] = [];
   for (const entry of installed) {
-    if (entry.source === "builtin" || !entry.manifest || seen.has(entry.plugin_id) || hostedPart(entry.manifest)) continue;
+    if (entry.preinstalled || !entry.manifest || seen.has(entry.plugin_id) || hostedPart(entry.manifest)) continue;
     if (entry.record?.state === "uninstalled") continue;
     const reader = entry.record ? packages.installedDeclaration(entry.record)?.localePacks ?? null : null;
     external.push({
@@ -125,8 +125,9 @@ export function keptPluginDeclarations(home: string): (pluginId: string) => { re
   const installations = homeInstallationDirectory(home), packages = new PluginPackageStore(home);
   return pluginId => {
     const entry = installations.get(pluginId);
-    const release = entry?.source === "installed" && entry.record && entry.manifest ? packages.installedDeclaration(entry.record) : undefined;
-    const manifest = entry?.source === "builtin" ? entry.manifest : release?.manifest;
+    const shipped = shippedDeclaration(entry);
+    const release = !shipped && entry?.record && entry.manifest ? packages.installedDeclaration(entry.record) : undefined;
+    const manifest = shipped ? entry?.manifest : release?.manifest;
     return manifest && { manifest, text: release?.localePacks ?? registeredBuiltinText(manifest) };
   };
 }

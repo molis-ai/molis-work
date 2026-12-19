@@ -38,7 +38,7 @@ const object: OwnedPresentationObject = {
   },
 };
 const ownerWords = {
-  "notes.item.activity": "Read by {actor}", "notes.item.verdict": "Verified", "notes.item.total": "Total",
+  "notes.item.activity": "Read by {actor}", "notes.item.verdict": "Verified", "notes.item.total": "Total", "notes.item.waiting": "Waiting on your reply",
 };
 const platform = ["zh", "en"].map(locale => {
   const pack = ui.parseLocalePack(readFileSync(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8"), { owner: ui.WORKBENCH_TEXT_OWNER });
@@ -134,6 +134,22 @@ test("IUI-08 IUI-26: each role, action consequence and owner-bound notice uses o
   const chip = ui.renderPresentationForm(object, "chip", display);
   assert.doesNotMatch(chip, /<button|data-presentation-action|First &amp; second/u);
   assert.equal(ui.renderPresentationForm({ ...object, forms: {} }, "row", display), "");
+});
+
+test("decision 97: a state the owner gave its own word for reads as that word on every form; the ring and the mark's tone stay", t => {
+  textScope(t);
+  const platformWord = ui.renderPresentationForm(object, "row", display);
+  const named = { ...object, status: { field: "status", map: { waiting: { ...object.status!.map.waiting!, label: { key: "notes.item.waiting" } } } } };
+  for (const form of ["chip", "row", "card", "peek"] as const) {
+    const html = ui.renderPresentationForm(named, form, display);
+    assert.match(html, /Waiting on your reply/u, form);
+  }
+  const row = ui.renderPresentationForm(named, "row", display);
+  const mark = (html: string) => [/<span class="(mw-status[^"]*)" data-slot="status">/u.exec(html)?.[1], /data-ring-family="?([a-z-]+)/u.exec(html)?.[1]];
+  assert.deepEqual(mark(row), mark(platformWord), "the mark keeps the ring and tone of its family and attention");
+  assert.deepEqual([/Needs your decision/u.test(platformWord), /Needs your decision/u.test(row)], [true, false], "the owner's word takes the platform word's place");
+  const foreign = { ...object, status: { field: "status", map: { waiting: { ring: "answer", label: { key: "goals.item.waiting" } } } } } as OwnedPresentationObject;
+  assert.match(ui.renderPresentationForm(foreign, "row", display), /This text cannot be shown right now/u, "another owner's word is never shown as this owner's");
 });
 
 test("IUI-26: explicit locale overrides the page and null uses the owner's own default for dates and numbers", t => {

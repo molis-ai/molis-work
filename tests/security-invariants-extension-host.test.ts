@@ -1670,7 +1670,7 @@ test("S-plugin-network-forwarder every Linux bwrap tier hides where this machine
   const forwarderRoot = join(tmpDir, "molis-fwd-own");
   const forwarderDir = join(forwarderRoot, "fwd-1");
   const otherHostRoot = join(tmpDir, "molis-fwd-other");
-  const outsideCode = join(base, "app", "builtin-plugins");
+  const outsideCode = join(base, "app", "preinstalled-plugins");
   for (const dir of [codeRoot, project, forwarderDir, otherHostRoot, outsideCode]) await mkdir(dir, { recursive: true });
   const node = "/usr/bin/node";
   const nodeArgs = ["--permission", "extension-host.js"];
@@ -2368,4 +2368,35 @@ test("P2 homeExtensionHost recovers automatically after the cached network forwa
   const token = await second.forwarder.issue();
   assert.ok(typeof token === "string" && token.length > 0, "recovered forwarder issues working credentials");
   await second.forwarder.revoke(token);
+});
+
+test("SEC: refused incoming worker calls never mint lingering platform_ref entries on activation or standalone table", async () => {
+  const { restoredPlatformRefusal } = await import("../apps/local-host/dist/extension-host/extension-host.js");
+  const { definition, plugin } = await load(`const REF_SYM = Symbol.for("molis.work.platformRefusalRef");
+  let kept;
+  export default {
+    stashHostFn(fn) { kept = fn; },
+    callStale() {
+      try { kept(); return { code: null, ref: null }; }
+      catch (error) { return { code: error.code ?? null, ref: error[REF_SYM] ?? null }; }
+    },
+    start() {
+      try { kept(); return { code: null, ref: null }; }
+      catch (error) { return { code: error.code ?? null, ref: error[REF_SYM] ?? null }; }
+    },
+  };`);
+  try {
+    definition.stashHostFn(() => "ok");
+    // Outside any activation call (#activationCalls === 0): calling a dropped Host function is refused with NO platform_ref.
+    const idleRefused = definition.callStale() as { code: string | null; ref: string | null };
+    assert.equal(idleRefused.code, "extension_host.call_refused");
+    assert.equal(idleRefused.ref, null, "refused call while idle must not mint a platform_ref");
+    // Even during an activation call (#activationCalls > 0): a refused incoming call still mints NO platform_ref.
+    const activeRefused = definition.start() as { code: string | null; ref: string | null };
+    assert.equal(activeRefused.code, "extension_host.call_refused");
+    assert.equal(activeRefused.ref, null, "refused call during activation must not mint a platform_ref");
+    assert.equal(restoredPlatformRefusal({ code: "extension_host.call_refused", text_key: "common.error.forbidden", platform_ref: "nonexistent" }), undefined);
+  } finally {
+    await host.unload(plugin);
+  }
 });

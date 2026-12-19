@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { PluginManifest, PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
-import { isFrozenRegisteredManifest } from "./platform-definitions.js";
+import { freezeCatalogManifest, isFrozenRegisteredManifest } from "./platform-definitions.js";
 
 const manifestDigests = new WeakMap<PluginManifest, string>();
 
@@ -13,6 +13,17 @@ export function pluginManifestDigest(manifest: PluginManifest): string {
   const digest = createHash("sha256").update(canonicalJson(manifest)).digest("hex");
   if (frozen) manifestDigests.set(manifest, digest);
   return digest;
+}
+
+/**
+ * Freezes a decoded Manifest (`freezeCatalogManifest`) and keeps a digest already known for it (`pluginManifestDigest`), so nothing computes
+ * it again: the one the application's build computed for the release's preinstalled list (129-6 ②, trusted as the application's own files
+ * are), or one just computed from this very object (an installation's stored Manifest, `readInstalledManifest`). A Manifest that is not
+ * plain data stays unfrozen, and its digest is computed when asked.
+ */
+export function freezeManifestWithDigest(manifest: PluginManifest, digest: string): void {
+  freezeCatalogManifest(manifest);
+  if (isFrozenRegisteredManifest(manifest) && !manifestDigests.has(manifest)) manifestDigests.set(manifest, digest);
 }
 
 /** Digest of the parsed payload, including all code and resource bytes. */

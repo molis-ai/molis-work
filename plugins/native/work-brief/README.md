@@ -43,7 +43,7 @@
   - 没有 Goals 的项目里完整可用；不认任何插件自己的状态词，来源轮到谁只从本简报的内容和上一版的比较推出。
   - 写落在简报此刻的现行版上，调用方不带读到的版本号；等模型或读来源期间本人改过的句子在写入的同一事务里比对，不一致的草稿存成提案，不覆盖本人的写法（各版都留在版本列表里）。失败都是 `ActionError`，码是 `work_brief.<原因>`。
   - 界面文字走语言文件（`locales/`），文字里不许有 `<`、`>`、`&`、`"`、`'`。
-- 改动后必跑：`node scripts/run-tests.mjs tests/work-brief-plugin.test.ts`。改页面时加跑 `tests/ui-text-locale-files.test.ts` 和 `tests/work-brief.e2e.test.ts`，后者使用 `MOLIS_WORK_TEST_CHROME` 指定的独立测试浏览器。
+- 改动后必跑：`node scripts/run-tests.mjs tests/work-brief-plugin.test.ts tests/security-invariants-plugin-installations.test.ts`。改页面时加跑 `tests/ui-text-locale-files.test.ts` 和 `tests/work-brief.e2e.test.ts`，后者使用 `MOLIS_WORK_TEST_CHROME` 指定的独立测试浏览器。
 - 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
 ## 刷新与列表

@@ -2,7 +2,8 @@ export type { AgentOriginalInputRef, AgentOriginalInputDraft, AgentOriginalInput
 import type { AgentRuntimeAdapter, AgentRuntimeDescriptor, AgentRuntimeCapabilityMatrix } from "./agent-host-runtime.js";
 import type { AgentReviewQueueApi } from "./agent-host-reviews.js";
 import type { PluginModelSchemaOutput } from "../platform/plugin-model.js";
-export type { ReviewReference, ReviewDelegationReference, ReviewDecisionSource, ReviewDecisionRecord } from "../platform/reviews.js";
+export type { ReviewReference, ReviewDelegationReference, ReviewDecisionSource, ReviewDecisionRecord, ReviewNotice } from "../platform/reviews.js";
+export { readReviewNotice } from "../platform/reviews.js";
 export type { AgentDelegationMode, AgentDelegationExecutor, AgentDelegationSubject, AgentDelegationTargetOwner, AgentDelegationOperationScope,
   AgentActionDelegationScope, AgentExactDelegationScope, AgentDelegationScope, AgentDelegationSelection, AgentDelegationState } from "./agent-delegations.js";
 export { AGENT_DELEGATIONS_PROVIDER_ID, agentDelegationActions } from "./agent-delegation-actions.js";
@@ -37,7 +38,8 @@ export type {
   AgentSessionWriteObservation,
   AgentSessionLifecycleView,
 } from "./agent-host-runtime.js";
-export { agentTextMaterialContent, onDemandTextMaterial, planTextMaterial, RUN_MATERIAL_BYTES, AGENT_TEXT_MATERIAL_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_REASONING_EFFORTS, isValidStoryPoints, parseAgentRunBudget } from "./agent-host-start.js";
+export { agentTextMaterialContent, onDemandTextMaterial, planTextMaterial, RUN_MATERIAL_BYTES, AGENT_TEXT_MATERIAL_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_READ_REVISION_CHARS, STOPPED_ROUND_MATERIAL_PREFIX, AGENT_REASONING_EFFORTS, isValidStoryPoints, parseAgentRunBudget,
+  AGENT_PICKED_MATERIALS_MAX, AGENT_INLINE_PICKS_MAX, AGENT_PICK_TEXT_CHARS, AGENT_PICK_HEAD_CHARS, AGENT_PICK_CHANGED_POLICIES, agentPickedMaterialKey } from "./agent-host-start.js";
 export type {
   AgentActionReviewControl,
   AgentActionReviewAuthority,
@@ -49,6 +51,11 @@ export type {
   AgentMaterialChecklistItem,
   AgentMaterialOrigin,
   AgentImageMaterial,
+  AgentPickedMaterial,
+  AgentPickChangedPolicy,
+  AgentMaterialsCheckRequest,
+  AgentMaterialsCheckResult,
+  AgentUnreadableMaterial,
   AgentFrozenSkill,
   AgentRoundSkill,
   AgentMcpToolRef,
@@ -77,6 +84,7 @@ export type {
   AgentFrozenRole,
   AgentStartInput,
   AgentStartRequest,
+  AgentMaterialCite,
 } from "./agent-host-start.js";
 export type {
   AgentProjectConversation,
@@ -103,6 +111,7 @@ export type {
   AgentToolActivityState,
   AgentToolActivityEnd,
   AgentToolActivity,
+  AgentActivityKind,
   AgentRunSkillRead,
   AgentTokenCount,
   AgentUsageCoverage,
@@ -119,8 +128,9 @@ export type {
   AgentSessionView,
   AgentSessionStatus,
 } from "./agent-host-run-view.js";
+export { AGENT_ACTIVITY_KINDS } from "./agent-host-run-view.js";
 export { agentRunPatch, applyAgentRunFrame, freezeAgentRunView } from "./agent-host-run-stream.js";
-export { AGENT_REVIEW_KINDS } from "./agent-host-reviews.js";
+export { AGENT_REVIEW_KINDS, readReviewWords } from "./agent-host-reviews.js";
 export type { AgentRunListTail, AgentRunStreamFrame } from "./agent-host-run-stream.js";
 export type {
   AgentReviewKind,
@@ -128,6 +138,8 @@ export type {
   AgentCommandReviewDocument,
   AgentCommandGrants,
   AgentToolOperationReviewDocument,
+  AgentToolReviewField,
+  AgentReviewWords,
   AgentMcpReviewDocument,
   AgentRewindReviewDocument,
   AgentStepContinuationReviewDocument,

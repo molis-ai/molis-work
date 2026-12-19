@@ -1,4 +1,3 @@
-import { requestData } from "./coding-request-data.js";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
@@ -177,10 +176,10 @@ test("CHO-08, CHO-09, CHO-10: context window scaling, proportional compaction th
       { turn_id: "t2", kind: "assistant", text: "已经全部完成并通过！", at: null },
     ],
     activity: [
-      { call_id: "c1", name: "run-command", target: "pnpm test", state: "completed", summary: "", at: null, command_end: 0, output: "exit 0\nok" },
-      { call_id: "c2", name: "edit", target: "src/export.ts", state: "completed", summary: "", at: null },
-      { call_id: "c3", name: "run-command", target: "pnpm lint", state: "completed", summary: "", at: null, command_end: 1, output: "exit 1\nerror" },
-      { call_id: "c4", name: "start-command", target: "pnpm dev", state: "completed", summary: "", at: null, output: "started pid 99" },
+      { call_id: "c1", name: "run-command", activity_kind: "command", target: "pnpm test", state: "completed", summary: "", at: null, command_end: 0, output: "exit 0\nok" },
+      { call_id: "c2", name: "edit", activity_kind: "file-change", target: "src/export.ts", state: "completed", summary: "", at: null },
+      { call_id: "c3", name: "run-command", activity_kind: "command", target: "pnpm lint", state: "completed", summary: "", at: null, command_end: 1, output: "exit 1\nerror" },
+      { call_id: "c4", name: "start-command", activity_kind: "command", target: "pnpm dev", state: "completed", summary: "", at: null, output: "started pid 99" },
     ],
     step_board: {
       taskboard_id: "b1",
@@ -204,7 +203,7 @@ test("CHO-08, CHO-09, CHO-10: context window scaling, proportional compaction th
   const material = historySummaryMaterial([fakeRun]);
   assert.match(material, /失败命令：pnpm lint/);
   const crowded: AgentRunView = { ...fakeRun, activity: Array.from({ length: 19 }, (_, i) => ({
-    call_id: "command-" + i, name: "run-command", target: "check-" + i, state: "completed", summary: "", at: null,
+    call_id: "command-" + i, name: "run-command", activity_kind: "command" as const, target: "check-" + i, state: "completed", summary: "", at: null,
     ...(i < 10 ? { command_end: 1 } : {}),
   })) };
   for (const text of [codingHistoryDigest([crowded], "继续"), historySummaryMaterial([crowded])]) {
@@ -238,10 +237,10 @@ test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unkno
       started_at: "2026-11-14T10:00:00.000Z",
       ended_at: "2026-11-14T10:00:12.000Z",
       activity: [
-        { call_id: "c0", name: "run-command", target: "pnpm test:baseline", state: "completed", command_end: 1, output: "exit 1\nbaseline red" },
-        { call_id: "c1", name: "run-command", target: "pnpm test:unit", state: "completed", command_end: 0, output: "exit 0\npass" },
-        { call_id: "c2", name: "edit", target: "src/app.ts", state: "completed" },
-        { call_id: "c3", name: "start-command", target: "pnpm watch", state: "completed" },
+        { call_id: "c0", name: "run-command", activity_kind: "command", target: "pnpm test:baseline", state: "completed", command_end: 1, output: "exit 1\nbaseline red" },
+        { call_id: "c1", name: "run-command", activity_kind: "command", target: "pnpm test:unit", state: "completed", command_end: 0, output: "exit 0\npass" },
+        { call_id: "c2", name: "edit", activity_kind: "file-change", target: "src/app.ts", state: "completed" },
+        { call_id: "c3", name: "start-command", activity_kind: "command", target: "pnpm watch", state: "completed" },
       ],
       turn_changes: [{ turn: 1, sequence: 1, files: [{ path: "src/app.ts", byte_length: 42, digest: "d1", checkpoint_id: "cp-1" }] }],
     }, 0, true, false);
@@ -262,7 +261,7 @@ test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unkno
       started_at: "2026-11-14T10:01:00.000Z",
       ended_at: "2026-11-14T10:01:05.000Z",
       activity: [
-        { call_id: "u1", name: "run-command", target: "pnpm deploy:dry", state: "completed", output: "" },
+        { call_id: "u1", name: "run-command", activity_kind: "command", target: "pnpm deploy:dry", state: "completed", output: "" },
       ],
     }, 1, true, false);
     const unknownHtml = unknownBlock.lastElementChild!.innerHTML;
@@ -271,10 +270,10 @@ test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unkno
     assert.match(unknownHtml, /结果未知/);
     assert.ok(!unknownHtml.includes("data-coding-rerun-checks"));
 
-    const succeeded = { call_id: "passed", name: "run-command", target: "pnpm check", state: "completed", command_end: 0 };
+    const succeeded = { call_id: "passed", name: "run-command", activity_kind: "command" as const, target: "pnpm check", state: "completed", command_end: 0 };
     const newer = { ...succeeded, call_id: "newer", name: "start-command", target: "pnpm test" };
     const failed = { ...newer, call_id: "failed", command_end: 1 };
-    const changed = { call_id: "edited", name: "edit", target: "app.ts", state: "completed" };
+    const changed = { call_id: "edited", name: "edit", activity_kind: "file-change" as const, target: "app.ts", state: "completed" };
     for (const [activity, expected] of [
       [[failed, changed], undefined],
       [[succeeded, changed, failed], "passed"],
@@ -438,10 +437,10 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
     original_input: { ref: { session_id: "s-audit", input_id: "initial", version: 1 }, written_by: "person", text: "验证历史摘要与断点续接", occurred_at: "2026-11-15T00:00:00.000Z" },
     turns: [{ turn_id: "t1", kind: "user", text: "验证历史摘要与断点续接", at: null }],
     activity: [
-      { call_id: "sc-ok", name: "start-command", target: "pnpm build", state: "completed", summary: "", at: null, command_end: 0, output: "exit 0\nbuilt" },
-      { call_id: "ed-1", name: "edit", target: "src/index.ts", state: "completed", summary: "", at: null },
-      { call_id: "sc-fail", name: "start-command", target: "pnpm typecheck", state: "completed", summary: "", at: null, command_end: 1, output: "exit 1\nts error" },
-      { call_id: "sc-bg", name: "start-command", target: "pnpm preview", state: "completed", summary: "", at: null, output: "started pid 42" },
+      { call_id: "sc-ok", name: "start-command", activity_kind: "command", target: "pnpm build", state: "completed", summary: "", at: null, command_end: 0, output: "exit 0\nbuilt" },
+      { call_id: "ed-1", name: "edit", activity_kind: "file-change", target: "src/index.ts", state: "completed", summary: "", at: null },
+      { call_id: "sc-fail", name: "start-command", activity_kind: "command", target: "pnpm typecheck", state: "completed", summary: "", at: null, command_end: 1, output: "exit 1\nts error" },
+      { call_id: "sc-bg", name: "start-command", activity_kind: "command", target: "pnpm preview", state: "completed", summary: "", at: null, output: "started pid 42" },
     ],
     step_board: {
       taskboard_id: "b1",
@@ -460,12 +459,10 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
   assert.match(digest, /未完成计划步骤：「未知结果叶步」（needs-reconciliation）/);
   assert.doesNotMatch(digest, /父分组/, "digest excludes parent container steps");
 
-  const cont = codingContinuation({ number: 1, run: sampleRun, reviews: [], commands: [] });
-  assert.ok(cont, "stopped run produces continuation");
-  const resumedSteps = requestData(cont.task, "continuation").steps.items as Array<{ id: string; state: string; title: string }>;
-  assert.deepEqual(resumedSteps.find(step => step.id === "step-2"), { id: "step-2", title: "未知结果叶步", state: "unknown" });
-  assert.ok(!resumedSteps.some(step => step.id === "epic-1"), "continuation excludes parent container steps");
-  assert.deepEqual(resumedSteps.find(step => step.id === "step-3"), { id: "step-3", title: "用户跳过步", state: "cancelled" });
+  // The steps a stopped round left are the Host's record of it now (tests/agent-continuation-facts.test.ts); Coding offers to go on the same way.
+  const cont = codingContinuation({ number: 1, run: sampleRun });
+  assert.equal(cont.intent, "edit", "stopped run produces continuation");
+  assert.deepEqual(Object.keys(cont).sort(), ["intent", "line"]);
 
   // CodingRecordedMaterial (material_id = kind:id@rev, material_ref = undefined) pins both inline and overflow subjects.
   const knowledgeReadRef = { provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: knowledgeActions.read.capability_id };
@@ -679,7 +676,7 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
   const projectedUnknown = applyUnknownCommandOutcomes(
     {
       phase: "completed",
-      activity: [{ name: "start-command", state: "started", at: "2099-01-01T00:00:00.000Z" }],
+      activity: [{ name: "start-command", activity_kind: "command", state: "started", at: "2099-01-01T00:00:00.000Z" }],
     },
     {
       ...removedScope.body.board,
@@ -717,7 +714,8 @@ test("C12, C13, C14: Coding round materials structured failure recovery, mid-rou
   const sid = session.body.session.session_id;
   const missingRef = { version_uuid: "71fb0226-9be3-5470-a455-01cc436db7ab" };
 
-  // C12: unreadable materials return structured failed_materials distinguishing forbidden vs not_found without losing healthy picks.
+  // C12: unreadable materials return structured failed_materials distinguishing forbidden vs not_found without losing healthy picks;
+  // Coding has the Host check them before it opens anything (62-4B-1a), so the refusal is the Host's.
   const failedStart = await call<{ code?: string; details?: { failed_materials?: Array<{ title: string; failure_kind: string }> } }>(
     project.project_id,
     `${CODING_PREFIX}/sessions/${sid}/runs`,
@@ -727,7 +725,7 @@ test("C12, C13, C14: Coding round materials structured failure recovery, mid-rou
     },
   );
   assert.equal(failedStart.status, 400);
-  assert.equal(failedStart.body.code, "coding.material_unreadable");
+  assert.equal(failedStart.body.code, "agent.material_unreadable");
   const failures = failedStart.body.details?.failed_materials ?? [];
   assert.equal(failures.length, 2, JSON.stringify(failedStart.body));
   assert.equal(failures.find(f => f.title === "secret-scope.md")?.failure_kind, "forbidden");

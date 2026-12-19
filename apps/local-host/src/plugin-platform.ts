@@ -1,9 +1,8 @@
-import { definitionOrigin, onPluginActivationRevoked, platformRefusal, pluginActivationOpen, pluginHoldsNow, pluginRefusalDoor, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { onPluginActivationRevoked, platformRefusal, pluginActivationOpen, pluginHoldsNow, pluginRefusalDoor, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hasIntegrationDeclarations } from "./integration-declarations.js";
 import { integrationRegistryFor } from "./integration-registry.js";
 import { installedIcons, installedLocalePacks } from "./installed-code-definition.js";
-import { buildRegistration } from "./plugin-registry.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { SYSTEM_OUTPUT_SOURCES } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { openPluginInstallationDirectory } from "./plugin-installation-directory.js";
@@ -145,11 +144,6 @@ export interface PluginPlatformOptions {
   installDatabase?: import("@molis-ai/molis-work-plugin-runtime").PluginRuntimeDatabase;
   /** The (plugin, partition) instance's scope when this platform runs one plugin for the per-partition assembly; its libraries are the scope's. */
   partitionScope?: import("./partition-plugin-assembly.js").PartitionPluginScope;
-  /**
-   * The definitions the partition's other instances may run: a default wiring's source among them is one the Host agrees to on its build's
-   * behalf when it installs a plugin here, as for a source in this platform's own start list (`PluginSupervisor` `peerSources`).
-   */
-  peerSources?: (pluginId: string) => PluginPlatformEntry | undefined;
   /** Management-only registry handle (never runs plugins): skip attaching an empty supervisor to the artifact directories. */
   managementOnly?: boolean;
 }
@@ -282,9 +276,8 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     // A closing platform offers nothing, and the stop that follows ends this start like any other.
     if (closed || !directoryHome || !hasIntegrationDeclarations(definition.manifest)) return;
     const registry = integrationRegistryFor(directoryHome);
-    const origin = definitionOrigin(definition);
     const reader = identity.localePacks(definition) ?? installedLocalePacks(definition);
-    const icons = installedIcons(definition) ?? buildRegistration(origin.manifest)?.iconDataUris;
+    const icons = installedIcons(definition);
     const { plugin_id, install_id, installation_generation } = activation;
     const current = () => {
       if (closed || !pluginActivationOpen(activation)) return null;
@@ -313,10 +306,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     { registerIntegrations, installationChanged: changed, inProcess: options.inProcess, owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory)), ...consents ? { consents } : {},
       assertPresentation: manifest => assertSurfacePresentation(manifest, { db: installDb, home: options.home?.directory, projectId: options.project_id, registry: options.actions.registry }),
       actions: options.actions, ...options.servicePermits ? { servicePermits: options.servicePermits } : {} });
-  const supervisor = new PluginSupervisor(runtime, {
-    changed,
-    ...options.peerSources ? { peerSources: options.peerSources } : {},
-  });
+  const supervisor = new PluginSupervisor(runtime, { changed });
   const view = options.managementOnly ? undefined : supervisedPluginManifests(supervisor, runtime, records, () => !closed && options.db.open !== false);
   const leaveDirectory = view ? watchPluginManifests(view, options.project_id, directoryHome) : () => {};
   // S-81: a known Home install with no active instance here cannot fall back to the shipped writer.
@@ -437,6 +427,7 @@ function durableInstallFieldsChanged(stored: PluginInstanceRecord, next: PluginI
     || stored.uninstalled_at !== next.uninstalled_at
     || stored.retain_private_data !== next.retain_private_data
     || (stored.holds_owner_files === true) !== (next.holds_owner_files === true)
+    || stored.package_source !== next.package_source
     || stored.grants.length !== next.grants.length
     || stored.grants.some((grant, index) => grant !== next.grants[index]);
 }

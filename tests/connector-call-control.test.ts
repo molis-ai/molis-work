@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { completeApiOAuth, connectorProtocolSecrets, createPluginPlatform, homeIntegrationRegistry, recordInstallConsent, servicePermission, startApiOAuth, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { completeApiOAuth, connectorProtocolSecrets, createPluginPlatform, homeIntegrationRegistry, recordInstallConsent, servicePermission, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorPullReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
@@ -14,6 +14,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
+import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
 // FI-C-01/02, S-97: actual Runtime -> sourcePull -> default registry -> SDK -> production Gmail -> controlled HTTP.
 // Only HTTP responses wait here. No port, provider, token resolver or owner is replaced.
@@ -86,7 +87,7 @@ async function gmailRuntime(t: TestContext, transport: OAuthNetworkAnswer) {
     } }] }; } };
   // The person's agreement on the install sheet to the held services it declares (sending out), kept in the permission service.
   await recordInstallConsent(fixture.host.permissions!.service, definition.manifest, reference.project_id, { principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id });
-  const started = await platform.start([{ definition: registerHostCode(definition), grants: PERMISSIONS }]);
+  const started = await platform.start([{ definition: preinstalled(definition), grants: PERMISSIONS }]);
   assert.deepEqual(started.failed, []);
   await fixture.withCatalog({ homeDirectory: fixture.home }, catalog =>
     catalog.addProjectPlugin({ project_id: reference.project_id, plugin_id: id, actor_id: "fixture-person" }));

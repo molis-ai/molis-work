@@ -97,6 +97,8 @@ export const ARTIFACTS_SCHEMA_SQL = `
       (content_kind = 'inline' AND payload_json IS NOT NULL AND content_ref IS NULL)
       OR (content_kind = 'reference' AND payload_json IS NULL AND content_ref IS NOT NULL)
     ),
+    -- A 成果 is a reference to its body (batch 111-3b): its owner's version, or the body the 成果库 keeps itself. Only a process item keeps its content in the row.
+    CHECK (visibility = 'internal' OR content_kind = 'reference'),
     CHECK (
       visibility = 'internal'
       OR (origin_json IS NOT NULL AND title IS NOT NULL AND length(title) > 0 AND media_type IS NOT NULL)
@@ -344,9 +346,11 @@ export function mapArtifactIdentity(row: Row): ArtifactIdentityRecord {
   };
 }
 
+/** A 成果's row: the table holds it only as a reference to its body (its CHECK), so it maps as one. */
 export function mapArtifactVersion(row: Row): ArtifactVersionRecord {
   return {
     ...mapFixedVersion(row),
+    content_kind: "reference",
     origin: parseJson<ArtifactOrigin>(row.origin_json, { kind: "imported", file_name: "" }),
     title: String(row.title),
     media_type: String(row.media_type),

@@ -116,7 +116,7 @@ const BUNDLES: readonly BundleSpec[] = [
     dir: "plugins/native/goals",
     script: readFileSync(goalsWorkbench.clientFactory as URL, "utf8"),
     module: true,
-    marks: ["molis-work-frame-container:", "molis-work-decision-receipt", "data-assistant-context", "goals.page-client.collapse-goal-return-canvas", "readData"],
+    marks: ["molis-work-frame-container:", "molis-work-decision-receipt", "data-assistant-context", "goals.chrome.back-to", "readData"],
     forbiddenBundle: /molisWorkControlHeaders/u,
     checkTypecheckScript: true,
     buildBundlePattern: /esbuild src\/browser\/factory\.ts --bundle/u,

@@ -1,4 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
@@ -320,8 +322,10 @@ const SIGNED_SANDBOX_ID = "4efd35d8-a9d0-487b-8e6c-652464c132d5";
 const standing = (name: string) => "standing." + name;
 const STANDING_RECEIVE_STATION = "standing-cards";
 const STANDING_SCENE = { scene_id: "proofread", title: "Notebook proofreading" } as const;
+const STANDING_CARD_TYPE = "fe85fbce-81e7-4e64-8da6-59c6d6ce1ad0";
 const STANDING_CODE = `
 const PLUGIN = ${JSON.stringify(SIGNED_SANDBOX_ID)}, SCENE = ${JSON.stringify(STANDING_SCENE.scene_id)}, SCENE_TITLE = ${JSON.stringify(STANDING_SCENE.title)};
+const CARD_TYPE = ${JSON.stringify(STANDING_CARD_TYPE)};
 const fail = (code, message) => Object.assign(new Error(message), { code });
 export default {
   start(context) {
@@ -342,11 +346,12 @@ export default {
         const result = await context.services.scenes.runScene({ scene_id: SCENE, version: 1 }, SCENE, { content: input.content });
         return { status: result.status, suggested_behavior_ids: result.suggested_behavior_ids };
       },
-      'standing.artifact.save': (_caller, input) => context.services.artifacts.publish({ artifact_id: 'standing-card-' + input.word, version: 1,
-        artifact_type_id: 'fe85fbce-81e7-4e64-8da6-59c6d6ce1ad0', schema_version: 1, title: 'Notebook record', media_type: 'application/json',
-        content: { kind: 'inline', payload: { special_topic: input.word } }, origin: { kind: 'pinned', subject: { kind: 'sandbox_card', id: 'card-1' }, revision: '1' } }).artifact.version_uuid,
-      'standing.artifact.preview': (_caller, input) => ({ subject: { kind: 'artifact', id: input.artifact.version_uuid }, revision: String(input.artifact.version),
-        title: input.artifact.title, media_type: 'text/plain', encoding: 'utf8', data: input.artifact.payload.special_topic, truncated: false }),
+      // The record is kept by the plugin itself (services.fixedVersions); the 成果库 lists it and reads its body from the plugin.
+      'standing.artifact.save': async (_caller, input) => (await context.services.fixedVersions.fix({ object_kind: 'sandbox_card', object_id: 'standing-card-' + input.word,
+        artifact_type_id: CARD_TYPE, schema_version: 1, title: 'Notebook record', content: { json: { special_topic: input.word } }, source_revision: '1' })).version.version_uuid,
+      'standing.artifact.preview': async (_caller, input) => ({ subject: { kind: 'artifact', id: input.artifact.version_uuid }, revision: String(input.artifact.version),
+        title: input.artifact.title, media_type: 'text/plain', encoding: 'utf8',
+        data: (await context.services.fixedVersions.readJson(input.artifact.version_uuid, CARD_TYPE)).special_topic, truncated: false }),
       'standing.settings.read': () => settingValues(readState()),
       'standing.settings.write': (_caller, input) => {
         const state = readState();
@@ -447,7 +452,7 @@ function signedStandingPackage(publisher = packageAuthor()): PluginPackageBundle
     kind: "operation", effect: "local_write", scheduling: "concurrent", permissions: ["scenes:use", "storage:private"], input_schema: content,
     output_schema: { type: "object", properties: recommendation, required: ["status", "suggested_behavior_ids"] } } };
   const save = { capability_id: standing("artifact.save"), operation: "command", action: { ...common, title: "Save a notebook card", description: "Keep the wording as a fixed notebook record.",
-    kind: "operation", effect: "local_write", permissions: ["storage:private", "artifact:write"],
+    kind: "operation", effect: "local_write", scheduling: "concurrent", permissions: ["storage:private", "artifact:write"],
     input_schema: { type: "object", properties: { word: { type: "string" } }, required: ["word"] }, output_schema: { type: "string" },
     agent_scenario: { id: "editing", title: "Notebook editing", instructions: "Present the proposed wording before saving the card.",
       review: { kind: "accept-edit", title: "Accept the proposed wording", fields: [{ field: "word", label: "Proposed wording" }] } } } };
@@ -479,8 +484,11 @@ function signedStandingPackage(publisher = packageAuthor()): PluginPackageBundle
         recommendation_labels: { revise: "Revise the note", keep: "Keep the note" },
         default_rule: { function_key: "standing_proofread", name: STANDING_SCENE.title, instructions: "Choose revise if the note needs corrections", subject_kinds: [kind.kind], joins: [HOME_DOCK_SCENE_ID],
           options: [{ key: "revise", description: "Revise the note" }, { key: "keep", description: "Keep the note" }] } }],
-      artifacts: { produces: [{ artifact_type_id: "fe85fbce-81e7-4e64-8da6-59c6d6ce1ad0", schema_version: 1, title: "Notebook card",
+      artifacts: { produces: [{ artifact_type_id: STANDING_CARD_TYPE, schema_version: 1, title: "Notebook card",
         preview: { capability_id: preview.capability_id }, searchable_fields: ["special_topic"] }], consumes: [] },
+      // A plugin keeps the 成果 it fixes in its own partition library (batch 111, `services.fixedVersions`).
+      databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private",
+        schema: "CREATE TABLE standing_cards (id INTEGER PRIMARY KEY);" } },
       ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: "sandbox-standing" } },
       settings_entries: {
         entries: [{ key: "greeting", title: { key: "sandbox-standing.greeting" }, summary: { key: "sandbox-standing.greeting-summary" }, layers: ["project"], schema: { type: "string", maxLength: 80 } }],
@@ -663,7 +671,7 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
 
   const findRecord = () => projectClient.invoke(person, searchActions.query, { query: "mineralogyonereview" }) as Promise<SearchQueryResponse>;
   const record = () => home.host.withProject(project.reference, runtime =>
-    runtime.artifacts.query.listArtifactVersions(project.project_id, "standing-card-mineralogyonereview"));
+    runtime.artifacts.query.listArtifactVersions(project.project_id, ownerLineId(SIGNED_SANDBOX_ID, "sandbox_card", "standing-card-mineralogyonereview")));
   assert.deepEqual(await record(), []);
   const before = await findRecord();
   const writer = byId("artifact.save");
@@ -673,7 +681,9 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
     const saved = await record();
     assert.equal(saved.length, 1);
     const version = saved[0]!;
-    assert.deepEqual(version.payload, { special_topic: "mineralogyonereview" });
+    // The 成果库 indexes the version its owner keeps; the body is the owner's, by the version's UUID.
+    assert.deepEqual([version.content_kind, version.content_ref, version.payload], ["reference", version.version_uuid, null]);
+    assert.deepEqual(JSON.parse(Buffer.from(openAssetBlobStore(home.home).bytesSync(version.version_uuid)).toString("utf8")), { special_topic: "mineralogyonereview" });
     const match = (result: SearchQueryResponse) => result.hits.find(hit => hit.subject.kind === "artifact" && hit.subject.id === version.version_uuid);
     assert.equal(match(before), undefined);
     const found = match(await findRecord());

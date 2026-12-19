@@ -2,6 +2,7 @@ import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { CONTEXTUAL_DRAFT } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration } from "../host-complete-text.js";
+import { hostTextOrigin, observeHostTextUsage } from "../host-text-observation.js";
 import type { DraftPorts } from "./draft-service.js";
 
 const CALLER = "contextual.draft";
@@ -21,6 +22,7 @@ export function draftPorts(home: string | undefined): DraftPorts {
   const generate = home ? hostTextGeneration({ homeDirectory: home }) : undefined;
   return { ...(generate ? { generate } : {}), instruction: (data, signal) => {
     if (!home) throw new Error("drafting with a model needs a Home");
-    return promptRequest(materialPrompt(home, CONTEXTUAL_DRAFT, data, CALLER), { signal });
+    const onReceipt = observeHostTextUsage(home, hostTextOrigin(), CONTEXTUAL_DRAFT.prompt_id);
+    return promptRequest(materialPrompt(home, CONTEXTUAL_DRAFT, data, CALLER), { signal, ...(onReceipt ? { onReceipt } : {}) });
   }, screen: screenModelMaterial, today: localDate };
 }

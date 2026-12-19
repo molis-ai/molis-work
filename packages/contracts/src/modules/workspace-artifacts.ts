@@ -112,6 +112,20 @@ export const WORKSPACE_FILE_SUBJECT_KIND = "workspace_file";
 export function workspaceFileSubjectId(workspaceId: string, path: readonly string[]): string {
   return `${workspaceId}:${path.join("/")}`;
 }
+/**
+ * A folder in a project's linked folder as one object, as a person names it for a round (`@src/lib/`): the same id as a file,
+ * `<workspace_id>:<a/b>`, read by the materials service as its one-level listing. Its revision is `workspaceFolderRevision`.
+ */
+export const WORKSPACE_FOLDER_SUBJECT_KIND = "workspace_folder";
+/**
+ * A folder's revision: the sha256 of its one-level listing, each entry's name and kind in code-unit order of name, so whoever lists it
+ * gets the same revision from the same folder and a live pick of it can say it moved on. 64 lowercase hex digits.
+ */
+export async function workspaceFolderRevision(entries: readonly { name: string; kind: string }[]): Promise<string> {
+  const listing = entries.map(entry => [entry.name, entry.kind]).sort(([a], [b]) => a! < b! ? -1 : a! > b! ? 1 : 0);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(listing)));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
 /** The folder and path a workspace file subject names; the path is checked as every workspace path is. Null when it names none. */
 export function parseWorkspaceFileSubjectId(id: string): { workspace_id: string; path: string[] } | null {
   const at = id.indexOf(":");

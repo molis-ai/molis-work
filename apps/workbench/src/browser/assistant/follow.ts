@@ -43,7 +43,8 @@ export const createFollower = (input: { read(id: string, signal: AbortSignal): P
       if (!input.followed(next)) { stop(); return; }
     } catch (error) {
       if (entry.stopped || entry.controller.signal.aborted) return;
-      if ((error as {status?: number})?.status === 404 || (error as {status?: number})?.status === 403) {
+      const status = (error as { status?: number })?.status;
+      if (status === 401 || status === 403 || status === 404) {
         input.onMissing?.(entry.id, error);
         stop();
         return;

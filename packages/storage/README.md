@@ -25,6 +25,7 @@
 | [src/adapters/file-secret-store.ts](src/adapters/file-secret-store.ts) | 本地凭据与密文快照适配 |
 | [src/search-store.ts](src/search-store.ts) | `search/search.db` 的切分、查询计划、开库与完整性检查 |
 | [src/asset-blobs.ts](src/asset-blobs.ts) | 固定资产按 UUID 只写一次、流式读出与摘要校验 |
+| [src/fixed-versions.ts](src/fixed-versions.ts) | 插件分区库里平台自有的固定版本表 `molis_fixed_versions`：建表与读写，插件自己的 SQL 碰不到 |
 | [src/library-commit.ts](src/library-commit.ts) | 插件库写事务的唯一入口（提交前后钩子、保存点） |
 | [src/derived-index.ts](src/derived-index.ts) | 派生索引唯一调度（提交前标脏、首次读重建、内存退避） |
 

@@ -6,8 +6,7 @@ import { resolveActionErrorText } from "./ui-error-words.js";
 import { storedPluginFailureText } from "./installed-recovery-errors.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentCallId, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
-import { definitionOrigin, installIdentity, registerPluginOffHere, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
-import { registeredByHost } from "./host-code-registration.js";
+import { installIdentity, registerPluginOffHere, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { installedLocalePacks } from "./installed-code-definition.js";
 import { sweepHomeExtensionHosts } from "./extension-host/home-extension-host.js";
 import { hasStoredPackage, isAvailableInstallState } from "./installed-release.js";
@@ -19,14 +18,14 @@ import { isHomePluginStoreRefusal, openHomePluginStore } from "./home-plugin-sto
 import { hostLog } from "./host-log.js";
 import { inPluginChangeRound } from "./plugin-manifest-changes.js";
 import { partitionReachesPlugin, pluginReachDirectory } from "./effective-plugin-manifests.js";
-import { forgetInstalledPackageEntry, readInstalledPackageEntries } from "./partition-installed-entries.js";
+import { forgetInstalledPackageEntry, partitionInstallationIds, readInstalledPackageEntries } from "./partition-installed-entries.js";
+import { isPreinstalledRecord } from "./preinstalled-packages.js";
 import { pluginStopReason } from "./plugin-stop-words.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { closePartitionLibraries } from "./plugin-home-database-client.js";
 import { PARTITION_PLUGIN_IDLE_MS, PartitionPluginAssembly, type PartitionPluginLease, type PartitionStopReason, type PartitionWakeReason } from "./partition-plugin-assembly.js";
 import { notePartitionInstalls, pluginInstallRecords } from "./plugin-install-records.js";
-import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import {
   ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, forgetInstallationPlatformRecords,
   markPartitionChanged, partitionIdsOnDisk, partitionOverviewLibraries, PartitionPlatformServices, registerPartitionDue, type OverviewInstallation,
@@ -40,6 +39,9 @@ import type { ProjectPluginPorts } from "./project-plugins.js";
 import { REMINDER_LATE_MS, tellPartitionReminder } from "./partition-reminders.js";
 import { dueWakeupRecord, partitionLifecycleRecords } from "./partition-observation.js";
 import type { DueEntryRecord } from "@molis-ai/molis-work-service-scheduler";
+import { HomeConsentLedger } from "./home-plugin-store.js";
+import { ensurePreinstalled, forgetPreinstalled } from "./preinstall-reconcile.js";
+import type { SurfaceInstallRegistry } from "./surface-installation.js";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
@@ -131,7 +133,6 @@ type StartInstance = (ports: ProjectPluginPorts, scope: import("./partition-plug
 const SWEEP_MS = 60_000;
 
 const hosts = new Map<string, PartitionPluginHost>();
-const PARTITION_BUILT_INS: readonly string[] = PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid);
 /** The host whose instances run on a project's store, so closing that store stops them. */
 const storeHosts = new WeakMap<LocalProjectDatabase, PartitionPluginHost>();
 
@@ -215,9 +216,13 @@ export function partitionPluginMembershipChanged(home: string, pluginId: string,
   }
 }
 
-/** The plugins whose installation is this Home's and whose lifecycle each partition keeps: not Home plugins, though in the same install table. */
+/**
+ * The plugins whose installation is this Home's and whose lifecycle each partition keeps: not Home plugins, though in the same install
+ * table. Read from the install table's rows alone, building no entry, when no host runs the Home's partitions.
+ */
 export function perPartitionPlugins(home: string): ReadonlySet<string> {
-  return existingPartitionPluginHost(home)?.partitionPlugins() ?? new Set(PARTITION_BUILT_INS);
+  const host = existingPartitionPluginHost(home);
+  return host ? host.partitionPlugins() : partitionInstallationIds(canonical(home));
 }
 
 /** A restore replaced the Home's files: every partition's libraries are read into the overview again on its next open, and nothing starts. */
@@ -260,11 +265,12 @@ export class PartitionPluginHost {
   readonly assembly: PartitionPluginAssembly<PartitionPluginInstance>;
   services: PartitionPlatformServices | undefined;
   closed = false;
-  /** Single unified per-partition declaration table: built-ins, fixtures, and available Home-installed external code packages (`P0-1 / host-01`). */
+  /**
+   * The one per-partition declaration table (`P0-1 / host-01`, 129-6 ②): every available installation of the Home, preinstalled or installed
+   * by a person, read from its row and its package, and the Host's own test fixtures.
+   */
   private readonly entries = new Map<string, PartitionPluginEntry>();
-  /** IDs explicitly declared via `declare()` (built-ins and Host fixtures), kept separate only so installed-package sync never overwrites or evicts them. */
-  private readonly declaredIds = new Set<string>();
-  /** Only fixtures the Host explicitly admitted can run without a partition membership. */
+  /** The Host's fixtures (`declareFixtures`): an installation sync never overwrites or evicts them, and they run without a partition membership. */
   private readonly fixtureIds = new Set<string>();
   /** Live SQLite stamp of Home's `plugin_runtime_installs` at the last `syncInstalledEntries()` pass. */
   private installedStamp: string | null | undefined = undefined;
@@ -302,19 +308,29 @@ export class PartitionPluginHost {
     });
   }
 
-  /** The plugins this Host runs per partition, as the project's start reads them (scope and trust already applied). */
-  declare(entries: readonly PartitionPluginEntry[], fixtures: readonly PartitionPluginEntry[] = []): void {
-    for (const entry of fixtures) this.fixtureIds.add(entry.definition.manifest.plugin_uuid);
-    for (const entry of entries) {
+  /**
+   * Installs the release's preinstalled packages into this Home's install table, once while this host is open (`ensurePreinstalled`):
+   * before any partition opens, so every partition starts each plugin from its installation row.
+   */
+  preinstall(registry?: SurfaceInstallRegistry): void {
+    if (this.closed) return;
+    ensurePreinstalled({ key: this.home, db: this.installDatabase(), home: this.home, consents: new HomeConsentLedger(this.home), ...(registry ? { registry } : {}) },
+      { marked: installId => installationMarked(this.home, installId), changed: installId => installationChanged(this.home, installId) });
+  }
+
+  /** The Host's test fixtures this host runs per partition, as the project's start reads them (scope and admission already applied). */
+  declareFixtures(fixtures: readonly PartitionPluginEntry[]): void {
+    for (const entry of fixtures) {
       const id = entry.definition.manifest.plugin_uuid;
-      this.declaredIds.add(id);
+      this.fixtureIds.add(id);
       this.entries.set(id, entry);
     }
   }
 
   /**
-   * Synchronizes available Home-installed external code packages into the single `this.entries` table (`P0-1 / host-01`).
-   * Called at Home startup (`declarePartitionPlugins`) and lazily whenever `plugin_runtime_installs` changes on disk (O(1) stamp check when unchanged).
+   * Synchronizes every available installation of the Home into the single `this.entries` table (`P0-1 / host-01`).
+   * Called whenever the entries are asked for (a partition's membership, `plugins()`, an entry): it rebuilds them only when `plugin_runtime_installs`
+   * changed on disk (O(1) stamp check when unchanged).
    */
   syncInstalledEntries(force = false): void {
     if (this.closed) return;
@@ -322,7 +338,7 @@ export class PartitionPluginHost {
     if (synced.unchanged) return;
     this.installedStamp = synced.stamp;
     for (const id of [...this.entries.keys()]) {
-      if (this.declaredIds.has(id) || this.entries.get(id) === synced.entries.get(id)) continue;
+      if (this.fixtureIds.has(id) || this.entries.get(id) === synced.entries.get(id)) continue;
       for (const opened of this.open.values()) {
         opened.off.get(id)?.();
         opened.off.delete(id);
@@ -333,14 +349,14 @@ export class PartitionPluginHost {
       }
     }
     for (const [id, entry] of synced.entries) {
-      if (!this.declaredIds.has(id)) this.entries.set(id, entry);
+      if (!this.fixtureIds.has(id)) this.entries.set(id, entry);
     }
   }
 
-  /** Resolves any per-partition plugin entry (built-in, fixture, or installed external code package) from the unified `this.entries` table. */
+  /** Resolves any per-partition plugin entry (an installation or a fixture) from the unified `this.entries` table. */
   private entryOf(pluginId: string): PartitionPluginEntry | undefined {
-    // A package refresh can never replace an entry declared by this Host.
-    if (!this.declaredIds.has(pluginId)) this.syncInstalledEntries();
+    // A package refresh can never replace a fixture declared by this Host.
+    if (!this.fixtureIds.has(pluginId)) this.syncInstalledEntries();
     return this.entries.get(pluginId);
   }
 
@@ -355,7 +371,7 @@ export class PartitionPluginHost {
       record: () => this.closed ? null : pluginInstallRecords(this.installDatabase()).get(installId) };
   }
 
-  /** The plugins run as their own (plugin, partition) instance (built-ins, fixtures, and available Home-installed packages in one table). */
+  /** The plugins run as their own (plugin, partition) instance (every available installation and the fixtures, in one table). */
   plugins(): readonly string[] {
     this.syncInstalledEntries();
     return [...this.entries.keys()];
@@ -369,10 +385,10 @@ export class PartitionPluginHost {
   /** The Home's one install database (`plugin-runtime.db`), opened once and shared across this Home's partition instances. */
   installDb() { return this.installDatabase(); }
 
-  /** The Manifest of a plugin this Host runs per partition (both declared built-ins and installed packages). */
+  /** The Manifest of a plugin this Host runs per partition, as its installation declares it. */
   manifestOf(pluginId: string): PluginPlatformEntry["definition"]["manifest"] | undefined {
     const declaration = pluginReachDirectory(this.home).get(pluginId);
-    if (declaration?.manifest || declaration?.source === "builtin" || hasStoredPackage(declaration?.record)) return declaration?.manifest;
+    if (declaration?.manifest || hasStoredPackage(declaration?.record)) return declaration?.manifest;
     // A fixture's first partition can write an installation row without a packaged Manifest.
     return this.fixtureManifest(pluginId);
   }
@@ -392,12 +408,12 @@ export class PartitionPluginHost {
   }
 
   /**
-   * Every plugin whose installation is this Home's and whose lifecycle is each partition's: the built-in ones that keep a library in each
-   * partition, declared fixtures, and available installed packages. Known before any of them started, so a partition's records read the same either way.
+   * Every plugin whose installation is this Home's and whose lifecycle is each partition's: every available installation with code, and
+   * the declared fixtures. Known before any of them started, so a partition's records read the same either way.
    */
   partitionPlugins(): ReadonlySet<string> {
     this.syncInstalledEntries();
-    return new Set([...PARTITION_BUILT_INS, ...this.entries.keys()]);
+    return new Set(this.entries.keys());
   }
 
   /** A partition's database is open: its per-partition plugins' installation records are read from the Home install table from now on. */
@@ -513,14 +529,13 @@ export class PartitionPluginHost {
     return libraries;
   }
 
-  /** Resolve enabled plugins (built-ins, fixtures, and installed packages) through one unified membership read (`P0-1 / host-01`). */
+  /** Resolve enabled plugins (installations and fixtures) through one unified membership read (`P0-1 / host-01`). */
   private async members(partitionId: string): Promise<PartitionPluginMembers> {
     this.syncInstalledEntries();
     return partitionPluginMembers(
       this.home,
       partitionId,
       this.entries,
-      this.declaredIds,
       this.fixtureIds,
       this.open.get(partitionId)?.ports.membersWithoutCatalog === "every shipped plugin",
       pluginId => {
@@ -759,7 +774,7 @@ export class PartitionPluginHost {
       // Record the opening members together. Each instance still checks its current installation and consent when it starts.
       if (reason === "open" && opened.ports.recordBuildMemberPermissions) {
         const starting = order.filter(id => members.has(id) && !this.assembly.hasActiveOrStarting(id, partitionId)
-          && registeredByHost(definitionOrigin(this.entries.get(id)!.definition)) && !installationSwitchedOff({ installRecords }, id));
+          && isPreinstalledRecord(installRecords.get(id)) && !installationSwitchedOff({ installRecords }, id));
         if (starting.length) {
           await opened.ports.recordBuildMemberPermissions(starting);
           waited = true;
@@ -947,6 +962,7 @@ export class PartitionPluginHost {
     this.installs = undefined;
     this.peers.clear();
     forgetInstalledPackageEntry(this.home);
+    forgetPreinstalled(this.home);
     if (hosts.get(this.home) === this) hosts.delete(this.home);
     for (const [given, real] of realHomes) if (real === this.home) realHomes.delete(given);
     if (failures.length) throw new AggregateError(failures, "Partition plugin host close failed");

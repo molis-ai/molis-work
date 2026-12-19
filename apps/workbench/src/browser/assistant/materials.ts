@@ -36,12 +36,13 @@ interface Options {
   island: HTMLElement;
   readText: ReadText;
   session: Session;
+  settled(draw: () => void): void;
   tray: Tray;
 }
 
 export function createMaterials({
   getWork, isLive, choices, externalMentions, addFiles, pickFile, conversation, stripPending, api, blocks, kit,
-  usageBox, panel, openRelated, input, heading, island, readText, session, tray,
+  usageBox, panel, openRelated, input, heading, island, readText, session, settled, tray,
 }: Options) {
   /* ─── Sending ──────────────────────────────────────────────────────────── */
   /* ─── What the person is looking at, and what goes with this Send ──────── */
@@ -244,7 +245,7 @@ export function createMaterials({
     box: () => usageBox,
     current: () => (session.view && session.view.work.work_id === session.curId ? session.view : null),
   });
-  contextStrip = stripNode && createContextStrip({ signal: session.signal, field: input, onReading: () => conversation.scrollOwner()?.release(), strip: stripNode, readText, el, items: materialsNow, open: () => Boolean(panel && !panel.hidden), focused: () => document.activeElement === input,
+  contextStrip = stripNode && createContextStrip({ signal: session.signal, settled, field: input, onReading: () => conversation.scrollOwner()?.release(), strip: stripNode, readText, el, items: materialsNow, open: () => Boolean(panel && !panel.hidden), focused: () => document.activeElement === input,
     add: (item) => { if (item && item.addDisabled) return; if (item && item.key === "selection") tray.joined.add("selection"); else { const page = pageObject(); if (page) tray.joined.add(objectKey(page.object)); } paintMats(); },
     drop: (item) => { dropMaterial(item); paintMats(); },
     go: (work) => { openRelated(work.work_id); input.focus({ preventScroll: true }); } });

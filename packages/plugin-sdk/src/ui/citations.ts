@@ -6,12 +6,18 @@ export interface CitationSource { readonly anchor: string; readonly lines: numbe
 /** One prefix per send keeps links in earlier answers apart from this one's. */
 export const citationPrefix = (): string => crypto.randomUUID().split("-")[0]!;
 
+/** The address a send gives the source at `position` (from 1) among what it sent. Neither its title nor a page chooses it. */
+export const citationAnchor = (prefix: string, position: number): string => `#ref-${prefix}-${position}`;
+
 /**
- * The address a send gives the source at `position` (from 1) among what it sent, and its lines as the model reads them: every line break
- * ends one, a CRLF included, so a final break opens an empty last line. Neither its title nor a page chooses the address.
+ * How many lines a text has as the model reads it, the way the platform gives a pick's text (`lines`): every line feed ends one, so a
+ * final line feed opens an empty last line, and a carriage return stays in its line.
  */
+export const citationLines = (text: string): number => text.split("\n").length;
+
+/** The address a send gives the source at `position` (from 1) among what it sent, and how many lines its text has. */
 export function citationSource(prefix: string, position: number, text: string): CitationSource {
-  return { anchor: `#ref-${prefix}-${position}`, lines: 1 + (text.match(/\r\n?|\n/g)?.length ?? 0) };
+  return { anchor: citationAnchor(prefix, position), lines: citationLines(text) };
 }
 
 /** What a source's header tells the model: its first line's address, to change only the line number of, and how many lines there are. */
@@ -37,12 +43,15 @@ export function citationHtml(claimHtml: string, citation: Citation, label: strin
   return `<span data-mw-claim>${claimHtml}</span><button class="mw-citation" type="button" data-source-index="${citation.index}" data-source-line="${citation.line}" aria-label="${escapeHtml(label)}">${citation.index + 1}</button>`;
 }
 
-/** Where line `line` (from 1) of a source's text runs, by the text's own UTF-16 offsets; a CRLF belongs to neither line. */
+/**
+ * Where line `line` (from 1) of a source's text runs, by the text's own UTF-16 offsets, counted as `citationLines` counts them; the
+ * carriage return of a CRLF is shown with neither line.
+ */
 export function citedLineRange(text: string, line: number): { readonly start: number; readonly end: number } | undefined {
   let start = 0, current = 1;
-  for (const gap of text.matchAll(/\r\n?|\n/g)) {
-    if (current === line) return { start, end: gap.index };
-    current++; start = gap.index + gap[0].length;
+  for (let feed = text.indexOf("\n"); feed >= 0; feed = text.indexOf("\n", start)) {
+    if (current === line) return { start, end: feed > start && text[feed - 1] === "\r" ? feed - 1 : feed };
+    current++; start = feed + 1;
   }
   return current === line ? { start, end: text.length } : undefined;
 }

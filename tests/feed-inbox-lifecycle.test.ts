@@ -174,30 +174,6 @@ test("an archived Feed item cannot be admitted to the Inbox by the person, a wor
   });
 });
 
-test("an ignored Feed item that a source sees again with a failing capture-out gets no Inbox entry", async () => {
-  await withProject("molis-work-feed-archived-capture-out-", async store => {
-    const failing = { capture: (_projectId: string, write: (writer: object) => unknown) =>
-      write({ head: () => null, publish() { throw Object.assign(new Error("down"), { code: "artifact_store_down" }); } }) };
-    const feed = createLocalFeedApplication(store.db, { artifacts: failing as never });
-    const source = workflowSource(feed, "src-1");
-    const signal = (revision: number) => ({ signal_id: "sig-1", revision });
-    const first = feed.ingestItem({ source, externalId: "x1", signal: signal(1), title: "Quarterly budget", summary: "s", occurredAt: new Date().toISOString(), attention: false });
-    feed.setDisposition(DEMO_PROJECT_ID, first.item.item_id, "archived");
-    feed.outRules.create(DEMO_PROJECT_ID, { name: "budget", match: { contains: "budget" }, admission: "suggest" });
-    // A newer Signal revision updates the item and runs the capture rules over it; the capture-out fails.
-    const again = feed.ingestItem({ source, externalId: "x1", signal: signal(2), title: "Quarterly budget v2", summary: "s", occurredAt: new Date().toISOString(), attention: false });
-    assert.equal(again.updated, true);
-    assert.deepEqual(entriesOf(feed, first.item.item_id), [], "an ignored item is not put back in the Inbox to report a failed capture");
-    // Trying the rules by hand over the ignored item takes the same path.
-    await feed.evaluateItems(DEMO_PROJECT_ID, [first.item.item_id]);
-    assert.deepEqual(entriesOf(feed, first.item.item_id), []);
-    assert.equal(feed.getFeedItem(DEMO_PROJECT_ID, first.item.item_id).disposition, "archived");
-    // The same failure on an item the person still has is reported.
-    const kept = feed.ingestItem({ source, externalId: "x2", signal: { signal_id: "sig-2", revision: 1 }, title: "Budget notes", summary: "s", occurredAt: new Date().toISOString(), attention: false });
-    assert.deepEqual(entriesOf(feed, kept.item.item_id), ["artifact_out_failed:open"]);
-  });
-});
-
 test("the person cannot reopen an Inbox entry of an ignored Feed item, but can after restoring it", async () => {
   await withProject("molis-work-feed-archived-reopen-", async store => {
     const feed = createLocalFeedApplication(store.db);
@@ -405,73 +381,5 @@ test("RAC-1214 a scheduled pull that fails judging after it committed spends its
     now = new Date("2026-08-30T09:30:00.000Z");
     await assert.rejects(() => scheduler.tick(now), (error: { code?: string }) => error.code === "feed.source_changed");
     assert.equal(nextPull(), "2026-08-30T09:30:00.000Z", "the slot stays due for the new settings");
-  });
-});
-
-// RAC-2711 (T-339, BL-982): a call refused by a revoked grant (T-400 made these kinds forbidden) is a refusal of the call itself. The
-// stand-in keeps the artifacts port's contract: capture answers with what `write` returned (afterIngest reads its result). The rule is an
-// inbox admission, so the source_rule entry is written BEFORE the artefacts call that refuses. Two things are proven, apart:
-//  1. the caller gets the original refusal synchronously: `evaluateItems` throws that very error during the call. The closure below
-//     does not hand a returned promise to the transaction, so a capture that recorded the refusal and went on would be a missing throw;
-//  2. the write made before the refusal rolls back: this follows from any throw out of the transaction, so it proves the entry existed
-//     and was undone, not who threw it.
-test("a capture whose call is refused by a revoked grant is thrown again and its whole write rolls back", async () => {
-  for (const refused of ["mcp.action_revoked", "mcp.permission_revoked", "assistant.action_revoked"]) {
-    await withProject(`molis-work-feed-revoked-${refused.split(".").join("-")}-`, async store => {
-      let itemId = "", writtenBeforeRefusal = false;
-      let refusal: ActionError | undefined;
-      let feed: FeedApp;
-      const failing = { capture: (_projectId: string, write: (writer: object) => unknown) => {
-        // The inbox admission already wrote its source_rule entry in this same transaction; the publish is what refuses the call.
-        writtenBeforeRefusal = feed.listInboxEntries(DEMO_PROJECT_ID).some(entry => entry.subject_id === itemId && entry.reason === "source_rule");
-        return write({ head: () => null, publish() { throw (refusal = new ActionError(refused, "调用已被撤权", { kind: "forbidden" })); } });
-      } };
-      feed = createLocalFeedApplication(store.db, { artifacts: failing as never });
-      const source = workflowSource(feed, "src-1");
-      const item = feed.ingestItem({ source, externalId: `x-${refused}`, title: "Quarterly budget", summary: "s", occurredAt: new Date().toISOString(), attention: false }).item;
-      itemId = item.item_id;
-      feed.outRules.create(DEMO_PROJECT_ID, { name: "budget", match: { contains: "budget" }, admission: "inbox" });
-      const before = { entries: entriesOf(feed, item.item_id), item: feed.getFeedItem(DEMO_PROJECT_ID, item.item_id) };
-      // The one write boundary a Runtime commits a step with: the synchronous capture step runs inside this transaction.
-      const run = () => feedDatabaseOf(store.db).transaction(() => { void feed.evaluateItems(DEMO_PROJECT_ID, [item.item_id]); }).immediate();
-
-      // 1. Synchronous rethrow of the original refusal.
-      assert.throws(run, (error: unknown) => error === refusal, `${refused}: the caller gets the publish's own refusal, thrown during the call`);
-      assert.equal(refusal?.code, refused);
-
-      // 2. The write made before the refusal rolls back.
-      assert.equal(writtenBeforeRefusal, true, "the source_rule entry was written before the refusal, so there was a write to roll back");
-      assert.deepEqual(entriesOf(feed, item.item_id), before.entries, "the whole write rolled back: the source_rule entry is gone again");
-      assert.deepEqual(feed.getFeedItem(DEMO_PROJECT_ID, item.item_id), before.item, "the item keeps the state it had before the refused call");
-      assert.equal(entriesOf(feed, item.item_id).some(entry => entry.startsWith("artifact_out_failed")), false, "a refused call writes no artifact_out_failed entry");
-    });
-  }
-});
-
-// RAC-2712 (T-339): every code the refusal table carried before is still a refusal of the call itself (regression pin), and so is an AbortError.
-test("every code that was a refusal of the call before is still thrown again, AbortError included", async () => {
-  const before = ["actions.cancelled", "actions.forbidden", "actions.plugin_unavailable", "actions.expired", "plugin.grant_denied",
-    "actions.plugin_permission", "actions.provider_changed"];
-  for (const code of before) {
-    await withProject(`molis-work-feed-refusal-${code.split(".").join("-")}-`, async store => {
-      const failing = { capture: (_projectId: string, write: (writer: object) => unknown) =>
-        write({ head: () => null, publish() { throw Object.assign(new Error("refused"), { code }); } }) };
-      const feed = createLocalFeedApplication(store.db, { artifacts: failing as never });
-      const source = workflowSource(feed, "src-1");
-      const { item } = feed.ingestItem({ source, externalId: `x-${code}`, title: "Quarterly budget", summary: "s", occurredAt: new Date().toISOString(), attention: false });
-      feed.outRules.create(DEMO_PROJECT_ID, { name: "budget", match: { contains: "budget" }, admission: "suggest" });
-      await assert.rejects(async () => feed.evaluateItems(DEMO_PROJECT_ID, [item.item_id]), { code }, `${code} is still thrown again`);
-      assert.deepEqual(entriesOf(feed, item.item_id), [], `${code} writes no artifact_out_failed entry`);
-    });
-  }
-  await withProject("molis-work-feed-refusal-abort-", async store => {
-    const failing = { capture: (_projectId: string, write: (writer: object) => unknown) =>
-      write({ head: () => null, publish() { throw Object.assign(new Error("aborted"), { name: "AbortError" }); } }) };
-    const feed = createLocalFeedApplication(store.db, { artifacts: failing as never });
-    const source = workflowSource(feed, "src-1");
-    const { item } = feed.ingestItem({ source, externalId: "x-abort", title: "Quarterly budget", summary: "s", occurredAt: new Date().toISOString(), attention: false });
-    feed.outRules.create(DEMO_PROJECT_ID, { name: "budget", match: { contains: "budget" }, admission: "suggest" });
-    await assert.rejects(async () => feed.evaluateItems(DEMO_PROJECT_ID, [item.item_id]), (error: { name?: string }) => error.name === "AbortError", "an AbortError is still thrown again");
-    assert.deepEqual(entriesOf(feed, item.item_id), [], "an AbortError writes no artifact_out_failed entry");
   });
 });

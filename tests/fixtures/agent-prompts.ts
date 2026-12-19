@@ -1,7 +1,7 @@
 import type { PromptCall, PromptDeclaration, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
-import { promptHash, type PromptEditor } from "@molis-ai/molis-work-service-prompts";
+import { promptHash, type ProjectGuidancePromptEntry, type PromptEditor } from "@molis-ai/molis-work-service-prompts";
 
 /** One role's prompt as a definition hands it to the Host: declared, with its body. */
 export function agentPrompt(prompt_id: string, body: string, extra: Partial<PromptDefinition> = {}): PromptDefinition {
@@ -17,6 +17,9 @@ export function instructionPrompt(prompt_id: string, body: string, extra: Partia
 export function resolvedPrompt(prompt_id: string, body: string, extra: Partial<AgentPromptText> = {}): AgentPromptText {
   return { prompt_id, body, hash: promptHash(body), ...extra };
 }
+
+/** A confirmed project guidance entry, as the Host's read gives the Agent Host for a round's project layer. */
+export const guidanceEntry = (content: string, position = 1): ProjectGuidancePromptEntry => ({ guidance_id: `g${position}`, kind: "constraint", content, position });
 
 /** What a Manifest's `prompts` says of these, without their bodies. */
 export const declarationsOf = (prompts: readonly PromptDefinition[]): PromptDeclaration[] => prompts.map(({ body: _body, ...declaration }) => declaration);

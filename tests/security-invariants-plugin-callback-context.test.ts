@@ -1,4 +1,4 @@
-import { createHostPermissions, hostEnabledPlugins, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,6 +15,7 @@ import { ownersOf } from "./fixtures/isolated-host.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
 const pluginId = "080f81e9-82e1-416f-854a-6129b37fd6da";
 const action: ActionDefinition = { capability_id: "callbackcontext.read", operation: "query", action: {
@@ -41,14 +42,14 @@ test("BRC-01 BSH-12 · each Runtime callback copies references on its first read
   // The port receives the actual bindings the Kernel dispatches. Calling them here also exposes the empty-list shape,
   // which the Kernel normally rejects before selecting any action.
   const runtime = new PluginRuntime(undefined, undefined, {
-    owners: ownersOf([definition]), actions: { project_id: "sample", registry: {
+    owners: ownersOf(), actions: { project_id: "sample", registry: {
       registerProvider(registration) {
         registrations.push(registration);
         return () => { registrations.pop(); };
       },
     } },
   });
-  const install = runtime.install({ definition: registerHostCode(definition), deployment: "local" }).install;
+  const install = runtime.install({ definition: preinstalled(definition), deployment: "local" }).install;
   t.after(async () => { await runtime.stop(install.install_id); });
   assert.equal((await runtime.start(install.install_id)).install.state, "running");
   const [registered] = registrations;
@@ -143,14 +144,14 @@ async function waitingPlugin(t: TestContext, pluginUuid: string) {
     }) }] }),
   };
   const runtime = new PluginRuntime(undefined, undefined, {
-    owners: ownersOf([definition]), actions: { project_id: "sample", registry: {
+    owners: ownersOf(), actions: { project_id: "sample", registry: {
       registerProvider(registration) {
         registrations.push(registration);
         return () => { registrations.splice(registrations.indexOf(registration), 1); };
       },
     } },
   });
-  const install = runtime.install({ definition: registerHostCode(definition), deployment: "local" }).install;
+  const install = runtime.install({ definition: preinstalled(definition), deployment: "local" }).install;
   t.after(async () => { await runtime.stop(install.install_id); });
   assert.equal((await runtime.start(install.install_id)).install.state, "running");
   const caller: ActionExecutionContext = { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "sample", permissions: [], beforeEffect: async () => undefined };

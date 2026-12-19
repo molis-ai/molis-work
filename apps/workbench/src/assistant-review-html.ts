@@ -2,6 +2,7 @@ import { renderFullChange } from "./agent-review-diff.js";
 import { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { OwnedTextRef, UiSayTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantReviewDisplay, AssistantReviewField, AssistantReviewWords, FormattedReviewField } from "@molis-ai/molis-work-ui-host";
 import { assistantCodeHtml, type AssistantTextPorts } from "./assistant-text-parts.js";
 
@@ -19,10 +20,6 @@ const REVIEW_KIND = {
 const escaped = (original: string) => escapeHtml(original).replaceAll("\r", "&#13;");
 const fixedWord = (ref: OwnedTextRef, words: string) => '<span data-assistant-review-copy="' + escaped(JSON.stringify(ref)) + '" translate="no">' + escaped(words) + '</span>';
 
-export function readAssistantReviewWords(words: AssistantReviewWords, read: UiSayTool["text"]): string {
-  return words.map(word => typeof word === "string" ? word : read(word)).join("");
-}
-
 /** The review owns the exact source words and the display role of each field. The browser only retitles fixed spans. */
 export function renderAssistantReviewHtml(review: AssistantPendingReview, ports: AssistantTextPorts, read: UiSayTool["text"], display?: AssistantReviewDisplay): string {
   const copy = (words: AssistantReviewWords) => words.map(word => typeof word === "string" ? '<span translate="no">' + escaped(word) + '</span>' : fixedWord(word, read(word))).join("");
@@ -37,7 +34,7 @@ export function renderAssistantReviewHtml(review: AssistantPendingReview, ports:
   let html = `<div class="assistant-card-head"><span class="assistant-card-kicker is-attention"><span class="assistant-state-ring" data-mw-state="approval" aria-hidden="true"></span>${say("workbench.assistant-review.confirm-before-running")}</span><span class="assistant-card-badge"><span data-assistant-review-glyph="${kindIcon}"></span>${say(kind)}</span></div><p class="assistant-card-title">${copy(display?.summary ?? [review.summary])}</p>`;
   const plain = fields.filter(field => !field.format);
   if (plain.length) html += `<dl class="assistant-fields">${plain.map(field => `<dt>${copy(field.label)}</dt><dd>${copy(field.value)}</dd>`).join("")}</dl>`;
-  const pages = review.kind === "text-edit" ? fields.flatMap(field => field.format === "diff" ? [{ label: readAssistantReviewWords(field.label, read), value: field.value }] : []) : [];
+  const pages = review.kind === "text-edit" ? fields.flatMap(field => field.format === "diff" ? [{ label: readReviewWords(field.label, read), value: field.value }] : []) : [];
   if (pages.length) {
     html += assistantCodeHtml(pages[0]!.value, "diff", ports, true);
     if (pages.length > 1) html += renderFullChange(pages, "full-change", escaped);

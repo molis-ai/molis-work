@@ -1,7 +1,7 @@
 import { savedRefusal, type SavedRefusal } from "./prologue-refusals.js";
 import { createHash } from "node:crypto";
 import type { Effect, ExactRef, PolicyRule, Runtime } from "@prologue/sdk";
-import { ACTION_ERROR_TEXT_KEYS, ActionError, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, isPlatformTextKey, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentPluginOperation, AgentPluginReviewDocument, AgentReviewReceipt, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
@@ -31,7 +31,12 @@ type Decision = Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" 
 };
 export interface ProloguePluginOperationPort {
   /** `authority` is the installation that asks; it must hold `review:<kind>` before anything is written and again before it runs. */
-  prepare(intent: PluginOperationIntent, execution: { authority: ReviewAuthority; check(): Promise<void>; execute(assertCurrent: () => void): Promise<void> }): Promise<AgentReviewRequest>;
+  prepare(intent: PluginOperationIntent, execution: {
+    authority: ReviewAuthority;
+    check(): Promise<void>;
+    execute(assertCurrent: () => void): Promise<void>;
+    isPluginRaised?(error: unknown): boolean;
+  }): Promise<AgentReviewRequest>;
   close(): Promise<void>;
 }
 interface Ports {
@@ -77,10 +82,12 @@ async function savedOf(ports: Ports, effect: Effect): Promise<StoredReview | nul
  * that cannot be read here. The record then says what it knows in its own sentence (not run, failed, or unconfirmed and never retried),
  * never a kind's generic "try again", which would be wrong advice for an outcome that may have happened.
  */
-function operationFailure(error: Error): SavedRefusal {
+function operationFailure(error: Error, isPluginRaised?: (error: unknown) => boolean): SavedRefusal {
   const failure = savedRefusal(error);
   if (!failure.text_key || KIND_SENTENCES.has(failure.text_key)) return withoutWords(failure);
-  if (isPlatformTextKey(failure.text_key)) return failure;
+  if (isPlatformTextKey(failure.text_key)) {
+    return !isPluginRaised?.(error) || isSharedRefusalTextKey(failure.text_key) ? failure : withoutWords(failure);
+  }
   const words = tryUiText(failure.text_key, failure.text_args);
   return words ? { ...failure, words } : withoutWords(failure);
 }
@@ -88,7 +95,7 @@ const KIND_SENTENCES: ReadonlySet<string> = new Set(Object.values(ACTION_ERROR_T
 const withoutWords = ({ text_key: _key, text_args: _args, ...failure }: SavedRefusal): SavedRefusal => failure;
 
 /** Carry an effect's settled outcome onto its review; an outcome not yet known stays uncertain and is never retried. */
-async function settleReview(ports: Ports, effect: Effect, request: AgentReviewRequest, error?: unknown, restored = false) {
+async function settleReview(ports: Ports, effect: Effect, request: AgentReviewRequest, error?: unknown, restored = false, isPluginRaised?: (error: unknown) => boolean) {
   const { runtime, queue } = ports;
   const { effect: inspected, dispatch, inspectionFailure } = await inspectReviewEffect(runtime, effect.ref);
   let current = inspected;
@@ -101,7 +108,7 @@ async function settleReview(ports: Ports, effect: Effect, request: AgentReviewRe
   if (!current || dispatch.state === "unknown" || !["completed", "failed", "denied", "cancelled"].includes(current.state)) {
     const saved = receipt?.status === "approved" ? await readProjection().catch(() => undefined) : undefined;
     const failure = inspectionFailure instanceof Error ? operationFailure(inspectionFailure)
-      : error instanceof Error ? operationFailure(error) : saved?.failure;
+      : error instanceof Error ? operationFailure(error, isPluginRaised) : saved?.failure;
     if (failure?.text_key) queue.uncertain(request.review_id, { ...failure, text_key: failure.text_key }, { restored });
     else if (!receipt?.effect_uncertain) queue.uncertain(request.review_id, { code: "actions.outcome_unknown", text_key: "workbench.assistant-card-view.status-unknown" }, { restored });
     return;
@@ -123,7 +130,7 @@ async function settleReview(ports: Ports, effect: Effect, request: AgentReviewRe
       return;
     }
     const reconciled = mayHaveReconciliation ? saved?.reconciliation : undefined;
-    const failure = error instanceof Error ? operationFailure(error) : saved?.failure;
+    const failure = error instanceof Error ? operationFailure(error, isPluginRaised) : saved?.failure;
     const code = failure?.code ?? "actions.execution_failed";
     if (dispatch.state === "not-dispatched" && !reconciled) {
       queue.settleNotDispatched(request.review_id, failure?.text_key
@@ -155,7 +162,8 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
     settling.add(pending);
     return pending.finally(() => settling.delete(pending));
   };
-  const settle = (effect: Effect, request: AgentReviewRequest, error?: unknown, restored = false) => settleReview(ports, effect, request, error, restored);
+  const settle = (effect: Effect, request: AgentReviewRequest, error?: unknown, restored = false, isPluginRaised?: (error: unknown) => boolean) =>
+    settleReview(ports, effect, request, error, restored, isPluginRaised);
   const bindRecovery = (effect: Effect, request: AgentReviewRequest): void => bindPluginRecovery({ runtime, queue, saveReconciliation: (key, value, control) => {
     const receipt = queue.receipt(request.review_id)!;
     return ports.decisionStore.withControl(control, () => ports.saveReconciliation(key, value,
@@ -302,8 +310,8 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
               catch (error) {
                 const failure = changed ?? error;
                 // The receipt keeps the real refusal either way; only a restart's reconciliation could miss its details if this save fails.
-                if (failure instanceof Error) await commit.effect(() => ports.saveFailure(key, operationFailure(failure))).catch(() => undefined);
-                await settle(effect, request, failure); return queue.receipt(request.review_id)!;
+                if (failure instanceof Error) await commit.effect(() => ports.saveFailure(key, operationFailure(failure, execution.isPluginRaised))).catch(() => undefined);
+                await settle(effect, request, failure, false, execution.isPluginRaised); return queue.receipt(request.review_id)!;
               }
             }
             await settle(effect, request); return queue.receipt(request.review_id)!;
@@ -311,7 +319,7 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
             queue.deliveryFailed(request.review_id, { code: "actions.delivery_unknown", text_key: "workbench.prologue.error.decision-undelivered" });
             try {
               if (["prepared", "awaiting-approval", "authorized"].includes(runtime.effects.get(effect.ref)?.state ?? "")) await runtime.effects.cancel(effect.ref);
-            } finally { await settle(effect, request, error); }
+            } finally { await settle(effect, request, error, false, execution.isPluginRaised); }
             throw error;
           } finally {
             live.delete(effect.ref.id); restored.add(effect.ref.id);

@@ -16,6 +16,9 @@ const NOV = "# 上线复盘（11 月）\n\n- 实际：推迟到 11 月 21 日（
 const DEC = "# 上线复盘（12 月）\n\n- 实际：按期上线，没有延期。\n";
 const pick = (workspaceId: string, path: string, text: string) => ({ ref: { subject: { kind: "workspace_file", id: `${workspaceId}:${path}` },
   pin: { mode: "current", read_revision: createHash("sha256").update(text).digest("hex") } }, title: "上线复盘.md" });
+type Cited = { material_id: string; cite?: { anchor: string; lines: number } };
+/** The materials the Host addressed for the round's answer, as its frozen record keeps them. */
+const cited = (materials: readonly Cited[]) => materials.filter((item): item is Cited & { cite: NonNullable<Cited["cite"]> } => item.cite !== undefined);
 /** The address each material's header gives the model, in the order the materials travel. */
 const firstLines = (request: unknown) => [...JSON.stringify(request).matchAll(/\\+"first_line\\+":\\+"(#ref-[0-9a-f]+-\d+-L1)\\+",\\+"lines\\+":(\d+)/g)].map(([, line, lines]) => ({ line: line!, lines: Number(lines) }));
 
@@ -40,17 +43,17 @@ test("CUI-11: each attached text gets this send's line address, and the answer's
   assert.equal(new Set(sent.map(item => item.line.replace(/-\d+-L1$/, ""))).size, 1, "one send, one prefix");
   const [nov, dec] = sent.map(item => item.line.replace(/-L1$/, ""));
 
-  // The answer is shown as the model wrote it: links stay in the turn's text, and the round keeps which material each address names.
+  // The answer is shown as the model wrote it: links stay in the turn's text, and the round's frozen materials keep which one each address names.
   answer = `11 月那次[推迟到周五](${nov}-L3)，原因是[支付回归未通过](${nov}-L4)；12 月[按期上线](${dec}-L3)。`;
   const second = await start("哪次延期了？为什么？");
   assert.equal(second.status, 200, JSON.stringify(second.body)); await ended(second.body.run.ref);
   const again = firstLines(rounds().at(-1)).map(item => item.line);
   assert.equal(again.some(line => sent.some(old => old.line === line)), false, "an earlier answer's addresses do not name this send's materials");
-  const read = await call<{ runs: Array<{ ref: AgentRunRef; turns: Array<{ kind: string; text: string }>; round?: { citations?: Array<{ material_id: string; anchor: string; lines: number }> } }> }>(project.project_id, sessionPath + "/runs");
+  const read = await call<{ runs: Array<{ ref: AgentRunRef; turns: Array<{ kind: string; text: string }>; frozen: { text_materials: Cited[] } }> }>(project.project_id, sessionPath + "/runs");
   const run = read.body.runs.find(item => item.ref.run_id === second.body.run.ref.run_id)!;
   assert.equal(run.turns.find(turn => turn.kind === "assistant")?.text, answer);
-  const citations = run.round?.citations ?? [];
-  assert.deepEqual(citations.map(item => item.anchor + "-L1"), again);
+  const citations = cited(run.frozen.text_materials);
+  assert.deepEqual(citations.map(item => item.cite.anchor + "-L1"), again);
   assert.notEqual(citations[0]!.material_id, citations[1]!.material_id, "two same-named files stay two sources");
 
   const source = (material: string, run_id = second.body.run.ref.run_id, path = sessionPath) =>
@@ -90,8 +93,8 @@ test("CUI-11: a cited piece of project knowledge kept from agents after the roun
   const started = await call<{ run: { ref: AgentRunRef } }>(project.project_id, sessionPath + "/runs", { task: "最终哪天上线？", intent: "discuss", workspace_id: workspaceId,
     provider_id: "fixture", model_id: "fixture-model", materials: [{ ref: { subject, pin: { mode: "fixed", version: pinned.body.reference } }, title: "上线复盘.md" }] });
   assert.equal(started.status, 200, JSON.stringify(started.body)); await ended(started.body.run.ref);
-  const runs = await call<{ runs: Array<{ ref: AgentRunRef; round?: { citations?: Array<{ material_id: string }> } }> }>(project.project_id, sessionPath + "/runs");
-  const material = runs.body.runs.at(-1)!.round!.citations![0]!.material_id;
+  const runs = await call<{ runs: Array<{ ref: AgentRunRef; frozen: { text_materials: Cited[] } }> }>(project.project_id, sessionPath + "/runs");
+  const material = cited(runs.body.runs.at(-1)!.frozen.text_materials)[0]!.material_id;
   const source = () => call<{ text?: string; problem?: string }>(project.project_id, `${sessionPath}/runs/${started.body.run.ref.run_id}/sources?material=${encodeURIComponent(material)}`);
   assert.equal((await source()).body.text, text);
   assert.equal((await call(project.project_id, "/api/knowledge/exclude", { subject, excluded: true })).status, 200);

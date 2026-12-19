@@ -8,8 +8,9 @@ export { codingRoundTally, type ChangeTally as CodingRoundTally } from "./round-
 export { codingResultDocumentHandler } from "./results-document.js";
 export { codingOutputReferences, codingOutputs } from "./outputs.js";
 export { codingInteractionData } from "./interaction-data.js";
-export { codingContinuation, codingRetryRequest } from "./continuation.js";
-export { roundRequest, roundTask, saveRound, withRound, type CodingRound, type CodingRunView } from "./rounds.js";
+export { codingContinuation } from "./continuation.js";
+export { codingRetryRequest } from "./retry-subagent.js";
+export { roundRequest, roundTask, roundTaskText, saveRound, withRound, type CodingRound, type CodingRunView } from "./rounds.js";
 export { commitDraftMaterial } from "./commit-draft.js";
 export { planMaterial, planTask } from "./plans.js";
 export { executionSteps, isValidFibonacciStoryPoints, parseCodingPlan } from "./plan-content.js";

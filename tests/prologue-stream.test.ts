@@ -333,7 +333,8 @@ test("compaction is a phase, not an outcome", () => {
   assert.equal(state.phase, "running");
 
   const failed = emptyPrologueStreamState();
-  apply(failed, { type: "compaction-started" }, { type: "compaction-failed" });
+  // The words for the person are the dictionary's, read in the page's language when the step is written.
+  withPagePacks("zh", chinesePagePacks(), () => apply(failed, { type: "compaction-started" }, { type: "compaction-failed" }));
   assert.equal(failed.phase, "running", "压缩失败不结束这一跑");
   assert.equal(failed.stop_reason, undefined, "放得下就接着跑，不先写停下的原因");
   assert.match(failed.activity.at(-1)?.output ?? "", /原上下文未被替换；窗口还放得下就接着用它/u);
@@ -513,29 +514,6 @@ test("compaction evidence survives event replay and does not replace task or com
 });
 
 
-test("tool correction closes text, preserves completed actions and replays without claiming Run success", () => {
-  const events: PrologueEvent[] = [
-    { type: "tool-call", call: { id: "read-before", name: "read", input: { path: "cart.mjs" } } },
-    { type: "tool-result", callId: "read-before", name: "read", text: "original file", outcome: "returned" },
-    { type: "text-delta", text: "接下来读取其他文件" },
-    { type: "model-response-repair", reason: "tool-not-declared" },
-    { type: "text-delta", text: "改用已开放工具" },
-  ];
-  const live = emptyPrologueStreamState(), restored = emptyPrologueStreamState();
-  apply(live, ...events); apply(restored, ...events);
-  assert.deepEqual(live, restored);
-  assert.equal(live.phase, "running");
-  assert.equal(live.activity.length, 2);
-  assert.equal(live.activity[0]?.output, "original file");
-  assert.equal(live.activity[1]?.name, "tool-call-repair");
-  assert.match(live.activity[1]?.output ?? "", /均未执行/);
-  assert.match(live.activity[1]?.output ?? "", /是否恢复成功以实际执行结果为准/);
-  apply(live, { type: "failed", error: { code: "MODEL_TOOL_NOT_DECLARED", safeMessage: "Again unavailable" } });
-  assert.equal(live.phase, "failed");
-  assert.deepEqual(live.turns.map(turn => turn.text), ["接下来读取其他文件", "改用已开放工具"]);
-  assert.equal(live.activity[0]?.state, "completed");
-});
-
 test("字段级用量保留部分回执和缓存写入，未知不混成零，重放不重复", () => {
   const state = emptyPrologueStreamState();
   const a = { ...receipt("reported"), cacheWrite: { source: "reported" as const, tokens: 42 } };
@@ -631,7 +609,7 @@ test("terminal phases refuse late resurrecting events, and mixed pendings preser
   assert.equal(applyRunEvent(ended, { type: "text-delta", text: "迟到文本" }, AT), false);
   assert.equal(applyRunEvent(ended, { type: "awaiting-approval", effectRef: { kind: "effect", id: "e-late", revision: 1 }, pendingRef: { kind: "pending", id: "p-late", revision: 1 }, why: "late" }, AT), false);
   assert.equal(applyRunEvent(ended, { type: "awaiting-input", pendingRef: { id: "q-late" }, kind: "text", why: "late" }, AT), false);
-  assert.equal(applyRunEvent(ended, { type: "model-response-repair", reason: "tool-not-declared" }, AT), false);
+  assert.equal(applyRunEvent(ended, { type: "model-response-repair", reason: "output-truncated" }, AT), false);
   assert.equal(ended.phase, "completed");
   assert.deepEqual(ended.awaiting_approval, []);
   assert.deepEqual(ended.awaiting_input, []);

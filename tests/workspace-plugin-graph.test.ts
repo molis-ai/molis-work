@@ -6,16 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import {
-  DEMO_PROJECT_ID,
-  LocalProjectDatabase,
-  MolisWorkLocalHost,
-  PartitionPeers,
-  openHomePluginStore,
-  openProjectVersionStores,
-  partitionPluginScope,
-  startPartitionPluginInstance,
-  seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, PartitionPeers, openHomePluginStore, openProjectVersionStores, partitionPluginScope, startPartitionPluginInstance, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { CODING_PLUGIN_ID, codingManifest, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { ArtifactsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -25,7 +16,9 @@ import { SNAPSHOT_READER, snapshotReaderPlugin } from "./fixtures/snapshot-reade
 import { SYSTEM_MATERIALS_SOURCE } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { pagePack } from "./fixtures/page-text.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 /** Artifact companions run independently of the retired Workspace plugin. */
 
@@ -66,9 +59,9 @@ async function partition(directory: string, others: readonly PluginDefinition[],
   for (const definition of others) {
     const id = definition.manifest.plugin_uuid;
     started.set(id, await startPartitionPluginInstance(ports, partitionPluginScope(directory, DEMO_PROJECT_ID, id, installIdentity(definition.manifest)),
-      [{ definition: registerHostCode(definition) }], installs.db, peers));
+      [preinstalledEntry(installs.db, definition)], installs.db, peers));
   }
-  const codingInstance = await startPartitionPluginInstance(ports, codingScope, [{ definition: registerHostCode(coding) }], installs.db, peers);
+  const codingInstance = await startPartitionPluginInstance(ports, codingScope, [preinstalledEntry(installs.db, coding)], installs.db, peers);
   started.set(CODING_PLUGIN_ID, codingInstance);
   // The test's own writer of 成果 versions over the same library, as before the instances split: it seeds the version a person gives an input.
   const artifacts = new ArtifactsModule({ db: store.db, appendEvent: (event) => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
@@ -160,10 +153,11 @@ test("the default wiring leaves a 成果 version the person gave an input in pla
     const changeset = () => diffPort("changeset");
     const { artifacts } = instances;
     assert.equal(changeset().source?.source_plugin_id, "4195638c-0ef3-4d89-9f95-e97baad5e8c8", "an input that reads nothing follows the default source");
-    const { artifact } = artifacts.commands.registerVersion({ ...pinnedArtifact("固定的修改"), project_id: DEMO_PROJECT_ID, actor_id: "tester", artifact_id: "changes-1", version: 2,
+    // A 成果 version references its body, which the 成果库 keeps in this Home's asset store (batch 111-3b).
+    const { artifact } = await keepLibraryVersion(directory, artifacts, { ...pinnedArtifact("固定的修改"), project_id: DEMO_PROJECT_ID, actor_id: "tester", artifact_id: "changes-1", version: 2,
       artifact_type_id: "coding.changeset.v1", schema_version: 1, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
-      content: { kind: "inline", payload: { scope: "run-frozen", run_id: "run", applied: true, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" }, files: [{ path: "a.ts", kind: "modified", added_lines: 1, removed_lines: 1,
-        review: { review_id: "review", before_text: "original\r\n", after_text: "fixed\n", decision: "approved", execution: "applied" } }] } } });
+      payload: { scope: "run-frozen", run_id: "run", applied: true, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" }, files: [{ path: "a.ts", kind: "modified", added_lines: 1, removed_lines: 1,
+        review: { review_id: "review", before_text: "original\r\n", after_text: "fixed\n", decision: "approved", execution: "applied" } }] } });
     const pinned = { version_uuid: artifact.version_uuid };
     instances.platform.wiring.bindArtifact({ target_plugin_id: DIFF_PLUGIN_ID, target_port: "changeset", ...pinned, actor_id: "tester" });
     assert.deepEqual(changeset().artifact, pinned);

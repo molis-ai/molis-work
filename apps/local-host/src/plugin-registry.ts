@@ -1,36 +1,21 @@
 import type { ProjectPluginId, ProjectPluginRegistry } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { HostSurfaceRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { readFileSync } from "node:fs";
 import { SHELF_SURFACE, type HostSurface } from "./host-surface-list.js";
 import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
-import { freezeCatalogActions } from "@molis-ai/molis-work-kernel";
-import { freezeCatalogManifest, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { activeReleaseProfile } from "./active-release-profile.js";
 import { defaultProjectPluginUuids } from "./release-profile.js";
 import { platformSurface } from "@molis-ai/molis-work-ui-host";
+import { PREINSTALLED_LIST, type PreinstalledDeclaration } from "./preinstalled-packages.js";
 
-/** The build writes the declarations and assets beside the confined entrypoints. No plugin code runs to read them. */
-export interface ProjectRuntimeDeclaration {
-  readonly manifest: PluginManifest;
-  readonly package_name: string;
-  readonly localeDigests: Readonly<Record<string, string>>;
-  readonly iconDataUris: Readonly<Record<string, string>>;
-  readonly workbench?: {
-    readonly hasClient: boolean;
-    readonly contributions: readonly UiPageContribution[];
-  };
-}
+/**
+ * A plugin the release preinstalls, as its list names it (`preinstalled-packages.ts`): its Manifest and the package it ships in. No plugin
+ * code runs to read it, and its words, icons and page come from the package.
+ */
+export type ProjectRuntimeDeclaration = PreinstalledDeclaration;
 
-const catalog: readonly (ProjectRuntimeDeclaration & { readonly checkedSchemas: string })[] =
-  JSON.parse(readFileSync(new URL("../dist/builtin-plugins/catalog.json", import.meta.url), "utf8"));
-export const PLATFORM_PLUGIN_REGISTRATIONS: readonly ProjectRuntimeDeclaration[] = catalog.map(({ checkedSchemas, ...entry }) => {
-  const { manifest } = entry;
-  freezeCatalogManifest(manifest);
-  if (manifest.actions) freezeCatalogActions(manifest.actions, checkedSchemas);
-  return entry;
-});
+export const PLATFORM_PLUGIN_REGISTRATIONS: readonly ProjectRuntimeDeclaration[] = PREINSTALLED_LIST;
 
 /** A declaration the build ships: a catalog plugin's registration, or the platform part the Host mounts (Shelf, 44B, 113-4). */
 export type ShippedPart = ProjectRuntimeDeclaration | HostSurface;

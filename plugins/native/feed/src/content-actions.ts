@@ -7,7 +7,6 @@ import { retainActionAuthority, ActionError, bindActionHandler, defineSubjectCon
 import type { FeedApplication } from "./application.js";
 import { createFeedHomeEventsHandler, type SourceCategories } from "./work-events.js";
 import { handInSourceFor, isHandInSource } from "./hand-in-sources.js";
-import { feedArtifactPreviewHandler } from "./artifact-preview.js";
 import { feedItemBody, type FeedHydrate } from "./item-hydration.js";
 
 export const feedContentActions = defineWorkflowContentActions({ id: "feed", title: "Feed", icon: "rss", subject_kind: "feed_item",
@@ -24,7 +23,7 @@ export const feedSearchEntriesAction = defineSearchEntriesAction("feed.search.en
   [{ kind: "feed_item", title: "Feed 材料", surface: FEED_PLUGIN_ID, glyph: "inbox" }, { kind: "source", title: "来源", surface: FEED_PLUGIN_ID, glyph: "inbox" }], "Feed items and sources", ["feed:read"]);
 
 export function createFeedContentHandlers(feed: FeedApplication, board: string, hydrate: FeedHydrate, readSubject?: (subject: ActionSubject, caller: ActionCallContext) => Promise<ActionSubjectContext>, categories: SourceCategories = async () => new Map()) {
-  return [createFeedHomeEventsHandler(feed, board, hydrate, categories, readSubject), feedArtifactPreviewHandler, ...bindWorkflowContentHandlers(feedContentActions, {
+  return [createFeedHomeEventsHandler(feed, board, hydrate, categories, readSubject), ...bindWorkflowContentHandlers(feedContentActions, {
     list: (request, caller) => workflowStartPage([...feed.reads.items(board)]
       .map(item => ({ item_id: item.item_id, title: feedDisplayTitle(item), caption: item.source_label || item.source_kind || "Feed", at: item.imported_at })), request, 100, caller),
     read: async ({ item_id }): Promise<WorkflowPayload> => {

@@ -1,6 +1,7 @@
 // PA-22: base SDK adoption behavior and retained review/budget boundaries.
 import { reviewPrimitives as p, receipt, row } from "./fixtures/agent-review-row.js";
 import assert from "node:assert/strict";
+import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import nodeTest from "node:test";
 import { ensureSystemAgentService, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import type { BackgroundTaskCollection } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -20,12 +21,16 @@ const test = (name: string, run: () => void | Promise<void>) => nodeTest(name, (
 import {
   assistantReviewHtml,
   isDecidable,
+  isReviewDocumentReadable,
   leakedMarkup,
   renderAgentReviewSurface,
   reviewPhase,
   reviewSourceSummary,
   type AgentReviewRow,
 } from "@molis-ai/molis-work-app-workbench";
+
+/** A queue notice as the receipt carries it, here with literal words so the card shows them as they are. */
+const notice = (words: string) => ({ code: "actions.execution_failed", text: { literal: words } });
 
 /** C4 的验收：批准不等于已发生，已决定的不能再决定一次。 */
 
@@ -50,6 +55,16 @@ test("C6: the assistant review and its task card carry every page, including a l
     const full = card.slice(card.indexOf('data-review-detail="full-change"'));
     for (const page of pages) assert.ok(full.includes(p.escape(page.value)));
   }
+});
+
+test("a tool card stored in an older shape reads as unreadable on the card and in the Assistant, and the read does not fail", () => {
+  const stored = row();
+  stored.request.document = { kind: "tool-operation", tool: "act__note", summary: "旧摘要", fields: [{ key: "content", label: "内容", value: "x" }] } as never;
+  assert.equal(isReviewDocumentReadable(stored.request.document), false);
+  const pending = projectAssistantReview(stored.request, () => null, stored.decisions);
+  assert.deepEqual(pending.fields, []);
+  assert.equal(pending.summary, say.text({ owner: "workbench", key: "workbench.agent-review.unreadable" }));
+  assert.deepEqual(assistantReviewDisplay(pending), { summary: [{ owner: "workbench", key: "workbench.agent-review.unreadable" }], fields: [] });
 });
 
 nodeTest("SUP-09 the task card shows the full target of a pending edit", { timeout: 60_000 }, async t => {
@@ -140,7 +155,7 @@ test("拿到真实回执才是已完成", () => {
 });
 
 test("批准了但执行失败，如实显示失败而不是成功", () => {
-  const failed = row({ receipt: receipt({ effect_error: "磁盘只读" }) });
+  const failed = row({ receipt: receipt({ effect_error: notice("磁盘只读") }) });
   assert.equal(reviewPhase(failed), "failed");
   const html = renderAgentReviewSurface({ rows: [failed], primitives: p });
   assert.match(html, /已批准，但执行未完成/);
@@ -166,7 +181,7 @@ test("W5-01-CODING-48 a round's proposal from any plugin offers the feedback fie
   const documents: AgentReviewRow["request"]["document"][] = [
     row().request.document,
     { kind: "command", command: "npm", args: ["test"], cwd: ".", timeout_ms: 30000, escalate: false },
-    { kind: "tool-operation", tool: "dispatch-subagent", summary: "派出一个子任务", fields: [] },
+    { kind: "tool-operation", tool: "dispatch-subagent", summary_text: ["派出一个子任务"], fields: [] },
     { kind: "mcp", server: "docs", tool: "search", arguments_json: "{}" },
   ];
   for (const plugin_id of ["4195638c-0ef3-4d89-9f95-e97baad5e8c8", "95ab007d-0860-4293-a1ae-8e8c24434b7d"]) {
@@ -228,7 +243,7 @@ test("review renders both file versions and exact command arguments, never only 
   const commandHtml = renderAgentReviewSurface({ rows: [command], primitives: p });
   assert.match(commandHtml, /--test/); assert.match(commandHtml, /a b.test.js/);
   assert.match(commandHtml, /src/); assert.match(commandHtml, /15000/);
-  const unknownDelivery = row({ receipt: receipt({ delivery_error: "连接中断" }) });
+  const unknownDelivery = row({ receipt: receipt({ delivery_error: notice("连接中断") }) });
   const deliveryHtml = renderAgentReviewSurface({ rows: [unknownDelivery], primitives: p });
   assert.match(deliveryHtml, /执行方还没确认收到/);
   assert.doesNotMatch(deliveryHtml, /尚未发生|执行未完成/);
@@ -262,7 +277,7 @@ test("manual rewind shows both full versions, distinguishes empty/deleted files 
   ]};
   const html=renderAgentReviewSurface({rows:[item],primitives:p});
   assert.match(html,/&lt;old&gt;/);assert.match(html,/&lt;new&gt;/);assert.match(html,/（空文件）/);assert.match(html,/文件将不存在/);assert.match(html,/不撤销命令/);assert.equal(isDecidable(item),true);
-  item.receipt=receipt({effect_uncertain:'执行回执暂不可读'});assert.equal(reviewPhase(item),'reconcile');assert.equal(isDecidable(item),false);
+  item.receipt=receipt({effect_uncertain: notice('执行回执暂不可读')});assert.equal(reviewPhase(item),'reconcile');assert.equal(isDecidable(item),false);
   assert.match(renderAgentReviewSurface({rows:[item],primitives:p}),/执行回执暂不可读/);
   item.receipt=undefined;delete (item.request.document.files[0] as any).before_text;assert.equal(isDecidable(item),false);
 });
@@ -270,7 +285,7 @@ test("manual rewind shows both full versions, distinguishes empty/deleted files 
 test('current decisions precede collapsed history without hiding execution failures', () => {
   const done=row({receipt:receipt({effect_settled:true})});done.request.review_id='older';
   const pending=row();pending.request.review_id='action';
-  const failed=row({receipt:receipt({effect_error:'changed after preview'})});failed.request.review_id='conflict';
+  const failed=row({receipt:receipt({effect_error: notice('changed after preview')})});failed.request.review_id='conflict';
   const html=renderAgentReviewSurface({rows:[done,failed,pending],primitives:p});
   assert.deepEqual([...html.matchAll(/data-agent-review-item="([^"]+)"/g)].map(match => match[1]), ["action", "conflict", "older"]);
   assert.match(html,/<details data-review-detail="history"><summary>/);assert.doesNotMatch(html,/<details data-review-detail="history" open/);
@@ -279,7 +294,7 @@ test('current decisions precede collapsed history without hiding execution failu
 
 test('a plugin operation with an unknown result shows a separate recovery entry, and content equality never reads as successful execution', async () => {
   const { renderAgentReviewRecovery } = await import('@molis-ai/molis-work-app-workbench');
-  const item = row({ receipt: receipt({ effect_uncertain: '回执不可读' }) });
+  const item = row({ receipt: receipt({ effect_uncertain: notice('回执不可读') }) });
   item.request.kind = 'file-changes'; item.request.run = null;
   const operation = { kind: 'git-index', operation_id: 'op', workspace_id: 'w', writes_workspace: true, directory: '/w', plugin_text: { literal: '<Git>' } };
   item.request.operation = operation;
@@ -294,7 +309,7 @@ test('a plugin operation with an unknown result shows a separate recovery entry,
   const recovery = renderAgentReviewRecovery({ review_id: 'r1', receipt: item.receipt!, observation: { revision: 'v1', observed_at: 'now', matches_before: false, matches_after: true }, can_confirm_not_happened: false, message: '<img src=x>' }, p.escape);
   assert.match(recovery, /data-review-confirm-not disabled/); assert.doesNotMatch(recovery, /data-review-recovery-confirm/); assert.match(recovery, /&lt;img src=x&gt;/); assert.doesNotMatch(recovery, /<img src=x>/);
   assert.doesNotMatch(recovery, /maxlength/i, "决定 91: the person's reason is never cut short by the field");
-  item.receipt = receipt({ effect_error: '原操作未发生', reconciliation: { actor_id: 'user', at: '2026-09-22', reason: '<evidence>' } });
+  item.receipt = receipt({ effect_error: notice('原操作未发生'), reconciliation: { actor_id: 'user', at: '2026-09-22', reason: '<evidence>' } });
   const settled = renderAgentReviewSurface({ rows: [item], primitives: p });
   assert.match(settled, /已核对：原操作未发生/); assert.match(settled, /&lt;evidence&gt;/); assert.match(settled, /data-review-undo-not/); assert.doesNotMatch(settled, /data-agent-review-inspect|已完成/);
 });
@@ -359,8 +374,8 @@ test("RING-07 review rings distinguish approval, pending effect, success, failur
   const cases: Array<[AgentReviewRow, string]> = [
     [row(), "approval"], [row({ receipt: receipt() }), "waiting"],
     [row({ receipt: receipt({ effect_settled: true }) }), "done"],
-    [row({ receipt: receipt({ effect_error: "磁盘只读" }) }), "failed"],
-    [row({ receipt: receipt({ effect_uncertain: "回执不可读" }) }), "verify"],
+    [row({ receipt: receipt({ effect_error: notice("磁盘只读") }) }), "failed"],
+    [row({ receipt: receipt({ effect_uncertain: notice("回执不可读") }) }), "verify"],
     [row({ receipt: receipt({ status: "rejected" }) }), "cancelled"],
     [row({ receipt: receipt({ status: "cancelled" }) }), "cancelled"],
   ];

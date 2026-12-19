@@ -5,3 +5,4 @@ export { PROMPT_USES_KEPT, PromptRegister, promptKey, type PreparedPrompt, type 
 export { openOwnPromptTexts } from "./own-texts.js";
 export { promptEditsReplica } from "./replication.js";
 export { isPromptEditBody } from "./edits.js";
+export { PROJECT_GUIDANCE, projectGuidancePrompt, type ProjectGuidancePromptEntry } from "./project-guidance.js";

@@ -3,7 +3,6 @@ import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/s
 import { readCitedSource } from "./materials.js";
 import { type CodingActivation, selected } from "./route-activation.js";
 import { codingActionControl, codingActions } from "./route-entry.js";
-import { readRound } from "./rounds.js";
 import { codingErrors } from "./words.js";
 
 /**
@@ -16,8 +15,8 @@ export const sourceRoutes = (a: CodingActivation): PluginRouteBinding[] => [
     if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution", { key: "coding.server.session-no-run" });
     const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
     const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, { session_id: session.session_id, run_id: request.params.runId! }]);
-    const cited = readRound(a.context.services?.storage, run.ref)?.citations?.some(item => item.material_id === id);
-    const material = cited ? run.frozen.text_materials.find(item => item.material_id === id) : undefined;
+    // Only a material the Host addressed for this round's answer (its frozen `cite`) is read here.
+    const material = run.frozen.text_materials.find(item => item.material_id === id && item.cite);
     if (!material?.material_ref || !material.read_revision) throw codingErrors.invalid("Material is not cited by this round", { key: "coding.citation.not-cited" });
     return { title: material.title ?? "", ...await readCitedSource(a.context, material.material_ref, material.read_revision, codingActionControl(beforeWrite)) };
   }),

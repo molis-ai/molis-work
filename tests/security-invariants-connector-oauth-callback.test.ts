@@ -8,24 +8,7 @@ import { join } from "node:path";
 import test, { describe } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 
-import {
-  completeApiOAuth,
-  connectorAuthorizationStatus,
-  connectorProtocolSecrets,
-  homeIntegrationRegistry,
-  PLUGIN_INSTALL_PERMISSIONS,
-  PluginInstallService,
-  registerHostCode,
-  PluginPackageStore,
-  pluginInstallActions,
-  resolveApiOAuthToken,
-  startApiOAuth,
-  withConnectorConnections,
-  withConnectorProtocols,
-  type ConnectorProtocolConfiguration,
-  type OAuthOwners,
-  type OAuthServiceOwner,
-} from "@molis-ai/molis-work-app-local-host";
+import { completeApiOAuth, connectorAuthorizationStatus, connectorProtocolSecrets, homeIntegrationRegistry, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, pluginInstallActions, resolveApiOAuthToken, startApiOAuth, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type OAuthOwners, type OAuthServiceOwner } from "@molis-ai/molis-work-app-local-host";
 import type { PluginInstanceRecord, PluginContribution, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
@@ -40,6 +23,7 @@ import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { connectorControl } from "./fixtures/connector-control.js";
+import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
 // S-101 (docs/system/SECURITY-INVARIANTS.md), W5-11 slice 3 (specs/archive/repository-anti-corruption/slices/w511-connector-oauth-declarations.md
 // §3.3, §3.4): the generic OAuth callback, judged in order. The Host is checked before the store; once the record is taken by its state,
@@ -49,6 +33,7 @@ import { connectorControl } from "./fixtures/connector-control.js";
 // changed declaration is one assignment away.
 
 const origin = "http://localhost:19358";
+const ASANA = "e13d1e0b-e5de-4316-bf55-485216f244a2";
 const CALLBACK = "/api/settings/connectors/methods/oauth/callback";
 const flow = (extra: Record<string, unknown> = {}) => ({ kind: "oauth", grant: "authorization_code", authorize_url: "https://app.asana.com/-/oauth_authorize",
   token_url: "https://app.asana.com/-/oauth_token", scopes: [], identity: { url: "https://app.asana.com/api/1.0/users/me", account_id: [[], ["identity:/data/gid"]], label: ["identity:/data/name"] }, ...extra }) as PluginAuthMethodDeclaration;
@@ -57,10 +42,11 @@ interface Sent { url: string; redirect: RequestRedirect | undefined }
 async function harness(method = flow()) {
   const directory = mkdtempSync(join(tmpdir(), "molis-oauth-callback-"));
   const registry = await homeIntegrationRegistry(directory);
-  const base = integrationPackage(undefined, { pluginId: "bbf17499-9103-410e-a91d-7f34b49bffb7", serviceId: "asana", origins: ["https://app.asana.com"] }).payload.manifest;
+  // The release's own Asana plugin (129-6 ②: its package, by the UUID and digest the list names) declares the method under test.
+  const base = integrationPackage(undefined, { pluginId: ASANA, serviceId: "asana", origins: ["https://app.asana.com"] }).payload.manifest;
   const instance = serviceInstance({ ...base, connection_services: [{ ...base.connection_services![0]!, auth_kind: "oauth",
     auth: { methods: [method] }, request_credential: { oauth: "bearer" }, refresh: "host" }] }, "install-1");
-  registerHostCode(instance.definition);
+  instance.definition = preinstalled(instance.definition);
   registry.attach(instance);
   const declared = { owner: registry.oauthOwner("asana") };
   const owners: OAuthOwners = async () => declared.owner;
@@ -361,7 +347,7 @@ test("S-101 RAC-1083 every request of the generic flow refuses to follow a redir
     assert.ok(saved.includes("clientId"));
     for (const key of ["plugin", "fingerprint", "issuer", "previousRevision"]) assert.equal(saved.includes(key), false, key);
     assert.deepEqual(Object.keys(configuration.binding ?? {}).sort(), ["endpoint", "plugin_id"]);
-    assert.equal(configuration.binding!.plugin_id, "bbf17499-9103-410e-a91d-7f34b49bffb7");
+    assert.equal(configuration.binding!.plugin_id, ASANA);
     assert.match(configuration.binding!.endpoint!, /^[0-9a-f]{64}$/u);
   } finally { h.close(); }
 });

@@ -24,6 +24,7 @@ import {
   seedDemoBoard,
 } from "@molis-ai/molis-work-app-local-host";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
 
 const PRODUCER = "b73bec42-e0bf-45fd-a89c-949c71d676e7";
@@ -124,6 +125,8 @@ interface Harness {
   invoked: string[];
   received: unknown[];
   delivered: string[][];
+  /** The test's Home, whose asset store keeps the bodies of the 成果 a case writes (`keepLibraryVersion`). */
+  home: string;
   close(): void;
 }
 
@@ -188,6 +191,7 @@ function harness(definitions: (register: Harness) => PluginDefinition[], partial
     invoked,
     received: [],
     delivered: [],
+    home: directory,
     close() {
       store.close();
       rmSync(directory, { recursive: true, force: true });
@@ -412,7 +416,11 @@ test("a 成果 port carries a pinned version by selection: exact identity, no co
     await rig.supervisor.start([{ definition: definitionFor(rig, producer, [reportPreview.handler, otherPreview.handler]) }, { definition: definitionFor(rig, consumer, [consumerPreview.handler]) }]);
     rig.wiring.bind({ project_id: DEMO_PROJECT_ID, target_plugin_id: CONSUMER, target_port: "report", source_plugin_id: PRODUCER, source_port: "report", origin: "user", actor_id: "tester" });
     const services = rig.services[PRODUCER]!, outputs = services.outputs!;
-    const original = services.artifacts!.publish({ artifact_id: "fixed-report-one", version: 1, artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { note: "不可改写的原报告" } }, ...pinnedArtifact("原报告") });
+    // A 成果 under a plugin's identity, as the 成果库 holds one (batch 111-3b): a reference to its body. A plugin fixes its own with `services.fixedVersions`.
+    const pin = (producer: string, input: { artifact_id: string; artifact_type_id: string; payload: unknown; title: string }) => keepLibraryVersion(rig.home, rig.artifacts, {
+      ...pinnedArtifact(input.title), artifact_id: input.artifact_id, version: 1, artifact_type_id: input.artifact_type_id, schema_version: 1, payload: input.payload,
+      project_id: DEMO_PROJECT_ID, actor_id: "tester", producer: { plugin_id: producer, binding_signature: producer } });
+    const original = await pin(PRODUCER, { artifact_id: "fixed-report-one", artifact_type_id: REPORT, payload: { note: "不可改写的原报告" }, title: "原报告" });
     const fixed = { version_uuid: original.artifact.version_uuid };
     const count = rig.artifacts.query.listArtifacts(DEMO_PROJECT_ID).length;
     assert.deepEqual(outputs.select({ port: "report", reference: fixed, expected_reference: null }), fixed);
@@ -423,65 +431,14 @@ test("a 成果 port carries a pinned version by selection: exact identity, no co
     assert.deepEqual(outputs.select({ port: "report", reference: fixed, expected_reference: null }), fixed, "lost-response retry is harmless");
     assert.throws(() => outputs.publish({ port: "report", content: { kind: "inline", payload: { note: "直接写进端口" } } }), { code: "plugin.port_binding_invalid", text_key: "workbench.plugin-runtime.error.fix-version" },
       "a 成果 reaches a port only after it is pinned");
-    const foreign = rig.services[CONSUMER]!.artifacts!.publish({ artifact_id: "foreign-report", version: 1, artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { note: "另一个生产者" } }, ...pinnedArtifact("另一个生产者") }).artifact;
+    const foreign = (await pin(CONSUMER, { artifact_id: "foreign-report", artifact_type_id: REPORT, payload: { note: "另一个生产者" }, title: "另一个生产者" })).artifact;
     assert.throws(() => outputs.select({ port: "report", reference: foreign, expected_reference: fixed }), { code: "plugin.port_binding_invalid", text_key: "workbench.plugin-runtime.error.own-version" });
-    const wrong = services.artifacts!.publish({ artifact_id: "other-kind", version: 1, artifact_type_id: "other.type", schema_version: 1, content: { kind: "inline", payload: {} }, ...pinnedArtifact("另一种成果") }).artifact;
+    const wrong = (await pin(PRODUCER, { artifact_id: "other-kind", artifact_type_id: "other.type", payload: {}, title: "另一种成果" })).artifact;
     assert.throws(() => outputs.select({ port: "report", reference: wrong, expected_reference: fixed }), { code: "plugin.port_type_mismatch", text_key: "workbench.plugin-runtime.error.output-type" });
     rig.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "tester", ...fixed });
     // The person reads why in words; the reason stays machine-readable in the details.
     assert.throws(() => outputs.select({ port: "report", reference: fixed, expected_reference: null }),
       { code: "artifacts.plugin_incompatible", kind: "invalid", text_key: "workbench.artifacts.error.archived", details: { reason: "artifact_archived" } });
-  } finally { rig.close(); }
-});
-
-test("W4-04-01 a plugin reads the head of its own line of 成果; another producer's line and a plugin without artifact:read are refused", async () => {
-  const rig = harness(() => []);
-  try {
-    const REPORT = "demo.report";
-    const reader = manifestFor({ id: CONSUMER, inputs: ["payload"] }), writer = manifestFor({ id: PRODUCER, outputs: ["payload"] });
-    reader.permissions.push({ permission: "artifact:write", reason: "固定自己的成果" });
-    const readerPreview = artifactPreview(CONSUMER, REPORT), writerPreview = artifactPreview(PRODUCER, REPORT);
-    reader.actions = [readerPreview.definition]; reader.artifacts.produces.push(readerPreview.type);
-    writer.actions = [writerPreview.definition]; writer.artifacts.produces.push(writerPreview.type);
-    await rig.supervisor.start([{ definition: definitionFor(rig, writer, [writerPreview.handler]) }, { definition: definitionFor(rig, reader, [readerPreview.handler]) }]);
-    const own = rig.services[CONSUMER]!.artifacts!, other = rig.services[PRODUCER]!.artifacts!;
-    const pin = (artifacts: typeof own, artifact_id: string, version: number, revision: string) => artifacts.publish({ artifact_id, version,
-      artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { version } }, supersedes_version: version > 1 ? version - 1 : null,
-      ...pinnedArtifact("报告", { kind: "report", id: artifact_id }, revision) });
-    assert.equal(own.head("report-a"), null, "a line the project does not hold yet");
-    pin(own, "report-a", 1, "3");
-    const second = pin(own, "report-a", 2, "7");
-    assert.deepEqual(own.head("report-a"), { version_uuid: second.artifact.version_uuid, version: 2, source_revision: 7 });
-    pin(other, "report-b", 1, "1");
-    assert.throws(() => own.head("report-b"), (error: { code?: string }) => error.code === "artifacts.plugin_denied", "another producer's line");
-    assert.throws(() => other.head("report-b"), { code: "artifacts.plugin_denied", kind: "forbidden", text_key: "common.error.forbidden" }, "a plugin that does not declare artifact:read");
-  } finally { rig.close(); }
-});
-
-test("W4-04-02 a plugin reads back a version it pinned itself, archived and not consumed; read still refuses it, and another producer's version is refused", async () => {
-  const rig = harness(() => []);
-  try {
-    const REPORT = "demo.report";
-    const reader = manifestFor({ id: CONSUMER, inputs: ["payload"] }), writer = manifestFor({ id: PRODUCER, outputs: ["payload"] });
-    reader.permissions.push({ permission: "artifact:write", reason: "固定自己的成果" });
-    const readerPreview = artifactPreview(CONSUMER, REPORT), writerPreview = artifactPreview(PRODUCER, REPORT);
-    reader.actions = [readerPreview.definition]; reader.artifacts.produces.push(readerPreview.type);
-    writer.actions = [writerPreview.definition]; writer.artifacts.produces.push(writerPreview.type);
-    await rig.supervisor.start([{ definition: definitionFor(rig, writer, [writerPreview.handler]) }, { definition: definitionFor(rig, reader, [readerPreview.handler]) }]);
-    const own = rig.services[CONSUMER]!.artifacts!, other = rig.services[PRODUCER]!.artifacts!;
-    const pin = (artifacts: typeof own, artifact_id: string) => artifacts.publish({ artifact_id, version: 1,
-      artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { note: artifact_id } }, supersedes_version: null,
-      ...pinnedArtifact("报告", { kind: "report", id: artifact_id }, "1") });
-    assert.equal(own.readOwn({ artifact_id: "report-a", version: 1 }), null, "a version the project does not hold");
-    const reportA = pin(own, "report-a").artifact; pin(other, "report-b");
-    rig.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, version_uuid: reportA.version_uuid, actor_id: "tester" });
-    const back = own.readOwn({ artifact_id: "report-a", version: 1 });
-    assert.equal(back?.lifecycle_state, "archived");
-    assert.deepEqual(back?.payload, { note: "report-a" });
-    assert.throws(() => own.read({ version_uuid: reportA.version_uuid }), (error: { code?: string }) => error.code === "artifacts.plugin_incompatible",
-      "read answers only what the plugin consumes and can still use");
-    assert.throws(() => own.readOwn({ artifact_id: "report-b", version: 1 }), (error: { code?: string }) => error.code === "artifacts.plugin_denied", "another producer's version");
-    assert.throws(() => other.readOwn({ artifact_id: "report-b", version: 1 }), { code: "artifacts.plugin_denied", kind: "forbidden", text_key: "common.error.forbidden" }, "a plugin that does not declare artifact:read");
   } finally { rig.close(); }
 });
 
@@ -543,26 +500,21 @@ test("W5-01-D1-04 W5-01-D1-06: Host services retain the current action author an
     } };
     producer.actions = [preview.definition, record];
     producer.artifacts.produces = [preview.type];
+    // A 成果's author is recorded where the plugin fixes it (`services.fixedVersions`, `fixed_by`); a process item's here.
     const handlers: NonNullable<PluginContribution["actions"]> = [preview.handler, { ...record, execution: "sync", handle() {
       const services = rig.services[PRODUCER]!;
-      services.artifacts!.publish({ artifact_id: "host-authored-report", version: 1, artifact_type_id: "example.note", schema_version: 1,
-        ...pinnedArtifact("Action report"), content: { kind: "inline", payload: {} } });
       services.processItems!.record({ artifact_id: "host-authored-process", version: 1, artifact_type_id: TYPE, schema_version: 1,
         content: { kind: "inline", payload: {} } });
       return null;
     } }];
     await rig.supervisor.start([{ definition: definitionFor(rig, producer, handlers) }]);
     await rig.actions.client.invoke({ actor_id: "actual-caller", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:write"] }, record, {});
-    const report = rig.artifacts.query.latestArtifactVersion(DEMO_PROJECT_ID, "host-authored-report");
     const process = rig.processItems.query.latestArtifactVersion(DEMO_PROJECT_ID, "host-authored-process");
-    assert.ok(report && process);
-    assert.deepEqual([report.version, process.version], [1, 1]);
-    assert.equal(report.created_by, "actual-caller");
-    assert.equal(report.owner_actor_id, "actual-caller", "without Home owner, the Module keeps its existing author default");
+    assert.ok(process);
+    assert.equal(process.version, 1);
     assert.equal(process.created_by, "actual-caller");
     assert.equal(process.owner_actor_id, "actual-caller");
     const services = rig.services[PRODUCER]!;
-    assert.deepEqual(services.artifacts!.readOwn(report), report, "artifact own is not tightened to the installation actor");
     assert.throws(() => services.processItems!.head(process.artifact_id), { code: "artifacts.plugin_denied" });
     assert.throws(() => services.processItems!.readOwn(process), { code: "artifacts.plugin_denied" });
     assert.equal(services.artifacts!.listConsumable().some(row => row.version_uuid === process.version_uuid), false);

@@ -513,3 +513,382 @@ test("CUI-19: the assistant page cursor keeps opened history alongside a refresh
   assert.equal(replaceWindow(null, inserted), inserted);
   assert.equal(replaceWindow(previous, { ...latest, work: { ...work, work_id: "other" } }).rounds.length, 1);
 });
+
+class MiniElement {
+  tagName: string;
+  className = "";
+  dataset: Record<string, string> = {};
+  attributes = new Map<string, string>();
+  children: MiniElement[] = [];
+  parentElement: MiniElement | null = null;
+  hidden = false;
+  disabled = false;
+  type = "";
+  ariaDisabled: string | null = null;
+  textContent = "";
+  innerHTML = "";
+  onclick: ((event?: unknown) => unknown) | null = null;
+  listeners = new Map<string, Array<(event: unknown) => unknown>>();
+  constructor(tag = "div") { this.tagName = tag.toUpperCase(); }
+  get isConnected() { return this.parentElement !== null; }
+  get firstElementChild() { return this.children[0] ?? null; }
+  get lastElementChild() { return this.children.at(-1) ?? null; }
+  get childElementCount() { return this.children.length; }
+  get nextElementSibling() {
+    if (!this.parentElement) return null;
+    const index = this.parentElement.children.indexOf(this);
+    return index >= 0 ? (this.parentElement.children[index + 1] ?? null) : null;
+  }
+  get previousElementSibling() {
+    if (!this.parentElement) return null;
+    const index = this.parentElement.children.indexOf(this);
+    return index > 0 ? (this.parentElement.children[index - 1] ?? null) : null;
+  }
+  setAttribute(name: string, value: string) {
+    this.attributes.set(name, String(value));
+    if (name.startsWith("data-")) {
+      const key = name.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+      this.dataset[key] = String(value);
+    }
+  }
+  getAttribute(name: string) {
+    if (name.startsWith("data-")) {
+      const key = name.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+      if (key in this.dataset) return this.dataset[key]!;
+    }
+    return this.attributes.get(name) ?? null;
+  }
+  hasAttribute(name: string) { return this.getAttribute(name) !== null; }
+  removeAttribute(name: string) {
+    this.attributes.delete(name);
+    if (name.startsWith("data-")) {
+      const key = name.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+      delete this.dataset[key];
+    }
+  }
+  toggleAttribute(name: string, force?: boolean) {
+    const on = force ?? !this.hasAttribute(name);
+    if (on) this.setAttribute(name, ""); else this.removeAttribute(name);
+    return on;
+  }
+  append(...items: Array<MiniElement | string>) {
+    for (const item of items) {
+      if (typeof item === "string") { this.textContent += item; continue; }
+      item.remove();
+      item.parentElement = this;
+      this.children.push(item);
+    }
+  }
+  prepend(...items: Array<MiniElement | string>) {
+    for (const item of [...items].reverse()) {
+      if (typeof item === "string") { this.textContent = item + this.textContent; continue; }
+      item.remove();
+      item.parentElement = this;
+      this.children.unshift(item);
+    }
+  }
+  insertBefore(child: MiniElement, before: MiniElement | null) {
+    child.remove();
+    child.parentElement = this;
+    const index = before ? this.children.indexOf(before) : -1;
+    if (index >= 0) this.children.splice(index, 0, child);
+    else this.children.push(child);
+    return child;
+  }
+  after(sibling: MiniElement) {
+    if (!this.parentElement) return;
+    this.parentElement.insertBefore(sibling, this.nextElementSibling);
+  }
+  remove() {
+    if (!this.parentElement) return;
+    const index = this.parentElement.children.indexOf(this);
+    if (index >= 0) this.parentElement.children.splice(index, 1);
+    this.parentElement = null;
+  }
+  replaceChildren(...items: Array<MiniElement | string>) {
+    for (const child of [...this.children]) child.parentElement = null;
+    this.children = [];
+    this.textContent = "";
+    this.append(...items);
+  }
+  contains(node: unknown) {
+    let cur = node as MiniElement | null;
+    while (cur) { if (cur === this) return true; cur = cur.parentElement; }
+    return false;
+  }
+  querySelector(selector: string): MiniElement | null { return this.querySelectorAll(selector)[0] ?? null; }
+  querySelectorAll(selector: string): MiniElement[] {
+    const parts = selector.split(",").map(part => part.trim());
+    const matchesPart = (node: MiniElement, part: string): boolean => {
+      const direct = part.startsWith(":scope > ");
+      const raw = direct ? part.slice(":scope > ".length).trim() : part;
+      if (direct && node.parentElement !== this) return false;
+      if (raw === ".assistant-problem") return node.className.split(/\s+/).includes("assistant-problem");
+      if (raw.startsWith("[") && raw.endsWith("]")) {
+        const inner = raw.slice(1, -1);
+        const eq = inner.indexOf("=");
+        if (eq < 0) return node.hasAttribute(inner);
+        const attr = inner.slice(0, eq), value = inner.slice(eq + 1).replace(/^"|"$/g, "");
+        return node.getAttribute(attr) === value;
+      }
+      return false;
+    };
+    const found: MiniElement[] = [];
+    const walk = (root: MiniElement) => {
+      for (const child of root.children) {
+        if (parts.some(part => matchesPart(child, part))) found.push(child);
+        walk(child);
+      }
+    };
+    walk(this);
+    return found;
+  }
+  addEventListener(type: string, fn: (event: unknown) => unknown) {
+    const list = this.listeners.get(type) ?? [];
+    list.push(fn);
+    this.listeners.set(type, list);
+  }
+  removeEventListener(type: string, fn: (event: unknown) => unknown) {
+    const list = this.listeners.get(type);
+    if (!list) return;
+    const index = list.indexOf(fn);
+    if (index >= 0) list.splice(index, 1);
+  }
+  focus() {}
+  getClientRects() { return []; }
+}
+
+test("91-3: conversation re-render keeps the fold button right after its user supplement bubble, before the receipt", () => {
+  const doc = Object.assign(new EventTarget(), {
+    activeElement: null,
+    body: new MiniElement("body"),
+    createElement: (tag: string) => new MiniElement(tag),
+    createTextNode: (value: string) => value,
+  });
+  const thread = new MiniElement("div");
+  const root = new MiniElement("div");
+  root.append(thread);
+  const receiptNode = new MiniElement("div");
+  receiptNode.className = "mw-receipt";
+  const observed: MiniElement[] = [];
+  class FakeResizeObserver {
+    observe(target: MiniElement) { observed.push(target); }
+    unobserve() {}
+    disconnect() {}
+  }
+  const work = { ...assistantWorkFixture, work_id: "w-fold" };
+  const round = {
+    run_id: "r-fold", text: "opening", materials: [], context: null, started_at: "2026-12-17T00:00:00Z", phase: "completed",
+    turns: [
+      { turn_id: "u1", kind: "user", text: "A".repeat(400), sequence: 1, steer: { key: "send.1", state: "read" } },
+      { turn_id: "a1", kind: "assistant", text: "reply", html: "<p>reply</p>", sequence: 2 },
+    ],
+    activity: [], awaiting_input: [],
+  };
+  const session = { signal: new AbortController().signal, works: [work], curId: work.work_id, view: { work, rounds: [round], objects: [], cards: [], reviews: [] } };
+  const globals = {
+    document: doc, window: { addEventListener: noop, removeEventListener: noop }, HTMLElement: MiniElement, Element: MiniElement,
+    ResizeObserver: FakeResizeObserver, AbortController, CustomEvent, crypto, location: new URL("http://localhost/"), t,
+  };
+  const conv = assistantModule("conversation", globals).createConversation({
+    paintJump: noop, reaskQuestion: async () => {}, showError: noop, reviews: { mountWorkReview: noop },
+    adoptView: () => true, poll: noop, render: noop, reload: async () => {}, input: new MiniElement("textarea"),
+    showWorkError: noop, connection: { reset: noop, connectionCard: noop }, api: async () => ({}), readText: t.text,
+    redoWithSkills: noop, when: () => "now", getWork: () => work, host: { route: String, interaction: () => ({ read: () => ({}), destroy: noop }) },
+    receipts: {
+      line(_thread: unknown, node: MiniElement, put: (el: MiniElement) => void, turn: { turn_id: string; steer?: unknown }) {
+        if (!turn.steer) return;
+        receiptNode.dataset.entry = "receipt:" + turn.turn_id;
+        put(receiptNode);
+      },
+      release: noop,
+    },
+    thread,
+    kit: {
+      glyph: () => new MiniElement("svg"),
+      proc: { place: () => ({ box: new MiniElement("div") }), sweep: noop, memory: noop },
+      retries: { mark: noop, line: () => "" },
+    },
+    session,
+  });
+
+  const section = conv.renderRound(work, round) as MiniElement;
+  const bubble = section.children.find(child => child.dataset.entry === "t:u1")!;
+  assert.ok(bubble, "user supplement bubble rendered");
+  assert.ok(observed.includes(bubble), "historical user bubble registered for folding");
+
+  // Simulate folds.ts:55 inserting the fold button directly after the user bubble.
+  const more = new MiniElement("button");
+  more.className = "assistant-msg-more";
+  more.dataset.entry = "fold:t:u1";
+  bubble.after(more);
+  assert.equal(bubble.nextElementSibling, more);
+  assert.equal(more.nextElementSibling, receiptNode);
+
+  // Re-render the round (e.g. snapshot update): fold button must stay immediately after bubble, before receipt and assistant reply.
+  conv.renderRound(work, round);
+  const order = section.children.map(child => child.dataset.entry);
+  assert.deepEqual(order.slice(0, 4), ["t:u1", "fold:t:u1", "receipt:u1", "t:a1"]);
+  assert.equal(bubble.nextElementSibling, more, "fold button must not be detached to the bottom of the round");
+});
+
+test("91-3: render cleans up stale data-withdrawn cards when withdrawn_reviews clears or switching to an empty work", () => {
+  const doc = Object.assign(new EventTarget(), {
+    activeElement: null,
+    createElement: (tag: string) => new MiniElement(tag),
+    createTextNode: (value: string) => value,
+  });
+  const thread = new MiniElement("div"), panel = new MiniElement("div"), island = new MiniElement("div");
+  const root = new MiniElement("div");
+  root.append(island, panel, thread);
+  const workA = { ...assistantWorkFixture, work_id: "w-withdrawn" };
+  const viewA = {
+    work: workA, rounds: [], objects: [], cards: [], reviews: [],
+    withdrawn_reviews: [{ review_id: "rev-old", version: "1", run_id: "r1", summary: "Write file.txt" }],
+  };
+  const session: Record<string, unknown> = {
+    signal: new AbortController().signal, works: [workA], curId: workA.work_id, view: viewA, problem: null, curEvent: null,
+  };
+  const globals = {
+    document: doc, window: listener, HTMLElement: MiniElement, Element: MiniElement, AbortController, t,
+    molisWorkRequest: { show(node: MiniElement, shown: { message?: string }) { node.textContent = shown.message ?? ""; } },
+  };
+  const renderer = assistantModule("render", globals).createRender({
+    panel, host: { route: String }, island,
+    pathPanel: { renderAttention: noop, renderPath: noop },
+    surroundings: { paint: noop }, sideContext: { paint: noop },
+    results: { renderResults: noop }, usagePane: { paint: noop },
+    announceEffects: noop, empty: null, showError: noop, eventHint: null,
+    receipts: { paint: noop, after: noop },
+    kit: { spinner: () => new MiniElement("span") },
+    api: async () => ({}), adoptView: () => true, showWorkError: noop, readText: t.text,
+    setPanel: noop, paintAim: noop, paintList: noop,
+    info: { paintSum: noop, paintSideDot: noop },
+    handoff: { before: noop, after: noop },
+    conversation: {
+      releaseQuestions: noop, pageCard: () => false, placeCard: noop, renderRound: () => new MiniElement("section"),
+      refreshSources: noop, forgetQuestions: noop, removeReview: (card: MiniElement) => card.remove(), renderReview: noop,
+      pending: { draw: noop }, nearBottom: () => false, scrollOwner: () => null,
+    },
+    thread, session,
+    heading: { paintEmpty: noop, eventSurface: noop, eventOf: () => null, placedRows: noop, waitingRows: noop, drawHead: noop, paintJump: noop },
+    reading: { show: () => true },
+  });
+
+  renderer.render();
+  assert.deepEqual(thread.querySelectorAll(":scope > [data-withdrawn]").map(node => node.dataset.withdrawn), ["rev-old"]);
+
+  // Updating the same work without withdrawn_reviews must remove the old withdrawn card.
+  session.view = { ...viewA, withdrawn_reviews: [] };
+  renderer.render();
+  assert.deepEqual(thread.querySelectorAll(":scope > [data-withdrawn]"), []);
+
+  // Re-add withdrawn card, then switch to an empty conversation (curId = null): withdrawn card must also be removed.
+  session.view = viewA;
+  renderer.render();
+  assert.equal(thread.querySelectorAll(":scope > [data-withdrawn]").length, 1);
+  session.curId = null;
+  session.view = null;
+  renderer.render();
+  assert.deepEqual(thread.querySelectorAll(":scope > [data-withdrawn]"), []);
+});
+
+test("91-3: question-editors passes surfaceProblem to adoptView so transient parked-answer problems surface while streaming", async () => {
+  const work = { ...assistantWorkFixture, work_id: "w-parked", session_id: "s-parked" };
+  const round = { run_id: "r-parked", started_at: "2026-12-17T00:00:00Z", phase: "stopped", turns: [], activity: [], awaiting_input: [] };
+  const question = { pending_id: "q-parked", pending_revision: 1, parked: true, answerable: true, html: "<form></form>" };
+  const transientView = {
+    work, rounds: [round], objects: [], cards: [], reviews: [],
+    queued_inputs: [{ input_id: "in-1", key: "answer.q-parked", text: "45" }],
+    problem: { message: "Answered, but next turn could not start: no model", action: "Send continue" },
+  };
+  const adopted: Array<[string, unknown, boolean | undefined]> = [];
+  let submitHandler!: () => Promise<void>;
+  const submitButton = new MiniElement("button");
+  const note = new MiniElement("p");
+  const card = Object.assign(new MiniElement("div"), {
+    ix: undefined as unknown, ixKey: undefined as unknown,
+    querySelector(selector: string) {
+      if (selector === "[type=submit]") return submitButton;
+      if (selector === "[data-ix-note]") return note;
+      return null;
+    },
+    querySelectorAll() { return []; },
+  });
+  const parent = new MiniElement("section");
+  parent.append(card);
+  const doc = Object.assign(new EventTarget(), { createElement: (tag: string) => new MiniElement(tag) });
+  const editors = assistantModule("question-editors", {
+    document: doc, window: new EventTarget(), HTMLElement: MiniElement, Element: MiniElement,
+    setTimeout, clearTimeout,
+  }).questionEditors({
+    session: { signal: new AbortController().signal, curId: work.work_id, works: [work], project: null },
+    api: async () => transientView,
+    host: { route: String },
+    readText: t.text,
+    drawn(_node: MiniElement, _html: string, handlers: { onSubmit: () => Promise<void> }, key: string) {
+      submitHandler = handlers.onSubmit;
+      const client = { read: () => ({ minutes: 45 }), write: noop, destroy: noop, showErrors: noop, composing: false };
+      card.ix = client;
+      card.ixKey = key;
+      return client;
+    },
+    reaskQuestion: async () => {},
+    showError: noop,
+    adoptView: (id: string, view: unknown, surfaceProblem?: boolean) => { adopted.push([id, view, surfaceProblem]); return true; },
+    poll: noop,
+  });
+
+  editors.renderQuestion(card, work, round, question);
+  await submitHandler();
+  assert.equal(adopted.length, 1);
+  assert.deepEqual(adopted[0], [work.work_id, transientView, true]);
+});
+
+test("91-3: handoff disconnects its layout MutationObserver on abort and follower treats HTTP 401 as missing", async () => {
+  let observed = 0, disconnected = 0;
+  class TrackingObserver {
+    observe() { observed++; }
+    disconnect() { disconnected++; }
+  }
+  const doc = Object.assign(new EventTarget(), {
+    createElement: (tag: string) => new MiniElement(tag),
+    createTextNode: (value: string) => value,
+  });
+  const lifetime = new AbortController();
+  const panel = new MiniElement("div"), side = new MiniElement("div");
+  assistantModule("handoff", {
+    document: doc, MutationObserver: TrackingObserver, HTMLElement: MiniElement,
+  }).createHandoff(async () => ({}), t.text, side, panel, async () => {}, async () => {}, noop, lifetime.signal);
+  assert.equal(observed, 1);
+  assert.equal(disconnected, 0);
+  lifetime.abort();
+  assert.equal(disconnected, 1, "MutationObserver disconnects when the lifetime signal aborts");
+
+  // Follower must treat 401 the same as 403/404: invoke onMissing and stop following.
+  let frameHandler: ((frame: { kind: string }) => void) | undefined;
+  let streamClosed = 0;
+  const missing: Array<[string, number]> = [];
+  const docFollow = Object.assign(new EventTarget(), { hidden: false });
+  const follower = assistantModule("follow", {
+    document: docFollow,
+    window: { setTimeout: (fn: () => void) => { queueMicrotask(fn); return 1; } },
+    clearTimeout, AbortController,
+    molisWorkSubscribeShellEvents: ({ frame }: { frame: (frame: { kind: string }) => void }) => {
+      frameHandler = frame;
+      return { close() { streamClosed++; } };
+    },
+  }).createFollower({
+    read: async () => { throw Object.assign(new Error("Unauthorized"), { status: 401 }); },
+    current: () => "w-401",
+    show: () => true,
+    followed: () => true,
+    onMissing: (id: string, err: { status?: number }) => { missing.push([id, err.status ?? 0]); },
+  });
+  follower.follow("w-401");
+  frameHandler!({ kind: "reset" });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(missing, [["w-401", 401]]);
+  assert.equal(streamClosed, 1, "follower stops its subscription on 401");
+});

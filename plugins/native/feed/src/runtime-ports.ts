@@ -162,6 +162,7 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
       list: projectId => (inProject(projectId), ownEntries()),
       get: (projectId, entryId) => (inProject(projectId), getOwnEntry(entryId)),
       findForSubject: (projectId, type, id) => (inProject(projectId), findOwnSubject(type, id)),
+      seenForSubject: (projectId, type, id) => (inProject(projectId), services.attention.findForSubject(subject(type, id))),
     },
     commands: {
       create: input => {

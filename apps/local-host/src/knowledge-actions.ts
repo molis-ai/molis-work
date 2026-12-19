@@ -16,6 +16,7 @@ import type { SearchService } from "@molis-ai/molis-work-service-search";
 import { KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE } from "./agent-definitions/system-prompts.js";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { hostTextGeneration, type HostTextGeneration } from "./host-complete-text.js";
+import { hostTextOrigin, observeHostTextUsage, type HostTextObservationOrigin } from "./host-text-observation.js";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { runBackgroundWorkIn } from "./ui-locale-memory.js";
 import { outsideWebSessionRequest } from "./web-sessions.js";
@@ -75,10 +76,12 @@ export function knowledgeModelWriter(homeDirectory: string, generate: HostTextGe
     // Plain-text section titles may be an entire paragraph. The preview already shows its opening; the offset addresses the rest.
     const data = input.material ? { ...input, sections: input.sections.map(({ anchor, offset }) => ({ anchor, offset })) } : input;
     const prompt = preparePrompt(homeDirectory, { material_notice_offsets: [0], ...KNOWLEDGE_ORGANIZE, data: fencedMaterials(data, randomBytes(8).toString("hex")) });
+    const onReceipt = observeHostTextUsage(homeDirectory, hostTextOrigin(), KNOWLEDGE_ORGANIZE.prompt_id);
     // The Host's clock ends only the wait for an answer; the card is sized by the model's window, not by a number of ours (D-30).
     const result = await generate(prompt.user, promptRequest(prompt, {
       structured: { name: "knowledge_card", schema: CARD_SCHEMA as never }, signal,
       ...(reader ? { readText: reader.read, assertDispatchCurrent: reader.assertCurrent } : {}),
+      ...(onReceipt ? { onReceipt } : {}),
       beforeDispatch: async () => { beforeDispatch?.(); await reader?.prepare(); }, maxOutputTokens: "model-window" }));
     return keptCard(result);
   };
@@ -100,13 +103,14 @@ const LOCATE_SCHEMA = { type: "object", properties: { sections: { type: "array",
   properties: { piece: { type: "integer" }, anchor: { type: "string" }, reason: { type: "string" } } } } }, required: ["sections"] } as const;
 
 /** The Home's text model choosing sections for `knowledge.locate` with the registered instruction; null when none is configured. */
-export function knowledgeModelLocator(homeDirectory: string): KnowledgeLocator | null {
+export function knowledgeModelLocator(homeDirectory: string, caller?: HostTextObservationOrigin): KnowledgeLocator | null {
   const generate = hostTextGeneration({ homeDirectory });
   if (!generate) return null;
   return async input => {
     const prompt = preparePrompt(homeDirectory, { material_notice_offsets: [0], ...KNOWLEDGE_LOCATE, data: knowledgeLocateData(input, randomBytes(8).toString("hex")) });
+    const onReceipt = observeHostTextUsage(homeDirectory, caller ?? hostTextOrigin(), KNOWLEDGE_LOCATE.prompt_id);
     const result = await generate(prompt.user, promptRequest(prompt, { structured: { name: "knowledge_sections", schema: LOCATE_SCHEMA as never },
-      maxOutputTokens: "model-window" }));
+      maxOutputTokens: "model-window", ...(onReceipt ? { onReceipt } : {}) }));
     // Only an answer that fits the schema names sections; `locateSections` keeps the picks that are real.
     const draft = result.structured as KnowledgeLocateDraft | undefined;
     if (!draft || typeof draft !== "object") throw knowledgeErrors.answer_invalid("Model returned an invalid section selection", { key: "common.error.upstream" });
@@ -321,7 +325,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     // Waits on the model: the section trees are read with the caller's authority, and a call no longer current answers nothing.
     bindActionHandler(knowledgeActions.locate, async (input, caller) => { const asked = await access(caller, knowledgeActions.locate);
       const selected = service.named(asked, input.subjects);
-      return locateSections({ ...input, subjects: selected }, subject => service.outline(asked, { subject }), (ports.locator ?? (() => knowledgeModelLocator(ports.homeDirectory)))(),
+      return locateSections({ ...input, subjects: selected }, subject => service.outline(asked, { subject }), (ports.locator ?? (() => knowledgeModelLocator(ports.homeDirectory, caller)))(),
         async () => { await caller.beforeEffect(); if (selected.length) { const views = await discoverViews(asked); for (const subject of selected) await service.assertActive(asked, subject, views); } }); }),
     // A page past the first comes from the same catch-up as the first: paging through every card catches up once. Cards named by
     // key are for a list that shows those pieces: the project is not caught up for them, and a piece with no card yet gets one.

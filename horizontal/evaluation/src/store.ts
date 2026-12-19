@@ -6,6 +6,7 @@ import type {
   EvaluationExperimentView,
   EvaluationHumanReview,
   EvaluationMetricsSummarizeInput,
+  EvaluationRecordedAnswer,
   EvaluationRunListInput,
   EvaluationRunView,
   EvaluationSampleInput,
@@ -19,7 +20,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import type { ObservationOutcome } from "@molis-ai/molis-work-contracts/services/observation";
 import { finishCursorPage, pageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { canonicalJsonText, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, pageCursor, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath, homeTablesExist, homeTransaction, withHomeDatabase, withHomeTransaction, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { sampleHoldTarget } from "./observation-bridge.js";
 import { evaluationErrors } from "./errors.js";
@@ -98,6 +99,60 @@ function one<Row, T>(row: Row, read: (row: Row) => T): T {
 
 function rowsAs<T>(rows: readonly Record<string, SQLOutputValue>[]): T[] {
   return rows as T[];
+}
+
+function redactJsonLike(value: unknown): unknown {
+  if (typeof value === "string") return redactSecrets(value);
+  if (value === null || typeof value !== "object") return value;
+  const serialized = JSON.stringify(value);
+  if (serialized === undefined) return value;
+  const redacted = redactSecrets(serialized);
+  if (redacted === serialized) return value;
+  try {
+    return JSON.parse(redacted) as unknown;
+  } catch {
+    return redacted;
+  }
+}
+
+function redactWhen(when: EvaluationRecordedAnswer["when"]): EvaluationRecordedAnswer["when"] {
+  if (!when) return when;
+  const redacted = redactJsonLike(when);
+  if (redacted && typeof redacted === "object" && !Array.isArray(redacted)) {
+    return redacted as NonNullable<EvaluationRecordedAnswer["when"]>;
+  }
+  return Object.fromEntries(
+    Object.entries(when).map(([key, value]) => [
+      redactSecrets(key),
+      typeof value === "string" ? redactSecrets(value) : value,
+    ]),
+  );
+}
+
+/**
+ * Redacts secrets in task materials and recorded capability answers before digesting or storing (`C-02`, `batches/63.md`).
+ * The person's own words (`task.turns`) are never altered (Decision 91).
+ */
+export function redactSampleSecrets(input: EvaluationSampleInput): EvaluationSampleInput {
+  const task = input.task;
+  if (!task || (!task.materials?.length && !task.capabilities?.length)) return input;
+  return {
+    ...input,
+    task: {
+      ...task,
+      ...(task.materials ? { materials: task.materials.map(material => ({ ...material, text: redactSecrets(material.text) })) } : {}),
+      ...(task.capabilities ? {
+        capabilities: task.capabilities.map(capability => ({
+          ...capability,
+          answers: capability.answers.map(answer => ({
+            ...answer,
+            ...(answer.when !== undefined ? { when: redactWhen(answer.when) } : {}),
+            ...(answer.output !== undefined ? { output: redactJsonLike(answer.output) } : {}),
+          })),
+        })),
+      } : {}),
+    },
+  };
 }
 
 export function frozenDigestOfSample(sample: EvaluationSampleInput): string {
@@ -283,31 +338,33 @@ export class EvaluationStore {
 
   assertSampleImmutable(input: EvaluationSampleInput): void {
     if (!this.exists()) return;
+    const sanitized = redactSampleSecrets(input);
     this.use(db => {
       const existing = rowsAs<Pick<StoredSampleRow, "frozen_digest">>(
-        db.prepare("SELECT frozen_digest FROM evaluation_samples WHERE sample_id = ? AND version = ?").all(input.sample_id, input.version),
+        db.prepare("SELECT frozen_digest FROM evaluation_samples WHERE sample_id = ? AND version = ?").all(sanitized.sample_id, sanitized.version),
       )[0];
-      if (existing && existing.frozen_digest !== frozenDigestOfSample(input)) {
-        throw evaluationErrors.sample_version_immutable("Evaluation sample version is immutable", { key: "workbench.evaluation.error.frozen", args: { version: input.version } });
+      if (existing && existing.frozen_digest !== frozenDigestOfSample(sanitized)) {
+        throw evaluationErrors.sample_version_immutable("Evaluation sample version is immutable", { key: "workbench.evaluation.error.frozen", args: { version: sanitized.version } });
       }
     });
   }
 
   putSample(input: EvaluationSampleInput, hold: { readonly holdId: string | null; readonly heldCount: number }, now: string): EvaluationSamplePutOutput {
+    const sanitized = redactSampleSecrets(input);
     return this.use(db => {
-      const digest = frozenDigestOfSample(input);
+      const digest = frozenDigestOfSample(sanitized);
       const existing = rowsAs<StoredSampleRow>(
-        db.prepare("SELECT * FROM evaluation_samples WHERE sample_id = ? AND version = ?").all(input.sample_id, input.version),
+        db.prepare("SELECT * FROM evaluation_samples WHERE sample_id = ? AND version = ?").all(sanitized.sample_id, sanitized.version),
       )[0];
       if (existing) {
         if (existing.frozen_digest !== digest) {
-          throw evaluationErrors.sample_version_immutable("Evaluation sample version is immutable", { key: "workbench.evaluation.error.frozen", args: { version: input.version } });
+          throw evaluationErrors.sample_version_immutable("Evaluation sample version is immutable", { key: "workbench.evaluation.error.frozen", args: { version: sanitized.version } });
         }
         if (hold.holdId !== null && (existing.hold_id !== hold.holdId || existing.held_record_count !== hold.heldCount)) {
           db.prepare("UPDATE evaluation_samples SET hold_id = ?, held_record_count = ? WHERE sample_id = ? AND version = ?")
-            .run(hold.holdId, hold.heldCount, input.sample_id, input.version);
+            .run(hold.holdId, hold.heldCount, sanitized.sample_id, sanitized.version);
           const refreshed = rowsAs<StoredSampleRow>(
-            db.prepare("SELECT * FROM evaluation_samples WHERE sample_id = ? AND version = ?").all(input.sample_id, input.version),
+            db.prepare("SELECT * FROM evaluation_samples WHERE sample_id = ? AND version = ?").all(sanitized.sample_id, sanitized.version),
           )[0]!;
           return { sample: one(refreshed, sampleViewOf), created: false };
         }
@@ -318,19 +375,19 @@ export class EvaluationStore {
           sample_id, version, purpose, work_mode, project_id, frozen_digest, spec_json, hold_id, held_record_count, created_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
-        input.sample_id,
-        input.version,
-        input.purpose,
-        input.work_mode,
-        input.project_id ?? null,
+        sanitized.sample_id,
+        sanitized.version,
+        sanitized.purpose,
+        sanitized.work_mode,
+        sanitized.project_id ?? null,
         digest,
-        JSON.stringify(input),
+        JSON.stringify(sanitized),
         hold.holdId,
         hold.heldCount,
         now,
       );
       const inserted = rowsAs<StoredSampleRow>(
-        db.prepare("SELECT * FROM evaluation_samples WHERE sample_id = ? AND version = ?").all(input.sample_id, input.version),
+        db.prepare("SELECT * FROM evaluation_samples WHERE sample_id = ? AND version = ?").all(sanitized.sample_id, sanitized.version),
       )[0]!;
       return { sample: sampleViewOf(inserted), created: true };
     });
@@ -644,8 +701,10 @@ export function forgetPluginQuestions(home: string, purge: { readonly provider_i
     const rows = rowsAs<Pick<StoredSampleRow, "sample_id" | "version" | "project_id" | "spec_json">>(db.prepare("SELECT sample_id, version, project_id, spec_json FROM evaluation_samples").all());
     for (const row of rows) {
       if (purge.project_id !== undefined && row.project_id !== null && row.project_id !== purge.project_id) continue;
-      const spec = JSON.parse(row.spec_json) as Pick<EvaluationSampleInput, "task">;
-      if (!spec.task?.capabilities?.some(capability => providers.has(capability.provider_id))) continue;
+      let spec: Pick<EvaluationSampleInput, "task"> | null;
+      try { spec = JSON.parse(row.spec_json) as Pick<EvaluationSampleInput, "task"> | null; }
+      catch { continue; }
+      if (!Array.isArray(spec?.task?.capabilities) || !spec.task.capabilities.some(capability => providers.has(capability?.provider_id))) continue;
       db.prepare("DELETE FROM evaluation_reviews WHERE run_id IN (SELECT run_id FROM evaluation_runs WHERE sample_id = ? AND sample_version = ?)").run(row.sample_id, row.version);
       db.prepare("DELETE FROM evaluation_runs WHERE sample_id = ? AND sample_version = ?").run(row.sample_id, row.version);
       db.prepare("DELETE FROM evaluation_samples WHERE sample_id = ? AND version = ?").run(row.sample_id, row.version);

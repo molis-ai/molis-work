@@ -64,11 +64,11 @@ export function scheduleClient(host: ScheduleHost): void {
     if (!row) return;
     const kind = row.dataset.scheduleKind === "task" ? "task" : "job";
     select(page, kind === "task" ? row.dataset.scheduleTaskId : row.dataset.scheduleJobId, kind);
-  });
+  }, { signal: page.scope.signal });
   workbench.addEventListener("click", event => {
     if ((event.target as Element).closest("[data-schedule-list], [data-schedule-stage-workspace]")) pendingTask = undefined;
     void onWorkbenchClick(page, event);
-  });
+  }, { signal: page.scope.signal });
   // The directory orders tasks by due time, the page by last change. Each appended page, including
   // a successful retry, advances only the latest choice. Returning to the list cancels it.
   const reveal = () => {
@@ -93,7 +93,7 @@ export function scheduleClient(host: ScheduleHost): void {
     const quiet = detail?.quiet === true;
     pendingTask = { id: itemId, quiet, markRead: !quiet && detail?.intent !== "restore" };
     reveal();
-  });
+  }, { signal: page.scope.signal });
   const pending = sessionStorage.getItem(OPEN_KEY);
   if (pending) {
     sessionStorage.removeItem(OPEN_KEY);

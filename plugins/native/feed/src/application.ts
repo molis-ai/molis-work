@@ -266,6 +266,10 @@ export class FeedApplication {
     return feedItemRecord(this.ports.feed.commands.restore(projectId, itemId));
   }
 
+  undoIgnore(projectId: string, itemId: string): FeedItemRecord {
+    return feedItemRecord(this.ports.feed.commands.undoIgnore(projectId, itemId));
+  }
+
   markRead(projectId: string, itemId: string): FeedItemRecord {
     return feedItemRecord(this.ports.feed.commands.markRead(projectId, itemId));
   }

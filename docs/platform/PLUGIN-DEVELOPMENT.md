@@ -448,7 +448,7 @@ The person’s project page can collect a full `source_context` from each visibl
 
 一个入口需要多个主区时，列出 `stage_surfaces` 中的表面名。通过 `host.openView({ surface, id })` 打开指定主区，它在自己的框里显示并取得焦点；左侧目录仍按插件列出条目（见[工作台目录](#workbench-directory)）。预览随标签关闭而释放，重新打开时从当前安装的声明创建新框。
 
-用 `stage_data.frame_assets` 声明素材列表的首次查询参数（无参数时写 `{}`，参数名必须在 `input` 或 `read_input` 中）。声明后，其他页面可以在来源页未打开时选择它提供的素材。读操作按 `UiStageProjection` 返回 `frame_assets.items` 与可选的下一页输入 `next_input`。每次使用都向原安装重新读取，来源标识由工作台签发。连接选择器只接受本页最近一次读取中 `connection_slots` 提供的 `slot_id` 与 `record_key` 组合。
+用 `stage_data.frame_assets` 声明素材列表的首次查询参数（无参数时写 `{}`，参数名必须在 `input` 或 `read_input` 中）。声明后，其他页面可以在来源页未打开时选择它提供的素材；跨插件读取素材列表与正文同样受统一权限服务（UPS）与 `U-01` 约束（须具备来源动作所需读取权限且未被拒绝，声明 `frame_assets` 本身不授予跨插件读取权）。读操作按 `UiStageProjection` 返回 `frame_assets.items` 与可选的下一页输入 `next_input`。每次使用都向原安装重新读取，来源标识由工作台签发。连接选择器只接受本页最近一次读取中 `connection_slots` 提供的 `slot_id` 与 `record_key` 组合。
 
 使用 `host.frameAssets.readBlock(target, signal)` 读取跨页引用。对象查询在 `frame_reading` 提供 `body`、`source`、`time`、`empty` 和可选的 `original`（链接与标签）。授权的页面只收到这些展示字段。成果引用按指定的 `version_uuid` 返回译好的类型名称、版号和可见内容。导入文档只在来源为有效的 HTTP(S) 地址时返回 `source_url`。本地路径、原件和私有元数据不会随引用发送。
 
@@ -1210,7 +1210,7 @@ Draw it with the SDK rather than by hand. Both helpers below come from `@molis-a
   - A task that waits, failed, is held, is being checked or was skipped says so in one word.
   - The board carries no totals, results or buttons.
 
-Only a task's `title` is the AI's words (`title_from`); everything else is what the Host observed. A field the board lacks is left out, never guessed. Do not ask the model to fill the board in. A running task's `attempt` names the session, the round and the commands it ran, and these identify its record:
+Only a task's `title` is the AI's words (`title_from`); everything else is what the Host observed. A field the board lacks is left out, never guessed. Do not ask the model to fill the board in. A running task's `attempt` names the session, the round, the commands it ran and the files it wrote (`checkpoints`, each the checkpoint a write was recorded under; the round's `turn_changes` give the path and digest), all from the runtime's own receipts, and these identify its record:
 - **A conversation:** open it with `createSubtaskConversation`.
 - **A script:** read its commands through `AgentBackgroundCapability`.
 

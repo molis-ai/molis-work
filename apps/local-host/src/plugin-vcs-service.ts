@@ -17,7 +17,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { ObservationBackgroundOrigin, ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
-import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, platformClient, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginCatalogFor } from "./home-side.js";
 import { activePermissionService } from "./permission-host.js";
 import { whileStoredServiceAllowed, type StoredServiceAllowsOf } from "./plugin-service-allow.js";
@@ -769,7 +769,7 @@ class VcsExecutor {
     this.sweep();
     const executor = this;
     const area = () => this.scratchOf(call, id);
-    return Object.freeze({
+    return platformClient<PluginVcsScratch>({
       scratch_id: id,
       async write(name: string, text: string) {
         executor.alive(call);

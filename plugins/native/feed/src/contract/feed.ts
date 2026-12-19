@@ -96,7 +96,8 @@ export interface FeedQuery {
   get(projectId: string, itemId: string, materials?: { cursor?: string | null; limit: number }): FeedItemRecord;
   materials(projectId: string, itemId: string, cursor: string | null, limit: number): FeedMaterialRecord[];
   hasVersion(sourceId: string, externalId: string, hash: string): boolean;
-  facets(): { source_id: string; label: string; count: number }[];
+  /** Messages per source and label, `ignored` of them ignored. */
+  facets(): { source_id: string; label: string; count: number; ignored: number }[];
   exists(itemId: string): boolean;
   countBySource(sourceId: string): number;
   findByLinkedGoal(projectId: string, goalId: string, itemId?: string): FeedItemRecord | null;
@@ -110,7 +111,10 @@ export interface FeedCommands {
     itemId: string,
     disposition: FeedItemDisposition,
   ): FeedItemRecord;
+  /** Back to Feed, whatever the item was before it was ignored. */
   restore(projectId: string, itemId: string): FeedItemRecord;
+  /** Back to where the item was when it was ignored, with the Inbox entries the ignoring closed open again. */
+  undoIgnore(projectId: string, itemId: string): FeedItemRecord;
   markRead(projectId: string, itemId: string): FeedItemRecord;
   linkGoal(
     projectId: string,

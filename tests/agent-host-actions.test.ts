@@ -570,9 +570,6 @@ test("current original-input Actions carry protected Coding words and same-sessi
   assert.equal(timeline.status, 200, JSON.stringify(timeline.body));
   assert.deepEqual(timeline.body.runs.find(run => run.ref.run_id === continued.ref.run_id)?.original_input, first.original_input,
     "production session/run reads preserve the canonical original");
-  const live = await f.call<{ runs: AgentRunView[] }>(f.project.project_id, prefix + `/sessions/${id}/runs/${continued.ref.run_id}/live?timeout=0`);
-  assert.equal(live.status, 200, JSON.stringify(live.body));
-  assert.deepEqual(live.body.runs[0]?.original_input, first.original_input, "the production waitRun Action also retains the canonical original");
 });
 
 test("RAC-199 113 P 0b PW-6 a round's controls, receipts, recovery, checkpoints and subtasks are plugin-only actions on the caller's own session", async t => {

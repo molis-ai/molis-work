@@ -7,6 +7,7 @@ import { controls } from "./controls.js";
 import { renderDirectory } from "./directory.js";
 import { renderGoalFace } from "./goals.js";
 import { resetWindow, showReviews } from "./helpers.js";
+import { stopLive } from "./live.js";
 import type { Page } from "./page.js";
 import { readCurrent } from "./read.js";
 import { closeReport, showReport } from "./report.js";
@@ -39,6 +40,7 @@ export function leaveSession(page: Page, flush = true) {
     form.ix?.destroy();
     form.remove();
   }
+  stopLive(page);
   resetWindow(page);
   cooperationUi.reset();
 }

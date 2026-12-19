@@ -75,7 +75,7 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
     return { status: res.status, body: await res.json() };
   };
   try {
-    await loadCodingClient();
+    loadCodingClient();
     assert.equal((await request("other", "failed", "POST")).status, 400);
     assert.equal((await request("app", "pending", "POST")).status, 400);
     assert.equal((await request("missing-session", "failed", "POST")).status, 404);

@@ -88,8 +88,9 @@ function assertOnlyBrought(artifacts: ArtifactsApplicationApi, projectId: string
 }
 
 /**
- * The 成果库 and the process items of one open project library. The project's runtime opens them once, and the Host's actions and
- * the plugin platform both write through that pair (D3). Each refuses an undeclared type of a producer the Host holds a Manifest for, and any write by a plugin that is no longer in effect (A7, S-69.1, S-70.4).
+ * The 成果库 and the process items of one open project library. The project's runtime opens them once, and the Host's actions, the
+ * plugin platform and the installed plugins all write through that pair, taken from the runtime (D3); a caller that opens a library
+ * of its own for a read opens a pair with it. Each refuses an undeclared type of a producer the Host holds a Manifest for, and any write by a plugin that is no longer in effect (A7, S-69.1, S-70.4).
  * `home`: where the owners that keep their own versions are asked when one is not found by its UUID.
  */
 export function openProjectVersionStores(store: LocalProjectDatabase, clock: () => Date = () => new Date(), artifactChanged?: (projectId: string) => void, home?: string): ProjectVersionStores {

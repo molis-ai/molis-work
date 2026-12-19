@@ -54,9 +54,35 @@ export function childModal(port: MessagePort, scope: FrameScope): void {
  */
 export function pageModal(scope: FrameScope, frame: HTMLIFrameElement, visible: () => boolean) {
   let open = false;
-  let aside: HTMLElement[] = [], cover: HTMLElement | null = null;
+  let aside: HTMLElement[] = [], parents: HTMLElement[] = [], cover: HTMLElement | null = null;
   let dimmed: Element | null = null;
-  const release = () => { for (const element of aside) element.inert = false; aside = []; cover?.remove(); cover = null; dimmed?.removeAttribute("data-page-dialog"); dimmed = null; };
+  const ancestors = () => {
+    const list: HTMLElement[] = [];
+    for (let node: HTMLElement | null = frame; node && node !== document.body; node = node.parentElement) list.push(node);
+    return list;
+  };
+  const clearAside = () => {
+    for (const element of aside) element.inert = false;
+    aside = [];
+    parents = [];
+    dimmed?.removeAttribute("data-page-dialog");
+    dimmed = null;
+  };
+  const applyAside = (nodes: HTMLElement[]) => {
+    // The page dims its whole frame: the sheet's rounding and its fade at the foot step aside meanwhile (styles/workbench-frame.ts).
+    dimmed = frame.closest("[data-work-surface]");
+    dimmed?.setAttribute("data-page-dialog", "");
+    parents = nodes;
+    for (const node of nodes) {
+      for (const sibling of node.parentElement?.children ?? []) {
+        if (sibling !== node && sibling !== cover && sibling instanceof HTMLElement && !sibling.inert) {
+          sibling.inert = true;
+          aside.push(sibling);
+        }
+      }
+    }
+  };
+  const release = () => { clearAside(); cover?.remove(); cover = null; };
   /** A popover is in the top layer, so no stacking order of the workbench can put anything above it; it follows the frame's box. */
   const lay = () => {
     const shade = cover = Object.assign(document.createElement("div"), { className: "mw-modal-cover", popover: "manual" });
@@ -83,15 +109,14 @@ export function pageModal(scope: FrameScope, frame: HTMLIFrameElement, visible: 
   // The frame can be behind a preview while its surface stays visible. Use the same visibility as its page reads.
   const sync = (shown: boolean) => {
     if (!open || !shown) return release();
-    if (cover) return;
-    // The page dims its whole frame: the sheet's rounding and its fade at the foot step aside meanwhile (styles/workbench-frame.ts).
-    dimmed = frame.closest("[data-work-surface]");
-    dimmed?.setAttribute("data-page-dialog", "");
-    for (let node: HTMLElement | null = frame; node && node !== document.body; node = node.parentElement) {
-      for (const sibling of node.parentElement?.children ?? []) {
-        if (sibling !== node && sibling instanceof HTMLElement && !sibling.inert) { sibling.inert = true; aside.push(sibling); }
-      }
+    const nodes = ancestors();
+    if (cover) {
+      if (nodes.length === parents.length && nodes.every((node, at) => node === parents[at])) return;
+      clearAside();
+      applyAside(nodes);
+      return;
     }
+    applyAside(nodes);
     lay();
   };
   return {

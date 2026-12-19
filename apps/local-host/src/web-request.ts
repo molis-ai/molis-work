@@ -302,10 +302,17 @@ const pageOwnerRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
       allowPluginStageRead: (callingPluginUuid, callingProjectId, owner, action) => {
         if (callingProjectId !== options.projectId) return false;
         const permits = actionPermission(() => localHost.permissions?.service);
+        // C-10 / U-01 / S-47: cross-plugin stage reads (`frame-assets` / `frame-block`) run the owner's
+        // stage reader via the Host; require the consuming plugin to explicitly hold every permission the
+        // stage reader declares (alongside any explicit_plugin_permissions) rather than widening via scope_default.
+        const required = [...new Set([...(action.action.explicit_plugin_permissions ?? []), ...action.action.permissions])];
+        const checked = required.length
+          ? { ...action, action: { ...action.action, explicit_plugin_permissions: required } }
+          : action;
         return permits(
           { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: options.projectId, audience: "plugin",
             principal: { kind: "plugin", plugin_uuid: callingPluginUuid }, permissions: [] },
-          action,
+          checked,
           { provider_id: owner.entry.manifest.plugin_uuid, kind: "plugin", plugin_id: owner.entry.manifest.plugin_uuid,
             plugin_install_id: owner.install_id, title: owner.entry.manifest.name,
             ...(owner.scope === "home" ? {} : { project_id: options.projectId }) },

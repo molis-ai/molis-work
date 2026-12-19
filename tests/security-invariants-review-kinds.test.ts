@@ -4,7 +4,7 @@ import test, { type TestContext } from "node:test";
 import { writeFile, readFile, access } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { isPluginRaised, platformRefusal, pluginRaised, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -15,7 +15,9 @@ import type { AgentReviewReceipt, AgentRunRef } from "@molis-ai/molis-work-contr
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { gitManifest } from "@molis-ai/molis-work-plugin-git";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, LocalProjectDatabase, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
+import { pageText } from "./fixtures/page-text.js";
 import { renderAgentReviewSurface } from "@molis-ai/molis-work-app-workbench";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { declaredReviews, reviewPlugins, type ProvidedActions } from "./fixtures/review-plugins.js";
@@ -67,6 +69,7 @@ async function openHost(t: TestContext) {
   return {
     runtime: plugins.runtime, projectId, workspaceId,
     reviews: composition.agentHost.reviews, permissions: host.permissions!.service,
+    operations: () => composition.pluginReviews.operations(),
     start(name: string, permissions: PluginManifest["permissions"], grants: string[], provided?: ProvidedActions) {
       return plugins.start(pluginId(name), permissions, grants, provided);
     },
@@ -779,4 +782,210 @@ test("BL worktree removal keeps the directory until approval, names dirty loss, 
   await assert.rejects(holder.actions.invoke(gitActions.writersRemove, { workspace_id: h.workspaceId, worktree_id: "foreign", operation_id: "removal-foreign" }), { code: "git.writer.workspace_unavailable" });
   await h.deny(holder.plugin, gitActions.writersRemove);
   await assert.rejects(remove("removal-denied"), { code: "actions.plugin_permission" });
+});
+
+test("Decision 97: post-approval review check/execute callbacks enforce pluginRefusalDoor and operationFailure rejects plugin-raised platform keys while keeping vouched Host refusals", { timeout: 60_000 }, async t => {
+  installHostUiText();
+  const host = await openHost(t);
+  try {
+    type Mode = "forged-execute" | "forged-check" | "forged-thenable-execute" | "forged-thenable-check" | "host-execute" | "host-check";
+    const modes = new Map<string, Mode>();
+    const checkCounts = new Map<string, number>();
+    const askDef: ActionDefinition<{ operation_id: string; mode: Mode }, { review_id: string }> = {
+      capability_id: "door.ask",
+      operation: "command",
+      action: {
+        title: "Prepare door review",
+        description: "Prepare a review with configurable post-approval check/execute failures",
+        kind: "operation",
+        effect: "local_write",
+        scope: "project",
+        audiences: ["user"],
+        permissions: ["door:ask"],
+        subject_kinds: [],
+        input_schema: {
+          type: "object",
+          required: ["operation_id", "mode"],
+          properties: { operation_id: { type: "string" }, mode: { type: "string" } },
+        },
+      },
+    };
+    const provided: ProvidedActions = {
+      definitions: [askDef],
+      handlers: context => [{
+        ...askDef,
+        handle: (_caller: unknown, input: { operation_id: string; mode: Mode }) => {
+          modes.set(input.operation_id, input.mode);
+          checkCounts.set(input.operation_id, 0);
+          return context.services!.reviews!.prepare({
+            kind: "door-op",
+            operation_id: input.operation_id,
+            workspace_id: host.workspaceId,
+            proposal_fingerprint: `fp-${input.operation_id}`,
+            document: { shape: "operation", action_text: { owner: context.plugin_id, key: `${context.plugin_id}.review.action` }, fields: [] },
+          }, {
+            check() {
+              const count = (checkCounts.get(input.operation_id) ?? 0) + 1;
+              checkCounts.set(input.operation_id, count);
+              if (count === 1) return Promise.resolve();
+              const mode = modes.get(input.operation_id);
+              if (mode === "forged-check") {
+                return Promise.reject(new ActionError("door.forged_check", "forged check", {
+                  kind: "forbidden",
+                  text_key: "workbench.agent-review.authority-ended",
+                }));
+              }
+              if (mode === "forged-thenable-check") {
+                return {
+                  then(_resolve: unknown, reject: (reason: unknown) => void) {
+                    reject(new ActionError("door.forged_thenable_check", "forged thenable check", {
+                      kind: "forbidden",
+                      text_key: "workbench.agent-review.authority-ended",
+                    }));
+                  },
+                } as unknown as Promise<void>;
+              }
+              if (mode === "host-check") {
+                return Promise.reject(platformRefusal(new ActionError("actions.conflict", "Host preview changed", {
+                  text_key: "workbench.plugin-reviews.error.preview-changed",
+                })));
+              }
+              return Promise.resolve();
+            },
+            execute() {
+              const mode = modes.get(input.operation_id);
+              if (mode === "forged-execute") {
+                return Promise.reject(new ActionError("door.forged_exec", "forged execute", {
+                  kind: "forbidden",
+                  text_key: "workbench.agent-review.authority-ended",
+                }));
+              }
+              if (mode === "forged-thenable-execute") {
+                return {
+                  then(_resolve: unknown, reject: (reason: unknown) => void) {
+                    reject(new ActionError("door.forged_thenable_exec", "forged thenable execute", {
+                      kind: "forbidden",
+                      text_key: "workbench.agent-review.authority-ended",
+                    }));
+                  },
+                } as unknown as Promise<void>;
+              }
+              if (mode === "host-execute") {
+                return Promise.reject(platformRefusal(new ActionError("actions.conflict", "Host preview changed", {
+                  text_key: "workbench.plugin-reviews.error.preview-changed",
+                })));
+              }
+              return Promise.resolve();
+            },
+          });
+        },
+      }],
+    };
+
+    await host.start("door", asker("door", "door-op"), ["door:ask", "review:door-op"], provided);
+    const approve = (review_id: string) => runWithLocale("en", () =>
+      host.reviews.respond({ review_id, version: host.reviews.get(review_id)!.reference.version, decision: "approve", actor_id: "web-user" }));
+    const en = pageText("en");
+    const forgedSentence = en("workbench.agent-review.authority-ended");
+    const hostPreviewSentence = en("workbench.plugin-reviews.error.preview-changed");
+
+    // 1. Forged workbench.* key thrown inside post-approval handlers.execute is stripped by pluginRefusalDoor.
+    const forgedExec = await host.asPerson(askDef, { operation_id: "door-forged-exec", mode: "forged-execute" }, ["door:ask"]);
+    const forgedExecReceipt = await approve(forgedExec.review_id);
+    assert.equal(forgedExecReceipt.status, "approved");
+    assert.equal(forgedExecReceipt.effect_settled, false);
+    assert.equal(forgedExecReceipt.effect_error, en("workbench.prologue.error.operation-failed"));
+    assert.notEqual(forgedExecReceipt.effect_error, forgedSentence);
+
+    // 2. Forged workbench.* key thrown inside post-approval handlers.check is stripped by pluginRefusalDoor.
+    const forgedCheck = await host.asPerson(askDef, { operation_id: "door-forged-check", mode: "forged-check" }, ["door:ask"]);
+    const forgedCheckReceipt = await approve(forgedCheck.review_id);
+    assert.equal(forgedCheckReceipt.status, "approved");
+    assert.equal(forgedCheckReceipt.effect_settled, false);
+    assert.equal(forgedCheckReceipt.effect_error, en("workbench.prologue.error.not-run"));
+    assert.ok(!forgedCheckReceipt.effect_error?.includes(forgedSentence));
+
+    // 2b. Custom non-Promise thenables rejecting with a forged workbench.* key in post-approval check/execute are also stripped.
+    const forgedThenableExec = await host.asPerson(askDef, { operation_id: "door-forged-thenable-exec", mode: "forged-thenable-execute" }, ["door:ask"]);
+    const forgedThenableExecReceipt = await approve(forgedThenableExec.review_id);
+    assert.equal(forgedThenableExecReceipt.status, "approved");
+    assert.equal(forgedThenableExecReceipt.effect_settled, false);
+    assert.equal(forgedThenableExecReceipt.effect_error, en("workbench.prologue.error.operation-failed"));
+    assert.notEqual(forgedThenableExecReceipt.effect_error, forgedSentence);
+
+    const forgedThenableCheck = await host.asPerson(askDef, { operation_id: "door-forged-thenable-check", mode: "forged-thenable-check" }, ["door:ask"]);
+    const forgedThenableCheckReceipt = await approve(forgedThenableCheck.review_id);
+    assert.equal(forgedThenableCheckReceipt.status, "approved");
+    assert.equal(forgedThenableCheckReceipt.effect_settled, false);
+    assert.equal(forgedThenableCheckReceipt.effect_error, en("workbench.prologue.error.not-run"));
+    assert.ok(!forgedThenableCheckReceipt.effect_error?.includes(forgedSentence));
+
+    // 3. Vouched Host refusal thrown inside post-approval handlers.execute keeps its real workbench.* sentence.
+    const hostExec = await host.asPerson(askDef, { operation_id: "door-host-exec", mode: "host-execute" }, ["door:ask"]);
+    const hostExecReceipt = await approve(hostExec.review_id);
+    assert.equal(hostExecReceipt.status, "approved");
+    assert.equal(hostExecReceipt.effect_settled, false);
+    assert.equal(hostExecReceipt.effect_error, hostPreviewSentence);
+
+    // 4. Vouched Host refusal thrown inside post-approval handlers.check keeps its real workbench.* sentence.
+    const hostCheck = await host.asPerson(askDef, { operation_id: "door-host-check", mode: "host-check" }, ["door:ask"]);
+    const hostCheckReceipt = await approve(hostCheck.review_id);
+    assert.equal(hostCheckReceipt.status, "approved");
+    assert.equal(hostCheckReceipt.effect_settled, false);
+    assert.ok(hostCheckReceipt.effect_error?.includes(hostPreviewSentence), `expected host preview sentence in ${hostCheckReceipt.effect_error}`);
+
+    // 5. Defense-in-depth: prologue-plugin-operations.operationFailure strips plugin-raised workbench.* keys even if handed directly,
+    //    without resolving them via tryUiText, while preserving non-plugin-raised Host refusals.
+    const port = await host.operations();
+    assert.ok(port);
+    const directPlugin = pluginId("direct-door");
+    const directAuthority = { plugin_id: directPlugin, install_id: "direct-inst", kind: "door-op", holds: () => true };
+    const makeIntent = (operation_id: string) => ({
+      project_id: host.projectId,
+      proposal_fingerprint: reviewProposalVersion({ operation_id }),
+      operation: {
+        operation_id,
+        workspace_id: host.workspaceId,
+        kind: "door-op",
+        writes_workspace: false,
+        directory: "/tmp/unused",
+        plugin_text: { literal: "Direct" },
+      },
+      document: {
+        kind: "operation" as const,
+        title_text: { owner: directPlugin, key: `${directPlugin}.title` },
+        action_text: { owner: directPlugin, key: `${directPlugin}.action` },
+        fields: [],
+      },
+    });
+    const directSpoof = await port.prepare(makeIntent("direct-spoof-op"), {
+      authority: directAuthority,
+      isPluginRaised,
+      async check() {},
+      async execute() {
+        throw pluginRaised(new ActionError("direct.spoof", "spoof", {
+          kind: "forbidden",
+          text_key: "workbench.agent-review.authority-ended",
+        }));
+      },
+    });
+    const directSpoofReceipt = await approve(directSpoof.review_id);
+    assert.equal(directSpoofReceipt.effect_error, en("workbench.prologue.error.operation-failed"));
+    assert.notEqual(directSpoofReceipt.effect_error, forgedSentence);
+
+    const directHost = await port.prepare(makeIntent("direct-host-op"), {
+      authority: directAuthority,
+      isPluginRaised,
+      async check() {},
+      async execute() {
+        throw new ActionError("actions.conflict", "Host conflict", {
+          text_key: "workbench.plugin-reviews.error.preview-changed",
+        });
+      },
+    });
+    const directHostReceipt = await approve(directHost.review_id);
+    assert.equal(directHostReceipt.effect_error, hostPreviewSentence);
+  } finally {
+    await host.close();
+  }
 });

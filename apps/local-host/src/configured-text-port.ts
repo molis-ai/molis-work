@@ -3,6 +3,7 @@ import { preparePrompt, promptRequest } from "./agent-definitions/instructions.j
 import { ONBOARDING_OWNER } from "./agent-definitions/system-prompts.js";
 import { openConfiguredModels, selectConfiguredTextModel } from "./configured-models.js";
 import { hostTextGeneration, type HostTextCommitResult, type HostTextRequestOptions } from "./host-complete-text.js";
+import { hostTextOrigin, observeHostTextUsage } from "./host-text-observation.js";
 
 export const ONBOARDING_TEXT_MODEL_MISSING = "材料已保存。请在设置中连接文字模型，再回来继续整理。";
 
@@ -25,7 +26,8 @@ export async function onboardingTextModel(homeDirectory: string, injected?: (hom
     return { runtimeLabel: `Prologue · ${selected.provider.display_name} · ${selected.model.model_id}`,
       ...(complete ? { completeText: (prompt, request) => {
         const sent = preparePrompt(homeDirectory, { material_notice_offsets: [0], owner_id: ONBOARDING_OWNER, prompt_id: prompt.prompt_id, data: prompt.data, caller: ONBOARDING_OWNER });
-        return complete(sent.user, promptRequest(sent, request));
+        const onReceipt = observeHostTextUsage(homeDirectory, hostTextOrigin(), prompt.prompt_id);
+        return complete(sent.user, promptRequest(sent, { ...request, ...(onReceipt ? { onReceipt } : {}) }));
       } } : {}),
     };
   } finally { catalog?.storage.close(); }

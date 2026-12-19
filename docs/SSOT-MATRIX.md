@@ -20,7 +20,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | --- | --- |
 | 产品是什么（Agent OS、协作工作台与多插件基座）、对用户承诺什么 | [`PRODUCT.md`](../PRODUCT.md) |
 | 安装、启动、维护与卸载 | [`docs/installation.md`](installation.md)（[English](installation.en.md)） |
-| CLI 命令、源码构建与日常开发 | [`docs/cli-and-development.md`](cli-and-development.md)（[English](cli-and-development.en.md)）；仓库执行约束见 [`AGENTS.md`](../AGENTS.md) |
+| CLI 命令、源码构建与日常开发 | [`docs/cli-and-development.md`](cli-and-development.md)；仓库执行约束见 [`AGENTS.md`](../AGENTS.md) |
 | UI、交互与组件设计 | [统一设计指南](design/DESIGN.md)统一维护设计判断、共同行为和验证方法。[设计 Skill](../skills/molis-design-ui/SKILL.md)按任务导航，[插件界面指南](../skills/molis-plugin-dev/ui.md)说明 SDK 接法。[组件板](../tooling/design-board/README.md)和[原型](design/README.md)供体验与对比，具体产品行为查对应规格和实现 |
 | 模型调用、Agent、提示词与上下文 | [`docs/platform/PROLOGUE-AI.md`](platform/PROLOGUE-AI.md)；执行步骤见 [`skills/molis-prologue-ai/SKILL.md`](../skills/molis-prologue-ai/SKILL.md) |
 | 发布规则、操作步骤与某次发布的范围 | [`docs/releases/POLICY.md`](releases/POLICY.md)管规则，[`CHECKLIST.md`](releases/CHECKLIST.md)管步骤；[`CHANGELOG.md`](releases/CHANGELOG.md)及各版本发布记录管变化、验证与缺口 |

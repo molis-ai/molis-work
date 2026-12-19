@@ -55,7 +55,7 @@ SDK 输入仍是现有的可空字符串，返回现有的清洗后 HTML 或压�
 
 新解析器与 GFM 依赖仍只由 `/rich-text` 加载，沿用可选 peer 与 SDK 开发依赖设计，普通外部插件仅装 contracts 和 SDK 的离线路径继续成立。已经使用 `/rich-text` 且只声明旧 Marked 和 sanitizer 的插件需要声明新 peer，导出签名稳定也须由公共 C 确认这项安装合同、内外消费者切换及离线包证据。[SDK 安装说明](../../../../packages/plugin-sdk/README.md#富文本子路径-rich-text) · [合同变更流程](../../../../docs/system/CONTRACT-CHANGES.md)
 
-VUX-33 已授权围栏原文和边界修复，普通 HTML 序列化空白差异按可见内容比较。现有 `    real code\n    not paragraph` 因全局 trim 显示为段落，候选可能显示为缩进代码。现有 ```` ```js\nx\n```~\n\nnext ```` 可让 `next` 成为普通段落，候选可能将其放进仍开放的围栏。若这些差异在候选中保留，向统筹提交精确输入及两边结果，由统筹对实际用户可见语义集中裁定。页面资源有必要增长时先审，单项实际 Host 字节增长超过 10,000 或出现新资源时由统筹先问用户。库包体积本身不触发该门槛。放宽清洗、门禁、安装边界或新增兼容路径需要另行定范围。[开发流程](../../../post-anticorruption-roadmap/reference/development-workflow.md) · [页面资源体积](../../../../docs/cli-and-development.md#页面资源体积)
+VUX-33 已授权围栏原文和边界修复，普通 HTML 序列化空白差异按可见内容比较。现有 `    real code\n    not paragraph` 因全局 trim 显示为段落，候选可能显示为缩进代码。现有 ```` ```js\nx\n```~\n\nnext ```` 可让 `next` 成为普通段落，候选可能将其放进仍开放的围栏。若这些差异在候选中保留，向统筹提交精确输入及两边结果，由统筹对实际用户可见语义集中裁定。页面资源有必要增长时先审，单项实际 Host 字节增长超过 10,000 或出现新资源时由统筹先问用户。库包体积本身不触发该门槛。放宽清洗、门禁、安装边界或新增兼容路径需要另行定范围。[开发流程](../../../post-anticorruption-roadmap/reference/development-workflow.md) · [页面资源体积](../../../../docs/cli-and-development.md#page-asset-sizes)
 
 ## 开工前检查
 

@@ -1234,7 +1234,7 @@ When a built-in plugin adds a route or action, its Manifest change follows the H
 
 - Do not hardcode plugin tools in the tool directory of `apps/mcp`.
 - Do not write an `if` by name in `LocalMcpServer.callTool`.
-- Where to change the Host side and how the call chain runs: [CLI and development · the Molis Work MCP server](../cli-and-development.md#对外-mcp).
+- Where to change the Host side and how the call chain runs: [CLI and development · the Molis Work MCP server](../cli-and-development.md#external-mcp).
 
 ### Event destinations of built-in plugins
 

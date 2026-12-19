@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
@@ -67,10 +67,11 @@ function initScratchGitRepo() {
   return repo;
 }
 
-function runCli(args, cwd = REPO_ROOT) {
+function runCli(args, cwd = REPO_ROOT, env = process.env) {
   return spawnSync(process.execPath, [SCRIPT_PATH, ...args], {
     cwd,
     encoding: "utf8",
+    env,
   });
 }
 
@@ -283,4 +284,76 @@ test("parseArgs, validateClaimId, planWorktree, and buildDraftPrBody support --c
   assert.match(buildDraftPrBody("91B-2", "工作插件"), /<!-- delivery/);
 
   assert.throws(() => planWorktree(parseArgs(["bad-lane", "--claim", "not-a-delivery"]), "/tmp/fake-repo"), /invalid claim delivery id/);
+});
+
+test("--claim exits 2 when gh is missing, exits 1 on git/gh failure with remote cleanup, and exits 0 on success", () => {
+  const repo = initScratchGitRepo();
+  const bareOrigin = makeScratchDir("molis-wt-origin-");
+  git(bareOrigin, ["init", "--bare", "-b", "main"]);
+  git(repo, ["remote", "add", "origin", bareOrigin]);
+  git(repo, ["push", "-u", "origin", "main"]);
+
+  // Build an isolated PATH dir containing git (but NO gh) to test missing gh -> exit 2.
+  const gitBin = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  const binNoGh = makeScratchDir("molis-wt-nogh-");
+  symlinkSync(gitBin, path.join(binNoGh, "git"));
+
+  const missingGh = runCli(
+    ["claim-nogh", "--from", "main", "--claim", "91-3", "--title", "test", "--no-install", "--no-cache", "--root", repo],
+    repo,
+    { ...process.env, PATH: binNoGh },
+  );
+  assert.equal(missingGh.status, 2, `expected exit 2 when gh missing, got ${missingGh.status}: ${missingGh.stderr}`);
+  assert.match(missingGh.stderr, /gh CLI not found/);
+  assert.equal(git(bareOrigin, ["branch", "--list", "lane/claim-nogh"]), "", "missing gh must not push an empty remote branch");
+
+  // Fake gh that succeeds on --version but fails on `pr create` -> exits 1 and cleans up the pushed remote branch.
+  const binFailGh = makeScratchDir("molis-wt-failgh-");
+  symlinkSync(gitBin, path.join(binFailGh, "git"));
+  const failGhPath = path.join(binFailGh, "gh");
+  writeFileSync(
+    failGhPath,
+    '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "gh version 2.0.0"; exit 0; fi\necho "auth required" >&2\nexit 1\n',
+    "utf8",
+  );
+  chmodSync(failGhPath, 0o755);
+
+  const failedGh = runCli(
+    ["claim-failgh", "--from", "main", "--claim", "91-3", "--title", "test", "--no-install", "--no-cache", "--root", repo],
+    repo,
+    { ...process.env, PATH: binFailGh },
+  );
+  assert.equal(failedGh.status, 1, `expected exit 1 when gh pr create fails, got ${failedGh.status}`);
+  assert.match(failedGh.stderr, /gh pr create failed/);
+  assert.equal(git(bareOrigin, ["branch", "--list", "lane/claim-failgh"]), "", "failed gh pr create should remove freshly pushed claim branch");
+
+  // Fake gh that succeeds on `pr create` -> exits 0 and prints PR URL.
+  const binOkGh = makeScratchDir("molis-wt-okgh-");
+  symlinkSync(gitBin, path.join(binOkGh, "git"));
+  const okGhPath = path.join(binOkGh, "gh");
+  writeFileSync(
+    okGhPath,
+    '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "gh version 2.0.0"; exit 0; fi\necho "https://github.com/molis-ai/molis-work/pull/9999"\nexit 0\n',
+    "utf8",
+  );
+  chmodSync(okGhPath, 0o755);
+
+  const okClaim = runCli(
+    ["claim-ok", "--from", "main", "--claim", "91-3", "--title", "test", "--no-install", "--no-cache", "--root", repo],
+    repo,
+    { ...process.env, PATH: binOkGh },
+  );
+  assert.equal(okClaim.status, 0, okClaim.stderr);
+  assert.match(okClaim.stdout, /Draft PR:\s+ok \(https:\/\/github\.com\/molis-ai\/molis-work\/pull\/9999\)/);
+  assert.match(git(bareOrigin, ["branch", "--list", "lane/claim-ok"]), /lane\/claim-ok/);
+
+  // Push failure (no origin remote) -> exits 1 cleanly.
+  const repoNoOrigin = initScratchGitRepo();
+  const pushFail = runCli(
+    ["claim-nopush", "--from", "main", "--claim", "91-3", "--title", "test", "--no-install", "--no-cache", "--root", repoNoOrigin],
+    repoNoOrigin,
+    { ...process.env, PATH: binOkGh },
+  );
+  assert.equal(pushFail.status, 1, `expected exit 1 when git push fails, got ${pushFail.status}`);
+  assert.match(pushFail.stderr, /git push failed/);
 });

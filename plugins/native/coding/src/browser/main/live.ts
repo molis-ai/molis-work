@@ -1,48 +1,70 @@
-import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Page } from "./page.js";
 import { readCurrent } from "./read.js";
 import { api, sessionPath, status } from "./request.js";
 import { renderRuns } from "./runs.js";
+import { holdPlace } from "./helpers.js";
 import { SESSION_PAGE } from "../../session-window-sizes.js";
-import type { RunView } from "./shapes.js";
+import { liveRound } from "../live-round.js";
+import type { RunView, SessionData } from "./shapes.js";
 
-/** A round followed live: the Host answers when the round changes, or after a wait with no change. */
-interface LiveRead { readonly version: string; readonly runs: readonly RunView[] }
+/** The round being followed: the stream's latest view of it, how it is drawn, and what ends the following. */
+export interface LiveRound {
+  readonly run_id: string;
+  view?: AgentRunView;
+  readonly draw: ReturnType<typeof liveRound>;
+  stop: () => void;
+}
 
-/** Follows one running round, drawing it each time the Host says it changed, until it ends or the page moves on. */
-export async function followLive(page: Page, id: string, runId: string) {
-  const { lifetime, s } = page, { usageMeter } = page.refs;
-  if (!lifetime.visible || s.liveRun === runId) return;
-  s.liveRun = runId;
-  const ticket = ++s.liveTicket, signal = s.viewSignal;
-  let since: string | null = null, failures = 0;
-  while (lifetime.visible && !signal?.aborted && s.current === id && s.liveRun === runId && ticket === s.liveTicket) {
-    try {
-      const data: LiveRead = await api<LiveRead>(page, sessionPath(id, runId) + "/live?timeout=20000" + (since ? "&since=" + encodeURIComponent(since) : ""), "GET", undefined, signal);
-      if (s.current !== id || s.liveRun !== runId || ticket !== s.liveTicket) break;
-      failures = 0;
-      since = data.version;
-      const run = data.runs[0], at = s.windowRuns.findIndex(held => held.ref.run_id === runId);
-      if (!run || at < 0) break;
-      s.windowRuns[at] = run;
-      s.allRuns = s.allRuns.map(held => held.ref.run_id === runId ? run : held);
-      renderRuns(page, [run], s.allRuns);
-      if (s.lastData) usageMeter.render(s.lastData, s.lastRun);
-      if (isTerminalOrReconcilingAgentPhase(run.phase)) {
-        void readCurrent(page);
-        break;
-      }
-    } catch {
-      if (signal?.aborted || !lifetime.visible || ++failures > 3) break;
-      try {
-        await lifetime.delay(1000, signal);
-      } catch {
-        break;
-      }
-    }
-  }
-  if (ticket === s.liveTicket && s.liveRun === runId) s.liveRun = "";
+/** Stops following; the conversation stays as it was last drawn. */
+export function stopLive(page: Page) {
+  const { s } = page;
+  s.live?.stop();
+  s.live = null;
+}
+
+/** The rounds just read, the followed one as the stream last had it: a read that set out earlier never takes the conversation back. */
+export function withLive(page: Page, runs: RunView[]): RunView[] {
+  const { live } = page.s, view = live?.view;
+  return view ? runs.map(run => run.ref.run_id === live!.run_id ? live!.draw(view, run) : run) : runs;
+}
+
+/** Draws the followed round as it is now. */
+function drawLive(page: Page, live: LiveRound, view: AgentRunView) {
+  const { s } = page, { usageMeter } = page.refs, at = s.windowRuns.findIndex(held => held.ref.run_id === live.run_id);
+  if (s.live !== live || at < 0) return;
+  const run = live.draw(view, s.windowRuns[at]!);
+  s.windowRuns[at] = run;
+  s.allRuns = s.allRuns.map(held => held.ref.run_id === live.run_id ? run : held);
+  renderRuns(page, [run], s.allRuns);
+  if (s.lastData) usageMeter.render(s.lastData, s.lastRun);
+}
+
+/**
+ * Follows the session's running round over the Host's stream (`host.runs`), which checks the page's access before every frame, and draws it
+ * at most once a frame. The round is read again when it ends; a stream that is cut reads it too, and that read follows it again while it
+ * still runs, sooner at first and then less often. So does a read that fails: the round goes on whether the page hears of it or not.
+ */
+export function followLive(page: Page, { session_id: id, runtime_id, runtime_session_id: session_id }: SessionData["session"], run: RunView) {
+  const { host, lifetime, s } = page;
+  if (!lifetime.visible || !runtime_id || s.live?.run_id === run.ref.run_id) return;
+  stopLive(page);
+  const live: LiveRound = { run_id: run.ref.run_id, draw: liveRound(), stop: () => undefined }, signal = s.viewSignal;
+  let frame = 0;
+  s.live = live;
+  const unfollow = host.runs.follow({ runtime_id, session_id }, { session_id, run_id: live.run_id }, view => {
+    live.view = view;
+    s.liveCuts = 0;
+    frame ||= lifetime.frame(() => { frame = 0; drawLive(page, live, live.view!); });
+  }, ended => {
+    if (s.live !== live) return;
+    stopLive(page);
+    const later = () => void lifetime.delay(Math.min(30_000, 1_000 * 2 ** s.liveCuts++), signal).then(again, () => { /* The page moved on: what it shows next reads for itself. */ });
+    const again = async () => { if (s.current === id && !s.live && await readCurrent(page) === "failed" && s.current === id && !s.live) later(); };
+    if (ended) void again(); else later();
+  });
+  live.stop = () => { unfollow(); lifetime.cancelFrame(frame); };
 }
 
 /** The bar above the first loaded round: it names how many earlier rounds there are and loads them. */
@@ -51,8 +73,9 @@ export function renderEarlier(page: Page) {
   let bar = turns.querySelector<HTMLButtonElement>(":scope > [data-coding-earlier]");
   if (hidden <= 0) {
     if (bar) {
-      s.earlierWatch.unobserve(bar);
-      bar.remove();
+      const gone = bar;
+      s.earlierWatch.unobserve(gone);
+      holdPlace(page, () => gone.remove());
     }
     return;
   }
@@ -77,10 +100,10 @@ export async function loadEarlier(page: Page) {
   s.pageLoading = true;
   renderEarlier(page);
   try {
-    const older = await api<{ runs: readonly RunView[]; taskboard_plans?: typeof s.planEntries; subagents?: typeof s.subagentGroups }>(page, sessionPath(id) + "/runs?before=" + start + "&limit=" + SESSION_PAGE);
+    const older = await api<{ runs: readonly RunView[]; round_plans?: typeof s.planEntries; subagents?: typeof s.subagentGroups }>(page, sessionPath(id) + "/runs?before=" + start + "&limit=" + SESSION_PAGE);
     if (s.current !== id || ticket !== s.generation) return;
     older.runs.forEach(run => s.olderViews.set(run.ref.run_id, run));
-    s.olderPlanEntries.push(...(older.taskboard_plans || []));
+    s.olderPlanEntries.push(...(older.round_plans || []));
     s.olderSubagents.push(...(older.subagents || []));
     s.allRuns = s.allRuns.map(run => run.light && s.olderViews.get(run.ref.run_id) || run);
     s.planEntries = [...s.olderPlanEntries, ...s.planEntries.filter(entry => !s.olderPlanEntries.includes(entry))];

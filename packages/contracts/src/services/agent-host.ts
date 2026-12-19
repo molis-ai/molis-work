@@ -38,7 +38,8 @@ export type {
   AgentSessionWriteObservation,
   AgentSessionLifecycleView,
 } from "./agent-host-runtime.js";
-export { agentTextMaterialContent, onDemandTextMaterial, planTextMaterial, RUN_MATERIAL_BYTES, AGENT_TEXT_MATERIAL_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_REASONING_EFFORTS, isValidStoryPoints, parseAgentRunBudget } from "./agent-host-start.js";
+export { agentTextMaterialContent, onDemandTextMaterial, planTextMaterial, RUN_MATERIAL_BYTES, AGENT_TEXT_MATERIAL_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_REASONING_EFFORTS, isValidStoryPoints, parseAgentRunBudget,
+  AGENT_PICKED_MATERIALS_MAX, AGENT_INLINE_PICKS_MAX, AGENT_PICK_TEXT_CHARS, AGENT_PICK_HEAD_CHARS, agentPickedMaterialKey } from "./agent-host-start.js";
 export type {
   AgentActionReviewControl,
   AgentActionReviewAuthority,
@@ -50,6 +51,8 @@ export type {
   AgentMaterialChecklistItem,
   AgentMaterialOrigin,
   AgentImageMaterial,
+  AgentPickedMaterial,
+  AgentUnreadableMaterial,
   AgentFrozenSkill,
   AgentRoundSkill,
   AgentMcpToolRef,
@@ -104,6 +107,7 @@ export type {
   AgentToolActivityState,
   AgentToolActivityEnd,
   AgentToolActivity,
+  AgentActivityKind,
   AgentRunSkillRead,
   AgentTokenCount,
   AgentUsageCoverage,
@@ -120,6 +124,7 @@ export type {
   AgentSessionView,
   AgentSessionStatus,
 } from "./agent-host-run-view.js";
+export { AGENT_ACTIVITY_KINDS } from "./agent-host-run-view.js";
 export { agentRunPatch, applyAgentRunFrame, freezeAgentRunView } from "./agent-host-run-stream.js";
 export { AGENT_REVIEW_KINDS, readReviewWords } from "./agent-host-reviews.js";
 export type { AgentRunListTail, AgentRunStreamFrame } from "./agent-host-run-stream.js";

@@ -42,6 +42,7 @@ import { withConnectorConnections } from "./connectors/store.js";
 import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connectors/store.js";
 import { refreshRefused } from "./connectors/store.js";
 import { hostTextGeneration, type HostTextGeneration } from "./host-complete-text.js";
+import { hostTextOrigin, observeHostTextUsage } from "./host-text-observation.js";
 import { homePermissionServiceFor, onHomePermissionRevoked } from "./permission-host.js";
 import { createHostCodexProtocolsPort } from "./sessions-codex-rpc.js";
 import { createHostSessionFilesPort } from "./sessions-file-roots.js";
@@ -414,10 +415,12 @@ export function createHostSessionsSuggester(
         if (input.groups.length === 0 || projectCount === 0) return { items: [] };
         const outputSchema = buildSuggestionOutputSchema(input.groups.length, projectCount);
         const prompt = materialPrompt(homeDirectory, SESSIONS_SUGGEST, fencedMaterials({ groups: input.groups, projects: input.project_catalog ?? input.projects }, `MATERIALS_${randomUUID()}`));
+        const onReceipt = observeHostTextUsage(homeDirectory, hostTextOrigin(), SESSIONS_SUGGEST.prompt_id);
         // Waits until cancelled by the caller's signal (Decision 88 / D8); the reply is sized by the model's window (D-30).
         const result = await generate(prompt.user, promptRequest(prompt, {
           structured: { name: "session_attribution_suggestions", schema: outputSchema },
           signal, maxOutputTokens: "model-window", beforeDispatch,
+          ...(onReceipt ? { onReceipt } : {}),
           ...(input.text_materials ? { text_materials: input.text_materials } : {}),
         }));
         // A withdrawn model or connection, or the person's cancel, still drops the answer (C-09).

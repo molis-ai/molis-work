@@ -288,6 +288,12 @@ export function frameUi(host: FrameHost, pack: FramePack, message: Extract<Frame
       openPlugin(host, args[0], prefix, claimReload, consumeGesture, message.credential, args[1], args[2]);
     }
   } else if (message.name === "openItem" || message.name === "openBeside") {
+    // Beside, a page may be opened as it starts: which of its things is then chosen there.
+    if (message.name === "openBeside" && args[1] === undefined && !slot && text(args[0], 101) && WORK_SURFACE.test(args[0])) {
+      if (paneId) host.focusPane?.(paneId);
+      host.openBeside?.(args[0]);
+      return;
+    }
     if (!text(args[0], 101) || !WORK_SURFACE.test(args[0]) || !text(args[1]) || !args[1] || (args[2] !== undefined && !text(args[2], UI_ITEM_TITLE_LIMIT)) || (args[3] !== undefined && !text(args[3], 100))) return;
     const view = typeof args[3] === "string" ? args[3] : undefined;
     if (slot) {
@@ -929,7 +935,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if ((detail?.intent === "open" || detail?.panel) && visible() && frame.isConnected && !busyShell && (!ownPane || ownPane.classList.contains("is-focused"))) {
       frame.focus({ preventScroll: true });
       try { frame.contentWindow?.focus(); } catch { /* Ignore cross-origin focus handoff refusal. */ }
-      handing = document.activeElement === frame;
+      handing = document.hasFocus() && document.activeElement === frame;
     }
     // A selection can unhide this frame and ask it to focus a row in the same turn.
     if (stateChanges.takeRecords().length) state();

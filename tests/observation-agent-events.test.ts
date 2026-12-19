@@ -213,3 +213,40 @@ test("63-1: every kind of event the runtime can send is recorded, or the table s
   const recall = written("memory-recalled", examples["memory-recalled"])[0]!;
   assert.deepEqual([recall.detail?.retrieval_attempts, recall.detail?.recaller_calls, recall.detail?.recaller_input_tokens, recall.detail?.elapsed_ms], [2, 1, 5, 9]);
 });
+
+test("63-1: gateway tool askedFor preserves MCP provider_id (# and :) and rejects whitespace/control/overlong values", () => {
+  const facts: ObservationFactInput[] = [];
+  const observer = observeRun({ record: fact => { facts.push(fact); } }, ref, frozen, start, model);
+  const connectorProvider = "system.connectors#mcp:conn-1";
+  const pluginProvider = "4195638c-0ef3-4d89-9f95-e97baad5e8c8#mcp:server-1";
+  observer.event({ type: "tool-call", call: { id: "g1", name: "read-capability", input: { provider_id: connectorProvider, capability_id: "mcp.connector.conn-1.search_notes", input: {} } } });
+  observer.event({ type: "tool-result", callId: "g1", name: "read-capability", text: "ok", outcome: "returned" });
+  observer.event({ type: "tool-call", call: { id: "g2", name: "change-capability", input: { provider_id: pluginProvider, capability_id: "mcp.external.server-1.record_note", input: {} } } });
+  observer.event({ type: "tool-result", callId: "g2", name: "change-capability", text: "denied", outcome: "failed", errorCode: "TOOL_FAILED" });
+  observer.event({ type: "tool-call", call: { id: "g3", name: "read-capability", input: { provider_id: "has space#mcp:1", capability_id: "mcp.connector.1.read" } } });
+  observer.event({ type: "tool-result", callId: "g3", name: "read-capability", text: "bad", outcome: "failed", errorCode: "TOOL_ARGUMENTS_INVALID" });
+  observer.event({ type: "tool-call", call: { id: "g4", name: "read-capability", input: { provider_id: "ctrl\nchar#mcp:1", capability_id: "mcp.connector.1.read" } } });
+  observer.event({ type: "tool-result", callId: "g4", name: "read-capability", text: "bad", outcome: "failed", errorCode: "TOOL_ARGUMENTS_INVALID" });
+  observer.event({ type: "tool-call", call: { id: "g5", name: "read-capability", input: { provider_id: "a".repeat(513), capability_id: "mcp.connector.1.read" } } });
+  observer.event({ type: "tool-result", callId: "g5", name: "read-capability", text: "bad", outcome: "failed", errorCode: "TOOL_ARGUMENTS_INVALID" });
+
+  const tools = facts.filter(fact => fact.fact === "agent.tool");
+  assert.deepEqual(tools.map(fact => [fact.detail?.tool_call_id, fact.detail?.provider_id, fact.detail?.capability_id]), [
+    ["g1", connectorProvider, "mcp.connector.conn-1.search_notes"],
+    ["g2", pluginProvider, "mcp.external.server-1.record_note"],
+    ["g3", undefined, undefined],
+    ["g4", undefined, undefined],
+    ["g5", undefined, undefined],
+  ]);
+});
+
+test("63-1: observeRun records offered_skills under the round's run_id", () => {
+  const facts: ObservationFactInput[] = [];
+  const offeredRef = { source: { kind: "plugin" as const, plugin_id: "io.example" }, skill_id: "triage", install_id: "install-1" };
+  observeRun({ record: fact => { facts.push(fact); } }, ref, frozen, { ...start, offered_skills: [{ ref: offeredRef }] }, model);
+  const offered = facts.find(fact => fact.fact === "agent.skill" && fact.stage === "offered");
+  assert.ok(offered, "offered skill fact emitted at round start");
+  assert.equal(offered.work?.run_id, "run-1");
+  assert.deepEqual(offered.subjects, [{ kind: "agent_session", id: "session-1" }, { kind: "skill", id: "io.example/triage" }]);
+  assert.equal(offered.detail?.count, 1);
+});

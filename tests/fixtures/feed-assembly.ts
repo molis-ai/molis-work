@@ -169,6 +169,9 @@ export function ownedFeedPartitionAttention(
       },
       findForSubject: (projectId, subjectType, subjectId) =>
         (feedDb.prepare("SELECT * FROM molis_attention_entries WHERE subject_type = ? AND subject_id = ? ORDER BY updated_at DESC, entry_id").all(subjectType, subjectId) as Array<Record<string, unknown>>).map(row => mapRow(projectId, row)),
+      // No Inbox runs here, so nobody's handling lies over Feed's rows.
+      seenForSubject: (projectId, subjectType, subjectId) =>
+        (feedDb.prepare("SELECT * FROM molis_attention_entries WHERE subject_type = ? AND subject_id = ? ORDER BY updated_at DESC, entry_id").all(subjectType, subjectId) as Array<Record<string, unknown>>).map(row => mapRow(projectId, row)),
     },
     commands: {
       create: input => create(input.project_id, {
@@ -197,8 +200,9 @@ export function createDemoFeedApplication(db: SqliteDatabase, options: DemoFeedA
     const [eventProjectId, objectType, objectId, type, reason, payload, at] = args;
     journal.appendEvent({ eventId: `event-${randomUUID()}`, projectId: eventProjectId, actorId: LOCAL_PERSON_ACTOR_ID, objectType, objectId, type, reason, payload, at });
   }
-  // The library's pair of version stores, opened only when no producer was handed in (the first call that writes).
-  const versionStores = () => projectVersionStores({
+  // This application's own pair of version stores on the library, opened on its first write when no producer was handed in.
+  let stores: ReturnType<typeof projectVersionStores> | undefined;
+  const versionStores = () => stores ??= projectVersionStores({
     db,
     homeOwner: LOCAL_PERSON_ACTOR_ID,
     appendEvent: input => projectJournal.appendEvent({ eventId: input.eventId, projectId: input.projectId, actorId: input.actorId, type: input.type, objectType: input.objectType,

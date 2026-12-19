@@ -6,19 +6,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { actionInputRevision, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionInputRevision, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   EVALUATION_PROVIDER_ID,
   evaluationActions,
+  type EvaluationRoundDetail,
+  type EvaluationRoundView,
   type EvaluationSampleInput,
   type EvaluationRunView,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { observationActions, type ObservationQueryOutput, type ObservationFactInput } from "@molis-ai/molis-work-contracts/services/observation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
-import { installHostUiText, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { evaluationJudge, installHostUiText, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
 import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
-import { EvaluationService, type EvaluationJudge } from "@molis-ai/molis-work-service-evaluation";
+import { EvaluationService, collectTaskWork, type EvaluationBench, type EvaluationJudge } from "@molis-ai/molis-work-service-evaluation";
+import { judgeAnswer, judgedIn, startStandInModelServer } from "@molis-ai/molis-work-service-evaluation/harness";
 import {
   ObservationLayer,
   observationKeys,
@@ -2442,4 +2445,206 @@ test("CORE-14 actionInputRevision and no_self_certifying_success honor declared 
     const runResult = await fx.user.invoke(evaluationActions.runsExecute, { sample_id: `core14-${label}` });
     assert.equal(runResult.effective_verdict, expectedVerdict, `${label}: ${JSON.stringify(runResult.expectation_results)}`);
   }
+});
+
+test("63-2a: evaluationJudge resolves explicit question.model lazily even when no default Home text model existed at construction, returning undefined only for null", async t => {
+  const prevMinimax = process.env.MINIMAX_API_KEY;
+  const prevGeneric = process.env.MOLIS_WORK_TEXT_API_KEY;
+  delete process.env.MINIMAX_API_KEY;
+  delete process.env.MOLIS_WORK_TEXT_API_KEY;
+  t.after(() => {
+    if (prevMinimax === undefined) delete process.env.MINIMAX_API_KEY; else process.env.MINIMAX_API_KEY = prevMinimax;
+    if (prevGeneric === undefined) delete process.env.MOLIS_WORK_TEXT_API_KEY; else process.env.MOLIS_WORK_TEXT_API_KEY = prevGeneric;
+  });
+
+  const testHome = await openTestHome(t, { host: { evaluation: true } });
+  assert.equal(evaluationJudge(testHome.home, null), undefined, "explicit null disables the judge");
+
+  // Construct the judge while NO default Home text model is set up.
+  const judge = evaluationJudge(testHome.home);
+  assert.equal(typeof judge, "function", "judge must not return undefined when injected is omitted");
+  const caller = {
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    audience: "user",
+    principal: { kind: "human", entry: "workbench" },
+    project_id: null,
+    permissions: [],
+    beforeEffect: async () => {},
+  } as unknown as ActionExecutionContext;
+
+  // Omitting model on a Home with no default text model fails cleanly at invocation time.
+  await assert.rejects(
+    judge!({ request: "什么时候交稿？", text: "周五交稿。", points: [{ point_id: "p0", requirement: "周五交稿" }] }, caller),
+    /default text model/u,
+  );
+
+  // Register an explicit keyless loopback model and call the SAME lazily constructed judge with `model`.
+  const server = await startStandInModelServer(request => {
+    const asked = judgedIn(request);
+    assert.ok(asked, "expected judge prompt");
+    return judgeAnswer(asked, (point, text) => text.includes(point.requirement));
+  });
+  t.after(() => server.close());
+  const now = new Date().toISOString();
+  await testHome.withCatalog({ homeDirectory: testHome.home }, catalog => {
+    catalog.models.upsert({
+      provider_id: "explicit-judge-provider",
+      display_name: "Explicit Judge",
+      base_url: server.baseUrl,
+      api_format: "openai-chat-completions",
+      auth_mode: "none",
+      credential_ref: "",
+      enabled: true,
+      prompt_cache: "off",
+      thinking: "off",
+      models: [{ model_id: "judge-explicit-1", enabled: true }],
+      created_at: now,
+      updated_at: now,
+    });
+  });
+
+  const judged = await judge!({
+    request: "什么时候交稿？",
+    text: "周五交稿。",
+    points: [{ point_id: "p0", requirement: "周五交稿" }],
+    model: { provider_id: "explicit-judge-provider", model_id: "judge-explicit-1" },
+  }, caller);
+  assert.equal(server.requests.length, 1);
+  assert.equal(server.requests[0]!.model, "judge-explicit-1");
+  assert.deepEqual(judged.points, [{ point_id: "p0", verdict: "met" }]);
+});
+
+test("63-2a: round comparison flags judge difference when judge.model changes, and judgeText preserves valid quotes from board task titles", async t => {
+  const home = mkdtempSync(join(tmpdir(), "evaluation-round-judge-diff-"));
+  const secrets = memorySecrets();
+  const projects = new Set<string>();
+  const layer = new ObservationLayer({
+    home,
+    env: { platformVersion: "0.63.0", now: () => new Date(), projectClass: id => projects.has(id) ? "user" : undefined, readableProjects: async () => [...projects] },
+    keys: has => observationKeys(secrets, has),
+    flushDelayMs: 5,
+  });
+  const service = new ActionService(undefined, {
+    observed: (caller, action, value) => layer.observed(caller, action, value),
+    pluginPermits: permitsInOneSpace,
+  });
+  const obsBound = layer.actions(() => undefined);
+  service.registerProvider({
+    provider: { provider_id: "system.observation", title: "工作记录", kind: "system" },
+    definitions: obsBound.definitions,
+    handlers: obsBound.handlers,
+  });
+
+  const boardTitle = "核对周六放映会场地合同";
+  let rooms = 0;
+  const bench: EvaluationBench = {
+    resolveModel: async choice => ({ provider_id: choice?.provider_id ?? "p-ans", model_id: choice?.model_id ?? "m-ans", provider_name: "Answer Model" }),
+    do: async ({ sample }) => {
+      const room = `room-${++rooms}`;
+      projects.add(room);
+      const run_id = `run-${room}`;
+      const agent = layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: "agent:assistant", project_id: room });
+      agent.record({ fact: "agent.run", outcome: "succeeded", stage: "started", work: { run_id } });
+      agent.record({ fact: "agent.reply", outcome: "succeeded", work: { run_id }, evidence: [{ role: "reply", ref: { kind: "content", media_type: "text/plain", text: "已拆成任务处理。" } }] });
+      agent.record({ fact: "agent.run", outcome: "succeeded", stage: "ended", work: { run_id } });
+      layer.flush();
+      const work = await collectTaskWork(service, person(), () => service, sample, room);
+      return {
+        work,
+        model: { provider_id: "p-ans", model_id: "m-ans" },
+        answer: { reply: "已拆成任务处理。", ended: "finished", board: [{ id: "b1", title: boardTitle, state: "completed" }] },
+      };
+    },
+  };
+  const boardJudge: EvaluationJudge = async ({ points }) => ({
+    prompt_hash: "board-judge",
+    points: points.map(point => ({
+      point_id: point.point_id,
+      verdict: "met",
+      quote: point.point_id === "p-board" ? boardTitle : "裁判自己编造的引用",
+    })),
+  });
+  const evaluation = new EvaluationService({
+    home,
+    clientFor: () => service,
+    judge: () => boardJudge,
+    bench: () => bench,
+    person: async signal => person({ signal }),
+    platformVersion: "0.63.0",
+  });
+  service.registerProvider(evaluation.provider());
+  t.after(async () => {
+    await evaluation.close();
+    layer.close();
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  const user = bindActionClient(service, person);
+  const settled = async (round_id: string): Promise<EvaluationRoundDetail> => {
+    for (let i = 0; i < 400; i++) {
+      const detail = await user.invoke(evaluationActions.roundsGet, { round_id }) as EvaluationRoundDetail;
+      if (detail.round.state !== "running") return detail;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    throw new Error("round did not settle");
+  };
+
+  await user.invoke(evaluationActions.samplesPut, {
+    sample_id: "own-board-quote",
+    version: 1,
+    title: "任务板引文与裁判模型对比",
+    purpose: "own",
+    work_mode: "assistant",
+    initial_intent: "拆分周六放映会准备工作",
+    query: {},
+    origin: { kind: "written" },
+    task: { turns: ["帮我拆分周六放映会准备工作"] },
+    expectations: [{
+      expectation_id: "answer",
+      stage: "delivery",
+      description: "核对任务板要点",
+      source: "evaluator",
+      rule: {
+        evaluator_id: "own-board-quote",
+        evaluator_version: "1",
+        rubric: "任务板应含场地合同任务",
+        points: [
+          { point_id: "p-board", requirement: "拆出场地合同核对任务" },
+          { point_id: "p-fake", requirement: "其余表述合理" },
+        ],
+      },
+    }],
+  });
+
+  const r1 = await settled((await user.invoke(evaluationActions.roundsStart, {
+    scope: { kind: "own" }, judge: { model: { provider_id: "p-judge", model_id: "judge-a" } },
+  }) as EvaluationRoundView).round_id);
+  const r2 = await settled((await user.invoke(evaluationActions.roundsStart, {
+    scope: { kind: "own" }, judge: { model: { provider_id: "p-judge", model_id: "judge-b" } },
+  }) as EvaluationRoundView).round_id);
+  const r3 = await settled((await user.invoke(evaluationActions.roundsStart, {
+    scope: { kind: "own" }, judge: { model: { provider_id: "p-judge", model_id: "judge-b" } },
+  }) as EvaluationRoundView).round_id);
+  const r4 = await settled((await user.invoke(evaluationActions.roundsStart, {
+    scope: { kind: "own" },
+  }) as EvaluationRoundView).round_id);
+  for (const round of [r1, r2, r3, r4]) assert.equal(round.round.state, "completed");
+
+  // Verify board task title quote is preserved while fabricated quote is stripped.
+  const run1 = await user.invoke(evaluationActions.runsGet, { run_id: r1.questions[0]!.run_ids[0]! }) as EvaluationRunView;
+  const judgedPoints = run1.expectation_results[0]!.judge?.points ?? [];
+  assert.deepEqual(
+    judgedPoints.map(point => [point.point_id, point.verdict, point.quote]),
+    [["p-board", "met", boardTitle], ["p-fake", "met", undefined]],
+  );
+
+  // Verify switching judge.model adds "judge" to comparison differences, and matching judge.model does not.
+  const diffModel = await user.invoke(evaluationActions.roundsGet, { round_id: r2.round.round_id, against: r1.round.round_id }) as EvaluationRoundDetail;
+  assert.deepEqual(diffModel.against?.differences, ["judge"]);
+
+  const sameModel = await user.invoke(evaluationActions.roundsGet, { round_id: r3.round.round_id, against: r2.round.round_id }) as EvaluationRoundDetail;
+  assert.deepEqual(sameModel.against?.differences, []);
+
+  const omittedVsExplicit = await user.invoke(evaluationActions.roundsGet, { round_id: r4.round.round_id, against: r2.round.round_id }) as EvaluationRoundDetail;
+  assert.deepEqual(omittedVsExplicit.against?.differences, ["judge"]);
 });

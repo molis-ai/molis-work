@@ -40,7 +40,7 @@ import { managementGoals } from "./goal-management-caller.js";
 import { watchSettlements } from "./fixtures/settlements.js";
 import { presentActivity, TOOL_ACTIVITY_VERBS } from "../apps/local-host/dist/assistant/assistant-service.js";
 import { workReference } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
-import { projectPrompts } from "../apps/local-host/dist/project-guidance-actions.js";
+import { projectGuidanceEntries } from "../apps/local-host/dist/project-guidance-actions.js";
 import { actionKey } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import { feedbackFor, GATEWAY_FEEDBACK } from "../horizontal/agent-host/dist/gateway-feedback.js";
 import { HOST_GOVERNED_TOOLS, capabilityInput, gatewayProblem, inputFields } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
@@ -625,7 +625,7 @@ test("activity and review read in the person's terms", () => {
   const titles = new Map([["fixture.notes.write", { title: "Save a note", provider: "Notes" }]]);
   assert.deepEqual(presentActivity([
     { call_id: "r", name: "reasoning", target: "", state: "completed", summary: "推理", at: null },
-    { call_id: "a", name: "change-capability", target: "fixture.notes.write", state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", error_code: "EFFECT_NOT_AUTHORIZED", at: null },
+    { call_id: "a", name: "change-capability", activity_kind: "capability-change", target: "fixture.notes.write", state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", error_code: "EFFECT_NOT_AUTHORIZED", at: null },
     { call_id: "b", name: "find-capabilities", target: "Notes", state: "completed", summary: "find-capabilities", at: null },
   ], titles), [
     { call_id: "a", verb: "change", target: "Notes · Save a note", provider: "Notes", state: "failed", capability_id: "fixture.notes.write", reason: "not-authorized", error_code: "EFFECT_NOT_AUTHORIZED" },
@@ -2779,23 +2779,20 @@ test("PEQ-01: the project layer of a project work is the project's guidance, rea
     await management.invoke(projectGuidanceActions.add, { kind: "constraint", content: "保留源文件。", reason: "项目边界", confirmation_summary: "用户确认", idempotency_key: "add" });
     const settled = watchSettlements(host);
 
-    const [layer] = await projectPrompts(host, workReference(work));
-    assert.equal(layer?.prompt_id, "project-guidance"); assert.match(layer!.body, /保留源文件/);
+    const contents = async (reference: Parameters<typeof projectGuidanceEntries>[1]) => (await projectGuidanceEntries(host, reference)).map(entry => entry.content);
+    assert.deepEqual(await contents(workReference(work)), ["保留源文件。"]);
     assert.deepEqual(settled.map(row => [row.capability_id, (row as { path?: unknown }).path, row.actor_id, row.ok]), [["projects.guidance.read", undefined, "web-user", true]], "one platform action, no typed capability");
 
     settled.length = 0; removed = true;
-    const [kept] = await projectPrompts(host, workReference(work));
-    assert.match(kept!.body, /保留源文件/, "without Goals the work keeps its project layer: the guidance is the platform's");
+    assert.deepEqual(await contents(workReference(work)), ["保留源文件。"], "without Goals the work keeps its project layer: the guidance is the platform's");
     assert.deepEqual(settled.map(row => [row.capability_id, row.ok]), [["projects.guidance.read", true]]);
     const personal = molisWorkHostProjectReference({ databasePath: join(home, "personal.db"), projectId: PERSONAL_SPACE_PROJECT_ID });
     await ensureProjectRoot(host, personal);
     const own = { ...work, scope: { kind: "project" as const, project_id: personal.project_id }, project_ref: personal };
-    assert.deepEqual(await projectPrompts(host, workReference(own)), [], "personal space starts without the other partition's guidance");
+    assert.deepEqual(await contents(workReference(own)), [], "personal space starts without the other partition's guidance");
     const personalGuidance = managementGoals(host.actionClient(personal, false), PERSONAL_SPACE_PROJECT_ID);
     await personalGuidance.invoke(projectGuidanceActions.add, { kind: "constraint", content: "保留个人草稿。", reason: "个人空间", confirmation_summary: "本人确认", idempotency_key: "personal-add" });
-    const [personalLayer] = await projectPrompts(host, workReference(own));
-    assert.match(personalLayer!.body, /保留个人草稿/u);
-    assert.doesNotMatch(personalLayer!.body, /保留源文件/u);
+    assert.deepEqual(await contents(workReference(own)), ["保留个人草稿。"], "and its own guidance only");
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 

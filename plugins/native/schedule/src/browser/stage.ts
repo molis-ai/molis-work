@@ -16,7 +16,7 @@ const expand = ({ workbench: shell }: SchedulePage, expanded: boolean) => {
 /** The task on screen, for the Assistant and the placement bar (a conversation task is what the Assistant can read). */
 function publishContext(page: SchedulePage, taskId: string | null): void {
   const { workbench } = page;
-  const context: { plugin_id: string; surface_title: string; object?: { kind: string; id: string; title: string } } = { plugin_id: page.host.pluginId, surface_title: "Schedule" };
+  const context: { plugin_id: string; surface_title: string; object?: { kind: string; id: string; title: string } } = { plugin_id: page.host.pluginId, surface_title: uiText.text("schedule.directory.name") };
   if (taskId) context.object = { kind: "schedule_task", id: taskId, title: detailOf(workbench, taskId)?.querySelector("h1")?.textContent?.trim() ?? "" };
   workbench.setAttribute("data-assistant-context", JSON.stringify(context));
 }
@@ -69,7 +69,7 @@ export function select(page: SchedulePage, id: string | null | undefined, kind: 
   expand(page, true);
   publishContext(page, kind === "task" ? id : null);
   // Marking a task read is a courtesy: when it does not go through, nothing the person did is lost.
-  if (kind === "task" && markRead) void post(host, "/tasks/" + encodeURIComponent(id) + "/open", {}, "").catch(() => undefined);
+  if (kind === "task" && markRead) void post(host, "/tasks/" + encodeURIComponent(id) + "/open", {}, "", page.scope).catch(() => undefined);
 }
 
 /** What is open on the page: a row (by its kind and id), the new/edit form, or nothing. */

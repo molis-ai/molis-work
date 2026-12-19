@@ -17,7 +17,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type Act
 import { PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL, pluginManifestDigest, pluginPackageDigest, PluginRuntime, PluginSupervisor, readInstalledManifest, SqlitePluginRuntimeRepository, type PluginOwners } from '@molis-ai/molis-work-plugin-runtime';
 import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, PLUGIN_PACKAGE_FILES, overviewReadAction, type OverviewReadResult, type PluginDefinition, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { t as uiText } from '@molis-ai/molis-work-plugin-sdk/ui';
-import { LocalProjectDatabase, runWithLocale, type PluginPlatform } from '@molis-ai/molis-work-app-local-host';
+import { LocalProjectDatabase, openProjectVersionStores, runWithLocale, type PluginPlatform } from '@molis-ai/molis-work-app-local-host';
 import { seedDemoBoard, DEMO_PROJECT_ID, runningPluginDirectory } from '@molis-ai/molis-work-app-local-host';
 import { closeHomeExtensionHost, HomeConsentLedger, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginPackageStore, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions, readKeptPackage, readPartitionPrivateValues, releaseProjectPlugins } from '@molis-ai/molis-work-app-local-host';
 import type { InstalledRelease } from '../apps/local-host/dist/installed-release.js';
@@ -188,7 +188,7 @@ test('Host discovery and invocation keep the installed identity across an upgrad
     assert.equal(await client.invoke(caller, action('lookup'), null), 'looked up');
     assert.equal(await client.invoke(caller, action('read'), null), 'looked up');
     assert.equal(calls, 1);
-    const installed = await (await openedByHost(host, fixture.ref)).withProject(fixture.ref, runtime => ensureInstalledPlugins({ store: runtime.store, projectId: DEMO_PROJECT_ID, homeDirectory: home,
+    const installed = await (await openedByHost(host, fixture.ref)).withProject(fixture.ref, runtime => ensureInstalledPlugins({ store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId: DEMO_PROJECT_ID, homeDirectory: home,
       actions: { registry: host.actionRegistry(fixture.ref), client: { ...client, ...host.syncActionClient(fixture.ref) }, project_id: DEMO_PROJECT_ID } }));
     assert.equal(installed.records()[0]!.manifest_digest, fixture.install.manifest_digest);
     assert.equal(installed.records()[0]!.install_id, fixture.install.install_id);
@@ -217,7 +217,7 @@ test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and sched
   const action = (operation: string) => fixtureAction(release, operation);
   try {
     if (installation === 'lifecycle') {
-      const installed = await (await openedByHost(host, ref)).withProject(ref, runtime => ensureInstalledPlugins({ store: runtime.store, projectId: DEMO_PROJECT_ID, homeDirectory: home,
+      const installed = await (await openedByHost(host, ref)).withProject(ref, runtime => ensureInstalledPlugins({ store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId: DEMO_PROJECT_ID, homeDirectory: home,
         actions: { registry: host.actionRegistry(ref), client: { ...host.actionClient(ref), ...host.syncActionClient(ref) }, project_id: DEMO_PROJECT_ID } }));
       await installed.lifecycle('install', release, { consent: true });
       const record = installed.records()[0]!;
@@ -301,7 +301,7 @@ test('an installation is restored from its install record alone, and a missing p
   const first = await publishedFixture(home, 'first'), second = await publishedFixture(home, 'second', false, false, undefined, undefined, 'installedsecond');
   const stores = [first, second].map(fixture => new LocalProjectDatabase(fixture.databasePath));
   try {
-    const [one, two] = await Promise.all(stores.map(store => ensureInstalledPlugins({ store, projectId: DEMO_PROJECT_ID, homeDirectory: home })));
+    const [one, two] = await Promise.all(stores.map(store => ensureInstalledPlugins({ store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, homeDirectory: home })));
     const context = { ...caller, project_id: DEMO_PROJECT_ID };
     // Both libraries say they are the demo partition of the one Home, so they share its one platform, whose Runtime registers its plugins'
     // actions through the handle of the library that opened it: what the partition serves is read through both.
@@ -316,7 +316,7 @@ test('an installation is restored from its install record alone, and a missing p
     await releaseInstalledPlugins(stores[1]!, DEMO_PROJECT_ID);
     // The packages the Home kept are gone, this installation's among them: nothing else stands in for it, the studio's own record least of all.
     await rm(join(home, 'plugin-packages'), { recursive: true, force: true });
-    const missing = await ensureInstalledPlugins({ store: stores[1]!, projectId: DEMO_PROJECT_ID, homeDirectory: home });
+    const missing = await ensureInstalledPlugins({ store: stores[1]!, ...openProjectVersionStores(stores[1]!), projectId: DEMO_PROJECT_ID, homeDirectory: home });
     assert.ok(missing.recoveryErrors.get(second.release.pluginId), 'the person is told the installation cannot be read back');
     assert.equal(missing.installations()[0]?.state, 'failed');
     assert.equal((await missing.actions.client.discover(context)).some(view => view.capability_id.startsWith('installedsecond.')), false);
@@ -337,7 +337,7 @@ async function hostWithProject(home: string, fixture: Awaited<ReturnType<typeof 
     return opened;
   };
   let host = open();
-  const control = async () => (await openedByHost(host, fixture.ref)).withProject(fixture.ref, runtime => ensureInstalledPlugins({ store: runtime.store, projectId, homeDirectory: home,
+  const control = async () => (await openedByHost(host, fixture.ref)).withProject(fixture.ref, runtime => ensureInstalledPlugins({ store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId, homeDirectory: home,
     actions: { registry: host.actionRegistry(fixture.ref), client: { ...host.actionClient(fixture.ref), ...host.syncActionClient(fixture.ref) }, project_id: projectId } }));
   const generated = async () => (await host.actionClient(fixture.ref).discover(here)).filter(view => view.capability_id.startsWith('installedfixture.')).length;
   // The person's own door in the project (`plugins.installed.disable` / `enable`): what keeps 「停用」 across a restart (batch 109-3).
@@ -365,7 +365,7 @@ test('a failed initial membership read withdraws the installation directory read
   const store = new LocalProjectDatabase(databasePath);
   try {
     const failure = new Error('catalog unavailable');
-    const options = { store, projectId, homeDirectory: home };
+    const options = { store, ...openProjectVersionStores(store), projectId, homeDirectory: home };
     await assert.rejects(ensureInstalledPlugins({ ...options, membership: async () => { throw failure; } }), error => error === failure);
     const manifest = t.mock.method(PluginSupervisor.prototype, 'manifest');
     const lookup = () => installedPluginManifest(store.db, install.install_id)?.manifest.plugin_uuid;
@@ -406,7 +406,7 @@ test('concurrent package restore and partition refresh leave only one open lease
     });
     // The package joins between opening the partition and reading its installed packages.
     const restoring = rig.host.withProject(fixture.ref, runtime => ensureInstalledPlugins({
-      store: runtime.store, projectId, homeDirectory: home, actorId: LOCAL_PERSON_ACTOR_ID,
+      store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId, homeDirectory: home, actorId: LOCAL_PERSON_ACTOR_ID,
       membership: async () => ({ state: 'known', value: { plugins: (await rig.member(true)).plugins, disabled: [] } }),
     }));
     await Promise.race([attached.promise, restoring]);
@@ -569,7 +569,7 @@ test('UPP-21 S-partition-isolation an installed package follows the membership r
   const fixture = await cataloguedFixture(home, 'project'), here = { ...caller, project_id: fixture.projectId };
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: 'user' as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: fixture.projectId, permissions: PLUGIN_INSTALL_PERMISSIONS,
     user_action: { source: 'management' as const, conversation_ref: 'installed:unknown', message_ref: 'installed:unknown' } };
-  const control = async (host: MolisWorkLocalHost) => (await openedByHost(host, fixture.ref)).withProject(fixture.ref, runtime => ensureInstalledPlugins({ store: runtime.store,
+  const control = async (host: MolisWorkLocalHost) => (await openedByHost(host, fixture.ref)).withProject(fixture.ref, runtime => ensureInstalledPlugins({ store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems,
     projectId: fixture.projectId, homeDirectory: home, actions: { registry: host.actionRegistry(fixture.ref), client: { ...host.actionClient(fixture.ref), ...host.syncActionClient(fixture.ref) }, project_id: fixture.projectId } }));
   const listed = (installed: Awaited<ReturnType<typeof control>>) => installed.installations().filter(row => row.pluginId === fixture.release.pluginId).map(row => row.state);
   const generated = async (host: MolisWorkLocalHost) => (await host.actionClient(fixture.ref).discover(here)).filter(view => view.capability_id.startsWith('installedfixture.')).length;
@@ -1024,7 +1024,7 @@ test('a failing installed plugin is recorded with its own reason at startup, not
     const forgedStart = await make('00000000-0000-4000-8000-000000000003', "export default { start() { throw Object.assign(new Error('forged'), "
       + "{ name: 'ActionError', code: 'plugin.executor_failed', kind: 'invalid', text_key: 'workbench.plugin-runtime.error.permission-required' }); } };\n", ['storage:private']);
     store.close(); installs.db.close(); store = new LocalProjectDatabase(databasePath);
-    const installed = await runWithLocale('zh', () => ensureInstalledPlugins({ store, projectId: DEMO_PROJECT_ID, homeDirectory: home }));
+    const installed = await runWithLocale('zh', () => ensureInstalledPlugins({ store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, homeDirectory: home }));
     for (const [pluginId, code, key] of [
       [lacksGrant, 'plugin.grant_denied', 'workbench.plugin-runtime.error.permission-required'],
       [brokenBundle, 'plugin.executor_failed', 'workbench.project-plugin-stages.start-failed'],
@@ -1049,7 +1049,7 @@ test('closing a project releases every owner and closes its database even when o
   let closedReferences = 0;
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", onRuntimeClose: () => { closedReferences++; } });
   try {
-    const { store, installed } = await (await openedByHost(host, fixture.ref)).withProject(fixture.ref, async runtime => ({ store: runtime.store, installed: await ensureInstalledPlugins({ store: runtime.store, projectId: DEMO_PROJECT_ID, homeDirectory: home,
+    const { store, installed } = await (await openedByHost(host, fixture.ref)).withProject(fixture.ref, async runtime => ({ store: runtime.store, installed: await ensureInstalledPlugins({ store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId: DEMO_PROJECT_ID, homeDirectory: home,
       actions: { registry: host.actionRegistry(fixture.ref), client: { ...host.actionClient(fixture.ref), ...host.syncActionClient(fixture.ref) }, project_id: DEMO_PROJECT_ID } }) }));
     assert.equal(installed.installations()[0]?.state, 'running');
     // The process really stops, then the stop reports a failure: the installed plugins are the first release to fail.
@@ -1080,7 +1080,7 @@ for (const choice of ['catalog-failure', 'disable', 'disable-enable'] as const)
         && ++exposures === 2) reexposed.resolve();
       return dispose;
     });
-    const installed = await ensureInstalledPlugins({ store, projectId: DEMO_PROJECT_ID, homeDirectory: home, actions: { registry: service, client: service, project_id: DEMO_PROJECT_ID } });
+    const installed = await ensureInstalledPlugins({ store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, homeDirectory: home, actions: { registry: service, client: service, project_id: DEMO_PROJECT_ID } });
     const pluginPlatform = installed.platformFor(fixture.release.pluginId);
     const upgrade = pluginPlatform.upgrade.bind(pluginPlatform);
     t.mock.method(pluginPlatform, 'upgrade', async (...args: Parameters<typeof upgrade>) => {
@@ -1127,7 +1127,7 @@ test("S-71 SLIM-03 RAC-865 the creator host's uninstall preserves the plugin's i
   }
   const left = () => [...mine, ...neighbour].filter(scope => withConnectorConnections(home, store => store.binding(scope, pluginId, 'feed')) !== null);
   try {
-    const [one, two] = await Promise.all(stores.map((store, index) => ensureInstalledPlugins({ store, projectId: projects[index]!, homeDirectory: home })));
+    const [one, two] = await Promise.all(stores.map((store, index) => ensureInstalledPlugins({ store, ...openProjectVersionStores(store), projectId: projects[index]!, homeDirectory: home })));
     await one.lifecycle('uninstall', fixture.release, { keepData: true });
     assert.deepEqual(left(), [...mine, ...neighbour], 'Decision 70 / SLIM-03: uninstall preserves the plugin slot and record bindings');
     // Batch 109-3: the Home holds one installation, which both libraries see; the uninstall took it, so the second project has none to take.
@@ -1152,7 +1152,7 @@ async function packageInstallFixture() {
     const preview = await client.invoke(person, { capability_id: pluginInstallActions.preview.capability_id }, { bundle }) as { preview_id: string };
     return client.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id }, { preview_id: preview.preview_id, consent: true });
   };
-  const control = async () => (await openedByHost(host, reference)).withProject(reference, runtime => ensureInstalledPlugins({ store: runtime.store, projectId: DEMO_PROJECT_ID, homeDirectory: home,
+  const control = async () => (await openedByHost(host, reference)).withProject(reference, runtime => ensureInstalledPlugins({ store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId: DEMO_PROJECT_ID, homeDirectory: home,
     actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, project_id: DEMO_PROJECT_ID } }));
   await control();
   return { home, reference, ledger, packages, confirm, control,
@@ -1288,7 +1288,7 @@ test('RAC-1151 an exposure failure keeps its own error when the installation cra
       }
       return register(registration);
     });
-    const installed = await ensureInstalledPlugins({ store, projectId: DEMO_PROJECT_ID, homeDirectory: home, actions: { registry: service, client: service, project_id: DEMO_PROJECT_ID } });
+    const installed = await ensureInstalledPlugins({ store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, homeDirectory: home, actions: { registry: service, client: service, project_id: DEMO_PROJECT_ID } });
     const pluginRuntime = installed.platformFor(fixture.release.pluginId).runtime;
     runtime = pluginRuntime;
     await installed.lifecycle('disable', fixture.release);

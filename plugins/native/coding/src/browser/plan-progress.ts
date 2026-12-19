@@ -3,7 +3,7 @@ import { isValidFibonacciStoryPoints } from "../plan-content.js";
 import { stepActorText } from "./step-actor.js";
 import { el } from "./dom.js";
 import type { Amendment, PlanEntry, StepNode } from "./shapes.js";
-import { activeLeafSteps, formatBoardProgressSummary, parseStepProgressPercent, scopeRemoved, settled, skipped, stepOf, stepPointsBadge } from "./taskboard-steps.js";
+import { activeLeafSteps, formatBoardProgressSummary, parseStepProgressPercent, scopeRemoved, settled, skipped, stepOf, stepPointsBadge } from "./plan-steps.js";
 import type { PagePorts, Translate } from "./types.js";
 
 /** The round the progress belongs to, as far as the card reads it. */
@@ -86,7 +86,7 @@ async function amend(ports: ProgressPorts, card: HTMLElement, runId: string, ame
 }
 
 /** One inline form at a time, placed under the step it acts on. */
-function openForm(ports: ProgressPorts, card: HTMLElement, row: HTMLElement, fields: readonly FormField[], submit: (values: string[]) => Promise<void>, label: string) {
+function openForm(ports: ProgressPorts, card: HTMLElement, row: HTMLElement, fields: readonly FormField[], submit: (values: string[], checked: boolean) => Promise<void>, label: string, check?: string) {
   const { lifetime } = ports;
   card.querySelector(".coding-plan-form")?.remove();
   card.dataset.editing = "true";
@@ -100,6 +100,13 @@ function openForm(ports: ProgressPorts, card: HTMLElement, row: HTMLElement, fie
     box.append(input);
     return input;
   });
+  const choice = check === undefined ? undefined : el("input");
+  if (choice) {
+    const line = el("label", "", "coding-plan-form-check");
+    choice.type = "checkbox";
+    line.append(choice, check!);
+    box.append(line);
+  }
   const actions = el("div", "", "coding-plan-form-actions"), cancel = el("button", uiText.text("coding.board.cancel"), "mw-btn mw-btn--ghost"), ok = el("button", label, "mw-btn mw-btn--primary");
   cancel.type = "button";
   ok.type = "submit";
@@ -121,7 +128,7 @@ function openForm(ports: ProgressPorts, card: HTMLElement, row: HTMLElement, fie
     event.preventDefault();
     if (inputs.some((input, idx) => !fields[idx]?.[3] && !input.value.trim())) return;
     ok.disabled = true;
-    void Promise.resolve(submit(inputs.map(input => input.value.trim()))).finally(() => { ok.disabled = false; });
+    void Promise.resolve(submit(inputs.map(input => input.value.trim()), choice?.checked ?? false)).finally(() => { ok.disabled = false; });
   });
   row.after(box);
   inputs[0]?.focus();
@@ -296,7 +303,7 @@ function drawCard(ports: ProgressPorts, card: HTMLElement, run: ProgressRun, ent
     change: amendment => amend(ports, card, run.ref.run_id, amendment),
     // A new step, after a step.
     insert: (row, after, label) => openForm(ports, card, row, [["title", uiText.text("coding.board.insert-title")], ["acceptance", uiText.text("coding.board.insert-acceptance")]],
-      ([title, acceptance]) => amend(ports, card, run.ref.run_id, { kind: "insert", after, title: title ?? "", acceptance: acceptance ?? "" }), label),
+      ([title, acceptance], mine) => amend(ports, card, run.ref.run_id, { kind: "insert", after, title: title ?? "", acceptance: acceptance ?? "", ...(mine ? { mine: true as const } : {}) }), label, uiText.text("coding.board.mine")),
   };
   board.nodes.forEach((node, index) => list.append(stepRow(d, node, index)));
   card.append(list, el("p", editable ? (live ? uiText.text("coding.plan.foot.live") : uiText.text("coding.plan.foot.ended")) : uiText.text("coding.plan.foot.fixed"), "coding-plan-foot"));

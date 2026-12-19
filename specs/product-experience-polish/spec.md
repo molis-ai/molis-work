@@ -64,7 +64,7 @@
      - **紧凑双栏档（`680px ～ 959px`）**：自动收折第三栏与右侧附属信息轨（Risk `300px`、Alchemist `340px`、PPT 右备注 `280px`、首页/简报 `216px` 依据栏下沉或转抽屉），主从左栏收窄至 `220px`，列表行隐去次要元数据列；
      - **窄窗格（`< 680px`）**。可选列表详情组件一次显示一侧。页面负责打开、返回和恢复筛选、滚动位置及焦点。专业页面可折叠次要区域或切换视图，例如 `Plugin Builder` 在 `<760px` 切「对话设计 / 实时预览」。
 2. **主从舞台两档目录宽度与去「纸中套卡／卡套卡」**：
-   - 冻结 `--stage-list-w: 240px`（紧凑 `220px`）与富摘要目录 `--stage-list-wide-w: 280px`（封顶 `300px`，禁用百分比拉肥）；选用该组件时，列表侧使用 `--surface-soft` + `1px solid var(--line)`，右栏独占 `--paper`。
+   - 冻结 `--stage-list-w: 240px`（紧凑 `220px`）与富摘要目录 `--stage-list-wide-w: 280px`（封顶 `300px`，禁用百分比拉肥）；选用该组件时，列表侧与右栏之间不画线，浅色下也不给列表侧换灰底，只靠留白分开；深色下列表侧落在更暗的 `--page`，右栏用 `--paper`（[决定 101](../post-anticorruption-roadmap/reference/decisions.md#decision-101) ⑥；本人 2026-12-18 定平台列表组件照此改，取代原「列表侧 `--surface-soft` + `1px solid var(--line)`」）。
    - 拆除 `Feed` `.mw-detail` 阴影圆角二层白卡壳与多处 3～4 层套盒（生成插件目录行、Todo、Risk、设置子页、逐项审阅栏），以留白与单根分割线建层。
 3. **四档标准居中版心契约（淘汰 12 种野生宽度）**：
    - `--measure-reading: 680px ~ 720px`（Pages 正文、灵光编辑与对话同轴居中、Feed/Inbox 正文、Jelly 笔记、Coding 对话）；

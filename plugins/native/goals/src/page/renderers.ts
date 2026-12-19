@@ -19,7 +19,7 @@ export function createGoalsRenderers<TView extends GoalsPageView>(
   ports: Pick<GoalsPagePorts<TView>, "readText" | "currentLocale" | "renderList" | "renderReference" | "proposalReviewVersion">,
 ) {
   const { readText, currentLocale, renderList } = ports;
-  const { sectionHeading, subsectionHeading, renderFocusSectionDeck } = createFocusSections({ readText, escapeHtml });
+  const { subsectionHeading, renderFocusSectionDeck } = createFocusSections({ readText, escapeHtml });
   const { renderGoalTreeProposalDecision, renderGoalTreeProposalList } = createProposalRenderer({ proposalReviewVersion: ports.proposalReviewVersion, translate: readText, escapeHtml, icon, renderList });
   const { explainWorkState, explainParentCompletion } = createGoalStateExplainer(readText);
   function renderReference(value: string, label = value): string {
@@ -52,7 +52,7 @@ export function createGoalsRenderers<TView extends GoalsPageView>(
   const { renderPolicyEditor } = createPolicyRenderer({ escapeHtml, icon });
 
   return {
-    sectionHeading, renderFocusSectionDeck, renderGoalTreeProposalDecision, renderGoalTreeProposalList, explainWorkState, renderReference,
+    renderFocusSectionDeck, renderGoalTreeProposalDecision, renderGoalTreeProposalList, explainWorkState, renderReference,
     renderStatus, renderVisibleGoalStatus, visibleGoalStatusIcon, sortGoals, goalsTreeRenderer,
     renderGoalMomentum, renderMomentumPlaceholder, renderGoalKanban, renderRelations, renderChildProgress, renderContractCoverage,
     renderPolicyEditor,

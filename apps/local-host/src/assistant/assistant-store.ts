@@ -377,7 +377,8 @@ export class AssistantStore {
     const changed = this.db.prepare("UPDATE assistant_works SET revision=?, updated_at=?, archived=?, body=? WHERE work_id=? AND actor_id=? AND revision=?")
       .run(next.revision, next.updated_at, next.archived ? 1 : 0, JSON.stringify(next), workId, actorId, current.revision).changes;
     if (!changed) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
-    this.#changed(workId, Object.keys(patch).every(key => key === "draft" || key === "question_drafts") ? "draft" : "changed");
+    const keys = Object.keys(patch);
+    this.#changed(workId, keys.length > 0 && keys.every(key => key === "draft" || key === "question_drafts") ? "draft" : "changed");
     return next;
   }
 

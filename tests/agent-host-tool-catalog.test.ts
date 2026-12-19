@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { AGENT_RUNTIME, AGENT_TOOLS, AgentHost, emptyCapabilityMatrix, isAgentTool, RUNTIME_TOOLS_NOT_OFFERED, worksOnBoard } from "@molis-ai/molis-work-service-agent-host";
+import { AGENT_RUNTIME, AGENT_TOOLS, AgentHost, applyRunEvent, emptyCapabilityMatrix, emptyPrologueStreamState, isAgentTool, RUNTIME_TOOLS_NOT_OFFERED, worksOnBoard, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { KIT_TOOL_ORIGINS } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { CONVERSATION_HOST_TOOLS, SKILL_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_ACTIVITY_KINDS, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // CPK-07 (specs/capability-pack/contract-design.md §5): every Agent tool is in one set in the Agent Host, aligned with the vendored SDK's own
@@ -88,4 +88,23 @@ test("the tools that work on the task board are marked once in the set: a round 
   for (const name of board) assert.equal(worksOnBoard([name]), true, name);
   assert.equal(worksOnBoard(["read-file", "find-capabilities", "ask-user", "session-send"]), false, "no board tool, no board text");
   assert.equal(worksOnBoard([]), false);
+});
+
+test("62-4B-1d: every tool in the set declares what sort of step it makes, and a recorded call carries it under either of its names", () => {
+  for (const tool of AGENT_TOOLS) assert.ok((AGENT_ACTIVITY_KINDS as readonly string[]).includes(tool.activity), tool.name);
+  const state = emptyPrologueStreamState();
+  const call = (id: string, name: string) => applyRunEvent(state, { type: "tool-call", call: { id, name, input: {} } } as PrologueEvent, null);
+  assert.ok(AGENT_TOOLS.some(tool => tool.runtime_name && tool.runtime_name !== tool.name), "some tool has a runtime name of its own");
+  for (const tool of AGENT_TOOLS) for (const name of new Set([tool.name, tool.runtime_name ?? tool.name])) {
+    call(`${tool.name}:${name}`, name);
+    assert.equal(state.activity.at(-1)!.activity_kind, tool.activity, name);
+  }
+  // The symbol tool runs under one scoped name per code-intelligence scope; its steps carry that name.
+  const symbols = AGENT_TOOLS.find(tool => tool.name === "find-symbol")!;
+  call("symbol", `${symbols.runtime_name}-project-1`);
+  assert.equal(state.activity.at(-1)!.activity_kind, symbols.activity, "a scoped symbol step has the symbol tool's kind");
+  call("panel", "surface-act");
+  assert.equal(state.activity.at(-1)!.activity_kind, "surface", "the side panel's interface tools are surface steps");
+  call("own", "act__notes_write");
+  assert.equal(state.activity.at(-1)!.activity_kind, undefined, "a tool the set does not list carries no kind and is read by its name");
 });

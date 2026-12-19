@@ -44,25 +44,8 @@ export const CODING_STYLES = `
 .coding-files-tree ul ul { padding-left:14px; }
 .coding-files-tree .mw-dir-row[aria-expanded=true] .mw-dir-row__icon { color:var(--ink); }
 .coding-outline { display:flex; flex-direction:column; gap:1px; min-height:0; overflow:auto; overscroll-behavior:contain; }
-.coding-outline-tree, .coding-outline-children { margin:0; padding:0; list-style:none; }
 .coding-outline .mw-dir__heading { display:flex; align-items:baseline; gap:6px; }
 .coding-outline .mw-dir__heading small { color:var(--faint); font-size:11px; font-weight:400; font-variant-numeric:tabular-nums; }
-/* An outline row: mark, key, title, and who is on it; the depth indents it like the board's rows. */
-.coding-outline-row { display:flex; align-items:center; gap:6px; width:100%; min-height:28px; padding:0 6px 0 calc(6px + var(--board-depth,0) * 14px); border:0; border-radius:6px; background:transparent; color:var(--ink); font:inherit; font-size:12px; line-height:16px; text-align:left; cursor:pointer; }
-.coding-outline-row:hover { background:var(--nav-hover); }
-.coding-outline-row:focus-visible { outline:var(--focus-stroke, 2px solid var(--blue)); outline-offset:-2px; }
-.coding-outline-row > strong { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight: var(--weight-control, 500); }
-.coding-outline-item[style*="--board-depth:0"] > .coding-outline-row > strong { font-weight:600; }
-.coding-outline-row > .coding-board-key { flex:none; min-width:0; }
-.coding-outline-mark { flex:none; display:grid; place-items:center; width:14px; height:14px; color:var(--faint); }
-.coding-outline-mark svg { width:12px; height:12px; }
-.coding-outline-mark[data-tone="done"], .coding-outline-mark[data-tone="accepted"] { color:var(--green); }
-.coding-outline-mark[data-tone="blocked"] { color:var(--red); }
-.coding-outline-mark[data-tone="attention"] { color:var(--amber); }
-.coding-outline-mark[data-tone="progress"] { color:var(--blue); }
-.coding-outline-mark[data-tone="ready"] { color:var(--ink-soft, var(--ink)); }
-.coding-outline-count { flex:none; color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; }
-.coding-outline-row > .coding-board-avatar { width:16px; height:16px; font-size:11px; }
 .coding-goal-face-current { display:grid; gap:4px; padding:8px; border:1px solid var(--line); border-radius:8px; background:var(--paper); font-size:12px; line-height:16px; }
 .coding-goal-face-current strong { font-size:13px; line-height:18px; font-weight: var(--weight-control, 500); color:var(--ink); overflow-wrap:anywhere; }
 .coding-goal-face-current span { color:var(--muted); overflow-wrap:anywhere; }
@@ -70,36 +53,13 @@ export const CODING_STYLES = `
 .coding-goal-face-actions .mw-btn { height:28px; min-height:28px; padding:0 8px; font-size:12px; }
 .coding-goal-face-actions .mw-btn svg { width:14px; height:14px; }
 [data-coding-artifact-directory] .coding-search { padding:0 4px; }
-/* TaskBoard: the Goal list's row grammar — 28px rows, indented by depth, with state, progress, prerequisites and who is working. */
-[data-coding-workbench][data-coding-board-open="true"] :is([data-coding-turns],[data-coding-latest],[data-coding-report-reader]) { display:none !important; }
-.coding-board { flex:1 1 auto; min-height:0; overflow:auto; padding:24px 32px 32px; outline:none; container:coding-board / inline-size; }
-.coding-board-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin:0 0 16px; }
-.coding-board-heading { min-width:0; }
-.coding-board-head h2 { margin:0; font-size:15px; font-weight:500; line-height:22px; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.coding-board-head p { margin:4px 0 0; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
-.coding-board-columns, .coding-board-entry { display:grid; grid-template-columns:minmax(12rem,1fr) 6.75rem 4.75rem 9rem minmax(7.5rem,auto); column-gap:12px; align-items:center; }
-.coding-board-columns { height:24px; padding:0 8px; border-bottom:1px solid var(--line); color:var(--faint); font-size:11px; }
-.coding-board-columns > span:last-child { text-align:right; }
-.coding-board-fold { margin:12px 0 0; }
-.coding-board-fold > summary { display:flex; align-items:center; gap:8px; height:32px; padding:0 8px; border-radius:6px; color:var(--muted); list-style:none; cursor:pointer; }
-.coding-board-fold > summary::-webkit-details-marker, .coding-board-fold > summary::marker { display:none; }
-.coding-board-fold > summary:hover { color:var(--ink); background:var(--nav-hover, color-mix(in srgb, var(--ink) 5%, transparent)); }
-.coding-board-fold > summary strong { font-size:12px; font-weight: var(--weight-control, 500); }
-.coding-board-fold > summary small { font-size:11px; color:var(--faint); font-variant-numeric:tabular-nums; }
-.coding-board-caret, .coding-board-fold-mark { display:grid; place-items:center; width:16px; height:16px; }
-.coding-board-caret svg { width:12px; height:12px; transition:transform 130ms var(--ease-quint); }
-.coding-board-fold:not([open]) > summary .coding-board-caret svg { transform:rotate(-90deg); }
-.coding-board-fold-mark svg { width:14px; height:14px; }
-.coding-board-fold[data-board-group="attention"] .coding-board-fold-mark { color:var(--amber); }
-.coding-board-tree, .coding-board-children { margin:0; padding:0; list-style:none; }
+/* A plan's steps: the Goal list's row grammar — 28px rows, indented by depth, with state, prerequisites and who holds each. */
+.coding-board-entry { display:grid; column-gap:12px; align-items:center; }
+.coding-board-tree { margin:0; padding:0; list-style:none; }
 .coding-board-entry { position:relative; height:28px; padding:0 8px; border-radius:6px; }
 .coding-board-entry:hover, .coding-board-entry:focus-within { background:var(--nav-hover, color-mix(in srgb, var(--ink) 5%, transparent)); }
 .coding-board-lead { display:flex; align-items:center; gap:4px; min-width:0; padding-left:calc(var(--board-depth, 0) * 16px); }
-.coding-board-toggle, .coding-board-guide { flex:none; display:grid; place-items:center; width:16px; height:28px; padding:0; border:0; background:transparent; color:var(--muted); }
-.coding-board-toggle { cursor:pointer; border-radius:4px; }
-.coding-board-toggle svg { width:12px; height:12px; transition:transform 130ms var(--ease-quint); }
-.coding-board-toggle[aria-expanded="false"] svg { transform:rotate(-90deg); }
-.coding-board-toggle:hover { color:var(--ink); }
+.coding-board-guide { flex:none; display:grid; place-items:center; width:16px; height:28px; padding:0; border:0; background:transparent; color:var(--muted); }
 .coding-board-node { display:flex; align-items:center; gap:8px; flex:1; min-width:0; height:28px; padding:0; border:0; background:transparent; color:var(--ink); text-align:left; cursor:pointer; }
 .coding-board-node strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight: var(--weight-control, 500); line-height:18px; }
 .coding-board-node:focus-visible { outline:var(--focus-stroke, 2px solid var(--blue)); outline-offset:2px; border-radius:4px; }
@@ -114,35 +74,14 @@ export const CODING_STYLES = `
 .coding-board-state[data-tone="progress"] { color:var(--blue); }
 .coding-board-state[data-tone="ready"] { color:var(--ink-soft, var(--ink)); }
 .coding-board-state[data-tone="quiet"], .coding-board-state[data-tone="idle"] { color:var(--faint); }
-.coding-board-progress { display:inline-flex; align-items:center; gap:8px; min-width:0; color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.coding-board-progress.is-empty { visibility:hidden; }
-.coding-board-progress > i { flex:none; width:34px; height:2px; overflow:hidden; background:var(--line-strong, var(--line)); }
-.coding-board-progress > i > b { display:block; width:var(--board-progress); height:100%; background:var(--green); }
 .coding-board-deps { position:relative; min-width:0; font-size:11px; color:var(--muted); }
 .coding-board-deps.is-empty { visibility:hidden; }
-.coding-board-deps.is-note { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--faint); }
-.coding-board-deps > summary { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; list-style:none; cursor:pointer; font-variant-numeric:tabular-nums; }
-.coding-board-deps > summary::-webkit-details-marker, .coding-board-deps > summary::marker { display:none; }
-.coding-board-deps.is-ready > summary { color:var(--green); }
-.coding-board-deps.is-waiting > summary { color:var(--amber); }
-.coding-board-deps.is-blocked > summary { color:var(--red); }
-.coding-board-deps > summary:hover { color:var(--ink); }
-.coding-board-dep-list { position:absolute; z-index:5; top:24px; left:-8px; width:min(22rem, 70vw); padding:8px; border:1px solid var(--line); border-radius:8px; background:var(--paper); box-shadow:var(--lift-1); }
-.coding-board-dep { display:grid; grid-template-columns:14px minmax(0,1fr); column-gap:8px; margin:0; padding:4px 8px; border-radius:6px; }
-.coding-board-dep svg { width:12px; height:12px; margin-top:4px; color:var(--muted); }
-.coding-board-dep strong { font-size:12px; font-weight: var(--weight-control, 500); color:var(--ink); overflow-wrap:anywhere; }
-.coding-board-dep em { grid-column:2; font-size:11px; font-style:normal; }
-.coding-board-dep.is-ready em { color:var(--green); } .coding-board-dep.is-waiting em { color:var(--amber); } .coding-board-dep.is-blocked em { color:var(--red); }
 .coding-board-meta { display:inline-flex; align-items:center; justify-content:flex-end; gap:8px; min-width:0; }
 .coding-board-time { min-width:5ch; color:var(--muted); font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11px; font-variant-numeric:tabular-nums; text-align:right; white-space:nowrap; }
 .coding-board-time.is-empty { visibility:hidden; }
-.coding-board-agent { max-width:6.5rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; color:var(--muted); }
 .coding-board-avatar { flex:none; display:grid; place-items:center; width:18px; height:18px; border-radius:50%; font-size:11px; line-height:1; color:var(--ink); background:var(--rail); }
 .coding-board-avatar.is-unknown { background:color-mix(in srgb, var(--muted) 14%, var(--paper)); box-shadow:inset 0 0 0 1px var(--line); }
 .coding-board-avatar svg { width:12px; height:12px; color:var(--muted); }
-.coding-board-avatar.is-person { box-shadow:inset 0 0 0 1px var(--ink); }
-.coding-board-meta[data-owner=none] .coding-board-agent { color:var(--amber); }
-.coding-board-meta[data-owner=person] .coding-board-agent { color:var(--ink); }
 .coding-queued { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 8px; padding:8px 12px; border-radius:var(--radius-item, 8px); background:color-mix(in srgb, var(--amber) 12%, var(--paper)); }
 .coding-queued p { margin:0; font-size:13px; color:var(--ink); }
 .coding-queued-actions, .coding-overlap-actions { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
@@ -150,29 +89,38 @@ export const CODING_STYLES = `
 .coding-overlap-body h2 { margin:0; font-size:15px; }
 .coding-overlap-body ul { margin:0; padding-left:16px; display:grid; gap:8px; font-size:13px; }
 .coding-overlap-body p { margin:0; font-size:12px; color:var(--muted); }
-.coding-board-check { display:inline-flex; align-items:center; gap:4px; flex:none; font-size:12px; color:var(--muted); white-space:nowrap; }
 .coding-board-tools { position:absolute; right:8px; top:2px; display:none; gap:4px; padding:0 4px; border-radius:6px; background:var(--paper); box-shadow:var(--lift-1); }
 .coding-board-tools .mw-btn { width:24px; height:24px; min-height:24px; padding:0; }
 .coding-board-tools svg { width:12px; height:12px; }
 .coding-board-entry:hover .coding-board-tools, .coding-board-entry:focus-within .coding-board-tools { display:inline-flex; }
-.coding-board-form { display:flex; gap:8px; align-items:center; margin:4px 8px 8px calc(var(--board-depth, 0) * 16px + 26px); }
-.coding-board-form .mw-input { flex:1 1 12rem; min-width:0; height:28px; }
-.coding-board-note { margin:16px 8px 0; font-size:11px; color:var(--faint); }
-/* The board sheds columns as its own width shrinks: prerequisites first, then progress; the state and who stay. */
-@container coding-board (max-width: 820px) {
-  .coding-board-columns, .coding-board-entry { grid-template-columns:minmax(10rem,1fr) 6.5rem 4.5rem minmax(8rem,auto); }
-  .coding-board-columns > span:nth-child(4), .coding-board-deps { display:none; }
-}
-@container coding-board (max-width: 620px) {
-  .coding-board-columns, .coding-board-entry { grid-template-columns:minmax(8rem,1fr) 6rem minmax(6rem,auto); }
-  .coding-board-columns > span:nth-child(3), .coding-board-progress { display:none; }
-}
 @media (max-width: 760px) {
-  .coding-board { padding:16px 12px 24px; }
-  .coding-board-columns { display:none; }
   .coding-board-entry { grid-template-columns:minmax(0,1fr) auto auto; height:auto; min-height:32px; row-gap:0; }
-  .coding-board-progress, .coding-board-deps, .coding-board-agent, .coding-board-time { display:none; }
+  .coding-board-deps, .coding-board-time { display:none; }
 }
+/* A record takes the place of the conversation: a subtask's own conversation, a round alone, the plan a round carries out, or the task
+   board where it has no room beside (records.ts). The tabs stand in the conversation's head, where its title was. */
+.coding-records { flex:1 1 auto; min-width:0; }
+[data-coding-workbench][data-coding-tabs] .coding-identity { flex:none; }
+[data-coding-workbench][data-coding-tabs] .coding-identity-copy { display:none; }
+.coding-record-path { flex:none; box-sizing:border-box; width:min(100%,calc(var(--coding-reading) + 48px)); margin:0 auto; padding:8px 24px 0; }
+.coding-record { display:none; flex:1 1 auto; min-height:0; padding:16px 24px 32px; outline:none; }
+.coding-record > * { max-width:var(--coding-reading); margin-inline:auto; }
+.coding-record-child { flex:1 1 auto; min-height:0; }
+/* The tab names the subtask, the path leads back and the bar takes its words: the shared part says only what is its own. */
+.coding-record-child .mw-subtask { border:0; border-radius:0; box-shadow:none; background:none; }
+.coding-record-child :is(.mw-subtask__head,.mw-subtask__parent,.mw-subtask__intro > :is(h3,p)) { display:none; }
+.coding-record-child :is(.mw-subtask__context,.mw-subtask__feedback) { box-sizing:border-box; width:min(100%,calc(var(--coding-reading) + 48px)); margin:0 auto; padding:8px 24px 0; border:0; background:none; }
+.coding-record-child .mw-subtask__thread { padding:16px max(24px,calc((100% - var(--coding-reading)) / 2)) 32px; }
+[data-coding-workbench]:is([data-coding-showing=child],[data-coding-showing=plan],[data-coding-showing=board]) :is([data-coding-turns],[data-coding-latest]) { display:none !important; }
+[data-coding-workbench]:is([data-coding-showing=plan],[data-coding-showing=board]) .coding-record { display:block; }
+[data-coding-workbench][data-coding-showing=child] [data-coding-composer] { display:none; }
+[data-coding-workbench][data-coding-showing=round] [data-coding-turns] > :not([data-record-item]) { display:none; }
+/* What a round carries out and whom it handed work to, each one quiet line that leads to the record. */
+.coding-round-line { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; max-width:var(--coding-reading); margin:0 auto 16px; font-size:12px; line-height:20px; color:var(--muted); }
+.coding-round-line .mw-btn--link { min-width:0; max-width:100%; height:auto; min-height:20px; padding:0; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.coding-tasks-line { max-width:var(--coding-reading); margin:0 auto; }
+[data-coding-showing=board] .coding-tasks-line { display:none; }
+.coding-tasks { box-sizing:border-box; height:100%; overflow:auto; overscroll-behavior:contain; padding:12px 16px 24px 24px; }
 .coding-artifact-row { width:100%; cursor:pointer; }
 [data-coding-artifact-list] .mw-empty { padding:16px 8px; }
 .coding-faces { display:flex; gap:4px; padding:0 4px 8px; }
@@ -207,9 +155,11 @@ export const CODING_STYLES = `
 .coding-workspace svg { width:12px; height:12px; margin-right:4px; }
 /* Tab and return-to-opener must leave room for the floating jump button. */
 .coding-turns { overflow-anchor:none; overscroll-behavior:contain; scroll-padding-block-end:64px; }
-/* A long session keeps dozens of rounds in the page. Rounds out of view skip layout and paint, and remember their last
-   size, so drawing earlier rounds while scrolling does not relayout every round already there. */
-.coding-turns > [data-run] { content-visibility:auto; contain-intrinsic-size:auto 480px; }
+/* A long session keeps dozens of rounds in the page. Rounds out of view skip layout and paint, so drawing earlier rounds while
+   scrolling does not relayout every round already there. A round is skipped once it has ended and its height is known (round-heights.ts); its
+   margins stay inside it either way, so that height is the same skipped or not. */
+.coding-turns > [data-run] { display:flow-root; }
+.coding-turns > [data-run][data-measured]:not([data-live]) { content-visibility:auto; contain-intrinsic-block-size:var(--run-h); }
 /* Earlier rounds of a long session load as the reader scrolls up; the control is also a button for keyboard and screen readers. */
 /* The slash menu opens above the composer; the palette is a centred list. Both keep the keyboard in the field. */
 dialog.coding-palette { position:fixed; inset:12vh auto auto 50%; translate:-50% 0; margin:0; width:min(560px,calc(100vw - 32px)); padding:0; border:1px solid var(--line); border-radius:14px; background:var(--paper); box-shadow: var(--lift-3); }
@@ -261,7 +211,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-coop-mail .coding-coop-line { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
 .coding-coop-mail .coding-coop-line .mw-btn { min-height:24px; height:auto; padding:4px; max-width:100%; white-space:normal; text-align:left; overflow-wrap:anywhere; }
 .coding-coop-mail > li > .mw-btn { justify-self:start; }
-.coding-board-expired { font-size:11px; color:var(--mw-attention, var(--amber, #b7791f)); white-space:nowrap; }
+
 .coding-background-command { font-family:var(--mw-font-mono, ui-monospace, monospace); font-size:12px; overflow-wrap:anywhere; min-width:0; }
 .coding-delegate-outputs { display:grid; gap:4px; border:0; padding:0; margin:0; }
 .coding-earlier { display:block; margin:4px auto 24px; min-height:32px; padding:0 16px; border:1px solid var(--line); border-radius:999px; background:var(--paper); color:var(--muted); font:inherit; font-size:12px; cursor:pointer; }
@@ -475,11 +425,8 @@ ${CODING_FOOTNOTE_STYLES}
 .coding-workspace-chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .coding-head-actions { display:flex; align-items:center; gap:8px; flex:none; }
 /* The main area's view: the conversation, or the session's TaskBoard with the latest graph's progress on its tab. */
-.coding-view-switch { flex:none; padding:2px; }
-.coding-view-switch .mw-toggle { min-height:24px; padding:0 10px; font-size:12px; }
-.coding-view-count { color:var(--muted); font-variant-numeric:tabular-nums; }
-.coding-view-count[hidden] { display:none; }
-.mw-toggle.is-current .coding-view-count { color:var(--ink-soft, var(--ink)); }
+
+
 /* The header's buttons stand as tall as the view switch beside them, in its type size. */
 .coding-head-actions .coding-results-toggle { height:32px; min-height:32px; padding:0 12px; gap:8px; font-size:12px; color:var(--ink); }
 .coding-head-actions .coding-results-toggle svg { width:16px; height:16px; }
@@ -639,43 +586,8 @@ ${CODING_PLAN_PROGRESS_STYLES}
 @container molis-coding (max-width:760px) { .coding-board--compact .coding-board-entry { grid-template-columns:minmax(0,1fr) auto; } .coding-board--compact :is(.coding-board-deps,.coding-board-meta) { display:none; } .coding-board-tools { display:inline-flex; position:static; box-shadow:none; } }
 
 /* Subagents under the step that sent them: one card each, with its own timeline, approvals and conclusion. */
-.coding-children { max-width:var(--coding-reading); margin:-8px auto 24px; display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
 /* A long unwrapped preview must never widen a card past the reading column. */
-.coding-children > * { min-width:0; }
-.coding-child { min-width:0; overflow:hidden; }
-.coding-children-head { display:flex; align-items:center; gap:8px; margin:0; padding-left:4px; font-size:12px; color:var(--muted); }
-.coding-children-compare { all:unset; margin-left:auto; padding:4px 8px; border-radius:999px; font-size:12px; color:var(--muted); cursor:pointer; }
-.coding-children-compare:hover,.coding-children-compare[aria-pressed=true] { background:var(--nav-hover); color:var(--ink); }
-.coding-children-compare:focus-visible { outline:var(--focus-stroke); }
 /* Side by side, the column widens past the reading measure so two agents' work sits next to each other. */
-.coding-children[data-layout=compare] { max-width:min(100%,1200px); grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); align-items:start; }
-.coding-children[data-layout=compare] > .coding-children-head { grid-column:1 / -1; }
-.coding-children[data-layout=compare] .coding-child-result > .coding-turn { max-height:420px; overflow:auto; }
-.coding-child { padding:12px; border:1px solid var(--line); border-radius:12px; background:var(--paper); animation:craft-rise var(--dur-move) var(--ease-quint); }
-.coding-child[data-state=running] { border-color:color-mix(in srgb,var(--blue) 35%,var(--line)); }
-.coding-child-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; }
-.coding-child-mark { display:inline-flex; width:16px; justify-content:center; color:var(--faint); flex:none; }
-.coding-child-mark svg { width:14px; height:14px; }
-.coding-child[data-state=completed] .coding-child-mark { color:var(--green); }
-.coding-child[data-state=failed] .coding-child-mark { color:var(--red); }
-.coding-child-role { font-size:13px; font-weight:600; color:var(--ink); white-space:nowrap; }
-.coding-child-state { font-size:12px; color:var(--muted); }
-.coding-child[data-state=running] .coding-child-state { color:var(--blue); }
-.coding-child-meta { margin-left:auto; font-size:11px; color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.coding-child-task { margin:4px 0 4px 24px; font-size:13px; color:var(--ink-soft,var(--ink)); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.coding-child .coding-child-process { max-width:none; margin:4px 0 0 16px; }
-.coding-child-reviews { margin:8px 0 0 24px; }
-.coding-child-reviews[hidden] { display:none; }
-.coding-child-reviews .agent-review { padding:0; border:0; }
-.coding-child-result { margin:8px 0 0 24px; }
-.coding-child-result > summary { cursor:pointer; font-size:12px; color:var(--muted); width:fit-content; }
-.coding-child-result > .coding-turn { max-width:none; margin:8px 0 0; padding:12px; border-left:2px solid var(--line); font-size:13px; }
-.coding-child-error { margin:8px 0 0 24px; font-size:12px; color:var(--red); }
-.coding-child-changed { margin:8px 0 0 24px; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
-.coding-child-foot { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 0 24px; }
-.coding-child-foot:empty { display:none; }
-.coding-child-foot .mw-btn { height:26px; min-height:26px; padding:0 12px; font-size:12px; border:1px solid var(--line); }
-.coding-child-result > summary { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; width:auto; max-width:100%; }
 
 /* Integration: each child file as a folded diff; a conflict opens a three-way merge a person finishes. */
 /* Reading diffs and finishing a merge needs room: the integration dialog is wide, and nothing in it widens it further. */
@@ -705,7 +617,7 @@ dialog[data-coding-writer-directories-dialog] .mw-form__footer { flex-wrap:wrap;
 .coding-merge-pick > span { flex:1 1 180px; min-width:0; font-size:12px; color:var(--ink); }
 .coding-merge-pick > .mw-btn { min-height:28px; padding:0 12px; font-size:12px; }
 @media (max-width:760px) { .coding-merge-pick > span { flex-basis:100%; } }
-.coding-child-error-code { display:block; margin-top:4px; font:11px/1.5 var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace); color:var(--muted); overflow-wrap:anywhere; }
+
 /* The rules menu (batch12-design §3.7): two file groups, the second saying why nothing was read when nothing was. */
 dialog.mw-dialog--form.coding-rules { width:min(560px,calc(100vw - 32px)); }
 .coding-rules__body { display:grid; gap:12px; min-width:0; }
@@ -718,6 +630,6 @@ dialog.mw-dialog--form.coding-rules { width:min(560px,calc(100vw - 32px)); }
 .coding-rules__error, .coding-rules__note { margin:0; font-size:12px; line-height:1.5; color:var(--red,var(--danger)); }
 .coding-rules__note { color:var(--muted); }
 .coding-env-checklist, .coding-round-materials, .coding-material-recovery { box-sizing:border-box; min-width:0; width:min(100%,var(--coding-reading)); margin:0 auto 10px; overflow-wrap:anywhere; }
-.coding-child-budget { min-width:0; margin:6px 0 0 24px; }
+
 .coding-run-card > .mw-report-card { margin:4px 0 8px; }
 ` + CODING_TIMELINE_STYLES + CODING_POLISH_STYLES;

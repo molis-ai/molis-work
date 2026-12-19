@@ -1,6 +1,6 @@
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentRunView, AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { codingTaskBoardPlans, type CodingStepVerdict } from "./taskboard.js";
+import { codingRoundPlans, type CodingStepVerdict } from "./round-plans.js";
 import { codingText } from "./words.js";
 
 /** Evidence captured when the report is saved, never a live task ledger. */
@@ -11,7 +11,7 @@ export interface CodingReportSteps {
 }
 
 export function codingReportSteps(context: PluginStartContext, sessionId: string, run: AgentRunView): CodingReportSteps | undefined {
-  const entries = codingTaskBoardPlans(context, sessionId, [run]);
+  const entries = codingRoundPlans(context, sessionId, [run]);
   const plan = run.frozen.execution_plan;
   if (!plan && !entries.length) return undefined;
   const unavailable = (reason: string): CodingReportSteps => ({ verdicts: {}, unavailable_reason: reason });

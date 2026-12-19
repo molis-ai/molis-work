@@ -218,8 +218,6 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.subject", method: "GET", path: "/sessions/:sessionId/subject" },
     { route_id: "coding.search-entries", method: "GET", path: "/search/entries" },
     { route_id: "coding.read-runs", method: "GET", path: "/sessions/:sessionId/runs" },
-    { route_id: "coding.taskboard", method: "GET", path: "/sessions/:sessionId/taskboard" },
-    { route_id: "coding.live", method: "GET", path: "/sessions/:sessionId/runs/:runId/live" },
     { route_id: "coding.commit-draft", method: "POST", path: "/sessions/:sessionId/runs/:runId/commit-draft" },
     { route_id: "coding.files", method: "GET", path: "/sessions/:sessionId/files" },
     { route_id: "coding.symbols", method: "GET", path: "/sessions/:sessionId/symbols" },
@@ -261,13 +259,16 @@ export const codingManifest: PluginManifest = {
         ],
       }],
     },
-    style_features: ["composer", "subtask-conversation", "command-and-review", "companion-panels", "settings-document", "input-receipts", "interaction"],
+    record_row: { selector: "[data-coding-session]", id_dataset: "codingSession" },
+    style_features: ["composer", "subtask-conversation", "command-and-review", "companion-panels", "settings-document", "input-receipts", "interaction", "task-board"],
     contributions: [CODING_UI_CONTRIBUTION_ID, CODING_SETTINGS_UI_CONTRIBUTION_ID],
     views: [
       // Session changes arrive as notices (the store tells them, plugin.ts). The page reads again itself each time it is shown; on focus
       // it also takes models, directories and tools changed elsewhere, which send Coding no notice.
       { view_id: "conversation", slot: "stage", title: "Coding", contribution_id: CODING_UI_CONTRIBUTION_ID, accepts_objects: true,
         stage_data: { action: codingStage.capability_id }, refresh: { revalidate_on_focus: true } },
+      // The task board of the conversation in front, in the workbench's right column; the page opens it when work begins (browser/side-board.ts).
+      { view_id: "tasks", slot: "side", context_binding: "focused-object", title: "任务", title_text: { key: "coding.tasks.label" }, contribution_id: CODING_UI_CONTRIBUTION_ID, icon: "list", order: 53 },
       {
         view_id: "directory",
         slot: "navigator",

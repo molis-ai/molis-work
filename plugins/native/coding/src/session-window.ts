@@ -4,6 +4,7 @@ import type { AgentRunUsage, AgentRunView, AgentUsageCoverage } from "@molis-ai/
 import { submittedPlan } from "./plan-content.js";
 import { codingManifest } from "./manifest.js";
 import { roundTask, type CodingRunView } from "./rounds.js";
+import { shownActivity } from "./shown-round.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 /**
@@ -127,22 +128,11 @@ export function codingSessionUsage(usages: readonly AgentRunUsage[], digests?: C
     ...(digests?.calls ? { digests } : {}) };
 }
 
-/** The lines of tool output the timeline shows; the rest is counted, not sent. */
-const SHOWN_LINES: Record<string, number> = { reasoning: 120 };
-const SHOWN_CHARS = 6_000;
-
 /**
  * A run as the conversation draws it: tool output cut to what the timeline shows, with the hidden count kept. The run
  * itself is untouched. Its display fingerprint includes the page language, since skill lines and cards are drawn after this step.
  */
 export function codingRunForDisplay<Run extends AgentRunView>(run: Run, locale?: string): Run & { fingerprint: string } {
-  const activity = run.activity.map(item => {
-    if (!item.output) return item;
-    const all = item.output.replace(/\n$/, "").split("\n"), limit = SHOWN_LINES[item.name] ?? 24;
-    let kept = all.slice(0, limit).join("\n");
-    if (kept.length > SHOWN_CHARS) kept = cutHead(kept, SHOWN_CHARS);
-    return kept.length === item.output.length ? item : { ...item, output: kept, output_hidden_lines: Math.max(0, all.length - limit) };
-  });
-  const shown = { ...run, activity };
+  const shown = { ...run, activity: shownActivity(run.activity) };
   return { ...shown, fingerprint: createHash("sha256").update(JSON.stringify([locale ?? codingManifest.ui.locales!.default, shown])).digest("hex").slice(0, 20) };
 }

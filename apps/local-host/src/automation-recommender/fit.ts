@@ -6,6 +6,7 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { AUTOMATION_FIT } from "../agent-definitions/system-prompts.js";
 import { preparePrompt, promptFingerprint, promptRequest } from "../agent-definitions/instructions.js";
 import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
+import { hostTextOrigin, observeHostTextUsage } from "../host-text-observation.js";
 import { modelRoundLocale } from "../reply-language.js";
 import type { AutomationCandidate } from "./match.js";
 
@@ -86,8 +87,10 @@ export function modelAutomationFit(home: string, generation: () => HostTextGener
     async judge(question, request) {
       const fence = `MATERIALS_${randomUUID().replaceAll("-", "")}`;
       const prompt = preparePrompt(home, { material_notice_offsets: [0], ...AUTOMATION_FIT, data: fencedMaterials(fitMaterials(question), fence) });
+      const onReceipt = observeHostTextUsage(home, hostTextOrigin(), AUTOMATION_FIT.prompt_id);
       const result = await generate(prompt.user, promptRequest(prompt, {
         structured: { name: "automation_fit", schema: FIT_SCHEMA }, maxOutputTokens: "model-window",
+        ...(onReceipt ? { onReceipt } : {}),
         ...(question.projectDocuments.size ? { onContextOverflow: () => {
           const text_materials: AgentOnDemandTextMaterial[] = [];
           const refs = fitMaterials(question, (entry, ref, text) => {

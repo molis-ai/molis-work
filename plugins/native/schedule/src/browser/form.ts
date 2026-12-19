@@ -32,7 +32,7 @@ function hint(page: SchedulePage): number {
 
 /** Asks what is not set up yet and says it in the form, unless a later opening has taken its place. A failed read says nothing. */
 function readHints(page: SchedulePage, opening: number): Promise<void> {
-  return read<Readiness>(page.host, "/readiness").then(ready => { if (opening === page.hinting) showHints(page, ready); }).catch(() => undefined);
+  return read<Readiness>(page.host, "/readiness", undefined, page.scope).then(ready => { if (opening === page.hinting) showHints(page, ready); }).catch(() => undefined);
 }
 
 /** The form for a new task or an edit. */
@@ -108,9 +108,11 @@ async function submit(page: SchedulePage): Promise<void> {
       instructions: String(data.get("instructions") ?? ""),
       time: String(data.get("time") ?? ""),
       notify_important: data.get("notify_important") === "on",
-    }, uiText.text("schedule.error.save"));
-    form.reset();
-    await refreshStage(page, result.task.task_id, "task");
+    }, uiText.text("schedule.error.save"), page.scope);
+    if (await refreshStage(page, result.task.task_id, "task")) {
+      form.reset();
+      page.editingTaskId = "";
+    }
   } catch (error) {
     showFailure(page.errorEl, error, uiText.text("schedule.error.create"), { retry: () => void submit(page), retry_save: () => void submit(page), check_result: () => void refreshStage(page) });
   } finally {
@@ -124,11 +126,11 @@ function leave(page: SchedulePage): void {
 }
 
 export function wireForm(page: SchedulePage): void {
-  const { form, pane, workbench } = page;
+  const { form, pane, workbench } = page, { signal } = page.scope;
   // A model set up meanwhile (another pane or tab) takes its hint away from a new-task form that is open; the answer is numbered like an opening.
-  document.addEventListener("molis-work:model-ready", () => { if (!pane.hidden && !page.editingTaskId) void readHints(page, ++page.hinting); }, { signal: page.scope.signal });
-  workbench.querySelector("[data-schedule-new]")?.addEventListener("click", () => openNew(page));
-  workbench.querySelectorAll("[data-schedule-create-close]").forEach(button => button.addEventListener("click", () => leave(page)));
-  form.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); leave(page); } });
-  form.addEventListener("submit", event => { event.preventDefault(); void submit(page); });
+  document.addEventListener("molis-work:model-ready", () => { if (!pane.hidden && !page.editingTaskId) void readHints(page, ++page.hinting); }, { signal });
+  workbench.querySelector("[data-schedule-new]")?.addEventListener("click", () => openNew(page), { signal });
+  workbench.querySelectorAll("[data-schedule-create-close]").forEach(button => button.addEventListener("click", () => leave(page), { signal }));
+  form.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); leave(page); } }, { signal });
+  form.addEventListener("submit", event => { event.preventDefault(); void submit(page); }, { signal });
 }

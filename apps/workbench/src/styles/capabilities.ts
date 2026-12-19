@@ -39,7 +39,7 @@ export const CAPABILITIES_STYLES = `
   .capability-search { flex: 1; }
   .capability-filters .capability-search input { max-width: none; }
   .capability-browser { display: grid; grid-template-columns: minmax(260px, 36%) minmax(0, 1fr); flex: 1; min-height: 0; }
-  .capability-index { border-right: 1px solid var(--line); overflow: auto; min-width: 0; }
+  .capability-index { overflow: auto; min-width: 0; }
   .capability-count { padding: 0 24px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .capability-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--line); text-decoration: none; color: var(--ink); }
   .capability-row > span:first-child { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
@@ -95,7 +95,6 @@ export const CAPABILITIES_STYLES = `
     .capability-filters label { flex: 1 1 40%; }
     .capability-filters :is(input, select, button) { min-height: 44px; max-width: none; }
     .capability-browser { display: block; overflow: auto; }
-    .capability-index { border: 0; }
     .capability-empty { display: none; }
     .capability-library.has-selection .capability-empty { display: block; }
     .capability-library.has-selection :is(.capability-index, .capability-heading) { display: none; }

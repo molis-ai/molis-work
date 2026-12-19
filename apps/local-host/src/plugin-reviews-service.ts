@@ -16,7 +16,7 @@ import {
   assertPluginReviewHeld, pluginOperationOf, reviewProposalVersion,
   type AgentReviewQueue, type ProloguePluginOperationPort, type ReviewAuthority,
 } from "@molis-ai/molis-work-service-agent-host";
-import { assertCapturedPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, isPluginRaised, platformRefusal, pluginCallSignal, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, isPluginRaised, platformRefusal, pluginCallSignal, pluginInvocationReadOnly, pluginRefusalDoor } from "@molis-ai/molis-work-plugin-runtime";
 import { ownedTextRef, pluginTextOwner, type TextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reviewAuthority } from "./plugin-callers.js";
 import { readWorkbenchRef } from "./ui-error-words.js";
@@ -111,6 +111,8 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
   const { manifest, context, caller, project_id: projectId, home, assertActive } = options;
   const declared = manifest.reviews?.kinds ?? [];
   if (!declared.length) return undefined;
+  const owner = pluginTextOwner(manifest);
+  const refusals = pluginRefusalDoor(owner.prefix, context);
   const kindOf = (kind: unknown): PluginReviewKindDeclaration => {
     const found = typeof kind === "string" ? declared.find(entry => entry.kind === kind) : undefined;
     // A kind another plugin declares, or none declares, is never this installation's to ask for (S-50).
@@ -149,7 +151,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
         if (typeof request.operation_id !== "string" || !OPERATION_ID.test(request.operation_id)) throw invalid("Invalid review operation ID");
         if (typeof request.workspace_id !== "string" || !request.workspace_id) throw invalid("Review requires a workspace ID");
         if (typeof request.proposal_fingerprint !== "string" || !request.proposal_fingerprint || request.proposal_fingerprint.length > 512) throw invalid("Missing or invalid review proposal fingerprint");
-        let document = boundDocument(request.document, declaration, pluginTextOwner(manifest));
+        let document = boundDocument(request.document, declaration, owner);
         if (request.quiet_directories !== undefined && (!Array.isArray(request.quiet_directories) || request.quiet_directories.length > 16
           || request.quiet_directories.some(id => typeof id !== "string" || !id))) throw invalid("Invalid list of idle workspace IDs");
         if (request.quiet_derived !== undefined && (!Array.isArray(request.quiet_derived) || request.quiet_derived.length > 16
@@ -221,8 +223,11 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
         // The plugin's own check. After the approval it is part of the execution: it gets the same execution-bound executor `execute` gets,
         // since no action call of the plugin is running then (reads bind to a call, writes to the review's execution).
         const pluginCheck = async (given: PluginReviewExecution) => {
-          try { await handlers.check(given); }
-          catch (error) { callbackFailure = { cause: error }; throw error; }
+          try { await refusals.guard(async () => { await handlers.check(given); }); }
+          catch (error) {
+            if (preparing) callbackFailure = { cause: error };
+            throw error;
+          }
           assertCallCurrent();
         };
         /** One execution of the approved review: the writing executor bound to it, refused once `close` ran (S-git-plugin-command-scope ⑩). */
@@ -258,6 +263,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
         const reviewDocument = pluginDocumentOf(document);
         const stored = await port.prepare({ project_id: projectId, proposal_fingerprint: fingerprint, operation, document }, {
           authority,
+          isPluginRaised,
           async check() {
             const now = await platformCheck();
             // While the review is being asked the plugin's own command is running: its reads bind to that call, and nothing writes yet.
@@ -283,7 +289,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
                   if (!runtime) throw new ActionError("actions.unavailable", "Runtime unavailable for directory usage checks", { text_key: "common.error.unavailable" });
                   await runtime.assertDirectoriesIdle(now.quiet);
                 }
-                await handlers.execute(run.given);
+                await refusals.guard(async () => { await handlers.execute(run.given); });
               } finally { release(); }
             } finally { await run.close(); }
           },

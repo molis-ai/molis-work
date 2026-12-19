@@ -26,7 +26,7 @@ export function openSent(anchor: HTMLElement, item: ToPublishItem, host: { reado
     if (event.newState !== "closed") return;
     reading.abort();
     menu.remove();
-    anchor.focus({ preventScroll: true });
+    if (!anchor.inert && !anchor.closest("[inert]")) anchor.focus({ preventScroll: true });
   });
 
   let targets: readonly PushTargetView[] = [],

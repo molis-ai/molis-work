@@ -705,15 +705,14 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     const feedPage = await readFeedFrame(await stage(), prefix);
     assert.match(feedPage, new RegExp(`data-feed-task="${registeredBody.source.source_id}"`));
     assert.match(feedPage, new RegExp(`data-feed-task-config="${registeredBody.source.source_id}"`));
-    assert.match(feedPage, new RegExp(`data-feed-source-toggle="${registeredBody.source.source_id}" data-feed-source-enabled="false"`));
+    assert.match(feedPage, new RegExp(`data-source-runtime-action="resume" data-source-id="${registeredBody.source.source_id}"`));
     const realPage = await readFeedFrame(await stage(), prefix, renderSourceWorkbench);
     assert.match(realPage, new RegExp(`data-real-source-id="${registeredBody.source.source_id}"`));
-    assert.match(realPage, /data-source-config-save/);
     assert.match(realPage, /首次拉取后验证 Feed 并记录条件请求/);
-    assert.match(realPage, /data-source-schedule-save/);
     assert.match(realPage, /data-source-runtime-action="pause"/);
+    // 91B-2: the details and the schedule save with one 「保存来源设置」, and the schedule is a frequency said in words.
     assert.match(realPage, new RegExp(`data-source-config-save data-source-id="${registeredBody.source.source_id}"`));
-    assert.match(realPage, new RegExp(`data-source-schedule-save data-source-id="${registeredBody.source.source_id}"`));
+    assert.match(realPage, /<option value="30" selected>每 30 分钟<\/option>/);
     assert.match(realPage, new RegExp(`data-source-runtime-action="resume" data-source-id="${registeredBody.source.source_id}"`));
 
     const github = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: "github-test-token-12345" }));

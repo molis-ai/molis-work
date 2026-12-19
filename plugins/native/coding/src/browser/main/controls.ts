@@ -29,13 +29,15 @@ export async function openMaterials(page: Page) {
  * open select is never closed under the person.
  */
 export function drawComposer(page: Page) {
-  const { readText, q, refs, s } = page, composer = refs.composer;
+  const { readText, q, refs, root, s } = page, composer = refs.composer;
   if (!composer) return;
   const active = Boolean(s.lastRun && !isTerminalOrReconcilingAgentPhase(s.lastRun.phase));
-  composer.hold(unread(page) ? readText("coding.composer.reading-session") : s.sending && !s.composerSending ? readText("coding.composer.busy") : null);
+  // A subtask's tab without its own input yet (being read, or not readable): nothing said then may go to the conversation instead.
+  const subtask = root.dataset.codingShowing === "child";
+  composer.hold(unread(page) ? readText("coding.composer.reading-session") : subtask ? readText("coding.records.subtask-unread") : s.sending && !s.composerSending ? readText("coding.composer.busy") : null);
   composer.setRunning(active);
   const title = s.state.sessions.find(item => item.session_id === s.current)?.title ?? "";
-  const drawn = JSON.stringify([s.current, s.sessionOnShow, title, active, s.lastRun?.phase, s.sending, s.intent, s.intents, refs.composerModels.summary(), s.lastRun?.frozen.instructions?.trusted, s.lastRun?.frozen.instructions?.files.length, counts(page), unread(page), s.workspaceId, s.state.models.length, s.state.workspaces?.length ?? 0, s.recovery, s.checkpointBusy]);
+  const drawn = JSON.stringify([s.current, s.sessionOnShow, s.record, title, active, s.lastRun?.phase, s.sending, s.intent, s.intents, refs.composerModels.summary(), s.lastRun?.frozen.instructions?.trusted, s.lastRun?.frozen.instructions?.files.length, counts(page), unread(page), s.workspaceId, s.state.models.length, s.state.workspaces?.length ?? 0, s.recovery, s.checkpointBusy]);
   if (drawn !== s.composerDrawn) {
     s.composerDrawn = drawn;
     composer.refresh();

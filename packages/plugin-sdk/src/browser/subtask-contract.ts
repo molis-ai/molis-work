@@ -39,6 +39,11 @@ export interface SubtaskConversationOptions {
     update?(view: MwSubtaskConversationView, detail: MwSubtaskDetail): void;
     destroy(): void;
   } | undefined;
+  /**
+   * Whose box takes the words for the subtask. Absent: its own, inside the part. `bar`: the workbench bar's, as a page's own composer does;
+   * the page mounts its composer again once the subtask leaves.
+   */
+  readonly input?: "bar";
   /** The shell owns the existing task card / parent float. This component never touches the conversation in front or its input. */
   onBack(parent: MwSubtaskLink | undefined): void;
   onClose(): void;

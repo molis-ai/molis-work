@@ -133,11 +133,12 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
     assert.equal(activations(), sent + 1, "two presses while the first waits send one request");
     assert.equal(await b.evaluate(`(${pick("更多操作")})?.getAttribute('aria-busy')`), "true", "the control is still busy");
   } finally { await b.command("Fetch.disable", {}, b.sessionId); }
-  await choose("做完了");
+  await choose("标记已处理");
   assert.equal(feed.getInboxEntry(projectId, entry.entry_id).revision, entry.revision);
   await press(one(area + ' [data-framed-control="confirm"]'));
   try {
-    // The file's slow-runner wait: on a loaded CI Mac the page had already shown 已完成 when a 5 s wait ran out.
+    // The file's slow-runner wait: on a loaded CI Mac the page had already shown 已完成 when a 5 s wait ran out. 已完成 is the platform's
+    // presentation word for a handled entry (common.presentation.done), not Inbox's own 「已处理」.
     await b.waitFor(`${one(area)}?.textContent.includes('已完成') && !${one(content)} && !${one(area + ' [data-framed-control="confirm"]')}`, 15_000);
   } catch (cause) {
     const confirmation = [...requests].findLast(([, event]) => event.mode === "confirm");
@@ -177,6 +178,8 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   await b.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("inbox")}"]`);
   const inboxEntry = '[data-inbox-row][data-inbox-entry-key=\"' + attentionEntryKey(entry) + '\"]';
   await inbox.waitFor(`document.querySelector(${JSON.stringify(inboxEntry)})?.dataset.inboxStatus === ${JSON.stringify(status)}`);
+  // A handled or ignored entry is listed under its own view.
+  await inbox.click(`[data-inbox-view=${JSON.stringify(status)}]`);
   await inbox.click(inboxEntry);
   await inbox.click('[data-inbox-detail="' + attentionEntryKey(entry) + '"] [data-inbox-action="open"]');
   await inbox.waitFor(`document.querySelector(${JSON.stringify(inboxEntry)})?.dataset.inboxStatus === "open"`);

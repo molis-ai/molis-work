@@ -103,7 +103,9 @@ export function pageRefresh(context: RefreshContext) {
   const paneInteractionActive = (): boolean => {
     const active = document.activeElement;
     if (active && documentPane.contains(active) && active.closest("[data-live-form], [data-event-form]")) return true;
-    if (documentPane.querySelector("[data-record-menu][open], .goal-more[open], [aria-busy=true]:is([data-live-form], [data-event-form])")) return true;
+    // The open Goal's 「···」 sits in its bar, outside the document it belongs to.
+    if (documentPane.querySelector("[data-record-menu][open], .goal-more[open], [aria-busy=true]:is([data-live-form], [data-event-form])")
+      || workspace.querySelector("[data-goal-bar-end] .goal-more[open]")) return true;
     return [...documentPane.querySelectorAll<HTMLElement>('[data-live-form][data-live-dirty="true"], [data-event-form][data-live-dirty="true"]')]
       .some((form) => form.getClientRects().length > 0 || form.closest<HTMLElement>("[data-goal-node-workspace]")?.hidden);
   };

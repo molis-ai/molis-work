@@ -4,13 +4,13 @@ import { sessionTitle } from "../session-title.js";
 import { mountCodingComposer } from "./composer-mount.js";
 import { showSavedHistory, type SavedHistory } from "../saved-history.js";
 import { SESSION_WINDOW } from "../../session-window-sizes.js";
-import { boardUpdate } from "./board.js";
+import { followBoard } from "./board.js";
 import { jsonComparisonText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { applyConfiguration, refreshState, retitle } from "./configuration.js";
 import { controls } from "./controls.js";
 import { renderDirectory } from "./directory.js";
 import { showReviews } from "./helpers.js";
-import { followLive, renderEarlier } from "./live.js";
+import { followLive, renderEarlier, withLive } from "./live.js";
 import type { Page } from "./page.js";
 import { renderPriority, renderQueued } from "./queued.js";
 import { readCheckpoints, readRecovery } from "./recovery.js";
@@ -133,7 +133,7 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean) 
   s.runtimeSessionId = data.session.runtime_session_id;
   s.queuedInputs = data.session.queued_inputs;
   page.refs.inputReceipts.observe(id, (s.queuedInputs ?? []).map(input => input.key));
-  s.planEntries = [...s.olderPlanEntries, ...(data.taskboard_plans || [])];
+  s.planEntries = [...s.olderPlanEntries, ...(data.round_plans || [])];
   s.subagentGroups = [...s.olderSubagents, ...(data.subagents || [])];
   const loadHistory = async (before: number) => {
     const found = await api<{ saved_history: SavedHistory }>(page, sessionPath(id) + "/runs?history_before=" + before + "&limit=20");
@@ -141,17 +141,18 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean) 
   };
   showSavedHistory(page.turns, data.saved_history, loadHistory);
   if (data.saved_history?.total && !s.allRuns.length) s.follow.release();
+  s.reviewsOf = "";
   renderRuns(page, data.runs, s.allRuns);
   renderEarlier(page);
   s.lastData = data;
   usageMeter.render(data, s.lastRun);
   void cooperationUi.refresh();
-  if (s.lastRun && !isTerminalOrReconcilingAgentPhase(s.lastRun.phase)) void followLive(page, id, s.lastRun.ref.run_id);
+  if (s.lastRun && !isTerminalOrReconcilingAgentPhase(s.lastRun.phase)) followLive(page, data.session, s.lastRun);
   renderQueued(page, id, data.session.queued);
   renderPriority(page, id, data.session.priority === true);
   plans.update(id, data.plan ?? null, s.allRuns, data.plan_revision);
   subagents.update(id, s.subagentGroups);
-  boardUpdate(page, id, data);
+  followBoard(page, data.session);
   stepReports.sync(id);
   if (s.checkpointBusy) {
     s.statusKey = "checkpoint";
@@ -175,40 +176,53 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean) 
   controls(page);
 }
 
+/** How a read of the open session came out: `gone` when asking again would be refused again, or the page has moved on. */
+export type ReadEnd = "read" | "failed" | "gone";
+
 /** A read that failed: the Host's refusal reaches the person, and an item that can no longer be read is announced to the workbench. */
-function failRead(page: Page, id: string, error: unknown) {
-  const { root } = page, { taskboard } = page.refs;
+function failRead(page: Page, id: string, error: unknown): ReadEnd {
+  const { root } = page;
   const refused = error as { name?: string; code?: string; status?: number };
-  if (refused.name === "AbortError") return;
-  if (refused.code === "coding.session_unknown" || refused.status === 403) root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
+  if (refused.name === "AbortError") return "gone";
+  const gone = refused.code === "coding.session_unknown" || refused.status === 403;
+  if (gone) root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
   status(page, { error, steps: { retry: () => { if (page.s.current === id) void readCurrent(page); } } });
-  taskboard.fail(id, error);
+  return gone ? "gone" : "failed";
 }
 
 /**
  * Reads the open session again and draws it; `fresh` is the first read after the session was chosen. Asked while a read is under way,
- * it reads once more after that one, so a change told during it is not lost.
+ * it reads once more after that one, so a change told during it is not lost; whoever asked waits for that last read.
  */
-export async function readCurrent(page: Page, fresh = false) {
+export async function readCurrent(page: Page, fresh = false): Promise<ReadEnd> {
+  const { s } = page;
+  if (!s.current) return "gone";
+  if (s.loading && !fresh) s.readAgain = true;
+  else s.reading = readOpen(page, fresh);
+  return s.reading;
+}
+
+async function readOpen(page: Page, fresh: boolean): Promise<ReadEnd> {
   const { lifetime, s } = page;
-  if (!s.current) return;
-  if (s.loading && !fresh) { s.readAgain = true; return; }
   const id = s.current, ticket = s.generation;
   s.loading = true; s.readAgain = false;
+  let end: ReadEnd = "gone";
   try {
-    const data = await readSession(page, id, ticket, fresh);
-    if (!data) return;
+    const read = await readSession(page, id, ticket, fresh);
+    if (!read) return end;
+    const data = { ...read, runs: withLive(page, read.runs) };
     adoptRuns(page, id, data);
     adoptHeader(page, id, data);
     adoptConfiguration(page, id, data, fresh);
     adoptSelections(page, id, data);
     claimDraft(page, id, data, fresh);
     drawSession(page, id, data, fresh);
+    end = "read";
   } catch (error) {
-    if (!lifetime.alive) return;
-    if (s.current === id && ticket === s.generation) failRead(page, id, error);
+    if (!lifetime.alive) return end;
+    if (s.current === id && ticket === s.generation) end = failRead(page, id, error);
   } finally {
     if (ticket === s.generation) s.loading = false;
   }
-  if (s.readAgain && lifetime.alive && s.current === id && ticket === s.generation) await readCurrent(page);
+  return s.readAgain && lifetime.alive && s.current === id && ticket === s.generation ? readCurrent(page) : end;
 }

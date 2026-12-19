@@ -7,6 +7,8 @@ export const agentErrors = defineErrorCodes("agent", {
   material_too_large: "too_large",
   material_batch_too_large: "too_large",
   material_capacity_full: "too_large",
+  /** A pick the person brought could not be read as the round started: `details.failed_materials` lists each (`AgentUnreadableMaterial`). */
+  material_unreadable: "invalid",
   image_over_runtime_size: "too_large",
   images_over_runtime_total: "too_large",
   answer_invalid: "invalid",

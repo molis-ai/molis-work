@@ -144,6 +144,41 @@ export interface AgentImageMaterial {
   media_type: string;
 }
 
+/**
+ * A piece the person picked for a round in the shared picker (materials-ui-contract §2): its exact reference and the title they saw it
+ * by. Only the reference is read; a title is never the material.
+ */
+export interface AgentPickedMaterial {
+  ref: MaterialRef;
+  title: string;
+}
+
+/** The most pieces one round takes from the person's picks. */
+export const AGENT_PICKED_MATERIALS_MAX = 200;
+/** How many picks travel with their text; the rest go as one on-demand list, each pinned to the revision checked at the start. */
+export const AGENT_INLINE_PICKS_MAX = 30;
+/** One inline pick's text, so its envelope stays under the runtime's 20,000 for a text resource; the rest is read on demand. */
+export const AGENT_PICK_TEXT_CHARS = 12_000;
+/** A pick past the inline ones is only checked: `knowledge.read` reads no less than this. */
+export const AGENT_PICK_HEAD_CHARS = 200;
+
+/** One pick, as the person's page and the Host both name it: the same reference is the same pick. */
+export const agentPickedMaterialKey = (ref: MaterialRef): string => JSON.stringify([ref.subject.kind, ref.subject.id, ref.pin, ref.range ?? null]);
+
+/**
+ * A pick the round could not read, listed in `details.failed_materials` of `agent.material_unreadable`, so the page can name it and let
+ * the person drop or replace it without losing the draft or the other picks. `index` is its place in `AgentStartInput.materials`, `key`
+ * its `agentPickedMaterialKey`. `changed`: a live pick whose file changed after the person picked it. `error_code` is the reader's own.
+ */
+export interface AgentUnreadableMaterial {
+  index: number;
+  key: string;
+  title: string;
+  failure_kind: "not_found" | "forbidden" | "changed" | "unavailable";
+  error_code?: string;
+  version_uuid?: string;
+}
+
 /** Default SDK inline budget including the source header (R8, §9 Q1). Long originals can travel by reference. */
 export const AGENT_TEXT_MATERIAL_CHARS = DEFAULT_ASSISTANT_BUDGETS.untrustedChars;
 /** R8 protocol catalog: maximum size of the round text reader's material identifier. */
@@ -694,6 +729,14 @@ interface AgentStartInputFields extends MaterialNotices {
   /** Refused unless the selected model is marked as taking a reasoning effort. */
   reasoning_effort?: AgentReasoningEffort;
   text_materials?: AgentTextMaterial[];
+  /**
+   * The pieces the person picked for this round, by exact reference, at most `AGENT_PICKED_MATERIALS_MAX`. The Host reads each as the
+   * round starts, under the caller's own authority and never wider (`AgentStartAuthority.materialReaders`), and adds them to
+   * `text_materials`; one it cannot read refuses the round with `agent.material_unreadable` before anything is sent.
+   */
+  materials?: AgentPickedMaterial[];
+  /** Where the read picks go in `text_materials`: before its entry at this index (absent: before all of them). */
+  materials_at?: number;
   /** Images for the model to see in this Run; refused when the selected model is marked as not seeing images. */
   image_materials?: AgentImageMaterial[];
   /**

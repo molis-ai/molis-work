@@ -38,7 +38,6 @@ export * from "./navigation-model.js";
 export { readMolisWorkSnapshot, type MolisWorkSnapshotPorts } from "./snapshot-query.js";
 
 export { GOALS_DOCUMENT_STYLES } from "./document-styles.js";
-export { TRASH_GOAL_STYLES } from "./trash-document-styles.js";
 
 export { GOALS_PRESENTATION_STATES, type GoalsDocumentView, type GoalsInputBinding } from "./document-view.js";
 

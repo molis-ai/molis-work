@@ -39,8 +39,8 @@ export function pageMessages(port: MessagePort, scope: FrameScope, pluginId: str
         ...(target !== undefined ? { target } : {}),
         ...(typeof focus === "boolean" ? { focus } : {}),
       };
-      if (side && parent !== window) parent.postMessage(clean, location.origin);
-      else if (scope.visible) document.dispatchEvent(new CustomEvent("molis:side-open", { detail: clean }));
+      if (side && parent !== window && scope.visible) parent.postMessage(clean, location.origin);
+      else if (!side && scope.visible) document.dispatchEvent(new CustomEvent("molis:side-open", { detail: clean }));
     } else if (!side && message.type === "molis:side-context-result") {
       if (scope.visible) root.dispatchEvent(new CustomEvent("molis:side-context-result", { bubbles: true, detail: message }));
     }

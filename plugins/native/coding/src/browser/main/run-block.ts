@@ -15,13 +15,15 @@ import type { Page } from "./page.js";
 import type { RunView } from "./shapes.js";
 import { planProposalCard } from "../plans.js";
 import { planKey } from "../shapes.js";
+import { subtaskDescription } from "../subtask-words.js";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-/** Where a round's plan graph stands among the rounds that came after it. */
+/** Where a round's plan stands among the rounds that came after it. */
 interface GraphStand {
   readonly entry: Page["s"]["planEntries"][number] | undefined;
-  /** A later round works on the same graph: it shows the card, this one does not. */
+  /** A later round works on the same plan: it names it, this one does not. */
   readonly laterOnSameGraph: boolean;
-  /** The latest plan round keeps its graph open to change when only ended conversation rounds came after it. */
+  /** The latest plan round keeps its plan open to change when only ended conversation rounds came after it. */
   readonly latest: boolean;
 }
 
@@ -101,22 +103,40 @@ function placeBox(block: HTMLElement, ordered: HTMLElement[], attr: string, clas
 
 const PREP = "data-coding-prep", CODE = "data-coding-code-intel-box";
 
-/** The plan sits right under the task it came from, and the subtasks right after the step that sent them. */
+/** One quiet line of the round that leads to a record of it; kept while it says the same. */
+function placeLine(block: HTMLElement, ordered: HTMLElement[], attr: string, at: number, parts: readonly (string | HTMLElement)[], said: string) {
+  let line = block.querySelector<HTMLElement>(`:scope > [${attr}]`);
+  if (!parts.length) { line?.remove(); return; }
+  if (!line) { line = el("p", "", "coding-round-line"); line.setAttribute(attr, ""); }
+  if (line.dataset.said !== said) { line.dataset.said = said; line.replaceChildren(...parts); }
+  ordered.splice(at, 0, line);
+}
+
+/** A control in such a line. */
+function lineLink(label: string, data: Record<string, string>) {
+  const link = el("button", label, "mw-btn mw-btn--link");
+  link.type = "button";
+  Object.assign(link.dataset, data);
+  return link;
+}
+
+/**
+ * The plan a round carries out is named under its task, and the subtasks it handed out after the step that sent them. How far either
+ * has got is on the task board alone; a plan's own version that cannot be read says so here, and the draft never stands in for it.
+ */
 function placeCards(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[], ordered: HTMLElement[], stand: GraphStand) {
-  const { s } = page, { planProgress, subagentCards } = page.refs, last = run === all.at(-1);
+  const { s } = page, last = run === all.at(-1), entry = stand.laterOnSameGraph ? undefined : stand.entry;
   placePrep(page, block, run, ordered, last);
   // Which languages the round could understand sits under its prep: one fold, open only when something is not ready (A4).
   placeBox(block, ordered, CODE, "", buildCodeIntelligenceHtml(run.frozen?.code_intelligence), [PREP]);
-  if (stand.laterOnSameGraph) block.querySelector(":scope > .coding-plan-progress")?.remove();
-  const planCard = stand.laterOnSameGraph ? null : planProgress.render(run, stand.entry, last && !isTerminalOrReconcilingAgentPhase(run.phase), last || stand.latest);
-  if (planCard) {
-    ordered.splice(Math.max(...["user", PREP, CODE].map(name => ordered.findIndex(node => name === "user" ? node.dataset.kind === name : node.hasAttribute(name)))) + 1, 0, planCard);
-  }
-  const children = subagentCards.render(run, s.subagentGroups.find(group => group.run_id === run.ref.run_id));
-  if (children) {
-    const at = ordered.map(node => node.classList.contains("coding-activity") && Boolean(node.querySelector('[data-kind="dispatch-subagent"]'))).lastIndexOf(true);
-    ordered.splice(at >= 0 ? at + 1 : ordered.length, 0, children);
-  }
+  const title = entry?.plan?.content.title ?? "", problem = entry?.error || entry?.board_error || "";
+  const under = Math.max(...["user", PREP, CODE].map(name => ordered.findIndex(node => name === "user" ? node.dataset.kind === name : node.hasAttribute(name)))) + 1;
+  placeLine(block, ordered, "data-coding-round-plan", under, !entry ? [] : problem ? [problem] : [uiText.text("coding.records.plan"), lineLink(title, { codingPlanRecord: run.ref.run_id, title })], problem || title);
+  const group = s.subagentGroups.find(found => found.run_id === run.ref.run_id), children = group?.children ?? [];
+  const sent = ordered.map(node => node.classList.contains("coding-activity") && Boolean(node.querySelector('[data-kind="dispatch-subagent"]'))).lastIndexOf(true);
+  const names = children.map(child => subtaskDescription(child.task).trim().split("\n")[0]!);
+  placeLine(block, ordered, "data-coding-handed", sent >= 0 ? sent + 1 : ordered.length, group?.error ? [group.error]
+    : children.length ? [uiText.text("coding.records.handed"), ...children.map((child, index) => lineLink(names[index]!, { codingChildConversation: child.subagent_id }))] : [], group?.error || JSON.stringify([children.map(child => child.subagent_id), names]));
 }
 
 /** The supplement on its way shows after the round it goes to, until the round's own record has it; after that, the tray of what is still open. */
@@ -145,12 +165,17 @@ function placeReview(page: Page, block: HTMLElement, run: RunView, all: readonly
     inline?.remove();
     return;
   }
+  // Asked again when the round waits on something else, or the session was read again; not for every redraw of the round.
+  const asked = JSON.stringify([run.ref.run_id, run.activity.filter(item => item.state === "started").map(item => item.call_id)]);
+  const known = Boolean(inline) && s.reviewsOf === asked;
+  s.reviewsOf = asked;
   if (!inline) {
     inline = el("div", "", "coding-inline-review");
     inline.dataset.codingInlineReview = "";
   }
   const footer = block.querySelector(":scope > .coding-run-footer");
   if (inline.nextElementSibling !== footer || inline.parentElement !== block) block.insertBefore(inline, footer);
+  if (known) return;
   const signal = s.viewSignal, target = inline;
   void Promise.resolve(showReviews(page, target, [run.ref], s.runtimeSessionId)).then(() => {
     if (!signal?.aborted) offerApproval(page, target);
@@ -168,6 +193,7 @@ function markWriting(run: RunView, all: readonly RunView[], groups: readonly Gro
 /** Draws one round in its block: the entries in their order, then what hangs off them. */
 export function drawRun(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[]) {
   const { s } = page, { renderCards, timeline } = page.refs;
+  block.toggleAttribute("data-live", !isTerminalOrReconcilingAgentPhase(run.phase));
   renderQuestions(page, block, run);
   const groups = groupEntries(run), ordered = entryNodes(page, block, run, all, groups), stand = graphStand(page, run, all);
   placeCards(page, block, run, all, ordered, stand);

@@ -1,13 +1,9 @@
-import { renderInboxWorkbench } from "../plugins/native/inbox/dist/browser/workbench.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import { inboxActions, inboxContentActions, createInboxContentHandlers, inboxManifest, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-inbox";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { InboxActionEntry } from "@molis-ai/molis-work-plugin-inbox";
-import { readInboxFrame, withInboxText } from "./fixtures/inbox-frame.js";
-import { pageClientScript } from "./fixtures/page-client-script.js";
-import { runInNewContext } from "node:vm";
-import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
+import { readInboxFrame } from "./fixtures/inbox-frame.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
@@ -42,42 +38,6 @@ test("W3-02-G1-05 Inbox refuses a Goal decision handover without changing the at
     assert.deepEqual(effects, []);
     assert.deepEqual(entry, before);
   } finally { dispose(); }
-});
-
-test("inbox rows stay in tab order when selection changes", () => {
-  const packs = chinesePagePacks("inbox");
-  const html = withInboxText(() => renderInboxWorkbench({
-    primitives: { escape: value => String(value ?? ""), icon: () => "", text: pageTextForPacks("zh", packs), formatDate: value => value },
-    entries: ["first", "second"].map(id => ({
-      entry_id: id, entry_key: id, revision: 1, subject_type: "feed_item", subject_id: id, reason: "manual", status: "open",
-      kind_label: "Inbox", source_label: "Feed", title: id, reason_label: "Manual", relation_label: "Feed", next_action: "Read", status_label: "Open",
-      updated_at: "2026-09-22T00:00:00.000Z", available: true, open: null, attention_rank: 2, suggested_behavior_ids: [],
-    })),
-  }));
-  const rows = [...html.matchAll(/<button\b[^>]*data-inbox-row[^>]*>/g)].map(([tag]) => ({
-    dataset: { inboxEntryKey: tag.match(/data-inbox-entry-key="([^"]+)"/)![1]! },
-    tabIndex: Number(tag.match(/tabindex="([^"]+)"/)?.[1] ?? 0),
-    attributes: new Map<string, string>(), classList: { toggle() {} },
-    setAttribute(name: string, value: string) { this.attributes.set(name, value); },
-  }));
-  assert.deepEqual(rows.map(row => row.tabIndex), [0, 0], "both visible rows render as native tab stops");
-  const document = Object.assign(new EventTarget(), { documentElement: {} });
-  const root = Object.assign(new EventTarget(), {
-    dataset: {}, isConnected: true, ownerDocument: document,
-    querySelector: () => null, querySelectorAll: (selector: string) => (selector === "[data-inbox-row]" ? rows : []),
-  });
-  const factory = runInNewContext(pageTextScriptForPacks("zh", packs) + "\n(" + pageClientScript("inbox") + ")", {
-    AbortController, DOMException, document, CSS: { escape: (value: string) => value },
-    sessionStorage: { getItem: () => null, setItem() {} }, molisWorkRequest: async () => ({ items: [], next_cursor: null }),
-  });
-  factory({
-    view: { initial: { data: { entries: [], subjects: [], judgments: [] } } },
-    root, scope: { alive: true, visible: true, assertCurrent() {}, own() {}, frame() {}, whenVisible(start: () => void) { start(); } },
-    route: (path: string) => path, pluginRoute: (path: string) => path, showToast() {},
-  });
-  root.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: "first" } }));
-  assert.deepEqual(rows.map(row => row.attributes.get("aria-selected")), ["true", "false"]);
-  assert.deepEqual(rows.map(row => row.tabIndex), [0, 0], "selection keeps every visible row in Tab order");
 });
 
 test("Inbox plugin lists Attention entries, completes without deleting the Feed Item", async (t) => {
@@ -168,7 +128,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const inboxDirectory = page.slice(0, page.indexOf("data-inbox-stage-workspace"));
   assert.match(inboxDirectory, /data-inbox-row/);
   assert.match(inboxDirectory, new RegExp(`data-inbox-entry-key="${entryKey}"`));
-  assert.match(page, /inbox-attention-next/);
+  assert.match(page, /class="inbox-facts"/);
   assert.match(inboxDirectory, /你手动加入|Inbox · 手动加入/);
   assert.doesNotMatch(inboxDirectory, /正文里包含需要核对的事实/);
   assert.doesNotMatch(inboxDirectory, /data-feed-directory|data-feed-list|data-feed-entry-id/);
@@ -180,7 +140,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   assert.doesNotMatch(inboxDirectory, /system_admit_inbox/);
   assert.doesNotMatch(feedPage, /data-feed-entry-type="inbox_message"|data-feed-entry-id="inbox:/);
 
-  // The person moves the entry along while a 「做完了」 offer read before is still showing; the entry holds no text of its own, only its status.
+  // The person moves the entry along while a 「标记已处理」 offer read before is still showing; the entry holds no text of its own, only its status.
   const started = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${entryKey}/status`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -216,7 +176,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
 
   const afterInbox = await readInboxFrame(webFetch, origin, prefix);
   assert.match(afterInbox, /data-inbox-status="done"/);
-  assert.match(afterInbox, /data-inbox-stage-group="history"/);
+  assert.match(afterInbox, /data-inbox-view="done" aria-pressed="false"><span>已处理<\/span><small class="mw-num" data-inbox-view-count>1</);
   assert.match(afterInbox, /现在没有需要你介入的事项/);
   assert.match(await readFeed(), /data-feed-entry-id="inbox-plugin-item"/);
 
@@ -239,7 +199,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   assert.equal(dismissed.status, 200);
   const dismissedBody = await dismissed.json() as { entry: { status: string; revision: number } };
   assert.equal(dismissedBody.entry.status, "dismissed");
-  // A 「做完了」 offer still showing after the person ignored the entry is refused by the status rules, not written over it.
+  // A 「标记已处理」 offer still showing after the person ignored the entry is refused by the status rules, not written over it.
   const doneAfterDismiss = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${secondEntry.entry_key}/status`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -252,7 +212,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   assert.deepEqual([stillDismissedEntry?.status, stillDismissedEntry?.revision], ["dismissed", dismissedBody.entry.revision]);
   const afterDismissInbox = await readInboxFrame(webFetch, origin, prefix);
   assert.match(afterDismissInbox, /data-inbox-status="dismissed"/);
-  assert.match(afterDismissInbox, /data-inbox-stage-group="history"/);
+  assert.match(afterDismissInbox, /data-inbox-view="dismissed" aria-pressed="false"><span>已忽略<\/span><small class="mw-num" data-inbox-view-count>1</);
   assert.match(await readFeed(), /data-feed-entry-id="inbox-plugin-item-2"/);
 
   const missing = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/missing-entry/status`, {

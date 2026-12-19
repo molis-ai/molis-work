@@ -35,7 +35,7 @@ export async function handleSettingsGet(deps: ManagementActionDeps, caller: Acti
   assertPersonCaller(caller);
   const readable = await resolveLiveReadableProjects(deps.env);
   const nowIso = deps.env.now().toISOString();
-  return deps.writer.withDatabaseForAction(db => settingsViewOf(db, readStoredSettings(db), computeEvaluationHoldsSummary(db, nowIso, readable)));
+  return deps.writer.withDatabaseForAction(db => settingsViewOf(db, readStoredSettings(db), readable, computeEvaluationHoldsSummary(db, nowIso, readable)));
 }
 
 export async function handleSettingsSet(
@@ -86,7 +86,7 @@ export async function handleSettingsSet(
 
     deps.writer.setPaused(nextPaused);
 
-    return settingsViewOf(db, readStoredSettings(db), computeEvaluationHoldsSummary(db, nowIso, readable));
+    return settingsViewOf(db, readStoredSettings(db), readable, computeEvaluationHoldsSummary(db, nowIso, readable));
   });
 }
 

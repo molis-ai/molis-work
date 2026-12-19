@@ -376,6 +376,7 @@ test("75-A: only the retained real requests in live partitions, rechecking conse
     put();
     await withObservationSource("trial", put);
   }
+  home.layer.flush();
   projects.pop();
   const scope = { use: "statistics", all_projects: true, since: "2026-12-01T00:00:00Z", until: "2026-12-01T23:59:59Z" } as const;
   await home.service.invoke(person(), observationActions.settingsSet, { uses: { statistics: true, evaluation: false } });
@@ -383,6 +384,9 @@ test("75-A: only the retained real requests in live partitions, rechecking conse
   await assert.rejects(home.summary({ ...scope, project_id: "p2" }), { code: "observation.forbidden" });
   const rows = await home.records(scope);
   const summary = await home.summary({ ...scope, group_by: "project" });
+  assert.equal((await home.summary({ ...scope, include_simulated: true })).totals.model.requests, 3);
+  assert.deepEqual(await home.records({ ...scope, source_classes: ["trial"] }), []);
+  assert.deepEqual((await home.service.invoke(person(), observationActions.settingsGet, {})).statistics_projects, ["p1", "personal"]);
   assert.equal(rows.length, 3);
   assert.deepEqual(summary.groups.map(g => g.key).sort(), ["", "p1", "personal"]);
   assert.equal(summary.totals.model.requests, rows.length);
@@ -394,6 +398,19 @@ test("75-A: only the retained real requests in live partitions, rechecking conse
   await home.service.invoke(person(), observationActions.settingsSet, { uses: { statistics: false } });
   unblock.resolve();
   await assert.rejects(reading, { code: "observation.use_disabled" });
+});
+
+test("75-A: no project list is never permission to count every retained project", async t => {
+  const home = observationHome(t, ["p1"], undefined, { readableProjects: async () => undefined });
+  for (const project_id of ["p1", null]) home.layer.sink("agent").bind({ ...agentOrigin(), project_id }).record({
+    fact: "agent.usage", outcome: "succeeded", work: { run_id: "r" }, detail: { call_id: "c1", input_tokens: 40 },
+  });
+  const view = await home.service.invoke(person(), observationActions.settingsSet, { uses: { statistics: true } });
+  assert.deepEqual(view.statistics_projects, []);
+  const all = { all_projects: true, use: "statistics" } as const;
+  assert.equal((await home.records(all)).length, 1);
+  assert.deepEqual((await home.summary({ ...all, group_by: "project" })).groups.map(row => row.key), [""]);
+  await assert.rejects(home.summary({ use: "statistics", project_id: "p1" }), { code: "observation.forbidden" });
 });
 
 test("75-A: day, model and plugin reconcile across midnight and partial cache reports use matching denominators", async t => {

@@ -110,7 +110,8 @@ export function recordFilters(input: Omit<ObservationQueryInput, "kinds" | "afte
   if (input.source_classes && input.source_classes.length > 0) {
     baseWhere.push(`source_class IN (${input.source_classes.map(() => "?").join(", ")})`);
     baseParams.push(...input.source_classes);
-  } else if (!simulated) {
+  }
+  if (input.use === "statistics" || (!simulated && !input.source_classes?.length)) {
     baseWhere.push(`source_class NOT IN (${SIMULATED_SOURCE_CLASSES.map(() => "?").join(", ")})`);
     baseParams.push(...SIMULATED_SOURCE_CLASSES);
   }
@@ -282,9 +283,9 @@ async function readEvidence(
     });
     return { effectiveUse, rows };
   });
-  for (const projectId of new Set(rows.map(row => row.project_id))) await authorizeRecordProject(deps.env, caller, projectId);
-  if (effectiveUse === "assistant" && rows.some(row => (SIMULATED_SOURCE_CLASSES as readonly string[]).includes(row.source_class))) {
-    throw observationErrors.forbidden("Assistant cannot access simulated evidence", { key: "workbench.observation.error.simulated-evidence" });
+  for (const projectId of new Set(rows.map(row => row.project_id))) await authorizeRecordProject(deps.env, caller, projectId, effectiveUse);
+  if ((effectiveUse === "assistant" || effectiveUse === "statistics") && rows.some(row => (SIMULATED_SOURCE_CLASSES as readonly string[]).includes(row.source_class))) {
+    throw observationErrors.forbidden("This use cannot access simulated evidence", { key: "workbench.observation.error.simulated-evidence" });
   }
 
   const resolve = subjectResolver(deps, caller);

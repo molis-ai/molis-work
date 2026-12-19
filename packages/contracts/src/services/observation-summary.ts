@@ -53,7 +53,7 @@ const { kinds: _kinds, after_seq: _afterSeq, limit: _limit, resolve_subjects: _r
 
 /**
  * The same filters as `observation.records.query`, over every record they match. Trials, replays, demonstrations and self-checks are left out
- * for every use unless `include_simulated`, `source_classes` or `replay_id` asks for them, so they never mix into real work unasked.
+ * for statistics. Other uses can ask for them with `include_simulated`, `source_classes` or `replay_id`.
  */
 export interface ObservationSummaryInput extends Omit<ObservationQueryInput, "kinds" | "after_seq" | "limit" | "resolve_subjects"> {
   readonly group_by?: ObservationSummaryGroupBy;
@@ -144,7 +144,7 @@ export interface ObservationModelSummary {
   /**
    * What the prompt cache saved, at each model's price in the settings now: cache reads at the input price less the cache-read price, less
    * what cache writes cost above the input price (75-A). Only tokens a provider reported or the Runtime estimated count. `unpriced` is the
-   * requests that read or wrote the cache on a model with no single price, so their saving is not known.
+   * requests with cache activity but no single price or incomplete usage at a different tier, so their saving is not known.
    */
   readonly cache_saving: { readonly by_currency: readonly { readonly currency: string; readonly amount: number; readonly requests: number }[]; readonly unpriced: number };
   readonly duration_ms: ObservationKnownSum;

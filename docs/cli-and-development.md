@@ -225,7 +225,7 @@ pnpm --filter @molis-ai/molis-work-integration-catalog typecheck
 - 每个非字体资源受 `maxSingleAssetBytes` 约束，每个插件包受 `maxPluginAssetBytes` 约束；未在预算表中归类的资源路径会直接失败，确保无遗漏。
 - 路由预算内的正常开发改动无需提交任何逐字节许可文件；相对 `merge-base`，工具会报出比 `page-asset-budgets.json` 预算上限大的路由；调高上限在 PR 里写明原因、评审时看，不用先问用户。`--report [--json]` 只测量当前构建并显示逐文件字节和 gzip。
 
-路由从 Host 的 `web-assets.ts`、插件登记与 `dist/web/pty-client.js` 中发现，具体读取范围和局限见 [`scripts/gates/page-assets-measure.mjs`](../scripts/gates/page-assets-measure.mjs)。
+路由从 Host 的 `web-assets.ts`、平台自己的框页（创作台）登记与 `dist/web/pty-client.js` 中发现；插件页面的脚本与样式从构建展开的预装标准包读（`apps/local-host/dist/preinstalled-plugins/<UUID>/<摘要>/` 里的 `client.mjs`、`client.css`，129-6 ④a），在预算表里仍按每个插件一份脚本、一份样式记作 `/assets/molis-work-plugins/<UUID>.js`、`.css`（页面实际从包的带钥匙地址 `/plugins/<UUID>/client.mjs`、`client.css` 取）。具体读取范围和局限见 [`scripts/gates/page-assets-measure.mjs`](../scripts/gates/page-assets-measure.mjs)。
 
 ### 首屏字节
 

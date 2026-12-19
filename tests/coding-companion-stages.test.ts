@@ -17,8 +17,9 @@ import {
   openProjectVersionStores,
   projectPluginPlatform,
   projectPluginPlatforms,
+  readRuntimeStageData,
   releaseProjectPlugins,
-  renderProjectRuntimeStages,
+  renderPartitionPluginStages,
   seedDemoBoard,
 } from "@molis-ai/molis-work-app-local-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -99,9 +100,14 @@ async function openedCoding(html: readonly string[], store: LocalProjectDatabase
 }
 
 const stageOf = (html: readonly string[], surface: string) => html.find(item => item.includes(`data-work-surface="${surface}"`)) ?? "";
+/** The stages the project page draws, the one way for every plugin (129-6 ④a): each shown plugin's, framed from its package. */
+async function stagesFor(state: State, store: LocalProjectDatabase, shown: readonly string[]) {
+  const prepared = await readRuntimeStageData(state, shown, () => assert.fail("a page with no route owner reads no stage data"));
+  return renderPartitionPluginStages(state, store, prepared.entries, { views: prepared.views, drawn: [] });
+}
 test("RAC-433 C-10 Coding's stage draws only its own isolated page and never splices another plugin's HTML into its frame", async () => {
   await withProject(async (store, state) => {
-    const { html, surfaces, unavailable } = renderProjectRuntimeStages(state, store, { shown: SHOWN, drawn: [] });
+    const { html, surfaces, unavailable } = await stagesFor(state, store, SHOWN);
     assert.deepEqual(unavailable, []);
     assert.equal(new Set(surfaces.map(item => item.contribution_id)).size, 3, "one stage for each of the three plugins");
     const coding = await openedCoding(html, store, state);
@@ -115,7 +121,7 @@ test("RAC-433 C-10 Coding's stage draws only its own isolated page and never spl
 });
 
 // The two 129-2 browser tests exercise the mounted controls, words, and companion hooks inside each real frame.
-test("RAC-434 Git and Diff each get an isolated, deferred browser module, including Diff without Git", async () => {
+test("RAC-434 Git and Diff each get an isolated, deferred page framed from its own package, including Diff without Git", async () => {
   await withProject(async (store, state) => {
     const moduleOf = (html: readonly string[], name: string) => {
       const surface = builtinPluginUuid(name), stage = stageOf(html, surface);
@@ -125,16 +131,18 @@ test("RAC-434 Git and Diff each get an isolated, deferred browser module, includ
       assert.doesNotMatch(stage, /data-plugin-document|data-platform-content|data-coding-companion|data-git-browser/);
       const source = /<script type="application\/json" data-plugin-initial>([\s\S]*?)<\/script>/u.exec(stage);
       assert.ok(source);
-      assert.equal(JSON.parse(source[1]!).module, true);
+      // Its page code is its package's, named by the page the Host hands out for its own installation (129-6 ④a), not a workbench bundle.
+      assert.equal(JSON.parse(source[1]!).module, undefined);
+      assert.ok(stage.includes(`data-installed-plugin="${surface}" data-plugin-page-source="/plugins/${surface}?frame=workbench&amp;installation=`));
       const client = /data-plugin-client="([^"]+)"/u.exec(stage);
       assert.ok(client);
       return client[1];
     };
-    const { html } = renderProjectRuntimeStages(state, store, { shown: SHOWN, drawn: [] });
+    const { html } = await stagesFor(state, store, SHOWN);
     const git = moduleOf(html, "git"), diff = moduleOf(html, "diff");
     assert.notEqual(git, diff);
     const shown = ["coding", "diff"].map(builtinPluginUuid);
-    const without = renderProjectRuntimeStages(state, store, { shown, drawn: [] }).html;
+    const without = (await stagesFor(state, store, shown)).html;
     assert.equal(moduleOf(without, "diff"), diff);
     assert.equal(stageOf(without, builtinPluginUuid("git")), "", "a plugin the project does not show draws no stage");
   });
@@ -143,7 +151,7 @@ test("RAC-434 Git and Diff each get an isolated, deferred browser module, includ
 test("RAC-435 an embedded plugin that is not running leaves its place in Coding's page empty; the page and the other embedded plugins still draw", async () => {
   await withProject(async (store, state) => {
     const stopped = withContribution(state, (pluginId, real) => pluginId === "920e5488-c8d1-41dc-a336-5bcfd3581a69" ? undefined : real);
-    const { html } = renderProjectRuntimeStages(stopped, store, { shown: SHOWN, drawn: [] });
+    const { html } = await stagesFor(stopped, store, SHOWN);
     const coding = await openedCoding(html, store, stopped);
     assert.match(coding, /data-coding-files-face/, "Coding's own files face still draws");
     assert.doesNotMatch(coding, /data-git-browser|data-git-results/, "Git's places are empty");
@@ -157,7 +165,7 @@ test("RAC-436 an embedded surface that fails leaves its place empty and the page
       if (pluginId !== "920e5488-c8d1-41dc-a336-5bcfd3581a69" || !contribution) return real;
       return { ...contribution, views: (contribution.views ?? []).map(view => ({ descriptor: { ...view.descriptor, surfaces: [] } })) };
     });
-    const { html, unavailable } = renderProjectRuntimeStages(failing, store, { shown: SHOWN, drawn: [] });
+    const { html, unavailable } = await stagesFor(failing, store, SHOWN);
     const coding = await openedCoding(html, store, failing);
     assert.doesNotMatch(coding, /data-git-browser|data-git-results/, "Git's places are empty");
     assert.match(coding, /data-coding-files-face/, "Coding's own files face still draws");
@@ -169,7 +177,7 @@ test("RAC-436 an embedded surface that fails leaves its place empty and the page
 test("RAC-437 a companion whose page is not there gets the unavailable shell with the reason, not a stage the Host made up", async () => {
   await withProject(async (store, state) => {
     const missing = withContribution(state, (pluginId, real) => pluginId === "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb" ? undefined : real);
-    const { html, unavailable, surfaces } = renderProjectRuntimeStages(missing, store, { shown: SHOWN, drawn: [] });
+    const { html, unavailable, surfaces } = await stagesFor(missing, store, SHOWN);
     assert.equal(stageOf(html, builtinPluginUuid("diff")), "");
     assert.deepEqual(unavailable.map(stage => stage.surface), [builtinPluginUuid("diff")]);
     assert.ok(unavailable[0]!.reason.length > 0);
@@ -265,8 +273,10 @@ test("RAC-2682 the actual route owner alone supplies metadata. An unavailable ma
           get render(): never { reads++; throw new Error("renderer accessed"); },
         })) };
       });
-      const result = renderProjectRuntimeStages(wrapped, store, {
-        shown: SHOWN, drawn: [], page_owner: owner, stage_data: {
+      // Each shown plugin's stage as its running instance declares it, placed the one way (129-6 ④a); the stage reads are given, not made.
+      const entries = SHOWN.map(id => ({ manifest: projectPluginPlatform(wrapped, id)!.supervisor.manifest(id)! }));
+      const result = renderPartitionPluginStages(wrapped, store, entries, {
+        drawn: [], page_owner: owner, stage_data: {
           [owner]: { presentation: { title: "Actual owner" } },
           [git]: { presentation: { title: "Foreign" } },
         },

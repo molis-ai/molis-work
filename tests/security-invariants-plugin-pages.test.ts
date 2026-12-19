@@ -10,7 +10,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createHostPermissions, hostEnabledPlugins, pluginPageRequest, pluginPagesFor, projectDeletedHooksFor, WebSessions, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
+import { codeClientKey, codeStyleKey, createHostPermissions, hostEnabledPlugins, pluginPageRequest, pluginPagesFor, projectDeletedHooksFor, WebSessions, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
+import { createHash } from "node:crypto";
 import { deferred, homeProbe, pageIssuer, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { partitionProbe, servePartition } from "./fixtures/partition-plugin-fixture-b.js";
@@ -1043,7 +1044,7 @@ test("SEC: C-10 a plugin frame loads only its own page code: another plugin's cl
     format: "iife", globalName: "FrameDocument", platform: "browser", target: "es2022" }).outputFiles[0]!.text;
   const context = vm.createContext({ URL, encodeURIComponent });
   vm.runInContext(source, context);
-  const framePolicy = (context as { FrameDocument: { framePolicy(origin: string, pack: { bundle: string; assets: string[] }, module?: string): string } }).FrameDocument.framePolicy;
+  const framePolicy = (context as { FrameDocument: { framePolicy(origin: string, pack: { bundle: string; assets: string[]; static?: boolean }, module?: string, style?: string): string } }).FrameDocument.framePolicy;
   const origin = "http://127.0.0.1:4207", A = "7a1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", B = "1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b";
   const directives = (policy: string) => new Map(policy.split(";").map(part => part.trim().split(/\s+/u)).map(([name, ...values]) => [name!, values]));
   const page = directives(framePolicy(origin, { bundle: "installed-plugin", assets: [] }, `${origin}/projects/p1/plugins/${A}/client.mjs?v=abc&k=def`));
@@ -1059,6 +1060,61 @@ test("SEC: C-10 a plugin frame loads only its own page code: another plugin's cl
   assert.deepEqual(page.get("form-action"), ["'none'"]);
   const bundle = directives(framePolicy(origin, { bundle: builtinPluginUuid("cognia"), assets: [] }));
   assert.deepEqual(bundle.get("script-src")!.filter(value => value.includes("/molis-work-plugins/")), [`${origin}/assets/molis-work-plugins/${builtinPluginUuid("cognia")}.js`], "a registered bundle names only its own file");
+  // C-04 (129-6 ④a): a package's own stylesheet is let in at its exact path beside the Host's assets, and what a sheet loads (`url()`,
+  // `@import`, `@font-face`) is held to the same lists: images and fonts only from the Host's assets, sheets only those two; no other origin.
+  const sheet = `${origin}/projects/p1/plugins/${A}/client.css`;
+  const styled = directives(framePolicy(origin, { bundle: "installed-plugin", assets: [] }, `${origin}/projects/p1/plugins/${A}/client.mjs?v=abc&k=def`, sheet + "?v=ghi&k=jkl"));
+  assert.deepEqual(styled.get("style-src"), ["'unsafe-inline'", `${origin}/assets/`, sheet], "its own sheet, at its exact path");
+  assert.deepEqual(styled.get("img-src"), ["data:", "blob:", `${origin}/assets/`], "a sheet's url() loads images only from the Host's assets");
+  assert.deepEqual(styled.get("font-src"), [`${origin}/assets/`], "and fonts only from the Host's assets");
+  assert.deepEqual(styled.get("connect-src"), ["'none'"]);
+  assert.deepEqual(styled.get("default-src"), ["'none'"]);
+  assert.deepEqual(page.get("style-src"), ["'unsafe-inline'", `${origin}/assets/`], "a page with no sheet of its own lets in none");
+  assert.deepEqual(directives(framePolicy(origin, { bundle: "installed-plugin", assets: [], static: true }, undefined, sheet)).get("style-src"),
+    ["'unsafe-inline'", `${origin}/assets/`], "a static frame links no package file");
+});
+
+// C-01 (129-6 ④a): a package's stylesheet is served as its page code is, preinstalled or installed by the person alike: only at the address its
+// page names (this Host's key for the file and its hash), only to its own frame's CORS style load (`Origin: null`), as a sheet nothing may sniff.
+test("SEC: C-01 a package's client.css answers only its frame's keyed style load; a wrong key, version or Origin, or the script's key, is 404", { timeout: 60_000 }, async t => {
+  const { project, origin } = await serveHomeRuntime(t);
+  const cognia = builtinPluginUuid("cognia"), other = builtinPluginUuid("pages");
+  const one = await project("Package stylesheet", [cognia]);
+  const shell = await fetch(`${origin}/projects/${one.project_id}/`);
+  const html = await shell.text();
+  const stage = html.split(`data-work-surface="${cognia}"`)[1]?.split("</section>")[0] ?? "";
+  const source = /data-plugin-page-source="([^"]+)"/u.exec(stage)?.[1]?.replaceAll("&amp;", "&");
+  assert.ok(source, "a preinstalled plugin's stage is framed from its package");
+  const session = /name="molis-work-page-session" content="([^"]+)"/u.exec(html)?.[1];
+  const cookie = shell.headers.getSetCookie().find(row => row.startsWith("molis-work-web-"))?.split(";")[0];
+  const projection = await fetch(origin + source, { headers: { accept: "application/json", ...(cookie ? { cookie } : {}), ...(session ? { "x-molis-work-page-session": session } : {}) } });
+  assert.equal(projection.status, 200);
+  const { page } = await projection.json() as { page: { client: string; style: string } };
+  const address = new URL(page.style, origin), client = new URL(page.client, origin);
+  assert.equal(address.pathname, `/projects/${one.project_id}/plugins/${cognia}/client.css`);
+  const sha = address.searchParams.get("v")!;
+  assert.equal(address.searchParams.get("k"), codeStyleKey(cognia, sha), "the key is this Host's for the sheet's hash");
+  const frame = { origin: "null", "sec-fetch-dest": "style" };
+  const load = (url: URL | string, headers: Record<string, string> = frame) => fetch(new URL(url, origin), { headers });
+  const served = await load(address);
+  assert.equal(served.status, 200);
+  assert.match(served.headers.get("content-type") ?? "", /^text\/css; charset=utf-8$/u);
+  assert.equal(served.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(served.headers.get("access-control-allow-origin"), "null");
+  assert.equal(createHash("sha256").update(Buffer.from(await served.arrayBuffer())).digest("hex"), sha, "the bytes its installation recorded");
+  const keyed = (key: string, version = sha) => { const url = new URL(address); url.searchParams.set("v", version); url.searchParams.set("k", key); return url; };
+  for (const [refused, url, headers] of [
+    ["no key", (() => { const url = new URL(address); url.searchParams.delete("k"); return url; })(), frame],
+    ["a guessed key", keyed("0".repeat(64)), frame],
+    ["the script's key for the same hash", keyed(codeClientKey(cognia, sha)), frame],
+    ["another plugin's key", keyed(codeStyleKey(other, sha)), frame],
+    ["another version", keyed(codeStyleKey(cognia, "0".repeat(64)), "0".repeat(64)), frame],
+    ["the workbench's own origin", address, { origin, "sec-fetch-dest": "style" }],
+    ["another site", address, { origin: "https://example.invalid", "sec-fetch-dest": "style" }],
+    ["no Origin", address, { "sec-fetch-dest": "style" }],
+    ["a script load", address, { origin: "null", "sec-fetch-dest": "script" }],
+    ["the sheet's key at the script's address", new URL(client.pathname + address.search, origin), { origin: "null", "sec-fetch-dest": "script" }],
+  ] as const) assert.equal((await load(url, headers as Record<string, string>)).status, 404, refused);
 });
 
 test("X1-01 C-01/C-10 shell events require same-origin Home authority and reject plugin pages", async t => {

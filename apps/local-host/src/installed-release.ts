@@ -7,7 +7,7 @@ import type { PluginAgentBody, PluginInstanceRecord, PluginManifest } from '@mol
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import { UNINSTALL_PENDING, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import type { ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
-import { isPreinstalledRecord, preinstalledPackageOf } from './preinstalled-packages.js';
+import { preinstalledPackageOf } from './preinstalled-packages.js';
 
 /** Trusted Host completion inside the existing install/upgrade compensation window. */
 export interface InstalledPackageControl {
@@ -31,8 +31,8 @@ export interface InstalledRelease {
   readonly publishedAt: string;
   readonly packaged: {
     readonly manifest: PluginManifest;
-    /** A code package's files as kept (`PLUGIN_PACKAGE_FILES`): it runs in the ExtensionHost, its page from `client.mjs`. */
-    readonly code?: { readonly entrySha256: string; readonly clientSha256?: string };
+    /** A code package's files as kept (`PLUGIN_PACKAGE_FILES`): it runs in the ExtensionHost, its page from `client.mjs`, styled by `client.css`. */
+    readonly code?: { readonly entrySha256: string; readonly clientSha256?: string; readonly styleSha256?: string };
     readonly agentBodies?: readonly PluginAgentBody[];
     /** A code package's own `agent.skills` bodies (`skills/<id>/SKILL.md`), read with its Manifest before the install. */
     readonly agentSkillBodies?: readonly PluginAgentBody[];
@@ -53,15 +53,6 @@ type InstalledEdition = Pick<PluginInstanceRecord, 'install_id' | 'installation_
  */
 export const hasPackage = (record: { readonly package_digest?: string } | null | undefined): record is { readonly package_digest: string } =>
   typeof record?.package_digest === 'string' && record.package_digest.length > 0;
-
-/**
- * Whether an installation's package is kept in the Home (`plugin-packages/<uuid>/<digest>/`): it has a package that is not one the release
- * preinstalls (129-6 ②); a withdrawn one (its package no longer listed) answers yes. Only ④a's page paths still use it (the installed page,
- * its `client.mjs`, the project home's cards, settings pages and stage owners), until every page comes from its package; nothing else may.
- */
-export function hasStoredPackage(record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest'> | null | undefined): record is Pick<PluginInstanceRecord, 'plugin_id' | 'manifest_digest'> & { readonly package_digest: string } {
-  return hasPackage(record) && !isPreinstalledRecord(record);
-}
 
 /**
  * Whether `plugins.package.export` can hand an installation's package out (capability-pack §4.9), the one rule its flag in the kit and the

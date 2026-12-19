@@ -27,7 +27,7 @@ import { captureWebSessionAuthority, shellPageRead } from "./web-sessions.js";
 import { directoryWordResolver } from "./ui-text-provider.js";
 import type { InstalledPluginHostOptions } from "./installed-plugin-host.js";
 import { ensureProjectInstalledPlugins } from "./project-plugin-ports.js";
-import { hasStoredPackage, type InstalledRelease } from "./installed-release.js";
+import { hasPackage, type InstalledRelease } from "./installed-release.js";
 import { installedRepairStage, installedWithdrawnStage } from "./installed-stage-section.js";
 import { installedPluginManifest } from "./plugin-installation-directory.js";
 import { assertStageInstallation, FRAME_PARAM, FRAME_VALUE, installedStageIdentity, installedStageReleaseMatches, requestedStageInstallation } from "./installed-stage-identity.js";
@@ -122,8 +122,8 @@ export async function handleProjectPluginHttp(request: IncomingMessage, response
 }
 
 /**
- * A project's stored code packages as pages: each page frames the package's own `client.mjs`; its actions run in the
- * ExtensionHost and are reached through the action directory like any other plugin's.
+ * A project's code packages as pages, preinstalled or installed by the person alike: each page frames the package's own `client.mjs`,
+ * styled by its own `client.css`; its actions run in the ExtensionHost and are reached through the action directory like any other plugin's.
  */
 export interface InstalledPluginHttpOptions extends Omit<InstalledPluginHostOptions, "homeDirectory"> {
   /** Without a Home there is nothing installed: the stages are none and a page is refused. */
@@ -141,14 +141,22 @@ interface InstalledPluginEntry {
 /** This Host's secret for the addresses of page code: drawn once per Host process, never written down or sent anywhere. */
 const CLIENT_ADDRESS_SECRET = randomBytes(32);
 
+/** A package's page files, each served at its own keyed address: the page's script and its stylesheet. */
+type PageFile = typeof PLUGIN_PACKAGE_FILES.client | typeof PLUGIN_PACKAGE_FILES.style;
+
 /**
- * The key in the address of a plugin's page code, made from this Host's own secret: only the workbench's own page read hands it out, so
- * another site, even from a sandboxed frame of its own (`Origin: null` too), cannot name the address, read the file, or learn that the
- * plugin is installed, however public the package's hash is (C-01).
+ * The key in the address of one of a plugin's page files, made from this Host's own secret and the file's name: only the workbench's own
+ * page read hands it out, so another site, even from a sandboxed frame of its own (`Origin: null` too), cannot name the address, read the
+ * file, or learn that the plugin is installed, however public the package's hash is; a script's key never opens its stylesheet (C-01).
  */
-export function codeClientKey(pluginId: string, sha256: string): string {
-  return createHmac("sha256", CLIENT_ADDRESS_SECRET).update("client.mjs\0" + pluginId + "\0" + sha256).digest("hex");
+function codeFileKey(file: PageFile, pluginId: string, sha256: string): string {
+  return createHmac("sha256", CLIENT_ADDRESS_SECRET).update(file + "\0" + pluginId + "\0" + sha256).digest("hex");
 }
+
+/** The key in the address of a plugin's page code (`client.mjs`). */
+export const codeClientKey = (pluginId: string, sha256: string): string => codeFileKey(PLUGIN_PACKAGE_FILES.client, pluginId, sha256);
+/** The key in the address of a plugin's page stylesheet (`client.css`). */
+export const codeStyleKey = (pluginId: string, sha256: string): string => codeFileKey(PLUGIN_PACKAGE_FILES.style, pluginId, sha256);
 
 /**
  * Whether a request for a code package's `client.mjs` is the plugin frame loading it: the frame is a sandboxed srcdoc, so its origin is
@@ -159,17 +167,40 @@ export function codeClientRequest(headers: Readonly<Record<string, string | stri
 }
 
 /**
- * The `client.mjs` an installed code package was installed with, when the address names its hash and carries this Host's key for it:
- * read from the kept package and checked against the hash its installation recorded. Anything else is null.
+ * Whether a request for a code package's `client.css` is the plugin frame linking it: the frame links it as a CORS stylesheet
+ * (`crossorigin`), so from its opaque origin it arrives with `Origin: null` as a style load (C-01).
  */
-export function installedCodeClient(release: InstalledRelease, address: { version: string | null; key: string | null }): Buffer | null {
-  const sha = release.packaged.code?.clientSha256;
+export function codeStyleRequest(headers: Readonly<Record<string, string | string[] | undefined>>): boolean {
+  return headers.origin === "null" && headers["sec-fetch-dest"] === "style";
+}
+
+/** Each page file's digest as the package's installation recorded it, the key of its address, and what it is served as. */
+const PAGE_FILES = {
+  [PLUGIN_PACKAGE_FILES.client]: { sha: (release: InstalledRelease) => release.packaged.code?.clientSha256, key: codeClientKey,
+    request: codeClientRequest, type: "text/javascript; charset=utf-8" },
+  [PLUGIN_PACKAGE_FILES.style]: { sha: (release: InstalledRelease) => release.packaged.code?.styleSha256, key: codeStyleKey,
+    request: codeStyleRequest, type: "text/css; charset=utf-8" },
+} as const satisfies Record<PageFile, unknown>;
+
+/**
+ * One page file a code package was installed with, when the address names its hash and carries this Host's key for it: read from the
+ * package the installation runs and checked against the hash recorded for it. Anything else is null.
+ */
+function installedPageFile(release: InstalledRelease, file: PageFile, address: { version: string | null; key: string | null }): Buffer | null {
+  const sha = PAGE_FILES[file].sha(release);
   if (!sha || address.version !== sha || !address.key) return null;
-  const expected = Buffer.from(codeClientKey(release.pluginId, sha)), given = Buffer.from(address.key);
+  const expected = Buffer.from(PAGE_FILES[file].key(release.pluginId, sha)), given = Buffer.from(address.key);
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
-  const bytes = readSnapshotFile(join(release.directory, PLUGIN_PACKAGE_FILES.client), 64 * 1024 * 1024);
+  const bytes = readSnapshotFile(join(release.directory, file), 64 * 1024 * 1024);
   return createHash("sha256").update(bytes).digest("hex") === sha ? bytes : null;
 }
+
+/** The `client.mjs` a code package was installed with, at the address its Host handed out (`installedPageFile`). */
+export const installedCodeClient = (release: InstalledRelease, address: { version: string | null; key: string | null }): Buffer | null =>
+  installedPageFile(release, PLUGIN_PACKAGE_FILES.client, address);
+/** The `client.css` a code package was installed with, at the address its Host handed out (`installedPageFile`). */
+export const installedCodeStyle = (release: InstalledRelease, address: { version: string | null; key: string | null }): Buffer | null =>
+  installedPageFile(release, PLUGIN_PACKAGE_FILES.style, address);
 
 /** A kept release's directory words, read from its own package (not the Host's `installedPluginWords`, which finds an installation by UUID). */
 function releaseDirectoryWords(release: InstalledRelease) {
@@ -193,12 +224,17 @@ function installedPluginPage(input: {
         || current.installation_generation !== installation_generation || current.manifest_digest !== manifest_digest) throw unavailable();
     },
   });
-  const sha = release.packaged.code!.clientSha256;
+  const address = (file: PageFile) => {
+    const sha = PAGE_FILES[file].sha(release);
+    return sha && prefix + "/plugins/" + release.pluginId + "/" + file + "?v=" + sha + "&k=" + PAGE_FILES[file].key(release.pluginId, sha);
+  };
+  const client = address(PLUGIN_PACKAGE_FILES.client), style = address(PLUGIN_PACKAGE_FILES.style);
   const page = {
     mode: "code",
     plugin_id: release.pluginId,
     ...pluginFrameDeclarations(release.packaged.manifest.ui),
-    ...(sha ? { client: prefix + "/plugins/" + release.pluginId + "/" + PLUGIN_PACKAGE_FILES.client + "?v=" + sha + "&k=" + codeClientKey(release.pluginId, sha) } : {}),
+    ...(client ? { client } : {}),
+    ...(style ? { style } : {}),
   };
   return { authorization, page };
 }
@@ -208,8 +244,8 @@ export async function installedPluginEntries(options: InstalledPluginHttpOptions
   const home = options.homeDirectory;
   const installed = await ensureProjectInstalledPlugins({ ...options, homeDirectory: home }), prefix = options.routePrefix ?? "";
   const catalog = projectPluginCatalog(home);
-  // The installed-package host owns every installation with a package (129-6 ⑤a); its pages are still the ones kept in the Home until ④a.
-  return installed.records().filter(hasStoredPackage).flatMap((item): InstalledPluginEntry[] => {
+  // The installed-package host owns every installation with a package (129-6 ⑤a), and each one's page comes from its package (④a).
+  return installed.records().filter(hasPackage).flatMap((item): InstalledPluginEntry[] => {
     const damaged = installed.recovery.damaged(item);
     const repair = damaged && installedRepairStage(damaged, "project", prefix);
     if (repair) return [repair];
@@ -251,31 +287,34 @@ function recoveryHtml(error: string): string {
     + escapeHtml(error) + '</p><p>' + escapeHtml(uiText.text("workbench.installed-plugin.recovery-hint")) + '</p></main>';
 }
 
-async function serveInstalledClient(request: IncomingMessage, response: ServerResponse, url: URL, options: InstalledPluginHttpOptions, pluginId: string) {
+/** One page file of a running package in this project, to its frame's load only and at the keyed address its page read handed out (C-01). */
+async function serveInstalledPageFile(request: IncomingMessage, response: ServerResponse, url: URL, options: InstalledPluginHttpOptions, pluginId: string, file: PageFile) {
   const missing = () => { response.writeHead(404, { "cache-control": "no-store", vary: "Origin" }); response.end(); return true; };
-  if (!codeClientRequest(request.headers) || !options.homeDirectory) return missing();
+  if (!PAGE_FILES[file].request(request.headers) || !options.homeDirectory) return missing();
   const installed = await ensureProjectInstalledPlugins({ ...options, homeDirectory: options.homeDirectory });
-  // A package kept in the Home only (`hasStoredPackage`): a preinstalled page keeps its own path until ④a.
-  const record = installed.records().find(item => item.plugin_id === pluginId && hasStoredPackage(item));
+  const record = installed.records().find(item => item.plugin_id === pluginId && hasPackage(item));
   if (!record || record.state !== "running") return missing();
   const release = installed.releaseFor(pluginId);
   if (!installedStageReleaseMatches(record, release, installed.platformFor(pluginId).supervisor.manifest(pluginId))) return missing();
-  const body = installedCodeClient(release, { version: url.searchParams.get("v"), key: url.searchParams.get("k") });
+  const body = installedPageFile(release, file, { version: url.searchParams.get("v"), key: url.searchParams.get("k") });
   if (!body) return missing();
-  response.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "content-length": body.byteLength,
+  response.writeHead(200, { "content-type": PAGE_FILES[file].type, "content-length": body.byteLength,
     "cache-control": "private, max-age=31536000, immutable", "x-content-type-options": "nosniff", "access-control-allow-origin": "null", vary: "Origin" });
   response.end(body);
   return true;
 }
 
-/** `/plugins/<id>` (the installed page) and its `client.mjs` for a package installed in this project; anything else is not ours. */
+/**
+ * `/plugins/<id>` (a package's page) and its `client.mjs` and `client.css` for a package running in this project, preinstalled or installed
+ * by the person alike; anything else is not ours.
+ */
 export async function handleInstalledPluginHttp(request: IncomingMessage, response: ServerResponse, url: URL, options: InstalledPluginHttpOptions, controlToken: string): Promise<boolean> {
   const installedPage = /^\/plugins\/([^/]+)$/u.exec(url.pathname);
-  const installedClient = /^\/plugins\/([^/]+)\/client\.mjs$/u.exec(url.pathname);
-  const pluginId = (installedPage ?? installedClient)?.[1];
+  const installedFile = /^\/plugins\/([^/]+)\/(client\.mjs|client\.css)$/u.exec(url.pathname);
+  const pluginId = (installedPage ?? installedFile)?.[1];
   if (!pluginId || !isPluginUuid(pluginId)) return false;
   const method = request.method ?? "GET", prefix = options.routePrefix ?? "";
-  if (installedClient) return method === "GET" ? serveInstalledClient(request, response, url, options, pluginId) : false;
+  if (installedFile) return method === "GET" ? serveInstalledPageFile(request, response, url, options, pluginId, installedFile[2] as PageFile) : false;
   const framed = url.searchParams.get(FRAME_PARAM) === FRAME_VALUE;
   const projection = installedPage && framed && request.headers.accept === "application/json";
   if (projection && (method !== "GET" || !shellPageRead(request, "http://" + requestHost(request)))) {
@@ -306,8 +345,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     if (expected?.scope === "home") throw new ActionError("actions.provider_changed", "Stage installation changed", { text_key: "workbench.project.error.plugin-changed" });
     const installed = await ensureProjectInstalledPlugins({ ...options, homeDirectory: options.homeDirectory });
     assertCurrent();
-    // A package kept in the Home only (`hasStoredPackage`): a preinstalled page keeps its own path until ④a.
-    const current = () => installed.records().find(item => item.plugin_id === pluginId && hasStoredPackage(item));
+    const current = () => installed.records().find(item => item.plugin_id === pluginId && hasPackage(item));
     const record = current();
     if (expected) assertStageInstallation("project", record, expected);
     if (!record) return false;

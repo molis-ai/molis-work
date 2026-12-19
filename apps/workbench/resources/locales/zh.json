@@ -12481,6 +12481,7 @@
     "workbench.plugin-cli.error.bundle-invalid": "请选择普通文件形式的插件包，大小不能超过 {limit} MiB。",
     "workbench.plugin-cli.error.bundle-limit": "插件包超过了 {limit} MiB，请减小文件后重新打包。",
     "workbench.plugin-cli.error.utf-8": "读不到 {file} 的文字。请将文件保存为 UTF-8 后重试。",
+    "workbench.plugin-cli.error.empty-file": "{file} 是空文件。请写入内容，或删掉这个文件。",
     "workbench.plugin-cli.error.entry-limit": "打包后的 {file} 超过了 {limit} MiB。请减小文件后重试。",
     "workbench.plugin-cli.error.translations": "语言文件有 {count} 处问题。请按检查结果修改后重试。",
     "workbench.plugin-cli.error.field-required": "请在 {file} 里为 {field} 填写非空文本。",

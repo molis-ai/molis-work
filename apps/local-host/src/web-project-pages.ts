@@ -13,7 +13,7 @@ import { pluginPagesFor } from "./plugin-page-authority.js";
 import type { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
 import { sendLocalWebRefusal } from "./web-http.js";
 import { ensureProjectPlugins, type ProjectPluginPorts } from "./project-plugins.js";
-import { renderProjectRuntimeStages, stageErrorsOf } from "./project-plugin-stages.js";
+import { stageErrorsOf } from "./project-plugin-stages.js";
 import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
 import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
 import { molisWorkOnboardingStatus } from "./onboarding.js";
@@ -58,17 +58,6 @@ function projectSettingsRequirements(homeDirectory: string | undefined, projectI
   return withCatalog({ homeDirectory }, catalog => catalog.projectPluginRequirements(projectId).map(({ plugin_id, installed }) => ({ plugin_id, installed })));
 }
 
-async function projectPluginStages(ports: ProjectPluginPorts, view: MolisWorkWebView,
-  configuration: { readonly plugins: readonly string[] }) {
-  const record = await ensureProjectPlugins(ports);
-  const directory = partitionUiDirectory(record, ports.homeDirectory);
-  const runtime = renderProjectRuntimeStages(record, ports.store, { routePrefix: view.route_prefix, shown: view.shown_plugins ?? [...configuration.plugins],
-    drawn: view.plugin_stage_surfaces ?? [], views: view.plugin_stage_views, page_owner: view.page_owner, stage_request: view.stage_request, stage_data: view.stage_data,
-    ...(ports.homeDirectory ? { homeDirectory: ports.homeDirectory } : {}) });
-  return { html: runtime.html, surfaces: runtime.surfaces, unavailable: runtime.unavailable, page: runtime.page,
-    directory };
-}
-
 async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
   store: LocalProjectDatabase; projectId: string; homeDirectory: string | undefined;
   configuration: { readonly plugins: readonly string[] };
@@ -77,10 +66,8 @@ async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
 }): Promise<MolisWorkWebView> {
   const { store, homeDirectory, pluginServices } = input;
   const surfacePorts = { ...pluginServices, store, projectId: input.projectId, actorId: LOCAL_PERSON_ACTOR_ID, routePrefix: view.route_prefix };
-  const stages = await projectPluginStages(surfacePorts, view, input.configuration);
-  view = { ...view, plugin_stages: [...(view.plugin_stages ?? []), ...stages.html], plugin_stage_surfaces: [...(view.plugin_stage_surfaces ?? []), ...stages.surfaces],
-    ...(stages.page ? { page_stage: stages.page } : {}),
-    unavailable_plugin_stages: [...(view.unavailable_plugin_stages ?? []), ...stages.unavailable] };
+  // The stages themselves were placed with the view (`readRuntimeStageData`), every plugin's the one way; here only the running directory.
+  const directory = partitionUiDirectory(await ensureProjectPlugins(surfacePorts), homeDirectory);
   const installed = await installedPluginEntries({ store, artifacts: pluginServices.artifacts, processItems: pluginServices.processItems, projectId: input.projectId, homeDirectory, routePrefix: view.route_prefix,
     actorId: LOCAL_PERSON_ACTOR_ID, actions: pluginServices.actions,
     ...(pluginServices.dependencyCheck ? { dependencyCheck: pluginServices.dependencyCheck } : {}) }).catch(noInstalledEntries);
@@ -89,9 +76,12 @@ async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
     throw new ActionError("actions.provider_changed", "Original plugin stage replaced", { text_key: "workbench.installed.error.reopen" });
   }
   const forms = await projectSettingForms(store, input.projectId, view.shown_plugins ?? input.configuration.plugins, homeDirectory);
+  // One card a plugin: the package host's says what is wrong with the installation (a damaged, withdrawn or unreadable package), so it
+  // stands in for the placeholder its stage would get.
+  const packageCards = installed.flatMap(item => item.unavailable ? [item.unavailable] : []), carded = new Set(packageCards.map(stage => stage.surface));
   return { ...view, ...(forms.length ? { dynamic_plugin_settings: forms } : {}),
-    unavailable_plugin_stages: [...(view.unavailable_plugin_stages ?? []), ...installed.flatMap(item => item.unavailable ? [item.unavailable] : [])],
-    plugin_directory: mergePluginDirectories(installed.map(item => item.directory), stages.directory, view.plugin_directory ?? [], pagePluginDirectory(homeDirectory)) };
+    unavailable_plugin_stages: [...(view.unavailable_plugin_stages ?? []).filter(stage => !carded.has(stage.surface)), ...packageCards],
+    plugin_directory: mergePluginDirectories(installed.map(item => item.directory), directory, view.plugin_directory ?? [], pagePluginDirectory(homeDirectory)) };
 }
 
 /** Platform project page and project settings HTTP dispatcher; imports no plugin package (PEQ-03). */

@@ -1,6 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { settingsClientAsset, renderPluginFrameClientScript, pluginWorkbenchClientAsset, pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet as defaultPluginBaseStylesheet, renderMolisWorkCapabilitiesClientScript, platformSurfaceClientScript, BUILTIN_PLUGIN_WORKBENCH, renderMolisWorkInstalledPluginStylesheet, renderMolisWorkMemorySettingsClientScript, renderMolisWorkKnowledgeClientScript, renderMolisWorkMainlineClientScript, renderMolisWorkKitClientScript, renderMolisWorkWorkRecordsClientScript, renderMolisWorkEvaluationClientScript, renderMolisWorkAssistantSubtasksClientScript, renderMolisWorkChooserSearchClientScript, renderMolisWorkPublishingClientScript } from "@molis-ai/molis-work-app-workbench";
+import { settingsClientAsset, renderPluginFrameClientScript, pluginWorkbenchClientAsset, pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet as defaultPluginBaseStylesheet, renderMolisWorkCapabilitiesClientScript, platformSurfaceClientScript, BUILTIN_PLUGIN_WORKBENCH, renderMolisWorkMemorySettingsClientScript, renderMolisWorkKnowledgeClientScript, renderMolisWorkMainlineClientScript, renderMolisWorkKitClientScript, renderMolisWorkWorkRecordsClientScript, renderMolisWorkEvaluationClientScript, renderMolisWorkAssistantSubtasksClientScript, renderMolisWorkChooserSearchClientScript, renderMolisWorkPublishingClientScript } from "@molis-ai/molis-work-app-workbench";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -137,7 +136,6 @@ export function createLocalWebAssets(ports: {
     request: IncomingMessage,
     response: ServerResponse,
     pathname: string,
-    declaresPlugin?: (id: string) => boolean,
   ): boolean | Promise<true> {
     if (request.method !== "GET" && request.method !== "HEAD") return false;
     const script = pathname === "/assets/molis-work-arrival.js" ? arrivalScript : workbenchLanguageResource(pathname);
@@ -156,14 +154,11 @@ export function createLocalWebAssets(ports: {
       response.writeHead(status, headers); response.end(status === 200 && request.method === "GET" ? asset.body : undefined);
       return true;
     }
+    // The workbench's registered packs and the frames' feature sheets. A package's page script and stylesheet are its installation's,
+    // served from the package at their keyed addresses (`/plugins/<id>/client.mjs`, `client.css`), never here.
     const plugin = pathname.match(/^\/assets\/molis-work-plugins\/([a-z0-9.-]+)\.(js|css)$/);
     const id = plugin?.[1];
-    let packs = BUILTIN_PLUGIN_WORKBENCH;
-    if (isPluginUuid(id) && !packs.some(pack => pack.plugin_uuid === id)) {
-      if (!declaresPlugin?.(id)) return false;
-      // Only the shared stylesheet is static. A package's module is served by its pinned installation.
-      packs = [{ plugin_uuid: id, contributions: [], stylesheet: renderMolisWorkInstalledPluginStylesheet() }];
-    }
+    const packs = BUILTIN_PLUGIN_WORKBENCH;
     const key = pathname.endsWith(".woff2") ? pathname : currentLocale() + ":" + pathname;
     let asset = workbenchAssets.get(key);
     if (!asset) {

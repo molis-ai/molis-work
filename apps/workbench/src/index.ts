@@ -83,7 +83,7 @@ export { renderMolisWorkChooserSearchClientScript } from "./arrival/chooser-sear
 export { renderMolisWorkPublishingClientScript } from "./publishing-client.js";
 export { renderCharacters } from "./characters/ui.js";
 export { platformSurfaceClientScript } from "./platform-surfaces.js";
-export { INSTALLED_PLUGIN_PAGE_CLASS, renderMolisWorkInstalledPluginStylesheet } from "./installed-plugin/client-asset.js";
+export { INSTALLED_PLUGIN_PAGE_CLASS } from "./installed-plugin/client-asset.js";
 
 export { assistantTextHtml, assistantTextStream, assistantReviewHtml } from "./scripts/client/assistant-island.js";
 export { connectionNeedHtml, isConnectionLoginUrl, type ConnectionNeedView } from "./connection-need-card.js";

@@ -56,6 +56,10 @@ const ownedIdTaken = (record: Pick<PluginInstanceRecord, "plugin_id" | "manifest
   HOST_CODE_OWNERS.ids.has(record.plugin_id) || HOST_CODE_OWNERS.preinstalled.has(record.plugin_id)
     && !HOST_CODE_OWNERS.preinstalled.matches(record.plugin_id, record.package_digest, record.manifest_digest);
 
+/** S-75: whether a row runs a package on an id the Host owns, or on a UUID the release preinstalls whose listed package it is not. */
+export const takesOwnedId = (record: Pick<PluginInstanceRecord, "plugin_id" | "manifest_digest" | "package_digest">): boolean =>
+  hasPackage(record) && ownedIdTaken(record);
+
 export function installedManifestMatches(record: Pick<PluginInstanceRecord, "plugin_id" | "manifest_digest"> & Partial<Pick<PluginInstanceRecord, "install_id" | "package_digest">>, manifest: PluginManifest | undefined): manifest is PluginManifest {
   if (!manifest || record.plugin_id !== manifest.plugin_uuid || record.install_id !== undefined && record.install_id !== record.plugin_id
     || hasPackage(record) && ownedIdTaken(record)) return false;

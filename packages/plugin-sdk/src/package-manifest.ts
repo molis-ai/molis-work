@@ -15,7 +15,7 @@ export function codePackageFiles(manifest: PluginManifest) {
     ...(method.resources ?? []).map(resource => resource.path),
   ]);
   const icons = manifestSvgIconPaths(manifest);
-  const paths = new Set<string>([PLUGIN_PACKAGE_FILES.manifest, PLUGIN_PACKAGE_FILES.entry, PLUGIN_PACKAGE_FILES.client,
+  const paths = new Set<string>([PLUGIN_PACKAGE_FILES.manifest, PLUGIN_PACKAGE_FILES.entry, PLUGIN_PACKAGE_FILES.client, PLUGIN_PACKAGE_FILES.style,
     ...pluginLocaleFilePaths(manifest), ...prompts, ...methods, ...icons]);
   return { prompts, methods, icons, paths };
 }

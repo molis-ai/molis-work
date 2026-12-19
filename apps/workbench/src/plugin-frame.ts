@@ -23,6 +23,11 @@ export interface FrameSurface {
   readonly mount?: UiClientMount;
   readonly producer?: string;
   readonly installed?: { readonly owner: string; readonly page: string };
+  /**
+   * The page's script and stylesheet are its package's, named by the page the Host hands out for it (`/plugins/<id>`): no registered bundle
+   * or sheet of the same id is linked. `installed` is such a page too.
+   */
+  readonly packaged?: boolean;
   readonly help?: UiHelpDeclaration;
   readonly settings?: { readonly routePrefix: string; readonly styleFeatures?: readonly string[]; readonly static?: boolean };
 }
@@ -37,10 +42,11 @@ export function renderPlatformFrameSurface(surface: FrameSurface, markup: string
   return frameSurface(surface, {}, markup);
 }
 
-function frameSurface({ id, title, hidden = true, pluginId, bundle = pluginId ?? id, mount, producer, installed, help, settings }: FrameSurface,
+function frameSurface({ id, title, hidden = true, pluginId, bundle = pluginId ?? id, mount, producer, installed, packaged, help, settings }: FrameSurface,
   source: FramePageSource, platformMarkup?: string): string {
-  const client = pluginSurfaceClients().find(client => client.id === bundle);
-  const styles = source.editor ? [] : [...(settings?.styleFeatures ?? []).map(name => "feature-" + name), ...(client?.styles ?? [bundle])];
+  // A package's page brings its own files (`client.mjs`, `client.css`) through the page the Host hands out; only a registered bundle has its own here.
+  const client = installed || packaged ? undefined : pluginSurfaceClients().find(client => client.id === bundle);
+  const styles = source.editor ? [] : [...(settings?.styleFeatures ?? []).map(name => "feature-" + name), ...(client?.styles ?? [])];
   const settingsSlot = mount?.target_slot_id === "workbench.settings";
   const metadata = mount
     ? ` data-plugin-client="${escapeHtml(bundle)}" data-plugin-owner="${escapeHtml(pluginId ?? "")}" data-plugin-contribution="${escapeHtml(mount.contribution_id)}" data-plugin-surface="${escapeHtml(mount.surface)}" data-plugin-slot="${escapeHtml(mount.target_slot_id)}"${producer ? ` data-plugin-producer="${escapeHtml(producer)}"` : ""}`

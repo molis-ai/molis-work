@@ -39,7 +39,7 @@ export async function packDeclaredLocales(manifest: PluginPackageBundle["payload
 
 /**
  * Packs a plugin project into the install format (`PLUGIN_PACKAGE_FILES`): `manifest.json`, the built `index.mjs`, an optional
- * `client.mjs`, the language files the Manifest declares, and the files its methods name. No other files are bundled: no `package.json`,
+ * `client.mjs` and its stylesheet `client.css`, the language files the Manifest declares, and the files its methods name. No other files are bundled: no `package.json`,
  * no glob, no lifecycle script, and a link or anything that is not a plain file below the project is refused.
  */
 export async function packPluginProject(directory: string, output: string, report?: (notes: readonly ManifestAdvisory[]) => void): Promise<PluginPackageBundle> {
@@ -78,6 +78,15 @@ export async function preparePluginProject(directory: string, mode: "pack" | "in
     if (entry) files.push(entry);
     const client = await resolveEntry(PLUGIN_PACKAGE_FILES.client, "src/client.ts", "browser", false);
     if (client) files.push(client);
+    // The pages' stylesheet sits in the project where it sits in the package, and is packed as written: plain CSS in UTF-8.
+    const style = await readFileOrNull(read, PLUGIN_PACKAGE_FILES.style);
+    if (style !== null) {
+      const file = PLUGIN_PACKAGE_FILES.style;
+      if (!style.length) throw pluginErrors.package_invalid("Plugin stylesheet is empty", { key: "workbench.plugin-cli.error.empty-file", args: { file } });
+      try { new TextDecoder("utf-8", { fatal: true }).decode(style); }
+      catch { throw pluginErrors.package_invalid("Plugin stylesheet is not UTF-8", { key: "workbench.plugin-cli.error.utf-8", args: { file } }); }
+      files.push({ path: file, content_base64: style.toString("base64") });
+    }
   }
   const packedPaths = new Set(files.map(item => item.path));
   const { prompts, methods, icons } = codePackageFiles(manifest);

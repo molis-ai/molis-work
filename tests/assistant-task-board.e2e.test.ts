@@ -5,7 +5,7 @@ import { replayWork } from "./fixtures/assistant-stream-replay.js";
 const tasks = `(() => {
   const session_id = sample.work.session_id, run_id = sample.rounds.at(-1).run_id;
   const task = (id, title, state, parent) => ({ id, title, state, parent, generation: 1, title_from:"ai",
-    holder:{kind:"session",relation:"self",session_id}, attempt:{session_id,run_id,commands:[]},
+    holder:{kind:"session",relation:"self",session_id}, attempt:{session_id,run_id,commands:[],checkpoints:[]},
     ...(state==="running" ? {started_at_ms:Date.now()-70_000} : {}) });
   const lines = [
     task("prep","整理材料","done"),

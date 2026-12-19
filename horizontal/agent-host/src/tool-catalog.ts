@@ -3,7 +3,7 @@ import type { KitToolOrigin } from "@molis-ai/molis-work-contracts/platform/kit-
 import type { AgentActivityKind } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "./gateway-prompts.js";
 import { STEP_PROGRESS_TOOL, STEP_TOOLS } from "./execution-plan.js";
-import { FIND_SYMBOL_TOOL } from "./code-intelligence/symbol-tools.js";
+import { FIND_SYMBOL_TOOL, SYMBOL_TOOL_PREFIX } from "./code-intelligence/symbol-tools.js";
 
 // Every tool an Agent round can be given, in one place (specs/capability-pack/contract-design.md §5): the names roles' `host_tools`
 // use, where each comes from, and the runtime's own name for it. Groups already named elsewhere (the capability gateway, the step
@@ -74,8 +74,8 @@ export const AGENT_TOOLS: readonly AgentToolEntry[] = [
   runtime("command-output", "command-output", false, "Read a background command's output.", { unasked: true, folder: true }),
   runtime("command-stop", "command-stop", true, "Stop a background command.", { folder: true, needs: "command" }),
   runtime("await-commands", "command-output", false, "Wait for background commands to finish.", { unasked: true, folder: true }),
-  runtime("list-mcp-resources", "file-read", false, "List the resources the round's MCP servers offer."),
-  runtime("read-mcp-resource", "file-read", false, "Read one resource of the round's MCP servers."),
+  runtime("list-mcp-resources", "mcp-resource", false, "List the resources the round's MCP servers offer."),
+  runtime("read-mcp-resource", "mcp-resource", false, "Read one resource of the round's MCP servers."),
   // 代码理解：官方编码包声明的工具，执行器由宿主按人配置的语言服务器提供（code-intelligence）。
   runtime("find-symbol", "file-read", false, "Find a symbol's definition and references, or list a file's top-level definitions.", { runtime_name: FIND_SYMBOL_TOOL, folder: true }),
   ...Object.entries(CONVERSATION).map(([name, { activity, writes, description, ...more }]) => runtime(name, activity, writes, description, { origin: "conversation", ...more })),
@@ -104,8 +104,8 @@ export const AGENT_TOOLS: readonly AgentToolEntry[] = [
 
 /** The side panel's interface tools: attached by the surface the person opened (prologue-surfaces.ts), never by a role. */
 export const SURFACE_TOOLS = ["surface-list", "surface-observe", "surface-act"] as const;
-/** What a call of an interface tool does: each works in the side panel's browser. */
-const SURFACE_ACTIVITY: AgentActivityKind = "browser";
+/** What a call of an interface tool does: it works in the side panel (a page or the desktop). */
+const SURFACE_ACTIVITY: AgentActivityKind = "surface";
 
 /** SDK tools the Host does not offer as a role's tool, each with why. */
 export const RUNTIME_TOOLS_NOT_OFFERED: ReadonlyArray<{ runtime_name: string; why: string }> = [
@@ -135,9 +135,12 @@ const KIND_BY_NAME: ReadonlyMap<string, AgentActivityKind> = new Map([
   ...SURFACE_TOOLS.map((name): [string, AgentActivityKind] => [name, SURFACE_ACTIVITY]),
 ]);
 
-/** What sort of thing a call of this tool does, by the name its step carries; none for a tool the catalog does not list. */
+/**
+ * What sort of thing a call of this tool does, by the name its step carries; none for a tool the catalog does not list. The symbol tool
+ * is offered once per code-intelligence scope under the Host's own scoped name (`SYMBOL_TOOL_PREFIX`), so its steps carry that name.
+ */
 export function agentToolActivityKind(name: string): AgentActivityKind | undefined {
-  return KIND_BY_NAME.get(name);
+  return KIND_BY_NAME.get(name.startsWith(SYMBOL_TOOL_PREFIX) ? FIND_SYMBOL_TOOL : name);
 }
 
 export function isAgentTool(name: string): boolean {

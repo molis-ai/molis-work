@@ -37,7 +37,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
   }
   const close = () => new Promise<void>(resolve => server.close(() => resolve()));
   try {
-    await loadCodingClient();
+    loadCodingClient();
     await start();
     const projects = [];
     for (const name of ["A","B"]) {

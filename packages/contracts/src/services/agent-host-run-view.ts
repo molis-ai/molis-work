@@ -54,13 +54,13 @@ export interface AgentTurnView {
 export type AgentToolActivityState = "started" | "completed" | "failed" | "unknown";
 
 /**
- * What sort of thing a step did, declared by the Agent Host's tool catalog for each tool it offers. Readers sort steps by it, never
- * by a list of tool names. Absent for a tool the catalog does not list (a capability's own `act__…` tool, an MCP tool, a round
+ * What sort of thing a step did, declared by the Agent Host's tool catalog for each tool it offers. For any question a kind answers,
+ * readers sort steps by it rather than by a list of tool names. Absent for a tool the catalog does not list (a capability's own `act__…` tool, an MCP tool, a round
  * extension's tool) and for a step the Host records itself (`reasoning`, `compaction`, `subagent`, …): such a step is read by its name.
  */
 export const AGENT_ACTIVITY_KINDS = [
   "file-read", "file-change", "command", "command-output", "command-stop", "tool-lookup", "context", "capability-lookup", "capability-read",
-  "capability-change", "suggest", "ask", "todo", "board", "plan-step", "subagent", "message", "delegate", "memory", "result", "browser",
+  "capability-change", "suggest", "ask", "todo", "board", "plan-step", "subagent", "message", "delegate", "memory", "result", "mcp-resource", "surface",
 ] as const;
 export type AgentActivityKind = typeof AGENT_ACTIVITY_KINDS[number];
 

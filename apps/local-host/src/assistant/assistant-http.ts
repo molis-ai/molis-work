@@ -40,7 +40,6 @@ import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, bindActionClient, pinProvide
 import { MEMORY_PROVIDER_ID, MEMORY_WRITE_PERMISSION, memoryActions as memoryContract } from "@molis-ai/molis-work-contracts/services/memory";
 import { responseAbortSignal, webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
 import { assistantCandidate } from "./assistant-memory-tools.js";
-import { projectPrompts } from "../project-guidance-actions.js";
 import { assistantRoundActions } from "./assistant-round-actions.js";
 import { registerWorkAuthority } from "../agent-work-authority.js";
 import { assistantSettingActions, assistantSettingOwner } from "./assistant-settings-actions.js";
@@ -231,7 +230,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
         return snapshot ? { url: null, title: snapshot.source.title ?? snapshot.source.surface, provenance: "client_reported" } : undefined;
       }, locale, namedSkills, service.delivery(work), autoSkills, (key, automatic) => store.policies.hold(WEB_ACTOR, key, automatic),
       assistantWorkConnections(ports.homeDirectory, store, work, categories), files && { owner: ASSISTANT_ATTACHMENT_OWNER, refs: files }),
-      project_prompts: await projectPrompts(ports.localHost, workReference(work)), attachmentImage: assistantAttachmentImage(servicePorts.attachments!),
+      attachmentImage: assistantAttachmentImage(servicePorts.attachments!),
       assertBeforeDispatch: () => { if (ports.localHost.lifecycle() !== "running") throw assistantErrors.state("Assistant environment closed", { key: "common.error.conflict" }); },
       // The platform memory, under the Assistant's switch: re-read and injected by the runtime as data.
       memory: task => service.memory.memoryForRound(work, task),

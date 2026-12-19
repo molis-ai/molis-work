@@ -4,6 +4,7 @@ export type Translate = UiClientTranslate;
 
 /** What the workbench hands Schedule's client: the shared host fields it uses, its stage data and confirm dialog. */
 export interface ScheduleHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "route" | "confirm" | "onRefresh" | "pluginRoute" | "pluginId"> {
+  readonly scope?: UiClientScope;
   readonly view: Pick<UiPageView<HTMLElement>, "initial" | "readData">;
   mountPluginClient(root: HTMLElement): UiClientScope | null;
 }

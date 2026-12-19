@@ -208,19 +208,6 @@ const ROUTES: RouteMaker[] = [
       }
     });
   },
-  // A live round, as it happens: answers as soon as it changes from what the page holds (or after the wait).
-  (a) => {
-    const { route } = a;
-    return route("coding.live", async (request, _api, execution, beforeWrite) => {
-      const record = selected(a, request, execution);
-      if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution", { key: "coding.server.session-no-run" });
-      const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
-      const since = typeof request.query?.since === "string" && request.query.since ? request.query.since : null;
-      const wait = Math.min(Math.max(Math.trunc(Number(request.query?.timeout ?? 20_000)) || 0, 0), 25_000);
-      const result = await codingActions(a.context, beforeWrite).invoke(agent.waitRun, [session, { session_id: session.session_id, run_id: text(request.params.runId, "coding.field.run", 200) }, since, wait]);
-      return { version: result.version, runs: (await a.writeChecks.attach(session.session_id, await runsWithCards(a.context, record, [withRound(a.context, result.view)], beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]))).map(run => codingRunForDisplay(run, execution.locale)) };
-    });
-  },
   // Scrolling back reads earlier rounds a page at a time, with what the timeline shows beside them.
   (a) => {
     const { context, route } = a;

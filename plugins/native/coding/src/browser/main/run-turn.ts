@@ -1,5 +1,5 @@
 import { contentHtml, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { turnHtml } from "../rich-text.js";
+import { turnHtml, writtenHtml } from "../rich-text.js";
 import { el } from "../dom.js";
 import { enrichCode, linkedText } from "./code.js";
 import { foldTurn } from "./run-folds.js";
@@ -13,12 +13,17 @@ function renderKeyOf(turn: TurnView, run: RunView): string {
   return (titleReply === undefined ? "" : "title-draft-reply|") + turn.text;
 }
 
+/** How each reply being written is drawn, so each update parses only its open end; a finished reply is drawn whole and forgets it. */
+const writers = new WeakMap<HTMLElement, (text: string) => string>();
+
 /** Puts a turn's words in its node: a writer split as its own card, otherwise sanitized Markdown (streamed while it is being written). */
 function drawText(page: Page, node: HTMLElement, run: RunView, turn: TurnView, writing: boolean) {
   const { s } = page, { growCode, writerDirectories } = page.refs;
   if (writerDirectories.renderTurn(node, run, turn)) return;
   const opening = Boolean(run.round?.digest) && run.turns.find(item => item.kind === "user" && !item.steer) === turn;
-  const html = turnHtml(turn, opening);
+  if (!writing) writers.delete(node);
+  else if (!writers.has(node)) writers.set(node, writtenHtml());
+  const html = turnHtml(turn, opening, writers.get(node));
   if (html && window.molisStreamText) {
     window.molisStreamText(node, contentHtml(html, node.ownerDocument), { reveal: s.renderedText.has(node) && turn.kind === "assistant" && writing && !document.hidden, grow: (kept, next) => kept instanceof HTMLElement && next instanceof HTMLElement && growCode(kept, next) });
   } else {

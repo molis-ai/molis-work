@@ -45,9 +45,9 @@ export function openOperation(page: SchedulePage, id: string, decision: string):
 }
 
 export function wireOperation(page: SchedulePage): void {
-  const { operationDialog, operationForm } = page;
-  operationForm.querySelectorAll("[data-schedule-operation-close]").forEach(button => button.addEventListener("click", () => { if (!page.operationBusy) operationDialog.close(); }));
-  operationDialog.addEventListener("cancel", event => { if (page.operationBusy) event.preventDefault(); });
+  const { operationDialog, operationForm } = page, { signal } = page.scope;
+  operationForm.querySelectorAll("[data-schedule-operation-close]").forEach(button => button.addEventListener("click", () => { if (!page.operationBusy) operationDialog.close(); }, { signal }));
+  operationDialog.addEventListener("cancel", event => { if (page.operationBusy) event.preventDefault(); }, { signal });
   const refresh = required<HTMLButtonElement>(operationForm, "[data-operation-review-refresh]");
   const reread = async () => {
     if (page.operationBusy || !page.operationReview) return;
@@ -61,7 +61,7 @@ export function wireOperation(page: SchedulePage): void {
       refresh.hidden = stepOf(failure) === "retry";
     } finally { lock(page, false); }
   };
-  refresh.addEventListener("click", reread);
+  refresh.addEventListener("click", reread, { signal });
   operationForm.addEventListener("submit", async event => {
     event.preventDefault();
     if (page.operationBusy || !page.operationReview?.input) return;
@@ -69,7 +69,7 @@ export function wireOperation(page: SchedulePage): void {
     refresh.hidden = false;
     lock(page, true); showMessage(error(page), "");
     try {
-      await post(page.host, "/operations/" + encodeURIComponent(id) + "/recover", input, uiText.text("schedule.error.restore-operation"));
+      await post(page.host, "/operations/" + encodeURIComponent(id) + "/recover", input, uiText.text("schedule.error.restore-operation"), page.scope);
       page.operationReview.input = null;
       await refreshStage(page, "operation:" + id, "job", true);
       operationDialog.close();
@@ -80,5 +80,5 @@ export function wireOperation(page: SchedulePage): void {
       refresh.hidden = stepOf(failure) === "check_result" || (written && stepOf(failure) === "retry");
     }
     finally { lock(page, false); }
-  });
+  }, { signal });
 }

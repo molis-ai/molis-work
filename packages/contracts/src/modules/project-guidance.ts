@@ -69,14 +69,12 @@ export interface ProjectGuidanceProposalRecord {
   created_at: string;
 }
 
-/** The project's guidance: active entries in order, the inactive ones, every revision, the proposals waiting, and the text a Run starts with. */
+/** The project's guidance: active entries in order, the inactive ones, every revision and the proposals waiting. A round's project layer is rendered from `entries` by the prompt register's `projectGuidancePrompt`. */
 export interface ProjectGuidanceView {
   entries: ProjectGuidanceEntryRecord[];
   inactive_entries: ProjectGuidanceEntryRecord[];
   revisions: ProjectGuidanceRevisionRecord[];
   proposals: ProjectGuidanceProposalRecord[];
-  virtual_document: string;
-  runtime_prompt_prefix: string;
 }
 
 /**
@@ -212,7 +210,7 @@ export const projectGuidanceActions = {
       audiences: ["user", "agent", "mcp", "workflow", "plugin"], permissions: [PROJECT_GUIDANCE_READ_PERMISSION], subject_kinds: ["project"],
       input_schema: inputSchemaFor<Record<string, never>>()(object({})), output_schema: object({ entries: { type: "array", items: PROJECT_GUIDANCE_ENTRY_SCHEMA },
         inactive_entries: { type: "array", items: PROJECT_GUIDANCE_ENTRY_SCHEMA }, revisions: { type: "array", items: PROJECT_GUIDANCE_REVISION_SCHEMA },
-        proposals: { type: "array", items: PROJECT_GUIDANCE_PROPOSAL_SCHEMA }, virtual_document: text, runtime_prompt_prefix: text }) },
+        proposals: { type: "array", items: PROJECT_GUIDANCE_PROPOSAL_SCHEMA } }) },
   } as ActionDefinition<Record<string, never>, ProjectGuidanceView>,
   add: {
     capability_id: "projects.guidance.add", operation: "command",

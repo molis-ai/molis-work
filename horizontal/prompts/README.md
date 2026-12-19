@@ -17,6 +17,7 @@ Agent 的一轮走 `inForce`，角色由几段 `kind: "agent"` 的提示词按�
 | 文件 | 用途 |
 | --- | --- |
 | [src/register.ts](src/register.ts) | `PromptRegister`：登记、设置页读到的样子、保存与恢复默认、取有效正文、直接调用的两路文字、用量 |
+| [src/project-guidance.ts](src/project-guidance.ts) | 项目指导的外壳 `PROJECT_GUIDANCE` 和唯一的渲染函数 `projectGuidancePrompt`：每轮的项目层和外部 MCP 的 `runtime_prompt_prefix` 都用它；条目本身是项目的 |
 | [src/text.ts](src/text.ts) | 正文哈希、`composePrompt`（把几段整段拼起来）、`fillPrompt`（填程序算出来的值）、唯一的一句回复语言 |
 | [src/own-texts.ts](src/own-texts.ts) | `openOwnPromptTexts`：本人自己写的正文（角色指令），由 Host 交给拥有那条记录的模块，和记录在同一个事务里读写 |
 | [src/schema.ts](src/schema.ts) | `home/home.db` 里的表：`prompt_edits`、`prompt_edit_history`、`prompt_calls`、`prompt_own_texts` |
@@ -37,7 +38,7 @@ pnpm --filter @molis-ai/molis-work-service-prompts build
 ## 开发要求
 
 - 负责：登记、本人的改写与历史、取有效正文、系统提示词与数据分开、回复语言那一句、用量、改写同步、本人自写正文的存取。
-- 不负责：正文写什么（各主人负责）、标题与用途用哪种语言显示（Host 传入 `PromptWords`）、调哪个模型、发送与授权、技能正文（仍在 Agent 定义登记）、设置页界面。
+- 不负责：正文写什么（各主人负责；项目指导的外壳是平台自己的，在本包）、标题与用途用哪种语言显示（Host 传入 `PromptWords`）、调哪个模型、发送与授权、技能正文（仍在 Agent 定义登记）、设置页界面。
 - 公开入口：`@molis-ai/molis-work-service-prompts`（`src/index.ts`，经 `dist` 导出）。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`、`@molis-ai/molis-work-sync-journal`。方向：不依赖 Host、模块或插件（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 修改权：`save`、`reset`、`bringIn` 都要 `PromptEditor`，登记处对每一次写入问一次 `mayEdit(key)`，答「否」就以 `prompts.edit_not_allowed` 拒绝，什么都不写。答案由 Host 从统一权限服务取（`asset:edit:prompt:<key>`，默认只有本人）。同步写入不经过这里，用的是本人对这次同步的授权。

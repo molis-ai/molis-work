@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  LOCAL_PERSON_ACTOR_ID, bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionProviderRegistration, type ActionReference,
+  LOCAL_PERSON_ACTOR_ID, bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionProviderRegistration, type ActionReference, type ActionView,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantPendingReview, AssistantRound } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -29,21 +29,79 @@ const LOOK_AGAIN_MS = 120;
  */
 const IN_THE_ROOM: ReadonlySet<string> = new Set(["tool-operation", "operation", "step-continuation", "next-step"]);
 
+const capabilityKey = (providerId: string, capabilityId: string): string => `${providerId}:${capabilityId}`;
+
+const isExternalRoomPermission = (perm: string): boolean =>
+  perm === "web_search:query"
+  || perm === "local:network"
+  || perm.startsWith("network.")
+  || perm.startsWith("network:")
+  || perm.startsWith("connector.")
+  || perm.startsWith("connectors:");
+
 /**
- * The room's Host. An action whose declared effect reaches outside (a send, a command, an external or MCP write, one it cannot read the declaration
- * of) is refused when it is called, unless the question answers it from what it holds: whatever the Assistant was allowed, nothing leaves.
+ * Determines whether an action can reach outside the evaluation room (`S-evaluation-isolation`):
+ * blocks all external reachability even when `effect === "read"` (declared `external: true`, MCP
+ * providers, or network/connector/web-search permissions), plus anything `externalEffectOf` blocks.
+ */
+function roomExternalReachOf(view: ActionView | undefined): string | null {
+  const effectBlock = externalEffectOf(view);
+  if (effectBlock) return effectBlock;
+  if (!view) return "isolated_replay_blocks_undeclared_action";
+  if (view.action.external === true) return "evaluation_room_blocks_external_declared_action";
+  if (view.provider.kind === "mcp") return "evaluation_room_blocks_mcp_action";
+  if (view.action.permissions.some(isExternalRoomPermission)) return "evaluation_room_blocks_external_permissioned_action";
+  return null;
+}
+
+/**
+ * The room's Host. Any action that can reach outside (an external read or write, a send, an MCP action,
+ * a network/connector/web-search capability, or one it cannot read the declaration of) is refused when
+ * called through either `actionClient()` or `homeActionClient()`, unless the question answers it from
+ * what it holds: whatever the Assistant was allowed, nothing leaves.
  */
 class RoomHost extends MolisWorkLocalHost {
   /** `answered`: `provider:capability` of each action the question answers itself. Another action of the same provider is checked like any other. */
   constructor(options: MolisWorkLocalHostOptions, readonly answered: Set<string>) { super(options); }
 
+  private guardClient<Client extends ReturnType<MolisWorkLocalHost["actionClient"]>>(client: Client): Client {
+    const answered = this.answered;
+    const findBlock = async (target: Client, caller: ActionCallContext, action: ActionReference, visited: Set<string>): Promise<string | null> => {
+      if (action.provider_id && answered.has(capabilityKey(action.provider_id, action.capability_id))) return null;
+      const visitKey = capabilityKey(action.provider_id ?? "", action.capability_id);
+      if (visited.has(visitKey)) return null;
+      visited.add(visitKey);
+      const view = await target.discoverOne(caller, action);
+      if (view && answered.has(capabilityKey(view.provider.provider_id, view.capability_id))) return null;
+      const direct = roomExternalReachOf(view);
+      if (direct) return direct;
+      for (const required of view?.action.required_actions ?? []) {
+        const nested = await findBlock(target, caller, required, visited);
+        if (nested) return nested;
+      }
+      return null;
+    };
+    return new Proxy(client, {
+      get: (target, name) => {
+        if (name === "invoke") {
+          return async (caller: ActionCallContext, action: ActionReference, input: unknown) => {
+            const why = await findBlock(target, caller, action, new Set());
+            if (why) throw evaluationHostErrors.outside_room(`Not in the room: ${action.capability_id} (${why})`, { key: "workbench.evaluation.error.replay-blocked" });
+            return target.invoke(caller, action, input);
+          };
+        }
+        const value: unknown = Reflect.get(target, name, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  }
+
   override actionClient(...args: Parameters<MolisWorkLocalHost["actionClient"]>): ReturnType<MolisWorkLocalHost["actionClient"]> {
-    const client = super.actionClient(...args), answered = this.answered;
-    return new Proxy(client, { get: (target, name) => name !== "invoke" ? Reflect.get(target, name, target) : async (caller: ActionCallContext, action: ActionReference, input: unknown) => {
-      const why = action.provider_id && answered.has(`${action.provider_id}:${action.capability_id}`) ? null : externalEffectOf(await target.discoverOne(caller, action));
-      if (why) throw evaluationHostErrors.outside_room(`Not in the room: ${action.capability_id} (${why})`, { key: "workbench.evaluation.error.replay-blocked" });
-      return target.invoke(caller, action, input);
-    } });
+    return this.guardClient(super.actionClient(...args));
+  }
+
+  override homeActionClient(): ReturnType<MolisWorkLocalHost["homeActionClient"]> {
+    return this.guardClient(super.homeActionClient());
   }
 }
 
@@ -123,16 +181,19 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
   const task = sample.task!;
   installHostUiText();
   let withCatalog!: LocalWebCatalogRunner;
-  // A platform action the question holds answers of keeps its place: the platform's own, answering with them (`recordedAnswer`). It is known
-  // by its name, which is the platform's alone; a recording under the platform's own provider comes first.
+  // A platform action the question holds answers of keeps its place: the platform's own, answering with them (`recordedAnswer`).
+  // Matched strictly by `(provider_id, capability_id)` so a foreign plugin capability never hijacks a platform action and sibling
+  // providers sharing a `capability_id` are never dropped.
   const answered = new Set<string>(), inPlace = new Map<string, (input: unknown) => unknown>();
   const recordedAnswer: MolisWorkLocalHostOptions["recordedAnswer"] = (provider, definition) => {
-    const held = (task.capabilities ?? []).filter(capability => capability.capability_id === definition.capability_id);
-    const capability = held.find(one => one.provider_id === provider.provider_id) ?? held[0];
+    const capability = (task.capabilities ?? []).find(
+      one => one.provider_id === provider.provider_id && one.capability_id === definition.capability_id,
+    );
     if (!capability) return undefined;
-    const answer = inPlace.get(definition.capability_id) ?? recordedAnswers(capability);
-    inPlace.set(definition.capability_id, answer);
-    answered.add(`${provider.provider_id}:${definition.capability_id}`);
+    const key = capabilityKey(provider.provider_id, definition.capability_id);
+    const answer = inPlace.get(key) ?? recordedAnswers(capability);
+    inPlace.set(key, answer);
+    answered.add(key);
     return async (input, caller) => {
       if (definition.action.effect !== "read") await caller.beforeEffect();
       return answer(input);
@@ -158,9 +219,12 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     const registry = host.actionRegistry(reference);
     // The rest stand in for plugins. One the room has already is refused here (`capability_duplicate`), and the question fails rather than
     // answer with the real one.
-    for (const provider of recordedProviders((task.capabilities ?? []).filter(capability => !inPlace.has(capability.capability_id)), project)) {
+    for (const provider of recordedProviders(
+      (task.capabilities ?? []).filter(capability => !inPlace.has(capabilityKey(capability.provider_id, capability.capability_id))),
+      project,
+    )) {
       registry.registerProvider(provider);
-      for (const definition of provider.definitions) host.answered.add(`${provider.provider.provider_id}:${definition.capability_id}`);
+      for (const definition of provider.definitions) host.answered.add(capabilityKey(provider.provider.provider_id, definition.capability_id));
     }
     for (const step of task.setup ?? []) {
       await host.actionClient(reference).invoke(await host.localPersonContext(reference, signal), { capability_id: step.capability_id, provider_id: step.provider_id }, step.input);

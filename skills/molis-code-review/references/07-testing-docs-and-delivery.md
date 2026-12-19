@@ -59,7 +59,7 @@
 - **六类高频跨文档内容冲突必查项**：
   1. **事实清单、归属与数字分叉**：核查工作区包清单与分层包数（唯一信源 `scripts/workspace-packages.mjs`，文档不手写维护易过期的第二份汇总数）、`packages/contracts` 子路径数、平台产品服务名单、SQLite 表主人与落库路径（`SSOT-MATRIX.md` vs `HOME-DATA.md` vs `ARCHITECTURE.md` vs `docs/modules|horizontal/README.md` vs `table-owners.mjs`）是否完全一致。
   2. **新旧口径并存与成熟度虚标**：对照 `decisions.md` 与 `docs/backlog-removed.md`，核查已下线/已删机制（如退役 Manifest 字段、历史兼容锁与旧路径）是否在某处宣布退役，却在 `PRODUCT.md`、`docs/platform/*.md`、`skills/` 或 `specs/README.md` 仍写成现行能力；核查标为 `slice`、`experimental` 或 `absent` 的包是否被文档、CLI、MCP 或 UI 越级宣称为 `production` 已交付功能（`SSOT-MATRIX.md` §9.4）。
-  3. **路线书、批次页与 Spec 状态漂移**：交叉核对 `delivery-status.json`、`batches/*.md`、`specs/README.md` 摘要与各 `specs/<task>/spec.md` 首段状态句——已合入 `main` 的批次/需求不得仍写「未启动 / 实施中」，部分实现的条目必须写清剩余 `BL-*` 去向且合入 PR/SHA 真实准确。
+  3. **路线书、批次页与 Spec 状态漂移**：交叉核对 `pnpm roadmap:status`（基线表 `delivery-status.json` + 已合 PR `<!-- delivery -->` 回执）、`batches/*.md`、`specs/README.md` 摘要与各 `specs/<task>/spec.md` 首段状态句——已合入 `main` 的批次/需求不得仍写「未启动 / 实施中」，部分实现的条目必须写清剩余 `BL-*` 去向且合入 PR/SHA 真实准确。
   4. **概念与术语发散**：对照 `docs/system/GLOSSARY.md`「一个概念一个名字、一个定义」，严查旧称回潮或同一业务概念在界面、合同、手册与包 `README` 里各起一套名字。
   5. **开发指引与实现一致。** 平台合同、Manifest、权限、UI 或 Prologue 用法变更时，检查对应的 `docs/platform/` 手册、`skills/` 入口、受影响的示例和创作台提示词。通用设计约定由 `docs/design/DESIGN.md` 维护，设计、插件开发与审查 Skill 指向同一处。SDK 和安装包内的使用方法要能独立执行。
   6. **悬空断链、失效锚点与僵尸 `BL-*` 引用**：主动用 `rg` 核查活文档中的相对链接与 `#锚点` 是否真实存在、是否仍指向已迁入 `specs/archive/` 或 `docs/archive/` 的旧路径，以及是否仍引用已列入墓碑 `docs/backlog-removed.md` 的已删除/已并入 `BL-*` 编号。
@@ -112,7 +112,7 @@
      - P1（高优修复）：五大主链破窗、内置特权后门、未过「三问准入」的越权拦截/单人 409 CAS/死墙钟强杀、自家文字正则读回或业务词表猜意图（决定 90）、模型纯文本硬解析（`R3`）、吞草稿/吞焦点/报错装空态、多轮迭代引入的已交付功能隐性退化/跨层接缝破坏或未经批准的回归测试断言侵蚀、子 spec 私改模块所有权或手册/开发 Skill 严重失真误导实现。
      - P2（中优收敛）：无依据硬编码与漏标 `R8`、跨插件私造本该平台化的孤岛机制、多余操作弹窗摩擦、白盒脆测、**跨活文档事实/状态冲突、同一规则/清单多处复制扩散、散落野文档与未归档已完成 spec、包 `README.md` 流水账化、悬空断链与僵尸 `BL-*` 引用**。
      - 每项完整给出：**归属门禁规则标签**（对九大一等门禁、`C-01..C-12`/`C-09` 及文档冲突/收口项单独标明）、**优先级**、**触发条件与用户/开发者后果**、**应有行为（或唯一权威口径）vs 实际结果**、**带受检版本的 `文件:行号` 与符号（跨文件重复、分叉或文档冲突必须列出所有已确认位置）**、**根因推导**、**最小修复/收口位置**与**能抓住它的行为测试或核验命令**。同一根因合并叙述。
-   - **(B) 路线图待开工批次承接核对（不计入现行 Bug）**：链接已有批次、待办或盘点表（如 `delivery-status.json`、`specs/BACKLOG.md`、`specs/hardcoding-remediation/inventory.md`、`tooling/gates/platform-plugin-names.json`），核对当前代码是否守住前置契约、还缺什么未覆盖或有无新挖阻碍。
+   - **(B) 路线图待开工批次承接核对（不计入现行 Bug）**：对照 `pnpm roadmap:status`（基线表 `delivery-status.json` + 已合 PR `<!-- delivery -->` 回执）并链接已有批次、待办或盘点表（如 `specs/BACKLOG.md`、`specs/hardcoding-remediation/inventory.md`、`tooling/gates/platform-plugin-names.json`），核对当前代码是否守住前置契约、还缺什么未覆盖或有无新挖阻碍。
    - **(C) 待用户本人裁定的产品/文档口径取舍 & 仍缺证据的疑点**：取舍项给 2-3 个清晰选项与后果；疑点项写明如何通过最小实验证实或排除。
    - **(D) 非阻断优化、架构演进与品味微调备注（P3，可做可放）**：不影响正确性与主链的低成本清理、辅助签名收紧或主观视觉微调建议（交本人实物验收定夺）。
 4. **具体处置路线（严守决定 86 单插件 / 单独立功能小 PR 纪律）**

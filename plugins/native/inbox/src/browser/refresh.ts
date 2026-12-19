@@ -1,6 +1,6 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InboxStageData } from "../actions.js";
-import { inboxStageEntries, compareInboxRows, isActiveInboxStatus } from "../projection.js";
+import { inboxStageEntries, compareInboxRows } from "../projection.js";
 import { renderInboxDetail, renderInboxStageRow, inboxPrimitives as primitives } from "./workbench.js";
 
 /** The host may also deliver a subject from the origin slot inside this page. */
@@ -19,56 +19,45 @@ export function affectedEntryKeys(root: HTMLElement, subjects: readonly ActionSu
   return [...keys];
 }
 
-/** Reuse the stage's renderer for just the requested rows. Unrelated details, including their mounted slots, stay in place. */
+const rowOrder = (row: HTMLElement) => ({ attention_rank: Number(row.dataset.rank), updated_at: row.dataset.updatedAt!, entry_key: row.dataset.inboxEntryKey! });
+
+/** Reuse the stage's renderer for just the requested rows. Unrelated rows and details, including their mounted slots, stay in place. */
 export function patchInboxEntries(root: HTMLElement, routePrefix: string, keys: readonly string[], data: InboxStageData): void {
   const entries = inboxStageEntries(data, routePrefix, primitives.text).map(entry => ({
-    entry, row: renderInboxStageRow(entry, primitives), detail: renderInboxDetail(entry, primitives, root.ownerDocument.documentElement.lang),
+    entry, row: renderInboxStageRow(entry, primitives), detail: renderInboxDetail(entry, primitives),
   }));
+  const list = root.querySelector<HTMLElement>("[data-inbox-rows]")!;
   const workspace = root.querySelector<HTMLElement>("[data-inbox-stage-workspace]")!;
   for (const key of keys) {
-    root.querySelector(`[data-inbox-item-wrap="${CSS.escape(key)}"]`)?.remove();
+    list.querySelector(`[data-inbox-row][data-inbox-entry-key="${CSS.escape(key)}"]`)?.remove();
     workspace.querySelector(`[data-inbox-detail="${CSS.escape(key)}"]`)?.remove();
   }
   for (const { entry, row, detail } of entries) {
-    const group = isActiveInboxStatus(entry.status) ? "active" : "history";
-    const body = root.querySelector(`[data-inbox-stage-group="${group}"] [role="list"]`)!;
-    const following = [...body.querySelectorAll<HTMLElement>("[data-inbox-item-wrap]")].find(row => compareInboxRows(entry, {
-      attention_rank: Number(row.dataset.rank), updated_at: row.dataset.updatedAt!, entry_key: row.dataset.inboxItemWrap!,
-    }) < 0);
-    (following ?? body.querySelector("[data-inbox-stage-group-empty]"))!.insertAdjacentHTML("beforebegin", row);
+    const following = [...list.querySelectorAll<HTMLElement>("[data-inbox-row]")].find(other => compareInboxRows(entry, rowOrder(other)) < 0);
+    if (following) following.insertAdjacentHTML("beforebegin", row); else list.insertAdjacentHTML("beforeend", row);
     workspace.insertAdjacentHTML("beforeend", detail);
   }
-  for (const group of root.querySelectorAll<HTMLElement>("[data-inbox-stage-group]")) {
-    const count = group.querySelectorAll("[data-inbox-row]").length;
-    group.querySelector("[data-inbox-stage-group-count]")!.textContent = String(count);
-    group.querySelector<HTMLElement>("[data-inbox-stage-group-empty]")!.hidden = count > 0;
-    if (group.dataset.inboxStageGroup === "active") {
-      const evaluate = root.querySelector<HTMLButtonElement>(".inbox-next-config [data-inbox-evaluate]");
-      if (evaluate) evaluate.disabled = !count || evaluate.dataset.ruleAvailable !== "true" || evaluate.hasAttribute("aria-busy");
-    }
-  }
 }
 
-/** What a row says: the attributes it is drawn from (`renderInboxStageRow`), on the row and its entry; the page's own decorations are not among them. */
-function rowFacts(wrap: Element): string {
-  return JSON.stringify([wrap, wrap.querySelector("[data-inbox-row]")].map(node =>
-    node ? [...node.attributes].filter(attribute => attribute.name.startsWith("data-")).map(attribute => [attribute.name, attribute.value]) : null));
+/** What a row says: the attributes it is drawn from (`renderInboxStageRow`); the page's own decorations (picked, current, shown) are not among them. */
+function rowFacts(row: Element): string {
+  return JSON.stringify([...row.attributes].filter(attribute => attribute.name.startsWith("data-")).map(attribute => [attribute.name, attribute.value]));
 }
 
-function refreshGroup(group: Element, fresh: Element): void {
-  const stale = new Map([...group.querySelectorAll<HTMLElement>("[data-inbox-item-wrap]")].map(row => [row.dataset.inboxItemWrap, row]));
-  group.querySelector("summary")!.replaceWith(fresh.querySelector("summary")!);
-  let before = fresh.querySelector<HTMLElement>("[data-inbox-stage-group-empty]")!;
-  group.querySelector("[data-inbox-stage-group-empty]")!.replaceWith(before);
-  // Even a temporary detachment cancels a press. Unchanged rows keep their relative order (rank, time and key
-  // are all in rowFacts), so insert new or changed rows around them without ever moving them out of the live list.
-  for (const row of [...fresh.querySelectorAll<HTMLElement>("[data-inbox-item-wrap]")].reverse()) {
-    const live = stale.get(row.dataset.inboxItemWrap);
+/**
+ * The whole list read again. Even a temporary detachment cancels a press, so an unchanged row is never moved out of the live list:
+ * unchanged rows keep their relative order (rank, time and key are all in rowFacts), and new or changed rows go in around them.
+ */
+function refreshRows(list: Element, fresh: Element): void {
+  const stale = new Map([...list.querySelectorAll<HTMLElement>("[data-inbox-row]")].map(row => [row.dataset.inboxEntryKey, row]));
+  let before: HTMLElement | null = null;
+  for (const row of [...fresh.querySelectorAll<HTMLElement>("[data-inbox-row]")].reverse()) {
+    const live = stale.get(row.dataset.inboxEntryKey);
     if (live && rowFacts(live) === rowFacts(row)) {
-      stale.delete(row.dataset.inboxItemWrap);
+      stale.delete(row.dataset.inboxEntryKey);
       before = live;
     } else {
-      before.parentNode!.insertBefore(row, before);
+      list.insertBefore(row, before);
       before = row;
     }
   }
@@ -77,19 +66,17 @@ function refreshGroup(group: Element, fresh: Element): void {
 
 export function replaceInboxStage(root: HTMLElement, html: string): void {
   const next = new DOMParser().parseFromString(html, "text/html");
-  const list = root.querySelector<HTMLElement>("[data-inbox-list]"), nextList = next.querySelector<HTMLElement>("[data-inbox-list]");
+  const list = root.querySelector<HTMLElement>("[data-inbox-rows]"), nextList = next.querySelector<HTMLElement>("[data-inbox-rows]");
   const workspace = root.querySelector<HTMLElement>("[data-inbox-stage-workspace]"), nextWorkspace = next.querySelector("[data-inbox-stage-workspace]");
   if (!list || !workspace || !nextList || !nextWorkspace) throw new Error(globalThis.t.text("inbox.client.could-not-refresh-inbox-list"));
-  const config = list.querySelector<HTMLDetailsElement>(".inbox-next-config"), nextConfig = nextList.querySelector<HTMLDetailsElement>(".inbox-next-config");
-  if (config && nextConfig) {
-    nextConfig.open = config.open;
-    const status = config.querySelector("[data-inbox-evaluate-status]");
-    if (status) nextConfig.querySelector("[data-inbox-evaluate-status]")?.replaceWith(status);
-    config.replaceWith(nextConfig);
-  } else if (nextConfig) list.insertBefore(nextConfig, list.querySelector("[data-inbox-stage-group]"));
-  else config?.remove();
-  for (const selector of ['[data-inbox-stage-group="active"]', '[data-inbox-stage-group="history"]']) {
-    refreshGroup(list.querySelector(selector)!, nextList.querySelector(selector)!);
-  }
-  workspace.replaceChildren(...nextWorkspace.childNodes);
+  // The next-step menu follows the stage; one open or busy keeps itself and takes only the rule's new line.
+  const more = root.querySelector<HTMLElement>(".inbox-more"), nextMore = next.querySelector<HTMLElement>(".inbox-more");
+  if (more && nextMore) {
+    if (!more.hasAttribute("open") && !more.querySelector("[aria-busy]")) more.replaceWith(nextMore);
+    else { const rule = nextMore.querySelector("[data-inbox-rule]"); if (rule) more.querySelector("[data-inbox-rule]")?.replaceWith(rule); }
+  } else if (nextMore) root.querySelector(".inbox-compose-trigger")?.after(nextMore);
+  else more?.remove();
+  refreshRows(list, nextList);
+  for (const detail of [...workspace.querySelectorAll("[data-inbox-detail]")]) detail.remove();
+  for (const detail of [...nextWorkspace.querySelectorAll("[data-inbox-detail]")]) workspace.append(detail);
 }

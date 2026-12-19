@@ -2,8 +2,16 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { observationActions, type ObservationFactInput } from "@molis-ai/molis-work-contracts/services/observation";
 import { withObservationSource, withToolAttempt, type ExitAction, type ExitObservation } from "@molis-ai/molis-work-service-observation";
+import { hostTextGeneration, hostWorkTitler, type HostTextOptions } from "@molis-ai/molis-work-app-local-host";
+import { setLiveObservation } from "../apps/local-host/dist/observation-live.js";
+import { observeHostTextUsage, hostTextOrigin } from "../apps/local-host/dist/host-text-observation.js";
+import { managedTeamReceipt } from "../apps/local-host/dist/team-ai.js";
+import { materialPrompt, promptRequest } from "../apps/local-host/dist/agent-definitions/instructions.js";
+import { ASSISTANT_WORK_TITLE } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
+import { flushPendingOfferedSkills, recordSkillStage } from "../apps/local-host/dist/agent-definitions/skill-round-records.js";
 import { observationHome, person, pluginCaller } from "./fixtures/observation-home.js";
 
 // 63-1: `observation.records.summarize` is the one place work records are counted (specs/observation-collection/design.md §11.2). Each case takes
@@ -200,4 +208,98 @@ test("63-1 OCL-11: counting is reading: the same people, projects and purposes, 
   await assert.rejects(home.summary({ use: "evaluation" }), { code: "observation.use_disabled" });
   assert.equal((await home.summary()).totals.records.rows, 1, "the person still looks back");
   assert.equal((await home.records({ fact: "action.call" })).length, 0, "counting is not itself work on record");
+});
+
+test("63-1: single-call AI (wired callers & hostTextGeneration auto-observation) and Team Managed AI appear in observation.records.summarize", async t => {
+  const home = observationHome(t);
+  const unmount = setLiveObservation(home.home, { layer: home.layer, sink: (name: Parameters<typeof home.layer.sink>[0]) => home.layer.sink(name) } as never);
+  t.after(unmount);
+
+  const knownUsage = {
+    input: { source: "reported" as const, tokens: 12 }, output: { source: "reported" as const, tokens: 4 },
+    cacheRead: { source: "unknown" as const, tokens: undefined }, cacheWrite: { source: "unknown" as const, tokens: undefined },
+    cost: { source: "unknown" as const, amount: undefined, currency: undefined },
+  };
+  // 1. Wired single-call AI caller (hostWorkTitler) records agent.usage under its project & prompt_id.
+  const titler = hostWorkTitler(home.home, () => async (_prompt, options) => {
+    const run_ref = { kind: "run" as const, id: "single-title-run", revision: 1 };
+    const receipt = {
+      run_ref, state: "completed" as const, configuredModel: "titler-model", reportedModels: ["titler-model"],
+      usage: [knownUsage], protocol: "openai-compatible", prompt_includes_cache: true,
+      attempts: [{ run_ref, callId: "c-title", sequence: 1, kind: "first" as const, protocol: "openai-compatible", model: "titler-model", outcome: "completed" as const, target: "primary" as const, usage: knownUsage }],
+    };
+    options?.onReceipt?.(receipt);
+    return { ...receipt, value: JSON.stringify({ title: "Quarterly review" }), structured: { title: "Quarterly review" }, validateResult() {} };
+  });
+  const drafted = await titler("Summarize Q4", { signal: new AbortController().signal, projectId: "p1" });
+  assert.equal(drafted?.title, "Quarterly review");
+
+  // 2. Unified hostTextGeneration auto-observation when caller omits explicit onReceipt.
+  const env = { MOLIS_WORK_TEXT_API_KEY: "fixture-key", MOLIS_WORK_TEXT_BASE_URL: "https://model.example/v1", MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions", MOLIS_WORK_TEXT_MODEL: "auto-obs-model" };
+  const resolveInference: NonNullable<HostTextOptions["resolveInference"]> = async () => ({
+    async completeTextResult(input) {
+      const run_ref = { kind: "run" as const, id: "auto-obs-run", revision: 1 };
+      const execution = {
+        run_ref, state: "completed" as const, configuredModel: input.model, reportedModels: [],
+        usage: [knownUsage],
+        attempts: [{ run_ref, callId: "c-auto", sequence: 1, kind: "first" as const, protocol: input.protocol, model: input.model, outcome: "completed" as const, target: "primary" as const, usage: knownUsage }],
+      };
+      input.onReceipt?.(execution);
+      return { ...execution, value: "ok" };
+    },
+    async completeText() { throw new Error("unexpected"); },
+    async generateImages() { throw new Error("unexpected"); },
+    async evaluateTypeSafe() { throw new Error("unexpected"); },
+    async probeModel() { throw new Error("unexpected"); },
+  });
+  const generate = hostTextGeneration({ homeDirectory: home.home, env, resolveInference })!;
+  const prepared = materialPrompt(home.home, ASSISTANT_WORK_TITLE, fencedMaterials({ request: "raw text" }, "REQUEST_1"));
+  assert.equal((await generate(prepared.user, promptRequest(prepared))).value, "ok");
+
+  // 3. Team Managed AI populates a real attempts entry with unknown usage fields (never 0) so summarize counts it.
+  const managed = managedTeamReceipt("team-req-1", "team-model-v1");
+  assert.equal(managed.attempts.length, 1);
+  assert.deepEqual([managed.attempts[0]!.outcome, managed.attempts[0]!.protocol, managed.attempts[0]!.model], ["completed", "team-managed", "team-model-v1"]);
+  assert.deepEqual([managed.attempts[0]!.usage.input.source, managed.attempts[0]!.usage.input.tokens], ["unknown", undefined]);
+  observeHostTextUsage(home.home, hostTextOrigin({ actor_id: "alice", project_id: null, call_id: "team-req-1" }), "team-ai.reply")?.(managed);
+
+  const { totals, groups } = await home.summary({ all_projects: true, group_by: "model" });
+  assert.equal(totals.model.requests, 3);
+  const byKey = new Map(groups.map(group => [group.key, group]));
+  assert.equal(byKey.get("openai-compatible/titler-model")?.model.requests, 1);
+  assert.equal(byKey.get("openai-compatible/auto-obs-model")?.model.requests, 1);
+  const teamGroup = byKey.get("team-managed/team-model-v1");
+  assert.ok(teamGroup, "Team Managed AI appears under team-managed/<model> in summarize");
+  assert.equal(teamGroup.model.requests, 1);
+  assert.deepEqual(teamGroup.model.tokens.input, { known: 0, reported: 0, estimated: 0, unknown: 1 }, "unknown usage stays unknown, never 0");
+  assert.deepEqual(teamGroup.model.tokens.output, { known: 0, reported: 0, estimated: 0, unknown: 1 });
+  assert.deepEqual(teamGroup.model.cost, { by_currency: [], unknown: 1 });
+});
+
+test("63-1: pre-start offered skills carry the round's run_id once started so run/role/prompt summaries count offered accurately", async t => {
+  const home = observationHome(t);
+  const unmount = setLiveObservation(home.home, { layer: home.layer, sink: (name: Parameters<typeof home.layer.sink>[0]) => home.layer.sink(name) } as never);
+  t.after(unmount);
+
+  const ref1 = { source: { kind: "plugin" as const, plugin_id: A }, skill_id: "outline", install_id: "inst-1" };
+  const ref2 = { source: { kind: "plugin" as const, plugin_id: B }, skill_id: "review", install_id: "inst-2" };
+  const preStartCaller = agent({ call_id: "call-pre-1", skill_round: { consumer: "assistant", named: [], round: "call-pre-1", assembled: [ref1, ref2] } });
+  recordSkillStage(home.home, preStartCaller, "offered", [ref1, ref2]);
+  assert.equal((await home.records({ fact: "agent.skill" })).length, 0, "pre-start offered waits until run_id exists");
+
+  const recorder = home.layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p1", call_id: "call-pre-1" });
+  const sessionSubjects = [{ kind: "agent_session", id: "session-1" }];
+  recorder.record({
+    fact: "agent.run", stage: "started", outcome: "succeeded", work: { run_id: "run-offered-1" }, subjects: sessionSubjects,
+    detail: { role_id: "writer" }, conditions: { prompts: [{ key: "writer.base", version: "h1" }] },
+  });
+  flushPendingOfferedSkills(home.home, "call-pre-1", "run-offered-1", recorder, sessionSubjects);
+
+  const rows = await home.records({ fact: "agent.skill" });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]!.work.run_id, "run-offered-1");
+  assert.equal((await home.summary({ group_by: "run" })).groups.find(g => g.key === "run-offered-1")?.skills.offered, 2);
+  assert.equal((await home.summary({ group_by: "role" })).groups.find(g => g.key === "writer")?.skills.offered, 2);
+  assert.equal((await home.summary({ group_by: "prompt" })).groups.find(g => g.key === "writer.base")?.skills.offered, 2);
+  assert.equal((await home.summary()).totals.skills.offered, 2);
 });

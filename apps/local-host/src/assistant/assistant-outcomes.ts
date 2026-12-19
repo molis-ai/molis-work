@@ -58,7 +58,7 @@ export interface AssistantAnswerExecution {
  * `link`.
  */
 export class AssistantOutcomes {
-  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "permissionTransitions" | "raiseNotice" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly titles: Map<string, CapabilityTitles>, private readonly link: AssistantOutcomesLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "permissionTransitions" | "raiseNotice" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly titles: Map<string, CapabilityTitles>, private readonly link: AssistantOutcomesLinks) {}
 
   async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string; workspace_id?: string;
     answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
@@ -165,9 +165,13 @@ export class AssistantOutcomes {
         if (!used && !signal.aborted) this.store.raiseNotice(this.actorId, { kind: "result", work_id: workId, work_title: work.title,
           text: assistantWords("workbench.assistant-notice.folder-unused", { name: folder.folder.name }) }, `${run.ref.run_id}:folder:${question.pending_id}`);
       });
+      if (question.parked) this.store.workChanged(workId);
       return this.link.read(workId);
     }
-    if (execution || !question.parked) return this.link.read(workId);
+    if (execution || !question.parked) {
+      if (question.parked) this.store.workChanged(workId);
+      return this.link.read(workId);
+    }
     // The answer is already durable. A competing Send can take it before either the automatic start or its one retry.
     const runId = run.ref.run_id, pendingId = question.pending_id;
     let receipt: string | undefined;
@@ -183,6 +187,7 @@ export class AssistantOutcomes {
         ...(caller.reply_locale ? { reply_locale: caller.reply_locale } : {}),
       });
     }, async () => adapter.recovery?.inspect(sessionRef(work)));
+    this.store.workChanged(workId);
     const view = await this.link.read(workId);
     return afterParkedAnswer(queuedAnswerFor(view.queued_inputs, runId, pendingId) ? refused : undefined, view);
   }
@@ -216,6 +221,7 @@ export class AssistantOutcomes {
     if (receipt.delivery_error) {
       throw assistantErrors.state("Decision recorded but delivery unconfirmed", { key: "workbench.assistant.error.decision-undelivered" });
     }
+    this.store.workChanged(workId);
     return this.link.read(workId);
   }
 

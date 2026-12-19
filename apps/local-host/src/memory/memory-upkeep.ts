@@ -7,6 +7,7 @@ import type { MemoryCaller, MemoryService } from "@molis-ai/molis-work-service-m
 import { MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
+import { hostTextOrigin, observeHostTextUsage } from "../host-text-observation.js";
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { recordKeptMemoryReply } from "./memory-reply.js";
 import { localWebActionContext } from "../local-web-actions.js";
@@ -43,8 +44,9 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
     projects: input.projects,
     ...(generate ? { tidy: async (entries, project_id) => {
       const prompt = materialPrompt(input.homeDirectory, MEMORY_TIDY, fencedMaterials({ memories: entries }, randomBytes(8).toString("hex")));
+      const onReceipt = observeHostTextUsage(input.homeDirectory, hostTextOrigin({ actor_id: input.caller.actor_id, project_id }), MEMORY_TIDY.prompt_id);
       const result = await generate(prompt.user, promptRequest(prompt, {
-        structured: { name: "memory_pairs", schema: PAIRS_SCHEMA }, maxOutputTokens: "model-window" }));
+        structured: { name: "memory_pairs", schema: PAIRS_SCHEMA }, maxOutputTokens: "model-window", ...(onReceipt ? { onReceipt } : {}) }));
       result.validateResult();
       if (result.structured === undefined) {
         recordKeptMemoryReply(input.homeDirectory, { actor_id: input.caller.actor_id, project_id }, MEMORY_TIDY.prompt_id, result);

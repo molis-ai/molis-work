@@ -146,8 +146,8 @@ test("113-B1 platform framed surfaces stay outside the plugin catalog and match 
   assert.deepEqual(catalogProblems(PREINSTALLED_LIST, HOST_FRAMED_SURFACES), [], "the platform surfaces' declarations stay valid");
   assert.match(catalogProblems(PREINSTALLED_LIST, [{ ...HOST_FRAMED_SURFACES[0]!, manifest: PREINSTALLED_LIST[0]!.manifest }]).join("\n"), /two plugins have the Manifest id /);
   // The Host's list and the shell's are the same declarations, so the shell never frames a surface the Host gives no requests or words.
-  assert.deepEqual(HOST_SURFACE_REGISTRATIONS.map(entry => [entry.manifest.plugin_uuid, entry.manifest.plugin_uuid]),
-    HOST_FRAMED_SURFACES.map(entry => [entry.manifest.plugin_uuid, entry.manifest.plugin_uuid]), "the two platform surface lists agree");
+  assert.deepEqual(HOST_SURFACE_REGISTRATIONS.map(entry => [entry.manifest, entry.workbench]),
+    HOST_FRAMED_SURFACES.map(entry => [entry.manifest, entry.workbench]), "the two platform surface lists agree");
   assert.deepEqual(HOST_SURFACE_REGISTRATIONS.map(entry => entry.package_name), ["@molis-ai/molis-work-plugin-studio", "@molis-ai/molis-work-module-shelf"]);
 });
 

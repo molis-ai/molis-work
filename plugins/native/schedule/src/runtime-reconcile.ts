@@ -7,7 +7,7 @@ import { rescheduleEnabledConversationTasks } from "./wakeup.js";
 import type { ScheduleRuntime } from "./runtime-actions.js";
 
 /** No work starts inside activation: Runtime first registers the contribution and marks its installation running. */
-export async function reconcileSchedule(runtime: ScheduleRuntime, installations: PluginInstallationClient, control: PluginJobControl, report: (message: string | null) => void, changed: () => void = () => undefined): Promise<void> {
+export async function reconcileSchedule(runtime: ScheduleRuntime, installations: PluginInstallationClient, control: PluginJobControl, changed: () => void = () => undefined): Promise<void> {
   await setTimeout(0, undefined, { signal: control.signal });
   while (!control.signal.aborted) {
     // A task stopped or set for its next time after its round, or a one-time item ended after its missed grace: the open page shows
@@ -30,13 +30,11 @@ export async function reconcileSchedule(runtime: ScheduleRuntime, installations:
       // Reconcile finished, but this round may have been cancelled or stripped of authority while it ran: only a still-current job may say so.
       control.assert_authority_current();
       tell();
-      report(null);
-    } catch (error) {
+    } catch {
       control.assert_authority_current();
       // Something after Schedule's own write failed (a notice it settles): the write still shows on the open page now, not at some
       // later change (the next pass may have nothing to reschedule).
       tell();
-      report(error instanceof Error ? error.message : "定时任务恢复失败");
     }
     await setTimeout(5_000, undefined, { signal: control.signal });
   }

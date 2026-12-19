@@ -269,14 +269,23 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
   // Decision 88 D8: disarm SDK formation's 120s wall-clock ceiling; extraction streams are bounded by `modelIdleMinutes` and caller/C-09 signals.
   const UNBOUNDED_FORMATION_TIMEOUT_MS = 100 * 365 * 24 * 60 * 60 * 1000;
   // R8: specs/prologue-memory-strategy pins these formation limits for replacement metadata and new slots.
-  const policy = (): Options["policy"] => ({ ...declaredPolicy(scenes(), extractor, selection), ...(extractor ? { formation: { maxSlots: 144, timeoutMs: UNBOUNDED_FORMATION_TIMEOUT_MS },
+  const initialScenes = scenes();
+  const policy = (currentScenes: readonly string[]): Options["policy"] => ({ ...declaredPolicy(currentScenes, extractor, selection), ...(extractor ? { formation: { maxSlots: 144, timeoutMs: UNBOUNDED_FORMATION_TIMEOUT_MS },
     limits: { maxContentChars: 655360, maxContentNodes: 16384 } } : {}) });
   return {
-    policy: policy(),
-    // Lazy runtime creation can follow the first package reconciliation. Refresh the snapshot on attachment as well as on later changes.
+    policy: policy(initialScenes),
+    // Reconciliation can precede a lazy subscription. Catch up only when the scenes actually changed,
+    // otherwise attachment would silently replace the retrieval strategy supplied to the adapter.
     watchPolicy: changed => {
-      changed(policy());
-      return onPluginChanged(() => changed(policy()));
+      let previous = initialScenes;
+      const refresh = () => {
+        const current = scenes();
+        if (isDeepStrictEqual(previous, current)) return;
+        changed(policy(current));
+        previous = current;
+      };
+      refresh();
+      return onPluginChanged(refresh);
     },
     ...(extractor ? { extractor } : {}),
     ...(selection ? { selection } : {}),

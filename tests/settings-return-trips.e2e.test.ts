@@ -40,8 +40,8 @@ async function shoot(browser: Pick<Browser, "command" | "sessionId">, name: stri
 }
 const closeCover = "[...document.querySelectorAll('[data-cover-close]')].find(button => button.checkVisibility())?.click()";
 
-async function open(t: TestContext, layout: "single" | "split") {
-  const standIn = await startModelStandIn(standInKey);
+async function open(t: TestContext, layout: "single" | "split", beforeReply?: () => Promise<void>) {
+  const standIn = await startModelStandIn(standInKey, undefined, { beforeReply });
   t.after(() => standIn.close());
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return null;
@@ -249,7 +249,7 @@ test("DRT-10 the Assistant's 继续接入 opens the connections page for the wor
   const trip = await browser.evaluate<{ from: unknown; need: unknown; claim: boolean }>(`Object.values(JSON.parse(sessionStorage.getItem("molis-work:return-trips")))[0][0]`);
   assert.deepEqual({ from: trip.from, need: trip.need, claim: trip.claim }, { from: { kind: "assistant", work_id: offered.work_id }, need: { kind: "setup", authorization_id: authorization }, claim: false },
     "the trip is the work shown, waiting for the authorization the Host named");
-  assert.match(await browser.evaluate<string>("document.querySelector('[data-return-bar-title]')?.textContent || ''"), /助理/u);
+  assert.match(await browser.evaluate<string>("document.querySelector('[data-return-bar-back]')?.getAttribute('aria-label') || ''"), /助理/u);
   // The person finishes the setup in the protected form the connections page shows for it: the settings close onto the work.
   const form = `[data-work-surface=settings] [data-connector-auth="model-api"]`;
   await browser.waitFor(`[...document.querySelectorAll(${JSON.stringify(form)})].some(node => node.checkVisibility())`, 15_000);
@@ -263,35 +263,149 @@ test("DRT-10 the Assistant's 继续接入 opens the connections page for the wor
   assert.equal((await readWork(browser, offered.work_id)).work.work_id, offered.work_id);
 });
 
-test("DRT-20 the return bar is the top of the settings' own column, on their ground, with room under it, in both themes and three widths", { timeout: 150_000 }, async t => {
+const slot = "[data-work-line-slot]";
+const barSelector = slot + " [data-settings-return-bar]";
+const staySelector = barSelector + " [data-return-bar-stay]";
+
+test("DRT-20 the return slides in and out within the original line, keeping Send fixed", { timeout: 120_000 }, async t => {
   const at = await open(t, "single");
   if (!at) return;
   const { browser, source, go } = at;
+  await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, browser.sessionId);
+  // Hold the browser's actual transitions as the trip opens and ends. Sampling by progress also works on a busy machine.
+  await browser.evaluate(`(() => {
+    // The workbench normally suppresses all CSS motion under WebDriver, even with no OS preference.
+    document.documentElement.removeAttribute('data-craft-still');
+    const slot = document.querySelector('[data-work-line-slot]'), bar = slot.querySelector('[data-return-bar]');
+    const rect = selector => slot.querySelector(selector).getBoundingClientRect();
+    window.readLine = () => {
+      const input = rect('[data-assistant-island]'), chip = bar.getBoundingClientRect();
+      return { left: chip.left, right: input.right, input: input.left, width: chip.width, send: rect('[data-composer-send]').left };
+    };
+    window.samples = [];
+    new MutationObserver(() => {
+      const slides = bar.getAnimations().filter(a => a.transitionProperty === 'width' || a.transitionProperty === 'margin-right');
+      if (!slides.length) return;
+      slides.forEach(a => a.pause());
+      samples.push([0, .2, .6, 1].map(fraction => {
+        slides.forEach(a => { a.currentTime = a.effect.getTiming().duration * fraction; });
+        return readLine();
+      }));
+      slides.forEach(a => a.finish());
+    }).observe(bar, { attributes: true, attributeFilter: ['inert'] });
+    window.beforeTrip = readLine();
+  })()`);
   await go(source, { kind: "model" }, CARRY);
-  await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'waiting'", 15_000);
-  /** Where the bar sits: its parent, the ground behind it against the settings' own, its edges against the column and the heading under it. */
-  const measure = () => browser.evaluate<{ parent: boolean; under: number; left: number; right: number; inside: boolean; button: number }>(`(() => {
-    const bar = document.querySelector('[data-settings-return-bar]'), content = bar.parentElement;
-    const box = bar.getBoundingClientRect(), next = bar.nextElementSibling.getBoundingClientRect(), column = content.getBoundingClientRect();
-    const back = bar.querySelector('[data-return-bar-back]').getBoundingClientRect(), words = bar.querySelector('[data-return-bar-body]').getBoundingClientRect();
-    return { parent: content.matches("[data-settings-stage-body]"),
-      under: Math.round(next.top - box.bottom), left: Math.round(box.left - next.left), right: Math.round(next.right - box.right),
-      inside: box.top >= column.top && box.bottom <= column.bottom, button: Math.round(back.top - words.bottom) };
+  await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.getAnimations({subtree:true}).every(a => a.playState === 'finished')");
+  assert.ok(await browser.evaluate("samples.length > 0"), "the return expands with a measurable transition");
+  const press = async (key: "Tab" | "Enter") => {
+    const event = { key, code: key, windowsVirtualKeyCode: key === "Tab" ? 9 : 13 };
+    const down = key === "Tab" ? { type: "rawKeyDown" } : { type: "keyDown", text: "\r", unmodifiedText: "\r" };
+    await browser.command("Input.dispatchKeyEvent", { ...event, ...down }, browser.sessionId);
+    await browser.command("Input.dispatchKeyEvent", { ...event, type: "keyUp" }, browser.sessionId);
+  };
+  await browser.evaluate("document.querySelector('[data-return-bar-back]').focus()");
+  await press("Tab");
+  await browser.waitFor("document.activeElement.matches('[data-return-bar-stay]') && document.querySelector('.craft-tip[data-shown]')?.textContent.includes('取消自动返回')");
+  await press("Enter");
+  await browser.waitFor("!document.querySelector('[data-return-bar]').checkVisibility({visibilityProperty:true})");
+  assert.ok(await browser.evaluate("samples.length >= 2"), "dismissing also slides");
+  type FrameMeasure = { left: number; right: number; input: number; width: number; send: number };
+  const { before, samples, after } = await browser.evaluate<{ before: FrameMeasure; samples: FrameMeasure[][]; after: FrameMeasure }>("({before:beforeTrip, samples, after:readLine()})");
+  const [opening, closing] = samples;
+  assert.ok(opening[0].width < opening[1].width && opening[1].width < opening[2].width && opening[2].width < opening[3].width);
+  assert.ok(closing[0].width > closing[1].width && closing[1].width > closing[2].width && closing[2].width > closing[3].width);
+  for (const f of samples.flat()) {
+    assert.ok(Math.abs(f.left - before.input) < 1 && Math.abs(f.right - before.right) < 1 && Math.abs(f.send - before.send) < 1, JSON.stringify(f));
+    assert.ok(f.input >= f.left + f.width - 1, "the input never covers the return");
+  }
+  assert.deepEqual(after, before, "the whole input is restored");
+  await browser.evaluate(closeCover);
+  await browser.waitFor("document.body.dataset.desktopSurface !== 'settings'");
+  await browser.evaluate("document.dispatchEvent(new CustomEvent('molis-work:open-settings-section', { detail: { section: 'appearance' } }))");
+  await browser.waitFor("document.body.dataset.desktopSurface === 'settings'");
+  assert.deepEqual(await browser.evaluate("readLine()"), before, "opening settings directly keeps the full input width");
+});
+
+async function checkInputWidths(browser: Browser, language: "zh" | "en") {
+  const dimensions = () => browser.evaluate<{ aligned: boolean; back: number; stay: number; input: number; misses: string[] }>(`(() => {
+    const root = document.querySelector('[data-work-line-slot]');
+    const box = s => root.querySelector(s).getBoundingClientRect();
+    const holder = root.getBoundingClientRect(), bar = box('[data-settings-return-bar]'), composer = box('[data-assistant-island]');
+    const back = box('[data-return-bar-back]'), stay = box('[data-return-bar-stay]');
+    const misses = ['[data-return-bar-back]', '[data-return-bar-stay]', '[data-work-state]', '.work-expand', '[data-composer-more]', '[data-composer-add]', '[data-composer-send]'].filter(s => {
+      const b = box(s);
+      return b.left < holder.left-1 || b.right > holder.right+1 || !root.querySelector(s).contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+    });
+    return { aligned: Math.abs(holder.left-bar.left)<1 && Math.abs(holder.right-composer.right)<1 && back.right<=stay.left+1 && stay.right<=bar.right+1 && bar.right<composer.left,
+      back: back.width, stay: stay.width, input: box('.assistant-composer .mw-composer__input').width, misses };
   })()`);
   for (const theme of ["light", "dark"] as const) {
-    await browser.evaluate(`(() => { document.documentElement.dataset.theme = ${JSON.stringify(theme)}; document.documentElement.dataset.resolvedTheme = ${JSON.stringify(theme)}; })()`);
-    for (const [width, height] of [[1440, 960], [1024, 768], [375, 812]] as const) {
+    await browser.evaluate(`document.documentElement.dataset.theme = document.documentElement.dataset.resolvedTheme = ${JSON.stringify(theme)}`);
+    const widths = language === "zh" ? [[1440, 960], [1024, 768], [800, 800], [460, 740], [390, 844], [375, 812], [320, 740]] : [[1440, 960], [1024, 768], [390, 844]];
+    for (const [width, height] of widths) {
       await browser.setViewport(width, height);
-      await new Promise(resolve => setTimeout(resolve, 150));
-      const at = await measure();
-      assert.equal(at.parent, true, "the bar is in the settings' own column");
-      assert.ok(at.under >= 16 && at.under <= 24, `room under the bar: ${at.under}px at ${width}`);
-      assert.deepEqual([at.left, at.right], [0, 0], `the bar lines up with the settings under it at ${width}`);
-      assert.ok(at.inside, `the bar is whole, not cut, at ${width}`);
-      assert.ok(at.button >= 0, `the button is under the words at ${width}`);
-      await shoot(browser, `return-bar-${theme}-${width}`);
+      await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))))");
+      const m = await dimensions();
+      await shoot(browser, `return-input-${language}-${theme}-${width}`);
+      assert.ok(m.aligned && !m.misses.length && m.input >= 44, `fit and hit targets at ${width}: ${JSON.stringify(m)}`);
+      if (width <= 600) assert.ok(m.back >= 44 && m.stay >= 44, "both touch targets are independent");
     }
   }
+}
+
+test("DRT-20 the return and dismissal share the input width, with no banner in the settings", { timeout: 150_000 }, async t => {
+  const at = await open(t, "single");
+  if (!at) return;
+  const { browser, source, go, went, trips } = at;
+  await go(source, { kind: "model" }, CARRY);
+  await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'waiting'", 15_000);
+  await browser.waitFor("document.querySelector('[data-model-settings] [data-model-template]')", 15_000);
+  assert.equal(await browser.evaluate("!!document.querySelector('[data-settings-stage-body] [data-return-bar]')"), false);
+  assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-back]').getAttribute('aria-label')"), "返回 Schedule");
+  assert.match(await browser.evaluate<string>("document.querySelector('[data-return-bar-back]').getAttribute('aria-description')"), /配好模型后自动回去。你写的都还在/u);
+  await checkInputWidths(browser, "zh");
+  await browser.click(staySelector);
+  await source.waitFor("window.went !== undefined", 15_000);
+  assert.deepEqual(await went(source), { status: "not_ready", carry: CARRY });
+  assert.equal(await trips(), "");
+  assert.equal(await browser.evaluate("document.body.dataset.desktopSurface"), "settings");
+  assert.ok(await browser.evaluate("!document.querySelector('[data-settings-return-bar]') && document.activeElement.matches('[data-work-state]')"));
+});
+
+test("DRT-20 dismissing while the provider is checking preserves the save and leaves settings open", { timeout: 150_000 }, async t => {
+  const release = Promise.withResolvers<void>();
+  const at = await open(t, "single", () => release.promise);
+  if (!at) return;
+  const { browser, standIn, source, go, went, trips, arrived, settingsShown } = at;
+  await go(source, { kind: "model" }, CARRY);
+  await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'waiting'");
+  await browser.evaluate("document.addEventListener('molis-work:model-ready', () => { window.modelSaved = true; }, { once: true })");
+  try {
+    await saveFirstModel(browser, standIn.baseUrl, true);
+    await t.waitFor(() => assert.ok(standIn.requests.length, "the provider is checking the model"), { timeout: 15_000 });
+    await browser.click(staySelector);
+    await source.waitFor("window.went !== undefined", 15_000);
+    assert.deepEqual(await went(source), { status: "not_ready", carry: CARRY });
+    assert.equal(await trips(), "");
+    assert.equal(await browser.evaluate("document.querySelector('[data-model-base-url]').value"), standIn.baseUrl);
+  } finally {
+    release.resolve();
+  }
+  await browser.waitFor("window.modelSaved === true", 20_000);
+  assert.ok(await settingsShown(), "the late reply did not travel");
+  assert.equal(await trips(), "");
+  await browser.reloadPage();
+  await browser.waitFor("document.body.dataset.desktopSurface === 'settings' && document.querySelector('[data-model-settings]')");
+  assert.equal(await browser.evaluate("!!document.querySelector('[data-settings-return-bar]')"), false);
+  await browser.evaluate(closeCover);
+  await source.waitFor("window.pageHost?.returns", 15_000);
+  assert.equal(await arrived(source), null, "no result is left to redo a step");
+  await go(source, { kind: "model" }, CARRY);
+  await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'look'", 15_000);
+  await browser.click(barSelector + " [data-return-bar-back]");
+  await source.waitFor("window.went?.status === 'ready'", 15_000);
+  assert.deepEqual(await went(source), { status: "ready", carry: CARRY }, "a fresh trip sees the saved provider");
 });
 
 test("DRT-23 and DRT-03 the person closes the settings themselves: read once, then not_ready or ready; already set up, the settings never close on their own", { timeout: 180_000 }, async t => {
@@ -316,8 +430,8 @@ test("DRT-23 and DRT-03 the person closes the settings themselves: read once, th
   // DRT-03: already set up when it opened, the bar says to go back when done, and saving does not close the settings.
   await go(source, { kind: "model" }, CARRY);
   await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'look'", 15_000);
-  assert.match(await browser.evaluate<string>("document.querySelector('[data-settings-return-bar]').textContent"), /看完点「回去」/u);
-  assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-back] [data-slot=button-label]').textContent"), "回去");
+  assert.match(await browser.evaluate<string>("document.querySelector('[data-settings-return-bar]').textContent"), /看完后可返回原来的页面/u);
+  assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-back] [data-slot=button-label]').textContent"), "返回 Schedule");
   // Wait for model settings to finish hydrating and flush animation frames/microtasks — settings must stay open in look state.
   await browser.waitFor("Boolean(document.querySelector('[data-model-settings]'))", 15_000);
   await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
@@ -478,7 +592,9 @@ test("DRT-06 switching the language in settings reloads the page; the bar waits 
   await browser.navigate(() => browser.evaluate("setTimeout(() => document.querySelector('a[data-ui-language=en]').click())"));
   await browser.waitFor("document.documentElement.lang.startsWith('en') && document.body.dataset.desktopSurface === 'settings'", 20_000);
   await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'waiting'", 15_000);
-  await browser.waitFor("document.querySelector('[data-return-bar-title]')?.textContent.startsWith('From ')");
+  await browser.waitFor("document.querySelector('[data-return-bar-back]')?.getAttribute('aria-label')?.startsWith('Back to ')");
+  await checkInputWidths(browser, "en");
+  await browser.setViewport(1440, 960);
   await browser.evaluate("document.dispatchEvent(new CustomEvent('molis-work:open-settings-path', { detail: { href: location.origin + '/settings/models' } }))");
   await saveFirstModel(browser, standIn.baseUrl);
   await browser.waitFor("document.body.dataset.desktopSurface !== 'settings'", 20_000);

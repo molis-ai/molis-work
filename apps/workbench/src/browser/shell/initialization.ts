@@ -132,7 +132,6 @@ export function mountShell(ui: ShellUi) {
     page.tabWorkspace?.openItem(plugin, itemId, title, undefined, { from });
   });
   const settingsReturn = createSettingsReturn({
-    translate: readText,
     projectId: project.project_id,
     prefix: routePrefix,
     tabWorkspace: () => page.tabWorkspace,

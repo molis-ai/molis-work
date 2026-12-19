@@ -354,14 +354,6 @@ test("DRT-13 S-plugin-connection-card 还不能一键连接 opens the connection
   await browser.waitFor(`document.querySelector(${JSON.stringify(CARD)})?.dataset.stage === "unsupported"`, 10_000);
   await p.shown("settings");
   await p.ready();
-  // The connections page lands on the service it was opened for: once it has bound, it scrolls that service to the top of the settings
-  // column (smoothly, unless the person asked for less motion) and puts the focus on its toggle, which carries the return bar above it
-  // out of view. The smooth scroll runs off the main thread, so the page's own measures can still show the bar in place while it goes;
-  // a press then lands on what slides under it (CI: on the service's "not one-click yet" line). Noted from here: when the focus reached
-  // the service (the landing scroll began) and when the column last finished a scroll.
-  await browser.evaluate(`(() => { window.connectionsLanding = { focused: null, ended: null };
-    document.addEventListener("focusin", event => { if (event.target.closest?.('[data-connector-item="github"]')) window.connectionsLanding.focused ??= performance.now(); }, true);
-    document.addEventListener("scrollend", event => { if (event.target instanceof Element && event.target.matches(".settings-content")) window.connectionsLanding.ended = performance.now(); }, true); })()`);
   await p.press(p.control("settings"));
   await browser.waitFor("document.body.dataset.desktopSurface === 'settings' && document.querySelector('[data-settings-return-bar]')", 15_000);
   const trip = await browser.evaluate<{ need: unknown; claim: boolean }>(`Object.values(JSON.parse(sessionStorage.getItem("molis-work:return-trips")))[0][0]`);
@@ -371,9 +363,8 @@ test("DRT-13 S-plugin-connection-card 还不能一键连接 opens the connection
   p.account("Connected meanwhile");
   const reads = async () => (await p.sent()).filter(item => item.body?.operation === "read").length;
   const before = await reads();
-  // As a person does: wait for the page to stop moving (its landing scroll has ended), then scroll back up to the bar and press 回去.
-  await browser.waitFor(`(() => { const { focused, ended } = window.connectionsLanding; return focused !== null && ended !== null && ended > focused; })()`);
-  await browser.evaluate(`document.querySelector('[data-settings-return-bar]').scrollIntoView({ behavior: 'instant', block: 'center' })`);
+  // Landing on a service can scroll the settings. The return stays beside the input throughout.
+  await browser.waitFor("document.querySelector('[data-work-line-slot] [data-return-bar-back]')?.checkVisibility()");
   await browser.click("[data-settings-return-bar] [data-return-bar-back]");
   await browser.waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("feed")}'`, 15_000);
   await browser.waitFor(`document.querySelector(${JSON.stringify(CARD)})?.dataset.stage === "choose"`, 15_000);

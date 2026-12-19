@@ -109,8 +109,7 @@ const CRAFT_BAR_STYLES = `
      front, or one of the three lists. Its height follows what it holds, between a floor and the work surface's top; how wide
      each may be is measured (assistant/layout.ts). */
   ${ASSIST} .assistant-panel {
-    /* No higher than the title bar, or than a settings return bar's foot while one shows (--return-bar-bottom, settings-return.ts), so 回去 stays in reach. */
-    --assistant-room-y: calc(100dvh - max(var(--desktop-titlebar-height, 0px), var(--return-bar-bottom, 0px)) - var(--dock-h, 76px) - 20px);
+    --assistant-room-y: calc(100dvh - var(--desktop-titlebar-height, 0px) - var(--dock-h, 76px) - 20px);
     --assistant-foot: calc(100% + 10px);
     --assistant-min-height: min(280px, var(--assistant-room-y), var(--reading-content, 100dvh));
     --reading-height: max(var(--assistant-min-height), var(--reading-extent) - var(--assistant-foot));

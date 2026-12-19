@@ -84,7 +84,7 @@ export function createConnection({ api, thread, session }: Options) {
   thread.addEventListener("click", (event) => {
     const link = (event.target as Element).closest<HTMLAnchorElement>("a[href][data-return-setup]");
     if (!link || !session.curId || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-    if (!document.querySelector("template[data-settings-return-bar-template]")) return;
+    if (!document.querySelector("[data-work-line-slot] [data-return-bar]")) return;
     event.preventDefault();
     document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: { href: link.href, from: { kind: "assistant", work_id: session.curId }, need: { kind: "setup", authorization_id: link.dataset.returnSetup } } }));
   });

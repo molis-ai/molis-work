@@ -237,17 +237,21 @@ test("no plugin but Plugin Studio depends on the design system in its package.js
   assert.deepEqual(offenders, []);
 });
 
-test("the resume prompt's buttons are renderButton's secondary text buttons, and the return bar puts its one button under the words", () => {
+test("the resume prompt's buttons are renderButton's secondary text buttons, and the return control offers two distinct actions", () => {
   // resume-prompt.ts writes its two buttons out (a page that uses only the prompt takes no icon set); they stay what renderButton draws.
   const prompt = sdkUi.renderResumePrompt({ title: "The model is ready", body: "Kept", resume: "Send <it>", dismiss: "Not now" });
   assert.ok(prompt.includes(renderButton({ label: "Send <it>", variant: "secondary", attrs: { "data-resume-prompt": "resume" } })), prompt);
   assert.ok(prompt.includes(renderButton({ label: "Not now", variant: "secondary", attrs: { "data-resume-prompt": "dismiss" } })), prompt);
   assert.match(prompt, /class="mw-alert mw-alert--info"/u, "an info alert, as the connections page's 接着改／放弃改动");
-  const bar = sdkUi.renderReturnBar({ title: "From Coding", body: "Goes back", back: "Go back now", label: "Where you came from" });
-  assert.match(bar, /<p data-return-bar-body aria-live="polite">Goes back<\/p><div class="mw-return-bar__actions"><button [^>]*mw-btn--secondary[^>]*data-return-bar-back/u);
-  assert.match(bar, /data-return-bar-back[^>]*><svg aria-hidden="true"><use href="#icon-back">/u, "going back has the back arrow");
-  const gone = sdkUi.renderReturnBar({ title: "From Images", body: "The page is closed", back: "Close settings", label: "Where you came from", state: "gone" });
-  assert.match(gone, /data-return-bar-back[^>]*><span data-slot="button-label">Close settings<\/span><\/button>/u, "closing the settings has no back arrow");
+  const labels = { body: "Ready & waiting", back: "Back to <Coding>", label: "Return", stay: "Stay in settings" };
+  const bar = sdkUi.renderReturnBar(labels);
+  assert.equal((bar.match(/<button /gu) ?? []).length, 2);
+  assert.match(bar, /data-return-bar-back[^>]*aria-label="Back to &lt;Coding&gt;"[^>]*aria-description="Ready &amp; waiting"/u);
+  assert.match(bar, /aria-label="Stay in settings"[^>]*data-return-bar-stay/u);
+  assert.doesNotMatch(bar, /<Coding>/u);
+  const gone = sdkUi.renderReturnBar({ ...labels, back: "Close settings", state: "gone" });
+  assert.match(gone, /data-return-bar-back[^>]*><svg aria-hidden="true"><use href="#icon-x">/u);
+  assert.match(gone, /data-return-bar-stay[^>]*hidden/u);
 });
 
 // SKL-11: the line a round's page draws and the panel the shell opens from it are the SDK's markup, for the Assistant and any plugin.

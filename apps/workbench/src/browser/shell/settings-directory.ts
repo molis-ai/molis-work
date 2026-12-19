@@ -671,7 +671,7 @@ export function showSettingsPanel(body: HTMLElement, pool: HTMLElement | null, n
   if (node.ownerDocument !== document) document.adoptNode(node);
   const hadPanel = [...body.children].some((child) => child !== node && child.matches("[data-settings-panel]"));
   [...body.children].forEach((child) => {
-    if (child === node || child.matches("[data-settings-return-bar]")) return;
+    if (child === node) return;
     // A declarative settings form has no page grant or plugin client. Keep its inputs with the cached panel.
     if (child.querySelector("[data-settings-editor] > iframe[data-plugin-frame]")) {
       (child as HTMLElement).hidden = true;

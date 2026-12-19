@@ -64,8 +64,11 @@ test("Pages exports and prints the current draft, headings and dated cards while
     };
   })()`);
   try {
-    await frame.evaluate("document.querySelector('[data-pages-title]').select()");
+    // The packaged frame can draw its document while its parent is still inert. Focus by a real click first.
+    await frame.click("[data-pages-title]");
     await frame.waitFor("document.activeElement.matches('[data-pages-title]')");
+    await frame.evaluate("document.querySelector('[data-pages-title]').select()");
+    await frame.waitFor("document.activeElement.matches('[data-pages-title]') && document.activeElement.selectionStart === 0 && document.activeElement.selectionEnd === document.activeElement.value.length");
     await command("Input.insertText", { text: "计划 & 复盘" }, sessionId);
     await browser.waitFor("!!window.releaseSave");
     await frame.click(".ProseMirror > p:first-of-type");

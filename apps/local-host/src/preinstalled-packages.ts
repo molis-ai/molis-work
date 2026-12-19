@@ -176,9 +176,6 @@ function preinstalledShips(entry: PreinstalledDeclaration, path: typeof PLUGIN_P
   return known.get(path)!;
 }
 
-/** Whether a listed package ships a page script (`client.mjs`). */
-export const preinstalledHasClient = (entry: PreinstalledDeclaration): boolean => preinstalledShips(entry, PLUGIN_PACKAGE_FILES.client);
-
 /** One file of a listed package by its path in the package (a declared skill resource), or null when the package has none there. */
 export const preinstalledFile = (entry: PreinstalledDeclaration, path: string): Buffer | null => packageFile(entry, path);
 

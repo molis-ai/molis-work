@@ -1,5 +1,5 @@
 import { resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
-import { hasStoredPackage } from "./installed-release.js";
+import { hasPackage } from "./installed-release.js";
 import { assertStageInstallation, installedStageIdentity, installedStagePath } from "./installed-stage-identity.js";
 import { ActionError, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TEXT_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -324,7 +324,7 @@ async function runningSettingsPlugins(store: LocalProjectDatabase, projectId: st
       const scope: "home" | "project" = manifest.runtime?.scope === "home" ? "home" : "project";
       if (!shownInProject(record.plugin_id, scope)) continue;
       registered.add(record.install_id);
-      const release = hasStoredPackage(record) ? installedHost?.releaseFor(record.plugin_id) : undefined;
+      const release = hasPackage(record) ? installedHost?.releaseFor(record.plugin_id) : undefined;
       const localePacks = installationText(record, homeDirectory);
       const hasClient = Boolean(release?.packaged.code?.clientSha256);
       register(manifest, scope, record, platform, () => platform.runtime.get(record.install_id), localePacks, hasClient);

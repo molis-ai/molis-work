@@ -11,12 +11,11 @@ import type { SurfaceHomePlugin, SurfacePlugin } from "@molis-ai/molis-work-serv
 import { currentReadCheckGeneration, currentTurn, installIdentity, pluginManifestDigest, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { installedProjectPlugins, partitionReachesPlugin } from "./effective-plugin-manifests.js";
 import { existingPartitionPluginHost } from "./partition-plugin-host.js";
-import { hasStoredPackage } from "./installed-release.js";
+import { hasPackage } from "./installed-release.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
-import { runningInstallationMatches, installedManifestMatches, installedStageIdentity, installedStageReleaseMatches, sameInstalledRelease } from "./installed-stage-identity.js";
+import { runningInstallationMatches, installedManifestMatches, installedStageIdentity, installedStageReleaseMatches, sameInstalledRelease, takesOwnedId } from "./installed-stage-identity.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions } from "./plugin-install-actions.js";
-import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import { currentProjectPluginState, projectPluginPlatform } from "./project-plugins.js";
@@ -121,12 +120,13 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
   ];
   const rows = entries.flatMap(({ record, manifest, scope }) => {
     const id = record.plugin_id;
-    const packaged = hasStoredPackage(record);
-    const builtin = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === id);
-    if (builtin && packaged) return [];
-    const fixture = !builtin && !packaged ? existingPartitionPluginHost(ports.homeDirectory)?.fixtureManifest(id) : undefined;
-    const catalogEntry = !builtin && !packaged && !fixture ? catalogPlugins.find(item => item.plugin_id === id && item.manifest) : undefined;
-    const stage = builtin ?? (fixture ? { manifest: fixture } : catalogEntry?.manifest ? { manifest: catalogEntry.manifest } : undefined);
+    // Every installation with a package is the one package host's, preinstalled or installed by the person alike (129-6 ④a); one on an id the
+    // Host or the release owns that is not that package runs nothing and has no card (S-75).
+    const packaged = hasPackage(record);
+    if (takesOwnedId(record)) return [];
+    const fixture = !packaged ? existingPartitionPluginHost(ports.homeDirectory)?.fixtureManifest(id) : undefined;
+    const catalogEntry = !packaged && !fixture ? catalogPlugins.find(item => item.plugin_id === id && item.manifest) : undefined;
+    const stage = fixture ? { manifest: fixture } : catalogEntry?.manifest ? { manifest: catalogEntry.manifest } : undefined;
     if (!stage && !packaged) return [];
     const exact = installedManifestMatches(record, manifest) ? manifest : undefined;
     const wanted = partitionReachesPlugin(id, exact, membership.shown, membership.disabled, !!fixture);

@@ -28,21 +28,25 @@ function platformContent(root: HTMLElement): PlatformContent {
  * The frame can load only its own page program at its exact path, the frame runtime and the shared composer and terminal clients.
  * It cannot load another plugin's page code or make network requests. The one nested frame it may hold
  * is a `blob:` document the page made itself (a PDF it was handed, shown in place); that document keeps this frame's sandbox and policy, so
- * it runs no script of its own (C-10).
+ * it runs no script of its own (C-10). Its sheets are the Host's assets and a code package's own `client.css` at its exact path, and what a
+ * sheet loads (`url()`, `@import`) is held to the same lists: images and fonts from the Host's assets only, no other origin (C-04).
  */
-export function framePolicy(origin: string, pack: Pick<FramePack, "bundle" | "static">, module?: string): string {
+export function framePolicy(origin: string, pack: Pick<FramePack, "bundle" | "static">, module?: string, style?: string): string {
   const script = origin + "/assets/molis-work-plugin-frame.js";
+  // A source expression has no query: a file's exact path (matched with any query) is let in.
+  const exact = (address: string) => new URL(address).origin + new URL(address).pathname;
   // A code package's page is its own module at its exact address, in place of a registered bundle; nothing wider is let in.
-  // A source expression has no query: the module's exact path (matched with any query) is let in.
-  const page = pack.static ? null : module ? new URL(module).origin + new URL(module).pathname : origin + "/assets/molis-work-plugins/" + encodeURIComponent(pack.bundle) + ".js";
+  const page = pack.static ? null : module ? exact(module) : origin + "/assets/molis-work-plugins/" + encodeURIComponent(pack.bundle) + ".js";
   const sources = page ? [script, origin + "/assets/molis-work-composer.js", origin + "/desktop/pty-client.js", page] : [script];
-  return "default-src 'none'; script-src " + sources.join(" ") + "; style-src 'unsafe-inline' " + origin + "/assets/; font-src " + origin
+  // A code package's own stylesheet, at its exact address; nothing wider is let in.
+  const sheet = !pack.static && style ? " " + exact(style) : "";
+  return "default-src 'none'; script-src " + sources.join(" ") + "; style-src 'unsafe-inline' " + origin + "/assets/" + sheet + "; font-src " + origin
     + "/assets/; img-src data: blob: " + origin + "/assets/; connect-src 'none'; frame-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'";
 }
 
-export function frameDocument(root: HTMLElement, pack: FramePack, challenge: string, appearance?: AppearanceProjection, module?: string, page?: FramePage): string {
+export function frameDocument(root: HTMLElement, pack: FramePack, challenge: string, appearance?: AppearanceProjection, module?: string, page?: FramePage, style?: string): string {
   const origin = location.origin;
-  const script = origin + "/assets/molis-work-plugin-frame.js", policy = framePolicy(origin, pack, module);
+  const script = origin + "/assets/molis-work-plugin-frame.js", policy = framePolicy(origin, pack, module, style);
   const helpJson = root.querySelector(":scope > script[data-plugin-help]")?.textContent?.trim();
   const helpTag = helpJson ? `<script type="application/json" data-mw-help-declaration>${helpJson.replaceAll("<", "\\u003c")}</script>` : "";
   const settingsSlot = root.dataset.pluginSlot === "workbench.settings";
@@ -50,7 +54,9 @@ export function frameDocument(root: HTMLElement, pack: FramePack, challenge: str
     styles: page.styles,
     markup: `<section data-ui-client-root data-work-surface="${escape(pack.id)}"${settingsSlot ? "" : ' class="desktop-work-surface plugin-stage-shell"'}></section>`,
   } : platformContent(root);
-  const headLinks = styles.map(name => `<link rel="stylesheet" href="${origin}/assets/molis-work-plugins/${encodeURIComponent(name)}.css">`).join("");
+  // A code package's own sheet comes last, over the platform's; it is linked as CORS (`crossorigin`), so the Host sees the frame's load.
+  const ownSheet = !pack.static && style ? `<link rel="stylesheet" crossorigin="anonymous" href="${escape(style)}">` : "";
+  const headLinks = styles.map(name => `<link rel="stylesheet" href="${origin}/assets/molis-work-plugins/${encodeURIComponent(name)}.css">`).join("") + ownSheet;
   const dataset = document.documentElement.dataset;
   const device = [["theme", dataset.theme], ["resolved-theme", dataset.resolvedTheme], ["density", dataset.density],
     ["terminal-theme", dataset.terminalTheme], ["resolved-terminal-theme", dataset.resolvedTerminalTheme], ["window-active", dataset.windowActive]];

@@ -71,6 +71,12 @@ test("BL Goals: generic search, selection, persisted references and visible owne
     await b.evaluate(`localStorage.setItem('molis-work:theme','${theme}')`);
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(route) }, b.sessionId));
     await b.openGoalWork(goalId);
+    await g.click("[data-record-menu] > summary");
+    assert.equal(await g.evaluate(`(() => {
+      const box = document.querySelector("[data-record-menu][open] .timeline-compose-options").getBoundingClientRect();
+      return box.width > 0 && box.left >= 0 && box.right <= innerWidth;
+    })()`), true, `entry menu fits ${locale} ${theme} ${width}`);
+    await screenshot(b, `goals-entry-menu-${locale}-${theme}-${width}`);
     await g.click('[data-event-form-open="concern"]');
     await g.waitFor("document.querySelector('[data-reference-kind]')?.options.length > 0");
     await g.evaluate("document.querySelector('[data-reference-kind]').value='risk';document.querySelector('[data-reference-query]').value='供应商'");

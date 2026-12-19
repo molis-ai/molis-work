@@ -38,6 +38,7 @@ test("spatial transfer in the Workbench: places fall back by what is on screen, 
   const browser = await openGoalBrowser(t, true);
   if (!browser) return;
   const { evaluate, waitFor, command, sessionId, navigate, origin, projectId, setViewport, click } = browser;
+  assert.ok(projectId, "the transfer has a project to start from");
   // The design system rests under automation; this test is about where the flights go. Frames too (srcdoc documents).
   await command("Page.addScriptToEvaluateOnNewDocument", { source: "Object.defineProperty(navigator, 'webdriver', { get: () => false })" }, sessionId);
   // The page's own script reaches the frames' documents on some platforms (macOS) and not on others (Linux CI): set it there too
@@ -130,7 +131,8 @@ test("spatial transfer in the Workbench: places fall back by what is on screen, 
   await frame.evaluate(`(() => {
     const card = document.createElement("article");
     card.setAttribute("data-mw-transfer-source", "");
-    card.style.cssText = "position:fixed;left:40px;top:60px;width:220px;height:90px;background:#fff";
+    // Keep the test card above the page toolbar so the real pointer press reaches it.
+    card.style.cssText = "position:fixed;left:40px;top:60px;width:220px;height:90px;background:#fff;z-index:10";
     card.innerHTML = "<strong>探针卡片</strong><small>来自插件</small>";
     card.id = "probe-card";
     document.body.append(card);

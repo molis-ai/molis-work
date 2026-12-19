@@ -14,7 +14,9 @@ test("a computer review asks once per request, keeps rejection first and withdra
     molisWorkRequest: async () => ({
       reviews: [{
         request: { review_id: id, reference: { version: "1" }, document: {
-          tool: "surface-act", fields: [{ key: "app", label: "App", value: "Calculator" }], round_allow: true,
+          kind: "tool-operation", tool: "surface-act", summary_text: ["Open Calculator"],
+          fields: [{ key: "app", label_text: ["App"], value: "Calculator" }],
+          round_allow: { app: "calculator", label: "Calculator" },
         } },
         decisions: { approve: { available: true }, reject: { available: true } },
       }],
@@ -25,6 +27,8 @@ test("a computer review asks once per request, keeps rejection first and withdra
   panel.follow();
   await setImmediate();
   assert.equal(approval.hidden, false);
+  assert.match(approval.innerHTML, /<p>Open Calculator<\/p>/u);
+  assert.match(approval.innerHTML, /<dt>App<\/dt><dd>Calculator<\/dd>/u);
   assert.deepEqual(actions(), ["reject", "approve", "approve-permanent"]);
   assert.equal(asks, 1);
   mode = "taken-over";

@@ -236,7 +236,9 @@ export function registerAgentHostCapabilities<Context>(
     // Picks a plugin carries for a later round, read now as that plugin reads them (the readers its start would get, never wider).
     register(agentHostCapabilities.checkMaterials, async (context, input) => {
       const authority = await ports.authority(context);
-      return checkPickedMaterials(input, authority.materialReaders, authority.revocationSignal);
+      // It ends with the plugin and with the call that asked for it.
+      const signals = [authority.revocationSignal, context.invocation.signal].filter((signal): signal is AbortSignal => signal !== undefined);
+      return checkPickedMaterials(input, authority.materialReaders, signals.length > 1 ? AbortSignal.any(signals) : signals[0]);
     }),
 
     ...registerConversationActions(register, calls),

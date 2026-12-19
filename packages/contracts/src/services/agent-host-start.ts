@@ -203,6 +203,8 @@ export interface AgentUnreadableMaterial {
 export const AGENT_TEXT_MATERIAL_CHARS = DEFAULT_ASSISTANT_BUDGETS.untrustedChars;
 /** R8 protocol catalog: maximum size of the round text reader's material identifier. */
 export const AGENT_TEXT_MATERIAL_ID_CHARS = 240;
+/** The longest revision a text material may name as the one it was read at (`read_revision`). */
+export const AGENT_READ_REVISION_CHARS = 200;
 export const AGENT_INLINE_MATERIAL_TITLE_CHARS = 2_000;
 
 const inlineMaterialHeader = (material: AgentTextMaterial) => JSON.stringify(material.source_version_uuid !== undefined
@@ -231,7 +233,7 @@ function checkTextMaterial(material: AgentTextMaterial): void {
     throw new ActionError("actions.input_invalid", "Invalid text material version UUID", { kind: "invalid", text_key: "common.error.invalid" });
   }
   const badSubj = material.subject !== undefined && (!material.subject || typeof material.subject !== "object" || !okStr(material.subject.kind, 200) || !okStr(material.subject.id, 16_584));
-  if (badSubj || (material.material_ref !== undefined && (!material.material_ref || typeof material.material_ref !== "object")) || (material.read_revision !== undefined && !okStr(material.read_revision, 200))) {
+  if (badSubj || (material.material_ref !== undefined && (!material.material_ref || typeof material.material_ref !== "object")) || (material.read_revision !== undefined && !okStr(material.read_revision, AGENT_READ_REVISION_CHARS))) {
     throw new ActionError("actions.input_invalid", "Invalid material reference or read revision", { kind: "invalid", text_key: "common.error.invalid" });
   }
 }

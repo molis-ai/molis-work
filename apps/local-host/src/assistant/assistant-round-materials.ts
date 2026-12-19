@@ -42,7 +42,8 @@ function sentMaterialParts(materials: readonly ReadMaterial[], budgets: Assistan
     const material_id = roundMaterialId("material", material.material_id), room = Math.min(remaining, budgets.materialChars, budgets.untrustedChars);
     const { citation } = material;
     const item = material.reading?.source === "picked"
-      ? pickedTextMaterial({ ...material.reading.read, text: material.text ?? "" }, { material_id, material_chars: room,
+      // A pick does not pin the Assistant's round: a round that changes a picked note reads it again as it is then.
+      ? pickedTextMaterial({ ...material.reading.read, text: material.text ?? "" }, { material_id, material_chars: room, pins_round: false,
         ...(citation ? { cite: { first_line: `${citation.anchor}-L1`, lines: citation.lines } } : {}) })
       : planTextMaterial({ material_id, ...formatSentMaterialBlock(material) }, room);
     if (!item.read_by_range) remaining -= agentTextMaterialContent(item, budgets.untrustedChars).length;

@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { MATERIALS_PROVIDER_ID, materialsActions, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, agentHostCapabilities, agentPickedMaterialKey, type AgentFrozenRole, type AgentMaterialsCheckRequest, type AgentPickedMaterial,
   type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { KnowledgeReadRequest } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { AgentHost, emptyCapabilityMatrix, pickedTextMaterial, readPickedMaterials, registerAgentHostCapabilities, type AgentMaterialReaders } from "@molis-ai/molis-work-service-agent-host";
+import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, type KnowledgeReadRequest, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { AgentHost, assertPinnedMaterialResult, emptyCapabilityMatrix, pickedTextMaterial, pinnedMaterialRevisions, readPickedMaterials, registerAgentHostCapabilities, withPickedMaterials,
+  withPinnedKnowledgeRevision, type AgentMaterialReaders } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { pickEnvelope, requestData, requestEnvelope } from "./coding-request-data.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
@@ -212,4 +213,57 @@ test("62-4B-1a a plugin checks the picks it carries with agent.materials.check: 
   given = undefined;
   await assert.rejects(check({ materials: [page("p1")], changed: "refuse", inline: 1 }), (error: ActionError) =>
     error.code === "agent.material_unreadable" && (error.details as { failed_materials: Array<{ failure_kind: string }> }).failed_materials[0]!.failure_kind === "unavailable");
+});
+
+test("62-4B-1a only a live pick of a plugin's round pins it: a quote leaves its live file readable, a fixed version pins nothing, the Assistant's picks none", async () => {
+  const version = { version_uuid: "9a3f2c1e-5b7d-4e8a-9c0b-1d2e3f4a5b6c" };
+  const quote: AgentPickedMaterial = { ref: { subject: { kind: "workspace_file", id: "ws:plan.md" }, pin: { mode: "snapshot", version } }, title: "plan.md · 第 2 行" };
+  const report: AgentPickedMaterial = { ref: { subject: { kind: "artifact", id: version.version_uuid }, pin: { mode: "fixed", version } }, title: "报告" };
+  const piece = (subject: { kind: string; id: string }, text: string): KnowledgeReadResponse => ({ subject, ref: null, revision: `r-${subject.id}`, title: subject.id, layer: "original",
+    text, start: 0, end: text.length, start_line: 1, end_line: 1, total_lines: 1, remaining: 0, owner_truncated: false, round_chars_left: null });
+  const readers: AgentMaterialReaders = {
+    // The quote is read as the snapshot it is: its own digest, never the live file's revision.
+    async materials(input) { return { ref: input.ref, title: "plan.md · 第 2 行", read_revision: "digest-of-the-quote", comparable: true, state: "ok", text: "要引用的那一段", selection: { start: 4, end: 11 } }; },
+    async knowledge(input) { return piece(input.subject as { kind: string; id: string }, "正文"); },
+  };
+  const request = await withPickedMaterials({ session, ...owner, task: "读这些资料", role_id: "reader", materials: [quote, page("p1"), report], materials_changed: "refuse" } as AgentStartRequest, readers);
+  const pins = pinnedMaterialRevisions(request.text_materials);
+  const files = { provider_id: MATERIALS_PROVIDER_ID, capability_id: materialsActions.read.capability_id };
+  const knowledge = { provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: knowledgeActions.read.capability_id };
+  // Later in the round the unchanged live file is read as it is, through either reader, and nothing refuses it.
+  const live = { ref: { subject: quote.ref.subject, pin: { mode: "current", read_revision: "sha-live" } }, mode: "text" };
+  assert.deepEqual(withPinnedKnowledgeRevision(files, live, pins), live);
+  assert.doesNotThrow(() => assertPinnedMaterialResult(files, live, { state: "ok", read_revision: "sha-live" }, pins));
+  assert.equal((withPinnedKnowledgeRevision(knowledge, { subject: quote.ref.subject }, pins) as { expected_revision?: string }).expected_revision, undefined);
+  // A fixed version names its own revision and pins nothing either; a live pick pins its piece to the revision it was read at (C13).
+  assert.equal((withPinnedKnowledgeRevision(knowledge, { subject: report.ref.subject }, pins) as { expected_revision?: string }).expected_revision, undefined);
+  assert.equal((withPinnedKnowledgeRevision(knowledge, { subject: { kind: "page", id: "p1" } }, pins) as { expected_revision?: string }).expected_revision, "r-p1");
+  assert.throws(() => withPinnedKnowledgeRevision(knowledge, { subject: { kind: "page", id: "p1" }, expected_revision: "r-other" }, pins), { code: "agent.pinned_revision_mismatch" });
+
+  // The Assistant's round keeps its picks without pinning: a round that changes a picked note reads it again as it is then.
+  const { reads } = await readPickedMaterials([page("p1")], readers, { changed: "read-latest", with_text: 1 });
+  const unpinned = pickedTextMaterial(reads[0]!, { material_id: "material-p1", pins_round: false });
+  assert.deepEqual([Object.hasOwn(unpinned, "subject"), Object.hasOwn(unpinned, "read_revision"), Object.hasOwn(unpinned, "material_ref")], [false, false, false]);
+  assert.equal(pinnedMaterialRevisions([unpinned]).size, 0);
+  assert.equal(pickEnvelope(unpinned.text, "knowledge.read").revision, "r-p1", "the model is still told the revision it got");
+});
+
+test("62-4B-1a a revision no round can name is the pick's own failure, before anything is written", async () => {
+  const long = "r".repeat(201);
+  const readers: AgentMaterialReaders = {
+    async materials(): Promise<never> { throw new Error("no file here"); },
+    async knowledge(input) {
+      const subject = input.subject as { kind: string; id: string }, revision = subject.id === "long" ? long : "r-ok";
+      return { subject, ref: null, revision, title: subject.id, layer: "original", text: "正文", start: 0, end: 2, start_line: 1, end_line: 1, total_lines: 1,
+        remaining: 0, owner_truncated: false, round_chars_left: null };
+    },
+  };
+  const { reads, failed } = await readPickedMaterials([page("ok"), page("long", "过长的版本")], readers, { changed: "refuse", with_text: 2 });
+  assert.equal(reads.length, 1);
+  assert.deepEqual(failed.map(({ index, title, failure_kind, error_code, cause }) => [index, title, failure_kind, error_code, (cause as ActionError).text_key]),
+    [[1, "过长的版本", "unavailable", "agent.material_unreadable", "workbench.agent-host.error.material-unreadable"]]);
+  // A start refuses it as a pick that cannot be read, not later as a malformed material.
+  const { started, start } = probeHost();
+  await assert.rejects(start({ materials: [page("long", "过长的版本")] }, readers), { code: "agent.material_unreadable", text_args: { title: "过长的版本" } });
+  assert.equal(started.length, 0);
 });

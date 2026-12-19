@@ -238,7 +238,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const workspace = workspaces.find(entry => entry.workspace_id === body.workspace_id);
   if (!workspace?.realpath_verified) throw codingErrors.invalid("No authorized project directory selected", { key: "coding.server.authorize-workspace" });
   // The person's picks are checked before anything is opened, created or paid for here (a worktree, a session, a history digest): by
-  // their head only, to refuse early, as the start reads them again with their text under the round's own authority.
+  // their head only, to refuse early, as the start reads them again with their text as Coding's own call.
   await checkPicks(context, selectedMaterials, codingActionControl(beforeWrite), 0);
   const tree = await chosenWorktree(a, body, workspace.workspace_id, role === "writers", beforeWrite);
   const directory = { canonical_path: tree?.canonical_path ?? workspace.canonical_path, realpath_verified: true };

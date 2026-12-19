@@ -26,6 +26,8 @@ The public entry point is [src/index.ts](src/index.ts).
 
 ## Integration and boundaries
 
+Shelf adds its preamble once per recipe request. A single edit to `shelf.combine` covers both `page` and `full`. A separate edit to `shelf.translate` covers `en`, `zh`, `ja` and `ko`. Each request carries the selected length or target language in `option`. Resetting either instruction leaves the other intact.
+
 It writes no project database and publishes no Artifact. The path of an original lives only with the platform: a request to put a file in registers it through `claimOriginal`, and the Module neither stores nor reads the path. Before a job starts and before every write, it compares the hash again per item through `materials.readOriginal`. The original does not enter a Prompt or the API display.
 
 The catalog reads only the current version and the current item/job/clipboard shapes. A wrong version or a missing old field is refused explicitly and the original file is kept; historical fields are not filled in on read or on a later save. The current single-item job API input may still use `item_id`. A local catalog requires `replication:null`, and for a personal catalog the Host injects the atomic file CAS of `ShelfSyncOptions`. Business data and logs live in the same catalog, and the top-level settings location does not change. The two space formats never stand in for each other.

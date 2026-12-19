@@ -88,10 +88,7 @@ export function preinstalledEntryOf(record: Pick<PluginInstanceRecord, 'plugin_i
   return entry && record?.package_digest === entry.package_digest && record.manifest_digest === entry.manifest_digest ? entry : undefined;
 }
 
-/**
- * The row a listed package becomes once a Home installs it (`preinstall-reconcile.ts`): what a declaration read before there is a row (a
- * library with no Home, a Home not reconciled yet) is read as, so its words and Manifest come from the one place every row's do.
- */
+/** Standalone tools without a Home can read the release files by the same package identity. */
 export function preinstalledRow(pluginId: string): Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest' | 'package_source'> | undefined {
   const entry = listed.get(pluginId);
   return entry && { plugin_id: entry.plugin_uuid, package_digest: entry.package_digest, manifest_digest: entry.manifest_digest, package_source: 'release' };

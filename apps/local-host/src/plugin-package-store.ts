@@ -12,7 +12,7 @@ import { withReadOnlyHomePluginStore } from './home-plugin-store.js';
 import { isListedPackageDigest, preinstalledEntryOf, preinstalledFile, preinstalledPackageOf, preinstalledRelease } from './preinstalled-packages.js';
 
 export const BUNDLE_FILE = 'bundle.json';
-type StoredPackageIdentity = Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest'>;
+type StoredPackageIdentity = Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest' | 'package_source'>;
 const missingOr = (error: unknown, message: string) => (error as NodeJS.ErrnoException)?.code === 'ENOENT'
   ? pluginErrors.package_missing(message, { key: 'workbench.plugin-package.error.missing' }) : pluginErrors.package_invalid(message, { key: 'common.error.invalid' });
 
@@ -234,6 +234,7 @@ export class PluginPackageStore {
     if (!record.package_digest) return;
     const entry = preinstalledEntryOf(record);
     if (entry) return listedDeclaration(entry);
+    if (record.package_source === 'release' || isListedPackageDigest(record.package_digest)) return;
     try {
       const { pkg } = this.read(record.plugin_id, record.package_digest, false);
       if (pluginManifestDigest(pkg.manifest) === record.manifest_digest) return { manifest: pkg.manifest, localePacks: pkg.localePacks };

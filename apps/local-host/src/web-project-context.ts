@@ -1,9 +1,10 @@
+import { PREINSTALLED_PACKAGES } from "./preinstalled-packages.js";
 import { requireSynchronous, type ActionCallContext, type ActionReference, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
-import { effectivePluginManifests, pluginReachDirectory, shippedDeclaration } from "./effective-plugin-manifests.js";
+import { effectivePluginManifests, pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { currentProjectPluginState } from "./project-plugins.js";
 import { partitionUiDirectory, type ProjectPageRoute } from "./page-routes.js";
 import { observeReviewSettlements } from "./review-settlement-events.js";
@@ -87,7 +88,7 @@ export function projectRequestContext(context: WebRequestContext, options: Resol
         const directory = pluginReachDirectory(homeDirectory);
         return [...new Set([...plugins, ...external, ...fixtures.filter(id => {
           const entry = directory.get(id);
-          return !disabled.includes(id) && !shippedDeclaration(entry) && !hasPackage(entry?.record);
+          return !disabled.includes(id) && !PREINSTALLED_PACKAGES.has(id) && !hasPackage(entry?.record);
         })])];
       }
       return [...new Set([...plugins, ...external])];

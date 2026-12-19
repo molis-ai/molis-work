@@ -27,7 +27,8 @@ import { directoryWordResolver } from "./ui-text-provider.js";
 import type { InstalledPluginHostOptions } from "./installed-plugin-host.js";
 import { ensureProjectInstalledPlugins } from "./project-plugin-ports.js";
 import { hasStoredPackage, type InstalledRelease } from "./installed-release.js";
-import { installedRepairStage } from "./installed-stage-section.js";
+import { installedRepairStage, installedWithdrawnStage } from "./installed-stage-section.js";
+import { installedPluginManifest } from "./plugin-installation-directory.js";
 import { assertStageInstallation, FRAME_PARAM, FRAME_VALUE, installedStageIdentity, installedStageReleaseMatches, requestedStageInstallation } from "./installed-stage-identity.js";
 import { pluginFrameDeclarations, stageDataAction } from "@molis-ai/molis-work-app-workbench";
 import { INSTALLED_PLUGIN_PAGE_CLASS, renderPluginDocumentShell,
@@ -205,7 +206,13 @@ export async function installedPluginEntries(options: InstalledPluginHttpOptions
     const repair = damaged && installedRepairStage(damaged, "project", prefix);
     if (repair) return [repair];
     const release = installed.releaseFor(item.plugin_id);
-    if (!release) return [];
+    if (!release) {
+      // A member the release no longer ships (`plugin.package_withdrawn`) does not vanish from the page: its card says it is unavailable and why.
+      if (installed.recoveryErrors.code(item.plugin_id) !== "plugin.package_withdrawn") return [];
+      const withdrawn = installedWithdrawnStage(item, installedPluginManifest(options.store.db, item.install_id)?.manifest, "project",
+        installed.recoveryErrors.get(item.plugin_id) ?? uiText.text("workbench.plugin-package.error.withdrawn"));
+      return withdrawn ? [withdrawn] : [];
+    }
     const surface = release.pluginId, words = releaseDirectoryWords(release), label = words.name;
     const directory: PluginDirectoryEntry = { plugin_id: item.plugin_id, ...pluginDirectoryMarks(item.plugin_id, release.packaged.manifest, catalog), ...words };
     const tables = release.packaged.manifest.databases;

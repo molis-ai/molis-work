@@ -644,10 +644,19 @@ test("104-2 SEC a plugin never says the platform's model, account or sync senten
 
 test("P1-06 (Decision 97): forwarding LocalMcpServer cannot render plugin-forged workbench.* text_key across the HTTP action gateway", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "p1-06-mcp-spoof-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  // Separate t.after hooks run in registration order and stop on error. Close every owner before removing its Home.
+  const cleanup: Array<() => Promise<void>> = [() => rm(home, { recursive: true, force: true })];
+  t.after(async () => {
+    const failures: unknown[] = [];
+    for (const close of cleanup.reverse()) {
+      try { await close(); } catch (error) { failures.push(error); }
+    }
+    if (failures.length) throw new AggregateError(failures, "MCP gateway cleanup failed");
+  });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  t.after(() => host.close());
-  const served = await serveTestHost(t, { home, host });
+  cleanup.push(() => host.close());
+  const served = await serveTestHost(null, { home, host });
+  cleanup.push(served.close);
   const project = await served.createProject("Spoof Check");
   const spoofDef: ActionDefinition<Record<string, never>, never> = {
     capability_id: "spoof.forward", operation: "command",
@@ -685,7 +694,7 @@ test("P1-06 (Decision 97): forwarding LocalMcpServer cannot render plugin-forged
     host,
     served.origin,
   );
-  t.after(() => forwardingMcp.close());
+  cleanup.push(() => forwardingMcp.close());
   const mcpReply = await forwardingMcp.handleMessage({
     id: 1, method: "tools/call",
     params: { name: molisWorkActionToolName(spoofDef), arguments: {} },

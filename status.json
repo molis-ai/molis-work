@@ -1,6 +1,6 @@
 {
   "revision": "4f54a3eb221ae09da329491b280c5374fadb7a00",
-  "generatedAt": "2026-12-19T15:15:05Z",
+  "generatedAt": "2026-12-19T15:19:50Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -6694,12 +6694,15 @@
       "condition": "",
       "group": "merged",
       "prs": [
-        "3495"
+        "3495",
+        "3500"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "3500"
+      ],
       "parts": [],
       "who": "",
-      "note": "完成六组手册、技能分发、提示词对账、随附脚本和示例验证。",
+      "note": "完成六组手册、技能分发、提示词对账、随附脚本和示例验证。 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

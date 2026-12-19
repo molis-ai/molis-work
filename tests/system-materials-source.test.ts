@@ -102,12 +102,21 @@ test("BSH-06 the person agrees to a shipped plugin's default from system.materia
   assert.ok(target);
   const grant = (input: object) => f.web.post<{ consent: { subject: string; granted_by: string; revoked_at: string | null } }>("/api/settings/plugin-consents/grant-default-source", { target, ...input });
   const subject = consentSubject.defaultWiring("before", { plugin_id: MATERIALS_PROVIDER_ID, port: "before" });
+  const ledger = new HomeConsentLedger(f.home);
+  const active = () => ledger.consents(DIFF_ID).filter(row => row.subject === subject && row.revoked_at === null);
+  const initial = active();
+  assert.deepEqual(initial.map(row => row.granted_by), ["host_build"]);
+  const standing = await grant({ plugin_id: DIFF_ID, port: "before" });
+  assert.equal(standing.consent.granted_by, "host_build", "an existing grant keeps its original attribution");
+  assert.deepEqual(active(), initial);
+  await f.web.post("/api/settings/plugin-consents/revoke", { consent_id: initial[0]!.consent_id });
+  assert.deepEqual(active(), []);
   const { consent } = await grant({ plugin_id: DIFF_ID, port: "before" });
   assert.deepEqual([consent.subject, consent.granted_by, consent.revoked_at], [subject, "user", null]);
-  assert.ok(new HomeConsentLedger(f.home).consents(DIFF_ID).some(row => row.subject === subject && row.granted_by === "user" && row.revoked_at === null));
+  assert.deepEqual(active().map(row => row.granted_by), ["user"]);
   // Agreeing again keeps the one standing row.
   await grant({ plugin_id: DIFF_ID, port: "before" });
-  assert.equal(new HomeConsentLedger(f.home).consents(DIFF_ID).filter(row => row.subject === subject && row.revoked_at === null).length, 1);
+  assert.deepEqual(active().map(row => row.granted_by), ["user"]);
   // A port whose default is another plugin's, a port it does not have, and a plugin the Host does not ship are refused, and nothing is written.
   const rows = new HomeConsentLedger(f.home).consents(DIFF_ID).length;
   for (const input of [{ plugin_id: DIFF_ID, port: "changeset" }, { plugin_id: DIFF_ID, port: "nothing" }, { plugin_id: "4bf7faa7-ba22-41cd-a4ff-972244eaa4b2", port: "before" }]) {

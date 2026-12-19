@@ -49,6 +49,8 @@ async function partition(directory: string, others: readonly PluginDefinition[],
   }
   const store = new LocalProjectDatabase(file), installs = openHomePluginStore(directory), versions = openProjectVersionStores(store);
   const ports = { store, ...versions, projectId: DEMO_PROJECT_ID, actorId: "tester", homeDirectory: directory, membersWithoutCatalog: "every shipped plugin" as const,
+    // Only the test's snapshot reader is supplied by hand. The other three must match their preinstalled packages.
+    installedByHand: new Set(others.filter(plugin => plugin.manifest.plugin_uuid === SNAPSHOT_READER.plugin_id)),
     actions: pluginActions(store, DEMO_PROJECT_ID) };
   const peers = new PartitionPeers();
   const started = new Map<string, Awaited<ReturnType<typeof startPartitionPluginInstance>>>();

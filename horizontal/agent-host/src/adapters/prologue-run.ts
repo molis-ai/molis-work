@@ -4,7 +4,7 @@ import { modelReceipts } from "./prologue-model-receipts.js";
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { appliedSupplements, steerNotice } from "./prologue-supplements.js";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { BOARD_FOCUS, BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, GOAL_OPEN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF, hostNote } from "../coordination-prompts.js";
+import { BOARD_FOCUS, BOARD_FOCUS_READ, BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, GOAL_OPEN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF, hostNote } from "../coordination-prompts.js";
 import { boardFocus, boardFocusText } from "./prologue-board-focus.js";
 import { conversationBoardPort } from "./prologue-board-view.js";
 import { goalOf } from "./prologue-goals.js";
@@ -204,6 +204,8 @@ async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: S
     if (!stepBoard) input.selectPrompt?.(PLAN_OPEN);
     blocks.push({ text: digest, label: "agent-board-digest" });
   }
+  // The board as the round starts on it goes right after where the plan stands, once the round knows where it stands (`roundFocus`).
+  const boardAt = blocks.length;
   // Where this conversation's board and its project's board are: the project board has a cell for every conversation with
   // unfinished work, and that cell's id is the conversation's board, which a round names to hand work to it.
   if (onBoard && !index.parent_run) {
@@ -234,9 +236,19 @@ async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: S
     input.selectPrompt?.(MATERIALS_NOTICE);
     blocks.push({ text: rewinds, label: "agent-rewinds" });
   }
+  // The board and inbox can add text after the submitted materials passed the first check.
+  const textResources = await stageMaterials(runtime, blocks);
+  return { textResources, boardAt, stepBoard, projectDirectory, rewinds: Boolean(rewinds) };
+}
+
+/**
+ * The round's own texts, staged in order as resources its run mounts: they reach the model as its opening materials, never in the
+ * system part. Texts over the byte limits, or a runtime with no room left, refuse the round before it starts, and what was
+ * already staged is taken back.
+ */
+async function stageMaterials(runtime: Runtime, blocks: ReadonlyArray<{ readonly text: string; readonly label: string }>) {
   const textResources: Array<{ ref: ExactRef<"resource">; as: "original" }> = [];
   try {
-    // The board and inbox can add text after the submitted materials passed the first check.
     let bytes = 0;
     for (const block of blocks) bytes = addMaterialBytes(bytes, block.text);
     for (const { text, label } of blocks) textResources.push({ ref: await stageTextResource(runtime, text, label), as: "original" });
@@ -247,7 +259,7 @@ async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: S
     if (error instanceof Error && (code === "agent.material_too_large" || code === "agent.material_batch_too_large")) throw markDispatchRefusal(error);
     throw error;
   }
-  return { textResources, stepBoard, projectDirectory, rewinds: Boolean(rewinds) };
+  return textResources;
 }
 
 /**
@@ -261,15 +273,23 @@ async function roundBinding(deps: RunDeps, index: SessionIndex, session: Session
 }
 
 /**
- * The conversation's board as this round starts on it (62-4B-1f), read once and frozen for the round: the role's retry reuses it,
- * and a change during the round reaches the model as a message or a tool result, never as a new snapshot. The task the round
- * stands on is marked when it is on this board; an empty board gives nothing.
+ * The conversation's board as this round starts on it (62-4B-1f), read once and frozen for the round: a change during the round
+ * reaches the model as a message or a tool result, never as a new snapshot. The task the round stands on is marked when it is on
+ * this board, and the note points to board-read only when the round's own tools hold it (a main round may not); an empty board
+ * gives nothing.
  */
-async function roundFocus(deps: RunDeps, session: Session, binding: { readonly board: string; readonly node?: string }): Promise<string | undefined> {
+async function roundFocus(deps: RunDeps, input: PrologueStartInput, session: Session, binding: { readonly board: string; readonly node?: string },
+  tools: readonly string[]): Promise<string | undefined> {
   const own = await deps.conversationBoards.open(session.ref.id);
   const view = await conversationBoardPort(deps.runtime, deps.conversationBoards, deps.index).read(session.ref.id);
   const focus = boardFocus(view, binding.board === own.id ? binding.node : undefined);
-  return focus && boardFocusText(focus);
+  if (!focus) return undefined;
+  // The very name the note gives: a round holding the tool under another name is not pointed to it.
+  const boardRead = tools.includes("board-read");
+  input.selectPrompt?.(BOARD_FOCUS);
+  if (boardRead) input.selectPrompt?.(BOARD_FOCUS_READ);
+  input.selectPrompt?.(MATERIALS_NOTICE);
+  return boardFocusText(focus, boardRead);
 }
 
 /**
@@ -291,15 +311,13 @@ async function roundSurface(deps: RunDeps, input: PrologueStartInput, index: Ses
 
 /**
  * The round's Character: its instructions (role, methods, guidance), its tools, and the memories chosen for it; and the round's
- * own words for the tail of the dynamic system part (decision 92 ⑤): where the plan stands, the task board as the round started
- * on it, why the browser is not this round's, what was rolled back, then the start's own tail with the reply language last. Nothing that changes from round to round goes
+ * own words for the tail of the dynamic system part (decision 92 ⑤): where the plan stands, why the browser is not this round's,
+ * what was rolled back, then the start's own tail with the reply language last. Nothing that changes from round to round goes
  * into the instructions, so the cached prefix stays byte for byte the same.
  */
 async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, parts: {
   readonly hasTextReader: boolean; readonly rewinds: boolean; readonly methods: readonly InstructionPart[]; readonly childInstructions: string; readonly childNeedsReader: boolean; readonly childRoles: Map<string, ChildRole>;
   readonly surface: Awaited<ReturnType<typeof roundSurface>>; readonly stepBoard: Awaited<ReturnType<typeof roundMaterials>>["stepBoard"]; readonly onBoard: boolean;
-  /** The board snapshot `roundFocus` froze for this round. */
-  readonly focus?: string;
   readonly actionTools: ReturnType<typeof roundGateway>["actionTools"];
   readonly toolOverrides?: ReadonlyMap<string, string>;
   readonly excludedHostTools?: ReadonlySet<string>;
@@ -312,8 +330,7 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   // Child role IDs are content-addressed (deterministic across rounds/restarts), so childInstructions stays in the cached static prefix.
   const additional: InstructionPart[] = [...(onBoard ? [TASKBOARD_PROMPT] : []), ...(parts.childInstructions ? [{ body: parts.childInstructions }] : []), ...parts.methods, ...surfaces];
   if (stepBoard) input.selectPrompt?.(CONFIRMED_PLAN);
-  if (parts.focus) { input.selectPrompt?.(BOARD_FOCUS); input.selectPrompt?.(MATERIALS_NOTICE); }
-  const dynamic = [...(stepBoard ? [stepBoards.instructions(stepBoard)] : []), ...(parts.focus ? [parts.focus] : []), ...surface.notices.map(notice => notice.body),
+  const dynamic = [...(stepBoard ? [stepBoards.instructions(stepBoard)] : []), ...surface.notices.map(notice => notice.body),
     (parts.rewinds ? CHECKPOINT.body : "")].filter(Boolean);
   const roundTail = input.round_tail ?? [];
   const tail = [...dynamic, ...roundTail.map(part => part.body)];
@@ -1155,9 +1172,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         "你没有等，直接开始了这一轮").catch(() => undefined);
     }
     const binding = await roundBinding(deps, index, session, onBoard);
-    // Read once, before the role is put together (it may be put together twice), so every model call of the round sees the same bytes.
-    const focus = binding ? await roundFocus(deps, session, binding) : undefined;
-    const roleParts = { hasTextReader: !!reader, rewinds: materials.rewinds, methods, childInstructions, childNeedsReader: childMaterials.size > 0, childRoles, surface, stepBoard: materials.stepBoard, onBoard, focus, actionTools, toolOverrides, excludedHostTools };
+    // Read once and staged with the round's opening materials, so every model call of the round, a role retry included, reads the same bytes.
+    const focus = binding ? await roundFocus(deps, input, session, binding, systemTools(input, toolOverrides, excludedHostTools)) : undefined;
+    if (focus) materials.textResources.splice(materials.boardAt, 0, ...await stageMaterials(runtime, [{ text: focus, label: "agent-board-focus" }]));
+    const roleParts = { hasTextReader: !!reader, rewinds: materials.rewinds, methods, childInstructions, childNeedsReader: childMaterials.size > 0, childRoles, surface, stepBoard: materials.stepBoard, onBoard, actionTools, toolOverrides, excludedHostTools };
     // Packing against the real conversation can displace additional documents. The retry for the same
     // frozen role walks the same largest-first order, so keep each previous resource and receipt once.
     const stagedRoleMaterials = new Set<string>();

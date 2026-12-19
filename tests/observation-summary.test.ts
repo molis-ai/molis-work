@@ -445,6 +445,24 @@ test("75-A: day, model and plugin reconcile across midnight and partial cache re
   assert.deepEqual((await home.summary({ group_by: "mcp" })).groups.map(g => [g.key, g.actions.calls]), [[CONNECTOR_MCP_PROVIDER_PREFIX + "repository", 1]]);
 });
 
+test("75-A: an estimated read affects only derived fields that use it, and a skill is counted in each partition", async t => {
+  const home = observationHome(t);
+  for (const project of ["p1", "p2"]) {
+    const records = home.layer.sink("agent").bind(agentOrigin(project));
+    const work = { run_id: "shared" };
+    records.record({ fact: "agent.usage", outcome: "succeeded", work, stage: "model", detail: {
+      model_call_id: "call", input_tokens: 60, cache_read_tokens: 10, cache_read_tokens_source: "estimated",
+      cache_write_tokens: 0, prompt_includes_cache: project === "p1",
+    } });
+    records.record({ fact: "agent.skill", outcome: "succeeded", work, stage: "effective", subjects: [{ kind: "skill", id: "plan" }] });
+  }
+  const summary = await home.summary({ group_by: "project", all_projects: true });
+  assert.equal(summary.totals.skills.effective, 2);
+  const tokens = (id: string) => summary.groups.find(row => row.key === id)!.model.tokens;
+  assert.deepEqual([tokens("p1").prompt.reported, tokens("p1").ordinary.estimated, tokens("p1").matched_read.estimated], [1, 1, 1]);
+  assert.deepEqual([tokens("p2").prompt.estimated, tokens("p2").ordinary.reported, tokens("p2").matched_read.estimated], [1, 1, 1]);
+});
+
 test("75-A: the web panel cannot substitute a different use, replay or untimed read, or come from a plugin page", async t => {
   const home = await openTestHome(t);
   const post = (body: object, plugin = false) => fetch(home.origin + "/api/observation/summary", {

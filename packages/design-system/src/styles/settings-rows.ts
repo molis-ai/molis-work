@@ -7,7 +7,16 @@
  * another shape (a folder, a role, a project's permit) gives it its own class and borrows none of these.
  */
 export const SETTINGS_DOCUMENT_STYLES = `
+  /* The host and plugin frames both load this sheet. A frame's viewport is just its column. */
+  :is(.project-preferences-page, .settings-stage) :is(.settings-page-heading, .settings-heading, .guidance-page-header) { max-width: none; margin: 0 0 24px; padding: 0; border: 0; }
+  :is(.project-preferences-page, .settings-stage) :is(.settings-page-heading, .settings-heading, .guidance-page-header) h1 { margin: 0; font-size: 24px; font-weight: var(--weight-title, 600); line-height: 1.3; letter-spacing: -.02em; }
+  :is(.project-preferences-page, .settings-stage) :is(.settings-page-heading, .settings-heading, .guidance-page-header) p { max-width: 72ch; margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  :is(.project-preferences-page, .settings-stage) .settings-heading-title { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; }
+  @container plugin-stage (max-width: 480px) {
+    .project-preferences-page .settings-heading h1 { font-size: 20px; }
+  }
   .mw-settings-section { min-width: 0; margin: 32px 0 0; padding: 0; border: 0; background: none; }
+  :is(.settings-page-heading, .settings-heading) + .mw-settings-section, .settings-heading + div > .mw-settings-section:first-child { margin-top: 0; }
   .mw-settings-section[hidden] { display: none; }
   .mw-settings-section__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin: 0 0 8px; }
   .mw-settings-section__head > h2 { min-width: 0; margin: 0; color: var(--ink); font-size: 15px; font-weight: var(--weight-title, 600); line-height: 1.4; letter-spacing: -.01em; }

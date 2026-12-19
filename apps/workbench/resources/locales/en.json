@@ -2115,6 +2115,7 @@
     "workbench.settings-help.evaluation.how": "Each question runs in a temporary space with the model you choose, and is marked against points written beforehand. What cannot be judged is listed apart, and you can overrule a mark.",
     "workbench.settings-help.evaluation.scope": "Questions, results and changed marks stay on this computer. They are never uploaded or synced. Running a question sends it and its materials to the model you chose.",
     "workbench.settings-usage.title": "Usage and cost",
+    "workbench.settings-usage.show": "Show usage statistics",
     "workbench.settings-usage.help-what": "See model usage, costs, cache savings and frequently used tools on this computer.",
     "workbench.settings-usage.help-how": "Choose a time range and project. Fill in missing prices here and edit them in model settings.",
     "workbench.settings-usage.help-scope": "Only retained, real work on this computer counts. Each request sent counts, including retries and fallback models. Saving the same result again counts as one delivery.",

@@ -2091,6 +2091,7 @@
     "workbench.settings-help.evaluation.how": "各問題は一時的な環境で、選んだモデルを使って解き、事前に書いた条件で判定します。判定できないものは別に示し、判定は直せます。",
     "workbench.settings-help.evaluation.scope": "問題、結果、直した判定はこのパソコンだけに保存し、送信も同期もしません。実行すると、問題と資料は選んだモデルに送られます。",
     "workbench.settings-usage.title": "使用量と費用",
+    "workbench.settings-usage.show": "使用状況の統計を表示",
     "workbench.settings-usage.help-what": "この端末でのモデルの使用量、費用、キャッシュによる節約額、よく使うツールを確認できます。",
     "workbench.settings-usage.help-how": "期間とプロジェクトを選びます。未設定の単価はここで入力し、後からモデル設定で変更できます。",
     "workbench.settings-usage.help-scope": "この端末に残る実際の作業が対象です。再試行や代替モデルを含め、送信ごとに数えます。同じ成果の再保存は納品1件として数えます。",

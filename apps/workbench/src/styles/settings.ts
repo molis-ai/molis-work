@@ -108,8 +108,10 @@ export const SETTINGS_STYLES = `
   .settings-state--danger { color: var(--red); }
   .settings-state--neutral { color: var(--muted); }
   .settings-document[data-connectors-settings] { overflow: hidden; }
-  .settings-document[data-connectors-settings] > .settings-body { padding-top: 24px; }
   .settings-connection-section { display: grid; gap: 16px; padding-bottom: 32px; border-bottom: 1px solid var(--line-strong); }
+  [data-runtime-settings] > .settings-connection-section { padding-bottom: 0; border: 0; margin-bottom: 32px; }
+  [data-runtime-settings] > .settings-connection-section > .mw-settings-section { margin-top: 0; }
+  [data-runtime-settings] > .settings-connection-section > .mw-settings-section + .mw-settings-section { margin-top: 16px; }
   .settings-connection-section > header { display: flex; align-items: start; justify-content: space-between; gap: 24px; }
   .settings-connection-section h2 { margin: 0; font-size: 17px; letter-spacing: -.02em; }
   .settings-connection-section header p { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
@@ -353,6 +355,18 @@ export const SETTINGS_STYLES = `
   .project-manager-stage { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--paper); }
   .project-manager-detail { width: 100%; max-width: none; min-width: 0; padding: 48px 48px 96px; box-sizing: border-box; }
   .project-manager-detail[hidden] { display: none; }
+  /* In the workbench the picker sits above the selected project's settings in the same column. */
+  .settings-stage .project-manager-index { background: none; overflow: visible; }
+  .settings-stage .project-manager-index-chrome { padding: 0; margin-bottom: 24px; }
+  .settings-stage .project-manager-index-chrome h1 { font-size: 24px; line-height: 1.3; }
+  .settings-stage .project-manager-index-chrome p { font-size: 13px; line-height: 1.5; }
+  .settings-stage .project-manager-list { flex: auto; max-height: 32vh; padding: 6px; border: 1px solid var(--line); border-radius: var(--r-card); }
+  .settings-stage .project-manager-index-actions { display: flex; justify-content: flex-end; padding: 8px 0 0; }
+  .settings-stage .project-manager-detail { padding: 32px 0 0; }
+  .settings-stage .project-manager-hero h2 { font-size: 17px; }
+  @media (max-width: 760px) {
+    .settings-stage .project-manager-index-chrome h1 { font-size: 20px; }
+  }
   .project-settings-document { width: 100%; max-width: 760px; min-width: 0; }
   .project-manager-hero { margin: 0 0 32px; display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
   .project-manager-hero h1, .project-manager-hero h2 { margin: 0; font-size: 24px; font-weight: var(--weight-title, 600); letter-spacing: -.03em; line-height: 1.2; overflow-wrap: anywhere; }

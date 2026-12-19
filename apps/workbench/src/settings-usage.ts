@@ -1,4 +1,4 @@
-import { escapeHtml, renderSwitch, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, renderSettingRow, renderSettingsSection, renderSwitch, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MolisWorkSettingsView } from "./settings-view.js";
 import { scriptJson } from "./plugin-directory.js";
 import { renderPriceFields } from "./model-price-fields.js";
@@ -8,12 +8,15 @@ export function renderUsageSettings(view: Pick<MolisWorkSettingsView, "projects"
   const names = { ...view.usage_names, project: view.projects.map(row => [row.project_id, row.display_name]) };
   return `<section class="settings-document usage-page" data-usage-settings data-usage-names="${escapeHtml(scriptJson(names))}" aria-labelledby="usage-title">
     <header class="settings-heading">
-      <div><h1 id="usage-title">${t("workbench.settings-usage.title")}</h1>
-      <p class="settings-muted">${t("workbench.settings-usage.local")}</p></div>
-      ${renderSwitch({ disabled: true, attrs: { "data-usage-enabled": "", "aria-labelledby": "usage-title" } })}
+      <h1 id="usage-title">${t("workbench.settings-usage.title")}</h1>
+      <p>${t("workbench.settings-usage.local")}</p>
     </header>
+    ${renderSettingsSection({ body: renderSettingRow({
+      name: t.text("workbench.settings-usage.show"), nameAttrs: { id: "usage-toggle" },
+      hint: t.text("workbench.settings-usage.excluded"),
+      control: renderSwitch({ disabled: true, attrs: { "data-usage-enabled": "", "aria-labelledby": "usage-toggle" } }),
+    }) })}
     <div data-usage-body><p class="mw-loading" role="status">${t("workbench.settings-usage.loading")}</p></div>
-    <p class="settings-muted usage-note">${t("workbench.settings-usage.excluded")}</p>
     <dialog class="mw-dialog usage-editor" data-slot="dialog" aria-labelledby="usage-model">
       <form data-usage-form>
         <h2 id="usage-model"></h2>

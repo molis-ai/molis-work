@@ -1217,6 +1217,9 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const referenceKinds = await roundReferenceKinds(deps.options, index.owner);
     // Exchange our reference for one Prologue can resolve, before the Run is started rather than when it first calls out.
     const credentialRef = await deps.credentials.modelRefFor(input.model.credential_ref);
+    // A reminder an earlier round never got the answer to may wait in the session's queue: it is not carried into this round. Taken
+    // out under the start's own check, before its intent is recorded, so a failure here leaves no attempt behind.
+    if (input.queued) { await surfaceControl.beforeEffect(); await withoutQueuedReminders(index, session); }
     const { attemptIndex, abandon, recordMaterials } = await recordAttempt(deps, input, { ...input.provenance, task: input.task, ...(root ? { root_ref: root.ref } : {}),
       ...(input.model_selection ? { model_selection: structuredClone(input.model_selection) } : {}),
       frozen_model: structuredClone(input.model),
@@ -1237,8 +1240,6 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       const compact = config.compactor;
       return runtime.startAgentRun(compact ? { ...config, compactor: request => dispatchCompaction(() => compact(request)) } : config);
     };
-    // A reminder an earlier round never got the answer to may wait in the session's queue: it is not carried into this round.
-    if (input.queued) await withoutQueuedReminders(index, session);
     const started = await deps.memoryAuthority.forAttempt(input.session_id, attemptIndex, () =>
       deps.dispatchGuards.run(dispatchGuard, async () => {
         try { return await start(); }

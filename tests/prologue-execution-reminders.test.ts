@@ -331,3 +331,14 @@ test("62-4B-1f: the session's queue is read without the platform's reminders, ea
   assert.deepEqual(withdrawn, ["steer-1"]);
   assert.deepEqual(kept.map(input => input.inputId), ["steer-2", "input-3"], "the Host's other notes and the person's words, even in the same wording, stay");
 });
+
+test("62-4B-1f: a session that takes no change keeps the reminder in its queue, yet it is still left out of what is read; another failure is not hidden", async () => {
+  const reminder: AgentExecutionReminderFacts = { kind: "living-document", path: "notes.md", bytes: 9000, appends: 3 };
+  const note = { inputId: "steer-1", text: "Platform notice, not from the person. …", source: "app" as const, key: "host.1", atMs: 1 };
+  const person = { inputId: "input-2", text: "Go on", source: "person" as const, atMs: 2 };
+  const index = { supplements: { [supplementIdentity(note.key, note.text)]: { clauses: [], named: [], categories: [], reminder } } };
+  const refusing = (code: string) => ({ inputQueue: async () => ({ queued: [note, person] }),
+    withdrawQueuedInput: async () => { throw Object.assign(new Error("refused"), { code }); } });
+  assert.deepEqual((await withoutQueuedReminders(index, refusing("SESSION_NOT_ACTIVE"))).map(input => input.inputId), ["input-2"], "an archived conversation reads without it");
+  await assert.rejects(withoutQueuedReminders(index, refusing("STORAGE_UNAVAILABLE")), { code: "STORAGE_UNAVAILABLE" });
+});

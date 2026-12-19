@@ -138,8 +138,8 @@ test("X6-01 S-54 a settled review goes only to the installation that asked for i
   const { running, queue, asker, bystander, ask, settled, installOf, db } = await platform(t);
   for (const outcome of ["succeeded", "failed", "unknown"] as const) {
     const reviewId = await ask(asker);
-    if (outcome === "unknown") queue.uncertain(reviewId, "结果未确认");
-    else queue.settle(reviewId, outcome === "succeeded" ? { ok: true } : { ok: false, error: "失败" });
+    if (outcome === "unknown") queue.uncertain(reviewId, { code: "actions.outcome_unknown", text_key: "workbench.assistant-card-view.status-unknown" });
+    else queue.settle(reviewId, outcome === "succeeded" ? { ok: true } : { ok: false, error: { code: "actions.execution_failed", text_key: "workbench.agent-review.error.effect-failed" } });
     await settled();
     const record = asker.heard().at(-1)!;
     assert.deepEqual(record.payload, { review_id: reviewId, kind: "git-operation", operation_id: reviewId.replace("review-", "operation-"), workspace_id: "w", outcome });
@@ -295,7 +295,7 @@ test("X6-06 S-54 an Agent's own change sends no settlement to anyone, and a revi
   queue.restoreDecision(restored, { status: "approved", decided_by: "owner", decided_at: "2026-10-22T00:00:00Z", note: null });
   queue.settle("restored", { ok: true }, { restored: true });
   queue.restoreDecision({ ...restored, review_id: "restored-later", reference: { ...restored.reference, id: "restored-later" } }, { status: "approved", decided_by: "owner", decided_at: "2026-10-22T00:00:00Z", note: null });
-  queue.uncertain("restored-later", "重启后才确认");
+  queue.uncertain("restored-later", { code: "actions.outcome_unknown", text_key: "workbench.assistant-card-view.status-unknown" });
   await placed();
   await settled();
   // The restored ones ran in an earlier process, before anything running now started: no workspace change to announce either.
@@ -331,8 +331,8 @@ test("RAC-331 BL-366 S-54 an Agent's approved write is announced to the workspac
   const heard = () => watching.heard().map(record => record.payload);
 
   queue.settle(await approve(agent(edit())), { ok: true });
-  queue.settle(await approve(agent(command)), { ok: false, error: "失败" });
-  queue.uncertain(await approve(agent(command)), "结果未确认");
+  queue.settle(await approve(agent(command)), { ok: false, error: { code: "actions.execution_failed", text_key: "workbench.agent-review.error.effect-failed" } });
+  queue.uncertain(await approve(agent(command)), { code: "actions.outcome_unknown", text_key: "workbench.assistant-card-view.status-unknown" });
   // A subtask's root inside the project names the deepest workspace that holds it. (An integration is a plugin's operation since
   // batch 109-2, announced by its kind's `writes_workspace`: X6-12.)
   queue.settle(await approve(agent(edit({ workspace_path: "/repo/docs/guide" }), { run: "run-2" })), { ok: true });
@@ -351,7 +351,7 @@ test("RAC-331 BL-366 S-54 an Agent's approved write is announced to the workspac
   queue.settle(await approve(agent(edit(), { run: "run-2" })), { ok: true });
   queue.settle(await approve(agent(edit({ workspace_path: "/tmp/subtask" }))), { ok: true });
   queue.settle(await approve(agent(edit(), { run: "run-gone" })), { ok: true });
-  queue.settle(await approve(agent({ kind: "tool-operation", tool: "open", summary: "打开", fields: [] })), { ok: true });
+  queue.settle(await approve(agent({ kind: "tool-operation", tool: "open", summary_text: ["打开"], fields: [] })), { ok: true });
   queue.settle(await approve(agent({ kind: "mcp", server: "s", tool: "t", arguments_json: "{}" })), { ok: true });
   await placed(); await settled();
   assert.equal(heard().length, 4, JSON.stringify(heard()));
@@ -509,7 +509,7 @@ test("X6-10 S-54 a workspace change names only the workspace and the cause: no r
   const first = watcher(W), second = watcher(V);
   const { running, queue, asker, ask, settled, installOf, db } = await platform(t, [first, second]);
   const reviewId = await ask(asker);
-  queue.settle(reviewId, { ok: false, error: "失败" });
+  queue.settle(reviewId, { ok: false, error: { code: "actions.execution_failed", text_key: "workbench.agent-review.error.effect-failed" } });
   await settled();
   const [mine, theirs] = [first, second].map(item => { assert.equal(item.heard().length, 1); return item.heard()[0]!; });
   for (const record of [mine!, theirs!]) {
@@ -550,15 +550,15 @@ test("X6-12 S-54 every settled workspace operation is announced, whatever its ou
   const watching = watcher(W);
   const { running, queue, asker, request, ask, settled, installOf } = await platform(t, [watching]);
   queue.settle(await ask(asker), { ok: true });
-  queue.settle(await ask(asker), { ok: false, error: "失败" });
-  queue.uncertain(await ask(asker), "结果未确认");
+  queue.settle(await ask(asker), { ok: false, error: { code: "actions.execution_failed", text_key: "workbench.agent-review.error.effect-failed" } });
+  queue.uncertain(await ask(asker), { code: "actions.outcome_unknown", text_key: "workbench.assistant-card-view.status-unknown" });
   await settled();
   assert.equal(watching.heard().length, 3, "a failed or unknown operation may have written part of its change");
   assert.equal(asker.heard().length, 3, "and the asker hears each of its own settlements");
   // S-54: only execution can produce a settlement, including when a request has been waiting for a person.
   const rejected = request(asker), cancelled = request(asker), pending = request(asker);
   await queue.respond({ review_id: rejected, version: "proposal-1", decision: "reject", actor_id: "owner" });
-  queue.cancel(cancelled, "已撤回");
+  queue.cancel(cancelled, { code: "actions.cancelled", text_key: "common.workspaces.cancelled" });
   assert.equal(queue.receipt(pending)?.status, "pending");
   for (const reviewId of [rejected, cancelled, pending]) assert.throws(() => queue.settle(reviewId, { ok: true }), { code: "agent.review_not_approved", text_key: "common.error.invalid", message: /Cannot settle an operation before consuming approval/ });
   await settled();

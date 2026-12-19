@@ -8,9 +8,14 @@ export interface GoalChromePrimitives {
   icon: (name: PluginIconName) => string;
 }
 
-export function renderImmersiveGoalHeader(title: string, primitives: GoalChromePrimitives): string {
+/**
+ * The open Goal's bar: the way back, named for where the person came from (the page writes the name, 「‹ 列表」 by default), and the
+ * Goal's 「···」, which the page moves here from the document it opens. The title is the document's own heading.
+ */
+export function renderImmersiveGoalHeader(primitives: GoalChromePrimitives): string {
   const { escapeHtml, icon } = primitives;
-  return `<header class="goal-node-toolbar"><button class="goal-node-back" type="button" data-goal-collapse aria-label="${uiText("goals.chrome.back-goal-canvas")}" title="${uiText("goals.chrome.back-goal-canvas")}">${icon("chevron-right")}</button><div class="goal-node-heading"><h1 data-workspace-goal-title tabindex="-1">${escapeHtml(title)}</h1><span data-workspace-goal-status></span></div>
+  const place = uiText.text("goals.workbench-stage.list");
+  return `<header class="goal-node-toolbar"><button class="mw-btn mw-btn--ghost mw-btn--sm goal-node-back" type="button" data-goal-collapse aria-label="${uiText("goals.chrome.back-to", { place })}" title="${uiText("goals.chrome.back-to", { place })}">${icon("chevron-left")}<span data-goal-back-label>${escapeHtml(place)}</span></button><div class="goal-node-end" data-goal-bar-end></div>
   </header>`;
 }
 

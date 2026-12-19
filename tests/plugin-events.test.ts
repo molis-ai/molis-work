@@ -152,7 +152,7 @@ const CHANGED = `${CODING}.file-changed`;
 
 test("a shared plugin definition validates events with the publishing project's current worker", async t => {
   const { gitManifest, GIT_FILE_CHANGED_EVENT } = await import("@molis-ai/molis-work-plugin-git");
-  const { installHostUiText } = await import("@molis-ai/molis-work-app-local-host");
+  const { installHostUiText, PLATFORM_PLUGIN_REGISTRATIONS } = await import("@molis-ai/molis-work-app-local-host");
   const { builtinCodeDefinition } = await import("../apps/local-host/dist/installed-code-definition.js");
   const { standaloneExtensionHost, closeStandaloneExtensionHost } = await import("../apps/local-host/dist/extension-host/home-extension-host.js");
   installHostUiText();
@@ -161,7 +161,8 @@ test("a shared plugin definition validates events with the publishing project's 
     await closeStandaloneExtensionHost(home);
     rmSync(home, { recursive: true, force: true });
   });
-  const definition = builtinCodeDefinition(gitManifest, { host: () => standaloneExtensionHost(home) });
+  const entry = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === gitManifest.plugin_uuid)!;
+  const definition = builtinCodeDefinition(entry, { host: () => standaloneExtensionHost(home) });
   const contract = buildEventContract(definition);
   const plugin_id = gitManifest.plugin_uuid;
   const installation = { install_id: crypto.randomUUID(), installation_generation: crypto.randomUUID(), manifest_digest: "test", holds: () => false };

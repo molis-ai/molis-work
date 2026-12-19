@@ -21,7 +21,6 @@ export const FEED_PERMISSIONS: PluginPermissionDeclaration[] = [
   { permission: "attention:write", reason: "把消息加入或移出这个项目的 Inbox", reason_text: { key: "feed.permission.attention-write.reason" } },
   { permission: "context-ledger:read", reason: "读取消息与目标之间的关联记录", reason_text: { key: "feed.permission.context-ledger-read.reason" } },
   { permission: "context-ledger:write", reason: "记下消息与目标之间的关联", reason_text: { key: "feed.permission.context-ledger-write.reason" } },
-  { permission: "artifact:read", reason: "查看自己先前为捕捉规则存下的成果版本", reason_text: { key: "feed.permission.artifact-read.reason" } },
   { permission: "artifact:write", reason: "把捕捉规则选中的消息存进成果库", reason_text: { key: "feed.permission.artifact-write.reason" } },
   { permission: "journal:project", reason: "把消息的处理变化记进项目历史", reason_text: { key: "feed.permission.journal-project.reason" } },
   { permission: "evidence:read", reason: "读取本地留存的消息原始正文", reason_text: { key: "feed.permission.evidence-read.reason" } },

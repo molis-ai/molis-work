@@ -28,7 +28,7 @@ export const formManifest: PluginManifest = {
   summary: "Create forms, collect responses, and summarize the answers to each question.", summary_text: { key: "form.directory.summary" },
   market: { category: "data" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: localizeManifestPermissions([
     { permission: "storage:private", reason: "本机问卷库" },
     { permission: "artifact:write", reason: "把问卷存为成果" },

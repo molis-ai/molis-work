@@ -47,6 +47,7 @@ const dataOf = (node: TimelineElement): Record<string, string | undefined> => no
 export interface TimelineActivity {
   call_id: string;
   name: string;
+  activity_kind?: AgentToolActivity["activity_kind"];
   target: string;
   state: string;
   output?: string;
@@ -121,7 +122,7 @@ const endLabel = (end: CommandEnd): string => typeof end === "number"
     signal: uiText.text("coding.timeline.end.signal"), unknown: uiText.text("coding.timeline.end.unknown") }[end];
 const endTone = (end: CommandEnd) => end === 0 ? "ok" : end === "cancelled" ? "quiet" : end === "unknown" || end === "signal" ? "unknown" : "failed";
 
-const COMMANDS = new Set(["run-command", "start-command"]), WRITES = new Set(["edit", "write"]);
+const isCommand = (item: TimelineActivity) => item.activity_kind === "command", isWrite = (item: TimelineActivity) => item.activity_kind === "file-change";
 
 /** One thing the round's commands and after-write checks came to; `redBefore`: that command already failed before the round's first edit. */
 interface Verdict { readonly text: string; readonly tone: string; readonly state: MwRoundReportCheck["state"]; readonly redBefore?: true }
@@ -133,7 +134,7 @@ interface Verdict { readonly text: string; readonly tone: string; readonly state
  * never left without a word on what ran. `stale`: that success to run again, when it can be named.
  */
 function verdictsOf(run: TimelineRun, edited: ReadonlySet<string>, doubtful: number): { verdicts: Verdict[]; stale?: string } {
-  const writes = run.activity.flatMap((item, at) => WRITES.has(item.name) && item.state === "completed" ? [{ item, at }] : []), firstWrite = writes[0]?.at ?? -1, lastWrite = writes.at(-1)?.at ?? -1;
+  const writes = run.activity.flatMap((item, at) => isWrite(item) && item.state === "completed" ? [{ item, at }] : []), firstWrite = writes[0]?.at ?? -1, lastWrite = writes.at(-1)?.at ?? -1;
   const commands = run.activity.flatMap((item, at) => { const end = commandEnd(item); return end === null ? [] : [{ item, at, end, tone: endTone(end), key: item.target && !item.target.endsWith("…") ? item.target : item.call_id }]; });
   type Ran = (typeof commands)[number];
   const settled = commands.filter(one => one.tone === "ok" || one.tone === "failed"), last = settled.at(-1), since = commands.filter(one => one.at > lastWrite);
@@ -161,11 +162,11 @@ function verdictsOf(run: TimelineRun, edited: ReadonlySet<string>, doubtful: num
 }
 
 function endedRoundExtras(run: TimelineRun, edited: ReadonlySet<string>, left: number, stoppedAtLabel: string) {
-  const unknownCmds = run.activity.filter(item => COMMANDS.has(item.name)
+  const unknownCmds = run.activity.filter(item => isCommand(item)
     && (item.state === "unknown" || item.state === "started" || (item.state === "completed" && (commandEnd(item) === "unknown" || commandEnd(item) === "signal")))).length;
-  const firstEdit = run.activity.findIndex(item => WRITES.has(item.name) && item.state === "completed");
+  const firstEdit = run.activity.findIndex(item => isWrite(item) && item.state === "completed");
   // A command that failed before the first edit, and went well since or was not run again: the round did not break it.
-  const redBefore = run.activity.slice(0, Math.max(0, firstEdit)).some(item => { const end = commandEnd(item); return end !== null && endTone(end) === "failed" || item.state === "failed" && COMMANDS.has(item.name); });
+  const redBefore = run.activity.slice(0, Math.max(0, firstEdit)).some(item => { const end = commandEnd(item); return end !== null && endTone(end) === "failed" || item.state === "failed" && isCommand(item); });
   const tone = run.phase === "completed" ? left || unknownCmds > 0 ? "partial" : "done" : run.phase === "failed" || run.phase === "reconcile-required" ? "failed" : "stopped";
   const titles = {
     done: uiText.text("coding.round.done"),
@@ -276,7 +277,7 @@ export function showRoundDetails(footer: TimelineElement, open: boolean): void {
 /** A round's added and removed lines, once the page has read its changes; null until then. */
 /** The files a round wrote, each once, in the order they were first written. */
 export function editedPaths(run: Pick<TimelineRun, "activity">): string[] {
-  return [...new Set(run.activity.flatMap(item => ["edit", "write"].includes(item.name) && item.state === "completed" && item.target ? [item.target] : []))];
+  return [...new Set(run.activity.flatMap(item => item.activity_kind === "file-change" && item.state === "completed" && item.target ? [item.target] : []))];
 }
 
 export type CodingChangeTally = (runId: string) => { readonly added: number; readonly removed: number } | null;
@@ -333,7 +334,7 @@ export function createCodingTimeline(
    * code as they are (never "passed" or "failed"). That nothing was checked is said once, at the round's end.
    */
   const checkOf = (item: TimelineActivity, checks?: readonly TimelineWriteCheck[]) => {
-    if (!checks || !WRITES.has(item.name) || item.state !== "completed") return "";
+    if (!checks || item.activity_kind !== "file-change" || item.state !== "completed") return "";
     const check = checks.find(entry => entry.call_id === item.call_id);
     if (!check) return "";
     if (check.unreadable) return uiText.text("coding.timeline.check.unreadable");
@@ -366,7 +367,7 @@ export function createCodingTimeline(
    * line names the object; a step that names none, or the action it called, is not made good by another.
    */
   const recovered = (item: TimelineActivity, items: readonly TimelineActivity[], ended: boolean) =>
-    item.target !== "" && !item.target.endsWith("…") && (COMMANDS.has(item.name) || kindOf(item).tally === "targets") && items.slice(items.indexOf(item) + 1).some(later => later.name === item.name && later.target === item.target && outcome(later, ended).tone === "ok");
+    item.target !== "" && !item.target.endsWith("…") && (isCommand(item) || kindOf(item).tally === "targets") && items.slice(items.indexOf(item) + 1).some(later => later.name === item.name && later.target === item.target && outcome(later, ended).tone === "ok");
   /** How many steps did not succeed, how many did on another try, and how many end in an unknown result. */
   const facts = (items: TimelineActivity[], run: TimelineRun) => {
     const ended = isTerminalOrReconcilingAgentPhase(run.phase), tones = items.map(item => outcome(item, ended, false, items).tone);

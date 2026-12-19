@@ -299,8 +299,9 @@ function wasMaterialContinuedRead(
 /** A round's materials as the card lists them: the ones sent with the task, and the ones the envelope had no room for. */
 function roundMaterials(run: CodingRoundMaterialsRunInput) {
   const raw = run.frozen?.text_materials || [];
-  const inline = raw.filter(item => !item.material_id.startsWith("coding-materials-overflow"));
-  const overflow = raw.find(item => item.material_id.startsWith("coding-materials-overflow"))?.overflow_materials || [];
+  // The picks past the inline ones travel as one list the Host made (`overflow_materials`): its rows are the materials, not the list.
+  const inline = raw.filter(item => !item.overflow_materials);
+  const overflow = raw.find(item => item.overflow_materials)?.overflow_materials || [];
   return { inline, overflow };
 }
 

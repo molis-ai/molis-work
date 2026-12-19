@@ -1,0 +1,127 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, agentPickedMaterialKey, type AgentFrozenRole, type AgentPickedMaterial, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { KnowledgeReadRequest } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { AgentHost, emptyCapabilityMatrix, type AgentMaterialReaders } from "@molis-ai/molis-work-service-agent-host";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
+import { requestData } from "./coding-request-data.js";
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
+
+// 62-4B-1a: the person's picks for a round travel as references in the start request; the agent-host reads each one as the round
+// starts, with the readers the Host gave the caller, and puts them among the caller's own materials where it said.
+
+const owner = { project_id: "board-1", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install-1", actor_id: "tester" };
+const session = { session_id: "session-1", runtime_id: "probe" };
+const directory = { canonical_path: "/tmp/ws", realpath_verified: true };
+
+/** A Host with a probe runtime that keeps what each start hands it. */
+function probeHost() {
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
+  const started: AgentStartRequest[] = [];
+  const capabilities = Object.fromEntries(["session.create", "session.read", "run.start", "run.observe", "run.control"].map(key => [key, "supported"]));
+  host.register({
+    descriptor: { runtime_id: "probe", display_name: "probe", provider_version: "1.0.0", capabilities: { ...emptyCapabilityMatrix(), ...capabilities } },
+    async health() { return { ok: true, status: "ready", message: "ready" }; },
+    async createSession() { return session; },
+    async readSession(ref: unknown) { return { session: ref, owner, title: "probe", runs: [], latest_run: null }; },
+    async start(request: AgentStartRequest & { role: AgentFrozenRole }) {
+      started.push(request);
+      return { ref: { ...session, run_id: "run-1" }, frozen: { role_id: request.role.role_id, execution: request.role.execution, model_id: "m",
+        prompts: request.role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, hash: prompt.hash, layer: promptLayerOf(prompt) })),
+        skills: [], mcp_tools: [], host_tools: [...request.role.host_tools], text_materials: [], budget: null, directory } };
+    },
+  } as never);
+  const start = (extra: Partial<AgentStartRequest>, readers?: AgentMaterialReaders) => host.start("probe",
+    { session, ...owner, task: "读这些资料", role_id: "reader", directory, ...extra } as AgentStartRequest,
+    { manifest: codingAgentManifest, authorizedDirectories: [directory.canonical_path], prompts: codingPrompts, ...(readers ? { materialReaders: readers } : {}) } as never);
+  return { started, start };
+}
+
+const page = (id: string, title = id): AgentPickedMaterial => ({ ref: { subject: { kind: "page", id }, pin: { mode: "current", read_revision: "picked" } }, title });
+const file = (id: string, revision: string): AgentPickedMaterial => ({ ref: { subject: { kind: "workspace_file", id: `ws:${id}` }, pin: { mode: "current", read_revision: revision } }, title: id });
+
+/** The project's pieces as their readers answer, and each read asked of them. */
+function readersOf(pieces: Record<string, { text: string; refuse?: ActionError }>, folder = { text: "文件正文", revision: "sha-now" }) {
+  const reads: Array<["knowledge", KnowledgeReadRequest] | ["materials", { ref: MaterialRef; mode: string }]> = [];
+  const readers: AgentMaterialReaders = {
+    async knowledge(input) {
+      reads.push(["knowledge", input]);
+      const subject = input.subject as { kind: string; id: string }, piece = pieces[subject.id];
+      if (!piece) throw new ActionError("knowledge.unknown", "No such piece", { kind: "not_found", text_key: "common.error.not-found" });
+      if (piece.refuse) throw piece.refuse;
+      const text = piece.text.slice(0, input.max_chars);
+      return { subject, ref: null, revision: `r-${subject.id}`, title: `Title ${subject.id}`, layer: "original", text, start: 0, end: text.length,
+        start_line: 1, end_line: 1, total_lines: 1, remaining: piece.text.length - text.length, owner_truncated: false, round_chars_left: null };
+    },
+    async materials(input) {
+      reads.push(["materials", input]);
+      const picked = input.ref.pin.mode === "current" ? input.ref.pin.read_revision : undefined;
+      return { ref: { ...input.ref, pin: { mode: "current", read_revision: picked ?? folder.revision } }, title: "notes.md", read_revision: folder.revision, comparable: true,
+        state: picked === folder.revision ? "ok" : "changed", ...(input.mode === "text" ? { text: folder.text } : {}) };
+    },
+  };
+  return { reads, readers };
+}
+
+test("62-4B-1a the Host reads the first 30 picks inline and lists the rest pinned, where the caller put them", async () => {
+  const { started, start } = probeHost();
+  const pieces = Object.fromEntries(Array.from({ length: 30 }, (_, index): [string, { text: string }] => [`p${index + 1}`, { text: index === 0 ? "长".repeat(AGENT_PICK_TEXT_CHARS + 5) : `正文 ${index + 1}` }]));
+  const { reads, readers } = readersOf(pieces);
+  // A folder file first, 29 pages inline; one page and one more folder file past them.
+  const picks = [file("a.md", "sha-now"), ...Array.from({ length: 30 }, (_, index) => page(`p${index + 1}`)), file("b.md", "sha-now")];
+  const own = [{ material_id: "plan", title: "Plan", text: "计划" }, { material_id: "after", title: "After", text: "之后" }];
+  await start({ text_materials: own, materials: picks, materials_at: 1 }, readers);
+  const request = started[0]!, materials = request.text_materials ?? [];
+  assert.equal(Object.hasOwn(request, "materials") || Object.hasOwn(request, "materials_at"), false, "the runtime gets materials, not the picks");
+  assert.equal(materials.length, 33);
+  assert.deepEqual([materials[0]!.material_id, materials.at(-1)!.material_id], ["plan", "after"], "the picks go where the caller put them");
+  // Inline ones are read with their text, the rest only checked.
+  assert.deepEqual(reads.map(([via, input]) => via === "materials" ? [via, (input as { mode: string }).mode] : [via, (input as KnowledgeReadRequest).max_chars]),
+    [["materials", "text"], ...Array.from({ length: 29 }, () => ["knowledge", AGENT_PICK_TEXT_CHARS]), ["knowledge", AGENT_PICK_HEAD_CHARS], ["materials", "head"]]);
+  const folder = materials[1]!;
+  assert.deepEqual([folder.title, folder.read_revision, folder.delivery], ["notes.md", "sha-now", "full"]);
+  assert.deepEqual(requestData(folder.text, "materials.read"), { ref: picks[0]!.ref, revision: "sha-now", text: "文件正文", clipped: false });
+  const long = materials[2]!;
+  assert.deepEqual([long.material_id, long.title, long.delivery, long.read_revision], ["page:p1@r-p1", "Title p1", "clipped", "r-p1"]);
+  assert.deepEqual(requestData(long.text, "knowledge.read").next, { subject: { kind: "page", id: "p1" }, expected_revision: "r-p1", offset: AGENT_PICK_TEXT_CHARS });
+  assert.deepEqual(long.material_ref, { subject: { kind: "page", id: "p1" }, pin: { mode: "current", read_revision: "r-p1" } }, "a live pick keeps the revision it was read at");
+  const list = materials[31]!;
+  assert.equal(list.material_id, "selected-materials-overflow@2");
+  assert.deepEqual(list.overflow_materials?.map(item => [item.title, item.read_revision, item.delivery]), [["Title p30", "r-p30", "on-demand"], ["notes.md", "sha-now", "on-demand"]]);
+  assert.deepEqual(requestData(list.text, "selected_materials"), { total: 32, inline: 30, items: [
+    { title: "Title p30", capability_id: "knowledge.read", input: { subject: { kind: "page", id: "p30" }, expected_revision: "r-p30" } },
+    { title: "notes.md", capability_id: "materials.read", input: { ref: picks[31]!.ref, mode: "text" } },
+  ] }, "each listed pick names the read that gets the revision it was checked at");
+});
+
+test("62-4B-1a an unreadable pick refuses the round before the runtime is asked, naming every such pick and why", async () => {
+  const { started, start } = probeHost();
+  const version = { version_uuid: "422cdc12-098e-5d53-b96f-e0261eb1f1cd" };
+  const kept = new ActionError("knowledge.excluded", "Kept from agents", { kind: "forbidden", text_key: "common.error.forbidden" });
+  const { readers } = readersOf({ ok: { text: "可读" }, kept: { text: "", refuse: kept }, report: { text: "", refuse: new ActionError("knowledge.unreadable", "Owner unavailable", { kind: "unavailable", text_key: "common.error.unavailable" }) } });
+  const report: AgentPickedMaterial = { ref: { subject: { kind: "artifact", id: "report" }, pin: { mode: "fixed", version } }, title: "报告" };
+  const picks = [page("ok"), page("kept", "不给 Agent 用"), page("gone"), file("c.md", "sha-before"), report];
+  await assert.rejects(start({ materials: picks }, readers), (error: ActionError) => {
+    assert.deepEqual([error.code, error.kind, error.text_key, error.text_args], ["agent.material_unreadable", "invalid", "workbench.agent-host.error.materials-unreadable", { title: "不给 Agent 用", count: 4 }]);
+    assert.deepEqual((error.details as { failed_materials: unknown[] }).failed_materials, [
+      { index: 1, key: agentPickedMaterialKey(picks[1]!.ref), title: "不给 Agent 用", failure_kind: "forbidden", error_code: "knowledge.excluded" },
+      { index: 2, key: agentPickedMaterialKey(picks[2]!.ref), title: "gone", failure_kind: "not_found", error_code: "knowledge.unknown" },
+      { index: 3, key: agentPickedMaterialKey(picks[3]!.ref), title: "c.md", failure_kind: "changed" },
+      { index: 4, key: agentPickedMaterialKey(report.ref), title: "报告", failure_kind: "unavailable", error_code: "knowledge.unreadable", version_uuid: version.version_uuid },
+    ]);
+    return true;
+  });
+  await assert.rejects(start({ materials: [page("gone", "已删除")] }, readers),
+    { code: "agent.material_unreadable", text_key: "workbench.agent-host.error.material-unreadable", text_args: { title: "已删除" } });
+  // A caller the Host gave no readers cannot bring picks.
+  await assert.rejects(start({ materials: [page("ok")] }), (error: ActionError) =>
+    error.code === "agent.material_unreadable" && (error.details as { failed_materials: Array<{ failure_kind: string }> }).failed_materials[0]!.failure_kind === "unavailable");
+  await assert.rejects(start({ materials: [page("ok"), page("ok")] }, readers), { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.materials-duplicate" });
+  await assert.rejects(start({ materials: [page("ok")], materials_at: 1 }, readers), { code: "agent.capability_unavailable", text_key: "common.error.invalid" });
+  assert.equal(started.length, 0, "no refused start reaches the runtime");
+});

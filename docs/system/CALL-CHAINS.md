@@ -166,7 +166,7 @@
 
 | 种类 | 谁装配 | 项目里「添加或移除」怎样生效 |
 | --- | --- | --- |
-| 构建随附的插件 | `scripts/build-builtin-plugins.mjs` 写入 `dist/builtin-plugins/catalog.json`。Host 从这份清单读取声明，`PartitionPluginHost` 按分区启动实例。打开分区时，启动不需要执行代码的实例在首次使用时才加载入口 | `partitionReachesPlugin` 读取成员关系和本分区停用记录。声明个人范围的插件在各分区独立运行 |
+| 构建随附的插件 | `scripts/build-builtin-plugins.mjs` 把每个插件打成标准包，写入 `dist/preinstalled-plugins/` 和预装清单 `preinstalled.json`。Host 从清单读取声明，从包里读代码、词条和正文，`PartitionPluginHost` 按分区启动实例。打开分区时，启动不需要执行代码的实例在首次使用时才加载入口 | `partitionReachesPlugin` 读取成员关系和本分区停用记录。声明个人范围的插件在各分区独立运行 |
 | 创作台生成与从包安装的插件 | `apps/local-host/src/installed-plugin-host.ts`（`lifecycle`）管安装记录与批准，插件跑在项目监督器（`project-plugins.ts`）那同一套平台上，代码在 ExtensionHost 里运行（第 113 批 X-2a）；已安装的在同一时机恢复 | Molis Work 安装单或设置调用安装动作。设置负责启停、卸载与替换已安装内容（无版本升级/回滚引擎） |
 
 下表是 Plugin Runtime 管理这两类插件的链路：
@@ -280,8 +280,9 @@ Host 落正文前等 Feed 把引用写进运行记录并登记持有。提交时
 | 5 | @ 引用 | 输入框 `@` → `search.query` → 命中带 `reference` 随 Send 发出；`AssistantRoundMaterials.readReferences`（`apps/local-host/src/assistant/assistant-round-materials.ts`） | 命中 → 重新核对并读正文，作为材料 | 以人的上下文调 `search.open` 和读取器 | 引用对象已不存在或读不到：Send 被拒绝并说明原因；若已被移走，说明移到了哪里 | 材料里写明版本；没有读取器就只给搜索摘要并说明不是全文 |
 | 6 | 放置 | 系统动作 `placement.link`、`placement.move`、`placement.copy` 等（`apps/local-host/src/placement-actions.ts`）← `apps/local-host/src/placement-http.ts`；服务 `horizontal/placement/src/index.ts` | 对象 + 目的地 → 位置描述、关联、移动、复制、转成 | 改变位置与访问范围的动作只对本机用户（`user`）开放；读取描述的动作（`placement.describe`、`placement.spaces`、`placement.related`、`placement.locate`、`placement.attach.targets`）对 `user` 和 `agent` 开放，创作台生成的插件也看得到（受众规则 `actionReachesAudience`：声明了 `plugin` 受众，或对 `agent` 开放且没有 `plugin: false`，撤不回的除外），工作流不在其内；对象存在性向所有者读 | `placement.project_missing`；所有者报 `not_found` 才是「原对象已删除」，其余是「暂时读不到」 | 放置服务在 [Home 块](HOME-DATA.md) `home/home.db` 写入关系（Context Ledger）与标题缓存；用于项目、来自、复制自 |
 | 7 | 跨插件移动与复制 | 服务调插件声明的放置协议动作（`PLACEMENT_MOVE_INPUT_TYPE` 等） | 对象 → 新分区里的同一对象 | 受调用者权限约束；移入某项目时指向它的「用于项目」关系自动去掉 | 对象所在的插件没有声明移动或复制协议时，该操作不可用 | 位置索引更新，旧引用经它找到新位置 |
+| 8 | 发布给项目 | 系统动作 `placement.publish`、`placement.references.*`（`PublishingService`，`horizontal/placement/src/publishing.ts`；Host 装配 `apps/local-host/src/publishing-host.ts`）← `/api/publishing/*` | 个人空间的对象 + 项目 → 固定的一版、读取授权、项目里的引用 | 只有本人直接操作，或本人按项目打开开关的助理；项目能读哪一版只看个人空间的发布记录（[S-publishing](security-invariants/S-publishing.md)） | 逐件、逐项目报结果；中途退出照记录续做 | `push_targets`（个人空间）、`push_references`（项目） |
 
-**守住它的用例**：`tests/system-search.test.ts`、`tests/system-search-host.test.ts`、`tests/system-search-lifecycle.test.ts`、`tests/system-search-assistant.test.ts`、`tests/system-search-artifact-open.test.ts`、`tests/work-placement.test.ts`、`tests/work-placement-restart.test.ts`。
+**守住它的用例**：`tests/system-search.test.ts`、`tests/system-search-host.test.ts`、`tests/system-search-lifecycle.test.ts`、`tests/system-search-assistant.test.ts`、`tests/system-search-artifact-open.test.ts`、`tests/work-placement.test.ts`、`tests/work-placement-restart.test.ts`、`tests/publishing-host.test.ts`、`tests/security-invariants-publishing.test.ts`。
 
 **现状与缺口**
 
@@ -398,7 +399,7 @@ Host 落正文前等 Feed 把引用写进运行记录并登记持有。提交时
 | 助理 `GET /works`、`GET /notices` | 助理根据已有轮次和主人状态生成或结算通知。通知读取还处理已被原插件处置的事项 | 查询前的回执归并分列，保留用户的已看、略过和未决状态 |
 | 助理 `GET /usage` | 助理从已完成轮次的回执统计本人当地今天的输入、输出和缓存读取 | 每轮只记一次。部分或缺失的用量计入 `unreported_rounds`，合计只含已上报的数字 |
 | 助理 `GET /memories`、`GET /memory-candidates` | Memory 读正式记录与候选时可结算过期候选 | 沿原作用域和已到期条件结算 |
-| 助理 `GET /works/<id>`、`GET /works/<id>/wait` | 助理读工作时会核对并收起已过期或改版的卡、补记该工作用量。Memory 可结算这个工作的过期建议 | 回执与收尾效果分列。等待连接只是这份工作视图的传输，断开停止等待 |
+| 助理 `GET /works/<id>`、`GET /works/<id>/stream` | 助理读工作时会核对并收起已过期或改版的卡、补记该工作用量。Memory 可结算这个工作的过期建议 | 回执与收尾效果分列。SSE 流式连接只是这份工作视图的传输，断开停止推送 |
 | 助理 `GET /related` | 材料栏和成果详情只读当前分区的关联标题、关系与状态。插件动作 `assistant.works.related` 仍按原合同提供结果链接 | 与对话共用本人和分区的读取权限，撤权中止在途读取。展示关联建议不读取整份对话或触发收尾 |
 
 ##### 插件创作台（`horizontal/plugin-studio`）

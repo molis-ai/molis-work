@@ -3,7 +3,7 @@ import type { OwnedTextRef } from "../platform/ui-text.js";
 import type { ActionReference } from "../platform/actions.js";
 import type { PluginFileChangesReviewDocument, PluginOperationReviewDocument } from "../platform/plugin-reviews.js";
 import type { PluginVcsSourceRun } from "../platform/plugin-vcs.js";
-import type { ReviewReference, ReviewDecisionAvailability, ReviewDecisionReference, ReviewDecisionSource } from "../platform/reviews.js";
+import type { ReviewReference, ReviewDecisionAvailability, ReviewDecisionReference, ReviewDecisionSource, ReviewNotice } from "../platform/reviews.js";
 import type { AgentRunRef } from "./agent-host-runtime.js";
 import type { AgentWriteCheckNote } from "./agent-host-write-checkers.js";
 
@@ -23,8 +23,8 @@ export interface AgentTextReviewDocument {
   exists: boolean;
   before_text: string | null;
   after_text: string;
-  /** Other sessions whose work under way in the same directory covers this file, as the proposal was made. */
-  concurrent?: string[];
+  /** Other sessions whose work under way in the same directory covers this file, as the proposal was made: each in words. */
+  concurrent_text?: AgentReviewWords[];
   /**
    * What the check before review found (Coding A4-2): new errors against the file as it is, and what formatting did. `after_text`
    * is already the formatted version when formatting changed it; `formatting.as_written` is the text as the model wrote it.
@@ -85,13 +85,35 @@ export interface AgentCommandGrants {
   network: boolean;
 }
 
+/**
+ * What a person reads on a review, in order: data shown as it is (a site, a title, an app's name) or the platform's words with their
+ * arguments, drawn in the reader's language. The document carries them as made; no reader composes a sentence of its own (decision 97).
+ */
+export type AgentReviewWords = readonly (string | OwnedTextRef)[];
+
+/** Review words as text, each platform piece read by `read` in the reader's language and each data piece as it is. */
+export function readReviewWords(words: AgentReviewWords, read: (text: OwnedTextRef) => string): string {
+  return words.map(word => typeof word === "string" ? word : read(word)).join("");
+}
+
+/** One labelled value on a tool card: the value as data, in words, or both (the data then stays for code, the words for reading). */
+export type AgentToolReviewField = {
+  /** What the field is, for code that reads it (the site a grant names, a warning); never shown. */
+  key: string;
+  label_text: AgentReviewWords;
+  /** How `value` is shown when it is code or exact data. */
+  format?: "diff" | "sh" | "json" | "exact";
+  /** `value` names an object the reader may know by its title. */
+  subject?: true;
+} & ({ value: string; value_text?: AgentReviewWords } | { value?: never; value_text: AgentReviewWords });
+
 export interface AgentToolOperationReviewDocument {
   kind: "tool-operation";
   /** Signed declaration of the original tool. Workbench renders these labels and literal values as text. */
   plugin_review?: { kind: string; title: string; fields: { label: string; value: string }[] };
   tool: string;
-  summary: string;
-  fields: Array<{ key?: string; label: string; value: string }>;
+  summary_text: AgentReviewWords;
+  fields: AgentToolReviewField[];
   /** Reversible desktop action not yet permanently allowed; the card offers allowing that ordinary app permanently in UPS (Decision 70). */
   round_allow?: { app: string; label: string };
 }
@@ -218,18 +240,19 @@ export interface AgentReviewReceipt {
   status: AgentReviewStatus;
   decided_by: string | null;
   decided_at: string | null;
-  note: string | null;
+  /** The person's own note on their decision, as they wrote it; or the queue's notice why the review closed without one. */
+  note: string | ReviewNotice | null;
   /** True once the approved effect really happened and the Runtime returned a receipt. */
   effect_settled: boolean;
-  effect_error: string | null;
+  effect_error: ReviewNotice | null;
   /** The effect owner cannot yet determine what happened; never safe to retry automatically. */
-  effect_uncertain?: string;
+  effect_uncertain?: ReviewNotice;
   /** Host recorded a decision, but the execution owner did not confirm receiving it. */
-  delivery_error?: string;
+  delivery_error?: ReviewNotice;
   /** Saving the decision may have succeeded. No new decision or delivery until the same key is reconciled. */
-  decision_save_error?: string;
+  decision_save_error?: ReviewNotice;
   /** The original decision was delivered, but the extra remember choice was not installed. */
-  remember_error?: string;
+  remember_error?: ReviewNotice;
   /** Present only when decision and source were saved together; absent historical provenance stays unrecorded. */
   source?: ReviewDecisionSource;
   /** Human evidence, projected only after the execution owner has settled the original effect. */

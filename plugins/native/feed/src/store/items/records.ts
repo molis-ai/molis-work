@@ -62,9 +62,11 @@ export class FeedRecords {
       AND json_extract(provenance_json, '$.version') = ? LIMIT 1`, sourceId, externalId, hash));
   }
 
-  facets(): { source_id: string; label: string; count: number }[] {
-    return this.db.all<{ source_id: string; label: string; count: number }>(`SELECT COALESCE(source_id, '') AS source_id,
-      COALESCE(NULLIF(source_label, ''), source_kind) AS label, COUNT(*) AS count FROM feed_items GROUP BY source_id, label ORDER BY source_id, label`);
+  /** Messages per source and label: all of them, and how many of those the person ignored. */
+  facets(): { source_id: string; label: string; count: number; ignored: number }[] {
+    return this.db.all<{ source_id: string; label: string; count: number; ignored: number }>(`SELECT COALESCE(source_id, '') AS source_id,
+      COALESCE(NULLIF(source_label, ''), source_kind) AS label, COUNT(*) AS count, SUM(disposition = 'archived') AS ignored
+      FROM feed_items GROUP BY source_id, label ORDER BY source_id, label`);
   }
 
   exists(itemId: string): boolean {

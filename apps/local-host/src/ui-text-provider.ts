@@ -17,6 +17,7 @@ import type { ShelfPart } from "./shelf-part.js";
 import { hostLog } from "./host-log.js";
 import { activeLocale, runWithRegisteredText, textScope, webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
 import { buildRegistration, shippedPartByManifestId } from "./plugin-registry.js";
+import { preinstalledLocalePacks } from "./preinstalled-packages.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
 import { registeredPackageDirectory, registeredPluginLocaleFiles } from "./registered-plugin-files.js";
 
@@ -124,17 +125,16 @@ export function hasHostUiText(): boolean {
   return platformText !== null;
 }
 
-/** Only the build's own declaration has this source (`buildRegistration`). A Manifest that merely claims the same id is not it. */
+/**
+ * Only the build's own declaration has this source (`buildRegistration`): a preinstalled plugin's words come from its package, a platform
+ * part's from its own package's files. A Manifest that merely claims the same id is not it. Each language is read when first used.
+ */
 export function registeredBuiltinText(manifest: PluginManifest): PluginLocaleReader | null {
   if (registeredWords.has(manifest)) return registeredWords.get(manifest)!;
-  const entry = buildRegistration(manifest) ?? HOST_SURFACE_REGISTRATIONS.find(item => item.manifest === manifest);
-  if (!entry) return null;
-  const reader = pluginLocaleReader(manifest, "localeDigests" in entry ? path => {
-    const digest = entry.localeDigests[path];
-    if (!digest) return null;
-    const file = new URL(`../dist/builtin-plugins/locales/${digest}.json`, import.meta.url);
-    return existsSync(file) ? readFileSync(file, "utf8") : null;
-  } : registeredPluginLocaleFiles(entry.package_name, manifest));
+  const entry = buildRegistration(manifest);
+  const surface = entry ? undefined : HOST_SURFACE_REGISTRATIONS.find(item => item.manifest === manifest);
+  if (!entry && !surface) return null;
+  const reader = entry ? preinstalledLocalePacks(entry) : pluginLocaleReader(manifest, registeredPluginLocaleFiles(surface!.package_name, manifest));
   registeredWords.set(manifest, reader);
   return reader;
 }

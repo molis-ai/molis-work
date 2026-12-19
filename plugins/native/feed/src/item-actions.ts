@@ -36,6 +36,8 @@ export const feedItemActions = {
     closed({ item_id: id, disposition: { enum: ["saved", "archived"] } }, ["item_id", "disposition"]), itemResult, ["feed:read", "feed:write"]),
   restore: define<FeedItemResult>()("restore", "恢复到 Feed", "Return an ignored or processed item to Feed.",
     closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write"]),
+  undoIgnore: define<FeedItemResult>()("undo_ignore", "撤销忽略", "Undo ignoring an item: put it back where it was when it was ignored (in Feed, saved, or made a goal) and reopen the Inbox entries ignoring closed. An item that is not ignored is left as it is.",
+    closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write"]),
   promote: define<FeedPromoteResult>()("promote", "转为目标", "Create a goal with this item as reference input or reuse a valid linked goal. Only direct action by the person confirms a new goal. Requests by assistants, AI, workflows or external tools await that person's confirmation.",
     closed({ item_id: id }, ["item_id"]),
     { type: "object", properties: { item, goal_id: { type: "string" }, created: { type: "boolean" } }, required: ["item", "goal_id", "created"] },
@@ -87,6 +89,7 @@ export function createFeedItemHandlers(feed: FeedApplication, board: string, por
     }),
     bindActionHandler(feedItemActions.disposition, input => ({ item: feed.setDisposition(board, input.item_id, input.disposition) })),
     bindActionHandler(feedItemActions.restore, input => ({ item: feed.restoreToFeed(board, input.item_id) })),
+    bindActionHandler(feedItemActions.undoIgnore, input => ({ item: feed.undoIgnore(board, input.item_id) })),
     bindActionHandler(feedItemActions.promote, async (input, caller) => {
       const { item, goal_id, created } = await ports.promote!({ projectId: board, routePrefix: "", itemId: input.item_id }, caller);
       return { item, goal_id, created };

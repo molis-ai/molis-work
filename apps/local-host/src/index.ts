@@ -126,6 +126,7 @@ export {
   BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY, PLATFORM_PLUGIN_REGISTRATIONS,
   catalogProblems, projectRuntimeDeclarations, requiredCompanions, type ProjectRuntimeDeclaration,
 } from "./plugin-registry.js";
+export { preinstalledIcons } from "./preinstalled-packages.js";
 export { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
 export { exists } from "./file-reads.js";
 export type { CreateMolisWorkProjectInput } from "./project-catalog-contract.js";
@@ -233,6 +234,7 @@ export { buildMolisWorkWebView, cachedMolisWorkWebView, type MolisWorkWebViewCac
 export { declaredStageRequests } from "./project-stage-data.js";
 export { developerMode } from "./developer-mode.js";
 export { hostCompleteText, hostTextGeneration, textModelAvailability, type HostCompleteText, type HostTextGeneration, type HostTextOptions, type HostTextReceipt, type HostTextRequestOptions } from "./host-complete-text.js";
+export { hostJudgment } from "./host-judgment.js";
 // Context-driven interaction: the judgment service and the readers of what a page claims, for the tests that drive them (new tests import the entry).
 export { createContextualJudgmentService, type ContextualJudgmentPorts, type ContextualJudgmentService } from "./contextual/judgment-service.js";
 export { readJudgeRequest, readLanding } from "./contextual/contextual-request.js";
@@ -273,7 +275,7 @@ export { createLocalUninstallService } from "./local-uninstall.js";
 export { LocalMcpServer } from "./mcp-server.js";
 export type { MolisWorkMcpAudience, MolisWorkMcpToolCallContext } from "./mcp-server.js";
 export type { V1CliOptions } from "./cli-project.js";
-export { runLocalCli, runLocalHomeCli, runV1Cli } from "./cli-host.js";
+export { runLocalCli, runLocalHomeCli, runV1Cli, workAssetsForCli } from "./cli-host.js";
 export { startOfToday } from "./assistant/assistant-usage-ledger.js";
 export { PROJECT_REPLICATION_SCHEMA_SQL } from "./project-replication-schema.js";
 export type { LocalCliOptions } from "./cli-host.js";
@@ -363,6 +365,7 @@ export { assistantRoundActions } from "./assistant/assistant-round-actions.js";
 // Test fixtures exercising the real attachment owner without an HTTP server.
 export { assistantAttachments, assistantAttachmentImage } from "./assistant/assistant-attachments.js";
 export { openAssetBlob, type AssetReaderPorts } from "./asset-reader.js";
+export { libraryBodyJsonNow, openLibraryOriginal, openVersionBody, versionBodyContent, versionBodyJson, type LibraryOriginalRecord, type VersionBodyRecord } from "./version-bodies.js";
 export { attachConversationFile, readConversationAttachment, holdsConversationAttachment, forgetInstallationAttachments } from "./material-attachments.js";
 export { purgeAssistantProject } from "./assistant/assistant-project-purge.js";
 export { logMemoryLearning, prologueMemoryBackend } from "./memory/memory-host.js";
@@ -486,7 +489,7 @@ export { registeredBuiltinText } from "./ui-text-provider.js";
 export { currentNamedSkills, roundSkillCatalog, type RoundSkillReaders } from "./agent-round-skills.js";
 export { SkillCatalog, type CatalogSkill, type SkillCatalogPorts } from "./agent-definitions/skill-catalog.js";
 
-export { restoreWorkAssets, readRestoredAssets } from "./work-assets.js";
+export { restoreWorkAssets, readRestoredAssets, type WorkAssetRestoreWarning } from "./work-assets.js";
 export { exportPluginData, pluginDataActionProvider, type PluginDataExportPorts } from "./plugin-data-export.js";
 export { runtimeOverview, decideRuntimeRun, runtimeExpiredSeenRequest, runtimeRunDecisionRequest, type RuntimeOverview, type RuntimeOverviewPorts, type RunsClient } from "./runtime-overview.js";
 export { expiredOwnerKey, expiredSeen, markExpiredSeen, type ExpiredSeen } from "./runs-expired-seen.js";
@@ -523,7 +526,7 @@ export { STUDIO_SANDBOX_DIRECTORY } from "./plugin-studio-sandbox-folder.js";
 export { EXTENSION_HOST_LOG_LINE_CHARS, extensionHostStderrLines } from "./extension-host/stderr-lines.js";
 export { readCodePackage, type CodePackage } from "./code-package.js";
 export { builtinCodeDefinition, codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
-export { assertCodeRoots, BUILTIN_PLUGINS_DIRECTORY, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, linuxIsolatedLaunch, protectedLocalRoots, seatbeltProfile, type ExtensionHostLaunch, type ExtensionHostLaunchOptions, type LinuxNetworkSandbox, type LocalAccessPolicy } from "./extension-host/launch.js";
+export { assertCodeRoots, PREINSTALLED_PLUGINS_DIRECTORY, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, linuxIsolatedLaunch, protectedLocalRoots, seatbeltProfile, type ExtensionHostLaunch, type ExtensionHostLaunchOptions, type LinuxNetworkSandbox, type LocalAccessPolicy } from "./extension-host/launch.js";
 export { runRefreshAction } from "./refresh-action.js";
 export { mcpToolEffect } from "./connectors/outbound-mcp.js";
 export {

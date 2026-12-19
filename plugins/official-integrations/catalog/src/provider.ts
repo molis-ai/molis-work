@@ -10,7 +10,7 @@ import { activeUiLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogFallback } from "./fallback-text.js";
 import { getCatalogSpec } from "./catalog.js";
 import { CatalogLiveError, createCatalogHttp, tokenContext, asRecord, asList, text, nestedText } from "./http.js";
-import type { CatalogAuthContext, CatalogConnectorSpec, CatalogFetch, CatalogHttp } from "./types.js";
+import type { CatalogAuthContext, CatalogFetch, CatalogHttp, CatalogServiceSpec } from "./types.js";
 
 export type CatalogWhoamiResult =
   | { ok: true; login: string; account_id?: string }
@@ -39,7 +39,7 @@ function context(token: string, extra?: Record<string, string>, locale?: string)
 }
 
 async function readIdentity(
-  spec: CatalogConnectorSpec,
+  spec: CatalogServiceSpec,
   ctx: CatalogAuthContext,
   http: CatalogHttp,
 ): Promise<string> {
@@ -61,7 +61,7 @@ async function readIdentity(
 const MAX_SEEN_IDS = 100;
 
 async function readFeed(
-  spec: CatalogConnectorSpec,
+  spec: CatalogServiceSpec,
   ctx: CatalogAuthContext,
   http: CatalogHttp,
   stopAtIds?: ReadonlySet<string>,
@@ -94,16 +94,21 @@ async function readFeed(
   }
 }
 
-export async function catalogWhoami(input: {
-  connectorId: string;
+interface CatalogWhoamiInput {
   token: string;
   authExtras?: Record<string, string>;
   fetchImpl?: CatalogFetch;
   now?: () => Date;
-}): Promise<CatalogWhoamiResult> {
+}
+
+export async function catalogWhoami(input: CatalogWhoamiInput & { connectorId: string }): Promise<CatalogWhoamiResult> {
+  return catalogServiceWhoami(getCatalogSpec(input.connectorId), input);
+}
+
+/** The account a service's credentials belong to, read the way its catalog entry says. */
+export async function catalogServiceWhoami(spec: CatalogServiceSpec, input: CatalogWhoamiInput): Promise<CatalogWhoamiResult> {
   const fetchImpl = input.fetchImpl ?? globalThis.fetch?.bind(globalThis);
   if (!fetchImpl) return { ok: false, failure: "network", message: "Catalog fetch unavailable" };
-  const spec = getCatalogSpec(input.connectorId);
   const http = createCatalogHttp(fetchImpl, input.now ?? (() => new Date()));
   try {
     const ctx = context(input.token, input.authExtras);
@@ -121,8 +126,7 @@ export async function catalogWhoami(input: {
   }
 }
 
-export function createCatalogProvider(opts: {
-  connectorId: string;
+interface CatalogProviderOptions {
   token?: string;
   authExtras?: Record<string, string> | (() => Record<string, string> | undefined);
   /** Async call-scoped auth extras (e.g. tenant origin from `control.account.describe()` inside ExtensionHost). */
@@ -133,8 +137,14 @@ export function createCatalogProvider(opts: {
   fetchForCall?: (control: ConnectorCallControl) => CatalogFetch;
   now?: () => Date;
   locale?: string;
-}): IntegrationProviderPort {
-  const spec = getCatalogSpec(opts.connectorId);
+}
+
+export function createCatalogProvider(opts: CatalogProviderOptions & { connectorId: string }): IntegrationProviderPort {
+  return createCatalogServiceProvider(getCatalogSpec(opts.connectorId), opts);
+}
+
+/** A service's Feed and health, read the way its catalog entry says. */
+export function createCatalogServiceProvider(spec: CatalogServiceSpec, opts: CatalogProviderOptions): IntegrationProviderPort {
   const resolveToken = async (control: ConnectorCallControl, forceRefresh = false) => opts.token ?? await opts.resolveToken?.(forceRefresh, control) ?? undefined;
   const defaultFetch = opts.fetchImpl ?? globalThis.fetch?.bind(globalThis);
   const now = opts.now ?? (() => new Date());

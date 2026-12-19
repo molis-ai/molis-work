@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter, AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore, assistantServiceFor, closeAssistantService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentBoardCell, AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 
 import { setTimeout as delay } from "node:timers/promises";
@@ -286,7 +286,7 @@ test("ASC-18 ASC-25: closing the Assistant withdraws its continuation starter an
   const serving = t.mock.method(adapter.collaboration!, "serveStarts", (served: AgentContinuationStarter) => { starter = served; return () => {}; });
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async () => { throw new Error("No round should start"); } }, "user");
-  const ask = () => starter!({ runtime_id: "prologue", project_id: PERSONAL_SPACE_PROJECT_ID, session_id: "owned-session", owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: "assistant" },
+  const ask = () => starter!({ runtime_id: "prologue", project_id: PERSONAL_SPACE_PROJECT_ID, session_id: "owned-session", owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID },
     request_key: "k", wait_id: "w", taskboard_id: "g", node_id: "n" });
   try {
     const work = store.create({ actor_id: "user", title: "Pending work", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
@@ -294,13 +294,13 @@ test("ASC-18 ASC-25: closing the Assistant withdraws its continuation starter an
     service.continuations.attach();
     for (let i = 0; i < 100 && !starter; i++) await new Promise(resolve => setTimeout(resolve, 10));
     assert.ok(starter, "the Assistant serves the Home's starter");
-    assert.notDeepEqual(await ask(), { later: { code: "assistant.not_attached" } }, "the Assistant answers while attached");
+    assert.notDeepEqual(await ask(), { later: { code: "agent.continuation_owner_not_running" } }, "the Assistant answers while attached");
     service.continuations.close();
-    assert.deepEqual(await ask(), { later: { code: "assistant.not_attached" } }, "closed, it answers no start");
+    assert.deepEqual(await ask(), { later: { code: "agent.continuation_owner_not_running" } }, "closed, it answers no start");
     store.update("user", work.work_id, null, { title: "A later change" });
     service.continuations.attach();
     await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(await ask(), { later: { code: "assistant.not_attached" } }, "the closed owner does not serve again");
+    assert.deepEqual(await ask(), { later: { code: "agent.continuation_owner_not_running" } }, "the closed owner does not serve again");
     assert.equal(serving.mock.callCount(), 1, "the runtime was served one starter");
   } finally { service.continuations.close(); await adapter.close(); db.close(); await rm(directory, { recursive: true, force: true }); }
 });
@@ -399,7 +399,7 @@ test("101-2: concurrent startFor reuses settled same-key run and re-evaluates af
     runtime_id: "prologue",
     project_id: PERSONAL_SPACE_PROJECT_ID,
     session_id: "sess-concurrent",
-    owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: "assistant" },
+    owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID },
     request_key: "req-k1",
     wait_id: "wait-1",
     taskboard_id: "graph-1",

@@ -4,7 +4,7 @@ import { feedErrors, type FeedAttentionReason } from "./contract/feed.js";
 import type { FeedItemRecord, FeedOutRuleRecord, InboxEntryRecord, InboxEntryStatus } from "./projection.js";
 import { callAttention } from "./application-errors.js";
 import type { FeedApplicationPorts } from "./application-ports.js";
-import { captureFeedRules, feedOutRuleMatches, throwIfCallRefused } from "./out-rules.js";
+import { feedOutRuleMatches, throwIfCallRefused } from "./out-rules.js";
 
 const FAILURE_DETAIL_MAX_ITEMS = 32;
 const FAILURE_DETAIL_MAX_STRING = 500;
@@ -42,7 +42,7 @@ export interface FeedCaptureInbox {
  */
 export class FeedCapture {
   constructor(
-    private readonly ports: Pick<FeedApplicationPorts, "outRules" | "artifacts" | "deferCapture" | "attention" | "appendEvent" | "changed">,
+    private readonly ports: Pick<FeedApplicationPorts, "outRules" | "deferCapture" | "attention" | "appendEvent" | "changed">,
     private readonly inbox: FeedCaptureInbox,
   ) {}
 
@@ -59,20 +59,7 @@ export class FeedCapture {
         });
       }
     }
-    if (this.ports.deferCapture) {
-      this.ports.deferCapture(item, matched);
-      return;
-    }
-    if (!this.ports.artifacts) {
-      this.recordFailure(item, matched.map((rule) => rule.rule_id), ["feed_artifact_producer_missing"]);
-      return;
-    }
-    const { failedRuleIds, errorCodes } = this.ports.artifacts.capture(item.project_id, writer => captureFeedRules(writer, item, matched));
-    if (failedRuleIds.length > 0) {
-      this.recordFailure(item, failedRuleIds, errorCodes);
-      return;
-    }
-    this.completeFailure(item);
+    this.ports.deferCapture(item, matched);
   }
 
   /** `admit`: the judgment is of the item and rule as they are now; a judgment of an earlier version is history and admits nothing. */

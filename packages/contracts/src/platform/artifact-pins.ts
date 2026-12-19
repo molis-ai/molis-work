@@ -4,7 +4,7 @@ import { actionErrorFromAvailability, retainActionAuthority } from "./action-cli
 import type { ActionCallContext, ActionClient, ActionDefinition, ActionExecutionContext, ActionHandlerBinding } from "./actions.js";
 import { bindActionHandler, inputSchemaFor } from "./action-input.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
-import type { ArtifactOrigin, ArtifactReference, ArtifactVersionRecord } from "../modules/artifacts.js";
+import type { ArtifactReference, ArtifactVersionRecord } from "../modules/artifacts.js";
 import { isUuid } from "./uuid.js";
 import type { ArtifactFileDeclaration } from "./plugin-manifest.js";
 
@@ -34,30 +34,6 @@ export function defineArtifactPinAction(capabilityId: string, subjectKind: strin
 
 export function isArtifactPinAction(action: { input_type?: string; output_type?: string }): boolean {
   return action.input_type === ARTIFACT_PIN_INPUT_TYPE && action.output_type === ARTIFACT_PIN_OUTPUT_TYPE;
-}
-
-/**
- * What a project's 成果库 holds of one work object's line of pinned versions: its newest version, and the revision of the
- * object that version pinned (null when the owner has no numeric source revision).
- */
-export interface ArtifactLineHead { version_uuid: string; version: number; source_revision: number | null }
-
-/** The head a line's newest version gives: a pinned origin whose revision is a number names the source revision. */
-export function artifactLineHeadOf(latest: { version_uuid: string; version: number; origin: ArtifactOrigin }): ArtifactLineHead {
-  const revision = latest.origin.kind === "pinned" && /^\d+$/u.test(latest.origin.revision) ? Number(latest.origin.revision) : null;
-  return { version_uuid: latest.version_uuid, version: latest.version, source_revision: revision };
-}
-
-/**
- * The version number an object's next pin gets. The object's own record counts the versions it has seen written
- * (`recorded`); the line in the 成果库 can hold more, because a move lets the record go of its count while the old
- * project keeps its versions. An unfinished pin keeps its persisted pending number. Without a pending pin,
- * numbering continues after both the object's own count and the newest version in this project's line.
- */
-export function nextPinnedVersion(input: { recorded: number; pending: number | null; head: ArtifactLineHead | null }): number {
-  if (input.pending !== null) return input.pending;
-  const { recorded, head } = input;
-  return Math.max(recorded, head?.version ?? 0) + 1;
 }
 
 /** The kinds of work object the caller can pin right now: one owner each. */
@@ -108,8 +84,9 @@ export function isArtifactCompareAction(action: { input_type?: string; output_ty
 }
 
 /**
- * Reads a version the owner keeps itself (batch 111): its own fixed version by UUID, e.g. `uuid => services.fixedVersions.readJson(uuid, artifactTypeId)`. The 成果库 only
- * indexes such a version, so the record it hands over has no content of its own.
+ * Reads a version whose record carries no content (batch 111): the owner's own fixed version by UUID, e.g.
+ * `uuid => services.fixedVersions.readJson(uuid, artifactTypeId)`, and a body the 成果库 keeps as bytes (a version restored from a work-assets
+ * bundle), which the owner reads through `services.artifacts.content`. The 成果库 only indexes such a version, so its record has no content.
  */
 export type KeptVersionReader = (versionUuid: string) => Promise<unknown>;
 
@@ -117,9 +94,12 @@ export function isFixedArtifact(artifact: Pick<ArtifactVersionRecord, "content_k
   return artifact.content_kind === "reference" && artifact.content_ref === artifact.version_uuid && isUuid(artifact.version_uuid);
 }
 
-/** A version's content: the 成果库's own copy, or for a version the owner keeps itself, the owner's read of it. */
+/**
+ * A version's content: what its record carries, or, for a record that carries none (a version the owner keeps itself, or a body the 成果库 keeps
+ * as bytes), the owner's read of it.
+ */
 export async function artifactContentOf(artifact: Pick<ArtifactVersionRecord, "content_kind" | "content_ref" | "version_uuid" | "payload">, kept?: KeptVersionReader): Promise<unknown> {
-  if (isFixedArtifact(artifact)) {
+  if (isFixedArtifact(artifact) || artifact.content_kind === "reference" && artifact.payload === null) {
     if (!kept) throw new ActionError("actions.unavailable", "Pinned version is unavailable from its owner", { text_key: "workbench.artifacts.error.owner-unavailable" });
     return kept(artifact.version_uuid);
   }

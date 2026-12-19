@@ -8,10 +8,11 @@
 
 - **唤起**：任何地方按 ⌘⇧I（其他系统 Ctrl+Shift+I），或点首页与项目右上角的「Issue」。侧栏打开个人空间里的 Issues，键盘直接落在输入框；个人空间还没启用 Issues 时，侧栏先请人一键启用，启用后再显示（空白开始不默认启用它）。从 Issue 里再按一次收起。按钮也是开关。键盘在侧栏的其他视图、讨论或分屏里的插件页时同样有效。
 - **记录**：写一句话，截图直接粘贴或拖进来（也可以点图片按钮选），按回车（Shift+回车换行）。输入框马上清空、可以接着写下一条；这条以「整理中」出现在列表顶部，Issue 在后台调一次模型起标题、判类型并直接保存，保存后提示「已记录：标题」，可以撤销。关掉侧栏不影响，侧栏收起后，右上角按钮会用状态点区分「整理中」和「需要你处理」。
-- **需要你处理**：依据不足要补充、模型不可用、模型的回答用不了、整理超时，这条留在列表顶部并写明原因。点开就是编辑器，原文原图都在：补充后「重新整理」，或写标题、选类型直接「保存」，或「放弃」。
+- **需要你处理**：依据不足要补充、模型不可用、模型的回答用不了、整理超时，这条留在列表顶部并写明原因。只有 Issue 在问你（要补充，或标题已起好、要你选类型）才用琥珀色；没整理成的只是一份待保存的草稿，安静地写明原因。点开就是编辑器，原文原图都在：补充后「重新整理」，或写标题、选类型直接「保存」，或「放弃」。缺模型时，行下和编辑器里的「打开模型设置」带着这一条去设置（`host.returns.go`），配好回来这一条就在编辑器里，「接着整理」由你按了才整理；没配好回来，页面照旧。
+- **提示**：「已记录」「已删除」等提示和「撤销」都走工作台自己的提示（`host.showToast`），长标题不截断；去掉的截图原地离开、旁边的补位（`molisReflow`），刚写下和刚记下的那一行亮一下（`molisCraft.land`）。
 - **查看**：列表按记录时间倒序，每行是标题、类型、时间、记录时的地点和截图数。点开是只读详情，写明记录于哪个页面、由谁整理；「编辑」改标题、类型、描述和截图，「重新整理」按当前编辑的图文建议标题和类型，核对后点「保存」更新同一条记录；失败或整理期间内容变化时保留编辑稿。「删除」要再确认一次。Esc 从详情回到列表，再按收起侧栏。
 - **离开页面不丢草稿**：输入框的文字与截图留在本机，换页面、换项目再打开还在，直到发出或移除；还没完成的录入也留下文字，回来时以「上次没有完成」排在顶部（截图要重新添加），期间已经保存的会自动消失。输入框截图由公共页面草稿服务保存在宿主持有的浏览器 Cache Storage 中，隔离页只读写当前安装的命名空间；保留既有图片数量与大小上限，存储失败会提示。
-- **界面语言**：Home、项目侧栏和完整页面沿用工作台的语言设置。静态控件与已知错误使用现有词典；标题、描述和截图名称保持原文。模型不可用时可打开同页设置、重试加载并返回，录入内容保留。
+- **界面语言**：Home、项目侧栏和完整页面沿用工作台的语言设置。静态控件与已知错误使用现有词典；标题、描述和截图名称保持原文。模型不可用时可打开设置并回到原处，录入内容保留。
 
 ## 归属与接入
 
@@ -57,7 +58,7 @@
   - 每个分区一份数据，彼此不读；快捷键只打开个人空间那一份。
   - 原话不改写，类型不默认；可信元数据不从业务输入读取，也不从模型回答读取，页面位置只作为页面的报告保存。
   - 提交前复查授权，更新后保存的为准；撤销只删除没改过的新记录。
-- 改动后必跑：`node scripts/run-tests.mjs tests/issue-home.test.ts tests/issue-home-runtime.test.ts tests/issue-capture.test.ts tests/issue-naming.test.ts tests/issue-assistant.test.ts tests/plugin-client-bundles.test.ts tests/security-invariants-pane-messages.test.ts`
+- 改动后必跑：`node scripts/run-tests.mjs tests/issue-home.test.ts tests/issue-home-runtime.test.ts tests/issue-capture.test.ts tests/issue-naming.test.ts tests/issue-assistant.test.ts tests/plugin-client-bundles.test.ts tests/security-invariants-pane-messages.test.ts tests/security-invariants-plugin-installations.test.ts`
 - 相关手册：[插件开发](../../../skills/molis-plugin-dev/SKILL.md)、[Home 数据归属](../../../docs/system/HOME-DATA.md)、[开发要求](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
 模型回复替身（`tests/fixtures/issue-model.ts`）只证明数据流、撤销与写入边界；真实模型的标题与分类质量、中文输入法和跨应用粘贴手感由用户验收。

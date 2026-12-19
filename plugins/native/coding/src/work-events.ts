@@ -3,7 +3,7 @@ import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/s
 import { sessionState } from "./projection.js";
 import { codingOutputs } from "./outputs.js";
 import { CODING_REPORT_TYPE } from "./artifacts.js";
-import { codingReportPreview } from "./report.js";
+import { codingReportEntry } from "./report.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertWorkEventWindow, defineWorkEventsAction, withinWorkEventWindow, type WorkEvent, type WorkEventCollection, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -59,7 +59,7 @@ export function codingWorkEventsHandler(context: PluginStartContext, sessions: C
           open: { kind: "item", surface: CODING_PLUGIN_ID, id: session.session_id, title: title || label, label } }];
       });
     const delivered: WorkEvent[] = codingOutputs(context, [CODING_REPORT_TYPE]).flatMap(({ record, reference }) => {
-      const report = codingReportPreview(record);
+      const report = codingReportEntry(record);
       if (!report || report.archived || !withinWorkEventWindow(report.saved_at, input)) return [];
       return [{ event_id: `report:${reference.version_uuid}`, event_kind: "artifact-delivered",
         subject: { kind: "artifact", id: reference.version_uuid }, title: report.title,

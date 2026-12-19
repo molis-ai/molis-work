@@ -11,6 +11,7 @@ import { codeBundle, NOTES_CLIENT, packageAuthor, withStage } from "./fixtures/c
 import { sandboxTimeout, person, ref } from "./fixtures/home-sandbox.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { boardSnapshot, GoalProjectApplication, seedBoard } from "./fixtures/goal-application.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
@@ -173,12 +174,15 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
   const inbox = await pluginFrameBrowser(t, browser, builtinPluginUuid("inbox")), feed = await pluginFrameBrowser(t, browser, builtinPluginUuid("feed"));
   const app = openProjectVersionStores(store);
   installProducers(store.db, { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", artifact_types: ["example.note"] });
-  const [original] = [1, 2].map(version => app.artifacts.commands.registerVersion({ ...pinnedArtifact(version === 1 ? "Original result" : "Revised result", { kind: "item", id: "review-note" }, String(version)),
+  // The 成果库 keeps each body in the Home the browser's Host reads (batch 111-3b).
+  const keep = async (version: number) => (await keepLibraryVersion(browser.homeDirectory, app.artifacts, { ...pinnedArtifact(version === 1 ? "Original result" : "Revised result", { kind: "item", id: "review-note" }, String(version)),
     project_id: projectId!, actor_id: "fixture", artifact_id: "review-note", version,
     artifact_type_id: "example.note", schema_version: 1,
     producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", binding_signature: "fixture" },
-    content: { kind: "inline", payload: { text: version === 1 ? "Original result" : "Revised result" } }, metadata: {},
-  }).artifact);
+    payload: { text: version === 1 ? "Original result" : "Revised result" }, metadata: {},
+  })).artifact;
+  const original = await keep(1);
+  await keep(2);
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);
   const prefix = "/projects/" + projectId;
   await navigate(() => command("Page.navigate", { url: origin + prefix + "/" }, sessionId));
@@ -233,7 +237,7 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
   await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("inbox")}"]`);
   await waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("inbox")}' && document.querySelector('[data-directory-toggle]').ariaExpanded === 'false'`);
   await inbox.waitFor("document.querySelector('[data-inbox-stage-shell]')");
-  assert.match(await inbox.evaluate<string>("document.querySelector('[data-inbox-stage-group-empty]')?.textContent || document.querySelector('[data-inbox-detail-empty]')?.textContent || ''"), /现在没有需要你介入的事项/);
+  assert.match(await inbox.evaluate<string>("document.querySelector('[data-inbox-empty]:not([hidden]) [data-inbox-empty-title]')?.textContent || ''"), /现在没有需要你介入的事项/);
   assert.equal(await evaluate("document.querySelector('[data-feed-views]')"), null);
   await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("feed")}"]`);
   await waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("feed")}'`);
@@ -279,7 +283,9 @@ test("Project entry lands at home, while refresh preserves work and Goal links r
   const linkedGoal = goalId === "CORE" ? "WEB" : "CORE";
   await navigate(() => command("Page.navigate", { url: origin + "/goals/" + encodeURIComponent(linkedGoal) }, sessionId));
   await goals.clientReady();
-  await goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === " + JSON.stringify(linkedGoal) + " && document.querySelector('[data-goal-frame-surface]')?.hidden === false");
+  // 91B-2 (本人 12-18): a direct Goal link opens the Goal's own page, as the directory, Home and search do; its work frame is one click
+  // further, from that page's 「···」.
+  await goals.waitFor("document.querySelector('[data-goal-event-document][data-goal-view=" + JSON.stringify(linkedGoal) + "]')?.checkVisibility() && document.querySelector('[data-goal-node-workspace]')?.hidden === false");
   assert.equal(await evaluate("location.pathname"), "/goals/" + linkedGoal);
   await click('[data-tab-home]');
   assert.equal(await evaluate("document.body.dataset.desktopSurface"), "home");

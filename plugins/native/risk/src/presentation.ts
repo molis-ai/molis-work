@@ -13,14 +13,16 @@ export const riskPresentationActions = [values, overview] as const;
 
 /**
  * How a risk shows in rows, cards and the home page (batch 15 presentation): its status on the state ring, its seriousness in words.
- * No ring spins (a risk being mitigated is in hand, not running work) and none asks for the person: as on the page (browser/parts.ts).
+ * The rings and the words are the page's (browser/parts.ts): a risk being mitigated spins, none asks for the person, and each state
+ * reads as Risk's own word rather than the ring family's (an accepted risk is 「已接受」, not 「已暂停」).
  */
 export const riskPresentation = {
   objects: [{
     kind: RISK_KIND,
     fields: [{ key: "title", role: "title" }, { key: "status", role: "status" }, { key: "severity", role: "summary" }, { key: "statement", role: "excerpt" },
       { key: "updated_at", role: "updated_at" }],
-    status: { field: "status", map: { open: { ring: "idle" }, mitigating: { ring: "doing" }, accepted: { ring: "paused" }, closed: { ring: "done" } } },
+    status: { field: "status", map: { open: { ring: "idle", label: { key: "risk.status.open" } }, mitigating: { ring: "running", label: { key: "risk.status.mitigating" } },
+      accepted: { ring: "paused", label: { key: "risk.status.accepted" } }, closed: { ring: "done", label: { key: "risk.status.closed" } } } },
     forms: { chip: { fields: ["title"] }, row: { fields: ["title", "status", "severity", "updated_at"] },
       card: { fields: ["title", "status", "severity", "statement", "updated_at"] }, peek: { fields: ["title", "status", "severity", "statement", "updated_at"] } },
     text: { lines: ["title", "status", "severity", "statement", "updated_at"] },

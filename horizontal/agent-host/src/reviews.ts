@@ -1,6 +1,6 @@
 import { agentErrors } from "./errors.js";
 import { isDeepStrictEqual } from "node:util";
-import { textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { compareCodeUnits, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, LOCAL_PERSON_ACTOR_ID, isPlatformTextKey, platformErrorKind, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -8,6 +8,7 @@ import {
   type PermissionCaller, type PermissionCheckRequest, type PermissionScope, type PermissionSubject, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {
 
   AgentReviewDecisionInput,
@@ -27,8 +28,8 @@ import type {
   AgentReviewRecoveryView,
   ReviewDecisionSource,
   ReviewDecisionRecord,
+  ReviewNotice,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { clonePresentedReview } from "./review-presentation.js";
 import type { ReviewDecisionControl, ReviewDecisionEntry, ReviewDecisionSave, ReviewDecisionStore, StoredReviewDecision } from "./review-decisions.js";
 import type { ExactPermission } from "./adapters/prologue-exact-permission.js";
 import { reviewKindPermission, type ReviewPermission } from "./review-permissions.js";
@@ -206,8 +207,8 @@ const subjectCheckCaller = (request: AgentReviewRequest): PermissionCaller => ({
   call_id: request.review_id,
 });
 
-// The queue keeps its own notices as facts. Operator notes and reports supplied by an execution owner are their original text.
-interface ReviewNotice {
+// What the queue is told why a review stands where it does; only a person's own note on their decision is text as they wrote it.
+export interface QueueNotice {
   readonly code: string;
   readonly text_key: string;
   readonly text_args?: ActionError["text_args"];
@@ -219,37 +220,27 @@ interface ReviewNotice {
 }
 
 /**
- * A notice in words, the same wherever the receipt is read: the platform's own key in the reader's language; a plugin's key (readable only
- * inside that plugin's live activation, never by its id) as the words it read where it arrived, else the shared sentence for its kind.
+ * A notice's words, the same wherever and whenever the receipt is read: the platform's own key, read in the reader's language; a plugin's key
+ * (readable only inside that plugin's live activation, never by its id) as the words it read where it arrived, else the shared sentence for its kind.
  */
-function noticeWords(notice: Pick<ActionError, "code" | "kind" | "text_key" | "text_args"> & { readonly words?: string }, args = notice.text_args): string {
-  const platformKey = notice.text_key && isPlatformTextKey(notice.text_key);
-  return (platformKey ? tryUiText(notice.text_key!, args) : notice.words)
-    ?? tryUiText(ACTION_ERROR_TEXT_KEYS[notice.kind ?? platformErrorKind(notice.code) ?? "internal"]) ?? notice.code;
+function noticeText(notice: Pick<ActionError, "code" | "kind" | "text_key" | "text_args"> & { readonly words?: string }): OwnedTextRef {
+  if (notice.text_key && isPlatformTextKey(notice.text_key)) return { owner: "workbench", key: notice.text_key, ...(notice.text_args ? { args: textArgs(notice.text_args) } : {}) };
+  if (notice.words) return { literal: notice.words };
+  return { owner: "workbench", key: ACTION_ERROR_TEXT_KEYS[notice.kind ?? platformErrorKind(notice.code) ?? "internal"] };
 }
-const noticeFields = ["note", "decision_save_error", "delivery_error", "remember_error", "effect_error", "effect_uncertain"] as const;
-type StoredReceipt = { [K in keyof AgentReviewReceipt]: K extends typeof noticeFields[number] ? AgentReviewReceipt[K] | ReviewNotice : AgentReviewReceipt[K] };
 const failedEffect = { code: "actions.execution_failed", text_key: "workbench.agent-review.error.effect-failed" } as const;
 
-/** The public receipt has string fields. Read them in the language of this request, including on a later refresh. */
-function receiptView(receipt: StoredReceipt): AgentReviewReceipt {
-  const view = structuredClone(receipt);
-  for (const field of noticeFields) {
-    const notice = view[field];
-    if (notice && typeof notice !== "string") {
-      const reason = notice.reason;
-      view[field] = noticeWords(notice, reason ? { reason: noticeWords(reason) } : notice.text_args);
-    }
-  }
-  return view as AgentReviewReceipt;
+/** A notice as the receipt keeps it from the moment it is told: its code and its words, never a sentence already read in one language. */
+export function reviewNotice(notice: QueueNotice): ReviewNotice {
+  return { code: notice.code, text: noticeText(notice), ...(notice.reason ? { reason: noticeText(notice.reason) } : {}) };
 }
 
 interface ReviewRow {
   request: AgentReviewRequest;
-  receipt: StoredReceipt;
+  receipt: AgentReviewReceipt;
   decision?: NonNullable<AgentReviewRow["decision"]>;
 }
-type HistoricalDecision = Pick<StoredReceipt, "status" | "decided_by" | "decided_at" | "note">;
+type HistoricalDecision = Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" | "note">;
 interface DecisionClaim {
   unknown: boolean;
   cancelled: boolean;
@@ -628,7 +619,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   #projectHistoricalDecision(request: AgentReviewRequest, decision: HistoricalDecision | null): void {
     if (decision && !["approved", "rejected", "cancelled"].includes(decision.status)) throw new Error("Invalid historical review decision");
     const row = this.#rows.get(request.review_id)!;
-    row.request = clonePresentedReview(request);
+    row.request = structuredClone(request);
     if (!decision) return;
     const { status, decided_by, decided_at, note } = decision;
     row.receipt = { ...row.receipt, status, decided_by, decided_at, note };
@@ -643,8 +634,8 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     if (!this.#rows.has(saved.request.review_id)) this.#admit(saved.request);
     this.#projectDecision(saved.record);
     const row = this.#rows.get(saved.request.review_id)!;
-    row.request = clonePresentedReview(saved.request);
-    if (!row.receipt.effect_settled && !row.receipt.effect_error) row.receipt.delivery_error = { code: "actions.delivery_unknown", text_key: "workbench.agent-review.error.checking-delivery" };
+    row.request = structuredClone(saved.request);
+    if (!row.receipt.effect_settled && !row.receipt.effect_error) row.receipt.delivery_error = reviewNotice({ code: "actions.delivery_unknown", text_key: "workbench.agent-review.error.checking-delivery" });
     this.#claims.delete(saved.request.review_id);
     if (saved.record.decision === "approve") this.#consumed.add(saved.request.review_id);
   }
@@ -653,7 +644,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   restoreUnreadableDecision(request: AgentReviewRequest, restoreMissing?: DecisionClaim["restoreMissing"]): void {
     if (this.#rows.has(request.review_id)) return;
     this.#admit(request);
-    this.#rows.get(request.review_id)!.receipt.decision_save_error = { code: "agent.review_unreadable", text_key: "workbench.agent-review.error.decision-unreadable" };
+    this.#rows.get(request.review_id)!.receipt.decision_save_error = reviewNotice({ code: "agent.review_unreadable", text_key: "workbench.agent-review.error.decision-unreadable" });
     this.#claims.set(request.review_id, { unknown: true, cancelled: true, responding: false, restoreMissing });
   }
 
@@ -676,7 +667,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
       || request.reference.owner.project_id !== request.project_id || request.reference.owner.plugin_id !== request.plugin_id
       || !request.reference.owner.install_id || !request.reference.version
       || authority && request.reference.owner.install_id !== authority.install_id) throw agentErrors.review_unknown("Review lacks its original owner or pinned version", { key: "common.error.invalid" });
-    const stored = clonePresentedReview(request);
+    const stored = structuredClone(request);
     const existing = this.#rows.get(request.review_id);
     if (existing) {
       if (!isDeepStrictEqual(existing.request, stored)) {
@@ -880,7 +871,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
         claim.unknown = true;
         const text_key = "workbench.agent-review.decision-saving";
         const error = agentErrors.review_decision_pending("Cannot confirm whether the decision was saved", { key: text_key });
-        row.receipt.decision_save_error = { code: error.code, text_key };
+        row.receipt.decision_save_error = reviewNotice({ code: error.code, text_key });
         throw error;
       }
       if (saved.state === "conflict") {
@@ -888,7 +879,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
           claim.unknown = true;
           const text_key = "workbench.agent-review.error.decision-mismatch";
           const error = agentErrors.review_version_changed("Stored decision belongs to another proposal", { key: text_key });
-          row.receipt.decision_save_error = { code: error.code, text_key };
+          row.receipt.decision_save_error = reviewNotice({ code: error.code, text_key });
           throw error;
         }
         this.restoreRecordedDecision(saved); throw agentErrors.review_already_decided("Stored decision cannot be delivered twice", { key: "workbench.agent-review.error.already-saved" });
@@ -919,17 +910,17 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     } finally { claim.responding = false; if (!claim.unknown && this.#claims.get(input.review_id) === claim) this.#claims.delete(input.review_id); }
   }
 
-  deliveryFailed(reviewId: string, message: string | ReviewNotice): AgentReviewReceipt {
+  deliveryFailed(reviewId: string, message: QueueNotice): AgentReviewReceipt {
     const row = this.#rows.get(reviewId);
     if (!row) throw agentErrors.review_unknown("Review not found", { key: "workbench.agent-review.review-missing" });
     if (row.receipt.status === "approved") this.#consumed.add(reviewId);
-    if (!row.receipt.effect_settled && row.receipt.effect_error === null) row.receipt.delivery_error = message;
-    return receiptView(row.receipt);
+    if (!row.receipt.effect_settled && row.receipt.effect_error === null) row.receipt.delivery_error = reviewNotice(message);
+    return structuredClone(row.receipt);
   }
 
-  rememberFailed(reviewId: string, message: string | ReviewNotice): void {
+  rememberFailed(reviewId: string, message: QueueNotice): void {
     const row = this.#rows.get(reviewId);
-    if (row) row.receipt.remember_error = message;
+    if (row) row.receipt.remember_error = reviewNotice(message);
   }
 
   /** Only an owner observing the original pending/dispatch may confirm that a saved decision is closed. */
@@ -939,11 +930,11 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   }
 
   /** One stale pending must not withdraw unrelated operations in the same run. */
-  cancel(reviewId: string, reason: string | ReviewNotice | null): void {
+  cancel(reviewId: string, reason: QueueNotice | null): void {
     const row = this.#rows.get(reviewId);
     if (!row || row.receipt.status !== "pending") return;
     const claim = this.#claims.get(reviewId); if (claim) claim.cancelled = true;
-    row.receipt = { ...row.receipt, status: "cancelled", decided_at: this.#now().toISOString(), note: reason };
+    row.receipt = { ...row.receipt, status: "cancelled", decided_at: this.#now().toISOString(), note: reason && reviewNotice(reason) };
     this.#release(reviewId);
   }
 
@@ -951,7 +942,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     return [...this.#rows.values()]
       .filter((row) => row.request.project_id === projectId
         && (status === undefined || row.receipt.status === status))
-      .map((row) => clonePresentedReview(row.request))
+      .map((row) => structuredClone(row.request))
       .sort((left, right) => compareCodeUnits(left.requested_at, right.requested_at));
   }
 
@@ -972,7 +963,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
 
   get(reviewId: string): AgentReviewRequest | null {
     const row = this.#rows.get(reviewId);
-    return row ? clonePresentedReview(row.request) : null;
+    return row ? structuredClone(row.request) : null;
   }
 
   /** Used only after the original work owner checked the local person and the review's exact scope. */
@@ -1023,7 +1014,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   receipt(reviewId: string): AgentReviewReceipt | null {
     const row = this.#rows.get(reviewId);
     if (!row) return null;
-    return receiptView(row.receipt);
+    return structuredClone(row.receipt);
   }
 
   // Queue requests are immutable snapshots. Keep only the result of producing the diff, scoped to this exact request.
@@ -1121,7 +1112,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
 
   #notifySettlement(row: ReviewRow): void {
     for (const listener of this.#settlements) {
-      try { listener(structuredClone(row.request), receiptView(row.receipt), this.#authorities.get(row.request.review_id)); }
+      try { listener(structuredClone(row.request), structuredClone(row.receipt), this.#authorities.get(row.request.review_id)); }
       catch { /* A projection failure cannot turn a committed Effect into an execution failure. */ }
     }
   }
@@ -1143,17 +1134,17 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   }
 
   /** Record what really happened after an approved effect ran. */
-  settle(reviewId: string, outcome: { ok: boolean; error?: string | ReviewNotice }, options?: { restored?: boolean }): AgentReviewReceipt {
+  settle(reviewId: string, outcome: { ok: boolean; error?: QueueNotice }, options?: { restored?: boolean }): AgentReviewReceipt {
     return this.#settle(reviewId, outcome, !options?.restored);
   }
 
   /** The execution owner verified cancellation AND a not-dispatched receipt; no workspace change was possible. */
-  settleNotDispatched(reviewId: string, error: string | ReviewNotice): AgentReviewReceipt {
+  settleNotDispatched(reviewId: string, error: QueueNotice): AgentReviewReceipt {
     if (this.#rows.get(reviewId)?.receipt.status === "approved") this.#consumed.add(reviewId);
     return this.#settle(reviewId, { ok: false, error }, false);
   }
 
-  #settle(reviewId: string, outcome: { ok: boolean; error?: string | ReviewNotice }, notify: boolean): AgentReviewReceipt {
+  #settle(reviewId: string, outcome: { ok: boolean; error?: QueueNotice }, notify: boolean): AgentReviewReceipt {
     const row = this.#rows.get(reviewId);
     if (!row) {
       throw agentErrors.review_unknown("Review not found", { key: "workbench.agent-review.review-missing" });
@@ -1161,12 +1152,12 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     if (!this.#consumed.has(reviewId)) {
       throw agentErrors.review_not_approved("Cannot settle an operation before consuming approval", { key: "common.error.invalid" });
     }
-    const effectError = outcome.ok ? null : outcome.error ?? failedEffect;
+    const effectError = outcome.ok ? null : reviewNotice(outcome.error ?? failedEffect);
     if (row.receipt.effect_settled || row.receipt.effect_error !== null) {
       if (row.receipt.effect_settled !== outcome.ok || !isDeepStrictEqual(row.receipt.effect_error, effectError)) {
         throw agentErrors.review_already_decided("Recorded outcome cannot be replaced", { key: "workbench.agent-review.error.result-final" });
       }
-      return receiptView(row.receipt);
+      return structuredClone(row.receipt);
     }
     delete row.receipt.delivery_error;
     delete row.receipt.effect_uncertain;
@@ -1177,29 +1168,31 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     };
     try { if (notify) this.#notifySettlement(row); }
     finally { this.#release(reviewId); }
-    return receiptView(row.receipt);
+    return structuredClone(row.receipt);
   }
 
-  uncertain(reviewId: string, reason: string | ReviewNotice, options?: { restored?: boolean }): void {
+  uncertain(reviewId: string, reason: QueueNotice, options?: { restored?: boolean }): void {
     const row = this.#rows.get(reviewId);
     if (!row || row.receipt.effect_settled || row.receipt.effect_error !== null) return;
-    if (isDeepStrictEqual(row.receipt.effect_uncertain, reason)) return;
-    row.receipt.effect_uncertain = reason;
+    // Compared in the shape it is kept in: a repeat (every refresh asks again) changes nothing and tells no one.
+    const notice = reviewNotice(reason);
+    if (isDeepStrictEqual(row.receipt.effect_uncertain, notice)) return;
+    row.receipt.effect_uncertain = notice;
     if (!options?.restored) this.#notifySettlement(row);
   }
 
   /** SUP-04: undo a manual not-happened closure, returning the review to uncertain state without replaying the effect. */
-  reopenReconciliation(reviewId: string, reason: string | ReviewNotice, options?: { restored?: boolean }): void {
+  reopenReconciliation(reviewId: string, reason: QueueNotice, options?: { restored?: boolean }): void {
     const row = this.#rows.get(reviewId);
     if (!row || row.receipt.status !== "approved" || row.receipt.effect_settled || !row.receipt.reconciliation) return;
     delete row.receipt.reconciliation;
     row.receipt.effect_error = null;
-    row.receipt.effect_uncertain = reason;
+    row.receipt.effect_uncertain = reviewNotice(reason);
     if (!options?.restored) this.#notifySettlement(row);
   }
 
   /** Withdraw everything still pending for one run, e.g. when the user stops it. */
-  cancelPending(runId: string, reason: string | ReviewNotice = { code: "actions.cancelled", text_key: "common.workspaces.cancelled" }): number {
+  cancelPending(runId: string, reason: QueueNotice = { code: "actions.cancelled", text_key: "common.workspaces.cancelled" }): number {
     let cancelled = 0;
     for (const row of this.#rows.values()) {
       if (row.request.run?.run_id !== runId || row.receipt.status !== "pending") continue;

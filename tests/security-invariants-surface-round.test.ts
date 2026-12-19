@@ -203,7 +203,7 @@ test("APR-13: a delayed approval description remains tied to its original Run an
   release.resolve(); await refused; assert.equal(described.length, 1);
   assert.equal(f.host.current("old", "session", "browser"), false); assert.equal(f.host.current("new", "another-session", "browser"), false);
   const detail = await review("new", 1).describe("text", "type text", "new body");
-  assert.match(detail.raw, /new body/); assert.notEqual(described[0], described[1]);
+  assert.match(JSON.stringify(detail.words), /new body/); assert.notEqual(described[0], described[1]);
 });
 
 test("APR-11: failing cleanup stays retryable and does not report the shared driver as closed", async t => {
@@ -387,7 +387,7 @@ for (const ending of ["cancelled", "expired"] as const) for (const stage of ["do
   const hold = async (at: typeof stage) => { if (stage === at) { entered.resolve(); await release.promise; } };
   const bridge = new PrologueApprovalBridge({ queue, now, pendings: {
     read: async () => pending,
-    async document() { await hold("document"); return { kind: "tool-operation", tool: "surface-act", summary: "Original request", fields: [] }; },
+    async document() { await hold("document"); return { kind: "tool-operation", tool: "surface-act", summary_text: ["Original request"], fields: [] }; },
     async reference() { await hold("reference"); return { owner: { kind: "agent-review", project_id: "project", plugin_id: "plugin", install_id: "install" }, id: "original", version: "version" }; },
     async approvalAuthority() { await hold("authority"); return { beforeEffect() {}, assertCurrent() {} }; },
     canAnswer: () => active,
@@ -409,7 +409,7 @@ test("Decision 70: an open approval pending waits without wall-clock expiry refu
     effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" } };
   const bridge = new PrologueApprovalBridge({ queue, now, pendings: {
     read: async () => pending,
-    document: async () => ({ kind: "tool-operation", tool: "surface-act", summary: "Wait for person", fields: [] }),
+    document: async () => ({ kind: "tool-operation", tool: "surface-act", summary_text: ["Wait for person"], fields: [] }),
     reference: async () => ({ owner: { kind: "agent-review", project_id: "project", plugin_id: "plugin", install_id: "install" }, id: "prologue:open-wait", version: "version" }),
     approvalAuthority: async () => ({ beforeEffect() {}, assertCurrent() {} }),
     canAnswer: () => true,
@@ -494,7 +494,7 @@ test("APR-13: cancelled pending projection is refused at the original session in
     () => f.adapter.control(run.ref, { kind: "stop" }));
   await writeEntered.promise; focusRelease.resolve();
   const review = await until(async () => f.queue.list(f.owner.project_id, "pending")[0], "refusal-only card did not appear while original index write was held");
-  f.queue.cancel(review.review_id, "Original pending ended while its projection was queued");
+  f.queue.cancel(review.review_id, { code: "actions.cancelled", text_key: "common.workspaces.cancelled" });
   writeRelease.resolve(); await stopping; await f.finished(run.ref); await f.adapter.close();
   const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
   const sdk: { createNodeHost(input: { storageRoot: string }): { storage: { readSecure(input: { kind: string; id: string }): Promise<Uint8Array> } } } = await import(requireSdk.resolve("@prologue/sdk/node"));
@@ -682,15 +682,17 @@ test("APR-13: fractional and negative coordinates retain their exact position in
     f.host.review("run", "session", { kind: "effect", id: f.attached[index]!.id, revision: 1 }, { surface: kind, scope, action: "pointer" });
   const browserTarget = review(0, "browser", "https://example.com"), desktopTarget = review(1, "desktop", "io.fixture.editor");
   const browser = await browserTarget.describe("pointer", summary), desktop = await desktopTarget.describe("pointer", summary);
-  assert.match(browser.raw, /-1\.5.*0\.25/u); assert.match(desktop.raw, /-1\.5.*0\.25/u);
+  // The words carry the exact position as their data and arguments, whatever language they are read in.
+  const said = (detail: { readonly words: readonly unknown[] }) => JSON.stringify(detail.words);
+  assert.match(said(browser), /-1\.5.*0\.25/u); assert.match(said(desktop), /-1\.5.*0\.25/u);
   const odd = await browserTarget.describe("pointer", "click (1×left) at unknown-original-point");
-  assert.equal(odd.raw, "click (1×left) at unknown-original-point");
+  assert.deepEqual(odd.words, ["click (1×left) at unknown-original-point"]);
   const named = await desktopTarget.describe("pointer", "click node 按钮:Save draft (1×left); the point is read from the tree at injection");
-  assert.match(named.raw, /按钮:Save draft/u);
+  assert.match(said(named), /按钮:Save draft/u);
   const triple = await desktopTarget.describe("pointer", "click node 按钮:保存 (3×middle); the point is read from the tree at injection");
-  assert.match(triple.raw, /3×middle.*按钮:保存/u);
+  assert.match(said(triple), /3×middle.*按钮:保存/u);
   const doubleRight = await browserTarget.describe("pointer", "click (2×right) at -1.5,0.25");
-  assert.match(doubleRight.raw, /2×right.*-1\.5.*0\.25/u);
+  assert.match(said(doubleRight), /2×right.*-1\.5.*0\.25/u);
 });
 
 test("APR-11: a failed Surface close still drains the actual SDK and retains ownership until explicit successful cleanup", { timeout: 30_000 }, async t => {

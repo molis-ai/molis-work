@@ -13,6 +13,7 @@ export function feedOwnedAttention(attention: AttentionApi): FeedAttentionPort {
       list: own,
       get: (projectId, entryId) => attention.query.get(projectId, entryId),
       findForSubject: (projectId, subjectType, subjectId) => attention.query.findForSubject(projectId, subjectType, subjectId, FEED_PLUGIN_ID),
+      seenForSubject: (projectId, subjectType, subjectId) => attention.query.findForSubject(projectId, subjectType, subjectId, FEED_PLUGIN_ID),
     },
     commands: {
       create: input => attention.commands.create({ ...input, owner_plugin_uuid: FEED_PLUGIN_ID }),

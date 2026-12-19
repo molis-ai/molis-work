@@ -33,7 +33,7 @@
   - `risk.status.set` 与 `risk.review.cancel` 均声明 `effect: "destructive"`（C-08）：取消复查成功后，`schedule.tasks.delete` 永久删除对应的任务和对话记录。风险转为关闭后，再按调用者的权限尝试删除复查任务。无权列出任务时，即使没有返回 `review_left`，复查也可能保留。用 `risk.review.get` 核查，若 Schedule 不可用，就说明无法确认清理结果。
   - 进展只存取值、字段名和人写的原话，不存译好的句子。
   - 失败都是 `ActionError`，码是 `risk.<原因>`（`riskErrors`）。
-- 改动后必跑：`node scripts/run-tests.mjs tests/risk-plugin.test.ts tests/schedule-one-off-tasks.test.ts`（复查委托 Schedule 的一次性对象任务）
+- 改动后必跑：`node scripts/run-tests.mjs tests/risk-plugin.test.ts tests/schedule-one-off-tasks.test.ts tests/security-invariants-plugin-installations.test.ts`（复查委托 Schedule 的一次性对象任务）
 - 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
 ## 本地开发

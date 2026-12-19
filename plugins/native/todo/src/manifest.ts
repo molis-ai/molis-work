@@ -4,7 +4,7 @@ import { todoSync } from "./replication.js";
 import { HOST_ASSISTANT_WORK_CHANGED_EVENT, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TODO_PLUGIN_ID } from "./contract.js";
 import { TODO_ACTIONS, TODO_ACTION_PERMISSIONS } from "./actions.js";
-import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
+import { localizeManifestActions, skillBodyPath } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
 import { TODO_UI_CONTRIBUTION_ID } from "./ui.js";
 import { todoAgentManifest, todoSkills } from "./roles.js";
@@ -23,7 +23,7 @@ export const todoManifest: PluginManifest = {
   summary: "Track to-dos, dates, reminders and who the person is waiting on. Organize source materials into a draft for review.", summary_text: { key: "todo.directory.summary" },
   market: { category: "plan" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
     { permission: "storage:private", reason: "在本机保存待办事项和修改记录", reason_text: { key: "todo.permission.storage-private.reason" } },
     { permission: "skills:read", reason: "待办整理师按需读取它装配的整理方法", reason_text: { key: "todo.permission.skills-read.reason" } },
@@ -67,7 +67,7 @@ export const todoManifest: PluginManifest = {
   ],
   agent: todoAgentManifest,
   // Offered to other Agents for business work; bodies in ./roles.ts.
-  methods: todoSkills.map(({ body: _body, ...declared }) => ({ ...declared, tools: [...declared.tools] })),
+  methods: todoSkills.map(({ body: _body, ...declared }) => ({ ...declared, tools: [...declared.tools], body: skillBodyPath(declared.skill_id) })),
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "todo" },
     help: {
       default_topic: "page",

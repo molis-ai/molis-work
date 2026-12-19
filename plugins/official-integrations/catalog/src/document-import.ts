@@ -3,8 +3,6 @@ import { ActionError, createExecutionLifetime, defineErrorCodes, type ExecutionL
 import type { DocumentReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { NOTION_VERSION } from "./services/notion/version.js";
-import { catalogFallback } from "./fallback-text.js";
 
 export type ExternalDocumentSource = "notion" | "feishu" | "lark" | "google-docs";
 
@@ -28,23 +26,37 @@ export const externalDocumentErrors = defineErrorCodes("catalog_integration", {
   unsupported_document: "invalid",
 }, { needs_auth: "reconnect" });
 
-const RESOURCE_ID = /^[A-Za-z0-9_-]{10,128}$/u;
-const NOTION_ID = /(?:^|-)([a-f\d]{32}|[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12})$/iu;
+type ReadDocument = Awaited<ReturnType<DocumentReader["read"]>>;
 
-function record(value: unknown): Record<string, unknown> {
+/** Where a link points among one service's documents: the document's ID, and whether the link names a wiki node holding it. */
+export interface DocumentLocation {
+  readonly id: string;
+  readonly wiki: boolean;
+}
+
+/**
+ * How one service's documents are read: where a link of its points (null when the link is not one of its documents), and the document
+ * read there through the selected account. Each service's plugin carries only its own (plugin.ts).
+ */
+export interface DocumentSourceReading {
+  locate(host: string, path: string): DocumentLocation | null;
+  read(location: DocumentLocation, reader: DocumentRequests): Promise<Omit<ReadDocument, "source_id" | "source_url"> & { source_id?: string }>;
+}
+
+export function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown> : {};
 }
 
-function string(value: unknown): string {
+export function string(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-function isHost(host: string, base: string): boolean {
+export function isHost(host: string, base: string): boolean {
   return host === base || host.endsWith(`.${base}`);
 }
 
-function documentReference(input: { source: ExternalDocumentSource; url: string }) {
+function documentReference(input: { url: string }, source: DocumentSourceReading) {
   let url: URL;
   try {
     if (typeof input.url !== "string" || input.url.length > 2048) throw new Error("Invalid document URL type or length");
@@ -55,43 +67,12 @@ function documentReference(input: { source: ExternalDocumentSource; url: string 
   if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) {
     throw externalDocumentErrors.invalid_url("Document URL requires HTTPS without credentials or a custom port", { key: "workbench.import.error.unsafe-link" });
   }
-  const host = url.hostname.toLowerCase();
-  const path = url.pathname.replace(/\/$/u, "");
-  let id = "";
-  let wiki = false;
-  switch (input.source) {
-    case "notion": {
-      if (isHost(host, "notion.so") || isHost(host, "notion.site")) {
-        const matched = NOTION_ID.exec(path.split("/").at(-1) ?? "");
-        if (matched) {
-          const compact = matched[1]!.replaceAll("-", "").toLowerCase();
-          id = `${compact.slice(0, 8)}-${compact.slice(8, 12)}-${compact.slice(12, 16)}-${compact.slice(16, 20)}-${compact.slice(20)}`;
-        }
-      }
-      break;
-    }
-    case "feishu":
-    case "lark": {
-      const validHost = input.source === "feishu"
-        ? isHost(host, "feishu.cn") : isHost(host, "larksuite.com") || isHost(host, "larkoffice.com");
-      const matched = /^\/(docx|wiki)\/([A-Za-z0-9_-]{10,128})$/u.exec(path);
-      if (validHost && matched) {
-        id = matched[2]!;
-        wiki = matched[1] === "wiki";
-      }
-      break;
-    }
-    case "google-docs": {
-      const matched = /^\/document\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{10,128})(?:\/(?:edit|view|preview|copy))?$/u.exec(path);
-      if (host === "docs.google.com" && matched) id = matched[1]!;
-      break;
-    }
-  }
-  if (!id) throw externalDocumentErrors.invalid_url("Document URL does not match a supported source", { key: "workbench.import.error.source-mismatch" });
+  const location = source.locate(url.hostname.toLowerCase(), url.pathname.replace(/\/$/u, ""));
+  if (!location) throw externalDocumentErrors.invalid_url("Document URL does not match a supported source", { key: "workbench.import.error.source-mismatch" });
   // Sharing parameters can contain sensitive tokens. Keep only the document location.
   url.search = "";
   url.hash = "";
-  return { id, wiki, sourceUrl: url.toString() };
+  return { ...location, sourceUrl: url.toString() };
 }
 
 function checkCode(code: unknown): void {
@@ -147,87 +128,30 @@ function createReader(control: ConnectorCallControl, lifetime: ExecutionLifetime
   return { text, json };
 }
 
-type Reader = ReturnType<typeof createReader>;
+/** The selected account's requests for one document read: its body as text, or as JSON with the service's error codes checked. */
+export type DocumentRequests = ReturnType<typeof createReader>;
 
-async function notionDocument(id: string, reader: Reader) {
-  const headers = { "Notion-Version": NOTION_VERSION };
-  const page = await reader.json(`https://api.notion.com/v1/pages/${id}`, headers);
-  if (page.object !== "page" || page.archived === true || page.in_trash === true) {
-    throw externalDocumentErrors.not_found("Notion page missing, archived or trashed", { key: "workbench.import.error.page-missing" });
-  }
-  const data = await reader.json(`https://api.notion.com/v1/pages/${id}/markdown`, headers);
-  if (data.object !== "page_markdown" || typeof data.markdown !== "string"
-    || typeof data.truncated !== "boolean" || !Array.isArray(data.unknown_block_ids)) throw externalDocumentErrors.provider("Invalid Notion markdown response", { key: "common.error.upstream" });
-  if (data.truncated === true || (Array.isArray(data.unknown_block_ids) && data.unknown_block_ids.length > 0)) {
-    throw externalDocumentErrors.incomplete_content("Notion markdown is truncated or has unknown blocks", { key: "workbench.import.error.incomplete" });
-  }
-  const titleProperty = Object.values(record(page.properties)).map(record).find((item) => item.type === "title");
-  const title = Array.isArray(titleProperty?.title)
-    ? titleProperty.title.map((item) => string(record(item).plain_text) || string(record(record(item).text).content)).join("").trim() : "";
-  return {
-    title: title || catalogFallback("catalog.fallback.notion-document"),
-    content: data.markdown,
-    format: "markdown" as const,
-    warnings: [{ key: "workbench.import.warning-notion-snapshot" }, ...(/<unknown\b/u.test(data.markdown)
-      ? [{ key: "workbench.import.warning-notion-unknown-blocks" }] : [])],
-  };
-}
-
-async function feishuDocument(source: "feishu" | "lark", reference: ReturnType<typeof documentReference>, reader: Reader) {
-  const origin = source === "feishu" ? "https://open.feishu.cn" : "https://open.larksuite.com";
-  let id = reference.id;
-  if (reference.wiki) {
-    const result = await reader.json(`${origin}/open-apis/wiki/v2/spaces/get_node?token=${encodeURIComponent(id)}`);
-    const node = record(record(result.data).node);
-    if (node.obj_type !== "docx") throw externalDocumentErrors.unsupported_document("Wiki node is not a docx document", { key: "workbench.import.error.unsupported" });
-    id = string(node.obj_token);
-    if (!RESOURCE_ID.test(id)) throw externalDocumentErrors.provider("Invalid wiki document token", { key: "common.error.upstream" });
-  }
-  const page = await reader.json(`${origin}/open-apis/docx/v1/documents/${id}`);
-  const document = record(record(page.data).document);
-  if (string(document.document_id) !== id) throw externalDocumentErrors.provider("Document ID does not match the requested document", { key: "common.error.upstream" });
-  const body = await reader.json(`${origin}/open-apis/docx/v1/documents/${id}/raw_content`);
-  if (typeof record(body.data).content !== "string") throw externalDocumentErrors.provider("Document response has no body text", { key: "common.error.upstream" });
-  return {
-    source_id: id,
-    title: string(document.title).trim() || catalogFallback(source === "feishu" ? "catalog.fallback.feishu-document" : "catalog.fallback.lark-document"),
-    content: string(record(body.data).content),
-    format: "text" as const,
-    warnings: [{ key: "workbench.import.warning-lark-snapshot" }],
-  };
-}
-
-async function googleDocument(id: string, reader: Reader) {
-  const page = await reader.json(`https://www.googleapis.com/drive/v3/files/${id}?fields=id,name,mimeType,capabilities(canDownload)&supportsAllDrives=true`);
-  if (page.id !== id || page.mimeType !== "application/vnd.google-apps.document") throw externalDocumentErrors.unsupported_document("Drive file does not match a Google document", { key: "workbench.import.error.unsupported" });
-  if (record(page.capabilities).canDownload === false) throw externalDocumentErrors.permission_denied("Document owner disabled downloads", { key: "workbench.import.error.download-disabled" });
-  const content = await reader.text(`https://www.googleapis.com/drive/v3/files/${id}/export?mimeType=text%2Fplain`);
-  return {
-    title: string(page.name).trim() || catalogFallback("catalog.fallback.google-document"), content, format: "text" as const,
-    warnings: [{ key: "workbench.import.warning-google-docs-snapshot" }],
-  };
-}
-
-async function readExternalDocument(input: { source: ExternalDocumentSource; url: string }, control: ConnectorCallControl) {
+async function readExternalDocument(input: { url: string }, control: ConnectorCallControl, source: DocumentSourceReading): Promise<ReadDocument> {
   control.signal.throwIfAborted();
-  const reference = documentReference(input);
+  const reference = documentReference(input, source);
   const lifetime = createExecutionLifetime({ signal: control.signal });
   try {
     const reader = createReader(control, lifetime);
-    const content = input.source === "notion" ? await notionDocument(reference.id, reader)
-      : input.source === "google-docs" ? await googleDocument(reference.id, reader)
-        : await feishuDocument(input.source, reference, reader);
+    const content = await source.read(reference, reader);
     lifetime.assertActive();
     if (!content.content.trim()) throw externalDocumentErrors.empty_content("Document has no importable text", { key: "workbench.import.error.empty" });
     return { source_id: reference.id, source_url: reference.sourceUrl, ...content };
   } finally { lifetime.dispose(); }
 }
 
-export function catalogDocuments(manifest: PluginManifest): Record<string, DocumentReader> {
-  const readers: Record<string, DocumentReader> = {};
-  for (const { document_source, integration_id } of manifest.integrations ?? []) {
-    if (document_source) readers[integration_id] = { read: ({ url }, control) =>
-      readExternalDocument({ source: document_source as ExternalDocumentSource, url }, control) };
-  }
-  return readers;
+/** The readers of the documents a service's Manifest declares, each read the way `readings` says for its document source. */
+export function documentReaders(readings: Partial<Record<ExternalDocumentSource, DocumentSourceReading>>) {
+  return (manifest: PluginManifest): Record<string, DocumentReader> => {
+    const readers: Record<string, DocumentReader> = {};
+    for (const { document_source, integration_id } of manifest.integrations ?? []) {
+      const source = document_source ? readings[document_source as ExternalDocumentSource] : undefined;
+      if (source) readers[integration_id] = { read: ({ url }, control) => readExternalDocument({ url }, control, source) };
+    }
+    return readers;
+  };
 }

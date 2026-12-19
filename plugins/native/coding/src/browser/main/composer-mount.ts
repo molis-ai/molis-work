@@ -10,7 +10,7 @@ import { chooseIntent, configurationChanged, refreshState, rememberConfiguration
 import { codingImages } from "./images.js";
 import { changesNothing, roundActive, unread, wayNow } from "./composer-state.js";
 import { controls, counts } from "./controls.js";
-import { currentSelection, failedMaterialsOf, selectionMaterialKey } from "./composer.js";
+import { currentSelection, failedMaterialWhy, failedMaterialsOf, selectionMaterialKey } from "./composer.js";
 import type { Page } from "./page.js";
 import { readCurrent } from "./read.js";
 import { api, sessionPath, status } from "./request.js";
@@ -206,7 +206,7 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
     const unreadable = input.materials.flatMap((item, index) => {
       if (item.kind !== "material") return [];
       const key = selectionMaterialKey(item), failed = failures?.find(one => (one.key ?? selectionMaterialKey(given[one.index ?? -1])) === key);
-      return failed ? [{ index, reason: failed.reason }] : [];
+      return failed ? [{ index, reason: failedMaterialWhy(failed) }] : [];
     });
     // The page explains the failure only on the session it shows; one the person left behind is said by the composer itself.
     if (s.current !== id) return { state: "failed", message: molisWorkRequest.text(error, readText("coding.error.request")), ...(recovery ? { recovery } : {}), ...(unreadable.length ? { unreadable } : {}) };

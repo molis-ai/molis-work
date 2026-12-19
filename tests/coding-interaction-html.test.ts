@@ -53,7 +53,7 @@ test("PG062-11, PG062-12: Coding renders localized cards and steps from page dat
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "app", "sdk", "2026-10-23T00:00:00Z");
   const runs = [
     run("ask", "awaiting-input", { awaiting_input: [question], offers: [offer] }),
-    run("fixed", "reconcile-required", { activity: [{ call_id: "w1", name: "edit", target: "src/a.ts", state: "completed", summary: "", at: null }] } as Partial<AgentRunView>),
+    run("fixed", "reconcile-required", { activity: [{ call_id: "w1", name: "edit", activity_kind: "file-change", target: "src/a.ts", state: "completed", summary: "", at: null }] } as Partial<AgentRunView>),
     // SKL-11: a round the person named one catalog Skill for, that read a second one by itself (and the named one again: said once).
     run("skilled", "completed", { skill_reads: [{ ref: skillRef("notes"), name: "会议纪要" }, { ref: skillRef("weekly"), name: "周报 <b>" }],
       frozen: { ...run("x", "completed").frozen, skills: [

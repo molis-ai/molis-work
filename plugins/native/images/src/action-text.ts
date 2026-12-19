@@ -27,6 +27,7 @@ export const ACTION_TEXT = {
 } as const;
 
 export const PERMISSION_REASONS = {
+  "artifact:read": { reason: "读取从工作资产包还原进来的图片", key: "images.permission.artifact-read.reason" },
   "artifact:write": { reason: "把生图任务或单张图片保存为固定版本", key: "images.permission.artifact-write.reason" },
   "images:write": { reason: "另存和编辑当前分区里的生图任务或图片", key: "images.permission.images-write.reason" },
   "images:connections:read": { reason: "查看已保存的生图服务配置与当前连接状态（不读取密钥）", key: "images.permission.images-connections-read.reason" },

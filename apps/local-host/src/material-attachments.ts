@@ -322,6 +322,7 @@ export async function readConversationAttachment(home: string, owner: Attachment
 
 /** The files that are one plugin's in one partition, with where they are. One that several plugins or partitions name is nobody's alone and is left out. */
 export function attachmentFilesByOwner(home: string): Array<{ readonly partition_id: string; readonly plugin_id: string; readonly path: string }> {
+  if (!existsSync(homeSqlitePath(home, CONVERSATION_ATTACHMENTS_HOME_TABLES.block))) return [];
   const rows = withStore(home, db => db.prepare(`SELECT sha256, MIN(project_id) AS partition_id, MIN(plugin_id) AS plugin_id FROM attachments
     GROUP BY sha256 HAVING MIN(project_id) = MAX(project_id) AND MIN(plugin_id) = MAX(plugin_id)`).all() as Array<{ sha256: string; partition_id: string; plugin_id: string }>);
   return rows.map(({ sha256, ...owner }) => ({ ...owner, path: path.join(blobsOf(home), sha256) }));

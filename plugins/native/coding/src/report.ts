@@ -7,15 +7,14 @@ import { explainCodingFailure } from "./failure-words.js";
 import { codingReportInputsMarkdown } from "./report-inputs.js";
 import { roundRequest, type CodingRunView } from "./rounds.js";
 import { activeLeafSteps } from "./active-steps.js";
-import type { ArtifactReference, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { PluginArtifactClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { ArtifactReference, ArtifactVersionRecord, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentCommandOutput, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingUsageSummary } from "./usage.js";
 import { codingGoalVersionLabel } from "./goal-versions.js";
 import { childStepLabel, codingErrors, codingText } from "./words.js";
-import { CODING_REPORT_TYPE, type CodingReport } from "./artifacts.js";
-
-import { readCodingChangeSet } from "./changeset.js";
+import { CODING_REPORT_TYPE, codingArtifacts, type CodingReport } from "./artifacts.js";
 
 export interface CodingExecutionReport extends CodingReport {
   steps?: CodingReportSteps;
@@ -31,52 +30,58 @@ export interface CodingExecutionReport extends CodingReport {
   commands: Array<{ call_id: string; output: AgentCommandOutput | null }>;
 }
 
-/** Read only a genuine fixed Coding report; its source identity must agree with the exact Artifact. */
-export function codingReportPreview(artifact: FixedVersionRecord | null) {
+const CODING_PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+/** A report is a version of its session, fixed at one finished round: the round is the version's source revision. */
+const REPORT_OBJECT = "coding_session";
+
+/** What the 成果库's record of a fixed Coding report says of it, without its content: which session and round, its title and when. */
+export function codingReportEntry(artifact: FixedVersionRecord | null) {
   if (!artifact || artifact.artifact_type_id !== CODING_REPORT_TYPE || artifact.schema_version !== 1
-    || artifact.producer_plugin_id !== "4195638c-0ef3-4d89-9f95-e97baad5e8c8"
-    || artifact.content_kind !== "inline" || artifact.availability !== "available") return null;
-  const report = artifact.payload as unknown as Partial<CodingExecutionReport> | null;
-  if (!report || typeof report.title !== "string" || typeof report.body_markdown !== "string"
-    || typeof report.run_id !== "string" || !report.run_id || typeof report.source?.session_id !== "string" || !report.source.session_id) return null;
-  const line = codingReportLine(report.source.session_id, report.run_id);
-  if (line !== artifact.artifact_id || artifact.version !== 1) return null;
-  return { title: report.title, body_markdown: report.body_markdown, run_id: report.run_id,
-    session_id: report.source.session_id, reference: { version_uuid: artifact.version_uuid }, version: artifact.version, saved_at: artifact.created_at,
-    archived: artifact.lifecycle_state === "archived" };
+    || artifact.producer_plugin_id !== CODING_PLUGIN || artifact.availability !== "available" || !("origin" in artifact)) return null;
+  const { origin, title } = artifact as ArtifactVersionRecord;
+  if (origin.kind !== "pinned" || origin.subject.kind !== REPORT_OBJECT || !origin.subject.id || !origin.revision) return null;
+  return { title, run_id: origin.revision, session_id: origin.subject.id, reference: { version_uuid: artifact.version_uuid }, version: artifact.version,
+    saved_at: artifact.created_at, archived: artifact.lifecycle_state === "archived" };
 }
 
-/** Stable identity makes a lost save response retryable without a second index. */
-export function codingReportLine(sessionId: string, runId: string): string {
-  return `coding-report:${encodeURIComponent(sessionId)}:${encodeURIComponent(runId)}`;
+/** Reads `content` as the report `artifact` records; content of another session or round is not its report. */
+export function codingReportPreview(artifact: FixedVersionRecord | null, content: unknown) {
+  const entry = codingReportEntry(artifact), report = content as Partial<CodingExecutionReport> | null;
+  if (!entry || !report || typeof report !== "object" || typeof report.title !== "string" || typeof report.body_markdown !== "string"
+    || report.run_id !== entry.run_id || report.source?.session_id !== entry.session_id) return null;
+  return { ...entry, body_markdown: report.body_markdown };
 }
 
-/**
- * The report as a 成果 (artifact-positioning A1): it pins a session at one finished round, and traces to the
- * round's change set when one was kept; the change set itself stays a Coding process item.
- */
-export function codingReportPublication(report: { title: string }, sessionId: string, runId: string, context: PluginStartContext) {
-  const changeSet = readCodingChangeSet(context, sessionId, runId);
-  return { metadata: { title: report.title, session_id: sessionId, run_id: runId },
-    origin: { kind: "pinned" as const, subject: { kind: "coding_session", id: sessionId }, revision: runId },
-    title: report.title, media_type: "application/json", trace: changeSet ? [changeSet.reference] : [] };
+export function codingFixedVersions(context: PluginStartContext) {
+  if (!context.services?.fixedVersions) throw new ActionError("actions.unredeemed", "Fixed version service is missing", { text_key: "common.error.unavailable" });
+  return context.services.fixedVersions;
 }
 
-export function readCodingExecutionReport(artifacts: PluginArtifactClient, sessionId: string, runId: string, pinned?: ArtifactReference) {
-  const line = codingReportLine(sessionId, runId);
-  const head = pinned ?? artifacts.head(line);
-  if (!head) return null;
-  const reference = { version_uuid: head.version_uuid };
-  const artifact = artifacts.read(reference);
+export interface CodingSavedReport { report: CodingExecutionReport; reference: ArtifactReference; version: number; saved_at: string }
+
+/** Keeps a round's report. The caller has looked for one already: a round has one report, and saving again answers it. */
+export const keepCodingReport = (context: PluginStartContext, report: CodingExecutionReport) => codingFixedVersions(context).fix({
+  object_kind: REPORT_OBJECT, object_id: report.source.session_id, source_revision: report.run_id, artifact_type_id: CODING_REPORT_TYPE, schema_version: 1,
+  title: report.title, content: { json: JSON.parse(JSON.stringify(report)) } });
+
+/** The fixed report of one round, or null. The 成果库 is asked for its record too, so an archived report is refused, never saved over. */
+/** Whether a round has a fixed report: its record only, which Coding may read outside a call (its body is read in one, `coding.reports.read`). */
+export function codingReportKept(context: PluginStartContext, sessionId: string, runId: string): boolean {
+  return codingFixedVersions(context).list(REPORT_OBJECT, sessionId).some(version => version.source_revision === runId);
+}
+
+export async function readCodingExecutionReport(context: PluginStartContext, sessionId: string, runId: string, pinned?: ArtifactReference): Promise<CodingSavedReport | null> {
+  const versions = codingFixedVersions(context);
+  const kept = pinned ? versions.get(pinned.version_uuid) : versions.list(REPORT_OBJECT, sessionId).find(version => version.source_revision === runId);
+  if (!kept) return null;
+  const reference = { version_uuid: kept.version_uuid }, artifact = codingArtifacts(context).read(reference);
   if (!artifact) return null;
-  const report = artifact.payload as unknown as CodingExecutionReport | null;
-  if (artifact.version_uuid !== reference.version_uuid || artifact.artifact_id !== line || artifact.producer_plugin_id !== "4195638c-0ef3-4d89-9f95-e97baad5e8c8"
-    || artifact.version !== 1 || artifact.artifact_type_id !== CODING_REPORT_TYPE || artifact.schema_version !== 1
-    || !report || report.source?.session_id !== sessionId || report.run_id !== runId
-    || typeof report.body_markdown !== "string" || typeof report.title !== "string") {
+  const report = await versions.readJson(kept.version_uuid, CODING_REPORT_TYPE) as CodingExecutionReport, read = codingReportPreview(artifact, report);
+  if (!read || read.session_id !== sessionId || read.run_id !== runId) {
     throw codingErrors.invalid("Saved report belongs to another session or run", { key: "coding.server.report-mismatch" });
   }
-  return { report, reference, version: artifact.version, saved_at: artifact.created_at };
+  // When and which version, as Coding fixed it: the same answer the save gave.
+  return { report, reference, version: kept.ordinal, saved_at: kept.fixed_at };
 }
 
 /** How the round ended, as the report's status says it. */
@@ -119,12 +124,12 @@ export function createCodingExecutionReport(input: {
     : `${item.name} · ${item.target} · ${
     codingText(item.state === "completed" ? "coding.report.doc.activity-returned" : item.state === "failed" ? "coding.report.doc.activity-failed" : "coding.report.doc.activity-unknown")
   }`).join("\n");
-  const changedFiles = [...new Set(run.activity.filter(item => ["edit", "write"].includes(item.name) && item.state === "completed" && item.target).map(item => item.target))];
+  const changedFiles = [...new Set(run.activity.filter(item => item.activity_kind === "file-change" && item.state === "completed" && item.target).map(item => item.target))];
   let lastEditAt = -1, lastPassAt = -1;
   const cmdMap = new Map(input.commands.map(entry => [entry.call_id, entry.output]));
   run.activity.forEach((item, idx) => {
-    if (["edit", "write"].includes(item.name) && item.state === "completed") lastEditAt = idx;
-    if (item.name === "run-command" || item.name === "start-command") {
+    if (item.activity_kind === "file-change" && item.state === "completed") lastEditAt = idx;
+    if (item.activity_kind === "command") {
       const out = cmdMap.get(item.call_id);
       if (out && !out.timed_out && !out.cancelled && out.exit_code === 0) lastPassAt = idx;
     }

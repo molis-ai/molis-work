@@ -9,8 +9,8 @@
 //
 // Exit codes:
 //   0  worktree created (or --help shown)
-//   1  git/pnpm operation failed
-//   2  invalid CLI arguments or lane name
+//   1  git/pnpm/gh operation failed
+//   2  invalid CLI arguments, lane name, or missing required tool (e.g. gh for --claim)
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -489,47 +489,74 @@ function main() {
     status.prebuild = `ok (pnpm --filter ${plan.filter} run build)`;
   }
 
+  let claimExitCode = 0;
+  let claimError = null;
   if (plan.draftPr) {
-    const commitCode = runCommand("git", ["commit", "--allow-empty", "-m", plan.draftPr.commitMessage], plan.worktreePath);
-    if (commitCode !== 0) {
-      status.draftPr = `skipped (git commit failed, exit ${commitCode})`;
+    const ghProbe = spawnSync("gh", ["--version"], { cwd: plan.worktreePath, stdio: "ignore" });
+    if (ghProbe.error?.code === "ENOENT") {
+      status.draftPr = "failed (gh CLI not found; install GitHub CLI to use --claim)";
+      claimExitCode = 2;
+      claimError = "gh CLI not found (required for --claim)";
     } else {
-      const pushCode = runCommand("git", ["push", "-u", "origin", plan.branch], plan.worktreePath);
-      if (pushCode !== 0) {
-        const quotedTitle = JSON.stringify(plan.draftPr.title);
-        status.draftPr = `push failed (run \`git push -u origin ${plan.branch}\` and \`gh pr create --draft --base main --title ${quotedTitle}\` once online)`;
+      const commitCode = runCommand("git", ["commit", "--allow-empty", "-m", plan.draftPr.commitMessage], plan.worktreePath);
+      if (commitCode !== 0) {
+        status.draftPr = `failed (git commit failed, exit ${commitCode})`;
+        claimExitCode = 1;
+        claimError = `git commit failed during --claim (exit ${commitCode})`;
       } else {
-        const prRes = spawnSync(
-          "gh",
-          [
-            "pr",
-            "create",
-            "--draft",
-            "--base",
-            "main",
-            "--head",
-            plan.branch,
-            "--title",
-            plan.draftPr.title,
-            "--body",
-            plan.draftPr.body,
-          ],
-          { cwd: plan.worktreePath, encoding: "utf8" },
-        );
-        if (!prRes.error && prRes.status === 0) {
-          const url = (prRes.stdout || "").trim().split("\n").pop() || "created";
-          status.draftPr = `ok (${url})`;
+        const pushCode = runCommand("git", ["push", "-u", "origin", plan.branch], plan.worktreePath);
+        if (pushCode !== 0) {
+          const quotedTitle = JSON.stringify(plan.draftPr.title);
+          status.draftPr = `push failed (run \`git push -u origin ${plan.branch}\` and \`gh pr create --draft --base main --title ${quotedTitle}\` once online)`;
+          claimExitCode = 1;
+          claimError = `git push failed during --claim (exit ${pushCode})`;
         } else {
-          const detail = prRes.error
-            ? prRes.error.message
-            : (prRes.stderr || prRes.stdout || "").trim() || `exit ${prRes.status}`;
-          status.draftPr = `pushed branch; gh pr create failed (${detail})`;
+          const prRes = spawnSync(
+            "gh",
+            [
+              "pr",
+              "create",
+              "--draft",
+              "--base",
+              "main",
+              "--head",
+              plan.branch,
+              "--title",
+              plan.draftPr.title,
+              "--body",
+              plan.draftPr.body,
+            ],
+            { cwd: plan.worktreePath, encoding: "utf8" },
+          );
+          if (!prRes.error && prRes.status === 0) {
+            const url = (prRes.stdout || "").trim().split("\n").pop() || "created";
+            status.draftPr = `ok (${url})`;
+          } else {
+            const detail = prRes.error
+              ? prRes.error.message
+              : (prRes.stderr || prRes.stdout || "").trim() || `exit ${prRes.status}`;
+            // Best-effort cleanup of the freshly pushed empty claim branch so origin is not left dirty.
+            const cleanupRes = spawnSync("git", ["push", "origin", "--delete", plan.branch], {
+              cwd: plan.worktreePath,
+              stdio: "ignore",
+            });
+            const cleanupNote = !cleanupRes.error && cleanupRes.status === 0
+              ? "remote claim branch removed"
+              : "remote branch remains pushed";
+            status.draftPr = `gh pr create failed (${detail}; ${cleanupNote})`;
+            claimExitCode = prRes.error?.code === "ENOENT" ? 2 : 1;
+            claimError = `gh pr create failed (${detail})`;
+          }
         }
       }
     }
   }
 
   console.log(`\n${formatSummary(plan, status)}`);
+  if (claimExitCode !== 0) {
+    console.error(`worktree:new: --claim failed: ${claimError}`);
+    process.exit(claimExitCode);
+  }
 }
 
 if (isMainScript(import.meta.url)) {

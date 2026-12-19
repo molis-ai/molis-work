@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { agentToolActivityKind } from "@molis-ai/molis-work-service-agent-host";
 import { roundPrepLine } from "../plugins/native/coding/src/browser/main/prep-fold.js";
 import { groupEntries, replyInHand } from "../plugins/native/coding/src/browser/main/run-entries.js";
 import type { RunView } from "../plugins/native/coding/src/browser/main/shapes.js";
@@ -14,7 +15,7 @@ type Timeline = ReturnType<typeof createCodingTimeline>;
 const packs = chinesePagePacks("coding"), inChinese = <T>(job: () => T) => withPagePacks("zh", packs, job);
 const timeline = <T>(read: (timeline: Timeline) => T) => inChinese(() => read(createCodingTimeline(codingTimelineWords(pageTextForPacks("zh", packs)))));
 type Step = Parameters<Timeline["processLine"]>[0][number];
-const step = (call_id: string, name: string, target: string, state = "completed", more: Partial<Step> = {}): Step => ({ call_id, name, target, state, output: "", at: null, ...more });
+const step = (call_id: string, name: string, target: string, state = "completed", more: Partial<Step> = {}): Step => ({ call_id, name, activity_kind: agentToolActivityKind(name), target, state, output: "", at: null, ...more });
 const round = (activity: readonly Step[], more: object = {}) => ({
   ref: { run_id: "r1" }, phase: "running", turns: [], activity: activity.map((item, at) => ({ sequence: (at + 1) * 10, ...item })), awaiting_input: [], ...more,
 }) as Partial<RunView> as RunView;

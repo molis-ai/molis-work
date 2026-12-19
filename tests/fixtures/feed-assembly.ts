@@ -6,14 +6,12 @@ import { attentionErrors, type AttentionEntryRecord } from "@molis-ai/molis-work
 import type { ContextAccess, ContextEdge, ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { listProjectRoots, partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
-import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { createPluginArtifactOperations, projectVersionStores } from "@molis-ai/molis-work-module-artifacts";
 import { bindPluginSyncProject, partitionPluginScope, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
 import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
 import { applySqliteBaseline, LocalSqliteJournal, LocalSqliteStorage, openPartitionLibrary, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import {
   FEED_DATABASE, FEED_PLUGIN_ID, FeedOutRuleStore, FeedSourceService, assembleFeedApplication, feedManifest,
-  type FeedApplication, type FeedApplicationPorts, type FeedArtifactProducer, type FeedSourceSyncLease,
+  type FeedApplication, type FeedApplicationPorts, type FeedSourceSyncLease,
 } from "@molis-ai/molis-work-plugin-feed";
 import { fromProjectConnection, type FeedAttentionPort, type FeedLedgerPort } from "@molis-ai/molis-work-plugin-feed/store";
 import { createTestSourcePull, type TestSourcePullClient } from "./source-pull.js";
@@ -21,7 +19,8 @@ import { createTestSourcePull, type TestSourcePullClient } from "./source-pull.j
 // Isolated Feed test assembly. Product demo initialization runs Feed’s declared Runtime action; product code never imports this fixture.
 
 export interface DemoFeedApplicationOptions {
-  artifacts?: FeedArtifactProducer;
+  /** What the rules matched; the Runtime's writer keeps it after the commit (`createFeedWriter`), which this assembly has none of. */
+  deferCapture?: FeedApplicationPorts["deferCapture"];
   captureJudgment?: FeedApplicationPorts["captureJudgment"];
   homeJudgment?: FeedApplicationPorts["homeJudgment"];
   inboxJudgment?: FeedApplicationPorts["inboxJudgment"];
@@ -169,6 +168,9 @@ export function ownedFeedPartitionAttention(
       },
       findForSubject: (projectId, subjectType, subjectId) =>
         (feedDb.prepare("SELECT * FROM molis_attention_entries WHERE subject_type = ? AND subject_id = ? ORDER BY updated_at DESC, entry_id").all(subjectType, subjectId) as Array<Record<string, unknown>>).map(row => mapRow(projectId, row)),
+      // No Inbox runs here, so nobody's handling lies over Feed's rows.
+      seenForSubject: (projectId, subjectType, subjectId) =>
+        (feedDb.prepare("SELECT * FROM molis_attention_entries WHERE subject_type = ? AND subject_id = ? ORDER BY updated_at DESC, entry_id").all(subjectType, subjectId) as Array<Record<string, unknown>>).map(row => mapRow(projectId, row)),
     },
     commands: {
       create: input => create(input.project_id, {
@@ -191,34 +193,18 @@ export function createDemoFeedApplication(db: SqliteDatabase, options: DemoFeedA
   const feedDb = feedDatabaseOf(db, projectId);
   const sql = fromProjectConnection(feedDb);
   const journal = new LocalSqliteJournal(feedDb);
-  const projectJournal = feedDb === db ? journal : new LocalSqliteJournal(db);
   let inboxCreated: (entry: { project_id: string; owner_plugin_uuid: string; entry_id: string }) => void = () => {};
   function appendEvent(...args: Parameters<FeedApplicationPorts["appendEvent"]>): void {
     const [eventProjectId, objectType, objectId, type, reason, payload, at] = args;
     journal.appendEvent({ eventId: `event-${randomUUID()}`, projectId: eventProjectId, actorId: LOCAL_PERSON_ACTOR_ID, objectType, objectId, type, reason, payload, at });
   }
-  // The library's pair of version stores, opened only when no producer was handed in (the first call that writes).
-  const versionStores = () => projectVersionStores({
-    db,
-    homeOwner: LOCAL_PERSON_ACTOR_ID,
-    appendEvent: input => projectJournal.appendEvent({ eventId: input.eventId, projectId: input.projectId, actorId: input.actorId, type: input.type, objectType: input.objectType,
-      objectId: input.objectId, reason: input.reason, payload: input.payload, at: input.at }),
-    eventCursor: id => projectJournal.eventCursor(id),
-  });
-  // What the Runtime plugin's `services.artifacts` gives it, without a call to check: the same declared types and the same producer
-  // (Feed's Manifest), so a capture this seeds is one the Runtime Feed owns.
-  const capture: FeedArtifactProducer["capture"] = (eventProjectId, write) => {
-    const stores = versionStores();
-    return write(createPluginArtifactOperations({ api: stores.artifacts, process: stores.processItems, manifest: feedManifest, project_id: eventProjectId,
-      actor_id: LOCAL_PERSON_ACTOR_ID, authorize: () => {}, assertCallerCurrent: () => {}, assertInput: assertActionInput }).writer(() => {}, () => LOCAL_PERSON_ACTOR_ID));
-  };
   return assembleFeedApplication({
     sql, appendEvent,
     attention: () => ownedFeedPartitionAttention(feedDb, entry => inboxCreated(entry)),
     ledger: feedLedger(createContextLedger(feedDb, { authorize: access => access.scope.kind === "personal" && access.actor_id === FEED_PLUGIN_ID })),
     subscribeInboxCreated: listener => { inboxCreated = listener; },
     outRules: new FeedOutRuleStore(sql),
-    artifacts: options.artifacts ?? { capture },
+    deferCapture: options.deferCapture ?? (() => {}),
     captureJudgment: options.captureJudgment,
     inboxJudgment: options.inboxJudgment,
     homeJudgment: options.homeJudgment,

@@ -23,7 +23,7 @@ Desktop / Workbench / CLI / MCP（stdio MCP 经动作网关转发）
 
 - `User` 是个人身份和 Personal 数据 owner。
 - `Team` 是成员、权限和 Team Plugin 决策的边界。
-- `Project` 是工作边界。Home 级持久化 SQLite 统一收敛为 **4 个块**（`home/home.db`、`observation/observation.db`、`search/search.db`、`sync/sync.db`）加 `projects/catalog.db`、`server/server.sqlite`、每分区主库 `<partition>/molis-work.db` 与每分区插件独立库 `<partition>/libraries/<plugin_uuid>.db`（全线 WAL + `synchronous=NORMAL`，幂等 `CREATE TABLE IF NOT EXISTS`）。全部有状态插件通过 Manifest `databases.partition` 声明存储，按 `(plugin, partition)` 独立实例化（`databases.project`、`PARTITION_MAIN_GROUP` 与 `ProjectPluginPlatform` 已删除）；[事实总账](../SSOT-MATRIX.md)列出各插件的主人。
+- `Project` 是工作边界。Home 级持久化 SQLite 统一收敛为 **4 个块**（`home/home.db`、`observation/observation.db`、`search/search.db`、`sync/sync.db`）加 `projects/catalog.db`、`server/server.sqlite`、每分区主库 `<partition>/molis-work.db` 与每分区插件独立库 `<partition>/libraries/<plugin_uuid>.db`（全线 WAL + `synchronous=NORMAL`，幂等 `CREATE TABLE IF NOT EXISTS`）；固定资产的正文是 `blobs/` 下按编号只写一次的文件，登记在 `home/home.db` 的 `asset_blobs`（`packages/storage`）。全部有状态插件通过 Manifest `databases.partition` 声明存储，按 `(plugin, partition)` 独立实例化（`databases.project`、`PARTITION_MAIN_GROUP` 与 `ProjectPluginPlatform` 已删除）；[事实总账](../SSOT-MATRIX.md)列出各插件的主人。
 - `Space` 是账号级本地/个人资产隔离边界；Home 内「个人空间」是与普通项目完全同构的保留分区，落盘目录统一为 `projects/personal/`（`projects/personal/molis-work.db`、`projects/personal/libraries/<plugin_uuid>.db`），不列为普通项目、不能改名或删除。带代码的外部包同样支持装入个人空间（首次安装确认单明确提示「会在你所有项目里运行」）。
 - `project_id` 是唯一的 Project identity：目录条目用它标识项目，宿主据此选择分区主库。Goals 在该库内用单行记录保存当前目标。不创造平行的 Board 产品概念。
 
@@ -43,7 +43,7 @@ Desktop / Workbench / CLI / MCP（stdio MCP 经动作网关转发）
 
 ### 平台产品服务
 
-回答“跨插件的产品行为由谁统一管”。目录与归属见[事实总账 §6](../SSOT-MATRIX.md#6-horizontal-services-与平台产品服务)，包括记忆（`horizontal/memory`）、放置（`horizontal/placement`）、系统搜索（`horizontal/search`）、项目资料（`horizontal/knowledge`）、呈现组合（`horizontal/surfaces`）、能力包目录（`horizontal/kit`）、主线服务（`horizontal/mainline`，事项线的读取、后台任务总表的读取与命令，第 32 批起）、Home 外观（`horizontal/appearance`）、观测采集（`horizontal/observation`）、端到端评测（`horizontal/evaluation`）、外部会话（`horizontal/sessions`）、场景包（`horizontal/blueprints`）以及项目审批与可信决定（`horizontal/permissions`）；原独立包 `horizontal/home` 已退场、证据持有账本（`horizontal/evidence`）已于 `SLIM-05` 并入 `packages/storage`（`home/home.db` `evidence_holds`）、随本人设置（`horizontal/person-settings`）与项目自动化建议（`horizontal/automation-recommender`）已于 `BLIND-28` 并入宿主 `apps/local-host/src/{person-settings,automation-recommender}/`；情境排序在 `packages/kernel` 的 `contextual.ts`，是内核里的例外。它们可以持有跨插件的策略——哪些内容可以记住、对象放在哪里、搜索结果怎样按调用者权限聚合、呈现怎样按位置和对象组合、能力包怎样现算、外观怎样选择与恢复默认、情境里先给用户看什么——也可以保存本服务自己的机制记录，例如记忆的开关与候选、放置的关联与来源、可删除重建的搜索索引、外部会话的读取范围与归属决定、项目自动化建议偏好、平台可信决定与项目审批规则；但不拥有任何业务事实：对象事实总向所有者读取，策略不改写插件或 Module 的事实，也不替它们决定业务结果。它们的能力以系统动作登记在同一个动作目录里，情境排序是目前唯一的例外：它只给工作台自己的选区条用，只有工作台的 HTTP 传输（`/api/contextual/*`），准备输入与上报信号都经调用者自己的动作，判断只排序、不执行（2026-10-10 的日常取舍；删除条件：助理、工作流、MCP 或插件要用情境推荐时，把它做成只读的系统动作，HTTP 改为调这个动作）。代码位置暂不变动：上述服务在 `horizontal/` 下，情境排序在 `packages/kernel` 里与内核核心分开（边界规则见 [包边界](PACKAGE-BOUNDARIES.md) §6，`113-2` 起由评审把关）。
+回答“跨插件的产品行为由谁统一管”。目录与归属见[事实总账 §6](../SSOT-MATRIX.md#6-horizontal-services-与平台产品服务)，包括记忆（`horizontal/memory`）、放置（`horizontal/placement`，含个人空间发布给项目的发布与引用 `PublishingService`，第 111 批，决定 72）、系统搜索（`horizontal/search`）、项目资料（`horizontal/knowledge`）、呈现组合（`horizontal/surfaces`）、能力包目录（`horizontal/kit`）、主线服务（`horizontal/mainline`，事项线的读取、后台任务总表的读取与命令，第 32 批起）、Home 外观（`horizontal/appearance`）、观测采集（`horizontal/observation`）、端到端评测（`horizontal/evaluation`）、外部会话（`horizontal/sessions`）、场景包（`horizontal/blueprints`）以及项目审批与可信决定（`horizontal/permissions`）；原独立包 `horizontal/home` 已退场、证据持有账本（`horizontal/evidence`）已于 `SLIM-05` 并入 `packages/storage`（`home/home.db` `evidence_holds`）、随本人设置（`horizontal/person-settings`）与项目自动化建议（`horizontal/automation-recommender`）已于 `BLIND-28` 并入宿主 `apps/local-host/src/{person-settings,automation-recommender}/`；情境排序在 `packages/kernel` 的 `contextual.ts`，是内核里的例外。它们可以持有跨插件的策略——哪些内容可以记住、对象放在哪里、搜索结果怎样按调用者权限聚合、呈现怎样按位置和对象组合、能力包怎样现算、外观怎样选择与恢复默认、情境里先给用户看什么——也可以保存本服务自己的机制记录，例如记忆的开关与候选、放置的关联与来源、可删除重建的搜索索引、外部会话的读取范围与归属决定、项目自动化建议偏好、平台可信决定与项目审批规则；但不拥有任何业务事实：对象事实总向所有者读取，策略不改写插件或 Module 的事实，也不替它们决定业务结果。它们的能力以系统动作登记在同一个动作目录里，情境排序是目前唯一的例外：它只给工作台自己的选区条用，只有工作台的 HTTP 传输（`/api/contextual/*`），准备输入与上报信号都经调用者自己的动作，判断只排序、不执行（2026-10-10 的日常取舍；删除条件：助理、工作流、MCP 或插件要用情境推荐时，把它做成只读的系统动作，HTTP 改为调这个动作）。代码位置暂不变动：上述服务在 `horizontal/` 下，情境排序在 `packages/kernel` 里与内核核心分开（边界规则见 [包边界](PACKAGE-BOUNDARIES.md) §6，`113-2` 起由评审把关）。
 
 工作台另有两个[平台自带入口](../../apps/local-host/src/host-surface-list.ts)。插件创作台（`horizontal/plugin-studio`）为特化 Coding Agent + 软性 Advanced Settings + 物理隔离的 Isolated Test Sandbox，拥有个人草稿与构建产物（`projects/personal/plugin-files/plugin-studio/`），产出的标准插件包走统一插件 UUID 安装、长期权限与 `ExtensionHost` 运行机制（零运行期签名与插件版本号）。置物架（`modules/shelf`）在 Home 启动，持有个人材料与副本，始终可以从工作台打开。两者均由平台登记，无需在项目中安装。
 
@@ -61,7 +61,7 @@ Desktop / Workbench / CLI / MCP（stdio MCP 经动作网关转发）
 - Command：调用目标 Module 的公开 Command API；只有 owner 能改变自己的正式事实。
 - Event：owner 在成功提交事务后通过 Durable Outbox 发布；消费方必须幂等。
 - 跨模块关系：由 Context Ledger 保存 ObjectRef 和 ContextEdge，不做跨 Store Join。
-- 插件之间的交换：人要留存的固定版本进成果库（`artifacts.produces`），交给别的插件的数据是过程项（`process_items.produces`），即时查询与操作走统一动作目录。
+- 插件之间的交换：人要留存的固定版本由产出它的插件自己保存（`services.fixedVersions`，类型在 `artifacts.produces` 声明），成果库只列出引用；交给别的插件的数据是过程项（`process_items.produces`），即时查询与操作走统一动作目录。
 - 技术执行：Module 或 Plugin 调用 Horizontal Capability，收到 Receipt 后再决定业务状态。
 - UI：Workbench 通过 Host Client 和 UI Host 调用 Capability，不直接访问 SQLite、Node-only 实现或 Tauri command。
 
@@ -71,11 +71,11 @@ Desktop / Workbench / CLI / MCP（stdio MCP 经动作网关转发）
 
 ## 5. Goal 与成果
 
-Goals 是内置插件，拥有 Goal 的事实；成果（Artifacts）的正式事实由 `modules/artifacts` 拥有，Host 装配平台动作提供方，工作台成果界面经动作消费。两者不是其他插件内容的主干。
+Goals 是内置插件，拥有 Goal 的事实；成果库（`modules/artifacts`）拥有成果的索引行与引用，正文归产出它的插件或成果库自己，Host 装配平台动作提供方，工作台成果界面经动作消费。两者不是其他插件内容的主干。
 
 - Goal 表达要持续推进和验收的结果。
-- Artifact 表达人要留存、引用的固定版本，可保存、版本化、共享和重放；类型在插件 manifest 的 `artifacts.produces` 里声明。
-- 引用只使用 `id + version`；版本由 owner/Plugin 递增维护。
+- Artifact 表达人要留存、引用的固定版本，可保存、版本化、共享和重放；类型在插件 manifest 的 `artifacts.produces` 里声明。固定版本由产出它的插件自己保存，成果库只列出引用；本人导入的文件和从工作资产包还原的版本由成果库自己保存。
+- 引用只使用 `version_uuid`；第几版由平台编，只用于分组和显示，插件不自己递增版号。
 - Artifact 类型由 `artifact_type_id + schema_version` 判断能否消费，生产者身份只做来源审计。
 - 接收端没有对应 Plugin 时，Server 仍可保存和转发 opaque payload；安装兼容 consumer 后再解释（Team 交换尚未实现）。
 
@@ -123,7 +123,7 @@ AP3 已把稳定文档 Shell、命名 Slot、mount 校验、浏览器资产和�
 
 ## 9. 端到端例子
 
-构建把所有随附插件的声明、词典和图标写到 `dist/builtin-plugins/catalog.json`，每个 UUID 目录存放代码入口和 `meta.json`。项目和个人空间都按这份清单与已确认的安装记录判断成员关系。声明个人范围的插件可以在单个分区关闭。每个分区中，服务和动作都由同一个运行实例提供。
+构建把每个随附插件打成标准插件包，用宿主自己的包检查核过后，按包摘要展开在 `dist/preinstalled-plugins/<plugin_uuid>/<包摘要>/`；预装清单 `preinstalled.json` 列出每个包的 UUID、摘要和 Manifest。运行时只读用到的那个文件。项目和个人空间都按这份清单与已确认的安装记录判断成员关系。声明个人范围的插件可以在单个分区关闭。每个分区中，服务和动作都由同一个运行实例提供。
 
 以 Gmail 新邮件进入 Feed 为例：
 

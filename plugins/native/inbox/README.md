@@ -1,12 +1,12 @@
 # Inbox 注意力入口
 
-把需要介入的 Attention 引用展示为 Inbox 列表与详情，并提供完成 / 忽略。
+把需要介入的 Attention 引用展示为 Inbox 列表与详情，并提供标记已处理 / 忽略。
 
 包名：`@molis-ai/molis-work-plugin-inbox`。工作区内部包，是每个项目 Plugin Runtime 的一个插件（`createInboxPlugin()`，`src/registration.ts` 里 `registration` 声明的工厂；页面入口是同文件的 `workbench` 导出），不在宿主里手写装配。
 
 ## 一次典型调用
 
-项目的 Plugin Runtime 注册本插件声明的动作和 `inbox.next` 消费场景。条目经 `services.attention` 读写，Feed 的事实（正文、能否重开、名字、加入 Inbox）与 Pages 的文稿经动作目录以调用者的身份取得。HTTP 路由将已认证调用转给同一动作客户端，列表、状态修改、文稿生成和显式判断共用注册处理器。`inbox.next` 场景的绑定存在 Inbox 自己声明的项目库表 `inbox_scene_bindings`（带修订号，冲突是 `inbox.revision_conflict`），不在 Functions 的库里；对象上下文和首页可用动作也由插件查询提供；首页的完成/忽略调用原状态动作，不带修订号（本机以最后一次操作为准），不单独写 Attention。UI 继续接收 Attention 条目与关联对象的展示投影；插件不直接读取 Feed 或 Goals 表，也不依赖 Functions 插件实现。
+项目的 Plugin Runtime 注册本插件声明的动作和 `inbox.next` 消费场景。条目经 `services.attention` 读写，Feed 的事实（正文、能否重开、名字、加入 Inbox）与 Pages 的文稿经动作目录以调用者的身份取得。HTTP 路由将已认证调用转给同一动作客户端，列表、状态修改、文稿生成和显式判断共用注册处理器。`inbox.next` 场景的绑定存在 Inbox 自己声明的项目库表 `inbox_scene_bindings`（带修订号，冲突是 `inbox.revision_conflict`），不在 Functions 的库里；对象上下文和首页可用动作也由插件查询提供；首页的标记已处理/忽略调用原状态动作，不带修订号（本机以最后一次操作为准），不单独写 Attention。UI 继续接收 Attention 条目与关联对象的展示投影；插件不直接读取 Feed 或 Goals 表，也不依赖 Functions 插件实现。
 
 ## 从哪里读代码
 
@@ -16,7 +16,8 @@
 | --- | --- |
 | [src/plugin.ts](src/plugin.ts) | `createInboxPlugin()`：把平台服务（Attention、项目库、场景、判断账、动作目录）接到动作与场景处理器上 |
 | [src/ui.ts](src/ui.ts) | 页面与原文插槽声明 |
-| [src/browser/workbench.ts](src/browser/workbench.ts) | 隔离框里的目录与详情 |
+| [src/browser/workbench.ts](src/browser/workbench.ts) | 隔离框里的列表与详情（页面打开时的样子） |
+| [src/browser/views.ts](src/browser/views.ts)、[select.ts](src/browser/select.ts)、[handle.ts](src/browser/handle.ts) | 视图与搜索、列表框的键盘与多选、处理与撤销 |
 | [src/projection.ts](src/projection.ts) | Attention 记录到展示模型 |
 | [src/routes.ts](src/routes.ts) | HTTP 处理器与请求、响应的类型（路由本身在 Manifest 的 `routes` 里声明） |
 | [src/route-handlers.ts](src/route-handlers.ts) | HTTP 参数与动作客户端的薄适配 |
@@ -30,11 +31,11 @@
 
 `inbox.list`、`inbox.pages.results` 和 `inbox.judgment.recommendations` 接收 `{ cursor?, page_size? }`，每页默认 50 条。取返回的 `items`，将 `next_cursor` 原样带入下一次请求，直到它为 `null`。事项按 Attention 主人 UUID、事项 ID 升序排列。文稿和建议分别按更新时间、判断时间倒序排列，同一时刻按请求 ID、判断 ID 升序续读。文稿支持 `entry_keys` 筛选，HTTP 的 `GET /pages` 支持重复的 `entry_key` 查询参数。
 
-舞台按处理优先级显示全部事项，文稿历史自动读完各页。工作流选择器和主线分别使用平台的完整候选数组与事件窗口合同。目录、首页、搜索和主线在重新可见时读取本地内容。Inbox 收到带事项的刷新通知时只重读对应行、详情与文稿结果，整面刷新保留当前分组、阅读位置和文稿草稿。
+舞台按处理优先级显示全部事项，文稿历史自动读完各页。页面在浏览器里按状态（待处理、已处理、已忽略、全部）和搜索词显示或隐藏这些行，各状态按钮上的数和显示的行同一个范围（`views.ts`）。列表是一个可多选的列表框，键盘与 Todo 相同（`select.ts`）。行首的圆圈、详情页脚的「标记已处理」「忽略」立即写入，宿主提示里可以撤销；行离开不再属于的视图、邻行补位，详情换到同一视图里下一条待处理（`handle.ts`）。工作流选择器和主线分别使用平台的完整候选数组与事件窗口合同。目录、首页、搜索和主线在重新可见时读取本地内容。Inbox 收到带事项的刷新通知时只重读对应行、详情与文稿结果，整面刷新保留当前视图、搜索、阅读位置和文稿草稿。
 
 ## 接入与边界
 
-不依赖 Feed / Goals 插件实现。关联对象的名字与正文经 Feed 的公开动作取得（`feed.briefs.read`、`feed.items.content`、`feed.items.admission`、`feed.items.admit`）；Feed 没装时条目照常列出（名字缺），重开被拒并说明。详情里的 Inbox 事项由自身数据绘制，`inbox.origin` 挂载位只交出实际关联的原件引用。工作台用原主人的取值与动作绘制并处理该位置，插件不接收其值和结果。完成 / 忽略只改 Attention 状态，不删除原 Feed Item、Goal 或来源。
+不依赖 Feed / Goals 插件实现。关联对象的名字与正文经 Feed 的公开动作取得（`feed.briefs.read`、`feed.items.content`、`feed.items.admission`、`feed.items.admit`）；Feed 没装时条目照常列出（名字缺），重开被拒并说明。详情里的 Inbox 事项由自身数据绘制，`inbox.origin` 挂载位只交出实际关联的原件引用。工作台用原主人的取值与动作绘制并处理该位置，插件不接收其值和结果。标记已处理 / 忽略只改 Attention 状态，不删除原 Feed Item、Goal 或来源。
 
 详情里的“转为待办”只是带数据的按钮（`data-context-intake="todo"`，带事项的 id 与标题）：工作台按页面声明的对象种类，把这件事项交给 Todo 声明的「记成待办」创作入口（`todo.items.create` 的 intake），由 Todo 自己起草、新建并记下来源；Inbox 不认识 Todo 的输入。Todo 不可用时点击会得到拒绝提示。转为待办不改事项状态，处理事项也不会完成那件待办。
 
@@ -71,7 +72,7 @@ pnpm --filter @molis-ai/molis-work-plugin-inbox typecheck
 pnpm --filter @molis-ai/molis-work-plugin-inbox build
 ```
 
-已有行为示例与回归：[inbox-native-plugin.test.ts](../../../tests/inbox-native-plugin.test.ts)、[inbox-plugin.test.ts](../../../tests/inbox-plugin.test.ts)。完成上述构建后运行：
+已有行为示例与回归：[inbox-native-plugin.test.ts](../../../tests/inbox-native-plugin.test.ts)、[inbox-plugin.test.ts](../../../tests/inbox-plugin.test.ts)；页面的视图、搜索、键盘与处理见 [inbox.e2e.test.ts](../../../tests/inbox.e2e.test.ts)（`node scripts/run-tests.mjs tests/inbox.e2e.test.ts`）。完成上述构建后运行：
 
 ```bash
 node --import tsx --test tests/inbox-native-plugin.test.ts tests/inbox-plugin.test.ts tests/inbox-action-scenes.test.ts tests/inbox-automatic-scenes.test.ts
@@ -79,7 +80,7 @@ node --import tsx --test tests/inbox-native-plugin.test.ts tests/inbox-plugin.te
 
 ## 开发要求
 
-- 负责：需要介入的事项列表、详情与处置（完成、忽略）。
+- 负责：需要介入的事项列表、详情与处置（标记已处理、忽略）。
 - 不负责：Feed 与 Goal 的事实和 Store、其他插件的实现。
 - 公开入口：`@molis-ai/molis-work-plugin-inbox`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/plugin`。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`。同步内容经 Runtime 的公共分区服务处理。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
@@ -90,7 +91,7 @@ node --import tsx --test tests/inbox-native-plugin.test.ts tests/inbox-plugin.te
   - 场景判断（哪些建议仍成立、绑定哪条规则）在本包的 `createInboxSceneRuntime`；宿主没有 Inbox 的场景文件（`tests/feed-inbox-scene-runtime.test.ts` 钉住）。没有 `inbox.judgment.evaluate` 启动的场景回调，对指向 Feed 条目的事项不判断（`actions.subject_unavailable`）。
   - 工作流交接透传原调用者；等待期间撤权后不保存结果。
   - 文稿由 Pages 保存，生成不自动完成 Inbox 事项；相关对象不可读时保留记录与提示，不伪造正文。
-- 改动后必跑：`node scripts/run-tests.mjs tests/inbox-plugin.test.ts tests/inbox-action-scenes.test.ts tests/inbox-automatic-scenes.test.ts tests/inbox-prepared-pages.test.ts tests/inbox-native-plugin.test.ts tests/feed-inbox-scene-runtime.test.ts tests/feed-inbox-schedule-error-model.test.ts`
+- 改动后必跑：`node scripts/run-tests.mjs tests/inbox-plugin.test.ts tests/inbox-action-scenes.test.ts tests/inbox-automatic-scenes.test.ts tests/inbox-prepared-pages.test.ts tests/inbox-native-plugin.test.ts tests/feed-inbox-scene-runtime.test.ts tests/feed-inbox-schedule-error-model.test.ts tests/security-invariants-plugin-installations.test.ts`
 - 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)、[specs/archive/feed-inbox-pages-loop/spec.md](../../../specs/archive/feed-inbox-pages-loop/spec.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
 ## 进一步阅读

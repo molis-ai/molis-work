@@ -22,7 +22,7 @@ const CONNECTIONS = "connections:use", CONNECTOR_PULL = "sources:pull_connector"
  * what and when those pulls take, so it declares them all: another plugin that changes it must hold them itself (batch 113 P3, row 22).
  */
 const PULLS = [FEED_PULL, QUERY_PULL, REPOSITORY_READ, CONNECTOR_PULL];
-/** An action whose new or judged items the capture rules match pins what they capture in the 成果库, in its own commit (RAC-510). */
+/** An action whose new or judged items the capture rules match keeps what they capture as a fixed version, after Feed's own commit (RAC-510). */
 const CAPTURE = "artifact:write";
 /** What the capture scene declares beyond Feed's own: a caller is offered a judgment, or has one run, only if it holds the scene's permissions. */
 const SCENE = ["attention:write", "judgments:write"];
@@ -62,9 +62,9 @@ const PLATFORM_NEEDS: ReadonlyMap<ActionDefinition, readonly string[]> = new Map
   [feedContentActions.receive, [EVIDENCE, "attention:write", CAPTURE]], [feedRuleActions.evaluate, [EVIDENCE, ...SCENE, CAPTURE]],
   // Saving a rule that names a judgment asks whether the caller may use the scene for it.
   [feedRuleActions.create, SCENE], [feedRuleActions.update, SCENE],
-  // Admitting an item opens its Inbox entry, and saving, ignoring or restoring one settles or reopens the entries it has.
+  // Admitting an item opens its Inbox entry, and saving, ignoring, restoring or undoing an ignore settles or reopens the entries it has.
   [feedInboxActions.admit, ["attention:write"]], [feedItemActions.inbox, ["attention:write"]],
-  [feedItemActions.disposition, ["attention:write"]], [feedItemActions.restore, ["attention:write"]],
+  [feedItemActions.disposition, ["attention:write"]], [feedItemActions.restore, ["attention:write"]], [feedItemActions.undoIgnore, ["attention:write"]],
   // A promotion links the item to its Goal (an edge in the Context Ledger) and settles the Inbox entries the item has; the Goal's input is the item's text (FI-C-03).
   [feedItemActions.promote, ["attention:write", "context-ledger:write", EVIDENCE]],
 ]);
@@ -77,7 +77,7 @@ export const SELF_COMMITTING: ReadonlySet<ActionDefinition> = new Set<ActionDefi
  * and so is each that judges what it just wrote (its write is still one commit, made before the judgment starts).
  */
 export const CONCURRENT: ReadonlySet<ActionDefinition> = new Set<ActionDefinition>([...SELF_COMMITTING, feedContentActions.receive, feedNotificationActions.receive, feedRuleActions.evaluate,
-  feedItemActions.disposition, feedItemActions.restore]);
+  feedItemActions.disposition, feedItemActions.restore, feedItemActions.undoIgnore]);
 export const runtimeAction = (definition: ActionDefinition): ActionDefinition => {
   const needs = PLATFORM_NEEDS.get(definition) ?? [], concurrent = CONCURRENT.has(definition);
   const permissions = [...definition.action.permissions, ...needs];

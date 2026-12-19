@@ -46,7 +46,7 @@ import { revokeCachedTeamIm } from "../apps/local-host/dist/cloud-im-client.js";
 import { pendingImDrafts } from "../apps/local-host/dist/team-recovery-drafts.js";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-initialization.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { createPlugin } from "../plugins/official-integrations/catalog/dist/plugin.js";
+import { createVercelPlugin } from "../plugins/official-integrations/catalog/dist/plugin.js";
 import { catalogIntegrationManifest } from "../plugins/official-integrations/catalog/dist/index.js";
 import { CATALOG_SERVICE_REQUEST_PROFILES } from "../plugins/official-integrations/catalog/dist/request-profiles.js";
 import { payloadOf } from "./fixtures/code-package.js";
@@ -181,7 +181,7 @@ test("P1-15 sourceAccountRequests and catalog extension-entry preserve non-tenan
 
   // Catalog plugin for a non-tenant OAuth service (vercel) preserves auth_context.team_id -> ?teamId=team_42
   const vercelManifest = catalogIntegrationManifest("vercel");
-  const def = createPlugin(vercelManifest);
+  const def = createVercelPlugin(vercelManifest);
   const contribution = await def.start({ requireGrant: () => {} } as never);
   const sourceIntegration = vercelManifest.integrations?.find(entry => entry.kind === "source");
   assert.ok(sourceIntegration);

@@ -3,6 +3,7 @@ import type { SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { KeptImage } from "./images.js";
 import type {
+  AgentActivityKind,
   AgentFrozenSkill,
   AgentMaterialChecklistItem,
   AgentMaterialDeliveryMode,
@@ -83,6 +84,7 @@ export interface TurnView {
 export interface ActivityView {
   readonly call_id: string;
   readonly name: string;
+  readonly activity_kind?: AgentActivityKind;
   readonly target: string;
   readonly state: string;
   readonly sequence?: number;
@@ -382,10 +384,8 @@ export interface Overlap {
   readonly paths: readonly string[];
 }
 
-/** `GET /sessions/<id>/runs/<run>/continuation`: how the Host would go on from where a round stopped. */
+/** `GET /sessions/<id>/runs/<run>/continuation`: how a round goes on from where it stopped; the Host states what it did when the next round starts. */
 export interface ContinuationRead {
-  readonly material_notice_offsets?: readonly number[];
-  readonly task?: string;
   readonly intent: string;
   readonly plan_revision?: number;
   readonly plan_version_uuid?: string;

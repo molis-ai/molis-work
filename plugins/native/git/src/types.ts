@@ -6,6 +6,7 @@
 import type { GitFileMode } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { WriterIntegrationSource } from "./action-schema.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { ReviewNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 
 export type { GitFileMode };
 
@@ -53,7 +54,8 @@ export interface GitOperationRecord {
   outcome: "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "unknown";
   /** What the operation produced (a commit, a push, a PR address), in Git's words, when it succeeded and this was recorded. */
   detail_text?: OwnedTextRef;
-  failure_reason?: string;
+  /** Why it failed, as the platform recorded it: a code and the words for a person. */
+  failure?: ReviewNotice;
   requested_at: string;
   decided_by: string | null;
   decided_at: string | null;
@@ -85,7 +87,7 @@ export interface GitReviewedResult extends GitOperationResult {
     requested_at: string;
     decided_by: string | null;
     decided_at: string | null;
-    failure_reason?: string;
+    failure?: ReviewNotice;
     reconciliation?: { actor_id: string; at: string; reason: string };
   };
 }
@@ -146,7 +148,8 @@ export interface WriterIntegrationResult {
   outcome: GitOperationRecord["outcome"];
   /** Each file as the person approved it: its text in the main workspace before, and the text written (null: absent / deleted). */
   files: readonly { path: string; before_text: string | null; after_text: string | null }[];
-  failure_reason?: string;
+  /** Why it failed, as the platform recorded it: a code and the words for a person. */
+  failure?: ReviewNotice;
   requested_at: string;
   decided_by: string | null;
   decided_at: string | null;

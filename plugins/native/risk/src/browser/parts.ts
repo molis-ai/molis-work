@@ -11,12 +11,12 @@ export const levelLabel = (level: RiskLevel) => globalThis.t.text(LEVEL_WORD[lev
 export const axisLabel = (axis: keyof typeof AXIS_WORD) => globalThis.t.text(AXIS_WORD[axis]);
 
 /**
- * A risk's status on the state ring. None of them is work running, so none spins: an open risk is not yet handled (idle), one being
- * mitigated is in hand (`doing`, the still ring of the running family), an accepted one is held as it is (paused). Amber is kept for
+ * A risk's status on the state ring: an open risk is not yet handled (idle), one being mitigated is under way (`running`, which spins
+ * for as long as it is mitigated, as the person decided on 2026-12-18), an accepted one is held as it is (paused). Amber is kept for
  * what waits on the person (DESIGN.md「Palette」), which an open risk does not by itself.
  */
-const STATUS_MARK: Record<RiskStatus, { tone: "idle" | "progress" | "hold" | "done"; state: "idle" | "doing" | "paused" | "done" }> = {
-  open: { tone: "idle", state: "idle" }, mitigating: { tone: "progress", state: "doing" },
+const STATUS_MARK: Record<RiskStatus, { tone: "idle" | "progress" | "hold" | "done"; state: "idle" | "running" | "paused" | "done" }> = {
+  open: { tone: "idle", state: "idle" }, mitigating: { tone: "progress", state: "running" },
   accepted: { tone: "hold", state: "paused" }, closed: { tone: "done", state: "done" },
 };
 export const statusMark = (status: RiskStatus) => renderStatusMark({ label: statusLabel(status), plain: true, ...STATUS_MARK[status] });

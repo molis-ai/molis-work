@@ -470,6 +470,7 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
    */
   const CHAT_SCOPE = '[data-assistant-panel], [data-conversation-surface], [data-mw-help-tip-viewport="bottom"], [role="log"], [data-follow]';
   let dismissedThisSession = false;
+  const dismissedTips = new WeakSet<HTMLElement>();
   const watchedScrollers = new WeakSet<HTMLElement>();
   const watchedAncestors = new WeakSet<HTMLElement>();
   const tipObserver = typeof MutationObserver === "function" ? new MutationObserver(() => syncTips()) : null;
@@ -501,7 +502,7 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
       for (let cur = tip.parentElement; cur && cur !== document.documentElement; cur = cur.parentElement) {
         if (!watchedAncestors.has(cur)) {
           watchedAncestors.add(cur);
-          tipObserver.observe(cur, { attributes: true, attributeFilter: ["hidden", "aria-hidden", "inert"] });
+          tipObserver.observe(cur, { attributes: true, attributeFilter: ["hidden", "aria-hidden", "inert", "style"] });
         }
       }
     }
@@ -513,6 +514,7 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
   };
 
   const isSkipped = (tip: HTMLElement): boolean => {
+    if (dismissedTips.has(tip)) return true;
     if (tip.dataset.mwHelpTipManaged === "server") return false;
     const key = tip.getAttribute("data-mw-help-tip");
     try {
@@ -547,9 +549,10 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
         // Ignore restricted storage.
       }
     }
+    dismissedTips.add(tip);
     dismissedThisSession = true;
-    // Never chain-pop the next queued tip in the same session when one is skipped or dismissed.
-    for (const node of document.querySelectorAll<HTMLElement>("[data-mw-help-tip]")) node.hidden = true;
+    // Never chain-pop normal queued tips in the same session; only tips opting into `mwHelpTipAfterDismiss` remain eligible.
+    syncTips();
     const trigger = document.querySelector<HTMLElement>("[data-mw-help-trigger]");
     if (options.notify) {
       trigger?.focus({ preventScroll: true });

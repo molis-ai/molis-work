@@ -4,11 +4,13 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ARTIFACT_PRODUCER, DOCUMENT_ARTIFACT_TYPE } from "@molis-ai/molis-work-module-artifacts";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { pinnedArtifact } from "./artifacts.js";
 import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import { codeBundle, packageAuthor, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID } from "./code-package.js";
 import { person, ref } from "./home-sandbox.js";
 import { installProducers } from "./installed-producers.js";
+import { keepLibraryVersion } from "./library-versions.js";
 
 /** A signed project package asks for A. B belongs to a different subject. Only A's first version is linked to A. */
 export async function installStageContext(host: MolisWorkLocalHost, reference: LocalHostProjectReference, kind: "report" | "image", imageTitle = "Report A") {
@@ -36,7 +38,10 @@ export async function installStageContext(host: MolisWorkLocalHost, reference: L
   });
   const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
   await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
-  return host.withProject(reference, ({ store, artifacts }) => {
+  return host.withProject(reference, async ({ store, artifacts }) => {
+    // The 成果库 keeps each version's body in the Home the project lives in, which the Host reads (batch 111-3b).
+    const home = partitionOfDatabasePath(store.path)?.homeDirectory;
+    if (!home) throw new Error("installStageContext needs a project database inside a Home");
     const goals = builtinPluginUuid("goals"), scope = { kind: "personal" as const, id: project_id };
     const ledger = createContextLedger(store.db, { authorize: () => true });
     const link = (id: string, version_uuid: string) => {
@@ -46,33 +51,33 @@ export async function installStageContext(host: MolisWorkLocalHost, reference: L
       return version_uuid;
     };
     if (kind === "image") {
-      const image = (id: string, version: number) => {
+      const image = async (id: string, version: number) => {
         const title = id === "A" && version === 1 ? imageTitle : "Report " + id + (version === 1 ? "" : " updated");
         const filename = id + ".png";
         const original_file = { filename, mime: "image/png", data_base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==" };
-        return artifacts.commands.registerVersion({ project_id, actor_id: caller.actor_id, artifact_id: id, version,
+        return (await keepLibraryVersion(home, artifacts, { project_id, actor_id: caller.actor_id, artifact_id: id, version,
           artifact_type_id: DOCUMENT_ARTIFACT_TYPE, schema_version: 1, producer: ARTIFACT_PRODUCER, title,
           scope: "personal", media_type: original_file.mime, origin: { kind: "imported", file_name: filename },
           supersedes_version: version === 1 ? null : version - 1,
-          content: { kind: "inline", payload: { source: "file", source_id: id, source_url: null, title,
-            content: title + " v" + version, format: "file", warnings: [], original_file } } }).artifact.version_uuid;
+          payload: { source: "file", source_id: id, source_url: null, title,
+            content: title + " v" + version, format: "file", warnings: [], original_file } })).artifact.version_uuid;
       };
-      link("B", image("B", 1));
-      const selected = link("A", image("A", 1));
-      image("A", 2);
+      link("B", await image("B", 1));
+      const selected = link("A", await image("A", 1));
+      await image("A", 2);
       return selected;
     }
     const plugin_id = "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", artifact_type_id = "io.example.report";
     const release = installProducers(store.db, { plugin_id, artifact_types: [artifact_type_id] });
     try {
-      const pin = (id: string) => {
-        const { artifact } = artifacts.commands.registerVersion({ project_id, actor_id: "owner", artifact_id: id, version: 1,
+      const pin = async (id: string) => {
+        const { artifact } = await keepLibraryVersion(home, artifacts, { project_id, actor_id: "owner", artifact_id: id, version: 1,
           artifact_type_id, schema_version: 1, producer: { plugin_id, binding_signature: "fixture" }, ...pinnedArtifact("Report " + id),
-          content: { kind: "inline", payload: { private: "not part of the card" } } });
+          payload: { private: "not part of the card" } });
         return link(id, artifact.version_uuid);
       };
-      pin("B");
-      return pin("A");
+      await pin("B");
+      return await pin("A");
     } finally { release(); }
   });
 }

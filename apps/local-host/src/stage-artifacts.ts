@@ -9,7 +9,8 @@ import { localizeWebErrorMessage } from "./ui-error-words.js";
 import { lookingForArea } from "./web-view.js";
 
 function documentData(version: ArtifactVersionRecord) {
-  if (!isImportedDocumentVersion(version) || version.availability !== "available" || version.content_kind !== "inline") return;
+  // The payload is the version's body, read from the 成果库's store for the version (batch 111-3b); a version without it shows none.
+  if (!isImportedDocumentVersion(version) || version.availability !== "available") return;
   const payload = version.payload;
   if (!payload || typeof payload !== "object" || Array.isArray(payload) || typeof payload.content !== "string") return;
   const source = safeExternalHref(payload.source_url);

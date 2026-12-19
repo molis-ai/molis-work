@@ -1,6 +1,7 @@
 import type { AssistantSendInput, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS } from "@molis-ai/molis-work-contracts/services/assistant";
+import { afterPress } from "../after-press.js";
 import { createBrowserHandback } from "./browser-handback.js";
 import { createCatalog } from "./catalog.js";
 import { createChoosers } from "./choosers.js";
@@ -21,7 +22,7 @@ import { createPermissions } from "./permissions.js";
 import { readingPlaces } from "./reading.js";
 import { createReceipts, requireSendReceipt } from "./receipts.js";
 import { createRecipients } from "./recipients.js";
-import { createRender, problemOf } from "./render.js";
+import { createRender, problemOf, viewProblem } from "./render.js";
 import { createReview } from "./review.js";
 import { createSend } from "./send.js";
 import { createSideKit } from "./side-kit.js";
@@ -36,8 +37,9 @@ import { taskRecords } from "./task-records.js";
 import { createSummary } from "./summary.js";
 import { createThreadReply } from "./thread-reply.js";
 import type {
-  Host, Session, Selection, Display, Editor, Tray, Api, Project, Store, Subject, View, Round,
+  Host, Session, Selection, Display, Editor, Tray, Api, Project, Store, Subject, View, Round, Problem,
 } from "./types.js";
+import { conversationFlights } from "./flights.js";
 import { createWorkItem } from "./work-item.js";
 import { createWorks } from "./works.js";
 import { createWorkList, requestedWork } from "./work-list.js";
@@ -150,10 +152,10 @@ export function createAssistant(host: Host) {
   const showWork = async (id: string | null, about: string | null = null) => {
     if (id && !about) about = session.eventTabs.find((one) => heading.aboutEvent(one.subject)?.work_id === id)?.key || null;
     recipients.closeSendTo(false); choices.closeRolePicker(); renderer.resetPages(); records.reset(); reading.leave(); conversation.reset();
-    session.curEvent = about; session.curId = id; remember(); session.problem = null; session.view = null; targeting.pendingChar = undefined;
+    session.curEvent = about; session.curId = id; remember(); session.problem = null; transientProblem = null; session.view = null; targeting.pendingChar = undefined;
     follower.stop();
     if (!layout.spacious()) display.drawerOpen = false;
-    thread.querySelectorAll<HTMLElement>(":scope > [data-round], :scope > .assistant-problem").forEach((node) => node.remove());
+    thread.querySelectorAll<HTMLElement>(":scope > [data-round], :scope > [data-withdrawn], :scope > .assistant-problem").forEach((node) => node.remove());
     thread.querySelectorAll<HTMLElement>(":scope > [data-review]").forEach(conversation.removeReview);
     renderer.render(); layout.paintLayout();
     if (id) { notifications.seeOpenWork(); await reload(); poll(); }
@@ -163,12 +165,28 @@ export function createAssistant(host: Host) {
   const usageBox = island.querySelector<HTMLElement>("[data-assistant-usage]");
   const WAITING = new Set(Object.entries(ASSISTANT_WORK_STATE_TRAITS).flatMap(([state, traits]) => traits.waits_on_person ? [state] : []));
   const when = (iso: string) => { const at = new Date(iso); return Number.isFinite(at.getTime()) ? readText("common.generated.formatted", { value: { kind: "date", at: at.toISOString(), style: "datetime" } }) : ""; };
-  const showError = (next: unknown) => { if (lifetime.signal.aborted) return; session.problem = problemOf(next); renderer.render(); };
-  const adoptView = (workId: string, next: View) => {
+  let transientProblem: { work: string; rounds: number; problem: Problem } | null = null;
+  const showError = (next: unknown) => { if (lifetime.signal.aborted) return; transientProblem = null; session.problem = problemOf(next); renderer.render(); };
+  const adoptView = (workId: string, next: View, surfaceProblem = false) => {
     if (session.curId !== workId || lifetime.signal.aborted || next.work.work_id !== workId) return false;
     // A command's HTTP response can arrive after a later stream frame, even
     // at the same work revision. Only the stream orders those projections.
-    if (follower.streaming()) return true;
+    if (follower.streaming()) {
+      // Transient HTTP-only failure reasons (such as afterParkedAnswer) are not
+      // persisted in the stream snapshot; surface them while the parked answer waits.
+      if (surfaceProblem && next.problem && (!session.view || (
+        session.view.work.work_id === workId
+        && session.view.work.revision <= next.work.revision
+        && session.view.rounds.length <= next.rounds.length
+        && (session.view.problem || session.view.rounds.at(-1)?.awaiting_input.some(question => question.parked))
+      ))) {
+        const problem = viewProblem(next.problem);
+        transientProblem = { work: workId, rounds: next.rounds.length, problem };
+        session.problem = problem;
+        renderer.render();
+      }
+      return true;
+    }
     if (session.view?.work.work_id === workId && session.view.work.revision > next.work.revision) return false;
     const at = asOf.get(next) ?? ++count;
     if (at < shownAt) return false;
@@ -181,6 +199,7 @@ export function createAssistant(host: Host) {
   /* A change the Assistant made is announced once, so the surface that owns that data can show it (and not overwrite it). */
   let announced = new Map<string, Set<string>>();
   let announcing = false;
+  const flights = conversationFlights({ thread, open: () => Boolean(panel && !panel.hidden) });
   const announceEffects = (work: AssistantWork, rounds: Round[]) => {
     const visible = new Map<string, Set<string>>();
     for (const round of rounds) {
@@ -190,13 +209,16 @@ export function createAssistant(host: Host) {
       // Old pages and first views are history. A new run can also finish before its first frame arrives.
       const live = previous || (session.justSent?.work === work.work_id && session.justSent.run === round.run_id);
       round.activity.forEach((item, index) => {
-        if (item.verb !== "change" || item.state !== "completed" || !item.capability_id) return;
+        if ((item.verb !== "change" && item.verb !== "read") || item.state !== "completed" || !item.capability_id) return;
         const key = (item.sequence ?? index) + ":" + item.call_id;
         done.add(key);
-        if (announcing && live && !previous?.has(key)) window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: work.work_id, capability_id: item.capability_id } }));
+        if (!announcing || !live || previous?.has(key)) return;
+        if (item.verb === "change") window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: work.work_id, capability_id: item.capability_id } }));
+        flights.step(round.run_id, item);
       });
     }
     announced = visible;
+    flights.tasks(work.work_id, session.view?.delegated ?? [], announcing);
   };
 
   /* 上下文, 工作环境, 连接与工具 are drawn in assistant-side-context.ts: what the next Send carries and what rounds used; where the work runs and what it can call. */
@@ -240,6 +262,16 @@ export function createAssistant(host: Host) {
     showError(new Error(readText("workbench.assistant-stream.closed")));
   };
   const snapshot = (reopened = false) => {
+    if (transientProblem && (
+      session.problem !== transientProblem.problem
+      || !session.view
+      || session.view.work.work_id !== transientProblem.work
+      || (!session.view.problem && !session.view.rounds.at(-1)?.awaiting_input.some(question => question.parked))
+      || session.view.rounds.length > transientProblem.rounds
+    )) {
+      if (session.problem === transientProblem.problem) session.problem = null;
+      transientProblem = null;
+    }
     if (reopened) { reading.reopen(); renderer.resetPages(); }
     void choices.ensureExecutors(); renderer.render(); records.render(); board.draw();
   };
@@ -367,7 +399,7 @@ export function createAssistant(host: Host) {
     select: id => { composer.askAssistant(); void switchTo(id); typeableOrCap(input, session.signal); },
   });
   const renderer = createRender({
-    handoff: createHandoff(api, readText, side, panel, switchTo, reload, showError),
+    handoff: createHandoff(api, readText, side, panel, switchTo, reload, showError, lifetime.signal),
     panel, host, island, pathPanel,
     surroundings: { paint: work => materials.surroundings.paint(work) },
     sideContext: { paint: () => materials.sideContext.paint() }, results,
@@ -381,6 +413,8 @@ export function createAssistant(host: Host) {
   const notifications = createNotices({
     conversation, switchTo, setPanel, heading, paintList, panel, api, host, island, session, renderer,
   });
+  // The rows above the input come and go on their own, and the conversation stands on them: not while something in it is pressed.
+  const settled = afterPress(target => island.contains(target), lifetime.signal);
   const materials = createMaterials({
     getWork, isLive, choices,
     externalMentions: (...args) => composer.externalMentions(...args),
@@ -388,7 +422,7 @@ export function createAssistant(host: Host) {
     pickFile: (...args) => composer.pickFile(...args), conversation,
     stripPending: (...args) => composer.stripPending(...args), api, blocks, kit, usageBox, panel, input,
     openRelated: id => { composer.askAssistant(); void switchTo(id); setPanel(true); },
-    heading, island, readText, session, tray,
+    heading, island, readText, session, settled, tray,
   });
   const starters = createStarters({ signal: lifetime.signal, readText, tray, heading, materials, input });
   const catalog = createCatalog({ choices, compose, tray, materials, starters, input, session, readText });
@@ -424,7 +458,7 @@ export function createAssistant(host: Host) {
     threadReply, display, editorState, getWork, choices, readText, host, targeting, paintAim, composer, listing,
     switchTo, heading, setPanel, info, input, tray, materials, reload, refresh, poll, api, session, adoptView, showWorkError,
   });
-  display.stepRow = nextRow && createStepRow({ row: nextRow, thread, readText, el, drawn: conversation.drawn, jumpTo: stripPanel.jumpTo, bindText: conversation.bindText, setReviewWord: reviews.setReviewWord, view: () => (session.view?.work.work_id === session.curId ? session.view : null), open: () => Boolean(panel && !panel.hidden),
+  display.stepRow = nextRow && createStepRow({ row: nextRow, settled, thread, readText, el, drawn: conversation.drawn, jumpTo: stripPanel.jumpTo, bindText: conversation.bindText, setReviewWord: reviews.setReviewWord, view: () => (session.view?.work.work_id === session.curId ? session.view : null), open: () => Boolean(panel && !panel.hidden),
     // A page's words and materials go in the input, in the work it named; nothing is sent.
     reply: (message) => threadReply.replyToThread(message), take: message => messages.take(message, starters.setWords),
     other: (id) => {

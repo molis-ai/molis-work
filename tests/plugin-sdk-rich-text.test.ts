@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { NON_TEXT_TAGS } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderRichText, richPlainText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
+import { renderRichText as renderBrowserRichText } from "../packages/plugin-sdk/dist/browser/rich-text.js";
 
 // specs/visual-ui-experience/work-items/batch27-code-source (B27SRC): through the public /rich-text entry, a fenced block's code reaches
 // the page exactly as written, in any container and with any line ending, and everything else reads and is cleaned as before.
@@ -79,4 +81,215 @@ test("B27SRC-02: two inputs read differently from Marked, as CommonMark reads th
   // more after it stays open (Marked closed it). Recorded in the spec as the visible differences of the switch.
   assert.deepEqual(blocks(renderRichText("    real code\n    not paragraph")), ["real code\nnot paragraph\n"]);
   assert.deepEqual(blocks(renderRichText("```js\nx\n```~\n\nnext")), ["x\n```~\n\nnext"]);
+});
+
+/** Minimal inert `<template>` DOM parser/serializer covering HTML5 comments, RAWTEXT/RCDATA/plaintext elements, and namespaces. */
+function withInertTemplateDom<T>(run: () => T): T {
+  const HTML_NS = "http://www.w3.org/1999/xhtml";
+  const RAWTEXT = new Set(["script", "style", "textarea", "xmp", "noembed", "noframes", "title", "noscript"]);
+  const VOID = new Set(["br", "hr", "img", "input", "meta", "link"]);
+  const escapeText = (value: string) => value.replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;");
+  const escapeAttr = (value: string) => escapeText(value).replace(/"/gu, "&quot;");
+  const decode = (value: string) => value
+    .replace(/&#(?:x([0-9a-f]+)|(\d+));/giu, (m, hex?: string, dec?: string) => {
+      const code = Number.parseInt(hex ?? dec ?? "", hex ? 16 : 10);
+      return Number.isSafeInteger(code) ? String.fromCodePoint(code) : m;
+    })
+    .replace(/&(lt|gt|amp|quot|apos);/gu, (_, name: string) => ({ lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" })[name]!);
+
+  class FakeNode {
+    parentNode: FakeNode | null = null;
+    readonly childNodes: FakeNode[] = [];
+    readonly nodeType: number;
+    data: string;
+    constructor(nodeType: number, data = "") {
+      this.nodeType = nodeType;
+      this.data = data;
+    }
+    appendChild(child: FakeNode): void {
+      if (child.parentNode) child.remove();
+      child.parentNode = this;
+      this.childNodes.push(child);
+    }
+    remove(): void {
+      if (!this.parentNode) return;
+      const index = this.parentNode.childNodes.indexOf(this);
+      if (index >= 0) this.parentNode.childNodes.splice(index, 1);
+      this.parentNode = null;
+    }
+    replaceWith(...nodes: FakeNode[]): void {
+      const parent = this.parentNode;
+      if (!parent) return;
+      const index = parent.childNodes.indexOf(this);
+      if (index < 0) return;
+      for (const node of nodes) node.parentNode = parent;
+      parent.childNodes.splice(index, 1, ...nodes);
+      this.parentNode = null;
+    }
+  }
+
+  class FakeElement extends FakeNode {
+    readonly attributes: Array<{ name: string; value: string }> = [];
+    readonly localName: string;
+    readonly namespaceURI: string;
+    constructor(localName: string, namespaceURI: string) {
+      super(1);
+      this.localName = localName;
+      this.namespaceURI = namespaceURI;
+    }
+    setAttribute(name: string, value: string): void {
+      const existing = this.attributes.find(attr => attr.name === name);
+      if (existing) existing.value = value;
+      else this.attributes.push({ name, value });
+    }
+    hasAttribute(name: string): boolean { return this.attributes.some(attr => attr.name === name); }
+    removeAttributeNode(attribute: { name: string; value: string }): void {
+      const index = this.attributes.indexOf(attribute);
+      if (index >= 0) this.attributes.splice(index, 1);
+    }
+  }
+
+  const parseHtml = (html: string, fragment: FakeNode): void => {
+    const stack: FakeNode[] = [fragment];
+    let pos = 0;
+    const current = () => stack[stack.length - 1]!;
+    const currentNs = () => {
+      const top = current();
+      return top instanceof FakeElement ? top.namespaceURI : HTML_NS;
+    };
+    while (pos < html.length) {
+      if (html.startsWith("<!--", pos)) {
+        const end = html.indexOf("-->", pos + 4);
+        const text = end === -1 ? html.slice(pos + 4) : html.slice(pos + 4, end);
+        current().appendChild(new FakeNode(8, text));
+        pos = end === -1 ? html.length : end + 3;
+        continue;
+      }
+      if (html[pos] === "<") {
+        const closeMatch = /^<\/([a-zA-Z][a-zA-Z0-9-]*)\s*>/u.exec(html.slice(pos));
+        if (closeMatch) {
+          const name = closeMatch[1]!.toLowerCase();
+          for (let i = stack.length - 1; i >= 1; i--) {
+            if ((stack[i] as FakeElement).localName === name) { stack.length = i; break; }
+          }
+          pos += closeMatch[0].length;
+          continue;
+        }
+        const openMatch = /^<([a-zA-Z][a-zA-Z0-9-]*)((?:\s+[^>\s/="']+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*(\/?)>/u.exec(html.slice(pos));
+        if (openMatch) {
+          const tag = openMatch[1]!.toLowerCase();
+          const ns = tag === "svg" ? "http://www.w3.org/2000/svg" : tag === "math" ? "http://www.w3.org/1998/Math/MathML" : currentNs();
+          const el = new FakeElement(tag, ns);
+          const attrSource = openMatch[2] ?? "";
+          for (const attr of attrSource.matchAll(/([^\s/=>"'`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu)) {
+            el.setAttribute(attr[1]!.toLowerCase(), decode(attr[2] ?? attr[3] ?? attr[4] ?? ""));
+          }
+          current().appendChild(el);
+          pos += openMatch[0].length;
+          if (tag === "plaintext") {
+            if (pos < html.length) el.appendChild(new FakeNode(3, html.slice(pos)));
+            pos = html.length;
+            continue;
+          }
+          if (RAWTEXT.has(tag)) {
+            const closeRe = new RegExp(`</${tag}\\s*>`, "iu");
+            const close = closeRe.exec(html.slice(pos));
+            const raw = close ? html.slice(pos, pos + close.index) : html.slice(pos);
+            if (raw) el.appendChild(new FakeNode(3, raw));
+            pos = close ? pos + close.index + close[0].length : html.length;
+            continue;
+          }
+          if (!VOID.has(tag) && openMatch[3] !== "/") stack.push(el);
+          continue;
+        }
+      }
+      const next = html.indexOf("<", pos + 1);
+      const chunk = next === -1 ? html.slice(pos) : html.slice(pos, next);
+      current().appendChild(new FakeNode(3, decode(chunk)));
+      pos = next === -1 ? html.length : next;
+    }
+  };
+
+  const serialize = (node: FakeNode): string => {
+    if (node.nodeType === 3) return escapeText(node.data);
+    if (node.nodeType === 8) return `<!--${node.data}-->`;
+    if (node instanceof FakeElement) {
+      const attrs = node.attributes.map(a => ` ${a.name}="${escapeAttr(a.value)}"`).join("");
+      if (VOID.has(node.localName)) return `<${node.localName}${attrs}>`;
+      return `<${node.localName}${attrs}>${node.childNodes.map(serialize).join("")}</${node.localName}>`;
+    }
+    return node.childNodes.map(serialize).join("");
+  };
+
+  const savedDocument = (globalThis as { document?: unknown }).document;
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    writable: true,
+    value: {
+      createElement(tag: string) {
+        assert.equal(tag, "template");
+        const content = new FakeNode(11);
+        return {
+          content,
+          get innerHTML() { return serialize(content); },
+          set innerHTML(markup: string) { content.childNodes.length = 0; parseHtml(markup, content); },
+        };
+      },
+    },
+  });
+  try {
+    return run();
+  } finally {
+    if (savedDocument === undefined) delete (globalThis as { document?: unknown }).document;
+    else Object.defineProperty(globalThis, "document", { configurable: true, writable: true, value: savedDocument });
+  }
+}
+
+test("browser rich-text clean() matches server sanitizer on RAWTEXT/RCDATA tags, comments, and nestingLimit: 30", () => {
+  for (const tag of ["noembed", "noframes", "title", "plaintext"] as const) {
+    assert.ok((NON_TEXT_TAGS as readonly string[]).includes(tag), `NON_TEXT_TAGS includes ${tag}`);
+  }
+  withInertTemplateDom(() => {
+    const rawtextCases = [
+      "<noembed><img src=x onerror=alert(1)></noembed>safe",
+      "<noframes><script>alert(1)</script></noframes>safe",
+      "<title><img src=x onerror=alert(1)></title>safe",
+      "<plaintext><img src=x onerror=alert(1)>",
+      "<p>ok</p><plaintext>tail",
+    ];
+    for (const input of rawtextCases) {
+      const server = renderRichText(input);
+      const browser = renderBrowserRichText(input);
+      assert.equal(browser, server, `RAWTEXT/RCDATA parity for ${JSON.stringify(input)}`);
+      assert.doesNotMatch(browser, /onerror|alert|tail|<noembed|<noframes|<title|<plaintext/u);
+    }
+
+    const commentCases = [
+      "<p>before<!-- secret -->after</p>",
+      "<!-- top --><div><!-- nested -->plain</div>",
+      "<blockquote><!-- hidden --><strong>bold</strong></blockquote>",
+    ];
+    for (const input of commentCases) {
+      const server = renderRichText(input);
+      const browser = renderBrowserRichText(input);
+      assert.equal(browser, server, `comment stripping parity for ${JSON.stringify(input)}`);
+      assert.doesNotMatch(browser, /<!--|secret|hidden|nested|top/u);
+    }
+
+    const depth30 = "<blockquote>".repeat(30) + "ok" + "</blockquote>".repeat(30);
+    assert.equal(renderBrowserRichText(depth30), renderRichText(depth30), "30 nested elements preserved identically");
+    assert.equal((renderBrowserRichText(depth30).match(/<blockquote>/gu) ?? []).length, 30);
+
+    const depth35 = "<blockquote>".repeat(35) + "ok" + "</blockquote>".repeat(35);
+    assert.equal(renderBrowserRichText(depth35), renderRichText(depth35), "nesting beyond 30 unwraps tags identically");
+    assert.equal((renderBrowserRichText(depth35).match(/<blockquote>/gu) ?? []).length, 30);
+    assert.ok(renderBrowserRichText(depth35).includes("ok"));
+
+    const deepHostile = "<div>".repeat(35) + "<script>evil()</script><noembed>raw</noembed><!-- c --><strong>deep</strong>" + "</div>".repeat(35);
+    assert.equal(renderBrowserRichText(deepHostile), renderRichText(deepHostile), "deep disallowed + non-text + comment parity");
+    assert.equal(renderBrowserRichText(deepHostile).trim(), "deep");
+
+    const mixedBoundary = "<blockquote>".repeat(29) + "<div><strong>edge</strong></div>" + "</blockquote>".repeat(29);
+    assert.equal(renderBrowserRichText(mixedBoundary), renderRichText(mixedBoundary), "mixed disallowed + allowed across depth 30");
+  });
 });

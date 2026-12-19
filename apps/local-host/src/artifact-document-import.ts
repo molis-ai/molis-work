@@ -1,13 +1,16 @@
 import { catalogLabel } from "./integration-declarations.js";
 import type { IncomingMessage } from "node:http";
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { readOriginalText } from "./artifact-original-text.js";
 import { readMaterialHtml } from "./material-extraction.js";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  documentErrors, importArtifactDocument, stageArtifactOriginal,
-  type ArtifactDocumentImportPorts, type ArtifactDocumentSourceOffer, type OfferedOriginal,
+  ARTIFACTS_PLUGIN_ID, documentErrors, importArtifactDocument,
+  type ArtifactDocumentImportPorts, type ArtifactDocumentSourceOffer, type LibraryAssetWriter, type OfferedOriginal,
 } from "@molis-ai/molis-work-module-artifacts";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
 import { listConnectorConnectionViews, resolveApiConnection, withAccount } from "./connectors/access.js";
 import { withConnectorConnections, withConnectorRequest } from "./connectors/store.js";
@@ -104,10 +107,10 @@ export async function documentImportConnectionStatus(home: string, partitionId: 
   ]));
 }
 
-export async function importLocalArtifactDocument(input: Record<string, unknown>, ports: Omit<ArtifactDocumentImportPorts, "readExternal" | "readHtml" | "offered"> & {
+export async function importLocalArtifactDocument(input: Record<string, unknown>, ports: Omit<ArtifactDocumentImportPorts, "readExternal" | "readHtml" | "offered" | "assets"> & {
   /**
    * The file the person gave the Host for this import (`ActionCallContext.original_file`, checked by the caller: the person's own call,
-   * offered to the 成果库), read here and, over the inline size, kept in the 成果库's store. Never read from the input.
+   * offered to the 成果库), read here and, over the inline size, kept as the 成果库's asset for the version. Never read from the input.
    */
   offeredPath?: string;
   beforeDispatch?(): void | Promise<void>;
@@ -122,13 +125,14 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
     const active = withConnectorConnections(home, store => { const row = store.require(usedConnection!); return store.state(row) === "connected" && row.updated_at === usedRevision; }, "required");
     if (!active) throw artifactImportErrors.connection_revoked("Document connection changed during import", { key: "workbench.artifacts.error.connection-changed" });
   };
-  const offered = ports.offeredPath ? await offeredOriginal(home, ports.projectId, ports.offeredPath, ports.signal) : undefined;
+  const offered = ports.offeredPath ? await offeredOriginal(ports.offeredPath, ports.signal) : undefined;
   let cachedImports: ReturnType<typeof documentImports> | undefined;
   const loadImports = () => (cachedImports ??= documentImports(home, ports.projectId));
   return importArtifactDocument(input, {
     ...ports,
     externalSources: ports.externalSources ?? (async () => Object.keys(await loadImports())),
     ...offered ? { offered } : {},
+    assets: libraryAssets(home),
     async beforeSave() {
       await ports.beforeSave?.();
       ports.signal?.throwIfAborted();
@@ -209,11 +213,24 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
   });
 }
 
-/** The offered file as the import reads it: its size now, its bytes or a copy in the 成果库's store when asked. */
-async function offeredOriginal(home: string, projectId: string, path: string, signal?: AbortSignal): Promise<OfferedOriginal> {
+/** The offered file as the import reads it: its size now, its bytes, or, streamed and never whole in memory, its digest and its bytes in order. */
+async function offeredOriginal(path: string, signal?: AbortSignal): Promise<OfferedOriginal> {
   const info = await stat(path).catch(() => undefined);
   if (!info?.isFile()) throw documentErrors.original_not_offered("Offered original is missing", { key: "workbench.artifacts.error.original-missing" });
-  return { size_bytes: info.size, read: () => readFile(path, signal ? { signal } : {}), stage: () => stageArtifactOriginal(home, projectId, path, signal) };
+  const stream = () => createReadStream(path, signal ? { signal } : {});
+  return { size_bytes: info.size, read: () => readFile(path, signal ? { signal } : {}), stream,
+    async hash() {
+      const hash = createHash("sha256");
+      let size_bytes = 0;
+      for await (const chunk of stream() as AsyncIterable<Buffer>) { hash.update(chunk); size_bytes += chunk.length; }
+      return { sha256: hash.digest("hex"), size_bytes };
+    } };
+}
+
+/** The Home's asset store, as the 成果库 (`system.artifacts`): where an import keeps a version's body and its original over the inline size. */
+function libraryAssets(home: string): LibraryAssetWriter {
+  const store = openAssetBlobStore(home);
+  return { put: (input, write) => store.put(input, write), release: uuids => { store.release(ARTIFACTS_PLUGIN_ID, uuids); } };
 }
 
 // L5-16: bound the complete JSON request buffer. Larger files can use the raw upload route.

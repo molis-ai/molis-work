@@ -44,6 +44,12 @@ export interface PresentationField {
 export interface PresentationStatusMapping {
   readonly ring: StateRingState;
   readonly attention?: AttentionState;
+  /**
+   * The plugin's own word for this state, a key of its own words (a `literal` is refused). Shown wherever the platform draws the object,
+   * so a state reads the same as on the plugin's page; the ring and the attention mark keep their look and tone. Without it the platform
+   * shows its word for the ring family, or the attention mark's word (decision 97: a word belongs to its owner).
+   */
+  readonly label?: TextRef;
 }
 
 export interface PresentationObjectAction {

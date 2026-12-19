@@ -19,6 +19,7 @@ import type { ModelProviderStore } from "./model-provider-store.js";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { hostLog } from "./host-log.js";
 import { connectorChangeMark } from "./connectors/store.js";
+import { hostTextOrigin, observeHostTextUsage, promptIdFromKey } from "./host-text-observation.js";
 import { dispatchParts, modelDispatch, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, rolePromptDelivery, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 
 type TextInput = { readonly prompt: string; readonly task_material_id?: string; readonly text_materials?: readonly AgentOnDemandTextMaterial[] };
@@ -161,6 +162,10 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
           // snapshot with the answer, including through a later retry of a failed save.
           let changed = primary.changed;
           const validateTarget = () => changed();
+          // Default single-call AI observation when the caller did not supply its own `onReceipt` observer (63-1).
+          const autoObserve = sent?.onReceipt === undefined && sent?.prepared
+            ? observeHostTextUsage(home, hostTextOrigin(), promptIdFromKey(sent.prepared.use.key))
+            : undefined;
           const onReceipt = (receipt: HostTextReceipt) => {
             const last = receipt.attempts.at(-1);
             if (fallback && last) {
@@ -168,7 +173,7 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
               else if (last.target === "fallback") changed = fallback.changed;
               else changed = () => primary.changed() || fallback.changed();
             }
-            sent?.onReceipt?.(receipt);
+            (sent?.onReceipt ?? autoObserve)?.(receipt);
           };
           return await guardedGeneration(() => completeTextRequest(primary.config, primary.credentialRef, primary.credential,
             prompt, home, { ...sent, onReceipt }, options.resolveInference, validateTarget, fallback), validateTarget);
@@ -193,10 +198,14 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
       const before = now();
       if (!before || JSON.stringify(before.config) !== JSON.stringify(config)) throw unavailable();
       const changed = () => JSON.stringify(now()) !== JSON.stringify(before);
+      const autoObserve = request?.onReceipt === undefined && request?.prepared
+        ? observeHostTextUsage(home, hostTextOrigin(), promptIdFromKey(request.prepared.use.key))
+        : undefined;
+      const observed = autoObserve ? { ...request, onReceipt: autoObserve } : request;
       return await guardedGeneration(() => completeTextRequest(config, ENVIRONMENT_CREDENTIAL, () => {
         if (changed()) throw unavailable();
         return before.key;
-      }, prompt, home, request, options.resolveInference, changed), changed);
+      }, prompt, home, observed, options.resolveInference, changed), changed);
     } finally { catalog.close(); }
   };
 }

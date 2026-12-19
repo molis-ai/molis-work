@@ -14,6 +14,11 @@ export interface FeedAttentionPort {
     list(projectId: string): AttentionEntryRecord[];
     get(projectId: string, entryId: string): AttentionEntryRecord;
     findForSubject(projectId: string, subjectType: AttentionSubjectType, subjectId: string): AttentionEntryRecord[];
+    /**
+     * The subject's entries as the person sees them: what they did in the Inbox (done, in progress) laid over Feed's own rows, the
+     * platform's merged read. It reads what is committed, so it is read before the current write touches those entries.
+     */
+    seenForSubject(projectId: string, subjectType: AttentionSubjectType, subjectId: string): AttentionEntryRecord[];
   };
   readonly commands: {
     create(input: Omit<CreateAttentionEntryInput, "owner_plugin_uuid">): { entry: AttentionEntryRecord; created: boolean };
@@ -22,6 +27,17 @@ export interface FeedAttentionPort {
     /** An entry about one of Feed's own items, for one of the reasons Feed declares for items it puts in the Inbox itself. */
     ensureFeedItem(projectId: string, itemId: string, reason: FeedAttentionReason, detail?: Record<string, unknown>): { entry: AttentionEntryRecord; created: boolean };
   };
+}
+
+/**
+ * One Inbox entry that ignoring an item closed (`feed_items.ignored_attention_json`): which entry, why it was there, the status it had and its
+ * detail, so undoing the ignoring opens that entry again as it was (or, where it is gone, one for the same reason and detail).
+ */
+export interface FeedIgnoredAttention {
+  entry_id: string;
+  reason: AttentionEntryRecord["reason"];
+  status: "open" | "in_progress";
+  detail: Record<string, unknown>;
 }
 
 /** The project journal's record of an item change; the journal keeps its own event names. */

@@ -148,25 +148,65 @@ test("BL-missed-runs-never-expire a skipped reminder stays on Schedule's list ma
 
   await click(`${detail} [data-schedule-reminder-reschedule]`);
   await waitFor(`document.querySelector(${JSON.stringify(detail + " [data-schedule-action-status]")})?.textContent.includes('Pick a new time first')`);
-  assert.equal(schedule.get(record.jobId)?.enabled, false, "no time picked: nothing changes");
-  // The box starts at now and ends a year out; a time already past that is typed in anyway is caught on the page, before anything is sent.
-  assert.equal(await evaluate<boolean>(`(() => { const box = document.querySelector(${JSON.stringify(detail + " [data-schedule-reschedule-at]")});
-    box.value = '2020-01-01T09:00'; return box.min > box.value && box.max > box.min; })()`), true);
-  await click(`${detail} [data-schedule-reminder-reschedule]`);
-  await waitFor(`document.querySelector(${JSON.stringify(detail + " [data-schedule-action-status]")})?.textContent.includes('already passed')`);
-  assert.equal(schedule.get(record.jobId)?.enabled, false, "a past time: nothing changes");
-  /** Types a time into the box anyway, asks for it, and waits for the page's own hint: nothing is sent. */
-  const refused = async (value: string, hint: string) => {
-    await evaluate(`document.querySelector(${JSON.stringify(detail + " [data-schedule-reschedule-at]")}).value = ${JSON.stringify(value)}`);
+  assert.equal(schedule.get(record.jobId)?.enabled, false, "no day picked: nothing changes");
+  // 91B-2: the new time is picked on the page's own calendar and time box, not the system's date field. Days gone by and days more
+  // than a year out cannot be picked (Schedule's own bounds), and the calendar is one Tab stop walked with the arrow keys.
+  const pad = (n: number) => String(n).padStart(2, "0"), dayOf = (at: Date) => `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+  const plusDays = (days: number) => { const at = new Date(); at.setDate(at.getDate() + days); return dayOf(at); };
+  const today = plusDays(0), calendar = `${detail} [data-schedule-calendar]`, timeBox = `${detail} [data-schedule-reschedule-time]`;
+  const dayButton = (day: string) => `${calendar} td[data-date="${day}"]:not(.mw-calendar__outside) .mw-calendar__day`;
+  const shownMonth = () => evaluate<string>(`(() => { const c = document.querySelector(${JSON.stringify(calendar)}); return c.dataset.calendarYear + '-' + String(Number(c.dataset.calendarMonth) + 1).padStart(2, '0'); })()`);
+  /** Steps the calendar a month at a time (`1` or `-1`) until that step is closed or `day`'s month is shown. */
+  const walkMonths = (step: 1 | -1, day = "") => evaluate<number>(`(() => { let n = 0;
+    for (; n < 14; n++) { const c = document.querySelector(${JSON.stringify(calendar)}), button = c.querySelector('[data-calendar-step="${step}"]');
+      if (button.disabled || (${JSON.stringify(day)} && c.querySelector('td[data-date="' + ${JSON.stringify(day)} + '"]:not(.mw-calendar__outside)'))) break; button.click(); }
+    return n; })()`);
+  assert.deepEqual(await evaluate(`(() => { const d = document.querySelector(${JSON.stringify(detail)}), c = d.querySelector('[data-schedule-calendar]');
+    const days = [...c.querySelectorAll('td[data-date]')], button = day => c.querySelector('td[data-date="' + day + '"] .mw-calendar__day');
+    return { native: Boolean(d.querySelector('input[type=date], input[type=time], input[type=datetime-local]')),
+      gone: days.filter(td => td.dataset.date < ${JSON.stringify(today)}).every(td => td.querySelector('.mw-calendar__day').disabled),
+      today: button(${JSON.stringify(today)}).disabled, back: c.querySelector('[data-calendar-step="-1"]').disabled,
+      stops: [...c.querySelectorAll('.mw-calendar__day')].filter(day => day.tabIndex === 0).map(day => day.closest('td').dataset.date) }; })()`),
+  { native: false, gone: true, today: false, back: true, stops: [today] }, "no system date field; days gone by are closed; today takes the one Tab stop");
+  const yearOut = plusDays(365), beyond = plusDays(366);
+  await walkMonths(1);
+  assert.equal(await shownMonth(), yearOut.slice(0, 7), "the calendar goes no further than the month a year out");
+  assert.deepEqual(await evaluate(`[document.querySelector(${JSON.stringify(dayButton(yearOut))}).disabled, document.querySelector(${JSON.stringify(dayButton(beyond))})?.disabled ?? true]`),
+    [false, true], "a year out can be picked, the day after cannot");
+  await walkMonths(-1);
+  assert.equal(await shownMonth(), today.slice(0, 7));
+  // The arrows walk the days, into the next month when they need to, and not onto a day gone by; Space picks.
+  const press = async (key: string, code: string, keyCode: number) => {
+    await command("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code, windowsVirtualKeyCode: keyCode }, sessionId);
+    await command("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: keyCode }, sessionId);
+  };
+  const focused = () => evaluate<string>("document.activeElement?.closest?.('td[data-date]')?.dataset.date ?? ''");
+  await evaluate(`document.querySelector(${JSON.stringify(dayButton(today))}).focus()`);
+  await press("ArrowRight", "ArrowRight", 39);
+  await waitFor(`document.activeElement?.closest?.('td[data-date]')?.dataset.date === ${JSON.stringify(plusDays(1))}`);
+  assert.equal(await evaluate<number>("document.activeElement.tabIndex"), 0, "the day reached takes the Tab stop");
+  await press("ArrowLeft", "ArrowLeft", 37);
+  await press("ArrowLeft", "ArrowLeft", 37);
+  await waitFor(`document.activeElement?.closest?.('td[data-date]')?.dataset.date === ${JSON.stringify(today)}`);
+  assert.equal(await focused(), today, "yesterday is not walked onto");
+  await press(" ", "Space", 32);
+  await waitFor(`document.querySelector(${JSON.stringify(dayButton(today))})?.getAttribute('aria-pressed') === 'true'`);
+  /** Picks `day` and puts `time` in the time box as typed, asks for it, and waits for the page's own hint: nothing is sent. */
+  const refused = async (day: string, time: string, hint: string) => {
+    await walkMonths(day < `${await shownMonth()}-01` ? -1 : 1, day);
+    await click(dayButton(day));
+    await waitFor(`document.querySelector(${JSON.stringify(dayButton(day))})?.getAttribute('aria-pressed') === 'true'`);
+    await evaluate(`(() => { const box = document.querySelector(${JSON.stringify(timeBox)}); box.value = ${JSON.stringify(time)}; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await click(`${detail} [data-schedule-reminder-reschedule]`);
     await waitFor(`document.querySelector(${JSON.stringify(detail + " [data-schedule-action-status]")})?.textContent.includes(${JSON.stringify(hint)})`);
-    assert.equal(schedule.get(record.jobId)?.enabled, false, `${value}: nothing changes`);
+    assert.equal(schedule.get(record.jobId)?.enabled, false, `${day} ${time}: nothing changes`);
   };
-  // Counted from now, not from a calendar year, so it stays more than a year out on every day it runs.
-  const far = new Date(Date.now() + 400 * 86_400_000), pad = (n: number) => String(n).padStart(2, "0");
-  const beyondAYear = `${far.getFullYear()}-${pad(far.getMonth() + 1)}-${pad(far.getDate())}T09:00`;
-  await refused(beyondAYear, "within a year");
-  for (const [lang, past, tooFar] of [["zh", "已经过去", "一年以内"], ["ja", "過ぎています", "1 年以内"]] as const) {
+  // Today at midnight has passed, except in the minute after it (Schedule allows a minute's grace).
+  const pastMidnight = Date.now() - new Date().setHours(0, 0, 0, 0) > 120_000;
+  await refused(today, "25:00", "Enter a time like 9:30");
+  assert.equal(await evaluate<boolean>(`document.activeElement === document.querySelector(${JSON.stringify(timeBox)})`), true, "the time box that is not a time is focused");
+  if (pastMidnight) await refused(today, "0:00", "already passed");
+  for (const [lang, past, notATime] of [["zh", "已经过去", "请按 9:30 这样填写时间"], ["ja", "過ぎています", "時刻は 9:30 のように入力してください"]] as const) {
     await open(lang, "light");
     if (!await evaluate<boolean>(`Boolean(document.querySelector(${JSON.stringify(detail + " [data-schedule-reminder-reschedule]")}))`)) {
       if (await evaluate<boolean>(`Boolean(document.querySelector(${JSON.stringify(detail)}))`)) await click("[data-schedule-collapse]");
@@ -174,15 +214,24 @@ test("BL-missed-runs-never-expire a skipped reminder stays on Schedule's list ma
       await click(row);
       await waitFor(`document.querySelector(${JSON.stringify(detail + " [data-schedule-reminder-reschedule]")})?.getClientRects().length > 0`);
     }
-    await refused("2020-01-01T09:00", past);
-    await refused(beyondAYear, tooFar);
+    await refused(today, "9:3", notATime);
+    if (pastMidnight) await refused(today, "00:00", past);
   }
-  const at = await evaluate<string>(`(() => { const d = new Date(Date.now() + 2 * 3600000); d.setSeconds(0, 0); const pad = n => String(n).padStart(2, '0');
-    document.querySelector(${JSON.stringify(detail + " [data-schedule-reschedule-at]")}).value = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
-    return d.toISOString(); })()`);
+  // Two hours from now, typed without a colon. A refresh of the page meanwhile (another task added through an action) keeps the day and
+  // time half picked.
+  const due = new Date(Date.now() + 2 * 3600000);
+  due.setSeconds(0, 0);
+  const typed = `${pad(due.getHours())}${pad(due.getMinutes())}`;
+  await walkMonths(dayOf(due) < `${await shownMonth()}-01` ? -1 : 1, dayOf(due));
+  await click(dayButton(dayOf(due)));
+  await evaluate(`(() => { const box = document.querySelector(${JSON.stringify(timeBox)}); box.value = ${JSON.stringify(typed)}; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const other = (await person.invoke(scheduleActions.createTask, { title: "Added meanwhile", instructions: "Read", time: "06:00" })).task;
+  await waitFor(`document.querySelector('[data-schedule-row][data-schedule-task-id="${other.task_id}"]')`, 20_000);
+  assert.deepEqual(await evaluate(`[document.querySelector(${JSON.stringify(dayButton(dayOf(due)))})?.getAttribute('aria-pressed'), document.querySelector(${JSON.stringify(timeBox)}).value]`),
+    ["true", typed], "the page read again keeps the day picked and the time typed");
   await click(`${detail} [data-schedule-reminder-reschedule]`);
   await waitFor(`document.querySelector(${JSON.stringify(detail + " [data-schedule-detail-status]")})?.dataset.mwState === 'ready'`);
-  assert.deepEqual([schedule.get(record.jobId)?.enabled, schedule.get(record.jobId)?.next_due_at], [true, at], "the same alarm, on again at the new time");
+  assert.deepEqual([schedule.get(record.jobId)?.enabled, schedule.get(record.jobId)?.next_due_at], [true, due.toISOString()], "the same alarm, on again at the new time");
   assert.equal(getScheduleReminder(scheduleDb, reminderId)?.skippedAt, undefined, "and no longer marked skipped");
 
   // Another one, skipped and no longer wanted: 删除 takes it off the list at once, and 重新定时 is also available directly.

@@ -1,7 +1,5 @@
 import type { CatalogConnectorSpec } from "./types.js";
 
-export { webSearchSpec } from "./web-search.js";
-
 /**
  * What each service stands in for and what in a project points at it (§13.7; automation suggestions §7), as this plugin declares them.
  * Categories use the words skills write in `connector_categories`; hints are matched against a project's Git remotes, files and

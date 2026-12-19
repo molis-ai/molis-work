@@ -75,7 +75,7 @@ export function createWorkbenchProjectSettingsPages(ports: ProjectSettingsPagePo
       const base = folds.renderGeneralPage(hubProject(view));
       return view.project!.project_id === PERSONAL_SPACE_PROJECT_ID ? base + renderPersonalCrossSpaceSection() : base;
     }
-    if (section === "guidance") return renderGuidance(guidance ?? { entries: [], inactive_entries: [], proposals: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" });
+    if (section === "guidance") return renderGuidance(guidance ?? { entries: [], inactive_entries: [], proposals: [], revisions: [] });
     if (section === "memory") return renderMemorySettings({ scope: "project", projectId: view.project!.project_id });
     if (section === "knowledge") return renderKnowledgeSettings({ readText, projectId: escapeHtml(view.project!.project_id) });
     if (section === "kit") return renderKitSettings({ projectId: view.project!.project_id });

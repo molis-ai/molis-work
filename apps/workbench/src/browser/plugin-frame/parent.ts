@@ -935,7 +935,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if ((detail?.intent === "open" || detail?.panel) && visible() && frame.isConnected && !busyShell && (!ownPane || ownPane.classList.contains("is-focused"))) {
       frame.focus({ preventScroll: true });
       try { frame.contentWindow?.focus(); } catch { /* Ignore cross-origin focus handoff refusal. */ }
-      handing = document.activeElement === frame;
+      handing = document.hasFocus() && document.activeElement === frame;
     }
     // A selection can unhide this frame and ask it to focus a row in the same turn.
     if (stateChanges.takeRecords().length) state();

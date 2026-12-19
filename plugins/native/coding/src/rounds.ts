@@ -20,6 +20,8 @@ export interface CodingRound {
     readonly opening?: MaterialText;
     readonly reask?: ReaskRef;
     readonly rerun_check?: true;
+    /** The round went on from where this earlier round of its session stopped (`resume: "from-stop"`); a repeat does the same. */
+    readonly resume_from?: string;
     readonly images?: readonly AgentImageMaterial[];
     /** One-time composer picks that would otherwise disappear when only the session's picks are sent. */
     readonly required_materials?: readonly string[];
@@ -40,10 +42,10 @@ export interface CodingRound {
 }
 
 /** Use the same completed activity for the report card and the subsequent check. */
-export const completedCommand = (item: { readonly name: string; readonly state: string }) =>
-  item.state === "completed" && (item.name === "run-command" || item.name === "start-command");
+export const completedCommand = (item: { readonly activity_kind?: AgentToolActivity["activity_kind"]; readonly state: string }) =>
+  item.state === "completed" && item.activity_kind === "command";
 
-type CheckActivity = Pick<AgentToolActivity, "name" | "call_id" | "target" | "command_end"> & { readonly state: string };
+type CheckActivity = Pick<AgentToolActivity, "name" | "activity_kind" | "call_id" | "target" | "command_end"> & { readonly state: string };
 
 /** A successful receipt can be stale even if it can no longer be identified for a rerun.
  * Never substitute a later unknown or failed command, or fall back to an older successful one. */

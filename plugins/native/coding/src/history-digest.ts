@@ -1,7 +1,6 @@
 import { joinMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentDraftTextResult, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { HISTORY_DIGEST_MARKER, HISTORY_DIGEST_TASK_HEAD } from "./continuation.js";
 import { personalSupplement, roundTaskText, type CodingRunView } from "./rounds.js";
 import { planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingRefusalText } from "./words.js";
@@ -24,9 +23,14 @@ import { activeLeafSteps } from "./active-steps.js";
  * round and input it came from, so neither the summary nor the record-based digest can drop one (spec ai-input-receipts §20).
  */
 
-export { HISTORY_DIGEST_MARKER } from "./continuation.js";
-/** Past this share of the window, replaying the session leaves a round too little room for its own work. */
-export const HISTORY_DIGEST_RATIO = 0.6;
+/**
+ * A round that started from the digest of earlier rounds carries it ahead of its own request. These headings are for
+ * the model to read; what each part is, Coding keeps in the round's record (rounds.ts), never by finding them again.
+ */
+export const HISTORY_DIGEST_MARKER = "【前面的对话摘要】";
+const HISTORY_DIGEST_TASK_HEAD = "\n\n【本轮任务】\n";
+/** Past this share of the window, replaying the session leaves a round too little room for its own work (decisions 70 and 84: 75–80%). */
+export const HISTORY_DIGEST_RATIO = 0.8;
 const LIMIT = 24_000;
 /** Size budget for the selected history that the summary is written from. */
 const MATERIAL_LIMIT = 58_000;
@@ -67,10 +71,10 @@ export function earlierWordsMaterial(runs: readonly CodingRunView[]): AgentTextM
 }
 
 const changedFiles = (run: AgentRunView) =>
-  [...new Set(run.activity.filter(item => ["edit", "write"].includes(item.name) && item.state === "completed" && item.target).map(item => item.target!))];
+  [...new Set(run.activity.filter(item => item.activity_kind === "file-change" && item.state === "completed" && item.target).map(item => item.target!))];
 
 function commandReceiptEnd(item: AgentRunView["activity"][number]): "ok" | "failed" | "unknown" | null {
-  if (!["run-command", "start-command"].includes(item.name)) return null;
+  if (item.activity_kind !== "command") return null;
   if (item.state === "failed") return "failed";
   if (item.state !== "completed") return "unknown";
   if (typeof item.command_end === "number") return item.command_end === 0 ? "ok" : "failed";
@@ -88,7 +92,7 @@ function roundVerificationFacts(run: AgentRunView): {
   let lastPassIndex = -1;
   let lastEditIndex = -1;
   run.activity.forEach((item, idx) => {
-    if (["edit", "write"].includes(item.name) && item.state === "completed") lastEditIndex = idx;
+    if (item.activity_kind === "file-change" && item.state === "completed") lastEditIndex = idx;
     const end = commandReceiptEnd(item);
     if (end === "ok") lastPassIndex = idx;
     else if (end === "failed") failedCommands.push(clip(item.target || item.name, 140));
@@ -260,8 +264,6 @@ export async function writeHistoryDigest(runs: readonly CodingRunView[], task: M
 export function nextHistoryMode(latest: AgentRunView | undefined, requested: boolean): { history: "session" | "digest"; reason?: string } {
   if (!latest) return { history: "session" };
   if (requested) return { history: "digest", reason: "你要求整理上下文" };
-  // The verbatim history only grows, so once a round needed the digest, replaying it can never fit again.
-  if (latest.frozen.history === "digest") return { history: "digest", reason: "前面的对话已经整理过" };
   // Replaying the same history would ask for the same compaction again; the digest does not need one.
   if (latest.phase === "failed" && latest.stop_category === "compaction-failed") return { history: "digest", reason: "上一轮整理上下文失败" };
   const window = latest.frozen.model_context?.window_tokens, used = latest.usage.context?.tokens;

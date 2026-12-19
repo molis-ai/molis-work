@@ -46,7 +46,7 @@ export function fakeKnowledgeReader(actions: ReturnType<typeof pluginActions>, r
   actions.registry.registerProvider({ provider: { provider_id: KNOWLEDGE_PROVIDER_ID, title: "项目资料", kind: "system" }, definitions: [knowledgeActions.read],
     handlers: [{ ...knowledgeActions.read, handle: (_caller, input) => {
       const asked = input as KnowledgeReadRequest, subject = typeof asked.subject === "string" ? null : asked.subject, piece = subject ? read(subject) : null;
-      if (!subject || !piece) throw new ActionError("knowledge.unreadable", "这份资料现在读不到");
+      if (!subject || !piece) throw new ActionError("knowledge.unreadable", "Material is unreadable", { text_key: "workbench.knowledge.error.unreadable" });
       const text = piece.text.slice(0, asked.max_chars ?? 6_000);
       return { subject, ref: null, revision: piece.revision, title: piece.title, layer: "original", text, start: 0, end: text.length, start_line: 1, end_line: 1, total_lines: 1,
         remaining: piece.text.length - text.length, owner_truncated: false, round_chars_left: null } satisfies KnowledgeReadResponse;

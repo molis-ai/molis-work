@@ -8,7 +8,7 @@ The contract is defined in `@molis-ai/molis-work-contracts/platform/permissions`
 
 ### The single ruling order (`check(request)`, synchronous; it may read the database on the first call and after the index is invalidated)
 
-0. **Hard security floors (`C-02..C-07`, and `C-11` cross-account or cross-space use that was not ticked)** -> refuse.
+0. **Hard safety floors (`C-02..C-07`, and `C-11` cross-account or cross-space use that was not ticked)** -> refuse.
 1. **The person's manual revoke or explicit refusal, a disabled plugin (`C-09`), or a write to a read-only folder** -> refuse. Past that, the person's direct operation (`isDirectHuman`) is allowed (except an unconfirmed irreversible `C-08` operation).
 2. **A stored long-lived grant (`permanent`) or action-as-grant (`action_as_grant`)** -> allow.
 3. **Same-scope cross-action default allow (`scope_default`)**: inside the same enabled partition, `read` / `local_write` is allowed by default among plugins, tools, Skills and connected MCP.

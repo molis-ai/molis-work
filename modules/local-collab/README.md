@@ -52,7 +52,7 @@ By default it binds only the numeric loopback. A real phone must use an explicit
 node dist/cli/main.js server serve --state /absolute/server-state --config /absolute/projects.json --host-home /absolute/molis-home --hostname LAN_ADDRESS --port PORT --origin https://LAN_ADDRESS:PORT --cert /absolute/cert.pem --key /absolute/key.pem
 ```
 
-The certificate must be trusted by the device, and the tool does not bypass certificate warnings. No service was bought, nothing was deployed publicly and no private account was connected. This round's browser and narrow-screen checks are not a real phone acceptance.
+The certificate must be trusted by the device, and the tool does not bypass certificate warnings. No service was bought, nothing was deployed publicly and no private account was connected. This turn's browser and narrow-screen checks are not a real phone acceptance.
 
 ## Embedding in an existing desktop
 

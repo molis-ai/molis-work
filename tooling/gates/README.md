@@ -1,6 +1,6 @@
 # Guardrails and their data (tooling/gates)
 
-Status: current. Since `113-2` (decision 70) only checks that hold a `C-01..C-12` security floor or prevent real, irreversible
+Status: current. Since `113-2` (decision 70) only checks that hold a `C-01..C-12` safety floor or prevent real, irreversible
 damage may block a merge, plus the absolute syntax-tree lint rules of decision 89 ("Static checks"). Every one of them passes or fails on the working tree alone: there is no number that "may only go
 down", no comparison with the merge-base, no baseline to update and no `--base`, `--update` or `--report` option. Quality rules
 (length, counts, lint style, document shape, public API shape, page weight) live in the development requirements

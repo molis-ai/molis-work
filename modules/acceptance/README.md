@@ -16,7 +16,7 @@ Every validly submitted report is kept and shown to the person according to thes
 
 ## A typical call
 
-When the assistant hands a task to background execution, it attaches the item-by-item requirements through `acceptance.requirements.set` (items that need the person's acceptance can be marked). When the task comes back as version 3, `acceptance.deliveries.record` records the delivered version and the source round. Then `acceptance.reports.submit` records, as they are, each requirement's check report, the checks that were run and the evidence references.
+When the assistant hands a task to background execution, it attaches the item-by-item requirements through `acceptance.requirements.set` (items that need the person's acceptance can be marked). When the task comes back as version 3, `acceptance.deliveries.record` records the delivered version and the source turn. Then `acceptance.reports.submit` records, as they are, each requirement's check report, the checks that were run and the evidence references.
 
 The person accepts or returns each item in the requirements column (a reason may be added). The page hands this choice, together with the requirement version and delivery version it showed, to `acceptance.decide`. If any item changed after it was shown, the whole decision does not take effect. When rework comes back as version 4 and marks the items that changed, untouched items keep their earlier checks and acceptance, and changed items go back to “to check, undecided”.
 
@@ -32,7 +32,7 @@ The person accepts or returns each item in the requirements column (a reason may
 | --- | --- |
 | [src/schema.ts](src/schema.ts) | The five platform acceptance tables in the project database: object, requirement version, delivery, report, decision (business tables are append-only) |
 | [src/store.ts](src/store.ts) | The append and read implementation (not exported); records are deleted together with the project database |
-| [src/state.ts](src/state.ts) | `acceptanceView`: computes the state of each requirement, the report facts of each round and the progress from the records (a pure function) |
+| [src/state.ts](src/state.ts) | `acceptanceView`: computes the state of each requirement, the report facts of each turn and the progress from the records (a pure function) |
 | [src/service.ts](src/service.ts) | Operation rules and evidence fact records. The caller identity is injected by the Host (`AcceptanceCaller`); `openAcceptance` is the public entry |
 | [src/replica.ts](src/replica.ts) | Cross-device sync: syncs by object key; requirements and deliveries only move forward (a fork is a conflict the person resolves); reports and decisions take the union |
 
@@ -50,7 +50,7 @@ node scripts/run-tests.mjs tests/acceptance-requirements.test.ts tests/security-
 
 ## Development requirements
 
-- Owns: an object's requirements and their versions, delivery versions and the scope of changes, objective fact records of check reports (who reported, what was run, the result and evidence references), the person's own acceptance and return, the records of each round, and computing the view state from the records.
+- Owns: an object's requirements and their versions, delivery versions and the scope of changes, objective fact records of check reports (who reported, what was run, the result and evidence references), the person's own acceptance and return, the records of each turn, and computing the view state from the records.
 - Does not own: the business object itself (owned by the matching plugin), the evidence body (Artifacts library versions and Agent Host command receipts are stored only as references and read from their original owner with the caller's permissions), UI display (owned by the workbench), action registration and grants (owned by Host assembly).
 - Public entry: `@molis-ai/molis-work-module-acceptance` (`src/index.ts`, exported through `dist`); contract `@molis-ai/molis-work-contracts/modules/acceptance`; the review shape reuses the shared contract `platform/reviews`.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-storage`, `@molis-ai/molis-work-sync-journal`. It does not depend on Goals, the assistant or any plugin package.

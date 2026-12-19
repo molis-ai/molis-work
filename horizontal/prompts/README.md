@@ -10,14 +10,14 @@ A plugin's action handler calls `services.model.complete({ prompt_id, data })`. 
 
 Drafts and the model service both get the declaration of the calling instance from the Host. Different installs of the same plugin, or old and new contents running at the same time, each use their own default body and share the person's override of that prompt. Save, import and two-way sync all use `isPromptEditBody` to refuse an empty or all-whitespace body; a valid body is saved exactly as given.
 
-An Agent round goes through `inForce`. A role is made of several `kind: "agent"` prompts in layers; each takes its currently effective body and freezes it into the record of that round. A plain read, a cancel before dispatch, or a refused grant records no use. Once the call has been sent, one use is recorded even if the model then fails. A team model call records only after the answer returns and the member still has the right to receive it.
+An Agent turn goes through `inForce`. A role is made of several `kind: "agent"` prompts in layers; each takes its currently effective body and freezes it into the record of that turn. A plain read, a cancel before dispatch, or a refused grant records no use. Once the call has been sent, one use is recorded even if the model then fails. A team model call records only after the answer returns and the member still has the right to receive it.
 
 ## Where to read the code
 
 | File | Purpose |
 | --- | --- |
 | [src/register.ts](src/register.ts) | `PromptRegister`: registration, what the settings page reads, save and restore the default, getting the effective body, the two text paths of a direct call, usage |
-| [src/project-guidance.ts](src/project-guidance.ts) | The project guidance shell `PROJECT_GUIDANCE` and the only render function `projectGuidancePrompt`: the project layer of every round and the `runtime_prompt_prefix` for external MCP both use it; the entries themselves belong to the project |
+| [src/project-guidance.ts](src/project-guidance.ts) | The project guidance shell `PROJECT_GUIDANCE` and the only render function `projectGuidancePrompt`: the project layer of every turn and the `runtime_prompt_prefix` for external MCP both use it; the entries themselves belong to the project |
 | [src/text.ts](src/text.ts) | The body hash, `composePrompt` (joins several pieces whole), `fillPrompt` (fills values the program computed), and the one reply-language sentence |
 | [src/own-texts.ts](src/own-texts.ts) | `openOwnPromptTexts`: bodies the person wrote (role instructions). The Host hands it to the Module that owns the record, and it reads and writes in the same transaction as the record |
 | [src/schema.ts](src/schema.ts) | The tables in `home/home.db`: `prompt_edits`, `prompt_edit_history`, `prompt_calls`, `prompt_own_texts` |

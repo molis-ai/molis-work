@@ -1,6 +1,6 @@
 import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_RUNTIME, AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
-import { hasStoredPackage } from "./installed-release.js";
+import { hasPackage } from "./installed-release.js";
 import { gatherKit, type KitClient } from "@molis-ai/molis-work-service-kit";
 import { bindActionHandler, type ActionCallContext, type ActionProviderRegistration, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineKitReportAction, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
@@ -128,7 +128,7 @@ export const pluginsKitReport = defineKitReportAction("plugins.kit.report", "插
 
 /**
  * One header per installation the call reaches, from its install record: enabled or disabled, and those taken off with their data
- * kept. Its content package can be exported when it is one the Host keeps as installed (a package with only declarations).
+ * kept. Its package can be exported when it is a content package (only declarations), the same rule for every plugin (129-6 ⑤a).
  */
 export async function pluginKitHeaders(home: string, source: ProjectPluginHost, caller: ActionCallContext, systemSkillsDirectory?: string): Promise<KitReport> {
   const { reference, installations } = await scopeInstallations(source, caller);
@@ -136,7 +136,7 @@ export async function pluginKitHeaders(home: string, source: ProjectPluginHost, 
     const { record, manifest } = row, { name, summary } = kitPluginWords(row, caller.locale);
     return { source: kitPluginSource(record, manifest, name), description: summary ?? "",
       status: row.kitEnabled ? "enabled" as const : "disabled" as const,
-      ...(hasStoredPackage(record) && manifest && declaresOnly(manifest) ? { exportable: true as const } : {}) };
+      ...(hasPackage(record) && manifest && declaresOnly(manifest) ? { exportable: true as const } : {}) };
   });
   const store = new PluginPackageStore(home);
   const gone = (await keptUninstalled(source, reference)).filter(record => !live.some(pack => pack.source.install_id === record.install_id))

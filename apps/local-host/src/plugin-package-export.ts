@@ -2,7 +2,6 @@ import { bindActionHandler, type ActionCallContext, type ActionDefinition, type 
 import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
 import { PLUGIN_INSTALL_READ } from "./plugin-install-actions.js";
-import { hasStoredPackage } from "./installed-release.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { scopeInstallations } from "./scope-installations.js";
@@ -17,7 +16,7 @@ const exportInput = { type: "object", properties: { install_id: text }, required
 export const pluginPackageExport: ActionDefinition<InferActionInput<typeof exportInput>, PluginPackageExport> = {
   capability_id: "plugins.package.export", operation: "query",
   action: { audiences: ["user"], subject_kinds: [], scope: "project", kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
-    title: "导出插件的内容包", description: "把一个装着的内容包（只有声明、不带运行代码）原样交出：安装时本人确认并留存的那份包文本。随宿主构建的内置插件、带运行代码的插件包和读不到或内容不符的包导不出。只给本人。",
+    title: "导出插件的内容包", description: "把一个装着的内容包（只有声明、不带运行代码）原样交出：安装时本人确认并留存的那份包文本。带运行代码的插件包和读不到或内容不符的包导不出。只给本人。",
     input_schema: exportInput,
     output_schema: { type: "object", required: ["plugin_id", "filename", "media_type", "content"], properties: {
       plugin_id: text, filename: text, media_type: { const: "application/json" }, content: { type: "string" } } } },
@@ -29,7 +28,7 @@ export async function exportPluginPackage(home: string, source: ProjectPluginHos
   const install = installations.find(row => row.record.install_id === installId);
   if (!install) throw pluginErrors.export_unavailable("Plugin installation not found", { key: "workbench.installed-plugin.not-found" }, { reason: "package_missing" });
   const { record, manifest } = install;
-  if (!hasStoredPackage(record)) throw pluginErrors.export_unavailable("Built-in plugin has no exportable package", { key: "workbench.plugin-package.error.built-in" }, { reason: "host_build" });
+  // The same answer for every plugin (129-6 ⑤a): a code package, preinstalled or installed by the person, is not exported; neither is a platform part.
   if (!manifest || !declaresOnly(manifest)) throw pluginErrors.export_unavailable("Export requires a content-only package", { key: "workbench.plugin-package.error.content-only" }, { reason: "not_content_package" });
   let content: string;
   try { content = new PluginPackageStore(home).keptText(record.plugin_id, record.package_digest); }

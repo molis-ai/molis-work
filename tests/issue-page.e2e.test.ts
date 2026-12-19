@@ -123,6 +123,8 @@ test("91B-2 Issues: a screenshot leaves in place, a capture held for a text mode
   }));
   await main.evaluate("document.querySelector('[data-issue-composer]').requestSubmit()");
   await main.waitFor("document.querySelector('[data-issue-list] [data-state=held]')", 20_000);
+  assert.deepEqual(await main.evaluate(`JSON.parse(localStorage.getItem("molis:issue-unsent") || "[]").map(item =>
+    Object.keys(item.page ?? {}).filter(key => !["url", "title"].includes(key)))`), [[]], "the held draft stores no package loading addresses");
   assert.deepEqual(await main.evaluate(`(() => {
     const probe = document.createElement('i'); probe.style.color = 'var(--amber)'; document.body.append(probe);
     const amber = getComputedStyle(probe).color; probe.remove();

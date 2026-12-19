@@ -37,3 +37,13 @@ test("CUI-16: only the empty self-update covered by the host opening is redundan
   assert.deepEqual(spokenTurns(turns, {}, envelope.text), originals);
   assert.deepEqual(turns, originals);
 });
+
+// Decision 97: a recovered round and held-back history are Host notices with facts; the Assistant words them when it draws the turn,
+// so it keeps them, while the repeat and reminder notices it does not word yet stay out.
+test("the Assistant keeps the Host's recovery and held-back history notices, and still leaves out notices it does not word", () => {
+  const recovered: AgentTurnView = { ...turn("notice", ""), notice: "recovered", recovered: { operations: [{ summary: "edit a.ts", outcome: "unknown" }] } };
+  const history: AgentTurnView = { ...turn("notice", ""), notice: "history-omitted", history: { omitted: 2 } };
+  const repeat: AgentTurnView = { ...turn("notice", ""), notice: "repeat", repeat: { kind: "repeated-calls", count: 3 } };
+  const opening = turn("user", "task");
+  assert.deepEqual(spokenTurns([opening, recovered, repeat, history], {}, opening.text), [opening, recovered, history]);
+});

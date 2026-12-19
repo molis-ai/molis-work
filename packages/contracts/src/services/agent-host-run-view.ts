@@ -37,9 +37,36 @@ export type AgentTurnKind = "user" | "assistant" | "system" | "notice";
 export const AGENT_PEER_NOTICES = ["peer-update", "subagent-input", "task-unavailable"] as const;
 export type AgentPeerNotice = typeof AGENT_PEER_NOTICES[number];
 /** The platform's own notices (62-4B-1f), each with its structured facts on the turn; a page that does not word them yet leaves them out. */
-export type AgentPlatformNotice = "repeat" | "execution-reminder";
+export type AgentPlatformNotice = "repeat" | "execution-reminder" | AgentHostNotice;
 export const isAgentPeerNotice = (notice: AgentPeerNotice | AgentPlatformNotice | undefined): notice is AgentPeerNotice =>
   (AGENT_PEER_NOTICES as readonly string[]).includes(notice ?? "");
+
+/** What the Host itself tells the person about a round it closed after an interruption, or about history it held back: every page words these. */
+export const AGENT_HOST_NOTICES = ["recovered", "history-omitted"] as const;
+export type AgentHostNotice = typeof AGENT_HOST_NOTICES[number];
+export const isAgentHostNotice = (notice: AgentPeerNotice | AgentPlatformNotice | undefined): notice is AgentHostNotice =>
+  (AGENT_HOST_NOTICES as readonly string[]).includes(notice ?? "");
+
+export type AgentRecoveredOperationOutcome = "completed" | "failed" | "not-dispatched" | "unknown";
+
+const RECOVERED_OPERATION_KEYS = {
+  completed: "common.agent.recovered.operation.completed",
+  failed: "common.agent.recovered.operation.failed",
+  "not-dispatched": "common.agent.recovered.operation.not-dispatched",
+  unknown: "common.agent.recovered.operation.unknown",
+} as const satisfies Record<AgentRecoveredOperationOutcome, string>;
+
+/**
+ * A Host notice in words (decision 97), read with the page's own reader of platform words; undefined for any other turn. A recovered
+ * round says it ended, then one line per operation the runtime settled, its own summary in a slot; held-back history says how many parts.
+ */
+export function agentHostNoticeText(turn: Pick<AgentTurnView, "notice" | "recovered" | "history">,
+  read: (key: string, args?: Record<string, string | number>) => string): string | undefined {
+  if (turn.notice === "recovered") return [read("common.agent.recovered.notice"),
+    ...(turn.recovered?.operations ?? []).map(operation => read(RECOVERED_OPERATION_KEYS[operation.outcome], { summary: operation.summary }))].join("\n");
+  if (turn.notice === "history-omitted") return read("common.agent.history.omitted", { count: turn.history?.omitted ?? 0 });
+  return undefined;
+}
 
 export interface AgentTurnView {
   turn_id: string;
@@ -48,13 +75,18 @@ export interface AgentTurnView {
   /**
    * Localized presentation for an empty notice only; never authorship, authority or a model instruction. `repeat`: the runtime noted
    * that the round keeps repeating itself (`repeat`); `execution-reminder`: the platform reminded the round of something it did
-   * (`reminder`, 62-4B-1f).
+   * (`reminder`, 62-4B-1f); `recovered` and `history-omitted`: the Host's own notices (`recovered`, `history`), worded through
+   * `agentHostNoticeText`.
    */
   notice?: AgentPeerNotice | AgentPlatformNotice;
   /** With `notice: "repeat"`: what repeated and how many times in a row, as the runtime counted it. No tool name or arguments. */
   repeat?: { kind: "repeated-errors" | "repeated-calls" | "repeated-text"; count: number };
   /** With `notice: "execution-reminder"`: which reminder and the Host's facts it was given on; its English wording is not repeated here. */
   reminder?: import("./agent-execution-reminders.js").AgentExecutionReminderFacts;
+  /** With `notice: "recovered"`: the operations the runtime settled when it closed the interrupted round, each with its own summary. */
+  recovered?: { operations: ReadonlyArray<{ summary: string; outcome: AgentRecoveredOperationOutcome }> };
+  /** With `notice: "history-omitted"`: how many parts of the earlier background could not be traced to their source and were not sent. */
+  history?: { omitted: number };
   /** An empty update from the recipient session itself, verified against the original envelope. */
   self_update?: true;
   /** This notice is a verified report for a subagent activity in this run. Its text is the original report. */

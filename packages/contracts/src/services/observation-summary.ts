@@ -1,6 +1,7 @@
 import type { ActionDefinition } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-input.js";
 import { objectSchema } from "../platform/object-schema.js";
+import type { ModelPrice } from "../modules/model-providers.js";
 import type { ObservationCoverageState, ObservationOutcome, ObservationQueryInput, ObservationRecordingState, ObservationService } from "./observation.js";
 import { OBSERVATION_QUERY_FIELDS, OBSERVATION_USES, observationToken as token } from "./observation-types.js";
 
@@ -99,6 +100,17 @@ export interface ObservationActionSummary {
 }
 
 /**
+ * How a model is billed as the person's model settings say now (75-A): at their `price`, `local` on this machine and reached with no key
+ * (free), `unpriced` when they set no price, `unknown` when no model in the settings answers to the request's protocol and name, or several
+ * answer differently. The Host answers it from the one price table (`ObservationEnvironment.modelBilling`); the summary never guesses one.
+ */
+export type ObservationModelBilling =
+  | { readonly kind: "priced"; readonly price: ModelPrice }
+  | { readonly kind: "local" }
+  | { readonly kind: "unpriced" }
+  | { readonly kind: "unknown" };
+
+/**
  * Requests actually sent to a model, one per request handle: a request seen by the Host and its usage receipt are the same request, and a
  * receipt reported twice is one. `prompt` is the whole prompt whichever way the provider counts its cache.
  */
@@ -118,7 +130,17 @@ export interface ObservationModelSummary {
     readonly cache_read: ObservationKnownSum;
     readonly cache_write: ObservationKnownSum;
   };
-  readonly cost: { readonly by_currency: readonly { readonly currency: string; readonly amount: number; readonly requests: number; readonly estimated: number }[]; readonly unknown: number };
+  /**
+   * What the requests cost: the provider's own amount, else the Runtime's estimate at the person's price when it was sent. `local` requests
+   * went to a model on this machine and cost nothing; `unknown` is every other request with no amount.
+   */
+  readonly cost: { readonly by_currency: readonly { readonly currency: string; readonly amount: number; readonly requests: number; readonly estimated: number }[]; readonly unknown: number; readonly local: number };
+  /**
+   * What the prompt cache saved, at each model's price in the settings now: cache reads at the input price less the cache-read price, less
+   * what cache writes cost above the input price (75-A). Only tokens a provider reported or the Runtime estimated count. `unpriced` is the
+   * requests that read or wrote the cache on a model with no single price, so their saving is not known.
+   */
+  readonly cache_saving: { readonly by_currency: readonly { readonly currency: string; readonly amount: number; readonly requests: number }[]; readonly unpriced: number };
   readonly duration_ms: ObservationKnownSum;
   readonly ttft_ms: ObservationKnownSum;
 }

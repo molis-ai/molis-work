@@ -38,6 +38,11 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   boardPermission: import("./prologue-conversation-board.js").BoardPermission;
   /** SDK configuration is fixed when the Home starts its runtime. */
   budgets?: AssistantBudgets;
+  /**
+   * The Host's one price lookup (75-A, decision 99 ⑥, M-05), read for each request whose provider sent no cost, by the request's protocol,
+   * model and origin. Absent, or no price for that model: only a provider's own cost is kept, never a guess.
+   */
+  modelPrice?(target: { readonly protocol: string; readonly model: string; readonly origin: string }): import("@molis-ai/molis-work-contracts/modules/model-providers").ModelPrice | undefined;
   /** Reads the personal model-stream idle setting when a round starts. */
   modelIdleMinutes?(): number | undefined;
   /**

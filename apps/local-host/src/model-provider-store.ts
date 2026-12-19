@@ -18,6 +18,7 @@ import {
   inspectPromptCacheChoice,
   inspectThinkingChoice,
   isCompactAtPercent,
+  isModelPrice,
   isModelThinkingMode,
   providerHealth,
 } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -220,6 +221,10 @@ export class ModelProviderStore {
       || (model.compact_at_percent !== undefined && !isCompactAtPercent(model.compact_at_percent)))
       || new Set(input.models.map((model) => model.model_id)).size !== input.models.length)) {
       throw modelProviderErrors.invalid("Invalid model name, limits or compaction threshold", { key: "workbench.model-provider-setup.error.model-fields", args: { minimum: COMPACT_AT_PERCENT.minimum, maximum: COMPACT_AT_PERCENT.maximum } });
+    }
+    // 75-A: a price is kept only whole, so the estimate never reads a half-filled one as free or as another currency.
+    if (input.models?.some(model => model.price !== undefined && !isModelPrice(model.price))) {
+      throw modelProviderErrors.invalid("Invalid model price", { key: "workbench.model-provider-setup.error.model-price" });
     }
     const at = this.#now().toISOString();
     const existing = this.get(input.provider_id);

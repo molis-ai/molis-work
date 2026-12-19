@@ -7,8 +7,17 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { AgentReviewQueue, PrologueApprovalBridge, ReviewDecisionStore, commandPermission, reviewDecisionKey, reviewProposalVersion, surfacePermission, type ReviewDecisionStorage } from "@molis-ai/molis-work-service-agent-host";
-import { prologueEffects, type NodeHost } from "@molis-ai/molis-work-service-agent-host/testing";
+import { AgentReviewQueue, reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
+import {
+  PrologueApprovalBridge,
+  ReviewDecisionStore,
+  commandPermission,
+  reviewDecisionKey,
+  surfacePermission,
+  type ReviewDecisionStorage,
+  prologueEffects,
+  type NodeHost,
+} from "@molis-ai/molis-work-service-agent-host/testing";
 import { createPrologueReviewDecisions } from "../horizontal/agent-host/dist/adapters/prologue-review-decisions.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentReviewRequest, ReviewDecisionRecord } from "@molis-ai/molis-work-contracts/services/agent-host";

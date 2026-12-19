@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createCodeIntelligence, languageServersFrom, registerWriteChecks, writeCheckKey } from "@molis-ai/molis-work-service-agent-host";
+import { createCodeIntelligence, languageServersFrom, registerWriteChecks, writeCheckKey } from "@molis-ai/molis-work-service-agent-host/testing";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { checkProposedWrite } from "../horizontal/agent-host/dist/code-intelligence/write-check.js";
 import { CheckCauseError } from "../horizontal/agent-host/dist/code-intelligence/check-cause.js";

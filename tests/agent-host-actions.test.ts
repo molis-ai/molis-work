@@ -12,7 +12,8 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { agentHostCapabilities as agent, type AgentBackgroundTask, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions as collaboration } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { createPrologueNodeAdapter, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { CALLERS_WRITE, callerPlugin, startPlugin, withReaderRole } from "./fixtures/plugin-callers.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";

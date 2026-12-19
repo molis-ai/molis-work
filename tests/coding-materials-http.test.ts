@@ -12,7 +12,7 @@ import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlu
 import { AGENT_PICK_HEAD_CHARS, agentHostCapabilities as agent, type AgentStartRequest, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { KnowledgeReadRequest, KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { checkPickedMaterials, withPickedMaterials } from "@molis-ai/molis-work-service-agent-host";
+import { checkPickedMaterials, withPickedMaterials } from "@molis-ai/molis-work-service-agent-host/testing";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { codingRunSummary } from "@molis-ai/molis-work-plugin-coding";

@@ -3,7 +3,8 @@ import { declaredPrompts } from "./fixtures/agent-prompts.js";
 // `agent.collaboration.revise` (v1, v2 since receipts 3d-3 added `origin`), in place of the typed `agent.run.step-board.amend.v1`.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AgentHost, emptyCapabilityMatrix, registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";

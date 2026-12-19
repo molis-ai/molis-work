@@ -25,7 +25,8 @@ import type {
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const BOARD = "board-agent";
@@ -500,7 +501,7 @@ test("ARCV-05: terminal phases are final, while a round needing reconciliation h
 
 test("the Prologue adapter runs a read-only role and refuses a writing one", async () => {
   const { PrologueAgentAdapter } =
-    await import("@molis-ai/molis-work-service-agent-host");
+    await import("@molis-ai/molis-work-service-agent-host/testing");
 
   const rig = prologueRig();
   const adapter = new PrologueAgentAdapter({
@@ -584,7 +585,7 @@ test("the Prologue adapter runs a read-only role and refuses a writing one", asy
 });
 
 test("the control surface owns the run state, not the event stream", async () => {
-  const { PrologueAgentAdapter } = await import("@molis-ai/molis-work-service-agent-host");
+  const { PrologueAgentAdapter } = await import("@molis-ai/molis-work-service-agent-host/testing");
   const rig = prologueRig();
   const adapter = new PrologueAgentAdapter({
     runtime: rig.runtime,
@@ -634,7 +635,7 @@ test("the control surface owns the run state, not the event stream", async () =>
 });
 
 test("an unconfigured model is reported as needing setup, not as a failure", async () => {
-  const { PrologueAgentAdapter } = await import("@molis-ai/molis-work-service-agent-host");
+  const { PrologueAgentAdapter } = await import("@molis-ai/molis-work-service-agent-host/testing");
   const adapter = new PrologueAgentAdapter({
     runtime: { sessions: { create: async () => ({ ref: { id: "s" } }) }, startAgentRun: async () => { throw new Error("unused"); }, shutdown: async () => ({}) },
     modelConfiguration: async () => null,
@@ -646,8 +647,8 @@ test("an unconfigured model is reported as needing setup, not as a failure", asy
 });
 
 test("the Host offers read-only roles and refuses unsupported writing roles", async () => {
-  const { AgentHost: Host, PrologueAgentAdapter } =
-    await import("@molis-ai/molis-work-service-agent-host");
+  const { AgentHost: Host } = await import("@molis-ai/molis-work-service-agent-host");
+  const { PrologueAgentAdapter } = await import("@molis-ai/molis-work-service-agent-host/testing");
   const host = new Host({ permissions: testPermissionService() });
   host.register(new PrologueAgentAdapter({
     runtime: { sessions: { create: async () => ({ ref: { id: "s" } }) }, startAgentRun: async () => { throw new Error("unused"); }, shutdown: async () => ({}) },

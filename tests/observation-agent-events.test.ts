@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { observeRun, RUN_EVENT_RECORDING, type RecordedRunEvent, type RunObservationStart } from "@molis-ai/molis-work-service-agent-host";
+import { observeRun, RUN_EVENT_RECORDING, type RecordedRunEvent, type RunObservationStart } from "@molis-ai/molis-work-service-agent-host/testing";
 import type { ModelEvent } from "../horizontal/agent-host/node_modules/@prologue/sdk/dist/index.js";
 import { agentActionToolName } from "../horizontal/agent-host/dist/adapters/prologue-action-tools.js";
 import type { AgentRoundSkill, AgentRunRef, AgentRunView, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";

@@ -13,7 +13,7 @@ import { observationActions, type ObservationQueryOutput } from "@molis-ai/molis
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
-import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { openTestHome } from "./fixtures/test-home.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";

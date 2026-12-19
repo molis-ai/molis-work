@@ -13,7 +13,7 @@ import type { CharacterContent } from "@molis-ai/molis-work-contracts/modules/ch
 import type { PtySpawnRequest } from "@molis-ai/molis-work-contracts/services/runtime-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentHostCapabilities, type AgentRuntimeAdapter, type AgentSessionOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { callerPlugin, startPlugin, withReaderRole } from "./fixtures/plugin-callers.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";

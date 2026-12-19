@@ -1,7 +1,8 @@
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AgentHost, emptyCapabilityMatrix, registerAgentHostCapabilities, runViewVersion } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix, runViewVersion } from "@molis-ai/molis-work-service-agent-host/testing";
 import { agentHostCapabilities, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 

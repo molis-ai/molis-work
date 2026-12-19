@@ -9,7 +9,7 @@ import {
   type CodingSessionEntry,
 } from "@molis-ai/molis-work-plugin-coding";
 import { type CodingUiPrimitives } from "../plugins/native/coding/dist/page/session-rows.js";
-import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 
 const renderCodingDirectory: typeof drawCodingDirectory = (...args) => withPageText("zh", ["coding"], () => drawCodingDirectory(...args));
 const renderCodingWorkbench: typeof drawCodingWorkbench = (...args) => withPageText("zh", ["coding"], () => drawCodingWorkbench(...args));

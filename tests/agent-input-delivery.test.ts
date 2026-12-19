@@ -2,7 +2,14 @@
 import { declaredPrompts, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AgentHost, PrologueAgentAdapter, emptyCapabilityMatrix, registerAgentHostCapabilities, runViewVersion, type PrologueEvent, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
+import {
+  PrologueAgentAdapter,
+  emptyCapabilityMatrix,
+  runViewVersion,
+  type PrologueEvent,
+  type PrologueRuntimePort,
+} from "@molis-ai/molis-work-service-agent-host/testing";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";

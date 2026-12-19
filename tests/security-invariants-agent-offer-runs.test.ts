@@ -4,7 +4,8 @@ import { declaredPrompts } from "./fixtures/agent-prompts.js";
 // asserts the refusal itself and that nothing ran (specs/ai-interaction-experience D25, D27).
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AgentHost, actionDigest, emptyCapabilityMatrix, registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
+import { actionDigest, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { ActionError, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentOfferActions, type AgentRunOffer, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { testPermissionService } from "./fixtures/test-permissions.js";

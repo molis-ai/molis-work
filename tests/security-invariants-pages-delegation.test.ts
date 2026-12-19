@@ -6,7 +6,7 @@ import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { extractActionDelegation, inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { actionDelegationMatches } from "@molis-ai/molis-work-service-agent-host";
+import { actionDelegationMatches } from "@molis-ai/molis-work-service-agent-host/testing";
 import type { AgentActionDelegationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createPagesActionHandlers, ownPagesStores, pagesActions, pagesManifest, PagesStore, PAGES_DATABASE, PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND, type PagesSql } from "@molis-ai/molis-work-plugin-pages";
 import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";

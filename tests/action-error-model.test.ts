@@ -27,7 +27,8 @@ import {
 import { bindLocalWebActions, changeMcpClientCredential, createPluginPlatform, handleAgentReviewHttp, handleFunctionsHttp, installHostUiText, isRoutedControl, LocalActionGatewayClient, LocalMcpServer, MolisWorkLocalHost, PluginHostExecutor, projectRouteControl, rememberUiLocale, runWithLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
-import { AgentHost, AgentReviewQueue, applyRunEvent, emptyPrologueStreamState, modelFailureReason, reviewField, reviewText } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, modelFailureReason, reviewText } from "@molis-ai/molis-work-service-agent-host";
+import { applyRunEvent, emptyPrologueStreamState, reviewField } from "@molis-ai/molis-work-service-agent-host/testing";
 import {
   actionErrorBody,
   actionErrorFromResponse,

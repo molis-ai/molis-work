@@ -9,7 +9,7 @@ import { SkillCatalog, homeAgentDefinitions, type CatalogSkill } from "@molis-ai
 import type { ActionCallContext, ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILL_AUTHORED_PLUGIN_UUIDS, skillAutoChars, SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { createHash } from "node:crypto";
-import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
+import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host/testing";
 
 // Skill selection (specs/prologue-strategies/skill.md): the AI picks by the task, the catalog keeps the text budget and the person's choices.
 

@@ -3,7 +3,7 @@
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
+import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host/testing";
 
 const steer = (id: string, text: string): PrologueEvent => ({ type: "prompt", role: "user", text, steerId: id });
 const states = (state: ReturnType<typeof emptyPrologueStreamState>) =>

@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  PrologueCredentialBridge,
-  type PrologueCredentialHost,
-} from "@molis-ai/molis-work-service-agent-host";
+import { PrologueCredentialBridge, type PrologueCredentialHost } from "@molis-ai/molis-work-service-agent-host/testing";
 
 /**
  * C6 的最后一跳：Molis Work 的密钥引用换成 Prologue 认识的引用。

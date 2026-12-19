@@ -1,7 +1,8 @@
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AgentHost, RUN_PROMPTS, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, RUN_PROMPTS } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { SUBMIT_RESULT_TOOL, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { STOPPED_ROUND_MATERIAL_PREFIX } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentCommandOutput, AgentFrozenRole, AgentRunRef, AgentRunView, AgentStartRequest, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";

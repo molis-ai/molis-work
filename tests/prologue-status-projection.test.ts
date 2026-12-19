@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyUnknownCommandOutcomes, PrologueAgentAdapter, type PrologueRuntimePort, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
+import {
+  applyUnknownCommandOutcomes,
+  PrologueAgentAdapter,
+  type PrologueRuntimePort,
+  type PrologueEvent,
+} from "@molis-ai/molis-work-service-agent-host/testing";
 import type { AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 const owner = { project_id: "status-board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "status-install", actor_id: "person" };

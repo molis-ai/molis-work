@@ -3,11 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
 
-import {
-  PrologueAgentAdapter,
-  type PrologueEvent,
-  type PrologueRuntimePort,
-} from "@molis-ai/molis-work-service-agent-host";
+import { PrologueAgentAdapter, type PrologueEvent, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host/testing";
 import type { AgentStartRequest, AgentRunRef, AgentRunControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));

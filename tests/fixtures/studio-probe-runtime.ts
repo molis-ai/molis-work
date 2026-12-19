@@ -1,6 +1,7 @@
 import { homePrompts } from "@molis-ai/molis-work-app-local-host";
 import type { AgentRunControl, AgentSessionRef, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AgentHost, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { testPermissionService } from "./test-permissions.js";
 
 /**

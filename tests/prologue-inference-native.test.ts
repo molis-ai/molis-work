@@ -23,12 +23,11 @@ import { hostTextGeneration } from "../apps/local-host/dist/host-complete-text.j
 import { fitKey, modelAutomationFit } from "../apps/local-host/dist/automation-recommender/fit.js";
 import { scanProjectAutomation } from "../apps/local-host/dist/automation-recommender/scan.js";
 import { createPrologueInference } from "../horizontal/agent-host/dist/adapters/prologue-inference.js";
-import { PrologueCredentialBridge } from "@molis-ai/molis-work-service-agent-host";
+import { PrologueCredentialBridge, createNodeRuntime, prologueEffects } from "@molis-ai/molis-work-service-agent-host/testing";
 import { isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { createNodeRuntime, prologueEffects } from "@molis-ai/molis-work-service-agent-host/testing";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const require = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));

@@ -3,7 +3,8 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import type { AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { reviewField, reviewText } from "@molis-ai/molis-work-service-agent-host";
+import { reviewText } from "@molis-ai/molis-work-service-agent-host";
+import { reviewField } from "@molis-ai/molis-work-service-agent-host/testing";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 

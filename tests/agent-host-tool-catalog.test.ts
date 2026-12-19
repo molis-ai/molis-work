@@ -4,7 +4,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { AGENT_RUNTIME, AGENT_TOOLS, AgentHost, applyRunEvent, emptyCapabilityMatrix, emptyPrologueStreamState, isAgentTool, RUNTIME_TOOLS_NOT_OFFERED, worksOnBoard, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
+import { AGENT_RUNTIME, AGENT_TOOLS, AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import {
+  applyRunEvent,
+  emptyCapabilityMatrix,
+  emptyPrologueStreamState,
+  isAgentTool,
+  RUNTIME_TOOLS_NOT_OFFERED,
+  worksOnBoard,
+  type PrologueEvent,
+} from "@molis-ai/molis-work-service-agent-host/testing";
 import { KIT_TOOL_ORIGINS } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { CONVERSATION_HOST_TOOLS, SKILL_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { AGENT_ACTIVITY_KINDS, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";

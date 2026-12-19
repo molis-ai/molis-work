@@ -11,7 +11,15 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { AgentHost, AgentReviewQueue, BUILTIN_LANGUAGE_SERVERS, connectLanguageServer, createCodeIntelligence, createPrologueNodeAdapter, documentSymbols, languageServersFrom } from "@molis-ai/molis-work-service-agent-host";
+import {
+  AgentHost,
+  AgentReviewQueue,
+  BUILTIN_LANGUAGE_SERVERS,
+  connectLanguageServer,
+  createPrologueNodeAdapter,
+  documentSymbols,
+} from "@molis-ai/molis-work-service-agent-host";
+import { createCodeIntelligence, languageServersFrom } from "@molis-ai/molis-work-service-agent-host/testing";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";

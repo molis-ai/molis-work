@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createCodeIntelligence, ensureTool, languageServerSettings } from "@molis-ai/molis-work-service-agent-host";
+import { languageServerSettings } from "@molis-ai/molis-work-service-agent-host";
+import { createCodeIntelligence, ensureTool } from "@molis-ai/molis-work-service-agent-host/testing";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 
 /** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import type { AssistantActivity } from "@molis-ai/molis-work-contracts/services/assistant";
-import { agentToolActivityKind } from "@molis-ai/molis-work-service-agent-host";
+import { agentToolActivityKind } from "@molis-ai/molis-work-service-agent-host/testing";
 import { presentActivity } from "../apps/local-host/src/assistant/assistant-service.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 

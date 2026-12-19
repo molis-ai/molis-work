@@ -41,7 +41,7 @@ import {
   pinnedMaterialRevisions,
   SUBAGENT_DEFAULT_MAX_ATTEMPTS,
   withPinnedKnowledgeRevision,
-} from "@molis-ai/molis-work-service-agent-host";
+} from "@molis-ai/molis-work-service-agent-host/testing";
 import { cogniaModelResponse, cogniaScriptedResponse, planningResponse } from "./fixtures/cognia-model-response.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { withPageText } from "./fixtures/page-text.js";

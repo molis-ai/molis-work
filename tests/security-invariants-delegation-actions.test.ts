@@ -4,7 +4,8 @@ import { DatabaseSync } from "node:sqlite";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionDelegationScope, AgentDelegationScope, AgentDelegationState, AgentDelegationSubject } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { WorkDelegationStore, reviewProposalVersion, type WorkDelegationStorage, type ReviewDecisionControl } from "@molis-ai/molis-work-service-agent-host";
+import { WorkDelegationStore, reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
+import { type WorkDelegationStorage, type ReviewDecisionControl } from "@molis-ai/molis-work-service-agent-host/testing";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { createPagesActionHandlers, ownPagesStores, pagesActions, pagesManifest, PagesStore, PAGES_DATABASE, PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
 

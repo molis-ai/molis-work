@@ -22,9 +22,14 @@ import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import {
-  AgentHost, AgentReviewQueue, ROLE_SKILLS_PROMPT, SKILL_BINDINGS, createPrologueNodeAdapter, emptyCapabilityMatrix,
+  AgentHost,
+  AgentReviewQueue,
+  ROLE_SKILLS_PROMPT,
+  SKILL_BINDINGS,
+  createPrologueNodeAdapter,
   type AgentStartAuthority,
 } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { UiHost } from "@molis-ai/molis-work-ui-host";

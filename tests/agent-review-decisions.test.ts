@@ -1,7 +1,8 @@
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AgentReviewQueue, PrologueApprovalBridge } from "@molis-ai/molis-work-service-agent-host";
+import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
+import { PrologueApprovalBridge } from "@molis-ai/molis-work-service-agent-host/testing";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 

@@ -1,5 +1,7 @@
-import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pagePluginDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
+import { listedWord, WORDED_LOCALES } from "./fixtures/worded-installations.js";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -18,12 +20,25 @@ import { declarationManifest, manifestProblems } from "./fixtures/declaration-ma
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 test("RAC-568 the market's line is read from the Manifest, and no registration says it", () => {
-  const cards = new Map(pluginMarketCards(pagePluginDirectory()).map(card => [card.id, card]));
+  installHostUiText();
   for (const entry of PAGE_REGISTRATIONS) {
     assert.equal(Object.hasOwn(entry, "summary"), false, `${entry.manifest.plugin_uuid}'s registration has no summary`);
-    const card = cards.get(entry.manifest.plugin_uuid);
-    if (card) assert.equal(card.copy, entry.manifest.summary, `${entry.manifest.plugin_uuid}'s card says its Manifest's summary`);
   }
+  const listed = PAGE_REGISTRATIONS.map(entry => entry.manifest).filter(manifest =>
+    manifest.ui.views?.some(view => ["navigator", "island", "stage"].includes(view.slot)));
+  assert.ok(listed.length > 0);
+  // Without a dictionary the card shows the original summary. The Host resolves summary_text in the package's own language files.
+  const originals = listed.map(manifest => ({ plugin_id: manifest.plugin_uuid, ...projectDirectoryWords(manifest) }));
+  const plain = new Map(pluginMarketCards(originals).map(card => [card.id, card.copy]));
+  for (const manifest of listed) assert.equal(plain.get(manifest.plugin_uuid), manifest.summary, manifest.plugin_uuid);
+  for (const locale of WORDED_LOCALES) runWithLocale(locale, () => {
+    const cards = new Map(pluginMarketCards(pagePluginDirectory()).map(card => [card.id, card.copy]));
+    for (const manifest of listed) {
+      const ref = manifest.summary_text;
+      assert.ok(ref && "key" in ref, manifest.plugin_uuid);
+      assert.equal(cards.get(manifest.plugin_uuid), listedWord(manifest, locale, ref.key), `${locale} ${manifest.plugin_uuid}`);
+    }
+  });
 });
 
 test("RAC-568 the SDK preserves the owner’s trimmed summary and rejects empty or non-text values", () => {

@@ -115,7 +115,8 @@ async function setUp(t: TestContext) {
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=%2F` }, sessionId));
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor("document.readyState === 'complete' && typeof globalThis.molisWorkControlHeaders === 'function'", 20_000);
-  const opened = await writeLongChinese(evaluate, projectId!);
+  // A title alone leaves Start disabled. Offer a real Pages document to the first station of a two-step workflow.
+  const opened = await writeLongChinese(evaluate, projectId!, { runnableWorkflow: true });
   const screens: [string, string][] = [["project", `/projects/${projectId}/`],
     ...DETAILS.map((name): [string, string] => [name, `/projects/${projectId}/?openPlugin=${builtinPluginUuid(name)}`]),
     ["project-settings", `/projects/${projectId}/?openPlugin=project-settings`],
@@ -146,7 +147,7 @@ async function readDirect({ command, sessionId, navigate, origin }: Browser, vie
     const point = await view.point(selector).catch(() => null);
     assert.ok(point, `${where}: ${selector} can be pressed`);
     for (const type of ["mousePressed", "mouseReleased"] as const) await command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }, sessionId);
-    await pause(index === steps.length - 1 ? 700 : 1200);
+    if (index === steps.length - 1) await waitFor("!!document.querySelector('dialog[open]:modal')", 15_000);
   }
   assert.ok(await evaluate(OVERLAY_OPEN), `${where}: the dialog opened`);
   await read(where, evaluate, view.point);
@@ -348,6 +349,10 @@ test("VUX-29: Tab and Shift+Tab go round inside every modal dialog of the projec
   try {
     await walkLayers(browser, screens, names, new Set(), read, (line) => t.diagnostic(line), MORE_VERBS);
     for (const one of direct) await readDirect(browser, viewFor(one[1]), one, read);
+    // Audit keyboard traversal through the import picker without choosing a file or starting an import.
+    const pages = `/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("pages")}`;
+    await readDirect(browser, viewFor(pages), ["pages 「导入」", pages, ["[data-pages-import].pages-import-trigger"]], read);
+    assert.ok(seen.dialogs.some(line => line.startsWith("pages 「导入」")), "the import dialog received keyboard focus");
   } finally { await requests.stop(); }
   t.diagnostic(`dialogs: ${seen.dialogs.length}; Tab presses: ${seen.presses}`);
   for (const line of seen.dialogs) t.diagnostic(line);

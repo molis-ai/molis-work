@@ -20,18 +20,21 @@ export const CONNECTOR_EXPERIENCE_STYLES = `${SERVICE_CONNECTION_ITEM_STYLES}${S
   .settings-connector-uses__lead { margin: 0; color: var(--muted); font-size: 13px; }
   [data-connectors-settings] [hidden] { display: none !important; }
   [data-connectors-settings] { --connector-width: 760px; }
-  [data-connectors-settings] .settings-heading { padding-bottom: 24px; }
   [data-connectors-settings] .settings-connector-catalog { display: grid; gap: 32px; padding-top: 0; max-width: var(--connector-width); }
   .settings-connector-search { max-width: 360px; }
   .settings-connector-empty { display: flex; align-items: center; gap: 12px; margin: 0; color: var(--muted); font-size: 13px; }
   [data-connectors-settings] .mw-input { min-width: 0; width: 100%; min-height: 42px; }
-  [data-connectors-settings] .mw-btn { min-height: 40px; max-width: 100%; white-space: normal; }
+  [data-connectors-settings] .mw-btn:not(.mw-settings-help-btn) { min-height: 40px; max-width: 100%; white-space: normal; }
   [data-connectors-settings] a { text-underline-offset: 3px; }
   [data-connectors-settings] :is(button, a, input, select, textarea, summary):focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
   [data-connectors-settings] .settings-state { line-height: 1.5; }
   [data-connectors-settings] .settings-connector-subgroup h3 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 4px; }
   /* A service row says its name, what it is for and one state, each on one line: what does not fit ends in an ellipsis. */
   ${ITEM_ROW} { padding-block: 14px; }
+  /* The workbench's phone sheet ends just outside the input. Keep the hover wash inside it. */
+  @media (max-width: 760px) {
+    .settings-stage ${ITEM_ROW}, .settings-stage [data-connectors-settings] .settings-connection-item__clip { margin-inline: 0; padding-inline: 0; }
+  }
   ${ITEM_ROW} .settings-connection-row__identity :is(strong, small) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
   ${ITEM_ROW} .settings-connection-row__identity small { font-size: 12px; }
   ${ITEM_ROW} > :is(.settings-state, .mw-status) { max-width: 24ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -144,7 +147,7 @@ export const CONNECTOR_EXPERIENCE_STYLES = `${SERVICE_CONNECTION_ITEM_STYLES}${S
   [data-connectors-settings] .settings-connection-row__identity small { font-size: 12px; overflow-wrap: anywhere; }
   [data-connectors-settings] .settings-connection-row__actions { border-top: 0; padding-top: 4px; }
   @media (max-width: 760px) {
-    [data-connectors-settings] .mw-btn, [data-connectors-settings] summary { min-height: 44px; }
+    [data-connectors-settings] .mw-btn:not(.mw-settings-help-btn), [data-connectors-settings] summary { min-height: 44px; }
     .settings-connector-search { max-width: none; }
     .settings-connector-copy { align-items: start; flex-direction: column; }
     .settings-connector-copy--line { align-items: center; flex-direction: row; }

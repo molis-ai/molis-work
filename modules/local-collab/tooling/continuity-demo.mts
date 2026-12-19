@@ -32,7 +32,7 @@ await mkdir(directory, { recursive: true, mode: 0o700 });
 process.env.MOLIS_WORK_HOME = directory;
 process.env.MOLIS_WORK_SECRET_BACKEND = "file";
 delete process.env.MOLIS_WORK_ENCRYPTION_KEY;
-const { MolisWorkLocalHost, molisWorkHostProjectReference, PLATFORM_PLUGIN_REGISTRATIONS } = await import("@molis-ai/molis-work-app-local-host");
+const { MolisWorkLocalHost, molisWorkHostProjectReference, PREINSTALLED_LIST } = await import("@molis-ai/molis-work-app-local-host");
 const { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop");
 
 // The QA project is a catalog project with every shipped project plugin added, so the Host reads its members from the catalog as the
@@ -42,7 +42,7 @@ const project = await withMolisWorkProjectCatalog({ homeDirectory: directory }, 
   const existing = catalog.listProjects().find(record => record.display_name === projectTitle);
   if (existing) return existing;
   const created = await catalog.createProject({ display_name: projectTitle, actor_id: "desktop" });
-  for (const { manifest } of PLATFORM_PLUGIN_REGISTRATIONS) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: manifest.plugin_uuid, actor_id: "desktop" });
+  for (const { manifest } of PREINSTALLED_LIST) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: manifest.plugin_uuid, actor_id: "desktop" });
   return created;
 });
 const projectId = project.project_id;
@@ -64,7 +64,7 @@ const guide = await host.withProject(ref, async ({ artifacts }) => {
   const existing = artifacts.query.listArtifactVersions(projectId, line).find(record => record.version === version);
   if (existing) return { version_uuid: existing.version_uuid };
   // Document providers can live in a partition. Their declarations describe the artifact pinned into the demo project.
-  const candidates = PLATFORM_PLUGIN_REGISTRATIONS.filter(({ manifest }) => manifest.actions?.some(action => documentGenerationRoleOf(action.action) === "document.get")).flatMap(({ manifest }) =>
+  const candidates = PREINSTALLED_LIST.filter(({ manifest }) => manifest.actions?.some(action => documentGenerationRoleOf(action.action) === "document.get")).flatMap(({ manifest }) =>
     manifest.artifacts.produces.flatMap(declaration => {
       const pin = declaration.pin;
       const action = pin && manifest.actions?.find(view => view.capability_id === pin.capability_id);

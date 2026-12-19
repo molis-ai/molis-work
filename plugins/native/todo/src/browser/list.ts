@@ -94,7 +94,7 @@ export function installList(page: TodoPage): void {
       el.rowsEl.append(box);
     }
     page.paintListChrome();
-    page.renderBatch();
+    page.paintPicks();
     el.list.scrollTop = top;
     if (focusedRow) {
       const rows = [...el.rowsEl.querySelectorAll<HTMLElement>("[data-todo-row]")];
@@ -144,7 +144,6 @@ export function installList(page: TodoPage): void {
     state.items = items;
     state.counts = payload.counts;
     state.today = payload.today;
-    for (const id of state.picked) if (!items.some(item => item.id === id)) state.picked.delete(id);
     if (!unchanged || !signal) page.renderList();
   };
   // A refresh arriving during “Show more” rereads the expanded window once it is ready.

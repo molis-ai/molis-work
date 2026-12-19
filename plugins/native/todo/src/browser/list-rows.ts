@@ -80,14 +80,12 @@ function metaFor(page: TodoPage, item: TodoRow): [string, string][] {
 export function renderRow(page: TodoPage, item: TodoRow, group = ""): HTMLElement {
   const { state } = page;
   const closed = item.status === "done" || item.status === "cancelled";
-  const picked = state.picked.has(item.id);
   // `is-current` marks the todo open beside the list. It is Todo's own class: the frame clears `.is-selected` rows' aria-selected
   // when the shell returns to the list, and here aria-selected says which rows are picked.
   const row = make("div", `mw-stage-item todo-row${state.selected && state.selected.id === item.id ? " is-current" : ""}`);
   row.dataset.todoRow = item.id;
   row.dataset.todoStatus = item.status;
   row.setAttribute("role", "option");
-  row.setAttribute("aria-selected", String(picked));
   row.tabIndex = -1;
   // Done, cancelled and archived rows step back; their buttons keep full strength (DESIGN.md「Rows at rest」).
   if (closed || item.archived_at) row.setAttribute("data-dimmed", "");
@@ -95,7 +93,6 @@ export function renderRow(page: TodoPage, item: TodoRow, group = ""): HTMLElemen
   pick.type = "checkbox";
   pick.tabIndex = -1;
   pick.dataset.todoPick = item.id;
-  pick.checked = picked;
   // The row says whether it is picked (aria-selected); the box is its mouse target, so it is not read twice.
   pick.setAttribute("aria-hidden", "true");
   const done = make("button", `todo-done${item.status === "done" ? " is-done" : ""}`);

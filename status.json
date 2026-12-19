@@ -1,6 +1,6 @@
 {
   "revision": "cb7abc35b58e5249e6a61bdca6b68994cb4ec316",
-  "generatedAt": "2026-12-19T18:37:12Z",
+  "generatedAt": "2026-12-19T18:40:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -9963,6 +9963,10 @@
     {
       "number": 3510,
       "title": "fix(workbench): 会话与模型提示同排同高，对齐页面左沿，修复未配置模型重发留白"
+    },
+    {
+      "number": 3515,
+      "title": "62-4B-2a · Agent 宿主清理：收窄公开入口、代码智能独立成包、大文件按职责拆开、路径函数收拢"
     }
   ]
 }

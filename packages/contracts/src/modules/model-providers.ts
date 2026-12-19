@@ -67,6 +67,42 @@ export function isCompactAtPercent(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= COMPACT_AT_PERCENT.minimum && value <= COMPACT_AT_PERCENT.maximum;
 }
 
+/**
+ * What a model costs, as the person set it (75-A, decision 99 ⑥): amounts in `currency` per million tokens. A cache tier left out is billed
+ * at the input rate. The product's one price table is these fields of the person's model settings; nothing else holds a price.
+ */
+export interface ModelPrice {
+  /** ISO 4217 code, upper case (`USD`, `CNY`). */
+  currency: string;
+  input: number;
+  output: number;
+  cache_read?: number;
+  cache_write?: number;
+}
+
+/** Price editor choices. No credentials, addresses or connection identifiers leave the catalog here. */
+export interface ModelPriceChoice {
+  readonly provider_id: string;
+  readonly provider_name: string;
+  readonly model_id: string;
+  readonly protocol: string;
+  readonly updated_at: string;
+  readonly local: boolean;
+  readonly price?: ModelPrice;
+}
+
+/** A price the store keeps and the estimator uses: a currency code and amounts that are finite and not negative. */
+export function isModelPrice(value: unknown): value is ModelPrice {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const price = value as Record<string, unknown>;
+  const amount = (field: unknown) => typeof field === "number" && Number.isFinite(field) && field >= 0;
+  return Object.keys(price).every(key => ["currency", "input", "output", "cache_read", "cache_write"].includes(key))
+    // A currency is a code, not a word read for meaning: the format alone keeps two spellings of one currency from being summed apart.
+    && typeof price.currency === "string" && /^[A-Z]{3}$/.test(price.currency)
+    && amount(price.input) && amount(price.output)
+    && (price.cache_read === undefined || amount(price.cache_read)) && (price.cache_write === undefined || amount(price.cache_write));
+}
+
 export interface ModelRecord {
   /** Exactly what the provider expects in the request. Not a display name. */
   model_id: string;
@@ -83,6 +119,8 @@ export interface ModelRecord {
    * and no effort is offered or sent — accepting the field is the provider's matter, not something a format implies.
    */
   reasoning_effort?: boolean;
+  /** The person's price for this model. Absent: no amount is estimated for it, only its tokens are shown (75-A). */
+  price?: ModelPrice;
   enabled: boolean;
 }
 

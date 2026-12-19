@@ -1,6 +1,7 @@
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { updateConnectionProgress, type ConnectionProgressState } from "../../service-connection-item.js";
 import type { ModelOptions } from "../page.js";
+import { clearPrice, discardReference } from "./price.js";
 import { modelFields } from "./fields.js";
 import { bindFallback } from "./fallback.js";
 
@@ -20,6 +21,10 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
   if (bound.has(root)) return;
   bound.add(root);
   const { find, noKey, credential, snapshotProvider, invalidField } = modelFields(root);
+  const showPrices = () => {
+    for (const editor of root.querySelectorAll<HTMLElement>("[data-model-price]")) editor.hidden = noKey();
+  };
+  showPrices();
   let busy = false;
   let dirty = false;
   const status = (text: string, failed?: boolean, undo?: () => Promise<void>) => {
@@ -75,6 +80,9 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
       return;
     }
     if (target.matches?.("[data-model-api-key], [data-model-connection]")) clearRefusal();
+    if (target.matches("[data-model-id]")) discardReference(target.closest<HTMLElement>("[data-model-row]")!);
+    if (target.matches("[data-model-api-format], [data-model-base-url]")) discardReference(root);
+    target.closest("[data-model-price]")?.querySelector("[data-price-reference]")?.remove();
     edits += 1;
     dirty = true;
     status(globalThis.t.text("workbench.settings-models.unsaved-changes"));
@@ -95,6 +103,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
       input = ids().at(-1)!;
     }
     input.value = id;
+    showPrices();
     dirty = true;
     markListed();
     status(globalThis.t.text("workbench.settings-models.added-model-save-use", { model: id }));
@@ -135,6 +144,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
     recheck = undefined;
     edits += 1;
     root.replaceChildren(...replacement.childNodes);
+    showPrices();
     bindFallback(root);
     dirty = false;
   };
@@ -240,11 +250,18 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
       });
     };
     try {
+      if (button.matches("[data-price-clear]")) {
+        const editor = button.closest<HTMLElement>("[data-model-price]")!;
+        clearPrice(editor);
+        editor.querySelector("input")!.dispatchEvent(new Event("input", { bubbles: true }));
+        return;
+      }
       if (button.matches("[data-model-add]")) {
         find("[data-model-rows]").append(find<HTMLTemplateElement>("[data-model-row-template]").content.cloneNode(true));
         find("[data-model-rows]")
           .querySelectorAll<HTMLElement>(".model-field-hint")
           .forEach((node) => node.remove());
+        showPrices();
         [...root.querySelectorAll<HTMLInputElement>("[data-model-id]")].at(-1)?.focus();
         dirty = true;
         return;
@@ -432,6 +449,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
       if (field) field.hidden = target.value !== "budget";
     }
     if (target.matches("[data-model-no-key]")) {
+      showPrices();
       const area = find("[data-model-key-area]");
       if (area) area.hidden = target.checked;
       clearRefusal();

@@ -24,13 +24,17 @@ export function assertPersonCaller(caller: ActionCallContext): void {
 
 /**
  * Resolve and check `use` against the person's switches (OCL-11, contract-design §16.3.2).
- * Non-`user` audiences default to `"assistant"` and may never claim `"lookback"`; a disabled use is immediately refused.
+ * Non-`user` audiences default to `"assistant"` and may never claim `"lookback"` or `"statistics"` (the person's own views); a disabled use
+ * is immediately refused.
  */
 export function authorizeObservationUse(caller: ActionCallContext, requested: ObservationUse | undefined, stored: StoredObservationSettings): ObservationUse {
   const isPerson = isPersonCaller(caller);
   const effective: ObservationUse = requested ?? (isPerson ? "lookback" : "assistant");
   if (!isPerson && effective === "lookback") {
     throw observationErrors.forbidden("Local lookback requires the direct user", { key: "workbench.observation.error.lookback-person-only" });
+  }
+  if (!isPerson && effective === "statistics") {
+    throw observationErrors.forbidden("Usage statistics are the direct user's own view", { key: "common.error.forbidden" });
   }
   const uses = usesViewOf(stored);
   if (!uses[effective]) {
@@ -40,6 +44,7 @@ export function authorizeObservationUse(caller: ActionCallContext, requested: Ob
       evaluation: "workbench.observation.error.evaluation-disabled",
       export: "workbench.observation.error.export-disabled",
       upload: "workbench.observation.error.upload-disabled",
+      statistics: "workbench.observation.error.statistics-disabled",
     } as const satisfies Record<ObservationUse, string>;
     throw observationErrors.use_disabled(`Observation use disabled: ${effective}`, { key: keys[effective] });
   }

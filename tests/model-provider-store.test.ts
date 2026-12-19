@@ -1,4 +1,5 @@
 import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
+import { modelBillingIn } from "../apps/local-host/dist/model-price.js";
 import { UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -169,6 +170,37 @@ test("BLIND-16 D-30 没有密钥也能保存；免密钥的供应商不留任何
     assert.equal(local.auth_mode, "none");
     assert.equal(local.credential_ref, "", "免密钥的供应商不保存递来的密钥引用");
     assert.equal(item.store.resolveConfiguration({ provider_id: "ollama" })?.api_key, "");
+  } finally {
+    item.db.close();
+    await rm(item.directory, { recursive: true, force: true });
+  }
+});
+
+// 75-A (decision 99 ⑥): the product's one price table is the person's model settings. A price is kept only whole, and a lookup never picks
+// one of two prices or charges for a model on this machine.
+test("75-A 单价只存完整的；查价只认设置里对得上且唯一的那个，本机免密钥的算免费", async () => {
+  const item = await fixture();
+  try {
+    const base = { display_name: "x", api_format: "anthropic-messages", credential_ref: REF } as const;
+    const price = { currency: "USD", input: 3, output: 15, cache_read: 0.3 };
+    for (const bad of [{ ...price, currency: "usd" }, { ...price, input: -1 }, { currency: "USD", input: 3 }, { ...price, output: Number.NaN }, { ...price, note: "x" }]) {
+      assert.throws(() => item.store.upsert({ ...base, provider_id: "bad", base_url: "https://a.test", models: [{ model_id: "m", enabled: true, price: bad as never }] }),
+        (error: unknown) => error instanceof ActionError && error.code === "model_provider.invalid" && error.text_key === "workbench.model-provider-setup.error.model-price");
+    }
+    item.store.upsert({ ...base, provider_id: "a", base_url: "https://a.test/v1", models: [{ model_id: "m", enabled: true, price }, { model_id: "plain", enabled: true }] });
+    item.store.upsert({ ...base, provider_id: "b", base_url: "https://b.test/v1", models: [{ model_id: "m", enabled: true, price: { ...price, input: 4 } }] });
+    item.store.upsert({ display_name: "local", provider_id: "ollama", base_url: "http://127.0.0.1:11434/v1", api_format: "openai-chat-completions", auth_mode: "none",
+      models: [{ model_id: "qwen3", enabled: true, price }] });
+    item.store.upsert({ display_name: "remote", provider_id: "remote", base_url: "https://remote.test", api_format: "openai-chat-completions", auth_mode: "none",
+      models: [{ model_id: "external", enabled: true }] });
+    const providers = item.store.list(), anthropic = "anthropic-compatible";
+    assert.deepEqual(item.store.get("a")?.models[0]?.price, price, "kept as written");
+    assert.deepEqual(modelBillingIn(providers, { protocol: anthropic, model: "m", origin: "https://a.test" }), { kind: "priced", price });
+    assert.deepEqual(modelBillingIn(providers, { protocol: anthropic, model: "m" }), { kind: "unknown" }, "two services, two prices: neither is picked");
+    assert.deepEqual(modelBillingIn(providers, { protocol: anthropic, model: "plain", origin: "https://a.test" }), { kind: "unpriced" });
+    assert.deepEqual(modelBillingIn(providers, { protocol: "openai-compatible", model: "external" }), { kind: "unpriced" });
+    assert.deepEqual(modelBillingIn(providers, { protocol: "openai-compatible", model: "qwen3" }), { kind: "local" }, "on this machine with no key: free, whatever was typed");
+    assert.deepEqual(modelBillingIn(providers, { protocol: "openai-compatible", model: "m" }), { kind: "unknown" }, "the same name in another protocol is another service");
   } finally {
     item.db.close();
     await rm(item.directory, { recursive: true, force: true });

@@ -3,9 +3,10 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { TEAM_AI_REPLY } from "./agent-definitions/system-prompts.js";
 import { configuredModelChoices } from "./configured-models.js";
-import { hostTextGeneration, textModelRequired } from "./host-complete-text.js";
+import { hostTextGeneration, textModelRequired, type HostTextReceipt } from "./host-complete-text.js";
+import { hostTextOrigin, observeHostTextUsage } from "./host-text-observation.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { invokeManaged, memberModelHome, readTeamAiAccess, recordTeamInference, type TeamAiAuthority } from "./team-ai.js";
+import { invokeManaged, managedTeamReceipt, memberModelHome, readTeamAiAccess, recordTeamInference, type TeamAiAuthority } from "./team-ai.js";
 import { readLocalWebBody, requestAbortSignal, sendLocalWebJson } from "./web-http.js";
 
 export function teamAiInput(body: Record<string, unknown>) {
@@ -42,6 +43,8 @@ export async function runTeamAi(input: Record<string, unknown>, authority: TeamA
     const result = await invokeManaged(authority, {requestId, prompt}, signal);
     assertRecipient(authority, signal);
     recordTeamInference(teamHome, authority.lease.userId, result.label, requestId, track);
+    const receipt = managedTeamReceipt(requestId, typeof result.configuredModel === "string" ? result.configuredModel : "managed");
+    observeHostTextUsage(teamHome, hostTextOrigin({ actor_id: authority.lease.userId, project_id: null, call_id: requestId }), TEAM_AI_REPLY.prompt_id)?.(receipt);
     return result;
   }
   const check = async () => {
@@ -58,8 +61,10 @@ export async function runTeamAi(input: Record<string, unknown>, authority: TeamA
   if (!generate) throw textModelRequired();
   const sent = preparePrompt(teamHome, { ...TEAM_AI_REPLY, data: prompt });
   const accept = sent.holdForRecipient();
+  const receipts: HostTextReceipt[] = [];
   const answer = await generate(sent.user, promptRequest(sent, { signal,
-    beforeDispatch: async () => { await check(); }, timeoutMs: "until-cancelled" }));
+    beforeDispatch: async () => { await check(); }, timeoutMs: "until-cancelled",
+    onReceipt: receipt => { receipts.push(receipt); } }));
   await check();
   assertRecipient(authority, signal);
   answer.validateResult();
@@ -67,5 +72,7 @@ export async function runTeamAi(input: Record<string, unknown>, authority: TeamA
   // Team use waits until the member still has access to the answer.
   accept();
   recordTeamInference(teamHome, authority.lease.userId, label, requestId, track);
+  const observe = observeHostTextUsage(teamHome, hostTextOrigin({ actor_id: authority.lease.userId, project_id: null, call_id: requestId }), TEAM_AI_REPLY.prompt_id);
+  for (const receipt of receipts) observe?.(receipt);
   return {requestId, text:answer.value, actorUserId: authority.lease.userId, teamId: authority.teamId, label};
 }

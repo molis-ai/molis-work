@@ -9,7 +9,7 @@ import { mountCodingSettings } from "./settings/mcp.js";
 /**
  * What the workbench hands Coding's bundle when it mounts a root: the shell's ports and the Host's review actions (`reviews`).
  */
-export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh" | "invalidate" | "showToast" | "scope" | "route" | "projectId" | "mount"> {
+export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh" | "invalidate" | "showToast" | "scope" | "route" | "projectId" | "mount" | "runs"> {
   readonly root: HTMLElement;
   readonly mountPluginClient: CodingHost["mountPluginClient"];
   /** What a page says when the router refused a read for who-may-read reasons; empty for any other failure. */
@@ -52,7 +52,7 @@ export function codingWorkbench(host: CodingWorkbenchHost): void {
   const showReviews = (element: Element, refs: readonly { readonly run_id: string }[], sessionId?: string | null, workspaceId?: string | null,
     query?: { runSession?: string; limit?: number }, control?: { signal?: AbortSignal }) => host.reviews.show(element,
     { runIds: refs.map(ref => ref.run_id), sessionId, workspaceId, ...query }, { signal: control?.signal });
-  mountCoding({ ...lent, onRefresh: host.onRefresh, view: host.view, interaction: host.interaction, receipts: host.receipts, drafts: host.drafts, returns: host.returns,
+  mountCoding({ ...lent, onRefresh: host.onRefresh, runs: host.runs, view: host.view, interaction: host.interaction, receipts: host.receipts, drafts: host.drafts, returns: host.returns,
     revealTask: () => { if (matchMedia("(max-width: 600px)").matches) host.hideDirectory?.(); },
     showReviews,
     addWorkspace: (workspacePath: string) => host.workspaces.add(workspacePath),

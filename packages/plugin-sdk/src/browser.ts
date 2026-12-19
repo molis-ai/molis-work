@@ -317,6 +317,10 @@ export const NON_TEXT_TAGS = /* @__PURE__ */ Object.freeze([
   "svg",
   "math",
   "form",
+  "noembed",
+  "noframes",
+  "title",
+  "plaintext",
 ] as const);
 
 /** D0103: render returned content inertly; only presentation markup and explicit safe links survive. */

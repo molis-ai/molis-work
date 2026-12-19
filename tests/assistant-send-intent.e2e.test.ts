@@ -3,13 +3,17 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
-import { sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { issueModel, type IssueModelBehavior } from "./fixtures/issue-model.js";
+import { serveTestHost } from "./fixtures/test-home.js";
 
 const chrome = sharedGoalChrome();
-import type { IssueModelBehavior } from "./fixtures/issue-model.js";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 
 // W2-18-SEND-01: a real draft HTTP request holds Send while the person chooses B and prepares B's next message.
@@ -835,4 +839,80 @@ test("CUI-18: sending during the previous draft save writes the submitted genera
   assert.deepEqual(drafts, ["上一版", "最后一版"]);
   assert.equal((await readWork(browser, id)).work.draft, "");
   assert.equal(browser.model!.requests.length, 2);
+});
+
+test("91-3: queueing an after-run input on a completed streamed work paints .mw-tray and showWork clears stale withdrawn cards", { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t, true, [], {}, chrome);
+  if (!browser) return;
+  const id = await seedWork(browser, "先完成的对话");
+  await openWork(browser, id);
+  await browser.waitFor("document.querySelector('[data-assistant-thread]').textContent.includes('收到本次发送')");
+  await putInput(browser, "留到下一轮再查");
+  await waitWork(browser, id, view => view.work.draft === "留到下一轮再查");
+  const META = process.platform === "darwin" ? 4 : 2, SHIFT = 8;
+  await browser.evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').focus()");
+  await browser.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, modifiers: META | SHIFT }, browser.sessionId);
+  await browser.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, modifiers: META | SHIFT }, browser.sessionId);
+  await browser.waitFor("document.querySelector('[data-assistant-thread] .mw-tray')?.textContent.includes('留到下一轮再查')", 15_000);
+  assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').value"), "");
+  assert.equal(await browser.evaluate("document.querySelectorAll('[data-assistant-thread] [data-round]').length"), 1);
+
+  await browser.evaluate(`(() => {
+    const card = document.createElement("article");
+    card.dataset.withdrawn = "rev-stale";
+    card.textContent = "已撤回的旧审批";
+    document.querySelector("[data-assistant-thread]").append(card);
+  })()`);
+  assert.equal(await browser.evaluate("document.querySelectorAll('[data-assistant-thread] > [data-withdrawn]').length"), 1);
+  await browser.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { new: true } }))");
+  await browser.waitFor(`${CURRENT_WORK} === null`);
+  assert.equal(await browser.evaluate("document.querySelectorAll('[data-assistant-thread] > [data-withdrawn]').length"), 0, "showWork must remove stale [data-withdrawn] cards");
+});
+
+test("91-3: answering a parked question on a streamed work surfaces transient afterParkedAnswer failure and updates .mw-tray", { timeout: 90_000 }, async t => {
+  let id!: string;
+  const page = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, {
+    chrome,
+    projectPlugins: [],
+    async prepareHome(home) {
+      await issueModel(t, home, { question: "free-text", replyText: "" });
+      const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+      try {
+        const server = await serveTestHost(null, { home, host });
+        try {
+          const sent = await server.web.post<AssistantSendResult>("/api/assistant/send", {
+            text: "请核对本周上线记录", request_id: crypto.randomUUID(), scope: PERSONAL_SPACE_PROJECT_ID,
+          });
+          id = sent.work.work_id;
+          const read = () => server.web.get<AssistantWorkView>(`/api/assistant/works/${id}`);
+          await t.waitFor(async () => assert.equal((await read()).work.state, "waiting-input"), { timeout: 15_000 });
+        } finally { await server.close(); }
+      } finally { await host.close(); }
+      // Disable the model after parking the question so automatic continuation fails with a specific refusal reason.
+      await runWithMolisWorkHome(home, () => withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => {
+        const provider = catalog.models.get("issue-fixture");
+        if (provider) catalog.models.upsert({ ...provider, models: provider.models.map(row => ({ ...row, enabled: false })) });
+      }));
+    },
+  });
+  if (!page) return;
+  await page.navigate(() => page.command("Page.navigate", { url: page.origin + "/" }, page.sessionId));
+  await page.waitFor("document.querySelector('[data-assistant-composer]')");
+  await openWork(page, id);
+  const card = "[data-assistant-thread] [data-question]";
+  await page.waitFor(`Boolean(document.querySelector('${card} textarea'))`, 15_000);
+  await page.evaluate(`(() => {
+    const field = document.querySelector('${card} textarea');
+    field.value = "按最终版本核对";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await page.click(`${card} [type=submit]`);
+  await page.waitFor(`!document.querySelector('${card}') && Boolean(document.querySelector('[data-assistant-thread] .mw-tray'))`, 15_000);
+  await page.waitFor("Boolean(document.querySelector('[data-assistant-thread] .assistant-problem'))", 15_000);
+  const problemText = await page.evaluate<string>("document.querySelector('[data-assistant-thread] .assistant-problem').textContent");
+  assert.match(problemText, /下一轮没能开始：/u, `expected transient afterParkedAnswer refusal banner (not generic sessionProblem), got: ${problemText}`);
+  assert.match(problemText, /模型|model/u, `expected specific model-missing refusal reason to survive SSE streaming, got: ${problemText}`);
+  // Withdrawing the queued answer via the tray clears the transient refusal banner on the next SSE snapshot.
+  await page.click("[data-assistant-thread] .mw-tray button");
+  await page.waitFor("!document.querySelector('[data-assistant-thread] .mw-tray') && !document.querySelector('[data-assistant-thread] .assistant-problem')", 15_000);
 });

@@ -19,7 +19,6 @@ ProjectsModule 用注入数据库在包内建立 repository 与 service，公开
 | [src/workspace.ts](src/workspace.ts) | 项目目录规则：只读 / 可读写（读 Host 注入的 `directory_access`）、默认工作目录、默认位置、路径到行、来源对应 |
 | [src/workspace-repository.ts](src/workspace-repository.ts) | 成员表（`is_default`）与 `workspace_source_links` |
 | [src/project-output.ts](src/project-output.ts) | 默认位置（`outputs/<project_id>`）：id 推导、建行、碰磁盘前的检查与删除 |
-| [src/material-recent.ts](src/material-recent.ts) | 项目库里的「最近用过」`material_recent_uses` |
 | [src/project-paths.ts](src/project-paths.ts) | 项目库/暂存目录的路径推导 |
 | [src/installation-inspection.ts](src/installation-inspection.ts) | 卸载只读检查 |
 | [src/project-root.ts](src/project-root.ts) | 项目库里的项目根行 `project_root` |
@@ -40,11 +39,11 @@ Host 通过 `ProjectsModuleOptions` 注入数据库与目录：`projects_directo
 
 **项目目录。** 目录两层模型（第 113 批 D-10）：项目关联的每个本机文件夹各有一个开关，只读（`read`）或可读写（`read_write`）；本人加的文件夹与默认位置默认可读写，工具绑定带入、本人还没确认的默认只读。开关不在目录库，存在统一权限服务（`dir:write:<workspace_id>`），本模块经 `directory_access` 读取；改开关时本模块核对文件夹与 revision、记 `project.workspace_access_set` 事件，Host 在提交后写开关。没有数量上限，同一个文件夹可同时关联到多个项目（包括别的项目的默认位置）。关联记在目录库的 `workspaces`、`workspace_project_memberships`（`is_default` 一列，每个项目恰好一行为 1）和 `workspace_source_links`（另一台设备的目录对应到本机的哪个文件夹，只在本机）。读是 `query.projectDirectories`（即 `projects.directories.get` 的形状），写是 `commands.changeDirectories`（对应 `projects.directories.{add,remove,set_access,set_default,repair,map_source,unmap_source,set_instructions}@1`，都带读到的 `expected_revision`）。默认工作目录是任务、终端和写入没指定文件夹时去的地方，总是可读写、不能移除（先 `set_default` 换一个）；起初是项目的默认位置 `<Home>/outputs/<project_id>/`：目录库里是真实的一行（`canonical_path` 记为 `project-output:<project_id>`，不存路径），文件夹第一次写或运行时才建；改选别的默认工作目录后之前那个仍留在项目里。`query.defaultOutputDirectoryId`、`query.workspaceIdAt` 与 `query.defaultDirectory` 给 Host 认这些行。项目不记「浏览目录」：页面看哪个文件夹是页面自己的状态。
 
-**最近用过。** 项目库的 `material_recent_uses`（`src/material-recent.ts` 的 `MaterialRecentUses`）按调用方（本人或插件 id）记引用的 `MaterialRef`，不记正文；项目随库删除时一起清。`materials.recent`、`materials.recent.record`、`materials.origins` 三个动作由宿主装配，出处每次现读，不在本模块。
+**最近用过。** 不在本模块：项目库的 `material_recent_uses` 和 `materials.recent`、`materials.recent.record`、`materials.origins` 三个动作都在宿主，表和读写在 `apps/local-host/src/material-recent.ts`，紧挨唯一的调用方。
 
-**升级。** 目录库与项目库当前均为第 1 版基线（预发 v1 重置后已收平历史开发期升级段；`material_recent_uses` 建表语句由本包 `material-recent.ts` 导出并直接写入项目库 v1 基线）。后续结构变更仍沿通用升级框架升级，较新的库拒绝。
+**升级。** 目录库与项目库当前均为第 1 版基线（预发 v1 重置后已收平历史开发期升级段）。后续结构变更仍沿通用升级框架升级，较新的库拒绝。
 
-**项目长期说明。** 本人确认过、项目里每次 Agent Run、助理回合和连接的客户端都先读到的说明（第 44 批从 Goals 移来，`specs/plugin-equal-standing/contract-design.md` §9）。表 `guidance_entries`、`guidance_revisions`、`guidance_proposals` 在项目库基线里；动作 `projects.guidance.{read,add,update,propose,withdraw,decide}@1` 由宿主以提供方 `system.project-guidance` 登记（`apps/local-host/src/project-guidance-actions.ts`），读要 `projects:guidance-read`（用户 2026-11-18 定，避免未授权 MCP 默认读取），写要 `projects:guidance` 与幂等键。只有本人写（`add`、`update`、`decide` 只开给 `user` 受众）：助理、Agent、工作流只能用 `propose` 提议，提议存在 `guidance_proposals`、不进 Runtime 前缀，本人在项目说明页采用后才按本人的写入生效；连接的 MCP 客户端只读（用户 2026-12-06，C-05 指令与数据分层）。本人在设置页的写入一步生效，回执里带撤销。日志与收据写在平台的 `events`、`idempotency_records`（宿主给的 `ProjectGuidanceJournal`）。Agent 用修订条数标识说明版本，编辑同一条也产生新的冻结版本。设置页的写入已成功而随后的重读被拒时，HTTP 返回保存回执和单独的重读错误，不把已保存报成失败。同步是平台的「项目长期说明」集合，本人另行勾选。
+**项目长期说明。** 本人确认过、项目里每次 Agent Run、助理回合和连接的客户端都先读到的说明（第 44 批从 Goals 移来，`specs/plugin-equal-standing/contract-design.md` §9）。表 `guidance_entries`、`guidance_revisions`、`guidance_proposals` 在项目库基线里；动作 `projects.guidance.{read,add,update,propose,withdraw,decide}@1` 由宿主以提供方 `system.project-guidance` 登记（`apps/local-host/src/project-guidance-actions.ts`），读要 `projects:guidance-read`（用户 2026-11-18 定，避免未授权 MCP 默认读取），写要 `projects:guidance` 与幂等键。只有本人写（`add`、`update`、`decide` 只开给 `user` 受众）：助理、Agent、工作流只能用 `propose` 提议，提议存在 `guidance_proposals`、不进 Runtime 前缀，本人在项目说明页采用后才按本人的写入生效；连接的 MCP 客户端只读（用户 2026-12-06，C-05 指令与数据分层）。本人在设置页的写入一步生效，回执里带撤销。日志与收据写在平台的 `events`、`idempotency_records`（宿主给的 `ProjectGuidanceJournal`）。Agent 用修订条数标识说明版本，编辑同一条也产生新的冻结版本。设置页的写入已成功而随后的重读被拒时，HTTP 返回保存回执和单独的重读错误，不把已保存报成失败。同步是平台的「项目长期说明」集合，本人另行勾选。本模块只存和读条目，不渲染：每轮的项目层由 Agent Host 按项目自己读取，用 `horizontal/prompts` 的 `projectGuidancePrompt` 渲染（见 [AI 手册](../../docs/platform/PROLOGUE-AI.md) §13.1）。
 
 项目身份和关联规则属于此处；Session 事实、Panel UI 和 Runtime 进程不属于此处。卸载检查只提供项目目录事实，不自行删除用户文件。
 
@@ -77,8 +76,8 @@ node scripts/run-tests.mjs tests/projects-module.test.ts tests/project-directori
 
 ## 开发要求
 
-- 负责：项目身份、目录（Catalog）、项目目录的关联与默认工作目录（只读 / 可读写开关本身存在统一权限服务）、默认位置与「最近用过」、生命周期；项目库里代表项目本身的根行（`project_root`）。
-- 不负责：Session、桌面面板、Goal、Artifact、Runtime 进程状态；「最近用过」的出处读取（宿主装配 `materials.*`）。
+- 负责：项目身份、目录（Catalog）、项目目录的关联与默认工作目录（只读 / 可读写开关本身存在统一权限服务）、默认位置、生命周期；项目库里代表项目本身的根行（`project_root`）。
+- 不负责：Session、桌面面板、Goal、Artifact、Runtime 进程状态；「最近用过」（宿主装配 `materials.*`）。
 - 公开入口：`@molis-ai/molis-work-module-projects`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/modules/projects`。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-sync-journal`。方向：只依赖 contracts、plugin-sdk、sync-journal 与 kernel；不导入另一个 Module 的实现或 Store（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
@@ -95,7 +94,7 @@ node scripts/run-tests.mjs tests/projects-module.test.ts tests/project-directori
   - 删除回执（`project_deletions`）带每个数据所有者的一步（`project_deletion_steps`：pending、complete），与目录自己的清理在同一个事务里写入；回执只有目录暂存已删且每一步都是 complete 时才是 complete。一步的所有者不在收尾的进程里时，这一步保持 pending 并留着上次的错误，等有这个所有者的进程来做，不会被当作无事可做。所有者清什么不归本模块。
   - 删除回执记下的暂存目录不可信（目录库可能被手改、恢复，或随 Home 一起拷走）：只认最后一段，且必须是这个项目的 `.deleting-<project_id>-<uuid>`，上层目录一律取本 Home 的 projects 目录（`recordedStagedProjectDirectoryPath`）。宿主在清理的第一步之前先推导；推不出来就拒绝（`catalog.project_storage_invalid`）：所有者不跑、步骤保持原样，不删文件，回执保持 pending 并留下错误（S-102）。
   - 开发前阶段（2026-11-26 决定 69）目录库与项目库固定 v1、零 `upgrades` 升级段，结构改动直接修改 v1 基线，不在打开路径补表；错版或较新的库直接拒绝，不转换（零迁移；休眠升级引擎已在第 113 批 113-8 删除）。
-- 改动后必跑：`node scripts/run-tests.mjs tests/projects-module.test.ts tests/project-plugin-registry.test.ts tests/project-directories.test.ts tests/current-project-settings.test.ts tests/project-settings-deletion.test.ts tests/project-deletion-hooks.test.ts tests/project-recycle.test.ts tests/security-invariants-project-storage.test.ts`；目录、只读开关与默认位置另跑 `node scripts/run-tests.mjs tests/project-directories-read-only.test.ts tests/default-output-first-use.test.ts tests/material-recent-uses.test.ts`。
+- 改动后必跑：`node scripts/run-tests.mjs tests/projects-module.test.ts tests/project-plugin-registry.test.ts tests/project-directories.test.ts tests/current-project-settings.test.ts tests/project-settings-deletion.test.ts tests/project-deletion-hooks.test.ts tests/project-recycle.test.ts tests/security-invariants-project-storage.test.ts`；目录、只读开关与默认位置另跑 `node scripts/run-tests.mjs tests/project-directories-read-only.test.ts tests/default-output-first-use.test.ts`。
 - 个人资料同步另跑：`node scripts/run-tests.mjs tests/security-invariants-project-metadata-sync.test.ts tests/project-catalog.test.ts tests/personal-sync.test.ts`。
 - 项目长期说明另跑：`node scripts/run-tests.mjs tests/project-guidance-store.test.ts tests/project-guidance-characters.test.ts tests/project-guidance-actions.test.ts tests/project-guidance-sync.test.ts`。
 - 相关手册：[docs/modules/projects.md](../../docs/modules/projects.md)、[docs/platform/PROJECT-SETTINGS.md](../../docs/platform/PROJECT-SETTINGS.md)、[共同设计](../../specs/shared-sources-and-surfaces/spec.md) §3；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。

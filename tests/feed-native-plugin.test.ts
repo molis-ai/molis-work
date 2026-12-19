@@ -93,6 +93,7 @@ function source(overrides: Partial<FeedUiModel["sources"][number]> = {}): FeedUi
     imported_at: "2026-09-17T00:00:00.000Z",
     updated_at: "2026-09-17T00:00:00.000Z",
     item_count: 0,
+    ignored_count: 0,
     ui_kind: "subscription",
     type_label: "RSS / Atom",
     status_kind: "active",
@@ -485,7 +486,7 @@ test("Gmail source detail opens Connectors with the current project", () => {
     model: model({ sources: [gmail] }),
   });
   assert.match(html, /href="\/settings\/connectors\?connector=gmail&amp;project=project-test"/);
-  assert.match(html, /管理账号连接/);
+  assert.match(html, /在「外部连接」管理账号/);
 });
 
 test("RING-05 Feed pull history separates running, interrupted, failed and completed receipts", () => {
@@ -685,6 +686,33 @@ test("91B-2 the Feed reader is one page on the reading measure, and every visibl
     else assert.match(select, /class="mw-select"/);
   }
   assert.doesNotMatch(pages, /\d+ min<\/option>/, "a frequency is said in the person's language");
+});
+
+test("91B-2 a source's settings read the same in the Feed page's panel and on the source's own page: four titled parts, one save, frequencies in words", () => {
+  const scheduled = source({ schedule: { mode: "interval", enabled: true, interval_minutes: 360, next_pull_at: null }, item_count: 4, ignored_count: 2 });
+  const panel = taskConfigPanel(drawFeed({ surface: "workbench", model: model({ sources: [scheduled] }) }), "source-a");
+  const page = drawFeed({ surface: "source-workbench", model: model({ sources: [scheduled] }) });
+  const titles = (html: string) => [...html.matchAll(/<header class="mw-settings-section__head"><h2[^>]*>([^<]+)<\/h2>/g)].map(match => match[1]);
+  assert.deepEqual(titles(panel), ["来源资料", "拉取计划", "运行", "移除来源"]);
+  assert.deepEqual(titles(page), ["来源资料", "拉取计划", "运行", "移除来源", "最近来自这个来源"], "the page adds what the source brought in lately");
+  // The settings, without the rule page and the add flow that share the panel and are hidden while the settings show.
+  const settingsOf = (html: string) => html.slice(html.indexOf('<div class="feed-source-settings"'), html.includes('data-feed-config-section="rules"') ? html.indexOf('data-feed-config-section="rules"') : html.length);
+  for (const html of [panel, page]) {
+    assert.equal(settingsOf(html).match(/mw-btn--primary/g)?.length, 1, "one primary on the screen: the one save");
+    assert.match(html, /<button class="mw-btn mw-btn--primary" type="button" data-source-config-save data-source-id="source-a" disabled>保存来源设置<\/button>/);
+    assert.doesNotMatch(html, /data-source-schedule-save|data-source-detail-tab|data-feed-config-submit/, "no second save and no tabs");
+    const frequency = html.slice(html.indexOf("<select class=\"mw-select\" data-source-schedule-frequency"), html.indexOf("</select>", html.indexOf("data-source-schedule-frequency")));
+    assert.deepEqual([...frequency.matchAll(/<option value="([^"]+)"( selected)?>([^<]+)</g)].map(match => `${match[1]}${match[2] ? "*" : ""}:${match[3]}`),
+      ["manual:手动拉取", "15:每 15 分钟", "30:每 30 分钟", "60:每小时", "360*:每 6 小时", "720:每 12 小时", "1440:每天"]);
+    assert.match(html, /收到 4 条消息，其中 2 条已忽略/, "the count says it includes the ignored messages the list leaves out");
+    assert.ok(html.indexOf("data-source-runtime-action=\"sync\"") < html.indexOf("data-source-delete="), "removing comes last");
+    assert.match(html, /class="mw-btn mw-btn--danger" type="button" data-source-delete="delete_local_history"/);
+  }
+  // A source an Agent set to another interval keeps it, said in words.
+  const odd = drawFeed({ surface: "source-workbench", model: model({ sources: [source({ schedule: { mode: "interval", enabled: true, interval_minutes: 2880, next_pull_at: null } })] }) });
+  assert.match(odd, /<option value="2880" selected>每 2 天<\/option>/);
+  const english = drawFeed({ surface: "source-workbench", model: model({ sources: [scheduled] }) }, "en");
+  assert.match(english, /<option value="15">Every 15 minutes<\/option><option value="30">Every 30 minutes<\/option><option value="60">Hourly<\/option><option value="360" selected>Every 6 hours<\/option>/);
 });
 
 test("Feed with nothing to show says so: no sources, or a source with no messages, never fabricated rows", () => {

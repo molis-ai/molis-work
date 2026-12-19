@@ -21,12 +21,12 @@ test("RAC-2090 PEQ-08 Goals' page rules are served on demand from its registrati
   assert.equal(Object.hasOwn(goals, "stylesheetPrefixes"), false, "113-B1: Goals has no compile-time stylesheetPrefixes hook");
   assert.deepEqual(registration.manifest.ui.record_row, { selector: "[data-tree-item][data-goal-id]", id_dataset: "goalId" });
   assert.deepEqual(registration.manifest.ui.style_features, ["artifact-embed", "document-dialogs", "focus-sections", "tree-document"]);
-  assert.equal(count(sheet, ".goal-canvas-shell .goal-event-document {"), 0, "Goals' own rules are not bundled into shared workbench.css");
-  assert.ok(own.includes(".goal-event-document .filters") && own.includes(".goal-canvas-shell .goal-event-document {"),
+  assert.equal(count(sheet, ".goal-node-workspace :is(.goal-event-document, .trash-goal-document) {"), 0, "Goals' own rules are not bundled into shared workbench.css");
+  assert.ok(own.includes(".goal-event-document .filters") && own.includes(".goal-node-workspace :is(.goal-event-document, .trash-goal-document) {"),
     "Goals' own rules are served on demand through the shared plugin channel");
-  // The canvas restyles the Goal document inside Goals' own sheet, so its rules come after the Goal document rules.
-  assert.ok(own.indexOf(".goal-event-document .filters") < own.indexOf(".goal-canvas-shell .goal-event-document {"));
-  assert.ok(rules.includes(".goal-canvas-shell .goal-event-document {"));
+  // The open Goal's page restyles the Goal document inside Goals' own sheet (91B-2), so its rules come after the Goal document rules.
+  assert.ok(own.indexOf(".goal-event-document .filters") < own.indexOf(".goal-node-workspace :is(.goal-event-document, .trash-goal-document) {"));
+  assert.ok(rules.includes(".goal-node-workspace :is(.goal-event-document, .trash-goal-document) {"));
   for (const other of [renderMolisWorkSettingsStylesheet(), renderMolisWorkArrivalStylesheet()]) {
     assert.doesNotMatch(other, /\.goal-event-document \.filters\b/u, "the settings and arrival pages draw no Goal document");
   }

@@ -46,12 +46,19 @@ export function createGoalsWorkbenchStage<TView extends GoalsPageView>(
     const { selected, selectedId, collectionTitle } = collection;
     const primitives = { readText, escapeHtml, icon };
     const showCanvas = !archiveView && !trashView;
-    const renderedDocumentContent = showCanvas && !requestedGoalId ? "" : selected
-      ? trashView ? renderTrashGoalDocument(selected, true) : renderGoalDocument(selected, view, true)
-      : goalsDocumentRenderer.renderEmptyGoalCollection(trashView, true);
+    // A Goal opens only when one is asked for: every page, archive and trash included, starts on its whole list.
+    const renderedDocumentContent = !requestedGoalId || !selected ? ""
+      : trashView ? renderTrashGoalDocument(selected, true) : renderGoalDocument(selected, view, true);
     const goalDocument = `<section class="document-pane" id="goal-document-pane" data-document-pane data-surface-stage aria-label="${escapeHtml(collectionTitle)}">
       <section class="desktop-work-surface" data-goal-surface data-work-surface="${GOALS_PLUGIN_ID}" data-work-surface-label="Goals">${renderedDocumentContent}</section>
     </section>`;
+    // One open Goal, the same wherever it is opened from: a page of its own over the list, canvas or board, with the way back named.
+    const goalWorkspace = `<section class="goal-node-workspace" data-goal-node-workspace aria-label="${uiText("goals.workbench-stage.goal-workspace")}" hidden>
+        ${renderImmersiveGoalHeader(primitives)}
+        <div class="goal-node-workbench" data-goal-node-workbench>
+          ${renderGoalDetailsAside(goalDocument)}
+        </div>
+      </section>`;
     const stageList = goalsTreeRenderer.renderGoalStageList(view, collection, renderGoalProposals(view));
     const goalStage = showCanvas ? `<div class="goal-canvas-shell" data-goal-canvas-shell data-surface-stage data-surface-host data-record-owner="${GOALS_PLUGIN_ID}" data-board-view="list">
       ${stageList}
@@ -64,14 +71,9 @@ export function createGoalsWorkbenchStage<TView extends GoalsPageView>(
         <button class="mw-toggle" type="button" data-board-view-tab="kanban" aria-pressed="false" aria-label="${uiText("goals.workbench-stage.board")}" title="${uiText("goals.workbench-stage.board")}">${icon("columns")}<span class="goal-board-switch-label">${uiText("goals.workbench-stage.board")}</span></button>
       </div>
       <a class="mw-btn mw-btn--ghost goal-work-planning-toggle" href="__PROJECT_RULES_SETTINGS__" data-craft-tip="${uiText("goals.workbench-stage.work-rules")}">${icon("shield")}<span>${uiText("goals.workbench-stage.work-rules")}</span></a>${renderHelpButton({ topic: "page", label: uiText.text("common.help.title"), size: "sm", className: "goal-work-planning-toggle", attrs: { "data-craft-tip": uiText.text("common.help.title") } })}</div>
-      <section class="goal-node-workspace" data-goal-node-workspace aria-label="${uiText("goals.workbench-stage.goal-workspace")}" hidden>
-        ${renderImmersiveGoalHeader(selected?.goal.title || "", primitives)}
-        <div class="goal-node-workbench" data-goal-node-workbench>
-          ${renderGoalDetailsAside(goalDocument)}
-        </div>
-      </section>
+      ${goalWorkspace}
       ${renderHelpDeclarationScript(GOALS_UI_HELP)}
-    </div>` : `${stageList}${goalDocument}`;
+    </div>` : `<div class="goal-collection-shell" data-goal-collection-shell data-surface-stage data-record-owner="${GOALS_PLUGIN_ID}">${collection.visibleGoals.length ? "" : `<div class="goal-collection-empty">${goalsDocumentRenderer.renderEmptyGoalCollection(trashView, true)}</div>`}${stageList}${goalWorkspace}</div>`;
     const frameStage = showCanvas ? renderGoalFrameStage({ readText, icon }) : "";
     return { selectedId, stage: goalStage, frame: frameStage };
   }

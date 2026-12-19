@@ -60,6 +60,6 @@ export function wireMore(page: SchedulePage, appended: () => void) {
   }
   page.list.addEventListener("click", event => {
     if ((event.target as Element).closest("[data-schedule-more]")) next();
-  });
+  }, { signal: page.scope.signal });
   return next;
 }

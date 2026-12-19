@@ -26,10 +26,12 @@ export function mountProjectReferences(
   const t = globalThis.t,
     ask = publishingRequest(host.route),
     toggle = document.querySelector<HTMLElement>("[data-directory-toggle]");
+  type ReferencePages = ReturnType<Awaited<ReturnType<typeof loadPublishing>>["mountReferencePages"]>;
   let references: readonly PushReference[] | null = null,
     unreadable = false,
     front = "",
-    pages: ReturnType<Awaited<ReturnType<typeof loadPublishing>>["mountReferencePages"]> | null = null;
+    pages: ReferencePages | null = null,
+    mounting: Promise<ReferencePages> | null = null;
 
   const read = async () => {
     try {
@@ -45,12 +47,12 @@ export function mountProjectReferences(
   };
   const open = (reference: PushReference) => openReference(reference.reference_id, reference.version.snapshot.title);
 
-  const show = async () => {
-    const tabs = [...document.querySelectorAll<HTMLElement>(`[data-system-owner="${PAGES}"]`)].map((root) => ({ id: root.dataset.systemItem!, root }));
-    if (!pages) {
-      if (!tabs.length) return;
-      try {
-        pages = (await loadPublishing()).mountReferencePages({
+  const currentTabs = () =>
+    [...document.querySelectorAll<HTMLElement>(`[data-system-owner="${PAGES}"]`)].map((root) => ({ id: root.dataset.systemItem!, root }));
+  const mount = () =>
+    (mounting ??= loadPublishing()
+      .then((client) => {
+        const mounted = client.mountReferencePages({
           ask,
           projectId: host.projectId,
           renderFilePreview: host.renderFilePreview,
@@ -59,12 +61,26 @@ export function mountProjectReferences(
           open,
           changed: () => void read(),
         });
+        pages = mounted;
+        return mounted;
+      })
+      .catch((error) => {
+        mounting = null;
+        throw error;
+      }));
+
+  const show = async () => {
+    let mounted = pages;
+    if (!mounted) {
+      if (!mounting && !currentTabs().length) return;
+      try {
+        mounted = await mount();
       } catch {
-        for (const { root } of tabs) root.innerHTML = `<p class="publish-failed" role="alert">${t("workbench.publishing.could-not-open")}</p>`;
+        for (const { root } of currentTabs()) root.innerHTML = `<p class="publish-failed" role="alert">${t("workbench.publishing.could-not-open")}</p>`;
         return;
       }
     }
-    pages.sync(tabs);
+    mounted.sync(currentTabs());
   };
   document.addEventListener("molis-work:system-view-changed", (event) => {
     const { active } = (event as CustomEvent<{ active: { owner: string; id: string } | null }>).detail;

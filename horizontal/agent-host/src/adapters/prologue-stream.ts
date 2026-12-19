@@ -24,6 +24,7 @@ import type {
   AgentTurnView,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
+import { agentToolActivityKind } from "../tool-catalog.js";
 import { skillReadCapability, skillReadHandles, rememberSkillReads, type SkillReadPages } from "./prologue-skill-reads.js";
 import { updateUsage, USAGE_HANDLERS } from "./prologue-stream-usage.js";
 
@@ -52,7 +53,7 @@ export type PrologueEvent =
   | { type: "usage-recorded"; callId: string; receipt: PrologueUsageReceipt }
   | { type: "compaction-usage-recorded"; callId: string; receipt: PrologueUsageReceipt }
   | { type: "compaction-skipped"; usageRecorded?: boolean }
-  | { type: "model-response-repair"; reason: "tool-not-declared" | "output-truncated" }
+  | { type: "model-response-repair"; reason: "output-truncated" | "stop-held" }
   | { type: "objective-checked"; status: "met" | "continue" | "park" | "stalled" }
   | { type: "history-projected"; sourceRun: { kind: "run"; id: string; revision: number }; omitted: number; reason: "unattributed-opening" }
   | { type: "compaction-started" }
@@ -268,8 +269,6 @@ function closeStreamingText(state: PrologueStreamState): void {
  * Only the original SDK approval records can prove that a specific call never dispatched. Read them at closure,
  * because a waiting event may have been answered since it was emitted. Missing or ambiguous origins stay unknown.
  */
-const AWAITING_APPROVAL_ENDED = "等待批准时这一轮结束，没有执行";
-
 type ApprovalCallReader = (waiting: PrologueApprovalWaiting) => string | undefined;
 
 function closeAwaitingApproval(state: PrologueStreamState, readCall?: ApprovalCallReader): void {
@@ -280,7 +279,7 @@ function closeAwaitingApproval(state: PrologueStreamState, readCall?: ApprovalCa
     const matches = state.activity.filter(activity => activity.call_id === callId);
     const activity = matches.length === 1 ? matches[0] : undefined;
     if (activity?.state !== "started") continue;
-    replaceActivity(state.activity, activity, { state: "failed", summary: `${activity.name} · ${AWAITING_APPROVAL_ENDED}`, ended_by: "round-ended" });
+    replaceActivity(state.activity, activity, { state: "failed", summary: `${activity.name} · ended-awaiting-approval`, ended_by: "round-ended" });
   }
 }
 
@@ -293,7 +292,7 @@ export function closeInterruptedPrologueStream(state: PrologueStreamState, readC
   closeSleep(state);
   closeAwaitingApproval(state, readCall);
   for (const activity of state.activity) {
-    if (activity.state === "started") replaceActivity(state.activity, activity, { state: "unknown", summary: "运行已中断，未保存此活动的结束结果；请结合核对事实判断。" });
+    if (activity.state === "started") replaceActivity(state.activity, activity, { state: "unknown", summary: `${activity.name} · interrupted` });
   }
   // `usage` is shared with views already published (frozen), so it is replaced, never changed in place.
   state.usage = { ...state.usage, unavailable_reason: "interrupted" };
@@ -304,7 +303,7 @@ function closeSleep(state: PrologueStreamState): void {
   if (state.sleeping_until === undefined) return;
   delete state.sleeping_until;
   const asleep = state.activity.find(item => item.name === "sleep-wait" && item.state === "started");
-  if (asleep) replaceActivity(state.activity, asleep, { state: "completed", summary: "这一轮在等待中结束" });
+  if (asleep) replaceActivity(state.activity, asleep, { state: "completed", summary: "sleep-wait · run-ended" });
 }
 
 const desktopSurfaces = new WeakMap<PrologueStreamState, Set<string>>();
@@ -395,9 +394,12 @@ function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, 
   state.material_reads?.start(sequence, call.name, call.input);
   const capability = skillReadCapability(call.name, call.input);
   if (capability) state.skill_read_calls.set(sequence, { capability, handles: skillReadHandles(call.name, call.input) });
+  // The one place a step's kind is written: the catalog's, for a tool it lists.
+  const kind = agentToolActivityKind(call.name);
   state.activity.push({
     call_id: call.id,
     name: call.name,
+    ...(kind ? { activity_kind: kind } : {}),
     target: named,
     ...(call.input?.capability_id === named && typeof call.input?.provider_id === "string" && { provider_id: call.input.provider_id }),
     ...(desktopCall(state, call.name, call.input) ? { surface: "desktop" as const } : {}),
@@ -537,18 +539,11 @@ function applyResponseRepair(state: PrologueStreamState, frame: PrologueEvent, a
     // One answer in several calls: what the model writes next joins the text it was cut off in.
     state.continuing = true;
     const sequence = state.next_sequence++;
-    state.activity.push({ call_id: `model-continue-${sequence}`, name: "continue-writing", target: "回答",
-      state: "completed", summary: "回答写到单次输出上限，已让模型从断开处接着写", at, sequence });
+    state.activity.push({ call_id: `model-continue-${sequence}`, name: "continue-writing", target: "",
+      state: "completed", summary: "continue-writing · output-truncated", at, sequence });
     return true;
   }
-  if (event.reason !== "tool-not-declared") return false;
-  closeStreaming(state);
-  const sequence = state.next_sequence++;
-  state.activity.push({ call_id: `model-repair-${sequence}`, name: "tool-call-repair", target: "未开放的工具",
-    state: "completed", summary: "已拦下这批调用并加入纠正要求",
-    output: "这批工具请求均未执行，纠正要求已加入本轮上下文；已有结果保留。后续仍受预算与停止控制，是否恢复成功以实际执行结果为准。", at, sequence });
-  state.phase = "running";
-  return true;
+  return false;
 }
 
 // The Run replaced its own step list (update-todo): the latest list stands as a whole, as the runtime keeps it.
@@ -570,12 +565,12 @@ function applyAgentControl(state: PrologueStreamState, event: PrologueEvent, at:
     state.sleeping_until = until;
     if (asleep >= 0) replaceActivity(state.activity, state.activity[asleep]!, { target: until, at });
     else state.activity.push({ call_id: `sleep-${state.next_sequence}`, name: "sleep-wait", target: until, state: "started",
-      summary: "按自己的安排等一会儿，到点自动接着做", at, sequence: state.next_sequence++ });
+      summary: "sleep-wait", at, sequence: state.next_sequence++ });
     return true;
   }
   if (state.sleeping_until === undefined) return true; // Pause and resume also publish a phase without a sleep entry.
   delete state.sleeping_until;
-  if (asleep >= 0) replaceActivity(state.activity, state.activity[asleep]!, { state: "completed", summary: "等待结束，接着做", at });
+  if (asleep >= 0) replaceActivity(state.activity, state.activity[asleep]!, { state: "completed", summary: "sleep-wait · woke", at });
   return true;
 }
 
@@ -602,7 +597,7 @@ function applyModelSwitched(state: PrologueStreamState, event: PrologueEvent, at
   delete state.model_requested_provider;
   const sequence = state.next_sequence++;
   state.activity.push({ call_id: `model-switch-${sequence}`, name: "model-switch", target: `${switched.from?.model ?? ""} → ${switched.to.model}`,
-    state: "completed", summary: `从这一次模型调用起改用 ${switched.to.model}；之前的结果与授权不变`, at, sequence });
+    state: "completed", summary: "model-switch", at, sequence });
   return true;
 }
 
@@ -666,7 +661,7 @@ function applyReasoningDelta(state: PrologueStreamState, event: PrologueEvent, a
   let index = state.reasoning_index;
   if (index === undefined) {
     index = state.activity.push({ call_id: `reasoning-${state.next_sequence}`, name: "reasoning", target: "", state: "started",
-      summary: "推理", output: "", at, sequence: state.next_sequence++ }) - 1;
+      summary: "reasoning", output: "", at, sequence: state.next_sequence++ }) - 1;
     state.reasoning_index = index;
   }
   const entry = state.activity[index]!, text = (entry.output ?? "") + delta.text;
@@ -749,7 +744,7 @@ function applyCompactionEnded(state: PrologueStreamState, event: PrologueEvent, 
     ? (typeof replaced === "number" && Number.isSafeInteger(replaced)
       ? tryUiText("common.agent.compaction.replaced", { count: replaced }) ?? String(replaced)
       : tryUiText("common.agent.compaction.updated") ?? UI_TEXT_UNAVAILABLE)
-    : skipped ? "整理结果未缩短上下文，原上下文继续保留。" : event.type === "compaction-cancelled" ? "上下文整理已取消，原上下文未被替换。" : "上下文整理失败，原上下文未被替换；窗口还放得下就接着用它，放不下这一轮会停下。";
+    : tryUiText(skipped ? "common.agent.compaction.skipped" : event.type === "compaction-cancelled" ? "common.agent.compaction.cancelled" : "common.agent.compaction.failed") ?? UI_TEXT_UNAVAILABLE;
   if (activity) replaceActivity(state.activity, activity, { state: succeeded || skipped ? "completed" : "failed", summary: message, output: message, at });
   state.phase = "running";
   // A failed compaction is not the round's end: the round goes on while its history fits, and says so if it stops.

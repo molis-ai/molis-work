@@ -10,6 +10,7 @@ import type { ProjectGuidanceKind } from "@molis-ai/molis-work-contracts/modules
 import { createProjectGuidance, writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
+import { projectGuidancePrompt } from "@molis-ai/molis-work-service-prompts";
 
 // A project's guidance is the long-lived rules the user confirmed for it. The platform keeps each entry whole, however long, and sets
 // no total for a project (113 SUP-01: what reaches a model is the model's budget to fit, not a cap on what the person keeps). A
@@ -91,7 +92,7 @@ for (const { name, text } of [
       assert.equal(added.created, true);
       assert.equal(added.entry.content, text);
       assert.deepEqual(contents(data), [text]);
-      assert.ok(view(data).runtime_prompt_prefix.includes(text), "the prompt prefix carries it whole");
+      assert.ok(projectGuidancePrompt(view(data).entries).includes(text), "the prompt prefix carries it whole");
     });
   });
 
@@ -112,7 +113,7 @@ test("113 SUP-01 eight entries of 4000 characters and one more are all kept: a p
     for (let index = 0; index < 8; index += 1) add(data, `${index}${PAIR.repeat(3999)}`);
     add(data, "第九条");
     assert.equal(view(data).entries.length, 9);
-    assert.ok(view(data).runtime_prompt_prefix.includes("第九条"));
+    assert.ok(projectGuidancePrompt(view(data).entries).includes("第九条"));
   });
 });
 
@@ -144,7 +145,7 @@ test("决定 91: only the invisible edges are trimmed; line breaks and a long te
     const written = `${"第一行。".repeat(5000)}\r\n第二行\r第三行\n  缩进保留`;
     const kept = add(data, written);
     assert.equal(kept.entry.content, written, "CRLF, a lone CR and the inner indentation stay");
-    assert.ok(view(data).runtime_prompt_prefix.includes("第三行"), "and the whole entry reaches the prompt copy");
+    assert.ok(projectGuidancePrompt(view(data).entries).includes("第三行"), "and the whole entry reaches the prompt copy");
   });
 });
 

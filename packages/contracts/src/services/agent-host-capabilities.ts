@@ -3,7 +3,7 @@ import { MATERIAL_NOTICE_OFFSETS_SCHEMA } from "../platform/model-prompts.js";
 import { ARTIFACT_REFERENCE_SCHEMA } from "../modules/artifact-reference.js";
 import { MODEL_PROVIDER_REASONS } from "../modules/model-providers.js";
 import { MAX_TIMER_MS } from "../platform/timer.js";
-import { AGENT_USAGE_UNAVAILABLE_CODES } from "./agent-host-run-view.js";
+import { AGENT_ACTIVITY_KINDS, AGENT_USAGE_UNAVAILABLE_CODES } from "./agent-host-run-view.js";
 import { AGENT_QUESTION_UNAVAILABLE_CODES } from "./agent-interaction.js";
 import type { ActionDefinition, ActionView } from "../platform/actions.js";
 import { inputSchemaFor, type FlatUnion } from "../platform/action-input.js";
@@ -104,7 +104,7 @@ const list = <const I>(items: I) => ({ type: "array", items }) as const;
 const coverage = { enum: ["unknown", "reported", "estimated", "partial", "partial-estimated"] } as const;
 const turnOutput = shape(["turn_id", "kind", "text", "at"], { turn_id: string, kind: { enum: ["user", "assistant", "system", "notice"] }, text: string, at: { type: ["string", "null"] }, sequence: number,
   report_for: string, steer: shape(["id", "state"], { id: string, state: { enum: ["received", "applied", "read", "unread", "withdrawn"] }, key: string, about: string, questions: objects }) });
-const activityOutput = shape(["call_id", "name", "target", "state", "summary", "at"], { call_id: string, name: string, target: string, state: { enum: ["started", "completed", "failed", "unknown"] },
+const activityOutput = shape(["call_id", "name", "target", "state", "summary", "at"], { call_id: string, name: string, activity_kind: { enum: AGENT_ACTIVITY_KINDS }, target: string, state: { enum: ["started", "completed", "failed", "unknown"] },
   skill: shape(["id", "revision", "mode", "source", "status"], {
     id: string, revision: number, name: string, mode: { enum: ["inline", "fork"] },
     source: { enum: ["model", "person", "derived"] }, status: { enum: ["succeeded", "failed"] } }),

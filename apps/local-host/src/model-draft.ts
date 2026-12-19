@@ -7,6 +7,7 @@ import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-p
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
 import { hostTextGeneration, type HostTextOptions, type HostTextRequestOptions } from "./host-complete-text.js";
+import { hostTextOrigin, observeHostTextUsage } from "./host-text-observation.js";
 import { declaredMethods } from "./agent-definitions/agent-definitions.js";
 import { homeAgentDefinitions } from "./agent-definitions/builtin-registrations.js";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
@@ -58,8 +59,10 @@ export async function draftText(options: HostTextOptions, input: AgentDraftTextR
     lifetime.assertActive();
     const generate = hostTextGeneration({ ...options, ...(input.model_selection ? { selection: input.model_selection } : {}) });
     if (!generate) throw new ActionError("actions.model_required", "No usable text model for drafting", { text_key: "common.error.model-required" });
+    const onReceipt = observeHostTextUsage(home, hostTextOrigin({ ...(install_id ? { install_id } : {}) }), input.prompt);
     const result = await generate(prompt.user, promptRequest(prompt,
       { signal: lifetime.signal, beforeDispatch: execution.beforeDispatch, onProgress: execution.onProgress,
+        ...(onReceipt ? { onReceipt } : {}),
         ...(materials.length ? { text_materials: materials } : {}), ...(structured && { structured }) }));
     lifetime.assertActive();
     const used = reportedTokenTotal(result.usage, "input"), output = reportedTokenTotal(result.usage, "output");

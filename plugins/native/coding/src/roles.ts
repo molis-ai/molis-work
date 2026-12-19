@@ -54,7 +54,7 @@ export const codingAgentManifest: AgentManifest = {
   mcp: true,
   // above_tokens applies only while the model's window is unknown: 40% of the runtime's 120,000 default, as for the Assistant.
   // A builder round's prompts and tools alone take about 11,000, so a lower line compacts the work away after a few steps.
-  compaction: { prompt_id: "coding-compaction", above_tokens: 48_000, window_ratio: 0.4 },
+  compaction: { prompt_id: "coding-compaction", above_tokens: 48_000, window_ratio: 0.75 },
   skills: codingSkills.map(({ body: _body, ...declaration }) => ({ ...declaration, body: skillBodyPath(declaration.skill_id) })),
   roles: [
     {

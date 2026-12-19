@@ -18,6 +18,10 @@ export const problemOf = (error: unknown) => {
   return data?.action || linkedRecovery(recovery) ? { ...next, name: next.name, message: next.message, action: next.action ?? data?.action, recovery } : next;
 };
 
+/** Shapes a server-localized work view problem (`{ message, action?, recovery? }`) so `molisWorkRequest.show` renders its message. */
+export const viewProblem = (problem: NonNullable<View["problem"]>): Problem =>
+  Object.assign(new Error(problem.message), problem);
+
 /** A failure whose fix is elsewhere (`ACTION_RECOVERY_SETTINGS`): the model settings, or the service connections. */
 export const linkedRecovery = (recovery: unknown): recovery is keyof typeof ACTION_RECOVERY_SETTINGS => recovery === "open_model_settings" || recovery === "reconnect";
 
@@ -205,12 +209,16 @@ export function createRender({
       conversation.renderReview(card, work!, review);
       put(card);
     });
-    if (work) for (const review of session.view!.withdrawn_reviews ?? []) {
+    const withdrawn = work ? (session.view!.withdrawn_reviews ?? []) : [];
+    [...thread.children as HTMLCollectionOf<HTMLElement>].forEach((card) => {
+      if (card.dataset.withdrawn && !withdrawn.some((review) => review.review_id === card.dataset.withdrawn)) card.remove();
+    });
+    for (const review of withdrawn) {
       put(keyed(thread, "data-withdrawn", review.review_id, () => withdrawnCard(readText, review.summary)));
     }
     handoff.after(work && session.view, put);
     thread.querySelector<HTMLElement>(":scope > .assistant-problem")?.remove();
-    const shown = session.problem || (work && session.view!.problem) || null;
+    const shown = session.problem || (work && session.view!.problem ? viewProblem(session.view!.problem) : null);
     if (shown) {
       const box = el("div", "assistant-problem"); box.setAttribute("role", "alert");
       const kicker = el("span", "assistant-card-kicker is-blocked"); kicker.append(kit.spinner("failed"), document.createTextNode(readText("workbench.assistant-island.something-went-wrong")));

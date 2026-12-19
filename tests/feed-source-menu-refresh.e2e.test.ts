@@ -472,7 +472,6 @@ test('#2475 M2 C-08 a source page asks before deleting local history, a cancel d
     await current.evaluate(`feedHost.openView({ surface: "source-workbench", id: ${JSON.stringify(id)} })`);
     await preview.waitFor(`document.querySelector('${detail(id)}')?.checkVisibility()`);
     current = preview;
-    await preview.click(`${detail(id)} .source-runtime-actions summary`);
     await preview.waitFor(`document.querySelector('${detail(id)} [data-source-delete=delete_local_history]')?.getClientRects().length>0`);
   };
   const dialog = "document.querySelector('dialog[data-page-dialog=confirm]')";
@@ -619,4 +618,27 @@ test("91B-2 Feed: the list stays beside the article, opening turns the row's rin
     ["Alpha note", "Bravo note", "Charlie note"]);
   const restored = feedDatabaseOf(b.store.db, b.projectId!).prepare("SELECT disposition FROM feed_items WHERE item_id = ?").get(second) as { disposition: string };
   assert.equal(restored.disposition, "inbox", "restored to Feed, where it was");
+});
+
+test("91B-2 Feed: a saved message that is ignored and then undone from the toast is saved again, not put back in Feed", { timeout: 120_000 }, async t => {
+  const b = await browser(t);
+  const service = createLocalFeedSourceService(b.store.db, b.projectId!);
+  const { source } = await service.register({ kind: "web_query", query: "keeping", name: "Keeping" });
+  const kept = service.feed.ingestItem({ source, externalId: "kept", title: "Kept note", summary: "", body: "Kept note", occurredAt: new Date().toISOString(), attention: false }).item.item_id;
+  service.feed.setDisposition(b.projectId!, kept, "saved");
+  const disposition = () => (feedDatabaseOf(b.store.db, b.projectId!).prepare("SELECT disposition FROM feed_items WHERE item_id = ?").get(kept) as { disposition: string }).disposition;
+  await page(b, t, 1440, 900);
+  const view = child(b);
+  const row = `[data-feed-item-id="${kept}"][data-feed-entry-id]`;
+  await view.waitFor(`document.querySelector('${row}')?.dataset.feedEntryStatus === 'saved'`);
+  await view.click(row);
+  const ignore = `[data-feed-detail="${kept}"] [data-feed-action=archive]`;
+  await view.waitFor(`document.querySelector('${ignore}')?.checkVisibility()`);
+  await view.click(ignore);
+  const toast = "document.querySelector('[data-toast]')";
+  await b.waitFor(`${toast}?.textContent.includes('已忽略「Kept note」') && ${toast}.querySelector('[data-toast-action]')`, 10_000);
+  assert.equal(disposition(), "archived");
+  await b.click("[data-toast-action]");
+  await view.waitFor(`document.activeElement?.matches('${row}') && document.querySelector('${row}')?.dataset.feedEntryStatus === 'saved'`);
+  assert.equal(disposition(), "saved", "back where it was");
 });

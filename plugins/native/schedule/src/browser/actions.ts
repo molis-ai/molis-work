@@ -52,20 +52,20 @@ async function deleteTask(page: SchedulePage, button: HTMLButtonElement): Promis
   });
   if (!ok) return;
   await change(page, button, uiText.text("schedule.error.delete"), async () => {
-    await post(host, "/tasks/" + encodeURIComponent(id) + "/delete", {}, uiText.text("schedule.error.delete"));
+    await post(host, "/tasks/" + encodeURIComponent(id) + "/delete", {}, uiText.text("schedule.error.delete"), page.scope);
   }, () => refreshStage(page));
 }
 
 /** Pauses or resumes a conversation task. */
 function toggleTask(page: SchedulePage, button: HTMLButtonElement): Promise<void> {
   const { host } = page, id = button.dataset.scheduleTaskId ?? "", enabled = button.dataset.scheduleTaskEnabledAction === "true";
-  return change(page, button, uiText.text("schedule.error.update"), () => post(host, "/tasks/" + encodeURIComponent(id) + "/enabled", { enabled }, uiText.text("schedule.error.update")), () => refreshStage(page, id, "task"));
+  return change(page, button, uiText.text("schedule.error.update"), () => post(host, "/tasks/" + encodeURIComponent(id) + "/enabled", { enabled }, uiText.text("schedule.error.update"), page.scope), () => refreshStage(page, id, "task"));
 }
 
 /** Pauses or resumes an alarm another plugin registered (or an operation on one). */
 function toggleJob(page: SchedulePage, button: HTMLButtonElement): Promise<void> {
   const { host } = page, id = button.dataset.scheduleJobId ?? "", enabled = button.dataset.scheduleEnabledAction === "true";
-  return change(page, button, uiText.text("schedule.error.update"), () => post(host, "/jobs/" + encodeURIComponent(id) + "/enabled", { enabled }, uiText.text("schedule.error.update")), () => refreshStage(page, button.dataset.scheduleDetailId || id, "job"));
+  return change(page, button, uiText.text("schedule.error.update"), () => post(host, "/jobs/" + encodeURIComponent(id) + "/enabled", { enabled }, uiText.text("schedule.error.update"), page.scope), () => refreshStage(page, button.dataset.scheduleDetailId || id, "job"));
 }
 
 /** Gives a reminder skipped after a missed time the day and time picked above the button (read as local time, sent with its zone). */
@@ -82,13 +82,13 @@ function rescheduleReminder(page: SchedulePage, button: HTMLButtonElement): Prom
   // The same bounds Schedule checks, said here in the page's language before anything is sent.
   if (at.getTime() < Date.now() - 60_000) { showActionStatus(button, uiText.text("schedule.error.reschedule-past")); return Promise.resolve(); }
   if (at.getTime() > Date.now() + 366 * 24 * 60 * 60 * 1000) { showActionStatus(button, uiText.text("schedule.error.reschedule-far")); return Promise.resolve(); }
-  return change(page, button, uiText.text("schedule.error.reschedule"), () => post(host, "/jobs/" + encodeURIComponent(id) + "/reschedule-reminder", { at: at.toISOString() }, uiText.text("schedule.error.reschedule")), () => refreshStage(page, id, "job"));
+  return change(page, button, uiText.text("schedule.error.reschedule"), () => post(host, "/jobs/" + encodeURIComponent(id) + "/reschedule-reminder", { at: at.toISOString() }, uiText.text("schedule.error.reschedule"), page.scope), () => refreshStage(page, id, "job"));
 }
 
 /** Deletes a skipped reminder; it will not ring again, so it is not asked twice. The list is read again without it. */
 function deleteReminder(page: SchedulePage, button: HTMLButtonElement): Promise<void> {
   const { host } = page, id = button.dataset.scheduleReminderDelete ?? "";
-  return change(page, button, uiText.text("schedule.error.delete-reminder"), () => post(host, "/jobs/" + encodeURIComponent(id) + "/delete-reminder", {}, uiText.text("schedule.error.delete-reminder")), () => refreshStage(page));
+  return change(page, button, uiText.text("schedule.error.delete-reminder"), () => post(host, "/jobs/" + encodeURIComponent(id) + "/delete-reminder", {}, uiText.text("schedule.error.delete-reminder"), page.scope), () => refreshStage(page));
 }
 
 /** What a click on the workbench asks for, by the first control it landed on. */

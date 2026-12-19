@@ -56,7 +56,7 @@ export interface PeerSide<Binding> {
   adapt(tag: string, bridged: Record<string, unknown>): unknown;
   /** Resolve an opaque transaction handle token sent by the worker back to the live Host handle, if any. */
   resolveHandle?(token: string): unknown;
-  /** Fallback error scope when a message is sent or received outside an accepted call (e.g. refused call or load failure). */
+  /** Fallback error scope when a message is received outside an accepted call (e.g. load failure). */
   defaultScope?(): Binding;
   /** Optional hook run on a decoded call return value before the call's scope ends (e.g. consuming a route `platform_ref`). */
   receiveResult?(value: unknown, binding: Binding | undefined): unknown;
@@ -321,7 +321,8 @@ export class Peer<Binding> {
       this.#running.push(call.id);
       try { result = current.run(() => current.fn.apply(current.self, args)); } finally { this.#running.pop(); }
     } catch (error) {
-      this.side.send({ t: "answer", id: call.id, answer: { error: sendError(error, accepted?.binding ?? this.side.defaultScope?.()) } });
+      // A refused incoming call (`!accepted`) has no live call scope and must never mint a lingering `platform_ref` on `defaultScope`.
+      this.side.send({ t: "answer", id: call.id, answer: { error: sendError(error, accepted ? accepted.binding : null) } });
       return;
     }
     if (!thenable(result)) {

@@ -17,7 +17,7 @@ interface Options {
   drawn(card: RecordElement, html: string, handlers: InteractionClientHost, key: string): InteractionClient;
   reaskQuestion(work: AssistantWork, round: Round, question: Question): Promise<void>;
   showError(error: unknown): void;
-  adoptView(id: string, view: View): boolean;
+  adoptView(id: string, view: View, surfaceProblem?: boolean): boolean;
   poll(): void;
 }
 
@@ -76,7 +76,7 @@ export function questionEditors({ session, api, host, readText, drawn, reaskQues
           if (write) await write;
           if (!current()) return;
           const next = await api("", "POST", { ...target, values }, path + "/answer");
-          if (adoptView(work.work_id, next)) poll();
+          if (adoptView(work.work_id, next, true)) poll();
         } catch (cause) {
           const error = cause as Problem;
           if (!current()) return;
@@ -208,7 +208,7 @@ export function questionEditors({ session, api, host, readText, drawn, reaskQues
         if (!current()) return;
         const next = await api("", "POST", { pending_id: question.pending_id, run_id: round.run_id,
           pending_revision: question.pending_revision, ...(workspace_id ? { workspace_id } : { answers: [] }) }, workUrl(work, session, host.route, "/answer"));
-        if (current() && adoptView(work.work_id, next)) poll();
+        if (current() && adoptView(work.work_id, next, true)) poll();
       }, cause => { if (current()) showError(cause); });
       return;
     }

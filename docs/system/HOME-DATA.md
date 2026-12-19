@@ -110,7 +110,7 @@ server 库的表：`mw_server_identity`、`mw_members`、`mw_sessions`、`mw_pro
 | `packages/plugin-runtime` | `PLUGIN_EVENTS_SCHEMA_SQL` | `plugin_events`、`plugin_event_cursors`、`plugin_event_resolutions`（注：`SLIM-05.3` 起插件私有 KV 表 `plugin_private_values` 迁入各自独立分区库 `<partition>/libraries/<plugin_uuid>.db`，不再写入共享 `molis-work.db`） |
 | | `PLUGIN_NOTIFICATIONS_SCHEMA_SQL` | `plugin_notifications` |
 | | `PLUGIN_WIRING_SCHEMA_SQL` | `plugin_port_bindings`、`plugin_port_artifact_bindings`、`plugin_input_groups`、`plugin_port_outputs` |
-| `modules/projects` | `MATERIAL_RECENT_USES_SCHEMA_SQL`（`src/material-recent.ts`） | `material_recent_uses`（每个调用方在这个项目里「最近用过」的资料引用，只记引用不记正文；现行干净 v1 基线已不含旧的 `project_browsing_settings`） |
+| `apps/local-host` | `MATERIAL_RECENT_USES_SCHEMA_SQL`（`src/material-recent.ts`） | `material_recent_uses`（每个调用方在这个项目里「最近用过」的资料引用，只记引用不记正文；现行干净 v1 基线已不含旧的 `project_browsing_settings`） |
 | `apps/local-host` | `PROJECT_REPLICATION_SCHEMA_SQL` | 成果库、过程项及已批准 Studio 例外的项目内复制状态与触发器表（`*_replica_*`） |
 | `horizontal/surfaces` | `SURFACE_CORRECTIONS_SCHEMA_SQL`（`src/schema.ts`） | `surface_corrections`（本人对位置中对象的形态、固定和移走选择，不存正文；包含在现行干净 v1 基线内，按 actor 与位置隔离，随项目库备份和删除） |
 | `horizontal/surfaces` | `HOME_LAYOUTS_SCHEMA_SQL`（`src/layout.ts`） | `home_layouts`（每人一行的首页排法：块的顺序、隐藏、显示几条、文字块，以及撤销用的上一份；第 113 批首页第一刀，只经个人配置同步到本人自己的设备） |

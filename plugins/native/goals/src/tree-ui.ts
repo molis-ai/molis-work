@@ -84,6 +84,8 @@ function renderGoalTree(
     const hasChildren = nodeChildren.length > 0;
     const searchValue = `${item.goal.goal_id} ${item.goal.title} ${treeDependencySearchText(item, view)}`.toLowerCase();
     const selected = item.goal.goal_id === selectedGoalId;
+    // Done, called-off, archived and trashed Goals step back (decision 63); their row still opens and keeps its status colour.
+    const dimmed = ["completed", "cancelled", "archived", "trashed"].includes(visibleGoalStatus(item)) ? " data-dimmed" : "";
     const createdLabel = item.goal.created_at ? uiFormat.date(item.goal.created_at, "month-day") : "";
     const creatorId = item.created_by?.trim() || item.goal.accepted_by?.trim() || "";
     const creatorInitial = creatorId ? goalTreeCreatorInitial(creatorId) : "";
@@ -96,11 +98,11 @@ function renderGoalTree(
     const title = escapeHtml(item.goal.title);
     const chip = item.presentation_status && renderPresentationForm(treeObject, "chip", { locale: primitives.presentationLocale?.() ?? null,
       ownerDisplay: treeOwner, read: { state: "ok", values: { title: item.goal.title, status: item.presentation_status } } });
-    const choose = (label: string) => `<button class="tree-node${selected ? " is-selected" : ""}" type="button" draggable="true"
+    const choose = (label: string) => `<button class="tree-node${selected ? " is-selected" : ""}" type="button"${dimmed} draggable="true"
       data-frame-asset="goal" data-frame-asset-id="${escapeHtml(item.goal.goal_id)}" data-select-goal="${escapeHtml(item.goal.goal_id)}" aria-pressed="${selected}" data-craft-land="goal:${escapeHtml(item.goal.goal_id)}">${label}</button>`;
     html.push(`<li class="tree-item${depth > 0 ? "" : " tree-item--root"}" style="--tree-depth:${depth}" data-tree-item data-tree-depth="${depth}" data-goal-id="${escapeHtml(item.goal.goal_id)}" data-goal-search="${escapeHtml(searchValue)}" data-goal-status="${escapeHtml(visibleGoalStatus(item))}">
       <div class="tree-row">
-        <div class="tree-entry directory-list-row${selected ? " is-selected" : ""}">
+        <div class="tree-entry directory-list-row${selected ? " is-selected" : ""}"${dimmed}>
           <div class="tree-leading">
             ${
               hasChildren

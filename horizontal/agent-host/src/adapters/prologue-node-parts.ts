@@ -151,7 +151,7 @@ async function readPlanUnknownStepIds(
       ...(attempt.stop_reason ? { stop_reason: attempt.stop_reason } : {}),
       ...(attempt.stop_category ? { stop_category: attempt.stop_category } : {}),
     }, waiting => unexecutedApprovalCallOf(runtime, runRef, waiting));
-    const commands = stream.activity.filter(item => (item.name === "start-command" || item.name === "run-command") && item.state === "completed");
+    const commands = stream.activity.filter(item => item.activity_kind === "command" && item.state === "completed");
     const receipts = await matchCommandReceipts({ runtime, index, state }, sessionId, attempt.run_id!, new Set(commands.map(item => item.call_id))).catch(() => undefined);
     for (const item of commands) {
       const match = receipts?.get(item.call_id);

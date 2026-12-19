@@ -9,6 +9,7 @@ import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { createProjectGuidance, pendingTeamGuidanceRevisions, projectGuidanceReplica, writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
+import { projectGuidancePrompt } from "@molis-ai/molis-work-service-prompts";
 
 // The project guidance's own sync collection (contract-design §9, batch 44 item 2): until batch 44 it travelled inside Goals'
 // `project_goals`; now the platform carries it, so a second device has it whichever plugins either device's project enables.
@@ -41,7 +42,7 @@ test("PEQ-01 the guidance collection carries entries and revisions, refuses a re
   receiver.receive({ ...first, revision: 1 }, { retry: true });
   sender.acknowledge(first.key, first.operationId, 1);
   assert.deepEqual(to.guidance.read("p1").entries.map(entry => [entry.guidance_id, entry.revision, entry.content]), [[added.entry.guidance_id, 1, "保留源文件。"]]);
-  assert.match(to.guidance.read("p1").runtime_prompt_prefix, /保留源文件/, "the second device starts its Runs with it");
+  assert.match(projectGuidancePrompt(to.guidance.read("p1").entries), /保留源文件/, "the second device starts its Runs with it");
 
   from.guidance.update("p1", "person", { ...write, guidance_id: added.entry.guidance_id, action: "edit", kind: "constraint", content: "保留源文件和备份。",
     idempotency_key: "edit" });

@@ -1,15 +1,26 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createContext, runInContext } from "node:vm";
+import { ActionError, defineFragmentOffersAction, FRAGMENT_ANY_OBJECT } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { directoryList, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { attachmentFilesByOwner } from "../apps/local-host/dist/material-attachments.js";
 import { handleWorkbenchDirectoryHttp } from "../apps/local-host/dist/workbench-directory-http.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { codeBundle, PACKAGE_PLUGIN_ID, withStage } from "./fixtures/code-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { installedPackageHost } from "./fixtures/installed-package-host.js";
+import { serveTestHost } from "./fixtures/test-home.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
-import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 const rows = (...ids: string[]) => ids.map(id => ({ id, title: id }));
 
@@ -319,4 +330,220 @@ test("#3329 floating directory reopen keeps stagger without synchronous data-red
   pendingReads.shift()!.resolve();
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.ok(list.innerHTML.includes("Task Three"));
+});
+
+test("R1 external-plugin parity: disabled external installed plugin stays in Market category and Quick Note directory on personal and project pages", { timeout: 180_000 }, async t => {
+  const h = await installedPackageHost({ catalog: true });
+  t.after(() => h.close());
+  await h.install(codeBundle(undefined, (files, manifest) => {
+    withStage(files, manifest);
+    files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!.replace(
+      "    ] };",
+      `      { capability_id: "fixture.notes.prepare", version: 1, handle: () => ({ offers: [] }) },
+      { capability_id: "fixture.notes.undo", version: 1, handle: () => true },
+      { capability_id: "fixture.notes.jot", version: 1, handle: () => ({ id: "1" }) },
+    ] };`,
+    );
+    return {
+      ...manifest,
+      summary: "Keep quick notes.",
+      market: { category: "write" },
+      actions: [
+        ...(manifest.actions ?? []),
+        defineFragmentOffersAction("fixture.notes.prepare", [FRAGMENT_ANY_OBJECT], "Keep note", [], []),
+        {
+          capability_id: "fixture.notes.undo",
+          operation: "command",
+          action: {
+            local_id: "notes.undo",
+            title: "Undo note",
+            description: "Remove a created note.",
+            kind: "operation",
+            effect: "local_write",
+            scope: "project",
+            audiences: ["user"],
+            permissions: [],
+            subject_kinds: ["note"],
+            input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+            output_schema: { type: "boolean" },
+          },
+        },
+        {
+          capability_id: "fixture.notes.jot",
+          operation: "command",
+          action: {
+            local_id: "notes.jot",
+            title: "Keep note",
+            description: "Keep a sentence as a note.",
+            kind: "operation",
+            effect: "local_write",
+            scope: "project",
+            audiences: ["user"],
+            permissions: [],
+            subject_kinds: ["note"],
+            input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+            output_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+            undo: { capability_id: "fixture.notes.undo", input: { id: "id" } },
+            intake: {
+              intake_id: "jot.note",
+              item_kind: "note",
+              title: "Note",
+              verb: "Keep note",
+              describe: "Keep a quick note",
+              examples: ["Remember this"],
+              prepare: { capability_id: "fixture.notes.prepare" },
+            },
+          },
+        },
+      ],
+    };
+  }));
+  // Disable in the project too (and never enabled in personal space): both pages must still list it in Market & Quick Note directory.
+  await h.control("disable", { plugin_id: PACKAGE_PLUGIN_ID });
+  const server = await serveTestHost(t, { home: h.home, host: h.host });
+
+  const writeCategoryTitle = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")])("workbench.immersive-shell.category-write");
+  for (const pagePath of ["/projects/personal/", `/projects/${h.reference.project_id}/`]) {
+    const response = await fetch(server.origin + pagePath, { headers: { "accept-language": "zh" } });
+    assert.equal(response.status, 200, pagePath);
+    const html = await response.text();
+    const match = /<script type="application\/json" data-plugin-directory>([\s\S]*?)<\/script>/u.exec(html);
+    assert.ok(match, `${pagePath} renders plugin directory JSON`);
+    const directory = JSON.parse(match[1]!) as Array<{ id: string; sentence_intake?: string }>;
+    const entry = directory.find(item => item.id === PACKAGE_PLUGIN_ID);
+    assert.ok(entry, `${pagePath} includes disabled external plugin in client directory`);
+    assert.equal(entry.sentence_intake, "jot.note", `${pagePath} exposes disabled external plugin sentence_intake for Quick Note`);
+    const groups = html.split('<section class="plugin-market-group">').slice(1);
+    const writeGroup = groups.find(section => section.includes(`<h2>${writeCategoryTitle}</h2>`));
+    assert.ok(writeGroup?.includes(`data-market-plugin="${PACKAGE_PLUGIN_ID}"`), `${pagePath} lists disabled external plugin under its Market category`);
+    assert.equal(html.includes(`data-work-surface="${PACKAGE_PLUGIN_ID}"`), false, `${pagePath} does not mount a disabled external plugin surface`);
+  }
+});
+
+test("jot.ts preserves the visible destination plugin when Enter submits before personal space plugins finish loading", async () => {
+  const flush = () => new Promise<void>(resolve => setImmediate(resolve));
+  const extPlugin = "ext-notes-plugin", todoPlugin = "builtin-todo-plugin";
+  const dirJson = JSON.stringify([
+    { id: extPlugin, sentence_intake: "ext.note" },
+    { id: todoPlugin, sentence_intake: "todo" },
+  ]);
+  const titlesJson = JSON.stringify({ [extPlugin]: "Ext Notes", [todoPlugin]: "Todo" });
+  const spaceDeferred = Promise.withResolvers<{ projects: Array<{ project_id: string; revision: string; plugins: string[] }> }>();
+  let spaceCalls = 0;
+  const requests: Array<{ path: string; method?: string; body?: Record<string, unknown> }> = [];
+  const cards: Array<unknown[]> = [];
+
+  class FakeOption {
+    text: string;
+    value: string;
+    constructor(text: string, value: string) { this.text = text; this.value = value; }
+  }
+  const makeSelect = () => {
+    let options: FakeOption[] = [];
+    let current = "";
+    return Object.assign(new EventTarget(), {
+      disabled: false,
+      replaceChildren(...nodes: Array<FakeOption | { children: FakeOption[] }>) {
+        options = nodes.flatMap(node => node instanceof FakeOption ? [node] : node.children);
+        if (!options.some(option => option.value === current)) current = options[0]?.value ?? "";
+      },
+      get value() { return current; },
+      set value(next: string) { current = options.some(option => option.value === next) ? next : ""; },
+    });
+  };
+  const textEl = Object.assign(new EventTarget(), { value: "", readOnly: false });
+  const toEl = makeSelect();
+  const noteEl = { dataset: {} as Record<string, string>, textContent: "", append(...items: unknown[]) { noteEl.textContent += items.map(item => typeof item === "string" ? item : (item as { textContent: string }).textContent).join(""); } };
+  const filesEl = Object.assign(new EventTarget(), {});
+  const pickEl = Object.assign(new EventTarget(), { files: [], value: "", click() {} });
+  const formEl = Object.assign(new EventTarget(), {
+    setAttribute() {},
+    removeAttribute() {},
+    checkVisibility: () => true,
+    querySelector: (selector: string) =>
+      selector === "[data-jot-text]" ? textEl
+        : selector === "[data-jot-to]" ? toEl
+          : selector === "[data-jot-note]" ? noteEl
+            : selector === "[data-jot-files]" ? filesEl
+              : selector === "[data-jot-pick]" ? pickEl
+                : null,
+  });
+  const rootEl = { querySelector: (selector: string) => selector === "[data-jot]" ? formEl : null };
+  const doc = Object.assign(new EventTarget(), {
+    documentElement: { lang: "zh" },
+    createElement: (tag: string) => tag === "optgroup"
+      ? { label: "", children: [] as FakeOption[], append(...items: FakeOption[]) { this.children.push(...items); } }
+      : { textContent: "" },
+    querySelector: (selector: string) =>
+      selector === "script[data-plugin-directory]" ? { textContent: dirJson }
+        : selector === "#workbench-plugin-titles" ? { textContent: titlesJson }
+          : null,
+  });
+  const storage = new Map<string, string>();
+  const winTarget = new EventTarget();
+  const realm = createContext({
+    document: doc,
+    window: {},
+    Option: FakeOption,
+    Event,
+    CustomEvent,
+    AbortController,
+    crypto: globalThis.crypto,
+    addEventListener: winTarget.addEventListener.bind(winTarget),
+    removeEventListener: winTarget.removeEventListener.bind(winTarget),
+    localStorage: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    },
+    molisPlacement: { card: (...args: unknown[]) => cards.push(args) },
+    molisWorkRequest: Object.assign(
+      async (path: string, options?: { method?: string; body?: Record<string, unknown> }) => {
+        requests.push({ path, method: options?.method, body: options?.body });
+        if (path === "/api/settings/project-plugins") {
+          spaceCalls += 1;
+          if (spaceCalls === 1) return spaceDeferred.promise;
+          return { projects: [{ project_id: "personal", revision: "rev-1", plugins: [todoPlugin] }] };
+        }
+        if (path === "/api/settings/projects/personal/plugins") return {};
+        if (path === "/projects/personal/api/contextual/create") return { created: true, draft: {} };
+        return {};
+      },
+      { show(node: { textContent: string }, error: unknown) { node.textContent = String(error); } },
+    ),
+  });
+  runInContext(pageTextScriptForPacks("zh", [shippedPagePack("workbench", "zh")]), realm);
+
+  const mod = browserModule("jot", realm);
+  const dispose = mod.bindJotLine(rootEl);
+  try {
+    assert.equal(toEl.value, extPlugin, "initial visible select target before load is extPlugin");
+    // Focus triggers load(), user types and hits Enter before spacePlugins resolves.
+    formEl.dispatchEvent(new Event("focusin"));
+    textEl.value = "买放映机灯泡";
+    textEl.dispatchEvent(new Event("input"));
+    textEl.dispatchEvent(Object.assign(new Event("keydown"), { key: "Enter", shiftKey: false, isComposing: false, keyCode: 13, preventDefault() {} }));
+
+    // spacePlugins finishes reporting only todoPlugin enabled in personal space.
+    spaceDeferred.resolve({ projects: [{ project_id: "personal", revision: "rev-1", plugins: [todoPlugin] }] });
+    await flush();
+    await flush();
+
+    assert.equal(toEl.value, extPlugin, "submitting before load finishes must keep the visible target instead of jumping to todoPlugin");
+    const enableCall = requests.find(req => req.path === "/api/settings/projects/personal/plugins");
+    assert.deepEqual({ ...enableCall?.body }, { plugin_id: extPlugin, expected_revision: "rev-1" }, "off visible target is enabled in personal space");
+    const createCall = requests.find(req => req.path === "/projects/personal/api/contextual/create");
+    assert.equal(createCall?.body?.plugin_id, extPlugin, "sentence is saved into the visible target plugin, not jumped");
+    assert.equal(createCall?.body?.intake_id, "ext.note");
+    assert.equal(cards.length, 1);
+  } finally {
+    dispose();
+  }
+});
+
+test("attachmentFilesByOwner returns empty without creating home.db on an uninitialized Home", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-attachments-readonly-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  assert.deepEqual(attachmentFilesByOwner(home), []);
+  assert.equal(existsSync(homeSqlitePath(home, "home")), false, "read-only storage inspection must not create home.db");
 });

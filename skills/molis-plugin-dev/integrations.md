@@ -51,9 +51,11 @@ The caller sets the budgets. Request fields override the caller's Manifest defau
 
 ## Service actions
 
-Use [serviceAction](../../docs/platform/PLUGIN-DEVELOPMENT.md#writing-actions-for-a-service) for the plugin's own service. Declare `connections:use`, add `definition` to Manifest actions and return `handler` on start. Put `owner_only: true` in action metadata for a person-only operation.
+Use [serviceAction](../../docs/platform/PLUGIN-DEVELOPMENT.md#writing-actions-for-a-service) for the plugin's own service. Add `definition` to Manifest actions and return `handler` on start. A person-only action sets `action.owner_only` to `true` in its Manifest metadata.
 
-This minimal [Probe](../../examples/probe-plugin) package registers one service and one action. The navigator opens a stage showing the plugin name. The action reads two notes independently. Put these files together in a project with the SDK and contracts installed. Use your own UUID, service ID and API origin for a real service. The example host serves no data.
+This minimal [Probe](../../examples/probe-plugin) package registers one service and one action. The navigator opens a stage showing the plugin name. Reading notes is a separate action. Use the [installed CLI](authoring.md#start-with-the-installed-cli) and put these three files in a new `probe` directory. Replace the UUID, service ID and origin for your own plugin. The example address serves no data.
+
+`serviceAction` turns this read into a query, sets `scheduling: "concurrent"` and the action's `connections:use` permission, and adds an optional `account` selector to the input schema. Declare `connections:use` in the Manifest too. Keep the selector out of your own `input`. The Host uses it to choose the account and gives the handler a `request` function bound to that account.
 
 `index.mjs`
 
@@ -136,11 +138,27 @@ for (const [locale, read, service, token] of [
 }
 ```
 
-From that directory, run `node prepare.mjs` to write `manifest.json` and the dictionaries, then `molis-work plugin pack . ../probe.json`. Regenerate the Manifest whenever the definitions change.
+In the `probe` directory, set `archive` to the absolute path of the matching product archive. This example uses `.mjs` files and needs no `package.json`. Run `node prepare.mjs` to write `manifest.json` and the three dictionaries. Repeat that step after editing the declarations and choose a fresh output filename when repacking.
 
-Add `runtime: { scope: "home" }` at the top of the Manifest for personal-space installation. Preinstalled plugins can declare it too. External packages need the person's confirmation. Each partition gets its own instance, enabled by default and individually switchable. Account access requires separate consent.
+```bash
+archive="/absolute/path/to/molis-work.tgz"
+tar -xzf "$archive" --strip-components=1 \
+  package/node_modules/@molis-ai/molis-work-contracts \
+  package/node_modules/@molis-ai/molis-work-plugin-sdk
+node prepare.mjs
+molis-work plugin dev .
+molis-work plugin pack . ../probe.json
+```
 
-- Pass the service ID and supported methods to `connectors.accounts.list`. Show the returned labels. Only pass back an opaque `account` chosen by the person. Lookup and reads follow `connectors.records.read` visibility. A plugin needs action permission and either a matching binding or personal-space access. Show `missing_scopes` on each choice when present.
+Look for `surface: "workbench"` in `pages`. Probe has no polling source, so a successful `dev` run tells you it started and registered the page. It does not call `probe.account.read` or render the page.
+
+To see the page, point `MOLIS_WORK_HOME` at an isolated Home with its resident Host running. After reviewing the requested permissions, run `molis-work plugin install ../probe.json personal` from `probe`. Open Probe in the personal space. The page shows “Probe” without connecting an account.
+
+The `personal` argument selects one partition. For an installation that activates in every project by default, declare `runtime: { scope: "home" }` at the top level of the Manifest. Each partition runs its own instance and can switch it off independently. Home scope requires the extension process, so test it by packing and installing in an isolated Home. The in-process `dev` command refuses it. Installation alone grants no access to a specific account.
+
+To connect the page to a real service, use an HTTPS origin you control and connect a test account through the Host. Once that account is available to the plugin, an async page handler can call `const { first, second } = await host.invokeAction({ capability_id: "probe.account.read" }, {})`. To use a specific account, pass `{ account }` with the selected opaque ID in place of `{}`. Each endpoint must return a JSON object with a string `title`. Display `first.title` and `second.title` using `textContent` while `host.scope.alive` is true. Never put a token in the page or the action input.
+
+- Listing accounts with `connectors.accounts.list` requires both `connectors:records:read` and `connections:use`. An authorized caller passes `{ service_id: "probe", methods: ["token"] }` and displays the returned labels. The minimal example requests only `connections:use`. Only pass back the opaque `account` chosen by the person. Lookup and reads follow `connectors.records.read` visibility. A plugin needs action permission and either a matching binding or personal-space access. On `service.account_choice` show `details.accounts` with each option's `missing_scopes` when present.
 - The Host removes the selector. Use relative paths and a response schema. For a POST read declare `account.post` with a path template, `parameters` and either a constant GraphQL query or a `fixed` JSON object. Pass only named parameters to `request`. A JSON search parameter named `query` must match a required string or object input. A declared `cursor_path` takes only the current cursor. See [Linear](../../plugins/official-integrations/catalog/src/services/linear/actions.ts).
 - An Agent needs one approval per JSON POST if the account has any `additional_scopes` grant or the service reports no scope information for a pasted token. Supply the same-named inputs in `parameters` order. Declare the cursor position as `cursor_parameter`, for example `pagination.starting_after`. The Host compares the request with the exact bytes shown for review. GET and fixed GraphQL reads do not ask.
 - If `read-capability` or a fixed action tool returns `service.review_required`, nothing has been sent. The Agent calls `change-capability` with the same `provider_id`, `capability_id` and `input`. The person reviews the account, full URL, declared headers and body for one request.

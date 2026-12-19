@@ -1771,7 +1771,6 @@
     "coding.turn-changes.rewind-label": "{path} への書き込み前への巻き戻しをプレビュー",
     "coding.turn-changes.summary": "書き込み前に戻せます",
     "coding.turn.ask-again": "AIに聞き直してもらう",
-    "coding.turn.worktree-reads-own": "このターンはワークツリーで実行されるため、@ で指定したファイル、フォルダー、定義はプロジェクトフォルダーから添付していません。ワークツリーで読み取ってください。",
     "coding.server.invalid-material-offsets": "資料の参照位置が送信内容と一致しません。資料を選び直してください。",
     "coding.turn.redo-unavailable": "このターンの操作または資料を再確認する必要があります。元の操作からやり直してください。",
     "coding.turn.request-unavailable": "このターンの依頼の原文を確認できません。もう一度入力してください。",

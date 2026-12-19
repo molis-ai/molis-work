@@ -773,6 +773,7 @@ test("62-4B-1a: a page's own `@` row is taken by the page; its label goes in the
       mentions: async () => [
         { title: "a.ts", hint: "src", take: async () => ({ ref: ${JSON.stringify(ref)}, title: "src/a.ts", label: "src/a.ts" }) },
         { title: "gone.ts", hint: "src", take: async () => { throw new Error("读不到这个文件"); } },
+        { title: "slow.ts", hint: "src", take: () => globalThis.slowTake.promise },
       ],
       submit: async input => { globalThis.mentionSent.push(input); return { state: "sent" }; },
     });
@@ -782,14 +783,14 @@ test("62-4B-1a: a page's own `@` row is taken by the page; its label goes in the
   await type("看 ");
   await type("@");
   await type("a");
-  await page.wait("document.querySelectorAll('[data-composer-mention]').length === 2");
+  await page.wait("document.querySelectorAll('[data-composer-mention]').length === 3");
   // A take that fails: its words stay in the menu, and the text and the strip are as they were.
   await page.click('[data-composer-mention="1"]');
   await page.wait("document.querySelector('.mw-compose__menu:not([hidden]) .mw-composer__line')?.textContent.includes('读不到这个文件')");
   assert.deepEqual([(await state()).text, (await state()).files], ["看 @a", []]);
   // Looking again and choosing a row: the `@words` give way to its plain label, and its reference goes on the strip.
   await type(".");
-  await page.wait("document.querySelectorAll('[data-composer-mention]').length === 2");
+  await page.wait("document.querySelectorAll('[data-composer-mention]').length === 3");
   await page.click('[data-composer-mention="0"]');
   await page.wait("document.querySelector('.mw-composer__input').value === '看 src/a.ts '");
   assert.deepEqual((await state()).files, ["src/a.ts"]);
@@ -800,6 +801,17 @@ test("62-4B-1a: a page's own `@` row is taken by the page; its label goes in the
   const sent = await page.evaluate<{ text: string; materials: unknown[] }>("globalThis.mentionSent[0]");
   assert.deepEqual([sent.text, sent.materials], ["看 src/a.ts 就这些", [{ kind: "mention", ref, title: "src/a.ts" }]],
     "the words go as written, never read back; the page gets its own reference back with the send");
+  // A take still on its way when the person types on: what comes back puts nothing in, and the typed words stay as they are.
+  await page.evaluate("globalThis.slowTake = Promise.withResolvers()");
+  await page.wait("document.querySelector('.mw-composer__input').value === '' && !document.querySelector('.mw-composer__files .mw-upload')");
+  await type("@");
+  await type("s");
+  await page.wait("document.querySelectorAll('[data-composer-mention]').length === 3");
+  await page.click('[data-composer-mention="2"]');
+  await type("l");
+  await page.evaluate(`globalThis.slowTake.resolve({ ref: ${JSON.stringify({ ...ref, subject: { kind: "workspace_file", id: "w:src/slow.ts" } })}, title: "src/slow.ts", label: "src/slow.ts" })`);
+  await page.wait("document.querySelectorAll('[data-composer-mention]').length === 3");
+  assert.deepEqual([(await state()).text, (await state()).files], ["@sl", []]);
 });
 
 test("§3.1: the program is one shared file fetched on the first mount; one that cannot load leaves the first screen and says so", { timeout: 120_000 }, async (t) => {
@@ -1053,7 +1065,7 @@ const RECEIVER_BAR = "document.querySelector('[data-assistant-island]')";
 const RECEIVER_BOX = RECEIVER_BAR + ".querySelector('.mw-composer__input')";
 const RECEIVER_PROBE_LABEL = '<img src=x onerror="globalThis.pwned=1">探针会话';
 
-const barReceiverProbe = (immediate = false, ordered = false) => {
+const barReceiverProbe = (immediate = false, ordered = false, before = "") => {
   const first = renderComposer({ kind: "ai", labels: COMPOSER_AI_LABELS, placeholder: "写给探针…" });
   return `(() => {
     const root = document.createElement("div"); root.id = "probe"; root.innerHTML = ${JSON.stringify(first)}; document.body.prepend(root);
@@ -1070,11 +1082,12 @@ const barReceiverProbe = (immediate = false, ordered = false) => {
       newDraftOnSend: ${immediate} ? { restore: "恢复", returnToDraft: "返回草稿", checking: "核对中" } : undefined,
       attachments: { upload: async file => ({ state: "attached", ref: file.name, title: file.name }), release: ref => seen.released.push(ref) },
       submit: async (input, signal, acknowledge) => { seen.sent.push(input); seen.acknowledgements.push(acknowledge); return globalThis.probeReply ? await globalThis.probeReply() : { state: "sent" }; } };
+    ${before}
     globalThis.probe = window.molisComposer(root, probeOptions);
   })()`;
 };
 
-async function mountFramedReceiver(t: TestContext, ordered = false) {
+async function mountFramedReceiver(t: TestContext, ordered = false, before = "") {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome: sharedGoal });
   if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("lingguang"));
@@ -1083,7 +1096,7 @@ async function mountFramedReceiver(t: TestContext, ordered = false) {
   await browser.click("[data-bar-menu=plugins]");
   await browser.click(`[data-bar-panel=plugins] [data-work-surface-open="${builtinPluginUuid("lingguang")}"]`);
   await child.waitFor(`typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface="${builtinPluginUuid("lingguang")}"]').hidden`);
-  await child.evaluate(barReceiverProbe(true, ordered));
+  await child.evaluate(barReceiverProbe(true, ordered, before));
 
   await browser.waitFor(`${RECEIVER_BAR}.dataset.receiver === 'page'`);
   return { browser, child };
@@ -1108,19 +1121,16 @@ test("draft queues register the submitted edit before Send across a plugin frame
 });
 
 test("62-4B-1a S-composer-source-call item 5: a framed page's `@` crosses as words; a chosen row is taken by the page and its reference checked before the bar puts it on the strip", { timeout: 180_000 }, async (t) => {
-  const page = await mountFramedReceiver(t); if (!page) return;
-  const { browser, child } = page;
   const ref = { subject: { kind: "workspace_file", id: "w:src/a.ts" }, pin: { mode: "current", read_revision: "a".repeat(64) } };
   // Three rows: one well formed, one naming a path out of its folder, one claiming more than a reference holds.
-  await child.evaluate(`(() => {
-    probeOptions.mentions = async () => [
+  const page = await mountFramedReceiver(t, false, `probeOptions.mentions = async () => [
       { title: "a.ts", hint: "src", take: async () => ({ ref: ${JSON.stringify(ref)}, title: "src/a.ts", label: "src/a.ts" }) },
       { title: "escape.ts", take: async () => ({ ref: { ...${JSON.stringify(ref)}, subject: { kind: "workspace_file", id: "w:../escape.ts" } }, title: "escape.ts", label: "escape.ts" }) },
       { title: "owner.ts", take: async () => ({ ref: { ...${JSON.stringify(ref)}, owner: "another-plugin" }, title: "owner.ts", label: "owner.ts" }) },
-    ];
-    globalThis.probe = window.molisComposer(document.getElementById("probe"), probeOptions);
-  })()`);
-  await browser.waitFor(`${RECEIVER_BAR}.dataset.receiver === 'page' && Boolean(globalThis.molisBarReceivers.front()?.options.mentions)`);
+    ];`);
+  if (!page) return;
+  const { browser, child } = page;
+  await browser.waitFor(`Boolean(globalThis.molisBarReceivers.front()?.options.mentions)`);
   const at = () => browser.evaluate(`(() => { const box = ${RECEIVER_BOX}; box.focus(); box.value = '看 @'; box.setSelectionRange(3, 3);
     box.dispatchEvent(new InputEvent('input', { bubbles: true, data: '@', inputType: 'insertText' })); })()`);
   const rows = `${RECEIVER_BAR}.querySelectorAll('[data-composer-mention]')`;

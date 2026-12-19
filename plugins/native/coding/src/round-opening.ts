@@ -71,11 +71,13 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
 
   // Session selections are current. A one-time pick cannot be re-granted by a run id, or silently omitted. What the person named with @
   // for the round repeated, or continued from where it stopped, goes again with them, each read as it is now; a check or a reask takes none.
+  // Those carried picks are the earlier round's, never required: the start leaves out one that cannot be read now (`carriedMentions`).
   const saved = savedMaterials(context, record.session_id);
   const sent = body.materials === undefined ? saved : materialSelection(body.materials);
   const named = (repeat || continued_from) && !rerun && question === undefined ? stored?.replay?.mentions ?? [] : [];
   const sentKeys = new Set(sent.map(codingMaterialKey));
-  const selectedMaterials = [...sent, ...materialSelection(named).filter(pick => !sentKeys.has(codingMaterialKey(pick)))];
+  const carriedMentions = materialSelection(named).filter(pick => !sentKeys.has(codingMaterialKey(pick)));
+  const selectedMaterials = [...sent, ...carriedMentions];
   const held = new Set(saved.map(codingMaterialKey)), selected = new Set(selectedMaterials.map(codingMaterialKey));
   if (repeat && stored?.replay?.required_materials?.some(key => !selected.has(key))) throw codingErrors.invalid("Cannot replay the original round", { key: "coding.turn.redo-unavailable" });
   const mentions = selectedMaterials.filter(pick => pick.changed === "read-latest");
@@ -117,5 +119,5 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
     ...(line ? { continues: { line } } : {}),
     ...(resumes === "wait" || resumes === "parked_question_answered" ? { resumes } : {}) };
   const savedOrigin = reask || eventOnly ? {} : { origin_task: origin.text, ...(origin.material_notice_offsets ? { origin_material_notice_offsets: origin.material_notice_offsets } : {}) };
-  return { opening, continued_from: continued_from ?? resumedFrom, resume: resumedFrom ? "from-stop" as const : undefined, receipt, savedOrigin, reask, image_materials, selectedMaterials };
+  return { opening, continued_from: continued_from ?? resumedFrom, resume: resumedFrom ? "from-stop" as const : undefined, receipt, savedOrigin, reask, image_materials, selectedMaterials, carriedMentions };
 }

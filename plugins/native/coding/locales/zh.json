@@ -1681,7 +1681,6 @@
     "coding.turn-changes.rewind-label": "预览回退到写入 {path} 之前",
     "coding.turn-changes.summary": "可以退回到写入之前",
     "coding.turn.ask-again": "请 AI 重新问",
-    "coding.turn.worktree-reads-own": "这一轮在工作树里进行，用 @ 提到的文件、文件夹和定义没有从项目文件夹附上，请在工作树里读取。",
     "coding.server.invalid-material-offsets": "资料提示位置与本次提交的文字不一致。请重新选择资料。",
     "coding.turn.redo-unavailable": "这轮需要重新确认原操作或资料。请从原入口重新发起。",
     "coding.turn.request-unavailable": "这轮没有可核对的任务原文，请重新输入。",

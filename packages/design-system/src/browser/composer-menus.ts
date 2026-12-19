@@ -236,13 +236,14 @@ export function composerMenus(c: Composer): ComposerMenus {
       if (!now || !hit || !("take" in hit)) return false;
       if (now.taking) return true;
       now.taking = true;
-      const own = hit as ComposerMention;
-      // One take at a time, ended with the menu or by the next keystroke: a pick that comes back after either puts nothing in.
+      const own = hit as ComposerMention, words = now.query;
+      // One take at a time, ended with the menu or by the next keystroke: a pick that comes back after either puts nothing in. The words it
+      // was chosen for are kept as they were then (a keystroke changes `now.query` in place), so only those words, still there, give way.
       void c.queries.latest<ComposerMentionPick>(
         aborted => own.take(aborted).finally(() => { delete now.taking; }),
         (pick) => {
-          const end = now.at + 1 + now.query.length;
-          if (c.mention !== now || !"@＠".includes(field.value[now.at] ?? " ") || field.value.slice(now.at + 1, end) !== now.query) return;
+          const end = now.at + 1 + words.length;
+          if (c.mention !== now || now.query !== words || !"@＠".includes(field.value[now.at] ?? " ") || field.value.slice(now.at + 1, end) !== words) return;
           field.value = field.value.slice(0, now.at) + field.value.slice(end);
           field.setSelectionRange(now.at, now.at);
           c.close();

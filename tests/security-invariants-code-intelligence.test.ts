@@ -186,6 +186,15 @@ test("S-code-intelligence 62-4B-1a: a round's picked definition is found through
   assert.equal(refused.status, 400, JSON.stringify(refused.body));
   assert.deepEqual([refused.body.code, refused.body.details.failed_materials.map(item => item.failure_kind)], ["agent.material_unreadable", ["not_found"]]);
   assert.equal(f.requests.length, before);
+  // Going on from where the first round stopped (接着做) carries its @ pick, but never requires it: the renamed definition is left out, named
+  // to the round as data, and the round goes on.
+  const onward = await f.call<{ run: { ref: AgentRunRef } }>(f.project.project_id, session + "/runs",
+    { continued_from: started.body.run.ref, resume: "from-stop", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+  assert.equal(onward.status, 200, JSON.stringify(onward.body));
+  assert.equal((await f.ended(onward.body.run.ref)).phase, "completed");
+  const told = JSON.stringify(f.requests.slice(before).map(request => request.messages));
+  assert.ok(told.includes("mentions_left_out") && told.includes("not_found"), "the opening names the pick it left out, and why");
+  assert.equal(existsSync(marker), false);
 });
 
 test("S-code-intelligence 62-4B-1a: a picked definition is found for a plugin only as that plugin; once the person denies it the symbols action, the pick is refused as forbidden", { timeout: 90_000 }, async t => {
@@ -221,6 +230,7 @@ test("S-code-intelligence 62-4B-1a: a picked definition is found for a plugin on
     { scope: { kind: "partition", partitionId: f.project.project_id }, subjectKey: `plugin:${PACKAGE_PLUGIN_ID}`, capability: capability.action(workspaceReadActions.symbols.capability_id), origin: "explicit_grant", effect: "deny" });
   assert.deepEqual(await check(), { code: "agent.material_unreadable", kinds: ["forbidden"] });
   assert.equal(existsSync(marker), false);
+  assert.equal(existsSync(join(f.home, "tools", "language-servers")), false, "finding it for the plugin installed nothing");
 });
 
 test("S-code-intelligence cancelling an installing round reaps npm and keeps no installation", async t => {

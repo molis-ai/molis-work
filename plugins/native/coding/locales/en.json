@@ -1795,7 +1795,6 @@
     "coding.turn-changes.rewind-label": "Preview rewinding to before {path} was written",
     "coding.turn-changes.summary": "Can go back to before this write",
     "coding.turn.ask-again": "Ask again",
-    "coding.turn.worktree-reads-own": "This turn runs in a worktree, so the files, folders and definitions named with @ weren’t attached from the project folder. Read them in the worktree.",
     "coding.server.invalid-material-offsets": "The material reference does not match the submitted text. Select the material again.",
     "coding.turn.redo-unavailable": "This turn needs its original action or materials confirmed again. Start it again from the original control.",
     "coding.turn.request-unavailable": "The original task for this turn could not be verified. Enter it again.",

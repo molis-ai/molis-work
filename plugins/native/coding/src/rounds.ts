@@ -33,6 +33,8 @@ export interface CodingRound {
     readonly unavailable?: true;
   };
   readonly resumes?: "wait" | "parked_question_answered";
+  /** The round runs in a Host worktree of its folder: what is named with @ is read there by the round itself, at its start and in a supplement. */
+  readonly in_worktree?: true;
   /** The round goes on from an unfinished one; `line` is what the continuation says it picks up. */
   readonly continues?: { readonly line: string };
   /** The account of earlier rounds the round carried ahead of its request, who wrote it, and how many rounds it covers. */

@@ -175,15 +175,9 @@ function wordsRow(pluginId: string, home: string | undefined): PackagedRow | und
   return ownsWords(row, pluginId) ? row : undefined;
 }
 
-/** A Manifest's digest, once per Manifest object (as the build's own registration was matched once): a page asks for the same ones again. */
-const digests = new WeakMap<PluginManifest, string>();
-function digestOf(manifest: PluginManifest): string {
-  let digest = digests.get(manifest);
-  if (digest === undefined) digests.set(manifest, digest = pluginManifestDigest(manifest));
-  return digest;
-}
+/** The row's installation has this very Manifest (its digest; the Runtime keeps the digest of a frozen listed Manifest). */
 const declares = (row: PackagedRow, manifest: PluginManifest | undefined): manifest is PluginManifest =>
-  !!manifest && row.plugin_id === manifest.plugin_uuid && row.manifest_digest === digestOf(manifest);
+  !!manifest && row.plugin_id === manifest.plugin_uuid && row.manifest_digest === pluginManifestDigest(manifest);
 
 /** A declaration's words (`PluginDeclaration`): a platform part's own, a plugin's from its installation's package (`installationText`). */
 export function declarationText(entry: Pick<PluginDeclaration, "plugin_id" | "manifest" | "record" | "source">, home = scopedMolisWorkHome()): PluginLocaleReader | null {

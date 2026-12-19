@@ -23,14 +23,20 @@ const WORDS: Record<WordedLocale, Record<string, string>> = {
   ja: { "worded.name": "ことばのノート", "worded.list": "ことばのノート一覧" },
 };
 
-/** A code package with its own language files: its name and its list action's title are words of its own. */
-function wordedBundle() {
+/** A code package with its own language files under `pluginId`: its name and its list action's title are words of its own. */
+function wordedBundle(pluginId: string) {
   return codeBundle(packageAuthor("worded"), (files, manifest) => {
-    for (const locale of WORDED_LOCALES) files[`locales/${locale}.json`] = JSON.stringify({ format_version: 1, owner: WORDED_PLUGIN_ID, locale, messages: WORDS[locale] });
+    for (const locale of WORDED_LOCALES) files[`locales/${locale}.json`] = JSON.stringify({ format_version: 1, owner: pluginId, locale, messages: WORDS[locale] });
     manifest.name_text = { key: "worded.name" };
     manifest.ui = { contributions: [], locales: { default: "en", available: [...WORDED_LOCALES], text_prefix: "worded" } };
     manifest.actions = (manifest.actions ?? []).map(row => row.capability_id === PACKAGE_ACTIONS.list ? { ...row, action: { ...row.action, title_text: { key: "worded.list" } } } : row);
-  }, { pluginId: WORDED_PLUGIN_ID, name: "Worded raw name" });
+  }, { pluginId, name: "Worded raw name" });
+}
+
+/** The worded package under `pluginId`, as an install keeps it: the bundle read through the package reader first. */
+export function wordedPackage(pluginId: string = WORDED_PLUGIN_ID) {
+  const bundle = parsePluginPackage(JSON.parse(JSON.stringify(wordedBundle(pluginId))));
+  return { bundle, pkg: readKeptPackage(bundle.payload) };
 }
 
 /** A word of a listed package, read straight from its file in the application's folder: what the Host should show for it. */
@@ -51,8 +57,7 @@ export async function homeWithWordedPackage(t: TestContext) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "worded-installations-")));
   t.after(async () => { releaseHeldHomeSqlite(home); await rm(home, { recursive: true, force: true }); });
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
-  // As an install keeps it: the bundle read through the package reader first, then kept.
-  const bundle = parsePluginPackage(JSON.parse(JSON.stringify(wordedBundle()))), pkg = readKeptPackage(bundle.payload);
+  const { bundle, pkg } = wordedPackage();
   const kept = new PluginPackageStore(home).save(bundle, pkg);
   const { db } = openHomePluginStore(home);
   try {

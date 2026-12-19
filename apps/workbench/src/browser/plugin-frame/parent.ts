@@ -558,7 +558,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const toolbar = pageToolbarActions({ root, port, scope, pack: effectivePack, pageId: grant.page_id, route, ready: () => childReady });
   const drafts = pageDrafts(port, scope, storagePrefix, grant.team_drafts ? body =>
     molisWorkRequest(route('/api/host/plugin-page-drafts'), {body, scope, headers: {'x-molis-context-page': grant.page_id}}) : undefined), navigation = pageNavigation(scope, port, Boolean(host.side), frame, () => childReady, Boolean(editor));
-  const receiveMessage = pageMessages(port, scope, pack.plugin_id, Boolean(host.side), root);
+  const pageMessage = pageMessages(port, scope, pack.plugin_id, Boolean(host.side), root, frame);
+  scope.own(pageMessage.endAll);
   const interactionGate = createFrameInteractionGate({ frame, port, scope });
   const makeIntake = pageIntake(scope, frame, root, interactionGate.consume);
   const placement = pagePlacement(port, scope, root, frame, pack.plugin_id, grant.page_id, route, interactionGate.consume);
@@ -844,7 +845,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       return;
     }
     try {
-      if (message.type === "page-message") receiveMessage(message.message);
+      if (message.type === "page-message") pageMessage(message.message);
+      else if (message.type === "side-reading-end") pageMessage.endReading(message.reading);
       else if (message.type === "download" && message.bytes instanceof ArrayBuffer && typeof message.filename === "string" && typeof message.mime === "string") {
         if (!scope.visible || frame.hidden || !interactionGate.consume(message.credential)) return;
         downloadPageBlob(new Blob([message.bytes], { type: message.mime }), message.filename, scope);

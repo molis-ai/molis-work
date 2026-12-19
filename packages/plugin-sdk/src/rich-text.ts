@@ -2,15 +2,23 @@ import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
 import { BLOCK_TAG_PATTERN, HELD_CR, markdown } from "./rich-text/markdown.js";
 import { safeExternalHref } from "./ui/external-href.js";
 import { frameReading } from "./rich-text/reading.js";
+import { citationHtml, citationOf, type CitationSource } from "./ui/citations.js";
 import sanitizeHtml from "sanitize-html";
 
 import { CONTENT_TAGS as ALLOWED_TAGS, NON_TEXT_TAGS } from "./browser.js";
 
-function sanitizeRichHtml(value: string): string {
+/** What a text may cite, and how each cited source is named for a screen reader. */
+export interface RichTextOptions {
+  /** A link to a line of one of these sources (`citationOf`) is drawn as the words it supports and their marker. */
+  readonly citations?: { readonly sources: readonly (CitationSource | null | undefined)[]; readonly label: (citation: { readonly index: number; readonly line: number }) => string };
+}
+
+function sanitizeRichHtml(value: string, citations?: RichTextOptions["citations"]): string {
   return sanitizeHtml(value, {
     allowedTags: [...ALLOWED_TAGS],
     allowedAttributes: {
-      a: ["href", "title", "target", "rel"],
+      // `data-mw-cite` comes only from the transform below, which rebuilds every link's attributes: the text cannot write one.
+      a: ["href", "title", "target", "rel", "data-mw-cite"],
       // A fenced block keeps the language it names, so it can be coloured; nothing else rides on class.
       code: ["class"],
       details: ["open"],
@@ -31,14 +39,13 @@ function sanitizeRichHtml(value: string): string {
     textFilter: (text, tagName) => tagName === "code" ? text.replaceAll(HELD_CR, "&#13;") : text.replaceAll(HELD_CR, ""),
     transformTags: {
       a: (tagName, attributes) => {
-        const href = safeExternalHref(attributes.href);
-        return {
-          tagName,
-          attribs: {
-            ...(href ? { href, target: "_blank", rel: "noopener noreferrer" } : {}),
-            ...(attributes.title ? { title: attributes.title } : {}),
-          },
+        const cited = citations && citationOf(attributes.href ?? "", citations.sources);
+        const href = cited ? null : safeExternalHref(attributes.href);
+        const attribs: Record<string, string> = cited ? { "data-mw-cite": `${cited.index}:${cited.line}` } : {
+          ...(href ? { href, target: "_blank", rel: "noopener noreferrer" } : {}),
+          ...(attributes.title ? { title: attributes.title } : {}),
         };
+        return { tagName, attribs };
       },
     },
   });
@@ -75,14 +82,20 @@ function fallbackPlainParagraph(value: string): string {
 
 /**
  * Render untrusted text (a feed item, a model's answer, a pasted note) as mixed GFM Markdown and allowlisted HTML.
- * The parser is deliberately not a trust boundary; every result is sanitized. Links keep only http(s) and open in a new tab.
+ * The parser is deliberately not a trust boundary; every result is sanitized. Links keep only http(s) and open in a new tab;
+ * with `citations`, a link to a line of a listed source becomes the words it supports and their marker (ui/citations.ts).
  * A fenced block's code is kept exactly (tabs, trailing spaces, LF, CRLF and CR), so what is shown and copied is what was written.
  */
-export function renderRichText(value: string | null | undefined): string {
+export function renderRichText(value: string | null | undefined, options: RichTextOptions = {}): string {
   const source = String(value ?? "");
   if (!source.trim()) return "";
   try {
-    return sanitizeRichHtml(markdown(source));
+    const html = sanitizeRichHtml(markdown(source), options.citations);
+    const { citations } = options;
+    return citations ? html.replace(/<a data-mw-cite="(\d+):(\d+)">([\s\S]*?)<\/a>/g, (_whole, index: string, line: string, claim: string) => {
+      const cited = { index: Number(index), line: Number(line) };
+      return citationHtml(claim, cited, citations.label(cited));
+    }) : html;
   } catch {
     return fallbackPlainParagraph(source);
   }

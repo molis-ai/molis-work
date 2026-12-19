@@ -1,14 +1,15 @@
 import { createHash } from "node:crypto";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { citationAnchor, citationHeader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { fencedMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { platformErrorKind, type ActionProvider, type ActionSubject, type ActionSubjectContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions, type MaterialRef, type MaterialsReadInput, type MaterialsReadResult, type MaterialsReadWindow } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { knowledgeActions, type KnowledgePieceName, type KnowledgeReadRequest, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import {
-  AGENT_INLINE_PICKS_MAX, AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, AGENT_PICKED_MATERIALS_MAX, AGENT_READ_REVISION_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, agentPickedMaterialKey, planTextMaterial,
+  AGENT_INLINE_PICKS_MAX, AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, AGENT_PICKED_MATERIALS_MAX, AGENT_READ_REVISION_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, agentPickedMaterialKey, agentPickReadsMaterials, planTextMaterial,
   type AgentMaterialChecklistItem, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentPickChangedPolicy, type AgentPickedMaterial,
-  type AgentStartRequest, type AgentTextMaterial, type AgentUnreadableMaterial,
+  type AgentMaterialCite, type AgentStartRequest, type AgentTextMaterial, type AgentUnreadableMaterial,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
 
@@ -85,8 +86,11 @@ export interface AgentPickMaterialOptions extends Omit<AgentPickLimits, "inline"
    * `read_revision` and `material_ref`. False: it carries none of them, and a later read in the round reads the piece as it is then.
    */
   pins_round?: boolean;
-  /** `first_line`: the anchor of its first line; the model changes only the L number for a later one. `lines`: how many its text has. */
-  cite?: { first_line: string; lines: number };
+  /**
+   * The address this send's answer cites the pick by (SDK `citationAnchor`): its header gives the model the first line's address, to change
+   * only the L number of, and how many lines its text has; the material records both as `cite`.
+   */
+  cite?: string;
 }
 
 /**
@@ -96,7 +100,7 @@ export interface AgentPickMaterialOptions extends Omit<AgentPickLimits, "inline"
  * draft and the rest.
  */
 export async function withPickedMaterials(request: AgentStartRequest, readers: AgentMaterialReaders | undefined, signal?: AbortSignal): Promise<AgentStartRequest> {
-  const { materials: picks = [], materials_at, materials_changed, ...rest } = request;
+  const { materials: picks = [], materials_at, materials_changed, materials_cite, ...rest } = request;
   const own = rest.text_materials ?? [];
   if (materials_at !== undefined && (!Number.isSafeInteger(materials_at) || materials_at < 0 || materials_at > own.length)) {
     throw agentErrors.capability_unavailable("Picked materials position is outside the text materials", { key: "common.error.invalid" });
@@ -106,7 +110,7 @@ export async function withPickedMaterials(request: AgentStartRequest, readers: A
   const limits = AGENT_PICK_LIMITS;
   const { reads, failed } = await readPickedMaterials(picks, readers, { changed: materials_changed ?? "refuse", with_text: limits.inline, pick_chars: limits.pick_chars, signal });
   if (failed.length) throw unreadablePicks(failed);
-  const read = pickedTextMaterials(reads, limits), at = materials_at ?? 0;
+  const read = pickedTextMaterials(reads, limits, materials_cite), at = materials_at ?? 0;
   return { ...rest, text_materials: [...own.slice(0, at), ...read, ...own.slice(at)] };
 }
 
@@ -163,8 +167,7 @@ export async function readPickedMaterials(picks: readonly AgentPickedMaterial[],
     const withText = index < options.with_text, changed = pick.changed ?? options.changed;
     let read: AgentPickText;
     try {
-      const { kind } = pick.ref.subject;
-      if (kind === WORKSPACE_FILE_SUBJECT_KIND || kind === WORKSPACE_FOLDER_SUBJECT_KIND || pick.ref.pin.mode === "snapshot") {
+      if (agentPickReadsMaterials(pick.ref)) {
         const found = definitionOf(pick.ref) ? await findDefinition(pick.ref, readers, changed) : pick.ref;
         if (typeof found === "string") { fail({ failure_kind: found }); continue; }
         const got = await readers.materials({ ref: found, mode: withText ? "text" : "head" });
@@ -237,10 +240,12 @@ async function findDefinition(ref: MaterialRef, readers: AgentMaterialReaders, c
 
 /**
  * The round's materials from picks read in order: the first `limits.inline` each with its text (`pickedTextMaterial`), the rest as one
- * on-demand list, each pinned to the revision it was checked at, so a later read in the round gets that same revision (S-41).
+ * on-demand list, each pinned to the revision it was checked at, so a later read in the round gets that same revision (S-41). With a
+ * send's citation name (`AgentStartRequest.materials_cite`) each pick with its text is addressed by its place among the picks.
  */
-export function pickedTextMaterials(reads: readonly AgentPickText[], limits: AgentPickLimits): AgentTextMaterial[] {
-  const inline = reads.slice(0, limits.inline).map(read => pickedTextMaterial(read, limits)), listed = reads.slice(limits.inline).map(listedPick);
+export function pickedTextMaterials(reads: readonly AgentPickText[], limits: AgentPickLimits, cite?: string): AgentTextMaterial[] {
+  const inline = reads.slice(0, limits.inline).map((read, at) => pickedTextMaterial(read, { ...limits, ...(cite ? { cite: citationAnchor(cite, at + 1) } : {}) }));
+  const listed = reads.slice(limits.inline).map(listedPick);
   if (!listed.length) return inline;
   return [...inline, planTextMaterial({
     material_id: `selected-materials-overflow@${listed.length}`,
@@ -260,8 +265,10 @@ export function pickedTextMaterials(reads: readonly AgentPickText[], limits: Age
  */
 export function pickedTextMaterial(read: AgentPickText, options: AgentPickMaterialOptions = {}): AgentTextMaterial {
   const text = read.text ?? "", slice = options.pick_chars === undefined ? text : cutHead(text, options.pick_chars), dropped = text.length - slice.length;
-  const clipped = read.partial || dropped > 0, cite = options.cite ? { cite: options.cite } : {}, lines = slice.split("\n");
-  const meta = { delivery: clipped ? "clipped" as const : "full" as const, delivered_chars: slice.length };
+  // A pick with no text has no line to cite.
+  const lines = slice.split("\n"), source = options.cite && slice ? { anchor: options.cite, lines: lines.length } : undefined;
+  const clipped = read.partial || dropped > 0, cite = source ? { cite: citationHeader(source) } : {};
+  const meta = { delivery: clipped ? "clipped" as const : "full" as const, delivered_chars: slice.length, ...(source ? { cite: source } : {}) };
   if (read.via === "materials.read") {
     // Where to read on: the same reference (whole lines of a file read in full, by their range), or the window after this one. A folder
     // listing the workspace read stopped short goes as clipped too, but nothing reads further into it.
@@ -328,7 +335,7 @@ function pickId(pick: AgentPickedMaterial, revision: string): string {
 }
 
 /** One inline pick as the round takes it, with where it came from and what was sent. */
-function envelope(read: AgentPickRead, body: MaterialText, meta: { delivery: "full" | "clipped"; total_chars: number; delivered_chars: number },
+function envelope(read: AgentPickRead, body: MaterialText, meta: { delivery: "full" | "clipped"; total_chars: number; delivered_chars: number; cite?: AgentMaterialCite },
   options: AgentPickMaterialOptions): AgentTextMaterial {
   const fixed = fixedVersion(read.pick.ref), { subject } = read.pick.ref;
   const origin = options.pins_round === false ? {} : { subject: { kind: subject.kind, id: subject.id }, read_revision: read.revision, material_ref: read.ref };

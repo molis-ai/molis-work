@@ -345,6 +345,9 @@ export function setContentHtml(target: Element, markup: string): void {
       if (name === "disabled" && tag === "button") continue;
       if (name === "style" && tag === "ol" && /^--diff-digits:\d{1,2}$/.test(value)) continue;
       if (["data-change-index", "data-diff-folded", "data-diff-unfold", "data-line"].includes(name) && /^\d{1,6}$/.test(value)) continue;
+      // A citation's marker and the words it supports (ui/citations.ts): numbers and an empty flag only.
+      if (["data-source-index", "data-source-line"].includes(name) && tag === "button" && /^\d{1,6}$/.test(value)) continue;
+      if (name === "data-mw-claim" && tag === "span" && value === "") continue;
       if (name === "data-line-side" && ["before", "after"].includes(value)) continue;
       if (name === "data-action" && tag === "button" && value === "code.show-file") continue;
       if (name === "hidden" && tag === "li" && /^\d{1,6}$/.test(element.getAttribute("data-diff-folded") ?? "")) continue;

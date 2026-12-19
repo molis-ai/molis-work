@@ -158,6 +158,8 @@ export interface FrozenSetup {
     readonly total_chars?: number;
     readonly delivered_chars?: number;
     readonly overflow_materials?: readonly AgentMaterialChecklistItem[];
+    /** Where this round's answer may cite it (CUI-11), set by the Host. */
+    readonly cite?: { readonly anchor: string; readonly lines: number };
   }[];
   readonly compaction?: { readonly above_tokens: number };
   readonly model_context?: { readonly window_tokens?: number };

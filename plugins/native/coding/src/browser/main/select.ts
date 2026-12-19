@@ -26,6 +26,7 @@ export function leaveSession(page: Page, flush = true) {
   // Materials are picked in the page's one knowledge picker, not a dialog here: the ticket above drops its answer.
   for (const name of s.choiceDialogs) q<HTMLDialogElement>("[data-coding-" + name + "-dialog]").close();
   closeReport(page);
+  page.refs.citations.leave();
   // Only a session that was drawn has a place of its own to keep: chosen and left again before its first read drew, the
   // conversation still stands where the one before it was, and the place this session was left at last time is kept.
   if (s.current && s.drawn === s.current) {

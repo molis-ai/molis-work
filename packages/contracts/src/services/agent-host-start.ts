@@ -9,6 +9,7 @@ import type { ActionSkillRound, ActionCallOrigin, ActionReference, ActionSubject
 import type { ArtifactReference } from "../modules/artifacts.js";
 import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
+import { WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "../modules/workspace-artifacts.js";
 import type { CharacterRoleSnapshot, CharacterTaskSelection } from "../modules/characters.js";
 import type { RunDirectories } from "../modules/projects.js";
 import type { AgentRoleDeclaration, AgentRoleExecution, AgentPromptLayer, AgentPromptText } from "../platform/plugin-agent.js";
@@ -91,12 +92,17 @@ export interface AgentMaterialChecklistItem {
   delivered_chars?: number;
 }
 
+/** Where an answer may cite a material (91-4 CUI-11): the address its first line has without `-L1`, and how many lines its text has. */
+export interface AgentMaterialCite { anchor: string; lines: number }
+
 /**
  * Where a piece the person chose came from, kept with the round that received it (materials-ui-contract §2): the exact reference,
  * a live one carrying the revision read for this round, and that revision. A round from before they were kept has neither, and
  * says the source version was not recorded; it is never guessed from the file as it is now.
  */
 export interface AgentMaterialOrigin {
+  /** Set by the Host on a pick it gave a citation address (a plugin's `materials_cite`, the Assistant's own); the address grants nothing. */
+  cite?: AgentMaterialCite;
   subject?: ActionSubject;
   material_ref?: MaterialRef;
   read_revision?: string;
@@ -171,6 +177,14 @@ export const AGENT_PICK_HEAD_CHARS = 200;
 
 /** One pick, as the person's page and the Host both name it: the same reference is the same pick. */
 export const agentPickedMaterialKey = (ref: MaterialRef): string => JSON.stringify([ref.subject.kind, ref.subject.id, ref.pin, ref.range ?? null]);
+
+/**
+ * Whether a pick is read through the materials service (`materials.read`): a file or folder of the project's folders, a quote or a
+ * snapshot. Any other piece goes through its owner's reader (`knowledge.read` for a plugin). Every reader of a pick, and of one again
+ * when its citation is opened, goes by this.
+ */
+export const agentPickReadsMaterials = (ref: MaterialRef): boolean =>
+  ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || ref.subject.kind === WORKSPACE_FOLDER_SUBJECT_KIND || ref.pin.mode === "snapshot";
 
 /**
  * What a caller does with a live pick whose source changed after the person picked it, as the materials service reports it (`state:
@@ -781,6 +795,12 @@ interface AgentStartInputFields extends MaterialNotices {
   materials_at?: number;
   /** What the caller does with a live pick whose file changed since it was picked (absent: `refuse`), unless the pick says its own (`changed`). */
   materials_changed?: AgentPickChangedPolicy;
+  /**
+   * This send's name for its picks' citation addresses (91-4 CUI-11), eight lowercase hex digits (SDK `citationPrefix`). Each pick that
+   * travels with its text is addressed `#ref-<materials_cite>-<n>`, n its place among `materials` from 1: its header gives the model its
+   * first line's address and how many lines it has, and the round's frozen material records the address as `cite`. Absent: none is.
+   */
+  materials_cite?: string;
   /** Images for the model to see in this Run; refused when the selected model is marked as not seeing images. */
   image_materials?: AgentImageMaterial[];
   /**

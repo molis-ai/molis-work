@@ -1,4 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createCitations } from "./citations.js";
 import { createCodingCodePaint } from "./code-paint.js";
 import { actionsClient } from "../actions.js";
 import { changesetClient } from "../changeset.js";
@@ -150,6 +151,7 @@ function mountCodePaint(page: Page) {
 
 /** Makes the parts that act on the session's work: its directories, plan, review, choices and coloured code. */
 export function mountWork(page: Page) {
+  page.refs.citations = createCitations(page);
   mountWriterDirectories(page);
   mountReview(page);
   mountChoices(page);

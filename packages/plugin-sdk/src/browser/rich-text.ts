@@ -3,6 +3,8 @@ import { escapeHtml } from "../ui/html.js";
 import { BLOCK_TAG_PATTERN, HELD_CR, markdown } from "../rich-text/markdown.js";
 import { safeExternalHref } from "../ui/external-href.js";
 import { frameReading } from "../rich-text/reading.js";
+import { citationHtml, citationOf, type Citation } from "../ui/citations.js";
+import type { RichTextOptions } from "../rich-text.js";
 import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
 
 const allowed = new Set<string>(CONTENT_TAGS);
@@ -28,8 +30,16 @@ function cleanAttributes(element: Element, tag: string): void {
   }
 }
 
+/** A link to a line its answer cites becomes its words, already cleaned, followed by their marker (`citationHtml`). */
+function cite(element: Element, cited: Citation, label: string): void {
+  const marker = element.ownerDocument.createElement("template");
+  marker.innerHTML = citationHtml("", cited, label);
+  marker.content.firstElementChild!.append(...Array.from(element.childNodes));
+  element.replaceWith(marker.content);
+}
+
 /** Parse in an inert template. Only content vocabulary may enter the live page. */
-function clean(fragment: DocumentFragment): void {
+function clean(fragment: DocumentFragment, citations: RichTextOptions["citations"]): void {
   // Iterative post-order traversal strips comments/PIs, drops non-text subtrees, and enforces NESTING_LIMIT without deep JS recursion.
   const stack: Array<{ node: Node; depth: number; visited: boolean }> = [{ node: fragment, depth: 0, visited: false }];
   while (stack.length > 0) {
@@ -56,18 +66,20 @@ function clean(fragment: DocumentFragment): void {
         element.replaceWith(...Array.from(element.childNodes));
         continue;
       }
+      const cited = citations && tag === "a" ? citationOf(element.getAttribute("href") ?? "", citations.sources) : null;
+      if (cited) { cite(element, cited, citations!.label(cited)); continue; }
       cleanAttributes(element, tag);
     }
   }
 }
 
-export function renderRichText(value: string | null | undefined): string {
+export function renderRichText(value: string | null | undefined, options: RichTextOptions = {}): string {
   const source = String(value ?? "");
   if (!source.trim()) return "";
   const template = document.createElement("template");
   try {
     template.innerHTML = markdown(source).replaceAll(HELD_CR, "&#13;");
-    clean(template.content);
+    clean(template.content, options.citations);
     return template.innerHTML.replaceAll("\r", "&#13;");
   } catch {
     return `<p>${escapeHtml(source)}</p>`;

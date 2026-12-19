@@ -1,9 +1,11 @@
 import { MATERIAL_NOTICE_OFFSETS_SCHEMA } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { AGENT_TEXT_MATERIAL_ID_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_PLUGIN_ID } from "./contract.js";
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { objectSchema as closed, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, defineSearchEntriesAction, defineSubjectContextAction, type ActionAudience, type ActionDefinition, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_SESSION_BINDING_INPUT_TYPE, MEMORY_SESSION_BINDING_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/services/memory";
+import { KNOWLEDGE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA, type OnboardingTakeResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { PluginRouteMethod, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingRunControlInput, controlInput } from "./run-inputs.js";
@@ -61,6 +63,7 @@ const ACTION_TEXT = {
   "runs.start": ["coding.action.runs-start.title", "coding.action.runs-start.description"],
   "images.keep": ["coding.action.images-keep.title", "coding.action.images-keep.description"],
   "images.read": ["coding.action.images-read.title", "coding.action.images-read.description"],
+  "sources.read": ["coding.action.sources-read.title", "coding.action.sources-read.description"],
   "runs.control": ["coding.action.runs-control.title", "coding.action.runs-control.description"],
   "runs.queued": ["coding.action.runs-queued.title", "coding.action.runs-queued.description"],
   "reports.read": ["coding.action.reports-read.title", "coding.action.reports-read.description"],
@@ -217,6 +220,11 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
       roundInput, ["materials:read"], LOCAL, undefined, "concurrent"), {
     toInput: request => fromRequest(request),
     toRequest: input => ({ method: "GET", params: params(input), query: {}, body: {} }) }),
+  "coding.cited-source": entry(define<unknown>()("sources.read", "读取回答引用的原文", "Read the original of a material a turn's answer cites, at the revision that turn read, with current permission. Read-only.",
+      "query",
+      closed({ ...round, material: { type: "string", minLength: 1, maxLength: AGENT_TEXT_MATERIAL_ID_CHARS } }), ["artifact:read", "materials:read", KNOWLEDGE_READ_PERMISSION, "storage:private"], LOCAL, undefined, "concurrent"), {
+    toInput: request => fromRequest(request, ["material"]),
+    toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["material"]), body: {} }) }),
   "coding.control-run": entry(define<unknown>()("runs.control", "控制编码轮次", "Answer a question, send a correction or follow-up, withdraw undelivered input, pause, resume, stop, or switch models for the next call.",
       "local_write",
       codingRunControlInput, [], LOCAL), {

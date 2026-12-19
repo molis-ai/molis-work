@@ -1,5 +1,5 @@
 import { activeLeafSteps } from "../active-steps.js";
-import { materialLabel } from "../material-labels.js";
+import { materialLabels } from "../material-labels.js";
 import { languageRow, missingLanguages } from "./code-intelligence-parts.js";
 import type {
   AgentMaterialChecklistItem,
@@ -316,9 +316,10 @@ export function buildRoundMaterialsHtml(run: CodingRoundMaterialsRunInput): stri
   if (!inline.length && !overflow.length) return "";
   const pinned = uiText.text("coding.material.pinned-note");
   const items: MwCodingRoundMaterialItem[] = [];
-  for (const item of inline) {
+  const labels = materialLabels(inline);
+  for (const [at, item] of inline.entries()) {
     const ver = item.read_revision ? " · #" + item.read_revision : "";
-    const name = (materialLabel(item) || item.material_id) + ver;
+    const name = (labels[at] || item.material_id) + ver;
     const clipped = item.delivery === "clipped";
     if ((clipped || item.delivery === "on-demand") && wasMaterialContinuedRead(run.activity, item)) {
       items.push({

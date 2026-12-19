@@ -19,6 +19,7 @@ import { codingData, taskFields, noticeFields } from "./model-data.js";
 import { nextHistoryMode, writeHistoryDigest, type HistoryDigest, earlierWordsMaterial } from "./history-digest.js";
 import { knowledgeCatalogMaterial, withKnowledgeTools } from "./knowledge-tools.js";
 import { autoSkillMaterial, roundSkillsOf, withSkillTools } from "./skill-tools.js";
+import { citationPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { executionSteps } from "./plan-content.js";
 import { planForExecution, planMaterial } from "./plans.js";
 import { roundOpening } from "./round-opening.js";
@@ -309,7 +310,8 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   if (goal) text_materials.push(goal.material);
   // The person's picks go as they are: the Host reads each as the round starts and puts them here, after the plan and the Goal. A live
   // file changed since it was picked is refused, as the person picked that revision (C13); one named with @ says it is read as it is now.
-  const picks = roundMaterials.length ? { materials: roundMaterials, materials_at: text_materials.length, materials_changed: "refuse" as const } : {};
+  // Each one that travels with its text gets the address this send's answer cites it by (CUI-11), recorded with the round's frozen material.
+  const picks = roundMaterials.length ? { materials: roundMaterials, materials_at: text_materials.length, materials_changed: "refuse" as const, materials_cite: citationPrefix() } : {};
   if (body.executor_material !== undefined) {
     const material = body.executor_material as { material_id?: unknown; title?: unknown; text?: unknown; material_notice_offsets?: unknown } | null;
     if (!material || typeof material.material_id !== "string" || typeof material.title !== "string" || typeof material.text !== "string")

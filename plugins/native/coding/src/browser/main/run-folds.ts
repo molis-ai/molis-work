@@ -1,5 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { materialLabel } from "../../material-labels.js";
+import { materialLabels } from "../../material-labels.js";
 import type { CodingRound } from "../../rounds.js";
 import { el } from "../dom.js";
 import type { Page } from "./page.js";
@@ -48,7 +48,7 @@ function foldMaterial(node: HTMLElement, run: Pick<RunView, "frozen" | "turns">,
   const entries = run.turns.filter(one => one !== opening && one.kind === "user" && !one.steer && one.text.startsWith(MATERIAL_HEAD));
   const titles = run.frozen.text_materials;
   const material = entries.length === titles.length && titles[entries.indexOf(turn)];
-  const name = material && materialLabel(material);
+  const name = material && materialLabels(titles)[titles.indexOf(material)];
   node.classList.add("is-material");
   node.replaceChildren(el("span", name ? uiText.text("coding.turn.material-named", { name }) : uiText.text("coding.turn.material")));
 }

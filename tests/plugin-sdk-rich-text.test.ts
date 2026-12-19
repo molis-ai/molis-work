@@ -293,3 +293,35 @@ test("browser rich-text clean() matches server sanitizer on RAWTEXT/RCDATA tags,
     assert.equal(renderBrowserRichText(mixedBoundary), renderRichText(mixedBoundary), "mixed disallowed + allowed across depth 30");
   });
 });
+
+// 91-4 CUI-11 (Assistant 91-3, Coding 91-4): only a link to a line the Host addressed for this very answer becomes a marker.
+test("CUI-11: links to an answer's addressed lines become markers; any other link, line or forged marker stays what it was", () => {
+  const sources = [{ anchor: "#ref-a-1", lines: 3 }, null, { anchor: "#ref-a-3", lines: 2 }];
+  const label = (cited: { index: number; line: number }) => `<${cited.index}:${cited.line}>`;
+  const html = renderRichText("[**Friday**](#ref-a-1-L2), [why](#ref-a-3-L2), [past the end](#ref-a-1-L4), [zero](#ref-a-1-L0), [padded](#ref-a-1-L02), "
+    + "[other answer](#ref-b-1-L1), [web](https://example.com), <a data-mw-cite=\"0:1\">forged</a>", { citations: { sources, label } });
+  assert.deepEqual([...html.matchAll(/<button class="mw-citation" type="button" data-source-index="(\d+)" data-source-line="(\d+)" aria-label="([^"]*)">(\d+)<\/button>/gu)]
+    .map(([, index, line, name, number]) => [index, line, name, number]), [["0", "2", "&lt;0:2&gt;", "1"], ["2", "2", "&lt;2:2&gt;", "3"]]);
+  assert.match(html, /<span data-mw-claim><strong>Friday<\/strong><\/span><button/u, "the claim keeps its own markup");
+  for (const words of ["past the end", "zero", "padded", "other answer", "forged"]) assert.match(html, new RegExp(`<a>${words}</a>`, "u"), words);
+  assert.match(html, /<a href="https:\/\/example.com\/" target="_blank" rel="noopener noreferrer">web<\/a>/u);
+  assert.equal(renderRichText("[Friday](#ref-a-1-L2)").includes("mw-citation"), false, "without the answer's sources nothing is a citation");
+});
+
+test("CUI-11: a cited line runs to its line feed as the platform gives a pick's lines, and a line past the end is none", async () => {
+  const { citationHeader, citationOf, citationPrefix, citationSource, citedLineRange } = await import("@molis-ai/molis-work-plugin-sdk/ui");
+  const text = "one\r\n\r\nthree\rfour\nlast";
+  // A CRLF's carriage return is shown with neither line; a lone one stays in its line, as it does in the pick's `lines`.
+  assert.deepEqual([1, 2, 3, 4].map(line => { const range = citedLineRange(text, line)!; return text.slice(range.start, range.end); }), ["one", "", "three\rfour", "last"]);
+  assert.equal(citedLineRange(text, 5), undefined);
+  assert.equal(citedLineRange("ends\n", 2)?.start, 5, "a final line break opens an empty last line, as the round counted it");
+  assert.deepEqual(citationOf("#ref-a-1-L5", [{ anchor: "#ref-a-1", lines: 5 }]), { index: 0, line: 5 });
+  for (const href of ["#ref-a-1-L6", "ref-a-1-L1", "#ref-a-1", "#-L1", "#ref-a-1-L1.5"]) assert.equal(citationOf(href, [{ anchor: "#ref-a-1", lines: 5 }]), null, href);
+  // What a send writes is what the page reads: every line the header counts can be located, and the one after it cannot.
+  const prefix = citationPrefix(), source = citationSource(prefix, 2, text), header = citationHeader(source);
+  assert.notEqual(prefix, citationPrefix(), "each send its own prefix");
+  assert.equal(header.first_line, `#ref-${prefix}-2-L1`);
+  assert.equal(source.lines, text.split("\n").length);
+  assert.deepEqual(citationOf(header.first_line.replace(/L1$/u, `L${source.lines}`), [source]), { index: 0, line: 4 });
+  assert.equal(citedLineRange(text, source.lines + 1), undefined);
+});

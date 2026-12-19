@@ -173,6 +173,8 @@ export type FrameUp =
   | { type: "refresh-subscribe"; active: boolean } | { type: "invalidate"; target?: InvalidateTarget }
   | { type: "task-open"; id: number; input: Readonly<Record<string, string>> }
   | { type: "task-close" }
+  /** The page ended a reading it handed the side panel (its `origin.signal` aborted): the panel drops what it shows of it. */
+  | { type: "side-reading-end"; reading: number }
   | { type: "frame-asset-layout"; handle: string; slots: Array<{ reference: UiFrameAssetReference; box: { x: number; y: number; width: number; height: number } | null }> }
   | { type: "connection-slot-cancel"; id: number }
   | { type: "view-open"; selection: UiViewSelection }
@@ -237,6 +239,8 @@ export type FrameDown =
   | { type: "task-opened"; id: number; error?: string }
   /** The person pressed 「撤销」 on a toast this page showed; `token` names the `undo` the page kept. */
   | { type: "toast-undo"; token: string }
+  /** The side panel's reading this page handed it came back (返回 or closing it): the page runs the `back` it kept for it. */
+  | { type: "side-reading-back"; reading: number }
   | { type: "task-input"; input: Readonly<Record<string, string>> }
   | { type: "task-return-focus"; id: number }
   | { type: "frame-asset-source"; handle: string }

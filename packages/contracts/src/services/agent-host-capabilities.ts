@@ -143,6 +143,7 @@ const materialFields = { material_id: { type: "string", minLength: 1 }, subject:
   delivery: materialDelivery, total_chars: materialChars, delivered_chars: materialChars,
   overflow_materials: { type: "array", items: materialOverflowItem } } as const;
 const materialSource = { source_version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid } as const;
+const materialCite = shape(["anchor", "lines"], { anchor: { type: "string", pattern: "^#ref-[0-9a-f]{8}-[1-9][0-9]*$" }, lines: { type: "integer", minimum: 1 } });
 const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skills", "mcp_tools", "host_tools", "text_materials", "budget"], {
   role_id: string, execution: { enum: ["read-only", "text-edit", "operate"] }, provider_id: string, model_id: string, budget: { type: ["object", "null"] },
   directory: object, call_id: string,
@@ -156,8 +157,8 @@ const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skil
   directories: shape(["directories_revision", "default", "read_write", "read", "execution"], { directories_revision: string, default: string, read_write: strings, read: strings, review_each_change: { const: true },
     execution: { anyOf: [shape(["kind", "workspace_id"], { kind: { const: "folder" }, workspace_id: string }), shape(["kind", "worktree_id"], { kind: { const: "worktree" }, worktree_id: string })] } }),
   text_materials: list({ anyOf: [
-    { type: "object", required: ["material_id"], properties: materialFields },
-    { type: "object", required: ["material_id", "source_version_uuid"], properties: { ...materialFields, ...materialSource } },
+    { type: "object", required: ["material_id"], properties: { ...materialFields, cite: materialCite } },
+    { type: "object", required: ["material_id", "source_version_uuid"], properties: { ...materialFields, cite: materialCite, ...materialSource } },
   ] }),
   compaction: shape(["prompt_id", "hash", "above_tokens"], { prompt_id: string, hash: string, above_tokens: number }),
   model_context: shape(["window_tokens", "prompt_includes_cache"], { window_tokens: number, prompt_includes_cache: { type: "boolean" }, stated_window_tokens: number, window_unknown: { const: true }, compact_at_percent: number }),
@@ -254,6 +255,7 @@ const startInput = { type: "object", required: ["session", "task", "role_id"], p
   materials: pickedMaterials,
   materials_at: { type: "integer", minimum: 0 },
   materials_changed: { enum: [...AGENT_PICK_CHANGED_POLICIES] },
+  materials_cite: { type: "string", pattern: "^[0-9a-f]{8}$" },
   skills: { type: "array", items: skillSelectionSchema }, auto_skills: { const: false },
   mcp_tools: { type: "array", items: { type: "object", required: ["server", "tool", "version", "configuration_version"], properties: { ...mcpRef, tool: entryId, version: entryId } } },
   mcp_sources: { type: "array", items: { type: "object", required: ["server", "configuration_version"], properties: mcpRef } },

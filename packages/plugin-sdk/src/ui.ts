@@ -16,6 +16,7 @@ export * from "./ui/button.js";
 export * from "./ui/feedback.js";
 export * from "./ui/source-ladder.js";
 export * from "./ui/source-preview.js";
+export * from "./ui/citations.js";
 export { renderMenu, renderMenuItem, renderPopover, renderPreviewCard, renderSheet } from "./ui/overlay.js";
 export { presentationOwnerHue, renderListColumns, renderPresentationForm, type PresentationFormValues } from "./ui/presentation-form.js";
 export * from "./ui/return-trip.js";

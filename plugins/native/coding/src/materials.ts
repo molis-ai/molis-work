@@ -1,16 +1,17 @@
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { materialsActions, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { AGENT_INLINE_PICKS_MAX, AGENT_PICK_CHANGED_POLICIES, AGENT_PICKED_MATERIALS_MAX, agentHostCapabilities as agent, agentPickedMaterialKey, type AgentPickedMaterial,
-  type AgentUnreadableMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_INLINE_PICKS_MAX, AGENT_PICK_CHANGED_POLICIES, AGENT_PICK_TEXT_CHARS, AGENT_PICKED_MATERIALS_MAX, agentHostCapabilities as agent, agentPickedMaterialKey,
+  agentPickReadsMaterials, type AgentPickedMaterial, type AgentUnreadableMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingData } from "./model-data.js";
 import type { AgentInputMaterial } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { codingText } from "./words.js";
+import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { codingRefusalText, codingText } from "./words.js";
 
 /**
  * What the person brought into the next round (specs/project-knowledge PMAT-18, materials-ui-contract §2): pieces chosen in the
@@ -119,3 +120,39 @@ export async function checkCarried(context: PluginStartContext, materials: reado
 /** What a round is told of the carried picks left out of it (`checkCarried`): each one's title, its key, and why it cannot be read now. */
 export const leftOutMentions = (left: readonly LeftOutPick[]): MaterialText =>
   codingData("mentions_left_out", { items: left.map(({ pick, failure_kind }) => ({ title: pick.title, key: codingMaterialKey(pick), failure_kind })) });
+
+/**
+ * A cited material read again when the person opens it (CUI-11): the revision the round read, with the permission Coding holds now, and
+ * as much of it as the round was given (`AGENT_PICK_TEXT_CHARS`): an answer cites no further, and the rest is said to be there. A changed
+ * original or a read refused today says why instead of showing text, so no excerpt outlives the access or the lines the answer named.
+ */
+export async function readCitedSource(context: PluginStartContext, ref: MaterialRef, revision: string, control?: Control): Promise<{ text: string; truncated: boolean } | { problem: string }> {
+  const actions = context.services?.actions;
+  if (!actions) return { problem: codingText("coding.error.material-service") };
+  try {
+    // Read again the way the Host read the pick: a file, folder, quote or snapshot through the materials service, the rest by knowledge.
+    if (agentPickReadsMaterials(ref)) {
+      const read = await actions.invoke(materialsActions.read, { ref, mode: "text" }, control);
+      if (read.state === "changed") return { problem: codingText("coding.citation.changed") };
+      if (read.text === undefined) return { problem: codingText("coding.material.status.unreadable") };
+      return { text: read.text.slice(0, AGENT_PICK_TEXT_CHARS), truncated: read.text.length > AGENT_PICK_TEXT_CHARS || Boolean(read.window?.next_cursor || read.truncated) };
+    }
+    const read = await actions.invoke(knowledgeActions.read, { subject: ref.subject, max_chars: AGENT_PICK_TEXT_CHARS, expected_revision: revision }, control);
+    return { text: read.text, truncated: read.remaining > 0 || Boolean(read.owner_truncated) };
+  } catch (error) {
+    control?.signal?.throwIfAborted();
+    return { problem: unreadableWhy(error) };
+  }
+}
+
+// A reader's refusal, sorted by its structured code and kind into what the person can do (decision 90: the readers' own codes, never words).
+const FORBIDDEN_CODES: ReadonlySet<string> = new Set(["actions.forbidden", "actions.plugin_permission", "knowledge.scope", "knowledge.excluded"]);
+const NOT_FOUND_CODES: ReadonlySet<string> = new Set(["actions.missing", "knowledge.unknown"]);
+function unreadableWhy(error: unknown): string {
+  const record = error && typeof error === "object" ? error as { code?: unknown; kind?: unknown; category?: unknown } : undefined;
+  const code = typeof record?.code === "string" ? record.code : "", kind = typeof record?.kind === "string" ? record.kind : typeof record?.category === "string" ? record.category : "";
+  if (code === "knowledge.revision_changed" || code === "actions.subject_changed") return codingText("coding.citation.changed");
+  if (kind === "forbidden" || FORBIDDEN_CODES.has(code)) return codingText("coding.material.reason.forbidden");
+  if (kind === "not_found" || NOT_FOUND_CODES.has(code) || code.endsWith(".not_found")) return codingText("coding.material.reason.deleted");
+  return codingRefusalText(error, "coding.material.status.unreadable");
+}

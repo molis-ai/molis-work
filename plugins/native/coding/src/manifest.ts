@@ -235,6 +235,8 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.attachments", method: "POST", path: "/sessions/:sessionId/attachments", max_body_bytes: 7_100_000 },
     { route_id: "coding.commands", method: "GET", path: "/commands" },
     { route_id: "coding.round-images", method: "GET", path: "/sessions/:sessionId/runs/:runId/images" },
+    // A source a reply cites, by its material id (routes-sources.ts).
+    { route_id: "coding.cited-source", method: "GET", path: "/sessions/:sessionId/runs/:runId/sources" },
     { route_id: "coding.scope-check", method: "POST", path: "/sessions/:sessionId/scope-check" },
     { route_id: "coding.queued-round", method: "POST", path: "/sessions/:sessionId/queued" },
     { route_id: "coding.messages", method: "GET", path: "/sessions/:sessionId/messages" },

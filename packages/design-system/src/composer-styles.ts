@@ -46,6 +46,19 @@ export const COMPOSER_STYLES = `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_ST
     > button:last-child { margin-block-start: 10px; }
   }
   [data-mw-highlight] { background-color: var(--accent-soft); color: var(--ink); }
+  /* The list at an answer's end (CUI-11): the sources it cites, then those only attached. */
+  .mw-cite-sources {
+    max-width: 100%; color: var(--muted); font-size: 12px;
+    > summary { width: fit-content; padding-block: 3px; cursor: pointer; }
+  }
+  .mw-cite-sources__item {
+    display: block; max-width: min(100%, 36ch); height: 24px; margin-block: 3px; padding: 0 8px; border: 0; border-radius: 7px;
+    background: var(--wash); color: var(--ink-soft); font: inherit; font-size: 11px; text-align: start; cursor: pointer;
+    overflow: hidden; white-space: nowrap; text-overflow: ellipsis; transition: background-color var(--dur-hover) var(--ease-quint);
+    &:hover { background: var(--nav-active); color: var(--ink); }
+    &:focus-visible { outline: var(--focus-stroke); }
+  }
+  .mw-cite-sources__attached { margin-block-start: 6px; }
   .mw-citation {
     display: inline-flex; justify-content: center; align-items: center; padding: 0 4px; min-width: 18px; min-height: 18px;
     margin-inline: 2px; background: var(--rail); color: var(--ink-soft); border: 0; border-radius: 6px; cursor: pointer;

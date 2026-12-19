@@ -1,4 +1,4 @@
-import { catalogLabels, materialLabel, methodLabel } from "../../material-labels.js";
+import { catalogLabels, materialLabels, methodLabel } from "../../material-labels.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { format, listArg, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingUsageSummary } from "../../usage.js";
@@ -28,9 +28,10 @@ function factsOf(page: Page, run: RunView): { values: Fact[]; unused: string[] }
   if (f.character) values.push([uiText.text("coding.facts.character"), f.character.title], [uiText.text("coding.facts.host-tools"), format.list.text(f.host_tools ?? []) || uiText.text("coding.facts.no-host-tools")]);
   else unused.push(uiText.text("coding.attach.character"));
   // Each piece with the version this round read; a round from before that was kept says so rather than guessing from the file now.
-  if (f.text_materials.length) values.push([uiText.text("coding.facts.materials"), format.list.text(f.text_materials.map(material => {
-    if (material.source_version_uuid !== undefined) return material.title || uiText.text("coding.turn.material");
-    const name = materialLabel(material) || material.material_id;
+  const labels = materialLabels(f.text_materials);
+  if (f.text_materials.length) values.push([uiText.text("coding.facts.materials"), format.list.text(f.text_materials.map((material, at) => {
+    if (material.source_version_uuid !== undefined) return labels[at] || uiText.text("coding.turn.material");
+    const name = labels[at] || material.material_id;
     return material.read_revision ? uiText.text("coding.facts.material-read", { name, version: material.read_revision.startsWith("size:") ? material.read_revision : material.read_revision.slice(0, 12) })
       : uiText.text("coding.facts.material-unrecorded", { name });
   }))]);

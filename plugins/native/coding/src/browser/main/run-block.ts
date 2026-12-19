@@ -179,6 +179,14 @@ function markWriting(run: RunView, all: readonly RunView[], ordered: readonly HT
   for (const node of ordered) if (node.classList.contains("coding-turn")) node.classList.toggle("is-writing", reply !== undefined && node.dataset.turn === reply.turn_id);
 }
 
+/** A finished round's sources hang after its last words (CUI-11); while it is written its markers already preview. */
+function placeSources(page: Page, block: HTMLElement, run: RunView, ordered: HTMLElement[]) {
+  const answers = isTerminalOrReconcilingAgentPhase(run.phase) ? ordered.filter(node => node.dataset.kind === "assistant") : [];
+  page.refs.citations.refresh();
+  const list = page.refs.citations.list(block, answers, run);
+  if (list) ordered.splice(ordered.indexOf(answers.at(-1)!) + 1, 0, list);
+}
+
 /** Draws one round in its block: the entries in their order, then what hangs off them. */
 export function drawRun(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[]) {
   const { s } = page, { renderCards, timeline } = page.refs;
@@ -189,6 +197,7 @@ export function drawRun(page: Page, block: HTMLElement, run: RunView, all: reado
   const cards = renderCards(block, run);
   if (cards) ordered.push(cards);
   markWriting(run, all, ordered);
+  placeSources(page, block, run, ordered);
   const proposal = planProposalCard(run, block.querySelector(":scope > .coding-plan-proposal"));
   if (proposal) ordered.push(proposal);
   for (const fold of block.querySelectorAll<HTMLElement>(":scope > :is([data-coding-activity],[data-coding-thinking])")) if (!ordered.includes(fold)) fold.remove();

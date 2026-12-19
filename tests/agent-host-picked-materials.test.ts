@@ -159,10 +159,11 @@ test("62-4B-1a the caller declares what a changed file does, and its own reader,
   const [short, long] = notes.reads;
   assert.deepEqual([short!.via, short!.revision, short!.text], ["owner", "n2", "短笔记"]);
   // The caller's room and its name for the pick: a short one inline with the caller's citation anchor; a long one whole on demand, never cut.
-  const cite = { first_line: "#ref-abc-1-L1", lines: 1 };
-  const inline = pickedTextMaterial(short!, { material_id: "material-short", material_chars: 20_000, cite });
+  const inline = pickedTextMaterial(short!, { material_id: "material-short", material_chars: 20_000, cite: "#ref-0000abcd-1" });
   assert.deepEqual([inline.material_id, inline.title, inline.delivery, inline.read_by_range], ["material-short", "笔记", "full", undefined]);
-  assert.deepEqual(pickEnvelope(inline.text, "notes.read"), { subject: { kind: "page", id: "short" }, revision: "n2", title: "笔记", clipped: false, cite, text: "短笔记" });
+  assert.deepEqual(pickEnvelope(inline.text, "notes.read"), { subject: { kind: "page", id: "short" }, revision: "n2", title: "笔记", clipped: false,
+    cite: { first_line: "#ref-0000abcd-1-L1", lines: 1 }, text: "短笔记" });
+  assert.deepEqual(inline.cite, { anchor: "#ref-0000abcd-1", lines: 1 }, "the material records where its answer may cite it");
   const onDemand = pickedTextMaterial(long!, { material_id: "material-long", material_chars: 20_000 });
   assert.deepEqual([onDemand.read_by_range, onDemand.delivery], [true, "on-demand"]);
   assert.equal(pickEnvelope(onDemand.text, "notes.read").text, whole, "past the caller's room it goes whole, by reference");
@@ -237,6 +238,36 @@ test("62-4B-1a a pick says its own changed policy, over the caller's, and keeps 
   const check = { materials: [latest], changed: "refuse", inline: 1 };
   assert.deepEqual(assertActionInput(agentHostCapabilities.checkMaterials.action.input_schema, check), check);
   assert.throws(() => assertActionInput(agentHostCapabilities.checkMaterials.action.input_schema, { ...check, materials: [{ ...latest, changed: "sometimes" }] }), { code: "actions.input_invalid" });
+});
+
+test("91-4 CUI-11 a plugin's send names its picks' citation addresses: each with its text is its place among the picks, said alike to the model and on the material", async () => {
+  const { started, start } = probeHost();
+  const pieces = Object.fromEntries(Array.from({ length: 31 }, (_, index): [string, { text: string }] => [`p${index + 1}`, { text: index === 1 ? "第一行\r\n\n第三行\n" : `正文 ${index + 1}` }]));
+  const { readers } = readersOf(pieces);
+  const own = [{ material_id: "plan", title: "Plan", text: "计划" }];
+  await start({ text_materials: own, materials: Array.from({ length: 31 }, (_, index) => page(`p${index + 1}`)), materials_at: 1, materials_cite: "0a1b2c3d" }, readers);
+  const request = started[0]!, materials = request.text_materials ?? [];
+  assert.equal(Object.hasOwn(request, "materials_cite"), false, "the runtime gets the addressed materials, not the name");
+  assert.equal(materials[0]!.cite, undefined, "the caller's own materials are not addressed");
+  const second = materials[2]!;
+  // Lines as the pick's `lines` has them: a CRLF's line keeps its carriage return, and a final line feed opens an empty last line.
+  assert.deepEqual(second.cite, { anchor: "#ref-0a1b2c3d-2", lines: 4 });
+  assert.deepEqual(pickEnvelope(second.text, "knowledge.read").cite, { first_line: "#ref-0a1b2c3d-2-L1", lines: 4 });
+  assert.deepEqual(materials.slice(1, 31).map(item => item.cite?.anchor), Array.from({ length: 30 }, (_, index) => `#ref-0a1b2c3d-${index + 1}`));
+  assert.equal(materials[31]!.cite, undefined, "a pick past the inline ones travels without its text, so nothing in it can be cited");
+  // Without a name nothing is addressed; a name that is not this send's eight hex digits never reaches the Host.
+  const { started: plain, start: startPlain } = probeHost();
+  await startPlain({ materials: [page("p1")] }, readers);
+  assert.equal(plain[0]!.text_materials![0]!.cite, undefined);
+  const input = { session, task: "读", role_id: "reader", materials: [page("p1")], materials_cite: "0a1b2c3d" };
+  const checked = (value: unknown) => assertActionInput(agentHostCapabilities.startRun.action.input_schema, value) as [string, { materials_cite?: string; text_materials?: Array<Record<string, unknown>> }];
+  assert.equal(checked(["probe", input])[1].materials_cite, "0a1b2c3d");
+  for (const bad of ["0A1B2C3D", "0a1b2c3", "0a1b2c3d-1", "#ref-0a1b2c3d"]) {
+    assert.throws(() => checked(["probe", { ...input, materials_cite: bad }]), { code: "actions.input_invalid" }, bad);
+  }
+  // A caller cannot address its own material: an undeclared field is dropped before the Host sees it.
+  const forged = checked(["probe", { ...input, text_materials: [{ material_id: "own", title: "Own", text: "x", cite: { anchor: "#ref-0a1b2c3d-9", lines: 1 } }] }]);
+  assert.equal(Object.hasOwn(forged[1].text_materials![0]!, "cite"), false);
 });
 
 const STREAK = Array.from({ length: 30 }, (_, index) => `line ${index + 1}`).join("\n");

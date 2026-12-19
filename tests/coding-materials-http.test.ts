@@ -132,9 +132,10 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
       [`artifact:${REPORT}@2`, "执行报告", REPORT],
       ["page:long@1", "长文", undefined],
     ], "a fixed version keeps its identity; a live object is named by its subject and revision");
-    assert.deepEqual(pickEnvelope(materials[0]!.text, "knowledge.read"), {
-      subject: { kind: "page", id: "p1" }, revision: "4", title: "试用说明", clipped: false, text: "试用期两周。",
-    });
+    // The header also gives this send's address of the pick's first line and how many lines it has, for the answer to cite (CUI-11).
+    const { cite, ...header } = pickEnvelope(materials[0]!.text, "knowledge.read") as { cite: { first_line: string; lines: number } };
+    assert.deepEqual(header, { subject: { kind: "page", id: "p1" }, revision: "4", title: "试用说明", clipped: false, text: "试用期两周。" });
+    assert.match(cite.first_line, /^#ref-[0-9a-f]{8}-1-L1$/u); assert.equal(cite.lines, 1);
     for (const item of [materials[0]!, materials[2]!]) {
       assert.equal(Object.hasOwn(item, "source_version_uuid"), false);
     }

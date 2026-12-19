@@ -1,5 +1,5 @@
 import { assistantMaterialVersion, type AssistantMaterial, type AssistantMaterialText } from "@molis-ai/molis-work-contracts/services/assistant";
-import { linkSource, sourcePreviews } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { citedLineRange, sourceList, sourcePreviews } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Preview } from "../side-tools/files/types.js";
 import { el, keyed } from "./stage.js";
 import type { Api, Host, ReadText, Round, Session } from "./types.js";
@@ -7,16 +7,6 @@ import { workUrl } from "./work-stream.js";
 
 type Material = Pick<AssistantMaterial, "kind" | "title"> & Partial<AssistantMaterial>;
 type Reading = { image?: { media_type: string; data: string }; material?: AssistantMaterialText };
-
-/** Walk the original UTF-16 offsets. A CRLF belongs to neither adjacent line. */
-function lineRange(text: string, line: number) {
-  let start = 0, current = 1;
-  for (const gap of text.matchAll(/\r\n?|\n/g)) {
-    if (current === line) return { start, end: gap.index };
-    current++; start = gap.index + gap[0].length;
-  }
-  if (current === line) return { start, end: text.length };
-}
 
 export function answerSources(thread: HTMLElement, session: Session, host: Host, api: Api, t: ReadText, release: () => void) {
   const previews = sourcePreviews(thread, { loading: t("workbench.assistant-source.loading"), open: t("workbench.assistant-source.open"),
@@ -55,7 +45,7 @@ export function answerSources(thread: HTMLElement, session: Session, host: Host,
       signal.throwIfAborted();
       if (image) return { title, media_type: image.media_type, url: "data:" + image.media_type + ";base64," + image.data };
       if (typeof material?.text !== "string") return { title, problem: t("workbench.assistant-conversation.material-has-no-text-preview") };
-      const mark = line ? lineRange(material.text, line) : undefined;
+      const mark = line ? citedLineRange(material.text, line) : undefined;
       if (line && (!mark || mark.start === mark.end)) return { title, problem: t("workbench.assistant-source.changed") };
       return { title, text: material.text, media_type: "text/plain", truncated: material.truncated, source_url: material.url, mark,
         url: material.original_available ? url("/original") : undefined };
@@ -133,22 +123,9 @@ export function answerSources(thread: HTMLElement, session: Session, host: Host,
     const links = !live && Array.from(bubble.querySelectorAll<HTMLElement>(".mw-citation[data-mw-source]"));
     if (!links || !links.length) { old?.remove(); return; }
     const box = old ?? keyed(parent, "data-entry", key, () => el("details", "assistant-sources"));
-    box.replaceChildren(el("summary", "", t("workbench.assistant-source.cited")));
-    const attached = el("div", "assistant-source-attachments");
-    for (const [index, item] of round.materials.entries()) {
-      if (item.kind === "method" || item.kind === "capability") continue;
-      const claims = links.flatMap(marker => Number(marker.dataset.sourceIndex) === index && marker.previousElementSibling
-        ? [{ marker, text: [marker.previousElementSibling as HTMLElement] }] : []);
-      const name = t("workbench.assistant-source.marker", { name: item.title, where: location(round, index) });
-      const button = el("button", "assistant-attachment", name);
-      button.type = "button";
-      if (claims.length) {
-        button.setAttribute("aria-label", t("workbench.assistant-source.jump", { name, count: claims.length }));
-        linkSource(button, claims);
-        box.append(button);
-      } else if (bind(button, round, index)) attached.append(button);
-    }
-    if (attached.childElementCount) { attached.prepend(t("workbench.assistant-source.attached")); box.append(attached); }
+    sourceList(box, links, round.materials.map((item, index) => item.kind === "method" || item.kind === "capability" ? null
+      : { name: t("workbench.assistant-source.marker", { name: item.title, where: location(round, index) }), preview: button => bind(button, round, index) }),
+    { cited: t("workbench.assistant-source.cited"), attached: t("workbench.assistant-source.attached"), jump: (name, count) => t("workbench.assistant-source.jump", { name, count }) });
     return box;
   }
   return { bind, readBack, markers, list, copy, reset, refresh, dispose() { reset(); previews.dispose(); } };

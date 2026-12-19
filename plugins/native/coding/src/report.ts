@@ -1,6 +1,6 @@
 import { AGENT_QUESTION_UNAVAILABLE_KEYS } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { materialLabel, methodLabel } from "./material-labels.js";
+import { materialLabels, methodLabel } from "./material-labels.js";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingReportStepsMarkdown, type CodingReportSteps } from "./report-steps.js";
 import { explainCodingFailure } from "./failure-words.js";
@@ -203,7 +203,7 @@ export function createCodingExecutionReport(input: {
         codingText("coding.report.doc.config-skills", { skills: listed(frozen.skills.map(methodLabel)) }),
         codingText("coding.report.doc.config-mcp", { tools: listed(frozen.mcp_tools.map(t => `${t.server}/${t.tool} ${t.version} ${codingText("coding.report.doc.config-version", { version: String(t.configuration_version) })}`)) }),
         codingText("coding.report.doc.config-mcp-sources", { sources: listed((frozen.mcp_sources ?? []).map(s => `${s.server} ${codingText("coding.report.doc.config-version", { version: String(s.configuration_version) })}`)) }),
-        codingText("coding.report.doc.config-materials", { materials: listed(frozen.text_materials.map(m => materialLabel(m) || (m.source_version_uuid ? codingText("coding.turn.material") : m.material_id))) }),
+        codingText("coding.report.doc.config-materials", { materials: listed(materialLabels(frozen.text_materials).map((label, at) => label || (frozen.text_materials[at]!.source_version_uuid ? codingText("coding.turn.material") : frozen.text_materials[at]!.material_id))) }),
       ].join("\n"))),
       section(codingText("coding.report.doc.usage-heading"), `${usage}${!run.usage.compaction && run.activity.some(item => item.name === "compaction") ? `\n${codingText("coding.report.doc.usage-main-only")}` : ""}`),
       section(codingText("coding.report.doc.boundary-heading"), codingText("coding.report.doc.boundary")),

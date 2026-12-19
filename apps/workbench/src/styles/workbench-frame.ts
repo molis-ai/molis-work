@@ -16,7 +16,7 @@ const BAR = "html body.immersive-workbench .workbench-bar[data-work-bar]";
 const STAGE = `${PAGE} .immersive-workspace[data-workspace]>.immersive-plugin-stage`;
 const PANE = `${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane`;
 // When a split collapses, the one visible pane touches all three titlebar edges, whatever its saved position.
-const EXPANDED = 'html[data-native-desktop="true"] .tab-workspace-panes:has(>.tab-pane[hidden])>.is-focused';
+const EXPANDED = 'html[data-native-desktop="true"] .tab-workspace-panes[data-focused-only]>.is-focused';
 /** What carries a page: a pane's body, or the cover over the panes. */
 const SHEET_BODY = ":is(.tab-pane-body,.tab-workspace-exclusive)";
 const HOVER = "var(--dur-hover) var(--ease-quint)";

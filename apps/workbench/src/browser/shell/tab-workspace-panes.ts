@@ -235,6 +235,7 @@ export function createPanes(
   // built until they show. The same three conditions hide them in the stylesheet (styles/tab-workspace.ts).
   const markHiddenPanes = () => {
     const alone = document.body.classList.contains("immersive-workbench") && (narrow() || workspace.root.hasAttribute("data-solo"));
+    workspace.panesEl.toggleAttribute("data-focused-only", alone);
     workspace.panesEl.querySelectorAll<HTMLElement>(":scope > [data-tab-pane]").forEach((section) => {
       section.hidden = alone && section.dataset.tabPane !== workspace.state.focusedPaneId;
     });

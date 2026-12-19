@@ -1,6 +1,6 @@
 {
   "revision": "350be47f706b2519c240bcee637e7b701b8d83b1",
-  "generatedAt": "2026-12-19T09:06:20Z",
+  "generatedAt": "2026-12-19T09:11:34Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -949,12 +949,15 @@
       "condition": "",
       "group": "merged",
       "prs": [
-        "1952"
+        "1952",
+        "3484"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "3484"
+      ],
       "parts": [],
       "who": "",
-      "note": "执行目录：已合入 #1952，随 13 批连接卡交付",
+      "note": "执行目录：已合入 #1952，随 13 批连接卡交付 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

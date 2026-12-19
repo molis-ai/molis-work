@@ -1,5 +1,5 @@
 import { measureGiantUnits } from "./giant-units.mjs";
-// Package inventory (docs/system/PACKAGE-BOUNDARIES.md, 现行包清单): one row per workspace package, measured from the code
+// Package inventory (docs/system/PACKAGE-BOUNDARIES.md, "Current package inventory"): one row per workspace package, measured from the code
 // an on-demand tool since 113-2 (`--table` prints the rows, `--check` reports a disagreement); no CI gate runs it.
 //
 //   node scripts/gates/package-inventory.mjs --table [--root <dir>]   print the table rows measured from the code
@@ -26,14 +26,14 @@ export const PLUGIN_SUPERVISOR = "apps/local-host/src/project-plugins.ts";
 /** Root tsconfig.json compiles these into the bins of package.json (molis-work, molis-work-mcp, molis-work-web). */
 export const PRODUCT_ENTRY = "apps/desktop";
 
-export const HEADER = ["包", "层", "源文件", "行数", "最大文件", "公开入口", "依赖内部包", "被依赖", "状态", "计划深度", "审查"];
+export const HEADER = ["Package", "Layer", "Source files", "Lines", "Largest file", "Public entries", "Internal deps", "Depended on by", "Status", "Planned depth", "Review"];
 export const LAYERS = {
-  app: "应用", foundation: "基础", module: "模块", horizontal: "横向",
-  plugin: "插件", tooling: "工具",
+  app: "app", foundation: "foundation", module: "module", horizontal: "horizontal",
+  plugin: "plugin", tooling: "tooling",
 };
-export const STATUSES = ["在用", "Runtime", "构建期", "非产品"];
-export const DEPTHS = ["深", "中", "浅"];
-export const REVIEWS = ["待审", "已审"];
+export const STATUSES = ["in use", "Runtime", "build-time", "non-product"];
+export const DEPTHS = ["deep", "medium", "shallow"];
+export const REVIEWS = ["pending", "reviewed"];
 
 // ---- what is measured --------------------------------------------------------------------------------------------------
 // Same definition of a source file as `isSource` in giant-units.mjs (also used by check-health-gates.mjs for the table-owner guardrail): TypeScript that is not a declaration,
@@ -88,36 +88,36 @@ export function measurePackages(snapshot, registry) {
 }
 
 /**
- * 在用    reached from the product entry (apps/desktop and its launchers) along shipped imports.
+ * in use       reached from the product entry (apps/desktop and its launchers) along shipped imports.
  * Runtime  a plugin the Plugin Runtime supervisor starts (its registration declares its factory, or
  *          its package name is in project-plugins.ts).
- * 构建期   a plugin assembled by hand into the Host and the Workbench; the frozen list of
+ * build-time   a plugin assembled by hand into the Host and the Workbench; the frozen list of
  *          tests/builtin-plugin-assembly-gate.test.ts, which may only shrink.
- * 非产品   not reached from the product entry: a launcher of its own, test support, or code nothing imports.
+ * non-product  not reached from the product entry: a launcher of its own, test support, or code nothing imports.
  */
 export function statusOf(fact, reached, supervisor, declared = false) {
-  if (!reached) return "非产品";
-  if (fact.kind !== "plugin") return "在用";
-  return declared || supervisor.includes(`"${fact.name}"`) ? "Runtime" : "构建期";
+  if (!reached) return "non-product";
+  if (fact.kind !== "plugin") return "in use";
+  return declared || supervisor.includes(`"${fact.name}"`) ? "Runtime" : "build-time";
 }
 
 // ---- how deep the §4.4 review goes (planned, from risk) ------------------------------------------------------------------
-// Score one point per signal at the low threshold, two at the high one; 深 at 4 or more, or when the package is on the
+// Score one point per signal at the low threshold, two at the high one; deep at 4 or more, or when the package is on the
 // authorization spine: where every capability call (kernel's ActionService: trusted identity, beforeEffect, revoked calls)
-// and every plugin install (plugin-runtime: grants, signatures) is enforced. 中 for anything over 1,000 source lines, with
-// a giant unit, or depended on by three packages or more. 浅 for the rest.
+// and every plugin install (plugin-runtime: grants, signatures) is enforced. Medium for anything over 1,000 source lines, with
+// a giant unit, or depended on by three packages or more. Shallow for the rest.
 export const CUTOVER = "2026-09-08";
 export const SPINE = ["packages/kernel", "packages/plugin-runtime"];
 const points = (value, high, low) => (value >= high ? 2 : value >= low ? 1 : 0);
 // The sizes above which a file, class or function counts as a giant unit for the planned-depth suggestion of --table only
-// (docs/system/PACKAGE-BOUNDARIES.md 计划深度). Since batch 113-2 no gate holds code to these sizes.
+// (docs/system/PACKAGE-BOUNDARIES.md, "Planned depth"). Since batch 113-2 no gate holds code to these sizes.
 const GIANT_UNIT_SIZES = { file: 2500, classLines: 1200, classMethods: 60, functionLines: 600 };
 
 export function plannedDepth({ path: packagePath, lines, churn, dependedBy, giants }) {
   const score = points(lines, 9000, 3000) + points(churn, 100, 40) + points(dependedBy, 17, 4) + points(giants, 10, 4);
-  if (score >= 4 || SPINE.includes(packagePath)) return "深";
-  if (lines >= 1000 || giants >= 1 || dependedBy >= 3) return "中";
-  return "浅";
+  if (score >= 4 || SPINE.includes(packagePath)) return "deep";
+  if (lines >= 1000 || giants >= 1 || dependedBy >= 3) return "medium";
+  return "shallow";
 }
 
 // ---- the table --------------------------------------------------------------------------------------------------------
@@ -125,7 +125,7 @@ const number = (value) => String(value).replace(/\B(?=(\d{3})+(?!\d))/gu, ",");
 export const layerOf = (kind) => LAYERS[kind];
 const layerName = (kind) => layerOf(kind) ?? (() => { throw new Error(`registry kind "${kind}" has no layer name in scripts/gates/package-inventory.mjs`); })();
 
-export function formatRow(fact, { depth, review = "待审" }) {
+export function formatRow(fact, { depth, review = "pending" }) {
   const largest = fact.largest.file ? `\`${fact.largest.file}\` ${number(fact.largest.lines)}` : "—";
   const cells = [`\`${fact.path}\``, layerName(fact.kind), number(fact.files), number(fact.lines), largest, number(fact.exports),
     number(fact.deps.length), number(fact.dependedBy.length), fact.status, depth, review];
@@ -168,10 +168,10 @@ export function inventoryProblems(snapshot, registry) {
     if (seen.has(packagePath)) problems.push(`${where}: ${packagePath} has more than one row`);
     seen.add(packagePath);
     if (layer !== layerOf(fact.kind)) problems.push(`${where}: ${packagePath} is ${fact.kind} in the registry, so its layer is ${layerOf(fact.kind)}, not ${layer}`);
-    for (const [column, cell] of [["源文件", files], ["行数", lines], ["公开入口", entries], ["依赖内部包", deps], ["被依赖", dependedBy]]) {
+    for (const [column, cell] of [["Source files", files], ["Lines", lines], ["Public entries", entries], ["Internal deps", deps], ["Depended on by", dependedBy]]) {
       if (!/^\d{1,3}(,\d{3})*$/.test(cell)) problems.push(`${where}: ${packagePath} ${column} is "${cell}", not a number`);
     }
-    if (!/^(`[^`]+` \d{1,3}(,\d{3})*|—)$/.test(largest)) problems.push(`${where}: ${packagePath} 最大文件 is "${largest}", expected \`path\` lines`);
+    if (!/^(`[^`]+` \d{1,3}(,\d{3})*|—)$/.test(largest)) problems.push(`${where}: ${packagePath} Largest file is "${largest}", expected \`path\` lines`);
     if (!STATUSES.includes(status)) problems.push(`${where}: ${packagePath} status "${status}" is not one of ${STATUSES.join(", ")}`);
     else if (status !== fact.status) problems.push(`${where}: ${packagePath} is marked ${status}, the code says ${fact.status} (${statusEvidence(fact)})`);
     if (!DEPTHS.includes(depth)) problems.push(`${where}: ${packagePath} planned depth "${depth}" is not one of ${DEPTHS.join(", ")}`);
@@ -180,9 +180,9 @@ export function inventoryProblems(snapshot, registry) {
   for (const item of registry) if (!seen.has(item.path)) problems.push(`${INVENTORY_DOC}: ${item.path} is a workspace package but has no row in the inventory table`);
   return problems;
 }
-const statusEvidence = (fact) => (fact.status === "非产品"
+const statusEvidence = (fact) => (fact.status === "non-product"
   ? `nothing reachable from ${PRODUCT_ENTRY} imports it`
-  : fact.status === "构建期" ? `no registration declares a Runtime for ${fact.name} and ${PLUGIN_SUPERVISOR} does not start it`
+  : fact.status === "build-time" ? `no registration declares a Runtime for ${fact.name} and ${PLUGIN_SUPERVISOR} does not start it`
     : fact.status === "Runtime" ? `a project or Home supervisor starts ${fact.name}` : `reached from ${PRODUCT_ENTRY}`);
 
 export async function loadRegistry(root) {
@@ -228,7 +228,7 @@ async function main() {
     if (owner) giants.set(owner.path, (giants.get(owner.path) ?? 0) + 1);
   }
   console.log(formatHeader());
-  const tally = { 深: 0, 中: 0, 浅: 0 };
+  const tally = { deep: 0, medium: 0, shallow: 0 };
   const status = {};
   for (const fact of facts) {
     const depth = plannedDepth({ path: fact.path, lines: fact.lines, churn: churn.get(fact.path) ?? 0, dependedBy: fact.dependedBy.length, giants: giants.get(fact.path) ?? 0 });

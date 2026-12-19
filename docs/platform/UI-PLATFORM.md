@@ -3,7 +3,7 @@
 ## 1. 分工
 
 - `apps/workbench` 持有产品 Shell、导航、页面装配、嵌入和隔离框端口。构建与调试入口见[工作台 README](../../apps/workbench/README.md#浏览器模块与调试)。
-- `packages/ui-host` 负责 UI 贡献与槽位校验、平台页面描述和客户端生命周期，见[包边界](../system/PACKAGE-BOUNDARIES.md#工作台与插件视图)。
+- `packages/ui-host` 负责 UI 贡献与槽位校验、平台页面描述和客户端生命周期，见[包边界](../system/PACKAGE-BOUNDARIES.md#workbench-and-plugin-views)。
 - `packages/design-system`：token、基础组件、图标、可访问性、主题和视觉基线。
 - 插件 UI：实际产品页面、Inspector、设置和嵌入内容。
 
@@ -40,7 +40,7 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 
 客户端的 `host` 提供同一组受限服务（类型在 contracts 的 `platform/ui`，SDK 重导出）：`invokeAction(reference,input)` 调用自身或别家的动作，服务端使用实际定义、统一权限服务的判断与 audience；`messages.send/listen` 承接已登记的主区与侧栏上下文消息；`download`、`printDocument`、`loadMedia` 负责导出、无脚本打印与经授权读取的图片/PDF；`terminal.send/listen` 只连接本安装、本项目在服务端创建的终端，返回事件确认结果，不能提交启动命令。直接读父窗口、拼接控制头、任意 URL 代理与从页面传入可信身份都不属于公共服务。
 
-主区分屏、移到右栏的对象和 `host.view.embed` 共用[对象挂载调用](../system/CALL-CHAINS.md#对象移位与嵌入)。目标插件的隔离框与调用方的框由同一工作台管理，各有自己的端口与页面授权。独立的[右栏工具页](../system/CALL-CHAINS.md#右栏视图)另有同源文档。两类消息的来源检查见 [S-30](../system/security-invariants/S-30.md)。
+主区分屏、移到右栏的对象和 `host.view.embed` 共用[对象挂载调用](../system/CALL-CHAINS.md#moving-and-embedding-objects)。目标插件的隔离框与调用方的框由同一工作台管理，各有自己的端口与页面授权。独立的[右栏工具页](../system/CALL-CHAINS.md#side-views)另有同源文档。两类消息的来源检查见 [S-30](../system/security-invariants/S-30.md)。
 
 `host.returns`（`UiPageReturns`，[草稿与返回](../../specs/draft-and-return/spec.md)）让被缺模型挡住的页面去设置、配好再回来：`go({ kind: "model" }, carry)` 在原处打开模型设置并开一张回程，`arrived()` 给刷新、重建后的页面认领。页面只给需要和只含名字的 `carry`（草稿键、步骤、对象 id），来处由框架宿主（`apps/workbench/src/browser/plugin-frame/returns.ts`）按自己的授权与可信 DOM 写；回程只存在这个标签页的 `sessionStorage`，唯一写入方是外层文档的 `settings-return`（`apps/workbench/src/browser/settings-return.ts`），由它读回需要、在设置顶上画返回条、关覆盖层回到原处，并经 `molis-work:return-claim`／`return-settled` 把结果交给来处，只交一次。普通的设置链接、助理的「继续接入」、原处连接卡的「还不能一键连接」也开回程，前者只把人带回来、不交结果。规则见 `S-return-trip-source`、`S-return-trip-destination`、`S-return-trip-delivery`。
 
@@ -94,14 +94,14 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 
 ## 4. 页面装配
 
-主视图、侧栏和设置页由同一套声明定位。Local Host 用当前安装的只读查询提供可序列化数据。浏览器按需装载插件自己的模块和样式，在每个位置的隔离框内完成首屏和更新。分工与实例见[插件页面调用链](../system/CALL-CHAINS.md#插件页面)。
+主视图、侧栏和设置页由同一套声明定位。Local Host 用当前安装的只读查询提供可序列化数据。浏览器按需装载插件自己的模块和样式，在每个位置的隔离框内完成首屏和更新。分工与实例见[插件页面调用链](../system/CALL-CHAINS.md#plugin-pages)。
 
 ### 位置与贡献
 
 ### AP3 当前实现
 
 - `apps/workbench` 提供外壳和 `workbench.main`、`workbench.overlay`、`workbench.settings`、`workbench.side` 四个命名 Slot。插件视图按 Manifest 的 `navigator`、`stage`、`settings`、`island`、`side` 声明位置。`settings-page` contribution 只能挂到 `workbench.settings`，由全局设置目录列出。弹层由所属页面在框内打开。
-  - 平台自己的视图和[插件右栏视图](PLUGIN-DEVELOPMENT.md#右栏视图)共用宿主内部的 `SideTab`：底栏右边一个工具，右边一列里一块。工作台用 `state.side` 保存开着哪几块、顺序、折叠、宽度和开合状态。插件只管理自己的内容。停用或卸载会撤下实际视图，工作台可以保留那一块的「已移除」占位。见[右栏视图调用链](../system/CALL-CHAINS.md#右栏视图)。
+  - 平台自己的视图和[插件右栏视图](PLUGIN-DEVELOPMENT.md#右栏视图)共用宿主内部的 `SideTab`：底栏右边一个工具，右边一列里一块。工作台用 `state.side` 保存开着哪几块、顺序、折叠、宽度和开合状态。插件只管理自己的内容。停用或卸载会撤下实际视图，工作台可以保留那一块的「已移除」占位。见[右栏视图调用链](../system/CALL-CHAINS.md#side-views)。
   - 设置分类只有一张表（`apps/workbench/src/settings-sections.ts`）：宿主分类有固定 order（10–90），插件设置页按 Manifest 里 `settings` view 的 `order` 插入，并跟随它前面那个宿主分类的分组；不写 order（默认 100）的进「插件」组。宿主不按插件名排位置。
   - 一个插件在插件切换列表里归哪一组、在目标材料里能新建什么、在项目首页给什么起点、设置页用什么图标，由它的声明决定（W5-06 第 2b 片，2026-10-23；第 44 批起新建与起点改读动作的创建入口）：`navigator`/`island` 视图的 `group`，`settings` 视图的 `icon`，动作上 `accepts: []` 的内容站空白入口与带 `start` 的创建入口，都可选。宿主只管组名与组的顺序（`immersive-shell.ts` 的 `RAIL_GROUP_LABELS`，顺序是合同的 `UI_VIEW_GROUPS`）；没写分组的在「更多」，没写图标的设置页用 `settings`，没有空白入口或起点的插件不出现在新建和首页起点里。工作台经 `plugin-catalog.ts` 的 `creatableKinds` 读新建入口，项目首页起点由组合服务（`horizontal/surfaces/src/home.ts` 的 `startsFor`）从创建入口的 `start` 拼出，校验与拒绝在插件 SDK（`view-placement-declarations.ts`）。写法见 `skills/molis-plugin-dev/ui.md`。
   - [插件设置页](PLUGIN-DEVELOPMENT.md)按 `settings-page` 贡献挂到 `workbench.settings`。选择项目并启用后，插件在自己的框里用 `host.view.initial` 绘制内容。静态概览与 `settings_entries` 的通用表单由平台在隔离框内绘制，均不执行插件代码。角色等平台设置由工作台自己提供。
@@ -165,7 +165,7 @@ A running installation publishes changes with `services.ui.invalidate(target)`. 
 
 界面用语见[设计指南](../design/DESIGN.md#copy)和[术语表](../system/GLOSSARY.md)。插件侧的 SDK 写法见[本地化指南](../../skills/molis-plugin-dev/text-and-appearance.md)。[字体、皮肤与语言设计稿](../../specs/font-and-skin-system/a-section-contract.md)第 5、8 节说明合同。
 
-**N 语种与文字归属生产者。** 工作台的语言目录由 [`languages.json`](../../apps/workbench/resources/languages.json) 驱动（并行支持简体中文 `zh`、英文 `en`、日语 `ja`，面向 N 语种扩展；严禁在壳层、组件或插件中写二元 `zh`/`en` 分支）。内置插件、开发插件与从包安装的插件各从自己的 `ui.locales` 和实际包文件取词；日期、数字、列表的格式化与文档语言统一经 SDK `format` / `dateArg` / `numberArg` / `listArg` / `dateTimeLocale()` 与 `htmlLang()`，不写死区域字符串或 `<html lang="zh-CN">`。SDK `t` 读当前作用域，`say` 读生产者的明确引用；存盘与异步通知一律使用 `OwnedTextRef`；宿主渲染时按准确的 Home、项目、激活或获准安装选择读表。失效或找不到键时显示规定的后备，不尝试同名的另一个安装。公共词与出口报错由平台投影为 `common.*` / `common.error.*`。平台句子需要插件名时只经 `{plugin}` 空位由插件自己的 `name_text` 提供（存量写死的句子随 `127-4a` 改完），见[代码质量规范第 9 节](../system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-界面文字归属决定-97)。
+**N 语种与文字归属生产者。** 工作台的语言目录由 [`languages.json`](../../apps/workbench/resources/languages.json) 驱动（并行支持简体中文 `zh`、英文 `en`、日语 `ja`，面向 N 语种扩展；严禁在壳层、组件或插件中写二元 `zh`/`en` 分支）。内置插件、开发插件与从包安装的插件各从自己的 `ui.locales` 和实际包文件取词；日期、数字、列表的格式化与文档语言统一经 SDK `format` / `dateArg` / `numberArg` / `listArg` / `dateTimeLocale()` 与 `htmlLang()`，不写死区域字符串或 `<html lang="zh-CN">`。SDK `t` 读当前作用域，`say` 读生产者的明确引用；存盘与异步通知一律使用 `OwnedTextRef`；宿主渲染时按准确的 Home、项目、激活或获准安装选择读表。失效或找不到键时显示规定的后备，不尝试同名的另一个安装。公共词与出口报错由平台投影为 `common.*` / `common.error.*`。平台句子需要插件名时只经 `{plugin}` 空位由插件自己的 `name_text` 提供（存量写死的句子随 `127-4a` 改完），见[代码质量规范第 9 节](../system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-ui-text-ownership-decision-97)。
 
 **页面、后台与报错各有统一边界。** 同源父文档按原页面证明一次批取所需的语言包（场景文字已在工作台主包中）；Host 按实际获准挂载求交。沙箱 frame 不请求网络：由原始 srcdoc 一次握手领端口，在它的挂载生存期内收到必要词包和已有公共资源。后台工作开始时从自己的 Home 读取最近使用的语言；结束的页面不能给迟到的动作延续供语言。给模型的语言在轮次开始时按语言自称写成一句回复语言（`horizontal/prompts` 的 `replyLanguageLine`，每种语言同一句）并冻结，本轮明确指定的语言优先。业务与模型错误在 Host HTTP/SSE/WS 及 Prologue 出口按请求语言给出人看的话：先用报错带的词条，再按错误码找 `common.error.*`，最后是通用句；报错里的英文说明只供开发者排错，排错靠错误码与可复制的诊断编号（`call_id`）。
 

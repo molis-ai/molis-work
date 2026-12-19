@@ -171,7 +171,7 @@ The SDK compares keys and named arguments across declared languages.
   first-argument refs, and 3rd-argument `{ key, args? }` error-word objects qualify.
 - The unreferenced-key check leaves `workbench.native-*` to `apps/desktop/src-tauri/build.rs` and the macOS
   `cargo clippy -D warnings` run (`node scripts/gates/native-checks.mjs rust`). See the
-  [desktop coverage limits](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-界面文字归属决定-97).
+  [desktop coverage limits](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-ui-text-ownership-decision-97).
 
 See [Workbench interface words](../../apps/workbench/README.md#界面文字稳定键和翻译检查).
 Tests cover both policies in `tests/translation-check.test.ts` and `tests/ui-text-locale-files.test.ts`.

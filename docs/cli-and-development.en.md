@@ -135,7 +135,7 @@ specs/molis-work-architecture-reorganization/spec.md
 - Cross-owner calls use public entrypoints only; deep imports, cross-Module Store access, and App database writes are forbidden.
 - A package that exists has a real implementation: no fake provider, store, UI entry, or success response; targets that do not exist yet stay in the `absent` rows of the SSOT.
 - Every migration slice updates its package README and the affected Module/Service document.
-- Length of files, classes and functions is a review suggestion, not a gate; see [code quality and anti-corruption §1](system/CODE-QUALITY-AND-ANTICORRUPTION.md#1-单一职责与反过度抽象) (size reference lines).
+- Length of files, classes and functions is a review suggestion, not a gate; see [code quality and anti-corruption §1](system/CODE-QUALITY-AND-ANTICORRUPTION.md#1-single-responsibility-and-no-over-abstraction) (size reference lines).
 
 ## External MCP
 

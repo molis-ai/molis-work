@@ -25,7 +25,7 @@ Local Host 提供页面模型和操作端口；Workbench renderer 组合公共�
 | [src/home-plugin-page.ts](src/home-plugin-page.ts) | 无项目时也能打开的平台部件外壳，负责可用状态和侧栏。插件页面用声明的隔离框入口 |
 | [独立页面](src/plugin-document-shell.ts) | 直达安装页时，[独立外壳](src/browser/shell/plugin-document.ts)挂载同一个隔离框。在工作台打开时，[工作台](src/browser/shell/deferred-plugin-client.ts)直接按安装标识取页面数据并挂载，选中记录的消息交给对应主区 |
 | [src/browser/shell/initialization.ts](src/browser/shell/initialization.ts) | 客户端初始化与恢复，见[浏览器模块与调试](#浏览器模块与调试) |
-| [src/browser/shell/pane-clones.ts](src/browser/shell/pane-clones.ts) | 主区、右栏对象和页内嵌入共用的 `mountObject`，见[对象移位与嵌入](../../docs/system/CALL-CHAINS.md#对象移位与嵌入) |
+| [src/browser/shell/pane-clones.ts](src/browser/shell/pane-clones.ts) | 主区、右栏对象和页内嵌入共用的 `mountObject`，见[对象移位与嵌入](../../docs/system/CALL-CHAINS.md#moving-and-embedding-objects) |
 | [src/browser/plugin-frame/over-frame.ts](src/browser/plugin-frame/over-frame.ts) | [原处卡片与定位](../../docs/platform/UI-PLATFORM.md#原处卡片与定位)，含评审槽和嵌入的随动 |
 | [src/browser-assets.ts](src/browser-assets.ts) | 浏览器资产入口 |
 | [src/terminal/index.ts](src/terminal/index.ts) | 平台终端零件：`/pty` 连接与页面终端（`./terminal` 子路径），只附着服务端已建好的面板（S-103 ⑦）；按对象开的工作终端已按决定 77 删除 |
@@ -74,7 +74,7 @@ pnpm --filter @molis-ai/molis-work-app-workbench build
 | 调试入口 | 从哪里跟到浏览器 |
 | --- | --- |
 | 主工作台 | `shell/initialization.ts` 的 `mountShell` → `dist/shell-client.js` → [browser-assets.ts](src/browser-assets.ts) 注入工厂与目录 → [page-assets.ts](src/page-assets.ts) 组合 → `dist/workbench-client.js`。请求助手 `UI_REQUEST_CLIENT_SCRIPT` 必须保持在最前。 |
-| 隔离框 | [plugin-frame/entry.ts](src/browser/plugin-frame/entry.ts) 在[构建时](tooling/build-client.mjs)与控件、生命周期和宿主评审工厂按同一个模块打包、压缩成 `dist/plugin-frame-client.js`。[宿主](src/plugin-frame.ts)直接提供该脚本。区分[独立工具页](../../docs/system/CALL-CHAINS.md#右栏视图)和当前工作台的对象端口。 |
+| 隔离框 | [plugin-frame/entry.ts](src/browser/plugin-frame/entry.ts) 在[构建时](tooling/build-client.mjs)与控件、生命周期和宿主评审工厂按同一个模块打包、压缩成 `dist/plugin-frame-client.js`。[宿主](src/plugin-frame.ts)直接提供该脚本。区分[独立工具页](../../docs/system/CALL-CHAINS.md#side-views)和当前工作台的对象端口。 |
 | 划选推荐 | [contextual/entry.ts](src/browser/contextual/entry.ts) 组装 Context Bus。沿 `selection.ts`、`candidates.ts`、`ranking.ts`、`choices.ts` 查选区、候选、排序与执行。停顿约半秒后后台请求 `/api/contextual/judge`，换选区或关闭后取消，判定失败保留已有候选，选定前不执行。 |
 | 设置 | [settings/loader.ts](src/browser/settings/loader.ts) 找到对应根后按 [settingsEntries](src/browser/settings/assets.ts) 动态导入。[外部连接](src/browser/settings/connectors/loader.ts)和[模型设置](src/browser/settings/models/loader.ts)也通过这份清单按需加载。[存储占用](src/browser/settings/storage/entry.ts)的程序和样式同样在打开这一页时才取，取到后才开始量。记忆页由[独立加载器](src/browser/settings/memory/loader.ts)在出现 `[data-memory-settings]` 时请求 `/assets/molis-work-settings-memory.js`，将该设置页的查询串交给 [entry.ts](src/browser/settings/memory/entry.ts)。 |
 | 其他页面 | [选择页](src/browser/arrival/chooser.ts)、工作台与[组件板](src/board/browser/assistant-frame.ts)共用 [createAssistant](src/browser/assistant/island.ts)。[首次引导](src/browser/onboarding/entry.ts)、[右栏工具](src/browser/side-tools/)和[资料阅读](src/browser/materials/reader.ts)按各自入口追踪。 |

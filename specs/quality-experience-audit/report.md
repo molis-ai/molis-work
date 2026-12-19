@@ -1223,7 +1223,7 @@ Linux CI 中全插件冷加载两种语言各比本机的门禁差额多 52 B。
 
 `apps/local-host/src/artifact-original-text.ts`、`modules/artifacts/src/artifact-document-import.ts` 与 `plugins/official-integrations/catalog/src/document-import.ts` 提供键及参数。导入 owner 用可信 Workbench 身份绑定回执。`apps/local-host/src/artifact-display-words.ts` 按实际类型、schema 和生产签名读取固定记录，`apps/workbench/src/artifacts/browser-ui.ts` 及其导入面板按当前语言显示。旧版本照原文读取。成功导入 Google Docs 的说明聚焦这次实际保存的内容，连接授权处理仍从原入口给出。
 
-`apps/local-host/src/artifact-type-registry.ts` 的继续处理按确切类型及 schema 匹配。Host 建议展示和实际派发复用同一判断，Pages 声明两种可读 schema，同一版本只显示一个入口。SQLite 与同步 envelope 无结构变化。`artifacts.import.file/external@1` 的 `warnings` 从字符串改为 OwnedTextRef，现有工作台调用方已迁移，直接消费回执的 MCP 或工作流调用方按新输出结构读取。版本门禁只接入已批准的导入固定格式 2，未知 3 与无关格式 2 的反证通过。[合同登记](../../docs/system/CONTRACT-CHANGES.md#当前保留机制)
+`apps/local-host/src/artifact-type-registry.ts` 的继续处理按确切类型及 schema 匹配。Host 建议展示和实际派发复用同一判断，Pages 声明两种可读 schema，同一版本只显示一个入口。SQLite 与同步 envelope 无结构变化。`artifacts.import.file/external@1` 的 `warnings` 从字符串改为 OwnedTextRef，现有工作台调用方已迁移，直接消费回执的 MCP 或工作流调用方按新输出结构读取。版本门禁只接入已批准的导入固定格式 2，未知 3 与无关格式 2 的反证通过。[合同登记](../../docs/system/CONTRACT-CHANGES.md#mechanisms-kept-today)
 
 QEA-79 在真实隔离 Home 新导入及固定版本预览验证中、英文，三种宽度和两种主题生成 12 张本地验收图，切换语言后固定记录及摘要逐项相等。原转写失败、空正文、超时回复及恢复 3/3 通过。QEA-80 的独立 Host 实操通过原 schema 1 的下载、重启后逐字段导出、重导追加、重复导入复用、两种版本分别走 Pages，以及未知格式拒绝。当前发布动作也实际拒绝新写 schema 1。同步记录的原文与键参数在同一真实 codec 往返后相等。定向回归累计 9 文件 80 项有通过证据。第一次新历史夹具缺少 media_type、随后碰到当前写入拒绝，夹具改为准备已存在的历史快照并保留写入拒绝断言。单独隔离 Home 复验两种宽度继续到 Pages 共 2/2 通过，包含新建和实际读回。首次和其他浏览器同跑时 1440 项超时。证据 `quality-audit-qf15-continue-retry.log`。
 

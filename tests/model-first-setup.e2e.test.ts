@@ -205,14 +205,15 @@ test("分组选择支持免密钥接入、保留草稿、手动配置、管理�
   assert.equal(await evaluate(`document.activeElement.matches('[data-model-id]') &&
     document.querySelector('[data-model-no-key]').checked && !document.querySelector('[data-model-api-key]').checkVisibility()`), true);
   await shot("local");
-  await evaluate(`(() => { const field = document.querySelector('[data-model-id]'); field.value = 'qwen3:8b';
+  const localModelId = "qwen3:8b-R&D";
+  await evaluate(`(() => { const field = document.querySelector('[data-model-id]'); field.value = ${JSON.stringify(localModelId)};
     field.dispatchEvent(new Event('input', { bubbles:true })); })()`);
   await click("[data-model-add]");
   await visible("[data-model-row]:nth-child(2) [data-model-id]");
   assert.equal(await evaluate("document.activeElement.matches('[data-model-row]:nth-child(2) [data-model-id]')"), true);
   await click("[data-model-row]:nth-child(2) [data-model-options-toggle]");
   await click("[data-model-row]:nth-child(2) [data-model-remove]");
-  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('[data-model-rows] [data-model-id]'), field => field.value)"), ["qwen3:8b"]);
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('[data-model-rows] [data-model-id]'), field => field.value)"), [localModelId]);
   assert.equal(await evaluate("document.activeElement === document.querySelector('[data-model-id]')"), true, "focus returns to the remaining model");
   await click("[data-model-choose]");
   await visible("[data-model-resume]");
@@ -221,13 +222,15 @@ test("分组选择支持免密钥接入、保留草稿、手动配置、管理�
   await click("[data-model-choose]");
   await click("[data-model-template=openai]");
   await visible("[data-model-status][data-failed]");
-  assert.equal(await evaluate("document.querySelector('[data-model-id]').value"), "qwen3:8b", "switching does not silently lose the draft");
+  assert.equal(await evaluate("document.querySelector('[data-model-id]').value"), localModelId, "switching does not silently lose the draft");
   assert.deepEqual(await saved(), []);
   await click("[data-model-save]");
   await visible("[data-model-provider]");
   const [local] = await saved();
   assert.equal(local.auth_mode, "none");
-  assert.equal(local.models[0].model_id, "qwen3:8b");
+  assert.equal(local.models[0].model_id, localModelId);
+  assert.equal(await evaluate("document.querySelector('[data-model-provider] .model-provider-name small').textContent"),
+    localModelId, "the list displays the saved model ID verbatim, including the ampersand");
   assert.match(await evaluate<string>("document.querySelector('[data-model-provider]').textContent"), /Ollama[\s\S]*qwen3:8b[\s\S]*未检查/);
   await shot("configured");
   await click("[data-model-choose]");

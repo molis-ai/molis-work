@@ -234,7 +234,7 @@ function renderProviderList(model: ModelSettingsModel): string {
     const enabled = provider.models.filter(row => row.enabled).map(row => row.display_name ?? row.model_id);
     return `<button type="button" class="model-provider-row" data-model-provider="${p.escape(provider.provider_id)}">
       ${providerMark(model.provider_template_ids?.[provider.provider_id], p.icon("package"))}
-      <span class="model-provider-name">${p.escape(provider.display_name)}<small>${enabled.length ? p.escape(format.list(enabled)) : uiText("workbench.settings-models.no-model-turned")}</small></span>
+      <span class="model-provider-name">${p.escape(provider.display_name)}<small>${enabled.length ? format.list(enabled) : uiText("workbench.settings-models.no-model-turned")}</small></span>
       ${renderListStatus(health)}
       ${p.icon("chevron-right")}
     </button>`;

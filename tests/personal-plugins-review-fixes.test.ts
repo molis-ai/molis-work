@@ -189,9 +189,11 @@ test("灵光在岛上，不在侧栏轨；Manifest 声明 island 槽", () => {
   assert.equal(lingguangManifest.ui.views?.find((view) => view.view_id === "island")?.slot, "island");
   const enabled = ["goals", "lingguang", "pages"].map(builtinPluginUuid);
   installHostUiText();
-  const directory = runWithLocale("zh", () => pagePluginDirectory());
-  assert.equal(railEntries([...enabled], directory).some((entry) => entry.id === builtinPluginUuid("lingguang")), false);
-  assert.deepEqual(islandEntries([...enabled], directory).map((entry) => entry.surface), [builtinPluginUuid("lingguang")]);
+  runWithLocale("zh", () => {
+    const directory = pagePluginDirectory();
+    assert.equal(railEntries(enabled, directory).some((entry) => entry.id === builtinPluginUuid("lingguang")), false);
+    assert.deepEqual(islandEntries(enabled, directory).map((entry) => entry.surface), [builtinPluginUuid("lingguang")]);
+  });
 });
 
 test("个人插件 Manifest 声明 storage:private，Pages 另有 artifact:write", () => {
@@ -376,8 +378,7 @@ test("Workbench 静态装配和实际 Runtime 贡献覆盖 catalog 的页面", a
       // The platform's own framed surfaces (the studio, 47-1 C) are packed too, from the platform's list rather than the catalog.
       const packed = new Set(pluginWorkbenchPacks().map(pack => pack.plugin_uuid));
       assert.ok(packed.size > 0);
-      const owners = HOST_FRAMED_SURFACES;
-      for (const id of packed) assert.ok(owners.some(entry => entry.manifest.plugin_uuid === id), `${id} 是孤立的静态装配`);
+      assert.deepEqual(packed, new Set(HOST_FRAMED_SURFACES.map(entry => entry.manifest.plugin_uuid)));
     } finally {
       await releaseProjectPlugins(store, DEMO_PROJECT_ID);
       store.close();

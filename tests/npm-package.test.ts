@@ -58,12 +58,16 @@ test("npm staging packs workspace assets without host binaries or modifying the 
     const extracted = path.join(temporary, "extracted");
     await mkdir(extracted);
     await exec("tar", ["-xf", path.join(output, packed.filename), "-C", extracted]);
-    // Check the actual tarball, including long paths, against the files the release built.
+    // npm 11.12.1 redacts UUIDs even in the JSON list of paths. Read the index and every plugin by its real path in the archive.
+    const built = path.join(source, "apps/local-host/dist/preinstalled-plugins");
+    const shippedRoot = path.join(extracted, "package", release);
+    const shippedIndex = await readFile(path.join(shippedRoot, "preinstalled.json"));
+    assert.ok(shippedIndex.equals(await readFile(path.join(built, "preinstalled.json"))), "the archive must ship the exact release index");
     for (const entry of PREINSTALLED_LIST) {
       const folder = `${entry.plugin_uuid}/${entry.package_digest}`;
       for (const file of ["manifest.json", "index.mjs"]) {
-        const from = await readFile(path.join(source, "apps/local-host/dist/preinstalled-plugins", folder, file));
-        const shipped = await readFile(path.join(extracted, "package", release, folder, file));
+        const from = await readFile(path.join(built, folder, file));
+        const shipped = await readFile(path.join(shippedRoot, folder, file));
         assert.ok(shipped.equals(from), `${folder}/${file} must ship byte for byte`);
       }
     }

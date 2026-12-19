@@ -166,6 +166,11 @@ test("Pages 切换文档和关联目标时保留未保存的编辑", async t => 
     body: { dataset: { routePrefix: "" } },
   };
   const windowStub = { addEventListener: EventTarget.prototype.addEventListener.bind(new EventTarget()),
+    // The platform's save line, without its timers: it says what the page's own write came to.
+    molisAutosave: (_line: unknown, save: () => Promise<unknown>, { onStateChange }: { onStateChange(state: string): void }) => ({
+      markDirty: () => onStateChange("dirty"), dispose() {},
+      flush: () => save().then(() => onStateChange("saved"), () => onStateChange("error")),
+    }),
     editor: {
       bindComments: () => async () => {}, mountPagesLanding: () => ({ report() {} }),
       emptyDoc: () => "empty", canShow: () => true,

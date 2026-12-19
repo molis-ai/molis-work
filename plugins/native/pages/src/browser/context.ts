@@ -43,27 +43,39 @@ function surfaceFocus(page: PagesPage): SurfaceDetail | null {
     ...(goal ? { belongs_to: { kind: "goal", id: goal.id, title: goal.title } } : {}) };
 }
 
-function pickedRect(page: PagesPage) {
-  const boxes = [...page.rowsEl.querySelectorAll<HTMLElement>(".pages-doc-row[data-page-id]")]
-    .filter((row) => page.picked.has(row.dataset.pageId!))
-    .map((row) => row.getBoundingClientRect())
-    .filter((box) => box.width > 0 && box.height > 0);
-  if (!boxes.length) return null;
-  const edge = (side: "left" | "right" | "top" | "bottom", pick: (...values: number[]) => number) => pick(...boxes.map((box) => box[side]));
-  const left = edge("left", Math.min), right = edge("right", Math.max);
-  const top = edge("top", Math.min), bottom = edge("bottom", Math.max);
-  return { left, right, top, bottom, width: right - left, height: bottom - top };
+/** The workbench's bar for the picked documents stands against ours, on the side with room: the two never lie over each other. */
+function besidePicked(page: PagesPage) {
+  const box = page.selectionBar?.getBoundingClientRect();
+  if (!box?.height) return {};
+  const { left, right, top, bottom, width, height } = box;
+  return { screen: { rect: { left, right, top, bottom, width, height }, placement: window.innerHeight - bottom > 56 ? "below" : "above" } };
 }
 
 function objectsFocus(page: PagesPage): SurfaceDetail | null {
-  const picked = page.records.filter((record) => page.picked.has(record.id));
+  const picked = pickedRecords(page);
   if (picked.length < 2) return null;
-  const rect = pickedRect(page);
   return { context_id: "pages-objects:" + picked.map((record) => record.id + "@" + record.version).sort().join(","),
-    plugin_id: page.host.pluginId, activity: "selecting", granularity: "objects", ...(rect ? { screen: { rect, placement: "below" } } : {}),
+    plugin_id: page.host.pluginId, activity: "selecting", granularity: "objects", ...besidePicked(page),
     object: { kind: "pages_document", id: picked[0]!.id, version: picked[0]!.version, title: picked[0]!.title },
     targets: picked.map((record) => ({ kind: "object", role: "object", text: record.title + "\n" + docText(record.body),
       ref: { kind: "pages_document", id: record.id, version: record.version, title: record.title } })) };
+}
+
+/** The picked documents, as the list last read them. */
+export const pickedRecords = (page: PagesPage) => page.records.filter((record) => page.picked.has(record.id));
+
+/** How many are picked and what can be done with them. Gone with the last pick: whoever was on it goes back to the list. */
+function paintSelectionBar(page: PagesPage) {
+  const bar = page.selectionBar;
+  if (!bar) return;
+  const picked = pickedRecords(page), left = !picked.length && bar.contains(document.activeElement);
+  bar.hidden = !picked.length;
+  if (left) page.rowsEl.querySelector<HTMLButtonElement>('button[tabindex="0"]')?.focus({ preventScroll: true });
+  if (!picked.length) return;
+  const count = page.el("[data-pages-selection] [data-selection-count]"), move = page.el("[data-pages-move-picked]"), star = page.el("[data-pages-star-picked] span");
+  if (count) count.textContent = uiText.text("pages.list.picked", { count: picked.length });
+  if (move) move.hidden = !page.folders.length;
+  if (star) star.textContent = picked.every((record) => record.starred) ? uiText.text("pages.star.remove") : uiText.text("pages.star.add");
 }
 
 export function paintPicked(page: PagesPage) {
@@ -72,12 +84,14 @@ export function paintPicked(page: PagesPage) {
     row.classList.toggle("is-picked", page.picked.has(id));
     row.setAttribute("aria-selected", String(chosen(page, id)));
   });
+  paintSelectionBar(page);
 }
 
 export function togglePicked(page: PagesPage, id: string) {
   // Picking, not opening: the open document joins the first pick, so one ⌘-click or Space already gives two.
   if (!page.picked.size && page.sel && page.sel.id !== id) page.picked.add(page.sel.id);
   if (page.picked.has(id)) page.picked.delete(id); else page.picked.add(id);
+  page.pickAnchor = id;
   paintPicked(page);
   reportFocus(page);
 }
@@ -153,7 +167,18 @@ export function markSelected(page: PagesPage, id: string) {
 export function bindContext(page: PagesPage) {
   const { bench } = page;
   bench.setAttribute("data-surface-focus", "own");
-  bench.addEventListener("keydown", (event) => { if (event.key === "Escape" && page.picked.size) clearPicked(page); });
+  bench.addEventListener("keydown", (event) => {
+    // A menu or a dialog takes the key first.
+    if (event.key !== "Escape" || !page.picked.size || document.querySelector("dialog[open]")) return;
+    if ([page.moveMenu, page.createMenu, page.moreMenu].every((menu) => !menu || menu.hidden)) clearPicked(page);
+  });
+  // The workbench's bar stands against ours, which moves as it arrives, with the pane, and with a line said above it.
+  const moved = () => { if (page.picked.size > 1) reportFocus(page); };
+  page.selectionBar?.addEventListener("animationend", moved);
+  if (typeof ResizeObserver === "function") {
+    const sizes = new ResizeObserver(moved);
+    for (const part of [page.rowsEl, page.listNote]) if (part) sizes.observe(part);
+  }
   document.addEventListener?.("scroll", () => { if (page.picked.size) reportFocus(page); }, true);
   bench.addEventListener("molis:context-tool-invoke", (event) => {
     const picked = (event as CustomEvent<{ context_id: string; id: string }>).detail;

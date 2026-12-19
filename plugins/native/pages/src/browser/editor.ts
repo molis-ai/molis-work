@@ -7,6 +7,7 @@ import { closeCreate, closeMore, closeMove } from "./menus.js";
 import { noteFailure, showNote } from "./notes.js";
 import type { PagesPage } from "./page.js";
 import { pageTail } from "./request.js";
+import { sayReadOnly, unwatchSave, watchSave } from "./save-line.js";
 import type { Draft, DocumentAnswer, PagesRecord } from "./types.js";
 import type { PagesAiResult } from "../ai.js";
 
@@ -54,7 +55,6 @@ export function remember(page: PagesPage, record: PagesRecord) {
   }
   page.sel = record;
   page.titleEl.textContent = record.title || uiText.text("pages.doc.untitled");
-  page.statusEl.textContent = uiText.text("pages.status.saved"); page.statusEl.dataset.mwState = "saved";
   markSelected(page, record.id);
   syncEditorChrome(page);
   showNote(page, "", false);
@@ -145,7 +145,6 @@ export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): P
   markSelected(page, saved.id);
   syncEditorChrome(page);
   if (page.note?.dataset.externalRevision && saved.version >= Number(page.note.dataset.externalRevision)) showNote(page, "", false);
-  if (page.editRev === draft.version && !page.saveTimer) { page.statusEl.textContent = uiText.text("pages.status.saved"); page.statusEl.dataset.mwState = "saved"; }
   setDraftKept(page, true);
   return saved;
 }
@@ -168,10 +167,6 @@ export function enqueueSave(page: PagesPage, draft: Draft): Promise<PagesRecord>
     const titleChanged = sending.title !== sending.baseTitle;
     const edited = sending.body === sending.base ? null : page.Editor.editedBlocks(sending.body, sending.base);
     if (goalId === undefined && !titleChanged && edited === null && page.sel?.id === sending.id) {
-      if (page.editRev === sending.version && !page.saveTimer) {
-        page.statusEl.textContent = uiText.text("pages.status.saved");
-        page.statusEl.dataset.mwState = "saved";
-      }
       setDraftKept(page, true);
       return page.sel;
     }
@@ -203,7 +198,7 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
   bench.setAttribute("data-expanded", "true");
   workspace.hidden = false; delete workspace.dataset.missing;
   page.titleEl.textContent = record.title || uiText.text("pages.doc.untitled");
-  page.statusEl.textContent = uiText.text("pages.status.saved"); page.statusEl.dataset.mwState = "saved";
+  watchSave(page);
   setDraftKept(page, true);
   page.titleInput.value = record.title;
   // A body this editor cannot show (written elsewhere in another structure) is not shown as an empty page: the next
@@ -229,19 +224,18 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
       if (locked) {
         clearTimeout(page.saveTimer);
         page.saveTimer = 0;
-        page.statusEl.textContent = uiText.text("pages.realtime.read-only");
-      } else if (page.dirty) queueSave(page);
-      else page.statusEl.textContent = uiText.text("pages.status.saved");
+        sayReadOnly(page);
+      } else {
+        watchSave(page);
+        if (page.dirty) queueSave(page);
+      }
     }, record.body.room_checkpoint, {
       title: () => page.titleInput.value,
       receiveTitle(title) {
         page.titleInput.value = page.titleEl.textContent = title;
         if (!page.roomReadOnly) queueSave(page);
       },
-      storageFailed: () => {
-        page.statusEl.textContent = uiText.text("pages.error.save");
-        page.statusEl.dataset.mwState = "failed";
-      },
+      storageFailed: () => showNote(page, uiText.text("pages.error.save"), true),
       rejected: () => showNote(page, uiText.text("pages.realtime.rejected"), true),
     });
   }
@@ -265,6 +259,7 @@ export function closeEditor(page: PagesPage) {
   const { bench, workspace } = page;
   page.selectionSeq++; page.openingId = null;
   clearTimeout(page.saveTimer);
+  unwatchSave(page);
   page.sel = null; page.editorEpoch += 1;
   page.pendingGoalId = undefined;
   syncEditorChrome(page);

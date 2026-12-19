@@ -421,6 +421,16 @@
     "pages.list.empty": "No pages yet",
     "pages.list.empty-hint": "Create a page and start writing. Everything stays saved after a refresh.",
     "pages.list.no-match": "No matching pages",
+    "pages.list.clear": "Clear selection",
+    "pages.list.delete-confirm": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Delete {count} page? This can’t be undone.",
+        "other": "Delete these {count} pages? This can’t be undone."
+      }
+    },
+    "pages.list.picked": "{count} selected",
+    "pages.list.picked-label": "For the selected pages",
     "pages.list.search": "Search pages",
     "pages.list.try-later": "Try again in a moment",
     "pages.list.unreadable": "Couldn’t load the list",
@@ -483,6 +493,7 @@
     "pages.realtime.read-only": "Read only",
     "pages.status.saved": "Saved",
     "pages.status.saving": "Saving",
+    "pages.status.unsaved": "Unsaved",
     "pages.template.competitor.summary": "Profiles, comparison, SWOT",
     "pages.template.competitor.title": "Competitor notes",
     "pages.template.meeting-notes.summary": "Info, attendees, agenda, decisions, actions",

@@ -43,7 +43,7 @@ export const editedQuestions = (read: readonly FormQuestion[], drafts: readonly 
  * copies a save kept appear in place, one another writer changed is redrawn while its row still holds what was sent, and one removed
  * elsewhere goes while untouched. `readVersion` is the version the save was sent against, `saved` the form the Host returned.
  */
-export const applySavedQuestions = (page: FormPage, sent: readonly Draft[], readVersion: number, saved: { readonly version: number; readonly questions: readonly FormQuestion[] }) => {
+export const applySavedQuestions = (page: FormPage, sent: readonly (Comparable & { readonly id?: string })[], readVersion: number, saved: { readonly version: number; readonly questions: readonly FormQuestion[] }) => {
   const rows = new Map([...page.questionsEl.querySelectorAll<HTMLElement>("[data-form-question]")].map(row => [row.dataset.questionId ?? "", row]));
   const asSent = new Map(sent.map(draft => [draft.id ?? "", content(draft)]));
   const current = questionsFromDom(page), useSavedOrder = sameItemOrder(sent, current);
@@ -86,6 +86,7 @@ export const addOptionRow = (_page: FormPage, container: Element, option?: Parti
   input.dataset.optionId = option?.id || crypto.randomUUID();
   input.value = option?.label || "";
   input.placeholder = uiText.text("form.option.word");
+  input.setAttribute("aria-label", uiText.text("form.option.word"));
   const remove = make("button", "mw-btn mw-btn--ghost mw-btn--icon-only");
   remove.type = "button";
   remove.dataset.optionRemove = "true";
@@ -96,13 +97,14 @@ export const addOptionRow = (_page: FormPage, container: Element, option?: Parti
 };
 
 export const fillOptions = (page: FormPage, row: Element, type: string | undefined, options: readonly Partial<FormOption>[] | undefined) => {
-  const optionsEl = row.querySelector("[data-question-options]")!;
+  const optionsEl = row.querySelector<HTMLElement>("[data-question-options]")!;
+  optionsEl.dataset.questionOptions = type || "";
   optionsEl.replaceChildren();
   if (!usesOptions(type)) return;
   const box = make("div", "form-option-list");
   const source = options !== undefined ? options : [{ label: "" }, { label: "" }];
   source.forEach((option) => addOptionRow(page, box, option));
-  const add = make("button", "mw-btn mw-btn--ghost", uiText.text("form.option.add"));
+  const add = make("button", "form-option-add", uiText.text("form.option.add"));
   add.type = "button";
   add.dataset.optionAdd = "true";
   optionsEl.append(box, add);
@@ -112,8 +114,8 @@ export const renderQuestion = (page: FormPage, question: FormQuestionInput) => {
   const row = make("div", "form-question");
   row.dataset.formQuestion = "true";
   row.dataset.questionId = question.id;
-  row.innerHTML = '<input class="mw-input" data-question-title autocomplete="off">'
-    + '<select class="mw-select" data-question-type>'
+  row.innerHTML = '<input class="mw-input" data-question-title autocomplete="off" aria-label="' + uiText.text("form.question.title-placeholder") + '">'
+    + '<select class="mw-select" data-question-type aria-label="' + uiText.text("form.question.type") + '">'
     + '<option value="text">' + uiText.text("form.type.text") + '</option>'
     + '<option value="singleChoice">' + uiText.text("form.type.single") + '</option>'
     + '<option value="multiChoice">' + uiText.text("form.type.multi") + '</option>'
@@ -123,10 +125,10 @@ export const renderQuestion = (page: FormPage, question: FormQuestionInput) => {
     + '</select>'
     + '<label class="mw-check-row"><input class="mw-check" type="checkbox" data-question-required><span>' + uiText.text("form.question.required") + '</span></label>'
     + '<span class="form-question-move">'
-    + '<button class="mw-btn mw-btn--ghost" type="button" data-question-move="-1" aria-label="' + uiText.text("form.question.up") + '">' + icon("icon-chevron-up") + '</button>'
-    + '<button class="mw-btn mw-btn--ghost" type="button" data-question-move="1" aria-label="' + uiText.text("form.question.down") + '">' + icon("icon-chevron-down") + '</button>'
+    + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-question-move="-1" aria-label="' + uiText.text("form.question.up") + '" title="' + uiText.text("form.question.up") + '">' + icon("icon-chevron-up") + '</button>'
+    + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-question-move="1" aria-label="' + uiText.text("form.question.down") + '" title="' + uiText.text("form.question.down") + '">' + icon("icon-chevron-down") + '</button>'
+    + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-question-remove aria-label="' + uiText.text("form.question.remove") + '" title="' + uiText.text("form.question.remove") + '">' + icon("icon-x") + '</button>'
     + '</span>'
-    + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-question-remove aria-label="' + uiText.text("form.question.remove") + '">' + icon("icon-x") + '</button>'
     + '<div class="form-question-options" data-question-options></div>';
   const title = row.querySelector<HTMLInputElement>("[data-question-title]")!;
   title.placeholder = uiText.text("form.question.title-placeholder");

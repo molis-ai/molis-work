@@ -52,6 +52,8 @@ const answerField = (question: FormQuestion) => {
   const input = make("input", "mw-input");
   input.dataset.answerId = question.id;
   input.type = question.type === "date" ? "date" : "text";
+  // The platform dresses and clears every date field the same way (`molisEnhanceDateInputs`); typing a date stays the browser's own.
+  if (question.type === "date") input.dataset.mwDate = "";
   return input;
 };
 
@@ -69,6 +71,7 @@ export const buildFields = (container: Element, questions: readonly FormQuestion
     });
     container.append(field);
   });
+  window.molisEnhanceDateInputs?.(container);
 };
 
 /** Whether the questions an answer was filled against differ from the form's questions now, compared by what they ask (not a version). */

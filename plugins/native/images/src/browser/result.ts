@@ -43,6 +43,9 @@ const statusPanel = (page: ImagesPage, job: ImageJob): HTMLElement => {
   const { s } = page;
   const panel = text("div", "", "images-status-panel");
   panel.dataset.status = job.status;
+  // The wait has the shape of the picture asked for, when it is known.
+  const [width, height] = (job.aspect_ratio || job.size).split(/[x:]/u).map(Number);
+  if (job.status === "running" && width && height) panel.style.setProperty("--shape", `${width} / ${height}`);
   const message = job.status === "running" ? uiText.text("images.status.waiting")
     : job.status === "cancelled" ? uiText.text("images.status.cancelled-help")
     : job.status === "interrupted" ? uiText.text("images.status.interrupted-help")
@@ -62,8 +65,7 @@ const shelfButton = (page: ImagesPage, job: ImageJob, item: GeneratedImage): HTM
   const keep = text("button", uiText.text("images.result.shelf"), "mw-btn mw-btn--ghost");
   keep.type = "button";
   keep.title = uiText.text("images.result.shelf-help");
-  keep.addEventListener("click", async () => {
-    keep.disabled = true;
+  keep.addEventListener("click", () => void page.work.press(keep, () => page.work.track(async () => {
     try {
       const saved = await page.request<{ item: { item_id: string; name: string }; surface?: string; subject_kind?: string }>("POST",
         `/jobs/${encodeURIComponent(job.id)}/images/${encodeURIComponent(item.id)}/shelf`, { filename: fileNameOf(page, job, item) });
@@ -74,8 +76,7 @@ const shelfButton = (page: ImagesPage, job: ImageJob, item: GeneratedImage): HTM
         ...(surface ? { open: { surface, id: kept.item_id, project_id: page.projectId() } } : {}),
         note: `${uiText.text("images.result.from-source", { source: `${uiText.text("images.page.title")} · ${firstCharacters(job.prompt, 40)}` })} · ${uiText.text("images.result.you-can-use-it-in-a-project")}` } }));
     } catch (error) { page.showFailure(error, uiText.text("images.error.shelf")); }
-    finally { keep.disabled = false; }
-  });
+  })));
   return keep;
 };
 
@@ -84,11 +85,16 @@ const figureFor = (page: ImagesPage, job: ImageJob, item: GeneratedImage, signat
   const figure = document.createElement("figure");
   const img = document.createElement("img");
   img.className = "images-result-image";
+  const enlarge = button("", "data-images-enlarge", item.id);
+  enlarge.className = "images-enlarge";
+  enlarge.setAttribute("aria-label", uiText.text("images.result.enlarge"));
+  enlarge.title = uiText.text("images.result.enlarge");
+  enlarge.append(img);
   page.host.loadMedia(img, imageUrl(page, job, item.id));
   img.alt = job.prompt;
   img.addEventListener("error", () => {
     if (s.resultSignature === signature) s.resultSignature = "";
-    img.replaceWith(text("p", uiText.text("images.error.image-read"), "images-note is-error"));
+    enlarge.replaceWith(text("p", uiText.text("images.error.image-read"), "images-note is-error"));
   }, { once: true });
   const caption = document.createElement("figcaption");
   const name = fileNameOf(page, job, item);
@@ -96,13 +102,15 @@ const figureFor = (page: ImagesPage, job: ImageJob, item: GeneratedImage, signat
   download.href = `${imageUrl(page, job, item.id, true)}&name=${encodeURIComponent(name)}`;
   download.download = name;
   caption.append(text("span", `${Math.max(1, Math.round(item.byte_length / 1024))} KB`), download, shelfButton(page, job, item));
-  figure.append(img, caption);
+  figure.append(enlarge, caption);
   return figure;
 };
 
 export function paintResult(page: ImagesPage, job: ImageJob | undefined): void {
   const { s, el } = page;
   if (!job || s.jobId !== job.id) return;
+  // The picture that was being waited for here takes the place of the wait, and washes once.
+  const arrived = s.selectedJob?.id === job.id && s.selectedJob.status === "running" && job.images.length > 0;
   s.selectedJob = job;
   el.compose.hidden = true;
   el.result.hidden = false;
@@ -119,9 +127,12 @@ export function paintResult(page: ImagesPage, job: ImageJob | undefined): void {
   el.result.append(heading(page, job), text("p", [job.connection_name, job.model, dateLabel(job.created_at)].filter(Boolean).join(" · "), "images-result-meta"));
   if (job.status !== "succeeded" && job.status !== "saved") el.result.append(statusPanel(page, job));
   for (const item of job.images || []) el.result.append(figureFor(page, job, item, signature));
+  const picture = arrived ? el.result.querySelector("figure") : null;
+  if (picture) window.molisCraft?.land(picture);
   if (job.status === "saved") {
     const caption = document.createElement("textarea");
     caption.className = "mw-textarea images-prompt";
+    caption.dataset.fit = "";
     caption.setAttribute("aria-label", job.images.length ? uiText.text("images.result.caption") : uiText.text("images.compose.prompt"));
     caption.dataset.imagesCopyText = "";
     caption.name = "prompt";

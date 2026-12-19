@@ -39,6 +39,8 @@ export function installPresent(page: PptPage): void {
     const stage = document.createElement("div");
     stage.className = "ppt-present";
     stage.tabIndex = -1;
+    // Where the screen is not 16:9, what is left around the slide is the slide's own ground.
+    stage.style.background = record.color_background;
     stage.setAttribute("role", "dialog");
     const frame = document.createElement("div");
     frame.className = "ppt-present-frame";

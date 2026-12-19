@@ -114,6 +114,8 @@ ${STAGE_DETAIL_BAR_STYLES}  .artifact-detail > .plugin-stage-detail-bar { border
   .plugin-stage-more-actions {
     position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; display: grid; min-width: 160px; max-height: min(300px, 60dvh); overflow: auto; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper);
     > .mw-btn { width: 100%; justify-content: flex-start; margin: 0; min-height: 34px; }
+    /* Choices in a menu: the menu has the edge, its items have none of their own. */
+    > .mw-btn:is(.mw-btn--ghost, .mw-btn--secondary) { border-color: transparent; box-shadow: none; }
   }
   @media(max-width: 600px) {
     .plugin-stage-list .mw-empty { padding-top: 24px; }
@@ -225,6 +227,8 @@ ${STAGE_DETAIL_BAR_STYLES}  .mw-reference-detail { position: relative; }
   .plugin-stage-more-actions {
     position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; display: grid; min-width: 160px; max-height: min(300px, 60dvh); overflow: auto; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper);
     > .mw-btn { width: 100%; justify-content: flex-start; margin: 0; min-height: 34px; }
+    /* Choices in a menu: the menu has the edge, its items have none of their own. */
+    > .mw-btn:is(.mw-btn--ghost, .mw-btn--secondary) { border-color: transparent; box-shadow: none; }
   }
   @media (max-width: 600px) {
     .plugin-stage-list .mw-empty { padding-top: 24px; }
@@ -261,6 +265,8 @@ export const PLUGIN_STAGE_FINISH_STYLES = `
       @media (min-width: 761px) {
         padding-block: 32px 56px;
         padding-inline: var(--mw-page-insets, max(32px, 50% - 480px));
+        /* Two columns of code do not fit the reading column: a page like that keeps its own, centred. */
+        &[data-stage-measure="wide"] { padding-inline: max(32px, calc((100% - var(--measure-wide, 1152px)) / 2)); }
         > .plugin-stage-chrome {
           z-index: 5; display: grid; grid: auto auto / minmax(0, 1fr); grid-auto-flow: column;
           gap: 4px 8px; min-height: 40px; margin: 0 0 24px;

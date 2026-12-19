@@ -1,4 +1,4 @@
-import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { bindListboxSelection, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PlacementDescription } from "@molis-ai/molis-work-contracts/services/placement";
 import { textCell } from "./dom.js";
 import { sparkSummaryText } from "../contract.js";
@@ -8,27 +8,13 @@ const uiText = globalThis.t;
 
 const OPTION = '[role="option"][data-lingguang-id]';
 
-const paintRow = (row: HTMLElement, selected: boolean) => {
-  row.classList.toggle("is-selected", selected);
-  row.setAttribute("aria-selected", String(selected));
-};
-
-export function toggleListPick(page: LingguangPage, row: HTMLElement): void {
-  const id = row.dataset.lingguangId;
-  if (!id) return;
-  const { picks } = page.s;
-  if (picks.has(id)) picks.delete(id);
-  else picks.add(id);
-  paintRow(row, picks.has(id));
-  page.syncSelectionBar();
-}
-
 /** The list: rows, selection, and where each spark went. */
 export function installList(page: LingguangPage): void {
   const { el, s, request } = page;
   const previewOf = (record: SparkSummary) => {
     const line = record.summary;
-    return line && line !== record.title ? line : uiText.text("lingguang.list.no-body");
+    // A spark named after its own first line has said it already.
+    return line === record.title ? "" : line || uiText.text("lingguang.list.no-body");
   };
   const whenOf = (iso: string) => {
     if (!iso) return "";
@@ -38,22 +24,15 @@ export function installList(page: LingguangPage): void {
     const sameDay = date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
     return uiText.text("common.generated.formatted", { value: dateArg(date.toISOString(), sameDay ? "time" : "month-day") });
   };
-  // Only selection belongs here. The shared listbox client handles arrows and the Tab stop.
-  el.rowsEl.addEventListener("keydown", (event) => {
-    if (event.defaultPrevented || event.isComposing || event.altKey) return;
-    const row = (event.target as Element | null)?.closest<HTMLElement>(OPTION);
-    if (!row) return;
-    if (event.key === " " || event.code === "Space") {
-      event.preventDefault();
-      if (!event.repeat) toggleListPick(page, row);
-      return;
-    }
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a") {
-      event.preventDefault();
-      s.records.forEach((record) => s.picks.add(record.id));
-      el.rowsEl.querySelectorAll<HTMLElement>(OPTION).forEach((item) => paintRow(item, true));
-      page.syncSelectionBar();
-    }
+  page.paintPicks = bindListboxSelection(el.rowsEl, {
+    signal: page.life.signal,
+    selected: s.picks,
+    keyOf: row => row.dataset.lingguangId ?? "",
+    open: id => void page.pick(id),
+    onChange: rows => {
+      el.selectionBar.hidden = !rows.length;
+      el.selectedCountEl.textContent = rows.length ? uiText.text("lingguang.list.selected", { count: rows.length }) : "";
+    },
   });
   const fateLabel = (description: PlacementDescription) => {
     const derived = (description.associations || []).filter((item) => item.type === "derived_into");
@@ -89,7 +68,7 @@ export function installList(page: LingguangPage): void {
     row.tabIndex = -1;
     row.className = "mw-stage-entry directory-list-row";
     row.dataset.lingguangId = record.id;
-    paintRow(row, s.picks.has(record.id) || s.selected?.id === record.id);
+    row.classList.toggle("is-selected", s.selected?.id === record.id);
     const leading = document.createElement("span");
     leading.className = "mw-stage-leading";
     const title = document.createElement("strong");
@@ -116,7 +95,7 @@ export function installList(page: LingguangPage): void {
     el.rowsEl.replaceChildren();
     s.records.forEach((record) => el.rowsEl.append(renderRow(record)));
     void annotateFates(s.records);
-    page.syncSelectionBar();
+    page.paintPicks();
     if (!focusedId) return;
     const rows = [...el.rowsEl.querySelectorAll<HTMLElement>(OPTION)];
     return rows.find((row) => row.dataset.lingguangId === focusedId) ?? rows[0];
@@ -137,13 +116,7 @@ export function installList(page: LingguangPage): void {
     focus?.focus();
   };
   page.markSelected = (id) => {
-    el.rowsEl.querySelectorAll<HTMLElement>("[data-lingguang-id]").forEach((row) => paintRow(row, s.picks.has(row.dataset.lingguangId || "") || row.dataset.lingguangId === id));
-  };
-  page.selectedRecords = () => s.records.filter((item) => s.picks.has(item.id));
-  page.syncSelectionBar = () => {
-    const count = s.picks.size;
-    el.selectionBar.hidden = count < 2;
-    el.selectedCountEl.textContent = count >= 2 ? uiText.text("lingguang.list.selected", { count }) : "";
+    el.rowsEl.querySelectorAll<HTMLElement>("[data-lingguang-id]").forEach((row) => row.classList.toggle("is-selected", row.dataset.lingguangId === id));
   };
   page.remember = (record, base) => {
     const { body, ...rest } = record, row = { ...rest, summary: sparkSummaryText(body) };

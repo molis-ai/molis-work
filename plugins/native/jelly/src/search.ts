@@ -1,6 +1,6 @@
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { excerpt, noteName } from "./note-name.js";
+import { noteName } from "./note-name.js";
 import { bindDirectoryListHandler, compareCodeUnits, pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText, type ActionHandlerBinding, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { JELLY_PLUGIN_ID, type JellyItem, type JellyNote, type JellySeries } from "./contract.js";
@@ -37,7 +37,7 @@ export function createJellySearchHandlers(withStore: <T>(run: (store: JellyStore
   return [
     bindDirectoryListHandler(jellySearchActions.directoryList, () => withStore(store => [{
       title_text: { key: "jelly.tab.notes" },
-      rows: store.notes().map(note => ({ id: note.id, title: noteName({ title: note.title, excerpt: excerpt(note.body) }) || t.text("jelly.note.untitled"), kind: JELLY_NOTE_SUBJECT_KIND })),
+      rows: store.notes().map(note => ({ id: note.id, title: noteName(note) || t.text("jelly.note.untitled"), kind: JELLY_NOTE_SUBJECT_KIND })),
     }])),
     bindActionHandler(jellySearchActions.entries, (input, caller) => withStore(store => {
       const keys = store.searchKeys().map(row => {

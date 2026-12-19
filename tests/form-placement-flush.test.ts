@@ -321,7 +321,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
     assert.ok(calls.some(c => c.url.includes("/forms/f1/delete")), "delete succeeds despite saveError");
     assert.equal(calls.some(c => c.method === "POST" && c.url.endsWith("/forms/f1")), false, "delete does not invoke save before deleting");
 
-    // 5. editorSeq drops a late in-flight autosave response that arrives after AI draft-questions calls fillEditor.
+    // 5. What is typed while the model drafts stays: the drafted questions come in beside it, after the save already out is answered.
     failSave = false;
     await openRow("f1");
     const aiBtn = trackedElement();
@@ -340,17 +340,16 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
     bench.listeners.input?.({ target: title });
     flushTimers();
     await settleMicro();
-    // AI draft finishes first -> fillEditor bumps editorSeq and loads the new AI-generated form.
+    // The draft is answered first; the form it added to is shown once the earlier save is settled.
     resolveDraft({ status: "done", form: { ...formA, title: "AI 生成的新表单", version: version + 10 } });
     holdDraft = null;
     await settleMicro();
-    assert.equal(title.value, "AI 生成的新表单");
-    // Now the stale earlier autosave resolves with an outdated title -> editorSeq must drop it cleanly!
-    resolveLateSave({ form: { ...formA, title: "迟到保存绝不能覆盖", version: version + 1 } });
+    assert.equal(title.value, "发出的旧编辑");
+    resolveLateSave({ form: { ...formA, title: "较早的一版", version: version + 1 } });
     holdSave = null;
     await settleMicro();
-    assert.equal(title.value, "AI 生成的新表单", "stale autosave response must never overwrite newer fillEditor state");
-    assert.equal(parts.get("[data-form-editor-title]")!.textContent, "AI 生成的新表单");
+    assert.equal(title.value, "发出的旧编辑", "neither answer replaces what the person typed");
+    assert.equal(parts.get("[data-form-editor-title]")!.textContent, "AI 生成的新表单", "the page stands on the newer of the two");
   } finally {
     lifetime.abort();
     Object.assign(globalThis, saved);

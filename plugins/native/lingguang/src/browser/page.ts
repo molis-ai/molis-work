@@ -1,4 +1,5 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { required } from "./dom.js";
 import { lingguangRequest } from "./request.js";
 import type { UiFailureSteps } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -12,9 +13,9 @@ function elementsOf(workbench: HTMLElement): Elements {
     workbench, list: $("[data-lingguang=directory]"), rowsEl: $("[data-lingguang-rows]"), empty: $("[data-lingguang-empty]"),
     workspace: $("[data-lingguang-stage-workspace]"), titleEl: $("[data-lingguang-editor-title]"), titleInput: $("[data-lingguang-title]"),
     bodyInput: $("[data-lingguang-body]"), editorPane: $("[data-lingguang-pane=editor]"), chatPane: $("[data-lingguang-pane=chat]"),
-    selectionBar: $("[data-lingguang-selection]"), selectedCountEl: $("[data-lingguang-selected-count]"), note: $("[data-lingguang-note]"),
-    confirmDialog: $("[data-lingguang-confirm]"), saveStatus: $("[data-lingguang-save-status]"), saveRetry: $("[data-lingguang-save-retry]"),
-    todoButton: $("[data-lingguang-todo]"), contextEl: $("[data-lingguang-context]"), messagesEl: $("[data-lingguang-messages]"),
+    selectionBar: $("[data-lingguang-selection]"), selectedCountEl: $("[data-selection-count]"), note: $("[data-lingguang-note]"),
+    confirmDialog: $("[data-lingguang-confirm]"), saveStatus: $("[data-lingguang-save-status]"),
+    todoButton: $("[data-lingguang-todo]"), views: $("[data-lingguang-views]"), talk: $("[data-lingguang-talk]"), contextEl: $("[data-lingguang-context]"), messagesEl: $("[data-lingguang-messages]"),
     chatForm: $("[data-lingguang-chat]"), chatInput: $("[data-lingguang-chat-input]"), readingDialog: $("[data-lingguang-reading]"),
     linkDialog: $("[data-lingguang-link]"), fileInput: $("[data-lingguang-file]"), askForm: $("[data-lingguang-ask]"),
     askInput: $("[data-lingguang-ask-input]"),
@@ -23,7 +24,7 @@ function elementsOf(workbench: HTMLElement): Elements {
 
 const freshState = (): LingguangState => ({
   records: [], picks: new Set(), selected: null, editorBase: null, conversation: null, saveTimer: undefined, listSeq: 0, nextCursor: null,
-  saveQueue: Promise.resolve(), sending: false, fresh: new Map(), fates: new Map(), shownMessages: [], loadingFor: null,
+  saveQueue: Promise.resolve(), saveState: "saved", writing: null, autosave: null, sending: false, fresh: new Map(), fates: new Map(), shownMessages: [], loadingFor: null,
   wantedId: null, wantedByLink: false,
 });
 
@@ -32,12 +33,13 @@ export function createPage(host: LingguangHost, life: Scope, workbench: HTMLElem
   const readText = uiText.text;
   const el = elementsOf(workbench);
   const page = {
-    host, readText, life, el, s: freshState(), request: lingguangRequest(host, life), api: "/sparks",
+    host, readText, life, el, s: freshState(), request: lingguangRequest(host, life), work: createPageWork(workbench), api: "/sparks",
     showNote(text: string, isError?: boolean) {
       el.note.hidden = !text;
       el.note.textContent = text || "";
       el.note.classList.toggle("is-error", Boolean(isError && text));
     },
+    say(text: string) { if (host.showToast) host.showToast(text); else page.showNote(text); },
     // A failure reads as the platform shows one: its words, its diagnostic ID, and the next step it names that this page can take.
     showFailure(error: unknown, fallback = readText("lingguang.error.request"), steps?: UiFailureSteps) {
       if (!life.alive || isAbort(error)) return;
@@ -45,9 +47,23 @@ export function createPage(host: LingguangHost, life: Scope, workbench: HTMLElem
       el.note.classList.add("is-error");
       molisWorkRequest.show(el.note, error, fallback, steps);
     },
-    showChat(on: boolean) {
+    showChat(on: boolean, several = false) {
       el.editorPane.hidden = on;
       el.chatPane.hidden = !on;
+      // What was said about the view just left does not follow to the next one.
+      page.showNote("");
+      // What acts on one open spark has nothing to act on while several are talked about.
+      el.workspace.querySelectorAll<HTMLElement>("[data-lingguang-one]").forEach(part => { part.hidden = several; });
+      if (several) page.showAsk(false);
+      for (const [selector, current] of [["[data-lingguang-text]", !on], ["[data-lingguang-brainstorm-current]", on]] as const) {
+        const tab = el.views.querySelector<HTMLElement>(selector);
+        tab?.classList.toggle("is-current", current);
+        tab?.setAttribute("aria-selected", String(current));
+      }
+    },
+    showAsk(open: boolean) {
+      el.askForm.hidden = !open;
+      el.workbench.querySelector<HTMLElement>("[data-lingguang-ask-toggle]")?.setAttribute("aria-expanded", String(open));
     },
     ask: (message: string, okLabel: string) => new Promise<boolean>((resolve) => {
       const dialog = el.confirmDialog;

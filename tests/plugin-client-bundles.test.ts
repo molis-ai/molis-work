@@ -401,14 +401,14 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
     setAttribute(name: string, value: string) { this.attrs.set(name, value); }
     replaceChildren() { this.innerHTML = ""; }
     append() {}
+    addEventListener() {}
     closest(query: string) { return query === this.selector ? this : null; }
   }
-  const spin = new StubElement(".mw-spinner");
-  const reload = new StubElement("[data-companion-refresh]", { ".mw-spinner": spin });
+  const reload = new StubElement("[data-companion-refresh]");
   const body = new StubElement("[data-companion-content]");
   const note = new StubElement("[data-companion-status]");
   const root = new StubElement("[data-companion]", {
-    "[data-companion-refresh]": reload, "[data-companion-content]": body, "[data-companion-status]": note,
+    "[data-companion-refresh]": reload, "[data-companion-content]": body, "[data-companion-status]": note, "[data-diff-sources]": new StubElement("[data-diff-sources]"),
   });
   const listeners = new Map<string, (event: unknown) => void>();
   const requested: string[] = [];
@@ -430,7 +430,7 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
     } };
   };
   const factory = runInNewContext(pageTextScript("zh", "diff") + "\n" + pageClientScript("diff"), {
-    AbortSignal, HTMLElement: StubElement,
+    AbortSignal, HTMLElement: StubElement, window: {}, setTimeout, clearTimeout,
     document: { documentElement: { lang: "zh" }, createTextNode: (v: string) => v },
     molisWorkRequest: Object.assign(request, { show(_node: unknown, error: unknown) { throw error; } }),
   });

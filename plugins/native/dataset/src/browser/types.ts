@@ -1,4 +1,6 @@
 import type { DatasetColumn, DatasetRecord, DatasetRow, DatasetSummary, DatasetVersionRecord } from "../contract.js";
+import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { UiClientScope as Scope, UiClientTranslate as Translate, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 
 export type { Scope, Translate };
@@ -10,7 +12,7 @@ export type Version = DatasetVersionRecord;
 
 /** What the workbench hands Dataset's client: the shared host fields it uses. */
 export interface DatasetHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "root" | "onRefresh" | "download" | "pluginId" | "projectId" | "pluginRoute" | "readRefusal"> {
+  "root" | "onRefresh" | "download" | "pluginId" | "projectId" | "pluginRoute" | "readRefusal" | "confirmBox" | "showToast"> {
   mountPluginClient(root: HTMLElement): Scope | null;
 }
 
@@ -66,7 +68,10 @@ export interface DatasetState {
   savedRev: number;
   saveRun: Promise<Dataset | null> | null;
   saveError: unknown;
-  busy: boolean;
+  /** The save line beside the title (`followSave`), for the open table. */
+  autosave: AutosaveController | null;
+  /** The note on show says why a save failed: the next save that lands takes it back. */
+  saveNote: boolean;
   aiAvailable: boolean;
   aiUnavailableReason: string;
   /** Counts the editors opened and closed, so an answer that arrives after the editor changed is dropped. */
@@ -77,8 +82,8 @@ export interface DatasetState {
   /** How many of the rows the filter lets through are drawn, and the table that count is for. */
   rowWindow: number;
   windowFor: string;
-  /** The column asked for and its one-time key: the same ask sent again carries the same key until a column is added. */
-  columnAttempt: { readonly fingerprint: string; readonly key: string } | null;
+  /** The columns asked for and not answered yet, each with its one-time key: the same ask sent again carries the same key until its column is added. */
+  readonly columnAsks: Map<string, string>;
 }
 
 /**
@@ -91,20 +96,24 @@ export interface DatasetPage {
   readonly readText: Translate;
   readonly el: Elements;
   readonly s: DatasetState;
+  readonly work: PageWork;
   readonly request: DatasetRequest;
   /** The table routes under this plugin. */
   readonly api: string;
   showNote(text: string, isError?: boolean, reply?: string): void;
   /** A failure as the platform shows one: its words, its diagnostic ID and the next step it names that `steps` can take. */
   showFailure(error: unknown, fallback?: string, steps?: UiFailureSteps, reply?: string): void;
-  arrive<T extends HTMLElement | null | undefined>(node: T): T;
+  /** What was just added washes once, so the eye finds it. */
+  land(node: Element | null | undefined): void;
   /** Tells the placement bar what happened and where the result is. */
   placed(detail: Record<string, unknown>): void;
-  ask(message: string, okLabel: string): Promise<boolean>;
+  /** The page's confirmation, always about losing something; true only for its OK button (and, with `run`, once that succeeded). */
+  ask(message: string, okLabel: string, run?: () => Promise<unknown>): Promise<boolean>;
+  /** While the whole table is being replaced (an import, a rollback) its fields take no typing: the answer takes their place. */
+  replacing<T>(run: () => Promise<T>): Promise<T>;
   // Installed by the status part.
   publishContext(): void;
   paintStatus(record: Dataset): void;
-  setBusy(value: boolean): void;
   // Installed by the table part.
   columnsFromDom(): Column[];
   rowsFromDom(): Row[];
@@ -122,6 +131,12 @@ export interface DatasetPage {
   // Installed by the editor part.
   fillEditor(record: Dataset): Promise<void>;
   closeEditor(): void;
+  /** Brings a newer table into the open editor in place: what the person typed since `read` stays. `sent` is what the Host then held. */
+  bringIn(record: Dataset, read?: Dataset, sent?: Pick<Draft, "title" | "description"> & { readonly columns: readonly Column[]; readonly rows: readonly Row[] }): void;
+  unsaved(): boolean;
   save(): Promise<Dataset | null>;
+  showSaveFailure(error: unknown): void;
   queueSave(): void;
+  // Installed by the commands: opens the table the person chose, in place of one still being read.
+  choose(id: string, quiet?: boolean): void;
 }

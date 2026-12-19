@@ -36,3 +36,89 @@ test("Jelly changes calendar mode and restores a saved note after reopening the 
   await stage.waitFor("document.querySelector('[data-jelly-note-body]')?.checkVisibility()");
   assert.equal(await stage.evaluate("document.querySelector('[data-jelly-note-body]').value"), text);
 });
+
+test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back when it fails, a note that was not saved says so in place, and a phone gets the whole month", { timeout: 100_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"] });
+  assert.ok(browser);
+  const { navigate, command, sessionId, projectId, origin } = browser;
+  const { click, evaluate, frameCommand, waitFor } = await pluginFrameBrowser(t, browser, id);
+  const text = pageText("en", "jelly");
+  const seen = (selector: string) => `document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`;
+  const key = async (name: string, code: number, typed?: string) => { for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code, ...(type === "keyDown" && typed ? { text: typed } : {}) }, sessionId); };
+  const type = (words: string) => frameCommand("Input.insertText", { text: words });
+  await browser.setViewport(1440, 900);
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}`)}` }, sessionId));
+  // The platform's Help has its place in the bar, and an empty day has nothing to say about saving.
+  await waitFor("document.querySelector('[data-help-slot] [data-mw-help-trigger]')?.checkVisibility() && !!document.querySelector('[data-jelly-empty-hint]')");
+  assert.equal(await evaluate("document.querySelectorAll('[data-mw-help-trigger]').length"), 1);
+  assert.deepEqual(await evaluate("(line => [line.textContent, line.hasAttribute('data-mw-state')])(document.querySelector('[data-jelly-note-status]'))"), ["", false]);
+
+  // One line after another: the box empties and keeps the caret.
+  await click("[data-jelly-quick]");
+  await type("Pick the night photos"); await key("Enter", 13, "\r");
+  const row = ".jelly-rail [data-jelly-toggle]";
+  await waitFor(seen(row));
+  assert.deepEqual(await evaluate("[document.activeElement.matches('[data-jelly-quick]'), document.activeElement.value]"), [true, ""]);
+
+  // What is sent from here on can be refused.
+  await evaluate(`(() => { const original = window.fetch; window.refused = [];
+    window.fetch = async (input, init) => {
+      const body = typeof init?.body === 'string' ? init.body : '';
+      const action = window.refusing?.find(name => body.includes('"' + name + '"'));
+      if (!action) return original(input, init);
+      window.refused.push(action);
+      await new Promise(resolve => setTimeout(resolve, 150));
+      return new Response(JSON.stringify({ error: 'fixture refused', code: 'actions.unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
+    }; window.refusing = ['jelly.item.update', 'jelly.note.save']; })()`);
+  const checked = `document.querySelector('${row}').getAttribute('aria-checked')`;
+  assert.equal(await evaluate(`(() => { document.querySelector('${row}').click(); return new Promise(resolve => setTimeout(() => resolve(${checked}), 20)); })()`), "true", "done shows before it is written");
+  await waitFor(`${checked} === 'false'`);
+  assert.deepEqual(await evaluate("window.refused"), ["jelly.item.update"]);
+
+  // A note that could not be saved says so where it is written and goes again from there; the words stay.
+  const note = "[data-jelly-day-note] [data-jelly-note-body]", status = "document.querySelector('[data-jelly-day-note] [data-jelly-note-status]')";
+  await click(note);
+  await type("Warm light, cold street");
+  await waitFor(`${status}.dataset.mwState === 'failed'`);
+  assert.ok((await evaluate<string>(`${status}.textContent`)).startsWith(text("jelly.note.failed")));
+  await evaluate("window.refusing = []");
+  await click("[data-jelly-day-note] [data-save-retry]");
+  await waitFor(`${status}.dataset.mwState === 'saved'`);
+  assert.equal(await evaluate(`document.querySelector('${note}').value`), "Warm light, cold street");
+
+  // Leaving a form with something written in it asks first; Enter saves it, and no control lies over its buttons.
+  await click("[data-jelly-act=new]");
+  await waitFor("document.activeElement.matches('[data-jelly-form] [name=title]')");
+  await type("Call the landlord");
+  await key("Escape", 27);
+  await waitFor("document.querySelector('[data-jelly-confirm]').open");
+  await key("Escape", 27);
+  await waitFor("!document.querySelector('[data-jelly-confirm]').open");
+  assert.deepEqual(await evaluate("[document.querySelector('[data-jelly-panel]').open, document.querySelector('[data-jelly-form] [name=title]').value]"), [true, "Call the landlord"]);
+  const reachable = "(save => { const r = save.getBoundingClientRect(); return save.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })(document.querySelector('[data-jelly-save]'))";
+  assert.equal(await evaluate(reachable), true);
+  await click("[data-jelly-form] [name=title]");
+  await key("Enter", 13, "\r");
+  await waitFor("!document.querySelector('[data-jelly-panel]').open && [...document.querySelectorAll('.jelly-rail [data-jelly-open]')].some(entry => entry.textContent.includes('Call the landlord'))");
+
+  // The month is walked with the arrows, and a day is written on with Enter.
+  const chosen = () => evaluate<string>("document.querySelector('[role=gridcell][aria-selected=true]').dataset.jellyDay");
+  const before = await chosen();
+  await evaluate("document.querySelector('[role=gridcell][aria-selected=true]').focus()", undefined, "person");
+  await key("ArrowDown", 40);
+  await waitFor(`document.activeElement.matches('[role=gridcell][aria-selected=true]') && document.activeElement.dataset.jellyDay !== '${before}'`);
+  const after = await chosen();
+  assert.equal((Date.parse(after) - Date.parse(before)) / 86_400_000, 7);
+  await key("Enter", 13, "\r");
+  await waitFor("document.querySelector('[data-jelly-panel]').open");
+  assert.equal(await evaluate("document.querySelector('[data-jelly-form] [name=start_date]').value"), after);
+
+  // A phone: the form's fields stay inside it, and the month stands whole with its steps and the day below.
+  await browser.setViewport(390, 844);
+  assert.deepEqual(await evaluate("(form => { const edge = form.getBoundingClientRect().right; return [...form.querySelectorAll('input')].filter(field => field.getBoundingClientRect().right > edge).map(field => field.name); })(document.querySelector('[data-jelly-form]'))"), []);
+  assert.equal(await evaluate(reachable), true);
+  await click("[data-jelly-act=cancel]");
+  await waitFor("!document.querySelector('[data-jelly-panel]').open");
+  assert.deepEqual(await evaluate(`(() => { const grid = document.querySelector('.jelly-month').getBoundingClientRect(), rail = document.querySelector('.jelly-rail').getBoundingClientRect();
+    return [grid.height > 240, rail.top >= grid.bottom, document.querySelectorAll('[data-jelly-step]').length, [...document.querySelectorAll('[data-jelly-step]')].every(step => step.checkVisibility()), document.documentElement.scrollWidth <= innerWidth]; })()`), [true, true, 2, true, true]);
+});

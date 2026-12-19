@@ -46,6 +46,10 @@ function toKebab(name: string): string {
 }
 
 class FakeElement {
+  /** A <dialog>'s two methods; only the fill page's element is asked for them. */
+  open = false;
+  showModal() { this.open = true; }
+  close() { this.open = false; }
   readonly tagName: string;
   readonly attrs = new Map<string, string>();
   readonly classList: FakeClassList;
@@ -696,7 +700,7 @@ test("lingguang: startup list failure does not double-report, showFailure ignore
   scope.dispose();
 });
 
-test("form: startup list failure reports once, showFailure ignores AbortError/dead scope, and fill-page cleans up document keydown on scope dispose", async () => {
+test("form: startup list failure reports once, showFailure ignores AbortError/dead scope, and the fill page closes on scope dispose", async () => {
   const { doc, context, showCalls } = createBaseVm("en", "form");
   const listError = Object.assign(new Error("Forms unavailable"), {
     code: "actions.unavailable", status: 503, callId: "fm-call-12341234", recovery: "retry",
@@ -749,14 +753,13 @@ test("form: startup list failure reports once, showFailure ignores AbortError/de
   assert.equal(note2.hidden, true);
   assert.equal(note2.classList.contains("is-error"), false);
 
-  const keydownCountBefore = doc.listeners.filter(l => l.type === "keydown").length;
   fillMod.openFillPage(fakeFormPage, { id: "f1", title: "Survey", description: "", questions: [] });
-  assert.equal(doc.listeners.filter(l => l.type === "keydown").length, keydownCountBefore + 1, "openFillPage registers document keydown listener");
-  assert.ok(doc.body.querySelector(".form-fill-page"), "fill page overlay mounted on document.body");
+  const fillPage = doc.body.querySelector(".form-fill-page");
+  assert.equal(fillPage?.open, true, "the fill page opens as a modal dialog, so Esc and the focus stay with it");
 
   scope2.dispose();
-  assert.equal(doc.listeners.filter(l => l.type === "keydown").length, keydownCountBefore, "disposing host.scope removes document keydown listener");
-  assert.equal(doc.body.querySelector(".form-fill-page"), null, "disposing host.scope removes fill page overlay");
+  assert.equal(fillPage?.open, false, "disposing host.scope closes the dialog");
+  assert.equal(doc.body.querySelector(".form-fill-page"), null, "disposing host.scope removes it");
 
   // Dead scope also blocks showFailure.
   statusMod.showFailure(fakeFormPage, new Error("after dispose"));
@@ -897,10 +900,10 @@ test("pages: noteFailure ignores AbortError/aborted lifetime and forwards option
   const mod = runInContext(bundleModule("plugins/native/pages/src/browser/notes.ts"), context) as {
     noteFailure: (page: unknown, error: unknown, fallback: string, steps?: UiFailureSteps) => void;
   };
-  const note = doc.createElement("p");
-  note.hidden = true;
+  const note = doc.createElement("p"), listNote = doc.createElement("p"), workspace = { hidden: false };
+  note.hidden = listNote.hidden = true;
   const controller = new AbortController();
-  const page = { note, unshowable: false, lifetime: { signal: controller.signal, own() {} } };
+  const page = { note, listNote, workspace, unshowable: false, lifetime: { signal: controller.signal, own() {} } };
 
   mod.noteFailure(page, Object.assign(new Error("aborted"), { name: "AbortError" }), "Save failed");
   assert.equal(showCalls.length, 0, "AbortError does not call molisWorkRequest.show");
@@ -913,11 +916,16 @@ test("pages: noteFailure ignores AbortError/aborted lifetime and forwards option
   assert.equal(showCalls.length, 1);
   assert.equal(showCalls[0]!.error, err);
   assert.equal(showCalls[0]!.steps?.retry, retry, "optional UiFailureSteps forwarded to molisWorkRequest.show");
-  assert.equal(note.hidden, false);
+  assert.deepEqual([note.hidden, listNote.hidden], [false, true]);
+
+  workspace.hidden = true;
+  mod.noteFailure(page, err, "Save failed", { retry });
+  assert.equal(showCalls.length, 2);
+  assert.equal(listNote.hidden, false, "with no document open the list says it");
 
   controller.abort();
   mod.noteFailure(page, err, "Save failed", { retry });
-  assert.equal(showCalls.length, 1, "aborted lifetime blocks noteFailure");
+  assert.equal(showCalls.length, 2, "aborted lifetime blocks noteFailure");
 });
 
 test("images: showFailure ignores AbortError and dead scope", () => {

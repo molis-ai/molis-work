@@ -108,6 +108,7 @@ function editCard(kind: "task" | "event", view: EditorView, pos: number, node: N
     const status = document.createElement("label");
     status.textContent = t(options.translate, "pages.editor.status");
     const select = document.createElement("select");
+    select.className = "mw-select";
     [["todo", "pages.editor.todo"], ["doing", "pages.editor.doing"], ["done", "pages.editor.done"]].forEach(([value, label]) => {
       const option = document.createElement("option");
       option.value = value;
@@ -130,6 +131,7 @@ function editCard(kind: "task" | "event", view: EditorView, pos: number, node: N
     scope.close();
   }, scope.close));
   overlayRoot().append(pop);
+  window.molisEnhanceDateInputs?.(pop);
   placeOverlay(pop, view.coordsAtPos(pos), "below");
   title.input.focus();
 }

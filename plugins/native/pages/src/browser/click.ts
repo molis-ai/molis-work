@@ -1,11 +1,12 @@
 import { loadList, readDocuments } from "./library.js";
-import { clearPicked, togglePicked } from "./context.js";
-import { assertReadable, createPage, exportDocument, movePage, openDocument, openVersionDiff, persist, printDocument, publishPage, saveOpen, toggleStar } from "./document.js";
+import { deletePicked, moveAll, starPicked } from "./batch.js";
+import { clearPicked, pickedRecords, togglePicked } from "./context.js";
+import { assertReadable, createPage, exportDocument, openDocument, openVersionDiff, persist, printDocument, publishPage, saveOpen, toggleStar } from "./document.js";
 import { stop } from "./dom.js";
 import { closeEditor, draftOf, remember, storeDocument } from "./editor.js";
-import { toggleFolder } from "./list.js";
+import { pickTo, toggleFolder } from "./list.js";
 import { closeCreate, closeMore, closeMove, openMove, toggleCreate, toggleMore } from "./menus.js";
-import { ask, askName, noteFailure } from "./notes.js";
+import { ask, askName, clearListNote, noteFailure } from "./notes.js";
 import type { PagesPage } from "./page.js";
 import { readTeamPage } from "./shared.js";
 import { pageTail } from "./request.js";
@@ -13,7 +14,7 @@ import type { DocumentAnswer } from "./types.js";
 
 const uiText = globalThis.t;
 
-type Hit = (selector: string) => HTMLElement | null;
+type Hit = <T extends HTMLElement = HTMLElement>(selector: string) => T | null;
 
 /** The menus, the folders and the ways to make a document: true when the click was one of them. */
 async function menuClick(page: PagesPage, event: MouseEvent, hit: Hit): Promise<boolean> {
@@ -33,10 +34,10 @@ async function menuClick(page: PagesPage, event: MouseEvent, hit: Hit): Promise<
   const moveTo = hit("[data-pages-move-to]");
   if (moveTo) {
     stop(event);
-    const id = page.movingId;
+    const ids = page.movingIds;
     const folderId = moveTo.dataset.pagesMoveTo || "";
     closeMove(page);
-    if (id) await movePage(page, id, folderId);
+    await moveAll(page, ids, folderId);
     return true;
   }
   const move = hit("[data-pages-move]");
@@ -44,7 +45,14 @@ async function menuClick(page: PagesPage, event: MouseEvent, hit: Hit): Promise<
     stop(event);
     closeMore(page);
     if (move.getAttribute("aria-expanded") === "true") closeMove(page);
-    else openMove(page, move, move.dataset.pagesMove!, event.detail === 0);
+    else openMove(page, move, [move.dataset.pagesMove!], event.detail === 0);
+    return true;
+  }
+  const movePicked = hit("[data-pages-move-picked]");
+  if (movePicked) {
+    stop(event);
+    if (movePicked.getAttribute("aria-expanded") === "true") closeMove(page);
+    else openMove(page, movePicked, pickedRecords(page).map((record) => record.id), event.detail === 0);
     return true;
   }
   const star = hit("[data-pages-star]");
@@ -119,12 +127,21 @@ async function menuClick(page: PagesPage, event: MouseEvent, hit: Hit): Promise<
 
 /** The document list and the open document's controls. */
 async function documentClick(page: PagesPage, event: MouseEvent, hit: Hit): Promise<void> {
-  const listedArtifact = hit("[data-pages-artifact]");
-  if (listedArtifact) {
-    await publishPage(page, listedArtifact.dataset.pagesArtifact!);
+  const batch = hit<HTMLButtonElement>("[data-pages-star-picked], [data-pages-delete-picked]");
+  if (batch) {
+    if ("pagesDeletePicked" in batch.dataset) await deletePicked(page);
+    else await (window.molisBusy ? window.molisBusy(batch, () => starPicked(page)) : starPicked(page));
+    return;
+  }
+  if (hit("[data-selection-clear]")) {
+    clearPicked(page);
     return;
   }
   const row = hit("button[data-page-id]");
+  if (row && event.shiftKey) {
+    pickTo(page, row.closest<HTMLElement>('[role="row"]')!);
+    return;
+  }
   if (row && (event.metaKey || event.ctrlKey)) {
     togglePicked(page, row.dataset.pageId!);
     return;
@@ -200,7 +217,8 @@ export function bindClick(page: PagesPage) {
   const { bench } = page;
   bench.addEventListener("click", async (event) => {
     const target = event.target as HTMLElement;
-    const hit = (selector: string) => target.closest<HTMLElement>(selector);
+    const hit: Hit = (selector) => target.closest(selector);
+    clearListNote(page);
     try {
       const folderToggle = hit("[data-pages-folder-toggle]");
       if (folderToggle) {

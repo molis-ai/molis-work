@@ -1,4 +1,3 @@
-import { toggleListPick } from "./list.js";
 import type { LingguangPage, Spark } from "./types.js";
 
 const uiText = globalThis.t;
@@ -15,16 +14,14 @@ export function installCommands(page: LingguangPage): void {
     await request("POST", `${api}/discard`, { ids });
     // The person discarded the open spark: the editor closes with it, and so does a save of it still waiting or failing.
     if (open && s.selected?.id === open) page.closeWorkspace();
+    ids.forEach(id => s.picks.delete(id));
     await page.loadList();
   };
-  const current = () => (s.picks.size ? [...s.picks] : (s.selected ? [s.selected.id] : []));
-  const askToggle = () => el.workbench.querySelector<HTMLElement>("[data-lingguang-ask-toggle]");
   const capture = async () => {
     s.wantedId = null;
     await page.save();
     const payload = await request<{ spark: Spark }>("POST", api, {});
     s.fresh.set(payload.spark.id, payload.spark.title);
-    s.picks = new Set([payload.spark.id]);
     await page.loadList();
     page.fillEditor(payload.spark);
     el.titleInput.focus();
@@ -51,8 +48,7 @@ export function installCommands(page: LingguangPage): void {
   };
   const toggleAsk = () => {
     const open = el.askForm.hidden;
-    el.askForm.hidden = !open;
-    askToggle()?.setAttribute("aria-expanded", String(open));
+    page.showAsk(open);
     if (open) el.askInput.focus();
   };
   const back = async () => {
@@ -63,56 +59,51 @@ export function installCommands(page: LingguangPage): void {
     await page.dropBlank(left);
     await page.loadList();
   };
-  const pick = async (row: HTMLElement, event: MouseEvent) => {
-    const id = row.dataset.lingguangId || "";
-    if (event.metaKey || event.ctrlKey) {
-      toggleListPick(page, row);
-      return;
-    }
-    s.wantedId = null;
-    if (s.selected && s.selected.id !== id) await page.save();
-    if (!s.records.some((item) => item.id === id)) return;
-    s.picks = new Set([id]);
-    await page.openRecord(id);
-    page.renderList();
+  page.pick = async (id) => {
+    try {
+      s.wantedId = null;
+      if (s.selected && s.selected.id !== id) await page.save();
+      if (!s.records.some((item) => item.id === id)) return;
+      await page.openRecord(id);
+      page.renderList();
+    } catch (error) { page.showFailure(error); }
   };
+  const bring = async () => {
+    await page.save();
+    page.handOver("suggest", "");
+  };
+
+  // What each button does. The first one the click is inside answers; a row opens through the list's own selection (list.ts).
+  const commands: readonly (readonly [selector: string, run: (found: Element) => unknown])[] = [
+    ["[data-lingguang-capture]", capture],
+    ["[data-lingguang-to-doc], [data-lingguang-to-goal], [data-lingguang-to-jelly]", convert],
+    ["[data-lingguang-import-file]", async () => { await page.save(); el.fileInput.click(); }],
+    ["[data-lingguang-read-link]", readLink],
+    ["[data-selection-clear]", () => { s.picks.clear(); page.paintPicks(); }],
+    ["[data-lingguang-discard-current]", () => s.selected && discardIds([s.selected.id])],
+    ["[data-lingguang-discard]", () => discardIds([...s.picks])],
+    ["[data-lingguang-ask-toggle]", toggleAsk],
+    ["[data-lingguang-ask-bring]", bring],
+    ["[data-lingguang-text]", () => page.closeBrainstorm()],
+    ["[data-lingguang-brainstorm-current]", () => s.selected && !s.conversation && page.openBrainstorm([s.selected.id])],
+    ["[data-lingguang-brainstorm]", () => page.openBrainstorm([...s.picks])],
+    ["[data-lingguang-dispatch-current]", async (button) => { await page.save(); if (s.selected) await page.copySparks(button, [s.selected.id]); }],
+    ["[data-lingguang-dispatch]", (button) => page.copySparks(button, [...s.picks])],
+    ["[data-lingguang-back]", back],
+  ];
 
   el.workbench.addEventListener("click", async (event) => {
     const target = event.target as Element;
-    try {
-      if (target.closest("[data-lingguang-save-retry]")) { await page.save(); return; }
-      if (target.closest("[data-lingguang-capture]")) { await capture(); return; }
-      if (target.closest("[data-lingguang-to-doc], [data-lingguang-to-goal], [data-lingguang-to-jelly]") && s.selected) { await convert(target); return; }
-      if (target.closest("[data-lingguang-import-file]")) { await page.save(); el.fileInput.click(); return; }
-      if (target.closest("[data-lingguang-read-link]")) { await readLink(); return; }
-      if (target.closest("[data-lingguang-clear-selection]")) {
-        s.picks = s.selected ? new Set([s.selected.id]) : new Set();
-        page.renderList();
-        return;
-      }
-      if (target.closest("[data-lingguang-discard-current]")) {
-        if (s.selected) await discardIds([s.selected.id]);
-        return;
-      }
-      if (target.closest("[data-lingguang-discard]")) { await discardIds(current()); return; }
-      if (target.closest("[data-lingguang-ask-toggle]")) { toggleAsk(); return; }
-      if (target.closest("[data-lingguang-ask-bring]")) {
-        await page.save();
-        page.handOver("suggest", "");
-        return;
-      }
-      if (target.closest("[data-lingguang-brainstorm], [data-lingguang-brainstorm-current]")) { await page.openBrainstorm(); return; }
-      const dispatch = target.closest("[data-lingguang-dispatch], [data-lingguang-dispatch-current]");
-      if (dispatch) {
-        await page.save();
-        await page.copyDispatch(dispatch);
-        return;
-      }
-      if (target.closest("[data-lingguang-back]")) { await back(); return; }
-      const row = target.closest<HTMLElement>("[data-lingguang-id]");
-      if (row && el.list.contains(row)) await pick(row, event as MouseEvent);
-    } catch (error) {
-      page.showFailure(error);
+    // A pressed menu item has been answered: its menu closes and the focus goes back to the menu's own button.
+    const menu = target.closest<HTMLDetailsElement>(".plugin-stage-more-actions")?.parentElement as HTMLDetailsElement | undefined;
+    if (menu && target.closest("button")) { menu.open = false; menu.querySelector("summary")?.focus(); }
+    for (const [selector, run] of commands) {
+      const found = target.closest(selector);
+      if (!found) continue;
+      // One press, one spark: the pressed button waits until what it started is done.
+      try { await page.work.press(target.closest<HTMLButtonElement>("button"), () => page.work.track(async () => { await run(found); })); }
+      catch (error) { page.showFailure(error); }
+      return;
     }
   });
   el.workspace.addEventListener("input", (event) => {
@@ -122,6 +113,11 @@ export function installCommands(page: LingguangPage): void {
     }
   });
 
+  // Before the bar moves this spark, store what has been typed. A failed save cancels the move.
+  window.addEventListener("molis:placement-flush", event => {
+    const detail = (event as CustomEvent<{ mode?: string; object?: { kind?: string; id?: string }; settle?: Promise<unknown>[] }>).detail;
+    if (detail?.mode === "move" && detail.object?.kind === "lingguang_spark" && s.selected?.id === detail.object.id) detail.settle?.push(page.save());
+  }, { signal: page.life.signal });
   // Placement owns the destination label. A derived object can change it without changing the spark.
   window.addEventListener("molis:placement-changed", event => {
     const from = (event as CustomEvent<Detail | null>).detail?.from;

@@ -21,6 +21,7 @@ export function field(translate: Translate | undefined, label: string, value: st
   input.className = "mw-input";
   input.type = type;
   input.value = value;
+  if (type === "date") input.dataset.mwDate = "";
   wrap.append(input);
   return { label: wrap, input };
 }

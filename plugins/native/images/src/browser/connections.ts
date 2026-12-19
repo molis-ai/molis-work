@@ -1,4 +1,5 @@
 import { button, text } from "./dom.js";
+import { paintEmpty } from "./list.js";
 import { IMAGES_DIRECTORY_TOPIC } from "../refresh.js";
 import type { ImageModelTemplate } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { renderChoice } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -13,13 +14,46 @@ function presetOf(page: ImagesPage, url: string, model: string, format: ImageApi
     && preset.base_url === url.trim().replace(/\/+$/u, "") && preset.model === model.trim());
 }
 
-/** The sizes the picked service's model takes, offered under its size (or ratio) field; a custom service's are its own to know. */
+/** The little frame beside a size, in its proportions. The catalogue writes both `1024x1024` and `3:2`; a value like `auto` has none. */
+const shapeOf = (size: string): string => {
+  const [width, height] = size.split(/[x:]/u).map(Number);
+  if (!width || !height) return "";
+  const unit = 14 / Math.max(width, height);
+  return `--shape-w:${(width * unit).toFixed(1)}px;--shape-h:${(height * unit).toFixed(1)}px`;
+};
+
+/**
+ * The size (or ratio) of the picked service: its model's own values as choices, with the service's default first and the person's own
+ * words last. The field under them is the value sent, whatever put it there; it shows for words of one's own, and for a service whose
+ * values are its own to know.
+ */
 function syncSizes(page: ImagesPage, connection: ImageConnection | undefined): void {
-  const preset = connection && presetOf(page, connection.base_url, connection.model, connection.api_format);
-  const gemini = connection?.api_format === "gemini-images";
-  page.field(gemini ? "ratio-options" : "size-options").replaceChildren(...(preset?.sizes ?? []).map((size) => new Option(size)));
-  page.field(gemini ? "ratio-help" : "size-help").textContent = preset
-    ? uiText.text("images.compose.sizes-known", { model: preset.model, sizes: preset.sizes.join(" · ") }) : uiText.text("images.compose.size-help");
+  const name = connection?.api_format === "gemini-images" ? "ratio" : "size", input = page.el[name];
+  const sizes = connection && presetOf(page, connection.base_url, connection.model, connection.api_format)?.sizes;
+  const options = page.field(`${name}-options`);
+  const own = !sizes || page.s.ownSize || (input.value !== "" && !sizes.includes(input.value));
+  options.hidden = !sizes;
+  input.hidden = !own;
+  page.field(`${name}-help`).hidden = !!sizes;
+  if (!sizes) return;
+  const held = options.contains(document.activeElement) ? document.activeElement?.getAttribute("data-images-pick-size") : null;
+  const choice = (value: string, label: string, selected: boolean) =>
+    renderChoice({ label, role: "radio", selected, attrs: { "data-images-pick-size": value, style: shapeOf(value) } });
+  options.innerHTML = choice("", uiText.text("images.compose.size-default"), !own && input.value === "")
+    + sizes.map(size => choice(size, size === "auto" ? uiText.text("images.compose.size-auto") : size.replace("x", " × "), !own && input.value === size)).join("")
+    + choice(OWN_SIZE, uiText.text("images.compose.size-own"), own);
+  if (held != null) options.querySelector<HTMLElement>(`[data-images-pick-size="${CSS.escape(held)}"]`)?.focus();
+}
+
+const OWN_SIZE = "own";
+export function pickSize(page: ImagesPage, value: string): void {
+  const { s, el } = page;
+  const input = page.pickedConn()?.api_format === "gemini-images" ? el.ratio : el.size;
+  s.ownSize = value === OWN_SIZE;
+  if (!s.ownSize) input.value = value;
+  syncSizes(page, page.pickedConn());
+  if (s.ownSize) input.focus();
+  page.saveDraft();
 }
 
 export function syncParameters(page: ImagesPage): void {
@@ -27,8 +61,7 @@ export function syncParameters(page: ImagesPage): void {
   const connection = page.pickedConn();
   page.field("connected").hidden = !s.cid && !s.conns.length;
   page.field("connection-empty").hidden = s.conns.length > 0;
-  const dirEmpty = root.querySelector<HTMLElement>("[data-images-directory-connection-empty]");
-  if (dirEmpty) dirEmpty.hidden = s.conns.length > 0;
+  paintEmpty(page);
   // Until a service is connected, connecting is the step; the generate row waits.
   const submitFacts = root.querySelector<HTMLElement>("[data-images-submit-facts]");
   if (submitFacts) submitFacts.hidden = !s.conns.length;
@@ -112,6 +145,14 @@ export function editConnection(page: ImagesPage, id: string): void {
 }
 
 export async function loadConnections(page: ImagesPage, signal = page.life.signal): Promise<void> {
+  try { await readConnections(page, signal); }
+  catch (error) {
+    if (!signal.aborted && page.life.alive && !page.s.services) { page.s.services = "failed"; paintEmpty(page); }
+    throw error;
+  }
+}
+
+async function readConnections(page: ImagesPage, signal: AbortSignal): Promise<void> {
   const { s, root } = page;
   const context = page.projectId();
   const seq = ++s.loadSeq;
@@ -131,6 +172,7 @@ export async function loadConnections(page: ImagesPage, signal = page.life.signa
     for (const connection of batch.connections) connections.push(connection);
     cursor = batch.next_cursor;
   } while (cursor);
+  s.services = "read";
   if (paintedConnections.get(page) === JSON.stringify(connections)) return;
   s.conns = connections;
   paintConnections(page);

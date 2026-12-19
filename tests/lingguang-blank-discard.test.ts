@@ -38,7 +38,13 @@ function element(): FakeNode {
 const click = (targetSelector: string, dataset: Record<string, string> = {}) => ({
   target: { nodeType: 1, closest: (selector: string) => selector === targetSelector ? { dataset } : null }, preventDefault() {}, stopPropagation() {},
 });
-const BRAINSTORM = "[data-lingguang-brainstorm], [data-lingguang-brainstorm-current]";
+const BRAINSTORM = "[data-lingguang-brainstorm-current]";
+/** A row of the list, as the list's own selection (`bindListboxSelection`) meets it. */
+class Row {
+  constructor(readonly dataset: Record<string, string>, readonly list: FakeNode) {}
+  matches() { return false; }
+  closest(selector: string) { return selector === '[role="option"]' ? this : selector === '[role="listbox"]' ? this.list : null; }
+}
 const flush = async () => { for (let i = 0; i < 12; i += 1) await new Promise(resolve => setImmediate(resolve)); };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
@@ -47,7 +53,7 @@ const spark = (id: string, title: string, body = ""): Spark => ({ id, project_id
 
 async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Spark; /** Runs after the Host has answered a read: someone else writes to the spark before the page's next call. */ afterGet?: (store: Map<string, Spark>) => void;
   history?: readonly { role: string; body: string }[];
-  discard?: () => Response | null; /** What the Host answers when a file or a link is read. */ reading?: { text: string; title?: string } } = {}) {
+  discard?: () => Response | null; /** What the Host answers to a save; null saves it. */ update?: () => Response | null; /** What the Host answers when a file or a link is read. */ reading?: { text: string; title?: string } } = {}) {
   const store = new Map<string, Spark>(initial.map(item => [item.id, item]));
   const calls: Array<{ method: string; path: string; body: Record<string, unknown>; keepalive?: boolean; stored_updated_at?: Record<string, string> }> = [];
   let created = 0, clock = 0;
@@ -72,9 +78,10 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
   const part = (selector: string) => { let found = parts.get(selector); if (!found) { found = element(); parts.set(selector, found); } return found; };
   workbench.querySelector = (selector?: string) => part(selector ?? "");
   part("[data-lingguang=directory]").contains = () => true;
+  const documentListeners: Record<string, (event: unknown) => void> = {}, windowListeners: Record<string, (event: unknown) => void> = {};
   Object.assign(globalThis, {
-    document: { querySelector: (selector: string) => selector === "[data-lingguang=workbench]" ? workbench : null, createElement: () => element(), addEventListener() {}, hidden: false },
-    window: { dispatchEvent(event: CustomEvent<AssistantPluginMessage>) { if (event.type === "molis:assistant-message") offers.push(event.detail); }, addEventListener() {} },
+    document: { querySelector: (selector: string) => selector === "[data-lingguang=workbench]" ? workbench : null, createElement: () => element(), addEventListener(type: string, fn: (event: unknown) => void) { documentListeners[type] = fn; }, hidden: false },
+    window: { dispatchEvent(event: CustomEvent<AssistantPluginMessage>) { if (event.type === "molis:assistant-message") offers.push(event.detail); }, addEventListener(type: string, fn: (event: unknown) => void) { windowListeners[type] = fn; } },
     location: { search: "" },
   });
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
@@ -110,6 +117,7 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
     const current = store.get(id);
     if (!current) return json({ error: "missing" }, 404);
     if (method === "POST") {
+      const refused = options.update?.(); if (refused) return refused;
       clock += 1;
       const next = { ...current, title: String(body.title ?? current.title), body: String(body.body ?? current.body), updated_at: `2026-10-09T00:00:${String(clock).padStart(2, "0")}.000Z` };
       store.set(id, next);
@@ -129,7 +137,7 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
   }) as typeof setTimeout;
   const restoreText = installPageClientText("zh", chinesePagePacks("lingguang"));
   const css = { escape: (value: string) => value.replace(/["\\]/gu, "\\$&") };
-  const factory = Function("CSS", `return (${pageClientScript("lingguang")})`)(css) as (host: ReturnType<typeof lingguangHost>) => void;
+  const factory = Function("CSS", "Element", `return (${pageClientScript("lingguang")})`)(css, Row) as (host: ReturnType<typeof lingguangHost>) => void;
   const delivery = createRefreshHandlers(new AbortController().signal, () => {}, error => { throw error; });
   let handled = Promise.resolve();
   const onRefresh = (handler: Parameters<typeof delivery.onRefresh>[0]) =>
@@ -145,6 +153,25 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
     /** What the surface tells the Assistant and the placement bar it has in hand (null before the page has said anything). */
     context: () => attributes.has("data-assistant-context") ? JSON.parse(attributes.get("data-assistant-context")!) as { plugin_id: string; object?: { kind: string; id: string }; unsaved?: boolean } : null,
     elapse: async () => { await flush(); },
+    /** The person presses a row of the list. */
+    async openRow(id: string) {
+      const list = part("[data-lingguang-rows]");
+      await list.listeners.click!({ target: new Row({ lingguangId: id }, list), button: 0, preventDefault() {} });
+      await flush();
+    },
+    /** The placement bar is about to act on a spark: what the page asks it to wait for. */
+    placementWaits(mode: string, id: string): Promise<unknown>[] {
+      const settle: Promise<unknown>[] = [];
+      windowListeners["molis:placement-flush"]!({ detail: { mode, object: { kind: "lingguang_spark", id }, settle } });
+      return settle;
+    },
+    /** What is typed goes out now instead of after the pause, as before a reload. */
+    async saveNow() {
+      const writes: Promise<unknown>[] = [];
+      documentListeners["molis-work:draft-flush"]!({ detail: { waitUntil: (write: Promise<unknown>) => { writes.push(write); } } });
+      await Promise.all(writes);
+      await flush();
+    },
     /** The workbench shows the page without an item (its Back button, the plugin's name on the tab strip, a tab that is not an item); `fold` is whether it then folds the page to its list, as applyPluginDefault does. */
     async workbenchSelectsNothing(fold: boolean) {
       workbench.listeners["molis-work:select-item"]!({ detail: { itemId: null } });
@@ -247,7 +274,7 @@ test("opening another spark or making another new one also leaves the blank one"
   const page = await mounted([spark("OLD", "想法", "有内容")]);
   try {
     await page.fire(click("[data-lingguang-capture]"));
-    await page.fire(click("[data-lingguang-id]", { lingguangId: "OLD" }));
+    await page.openRow("OLD");
     assert.deepEqual(page.discards().map(call => call.body.ids), [["S1"]]);
     await page.fire(click("[data-lingguang-capture]"));
     await page.fire(click("[data-lingguang-capture]"));
@@ -259,7 +286,7 @@ test("opening another spark or making another new one also leaves the blank one"
 test("a spark that was already there, even a blank one, is never discarded on leaving", async () => {
   const page = await mounted([spark("OLD", "")]);
   try {
-    await page.fire(click("[data-lingguang-id]", { lingguangId: "OLD" }));
+    await page.openRow("OLD");
     assert.equal(page.part("[data-lingguang-editor-title]").textContent, "未命名灵光", "display renders localized placeholder for empty title");
     assert.equal(page.part("[data-lingguang-title]").value, "", "title input stays empty rather than injecting localized placeholder");
     await page.fire(click("[data-lingguang-back]"));
@@ -336,7 +363,7 @@ test("hiding the page leaves alone a spark with words, one that was already ther
   } finally { written.restore(); }
   const old = await mounted([spark("OLD", "")]);
   try {
-    await old.fire(click("[data-lingguang-id]", { lingguangId: "OLD" }));
+    await old.openRow("OLD");
     old.lifetime.hideSurface(); await old.elapse();
     assert.equal(old.discards().length, 0);
     assert.equal(old.editorOpen(), true);
@@ -357,7 +384,7 @@ test("words saved and then erased inside the save delay: the erasure is saved be
     try {
       await page.fire(click("[data-lingguang-capture]"));
       await page.write({ body: "存过的话" });
-      await page.fire(click("[data-lingguang-save-retry]"));
+      await page.saveNow();
       assert.equal(page.store.get("S1")?.body, "存过的话", "typed and saved");
       await page.write({ body: "" });
       assert.equal(page.store.get("S1")?.body, "存过的话", "erased on screen, its save still waiting out the delay");
@@ -411,7 +438,7 @@ test("when the page goes away, the blank spark is thrown away with a call that o
   try {
     await cleared.fire(click("[data-lingguang-capture]"));
     await cleared.write({ body: "存过的话" });
-    await cleared.fire(click("[data-lingguang-save-retry]"));
+    await cleared.saveNow();
     assert.equal(cleared.store.get("S1")?.body, "存过的话", "saved");
     await cleared.write({ body: "" });
     cleared.lifetime.unload(); await cleared.elapse();
@@ -496,13 +523,13 @@ test("the workbench saying 「no item」 without folding the page leaves the bla
 });
 
 test("QEA-143 selecting the retained spark shows its folded editor without replacing its input", async () => {
-  const page = await mounted([spark("OLD", "想法", "写下的正文")]);
+  const page = await mounted([spark("OLD", "想法", "写下的正文")], { update: () => json({ error: "暂时存不上" }, 503) });
   try {
-    await page.fire(click("[data-lingguang-id]", { lingguangId: "OLD" }));
+    await page.openRow("OLD");
     const body = page.part("[data-lingguang-body]");
-    const saveStatus = page.part("[data-lingguang-save-status]");
-    body.value = "编辑器保留的输入";
-    saveStatus.dataset.mwState = "failed";
+    await page.write({ body: "编辑器保留的输入" });
+    await page.saveNow();
+    assert.equal(page.context()?.unsaved, true, "the save failed and the words are only on screen");
     const before = [...page.calls];
     await page.workbenchSelectsNothing(true);
     page.part("[data-lingguang-stage-workspace]").hidden = true;
@@ -512,7 +539,6 @@ test("QEA-143 selecting the retained spark shows its folded editor without repla
     assert.equal(body.value, "编辑器保留的输入");
     assert.equal(page.context()?.object?.id, "OLD");
     assert.equal(page.context()?.unsaved, true);
-    assert.equal(saveStatus.dataset.mwState, "failed");
     await page.workbenchSelects("OLD");
     assert.deepEqual(page.calls, before);
     assert.equal(page.store.get("OLD")?.body, "写下的正文");
@@ -530,7 +556,7 @@ test("when the workbench folds the page, a spark with words, one that was alread
   } finally { written.restore(); }
   const old = await mounted([spark("OLD", "")]);
   try {
-    await old.fire(click("[data-lingguang-id]", { lingguangId: "OLD" }));
+    await old.openRow("OLD");
     await old.workbenchSelectsNothing(true);
     assert.equal(old.discards().length, 0);
   } finally { old.restore(); }
@@ -610,9 +636,9 @@ test("when the page goes away, the discard is asked at the updated_at the page's
   try {
     await page.fire(click("[data-lingguang-capture]"));
     await page.write({ body: "先写一点" });
-    await page.fire(click("[data-lingguang-save-retry]"));
+    await page.saveNow();
     await page.write({ body: "" });
-    await page.fire(click("[data-lingguang-save-retry]"));
+    await page.saveNow();
     const saved = page.store.get("S1")!.updated_at;
     assert.notEqual(saved, "2026-10-09T00:00:00.000Z", "the save moved the spark's updated_at");
     page.lifetime.unload(); await page.elapse();
@@ -621,12 +647,28 @@ test("when the page goes away, the discard is asked at the updated_at the page's
   } finally { page.restore(); }
 });
 
+test("a move of the open spark waits for what is typed, and a save that fails stops it", async () => {
+  let refuse = false;
+  const page = await mounted([spark("OLD", "想法", "第一行")], { update: () => refuse ? json({ error: "暂时存不上" }, 503) : null });
+  try {
+    await page.openRow("OLD");
+    await page.write({ body: "移动前刚写的" });
+    assert.equal(page.placementWaits("link", "OLD").length + page.placementWaits("move", "ELSE").length, 0, "only a move of this spark waits");
+    await Promise.all(page.placementWaits("move", "OLD"));
+    assert.equal(page.store.get("OLD")?.body, "移动前刚写的");
+    refuse = true;
+    await page.write({ body: "存不上的" });
+    await assert.rejects(Promise.all(page.placementWaits("move", "OLD")), /暂时存不上/);
+    assert.equal(page.part("[data-lingguang-body]").value, "存不上的");
+  } finally { page.restore(); }
+});
+
 test("RAC-135 the 转为待办 button carries the spark that is on screen and follows what is typed", async () => {
   const page = await mounted([spark("OLD", "想法", "第一行\n第二行")]);
   try {
     const button = page.part("[data-lingguang-todo]");
     assert.deepEqual(button.dataset, {}, "nothing is on screen before a spark is opened");
-    await page.fire(click("[data-lingguang-id]", { lingguangId: "OLD" }));
+    await page.openRow("OLD");
     assert.deepEqual([button.dataset.contextId, button.dataset.contextTitle, button.dataset.contextText], ["OLD", "想法", "想法\n第一行\n第二行"]);
     await page.write({ title: "", body: "改成新的\n后面" });
     assert.deepEqual([button.dataset.contextId, button.dataset.contextTitle, button.dataset.contextText], ["OLD", "改成新的", "改成新的\n后面"], "a missing title is the body's first line");
@@ -648,7 +690,7 @@ test("RAC-1841 the 转为待办 button carries the whole first line as its title
   const page = await mounted([spark("OLD", "想法", "第一行")]);
   try {
     const button = page.part("[data-lingguang-todo]");
-    await page.fire(click("[data-lingguang-id]", { lingguangId: "OLD" }));
+    await page.openRow("OLD");
     await page.write({ title: "", body: "a" + "🟢".repeat(500) + "\n后面" });
     assert.equal(button.dataset.contextTitle, "a" + "🟢".repeat(500), "the whole first line");
     await page.write({ title: "ab", body: "第一行\n" + "🟢".repeat(5000) });

@@ -19,9 +19,18 @@ export function showNote(page: PagesPage, text: string, isError?: boolean, exter
   note.classList.toggle("is-error", Boolean(isError && text));
 }
 
-/** Says a failure on the note line, in its own words or the fallback. */
+export function clearListNote(page: PagesPage) {
+  if (page.listNote) page.listNote.hidden = true;
+}
+
+/** Says a failure in its own words or the fallback: on the open document's note line, or on the list's while none is open. */
 export function noteFailure(page: PagesPage, error: unknown, fallback: string, steps?: UiFailureSteps) {
   if (page.lifetime?.signal?.aborted || isAbort(error)) return;
+  if (page.workspace.hidden && page.listNote) {
+    page.listNote.hidden = false;
+    molisWorkRequest.show(page.listNote, error, fallback, steps);
+    return page.listNote;
+  }
   showNote(page, fallback, true);
   if (page.note) molisWorkRequest.show(page.note, error, fallback, steps);
   return page.note;

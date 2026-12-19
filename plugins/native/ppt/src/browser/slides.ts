@@ -99,7 +99,16 @@ export function installSlides(page: PptPage): void {
     });
   };
 
+  page.showCurrentCard = () => {
+    const { previewEl } = el;
+    const card = previewEl.querySelector<HTMLElement>(".ppt-card.is-current")?.parentElement;
+    if (card && previewEl.scrollHeight > previewEl.clientHeight) previewEl.scrollTop = card.offsetTop - 4;
+  };
+
   page.renderSlideList = (record: Ppt) => {
+    // The rows are drawn again, so the control in use gets its focus back: the same one, on the same slide.
+    const held = document.activeElement?.closest<HTMLElement>("[data-ppt-slide-list] button");
+    const again = held && `[data-slide-id="${CSS.escape(held.closest<HTMLElement>("[data-slide-id]")?.dataset.slideId ?? "")}"] ${held.dataset.slideMove ? `[data-slide-move="${held.dataset.slideMove}"]` : "[data-slide-select]"}`;
     el.slideList.replaceChildren();
     (record.slides || []).forEach((slide, index) => {
       const row = document.createElement("div");
@@ -119,6 +128,7 @@ export function installSlides(page: PptPage): void {
       );
       el.slideList.append(row);
     });
+    if (again) el.slideList.querySelector<HTMLElement>(again)?.focus({ preventScroll: true });
   };
 
   page.syncSlideLabel = () => {

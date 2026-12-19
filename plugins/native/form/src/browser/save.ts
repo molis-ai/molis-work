@@ -1,12 +1,28 @@
 import { itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
+import { followSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { loadResults } from "./results.js";
 import { fillEditor, loadList, remember } from "./list.js";
 import { type FormAnswer, type FormPage, hasUnsaved } from "./page.js";
 import { applySavedQuestions, editedQuestions, questionsFromDom } from "./questions.js";
-import { ask, paintStatus, setBusy, showFailure, showNote } from "./status.js";
+import type { FormRecord } from "../contract.js";
+import { ask, paintStatus, showFailure, showNote } from "./status.js";
 import type { FormFailure } from "./types.js";
 
 const uiText = globalThis.t;
+
+/**
+ * Brings a newer form into the open editor in place: what came from elsewhere appears, what the person typed stays, and the field they
+ * are in keeps its caret. `read` is the form the page stood on when it asked, `sent` the questions the Host then held (a save's own).
+ */
+export const bringIn = (page: FormPage, read: FormRecord, form: FormRecord, sent: Parameters<typeof applySavedQuestions>[1] = read.questions) => {
+  applySavedQuestions(page, sent, read.version, form);
+  // Another writer's title or description reaches the page when the person has not touched that field since the read.
+  if (page.titleInput.value === read.title) page.titleInput.value = form.title;
+  if (page.descriptionInput.value === read.description) { page.descriptionInput.value = form.description; window.molisFit?.(page.descriptionInput); }
+  // The Host's record, so the next save says what changed since it; edits made meanwhile are still on the page. An answer that comes
+  // after a later write's (starting collection while a save is out) holds nothing that later one does not.
+  if (form.version >= page.sel!.version) remember(page, form, false);
+};
 
 /**
  * Reads the open form again, asking first when there are edits not saved; false when the person kept their edits instead. Also how
@@ -16,7 +32,10 @@ export const rereadForm = async (page: FormPage): Promise<boolean> => {
   clearTimeout(page.saveTimer);
   if (page.savePromise) await page.savePromise.catch(() => {});
   if (hasUnsaved(page) && !await ask(page, uiText.text("form.dialog.reload-confirm"), uiText.text("form.action.reload"))) return false;
-  const payload = await page.request<FormAnswer>("GET", "/" + encodeURIComponent(page.sel!.id));
+  const id = page.sel!.id, edits = page.editRev;
+  const payload = await page.request<FormAnswer>("GET", "/" + encodeURIComponent(id));
+  // Typed on, or moved to another form, while it was being read: that stays.
+  if (page.sel?.id !== id || page.editRev !== edits) return false;
   fillEditor(page, payload.form);
   await loadList(page);
   if (page.tab === "results") await loadResults(page);
@@ -27,9 +46,8 @@ export const showSaveFailure = (page: FormPage, error: unknown) => {
   const seq = page.editorSeq;
   showFailure(page, error, { scope: "save", fallback: uiText.text("form.save.failed"), steps: {
     check_result: () => {
-      if (page.busy || !page.sel || page.editorSeq !== seq) return;
-      setBusy(page, true);
-      void rereadForm(page).catch(next => showFailure(page, next, { scope: "save" })).finally(() => setBusy(page, false));
+      if (!page.sel || page.editorSeq !== seq) return;
+      void page.work.inTurn(() => rereadForm(page)).catch(next => showFailure(page, next, { scope: "save" }));
     },
   } });
 };
@@ -56,12 +74,7 @@ const drain = async (page: FormPage) => {
       });
       if (page.editorSeq !== seq || page.sel?.id !== read.id) return null;
       page.savedRevision = revision;
-      applySavedQuestions(page, edits.questions, read.version, payload.form);
-      // Another writer's title or description reaches the page when the person has not touched that field since the read.
-      if (page.titleInput.value === read.title) page.titleInput.value = payload.form.title;
-      if (page.descriptionInput.value === read.description) page.descriptionInput.value = payload.form.description;
-      // The Host's record, so the next save says what changed since it; edits made while this one was in flight are still on the page.
-      remember(page, payload.form, false);
+      bringIn(page, read, payload.form, edits.questions);
       if (page.noteScope === "save") showNote(page, "", false);
     } catch (error) {
       if (page.editorSeq === seq && page.sel?.id === read.id) page.saveError = error as FormFailure;
@@ -71,7 +84,8 @@ const drain = async (page: FormPage) => {
   return page.editorSeq === seq ? page.sel : null;
 };
 
-export const save = (page: FormPage) => {
+/** One save at a time: a press that needs the editor stored waits for the one already going out. */
+const store = (page: FormPage) => {
   clearTimeout(page.saveTimer);
   if (page.savePromise) return page.savePromise;
   const run = drain(page).finally(() => {
@@ -79,8 +93,29 @@ export const save = (page: FormPage) => {
     if (page.sel) paintStatus(page, page.sel);
   });
   page.savePromise = run;
-  if (page.sel) paintStatus(page, page.sel);
   return run;
+};
+
+export const save = (page: FormPage) => {
+  const waiting = page.saveError !== null || page.editRev > page.savedRevision;
+  const run = store(page);
+  // The save line follows this same save; with nothing to store it stays silent.
+  if (waiting) void page.autosave?.flush();
+  return run;
+};
+
+/** The save line beside the title, for the form now open. 「重试」 on it sends the same edits again. */
+export const watchSave = (page: FormPage) => {
+  page.autosave?.dispose();
+  page.autosave = followSave(page.statusEl, {
+    words: { unsaved: uiText.text("form.save.unsaved"), saving: uiText.text("form.save.saving"), saved: uiText.text("form.save.saved"),
+      failed: uiText.text("form.save.failed"), retry: uiText.text("form.save.retry") },
+    save: () => store(page),
+    retry: () => {
+      page.saveError = null;
+      void save(page).catch((error: unknown) => showSaveFailure(page, error));
+    },
+  });
 };
 
 export const queueSave = (page: FormPage) => {
@@ -88,6 +123,7 @@ export const queueSave = (page: FormPage) => {
   // Any fresh edit clears a previous save failure (413, transient network error, conflict) so the editor never deadlocks.
   if (page.saveError) page.saveError = null;
   page.editRev += 1;
+  page.autosave?.markDirty();
   if (page.sel) paintStatus(page, page.sel);
   clearTimeout(page.saveTimer);
   page.saveTimer = setTimeout(() => {

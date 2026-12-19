@@ -61,7 +61,7 @@ test("Dataset names a column in the open table, sharing edits across languages a
     await waitFor(`document.querySelector('${row}[aria-selected="true"]') && !document.querySelector('[data-dataset-stage-workspace]').hidden`);
     assert.equal(await evaluate("document.querySelector('[data-dataset-artifact-bar]').textContent.trim()"), words("dataset.fixed.save"));
     assert.equal(await evaluate("document.querySelector('[data-dataset-snapshot]').textContent.trim()"), words("dataset.version.save"));
-    assert.equal(await evaluate("!!document.querySelector('.dataset-prompt label [data-dataset-ai-prompt]')"), true);
+    assert.equal(await evaluate("!!document.querySelector('label > [data-dataset-ai-prompt]')"), true);
     assert.equal(await evaluate("document.querySelector('[data-dataset-generate]').closest('label')"), null);
     await click("details:has([data-dataset-ai-prompt]) > summary");
     await click("[data-dataset-ai-prompt]");
@@ -162,7 +162,7 @@ test("Dataset builds its empty table in the frame, confirms a paste and filters 
   await browser.surfaceReady(DATASET_PLUGIN_ID);
   await click('[data-dataset="directory"] .tree-create[data-dataset-new]');
   await waitFor("document.querySelector('[data-dataset-table-empty] .dataset-ghost')?.checkVisibility()");
-  assert.equal(await evaluate("document.querySelector('.dataset-identity [data-dataset-description]').placeholder"), "可选");
+  assert.equal(await evaluate("document.querySelector('.dataset-identity [data-dataset-description]').placeholder"), "说明（可选）");
   for (const button of ["add-column", "import-file", "paste-open"]) {
     assert.ok(await evaluate(`document.querySelector('[data-dataset-table-empty] [data-dataset-${button}]').checkVisibility()`));
   }
@@ -179,4 +179,69 @@ test("Dataset builds its empty table in the frame, confirms a paste and filters 
   await frameCommand("Input.insertText", { text: "ZZ" });
   await waitFor("document.querySelector('[data-dataset-filter-empty]').checkVisibility()");
   assert.equal(await evaluate("document.querySelector('[data-dataset-filter-empty]').textContent"), "没有匹配的格子");
+});
+
+test("91B-3 Dataset: the table stays open to typing while a column is being named, a failed save is retried in place and everything keeps one axis", { timeout: 100_000 }, async t => {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, {
+    projectPlugins: ["dataset"],
+    prepareHome: async home => {
+      await recordingTextModel(t, home, async () => { await held; return cogniaScriptedResponse({ name: "submit_answer", input: { name: "Due date" } }); });
+    },
+  });
+  assert.ok(browser);
+  const { origin, projectId, web, command, sessionId, navigate } = browser;
+  const base = `/projects/${projectId}/api/plugins/${DATASET_PLUGIN_ID}/datasets`;
+  const { dataset } = await web.post<{ dataset: DatasetRecord }>(base, { title: "Quotes" });
+  await web.post(`${base}/${dataset.id}/import-csv`, { csv: "Supplier,Price\nNorth,12\nSouth,9" });
+  const stored = async () => (await web.get<{ dataset: DatasetRecord }>(`${base}/${dataset.id}`)).dataset;
+  const { click, waitFor, frameCommand, evaluate } = await pluginFrameBrowser(t, browser, DATASET_PLUGIN_ID);
+  const status = "document.querySelector('[data-dataset-editor-status]')";
+  const cell = "[data-dataset-row] [data-cell]";
+  await browser.setViewport(1440, 900);
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${DATASET_PLUGIN_ID}`)}` }, sessionId));
+  await click(`[data-dataset-id="${dataset.id}"]`);
+  await waitFor(`document.querySelector('${cell}')?.checkVisibility()`);
+  assert.equal(await evaluate(status + ".textContent"), "", "a table at rest says nothing about saving");
+  const edges = await evaluate<number[][]>(`['.dataset-table-wrap', '.dataset-tools'].map(part => { const box = document.querySelector(part).getBoundingClientRect(); return [Math.round(box.left), Math.round(box.right)]; })`);
+  assert.deepEqual(edges[0], edges[1], "the table and what is under it share both edges");
+
+  // The model is still naming the column: what is typed meanwhile is stored, and both are on the page once it answers.
+  await click("details:has([data-dataset-ai-prompt]) > summary");
+  await click("[data-dataset-ai-prompt]");
+  await frameCommand("Input.insertText", { text: "When it is due" });
+  await waitFor("document.querySelector('[data-dataset-generate-ai]')?.disabled === false");
+  await click("[data-dataset-generate-ai]");
+  await waitFor("document.querySelector('[data-dataset=workbench]').getAttribute('aria-busy') === 'true'");
+  await click(cell);
+  await evaluate(`document.querySelector('${cell}').select()`);
+  await frameCommand("Input.insertText", { text: "North yard" });
+  await waitFor(status + ".dataset.mwState === 'saved'");
+  assert.equal((await stored()).columns.length, 2, "the column is still being named");
+  release();
+  await waitFor("[...document.querySelectorAll('[data-column-name]')].at(-1)?.value === 'Due date'", 20_000);
+  assert.equal(await evaluate(`document.querySelector('${cell}').value`), "North yard");
+  assert.equal(await evaluate(`document.activeElement === document.querySelector('${cell}')`), true, "the cell being written in keeps the focus");
+  const after = await stored();
+  assert.deepEqual(after.columns.map(column => column.name), ["Supplier", "Price", "Due date"]);
+  assert.equal(after.rows[0]!.cells[after.columns[0]!.id], "North yard");
+
+  // A save that failed says so beside the title and goes again from there; a space typed at the end of the title is not taken back.
+  await evaluate(`(() => { const original = window.molisWorkRequest;
+    window.failSaves = true;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      if (window.failSaves && init?.method === 'POST' && new URL(url, 'http://plugin.invalid').pathname.endsWith('/datasets/${dataset.id}')) throw Object.assign(new Error('fixture save failed'), { code: 'fixture.failed' });
+      return original(url, init);
+    }, original); })()`);
+  await click("[data-dataset-title]");
+  await evaluate("document.querySelector('[data-dataset-title]').select()");
+  await frameCommand("Input.insertText", { text: "Quotes for " });
+  await waitFor(status + ".dataset.mwState === 'failed'");
+  await evaluate("window.failSaves = false");
+  await click("[data-save-retry]");
+  await waitFor(status + ".dataset.mwState === 'saved'");
+  assert.equal(await evaluate("document.querySelector('[data-dataset-note]').hidden"), true);
+  assert.equal(await evaluate("document.querySelector('[data-dataset-title]').value"), "Quotes for ");
+  assert.equal((await stored()).title, "Quotes for");
 });

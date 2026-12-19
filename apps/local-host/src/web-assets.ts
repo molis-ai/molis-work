@@ -98,7 +98,7 @@ export function createLocalWebAssets(ports: {
     renderMolisWorkSettingsStylesheet,
     renderMolisWorkPluginBaseStylesheet = defaultPluginBaseStylesheet,
   } = ports.renderer;
-  type Asset = { body: string | Buffer; contentType: string; etag: string; module?: boolean };
+  type Asset = { body: string | Buffer; contentType: string; etag: string };
   // An asset is compacted once per process; requests that come while it is being compacted wait for the same result.
   const workbenchAssets = new Map<string, Asset | Promise<Asset>>();
   function servePtyClient(request: IncomingMessage, response: ServerResponse): boolean {
@@ -212,7 +212,7 @@ export function createLocalWebAssets(ports: {
         const body = "compact" in loaded && loaded.compact ? loaded.body
           : loaded.contentType.startsWith("text/javascript") ? await tightenServedJs(loaded.body.toString())
           : loaded.contentType.startsWith("text/css") ? await tightenServedCss(loaded.body.toString()) : loaded.body;
-        return { body, module, contentType: loaded.contentType, etag: `"${createHash("sha256").update(body).digest("base64url")}"` };
+        return { body, contentType: loaded.contentType, etag: `"${createHash("sha256").update(body).digest("base64url")}"` };
       })();
       asset = compacting;
       workbenchAssets.set(key, compacting);
@@ -232,8 +232,6 @@ export function createLocalWebAssets(ports: {
     const { etag } = asset;
     const headers = {
       "content-type": asset.contentType,
-      // Only the opaque frame imports the plugin module. It uses the same policy as a package client.
-      ...(asset.module ? { "access-control-allow-origin": "null", vary: "Origin" } : {}),
       // Fonts and the shared mask are read from opaque srcdoc frames.
       ...(asset.contentType === "font/woff2" || asset.contentType === "image/svg+xml" ? { "access-control-allow-origin": "*" } : {}),
       "cache-control": "private, max-age=0, must-revalidate",

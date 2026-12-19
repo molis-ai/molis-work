@@ -1,6 +1,6 @@
 {
   "revision": "4f54a3eb221ae09da329491b280c5374fadb7a00",
-  "generatedAt": "2026-12-19T15:39:43Z",
+  "generatedAt": "2026-12-19T15:56:06Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -9947,6 +9947,10 @@
     {
       "number": 3501,
       "title": "fix: 切换语言保留目标地址的查询编码，中文查询不再返回 500"
+    },
+    {
+      "number": 3502,
+      "title": "fix(desktop): macOS 重排后让三个窗口按钮回到顶栏中线"
     }
   ]
 }

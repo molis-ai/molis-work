@@ -1,8 +1,8 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { withFunctionsService, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { SYSTEM_HOME_DOCK_FUNCTION_KEY } from "@molis-ai/molis-work-contracts/modules/functions";
 import { SYSTEM_INBOX_ADMIT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-feed";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-inbox";
@@ -21,7 +21,7 @@ import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 const OPTIONS = DECLARED_RULE_OPTIONS, rule = declaredRule, scene = declaredScene, registration = declaredRegistration;
 
 /** The scenes the shipped plugins declare, from the built-in catalog's public export; the Home dock's is the Host's own and is checked on a started Host. */
-const declared = (): ActionSceneDefinition[] => BUILTIN_PLUGIN_CATALOG.flatMap(entry => entry.manifest.action_scenes ?? []).filter(candidate => candidate.default_rule);
+const declared = (): ActionSceneDefinition[] => PAGE_REGISTRATIONS.flatMap(entry => entry.manifest.action_scenes ?? []).filter(candidate => candidate.default_rule);
 
 test("RAC-484 the shipped Feed and Inbox scenes declare their rules", () => {
   const keys = declared().map(candidate => candidate.default_rule!.function_key).sort();
@@ -85,7 +85,7 @@ test("RAC-486 a rule key belongs to the plugin that declared it first: another p
 });
 
 test("RAC-501 the keys the Host's own scenes declare are reserved: any other plugin declaring one is refused at registration, and code that is not the key's owner is refused at install", async t => {
-  const reserved = BUILTIN_PLUGIN_CATALOG.flatMap(entry => (entry.manifest.action_scenes ?? []).flatMap(candidate => candidate.default_rule ? [candidate.default_rule.function_key] : []));
+  const reserved = PAGE_REGISTRATIONS.flatMap(entry => (entry.manifest.action_scenes ?? []).flatMap(candidate => candidate.default_rule ? [candidate.default_rule.function_key] : []));
   assert.ok(reserved.includes(SYSTEM_INBOX_NEXT_FUNCTION_KEY));
   const home = await openTestHome(t, { host: { functions: OPTIONS } });
   for (const key of [...reserved, SYSTEM_HOME_DOCK_FUNCTION_KEY]) {

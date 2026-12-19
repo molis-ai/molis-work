@@ -1,3 +1,4 @@
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // BCC-09 (N44/BL-943): after a display read, an enable/hide/disable submitted through the current owner is consumed by the next
@@ -11,7 +12,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { runWithLocale, memorySceneChoices, onPluginChanged, watchPluginManifests, PREINSTALLED_LIST, PluginHostExecutor, pluginInstallRecords, projectPluginPlatform, recordProjectEnabledConsentAtHome, runningPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host";
 import type { PluginDefinition, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { ProjectRuntimeDeclaration } from "@molis-ai/molis-work-app-local-host";
 import { GIT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-git";
 import { registration as feed } from "@molis-ai/molis-work-plugin-feed/registration";
 import { createSchedulePlugin, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
@@ -120,7 +121,7 @@ async function projectRefreshFixture(t: TestContext, title: string) {
 
 const startHooks = new WeakMap<TestContext, Map<string, (context: PluginStartContext) => void | Promise<void>>>();
 
-function beforeStart(t: TestContext, entry: Pick<BuiltinPluginEntry, "manifest">, before: (context: PluginStartContext) => void | Promise<void>) {
+function beforeStart(t: TestContext, entry: Pick<ProjectRuntimeDeclaration, "manifest">, before: (context: PluginStartContext) => void | Promise<void>) {
   let hooks = startHooks.get(t);
   if (!hooks) {
     hooks = new Map();
@@ -142,14 +143,16 @@ function beforeStart(t: TestContext, entry: Pick<BuiltinPluginEntry, "manifest">
   hooks.set(entry.manifest.plugin_uuid, before);
 }
 
-test("opening consent rolls back together, checks membership at each write and preserves an explicit off decision", t => {
+test("opening consent rolls back together, checks membership at each write and preserves an explicit off decision", async t => {
   const { database, close } = memoryPermissionDatabase();
   t.after(close);
   const service = createPermissionService({ database, host: {
     enabled: () => true, pathFloor: () => undefined, holdsPermission: () => false,
   } });
-  const first = testPluginUuid("first"), second = testPluginUuid("second"), plugins = [first, second];
-  const directory = new Map(plugins.map(plugin_id => [plugin_id, { plugin_id, source: "installed" as const, preinstalled: true as const, confirmedGrants: ["terminal:run"] }]));
+  const { db } = await projectRefreshFixture(t, "Opening consent");
+  const first = feed.manifest.plugin_uuid, second = SCHEDULE_PLUGIN_ID, plugins = [first, second];
+  const records = installRecordsOf(db);
+  const directory = new Map(plugins.map(plugin_id => [plugin_id, { plugin_id, source: "installed" as const, record: records.get(plugin_id)!, confirmedGrants: ["terminal:run"] }]));
   const open = (reachable: (id: string) => boolean) => recordBuildMemberPermissions(service, "p", plugins, directory, reachable);
   const decisions = (id: string) => service.listGrantsSync({ subjectKey: pluginSubjectKey(id) }).map(row => row.effect);
   const failure = new Error("catalog unavailable");
@@ -295,6 +298,35 @@ test("SPC-C08 a real failure of the explicitly awaited stop remains resumable af
 
   assert.equal((await f.page()).status, 200);
   assert.equal(f.platformOf(SCHEDULE_PLUGIN_ID), null);
+  assert.deepEqual(await f.membership(), saved);
+  assert.deepEqual(f.events(), events);
+});
+
+test("SPC-C08 adding a plugin back during a failed stop never revives the revoked instance", async t => {
+  const f = await projectRefreshFixture(t, "Rejoin while stopping");
+  const original = f.platformOf(SCHEDULE_PLUGIN_ID)!;
+  const install = f.installId(SCHEDULE_PLUGIN_ID);
+  const stop = original.runtime.stop.bind(original.runtime);
+  let blocked = true;
+  t.mock.method(original.runtime, "stop", async (...args: Parameters<typeof stop>) => {
+    if (blocked && args[0] === install) throw new Error("fixture stop is still blocked");
+    return stop(...args);
+  });
+  try {
+    await f.setMember(SCHEDULE_PLUGIN_ID, false);
+    const removing = await f.refresh();
+    assert.ok(removing?.some(item => item.plugin_id === SCHEDULE_PLUGIN_ID && !item.desired_enabled));
+    await f.setMember(SCHEDULE_PLUGIN_ID, true);
+    const adding = await f.refresh();
+    assert.ok(adding?.some(item => item.plugin_id === SCHEDULE_PLUGIN_ID && item.desired_enabled));
+    assert.equal(original.supervisor.enabledPluginIds().includes(SCHEDULE_PLUGIN_ID), false);
+  } finally { blocked = false; }
+  const saved = await f.membership(), events = f.events();
+  assert.equal((await f.page()).status, 200);
+  const replacement = f.platformOf(SCHEDULE_PLUGIN_ID);
+  assert.ok(replacement && replacement !== original);
+  assert.equal(replacement.supervisor.state(SCHEDULE_PLUGIN_ID)?.status, "running");
+  assert.equal(original.supervisor.enabledPluginIds().includes(SCHEDULE_PLUGIN_ID), false);
   assert.deepEqual(await f.membership(), saved);
   assert.deepEqual(f.events(), events);
 });

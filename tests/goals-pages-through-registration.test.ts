@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 // T-116 (PG-060, RAC-2683): Goals' GET pages are answered through the routes Goals declares in its Manifest and the one matcher the Host runs
 // over every registered plugin's declarations. The matcher functions Goals used to export for the Host are gone; Goals reads the match.
 import assert from "node:assert/strict";
@@ -5,7 +6,6 @@ import test from "node:test";
 import * as goals from "@molis-ai/molis-work-plugin-goals";
 import { GOALS_PAGE_ROUTES, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { matchDeclaredPageRoute, pageRouteProblems } from "@molis-ai/molis-work-plugin-sdk";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 
 test("RAC-2683 Goals declares its page routes as data and no longer exports matcher functions for the Host", () => {
   assert.deepEqual(goalsManifest.ui.page_routes, GOALS_PAGE_ROUTES);
@@ -16,7 +16,7 @@ test("RAC-2683 Goals declares its page routes as data and no longer exports matc
 });
 
 test("RAC-2683 every built-in plugin's declared route is answered by that plugin and no other (no two routes fit one path)", () => {
-  const manifests = BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest);
+  const manifests = PAGE_REGISTRATIONS.map(entry => entry.manifest);
   let checked = 0;
   for (const manifest of manifests) {
     for (const route of manifest.ui.page_routes ?? []) {

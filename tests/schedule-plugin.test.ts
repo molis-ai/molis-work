@@ -1,3 +1,4 @@
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
 import { schedulePrompts } from "./fixtures/shipped-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { SchedulePluginRouteTable, SCHEDULE_NATIVE_PLUGIN_ROUTES } from "./schedule-direct-actions.js";
@@ -216,7 +217,7 @@ test("读一条定时任务：先说每天几点跑、是否已停用，再是�
 });
 
 test("启用 Schedule 后导航出现且没有第二列目录", () => {
-  const rail = railEntries(["goals", "inbox", "schedule", "feed"].map(builtinPluginUuid)).map((entry) => [entry.surface, entry.label, entry.glyph]);
+  const rail = railEntries(["goals", "inbox", "schedule", "feed"].map(builtinPluginUuid), pagePluginDirectory()).map((entry) => [entry.surface, entry.label, entry.glyph]);
   assert.deepEqual(rail, [
     [builtinPluginUuid("goals"), "Goals", "target"],
     [builtinPluginUuid("inbox"), "Inbox", "inbox"],
@@ -271,7 +272,9 @@ test("启用 Schedule 后导航出现且没有第二列目录", () => {
   assert.ok(payload, "the dormant frame holds its declared Schedule query");
   const source = JSON.parse(payload);
   assert.equal(source.query, true);
-  assert.equal(source.module, true);
+  assert.equal(Object.hasOwn(source, "module"), false, "the shell cannot select a static client for a package");
+  assert.ok(surface.includes(`data-installed-plugin="${scheduleManifest.plugin_uuid}"`));
+  assert.ok(surface.includes(`data-plugin-page-source="${view.route_prefix}/plugins/${scheduleManifest.plugin_uuid}?frame=workbench"`));
   assert.equal(source.data, undefined);
   assert.doesNotMatch(html, /data-schedule-job-id=|拉一次/, "the shell contains no task or alarm data");
   assert.match(scheduleFirstPaint({ jobs: [job()] }), /data-schedule-job-id="job-1"/);

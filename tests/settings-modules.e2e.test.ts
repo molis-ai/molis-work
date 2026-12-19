@@ -202,7 +202,8 @@ test("an idle settings overview needs neither a plugin module nor a grant, then 
     await page.command("Page.navigate", { url: url + "?project=" + encodeURIComponent(project.project_id) });
     await frame.waitFor("document.querySelector('[data-coding-mcp-settings] input[name=label]')?.checkVisibility()");
     assert.ok(await page.evaluate(grant));
-    const ownSheet = `[...document.styleSheets].some(sheet => sheet.href?.endsWith('/assets/molis-work-plugins/${owner}.css'))`;
+    // A running plugin's settings page is framed from its package: its own sheet is the package's `client.css` (129-6 ④a).
+    const ownSheet = `[...document.styleSheets].some(sheet => sheet.href && new URL(sheet.href).pathname.endsWith('/plugins/${owner}/client.css'))`;
     assert.equal(await frame.evaluate(ownSheet), true);
     assert.equal(await page.evaluate(ownSheet), false);
     assert.equal(await frame.evaluate("!!document.querySelector('[data-coding-project-line] em')"), false);

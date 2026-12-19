@@ -85,6 +85,7 @@ export function showLink(page: WorkflowsPage, index: number) {
     + `<p class="wf-readiness" data-ready="${ready.ready}" data-wf-readiness>${readyRow(ready)}</p>${backFoot(page, ready)}`;
   markOpen(page);
   placePop(page, pillOf(page, index));
+  pop.querySelector<HTMLElement>('[data-wf-action="kind"][aria-checked="true"]')?.focus({ preventScroll: true });
   if (link.kind === "judgment" && !ui.judgments) void checkRules(page, index);
 }
 

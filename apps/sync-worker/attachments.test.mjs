@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {buffer} from 'node:stream/consumers';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openTestSqlite} from '@molis-ai/molis-work-test-kit/sqlite';
-import {ARTIFACTS_PLUGIN_ID,ArtifactsModule,createArtifactsSchema,createArtifactReplication,createArtifactSyncContent} from '@molis-ai/molis-work-module-artifacts';
+import {ARTIFACTS_PLUGIN_ID,ArtifactsModule,createArtifactsSchema,createArtifactReplication,createArtifactSyncContent,libraryOriginalAsset,libraryOriginalUuid} from '@molis-ai/molis-work-module-artifacts';
 import { ensureStorageSpace, openAssetBlobStore, personalStorageSpace } from '@molis-ai/molis-work-storage';
-import {keepLibraryVersion} from '../../tests/fixtures/library-versions.ts';
+import {keepLibraryVersion,libraryVersionUuidOf} from '../../tests/fixtures/library-versions.ts';
 import {withBody} from '../../tests/fixtures/artifacts.ts';
 import { createSqliteReplica, initializeReplica, replicaSchemaSql, queueReplicaChange } from '@molis-ai/molis-work-sync-journal';
 import {PersonalSync,syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
@@ -202,17 +203,27 @@ test('PCSYNC-11/12/13 Artifact original bytes and large immutable bodies round-t
   const f=await cloudFixture(t);let fail=true,uploads=0;
   const transport=async(url,options)=>{const result=await f.transport(url,options);if(options?.method==='PUT'&&new URL(String(url)).pathname==='/v1/blobs/chunk'){uploads++;if(fail){fail=false;throw new Error('simulated lost upload response');}}return result;};
   const a=artifactDevice(t,f,'source',transport),b=artifactDevice(t,f,'target');
-  const file=Buffer.alloc(5*1024*1024,41),payload={original_file:{filename:'image.jpg',mime:'image/jpeg',data_base64:file.toString('base64')}};
-  const first=await a.publish(1,payload);await a.publish(2,{content:'大正文'.repeat(100000)},'d91a8c21-a846-4afb-8463-25cf375569c2');
+  // A large import keeps its original separately. Two chunks of that file and one per version body must arrive once each.
+  const file=Buffer.alloc(7*1024*1024,41),payload={original_file:{filename:'image.jpg',mime:'image/jpeg',sha256:hash(file),size_bytes:file.length}};
+  const version_uuid=libraryVersionUuidOf({artifact_id:'asset',version:1,payload});
+  const asset=libraryOriginalAsset({project_id:'project',artifact_id:'asset',version_uuid},payload.original_file.mime);
+  await openAssetBlobStore(a.home).put({...asset,content:file});
+  const original=device=>buffer(openAssetBlobStore(device.home).stream(libraryOriginalUuid('project',version_uuid)));
+  const first=await a.publish(1,payload);
+  assert.equal(first.version_uuid,version_uuid);
+  await a.publish(2,{content:'大正文'.repeat(100000)},'d91a8c21-a846-4afb-8463-25cf375569c2');
   let sender=a.make();await sender.save({spaceId:f.space('alice'),revision:0,selections:[f.selection]});await sender.run();assert.equal(sender.status().error?.[0]?.code,'sync.offline');assert.equal(a.replica.counts().pending,1);sender.close();
   sender=a.make();t.after(()=>sender.close());await sender.run();assert.equal(sender.status().error,null);assert.equal(a.replica.counts().pending,0);
   assert.equal(uploads,4,'lost reply resumes the stored first part rather than uploading it again');
   const receiver=b.make();t.after(()=>receiver.close());await receiver.run();assert.equal(receiver.status().error,null);
-  assert.deepEqual(b.replication.read('asset'),a.replication.read('asset'));assert.deepEqual(Buffer.from(b.body(first).original_file.data_base64,'base64'),file);
+  assert.deepEqual(b.replication.read('asset'),a.replication.read('asset'));
+  assert.deepEqual(b.body(first).original_file,payload.original_file);
+  assert.deepEqual(await original(b),file);
   const rows=await f.db.prepare('SELECT value,attachments FROM sync_events').all();assert.equal(rows.results.length,1);assert.ok(Buffer.byteLength(rows.results[0].value)<512*1024);assert.ok(!rows.results[0].value.includes(file.toString('base64').slice(0,100)));
   const attachments=JSON.parse(rows.results[0].attachments);const bytes=attachments.reduce((sum,r)=>sum+r.size,0);assert.equal((await(await f.call('/v1/quota')).json()).usedBytes,bytes+Buffer.byteLength(rows.results[0].value));
   const objects=await f.bucket.list();const fileKey=objects.objects.find(o=>o.key.includes('/'+hash(file)+'/')).key;await f.bucket.put(fileKey,Buffer.alloc(4*1024*1024,99));
-  const c=artifactDevice(t,f,'damaged-target'),damaged=c.make();t.after(()=>damaged.close());await damaged.run();assert.notEqual(damaged.status().error,null);assert.equal(c.replication.read('asset'),null,'no partial business import');assert.deepEqual(Buffer.from(a.body(first).original_file.data_base64,'base64'),file,'the unique original is unchanged');
+  const c=artifactDevice(t,f,'damaged-target'),damaged=c.make();t.after(()=>damaged.close());await damaged.run();assert.notEqual(damaged.status().error,null);assert.equal(c.replication.read('asset'),null,'no partial business import');
+  assert.deepEqual(await original(a),file,'the unique original is unchanged');
 });
 
 test('PCSYNC-04/12 bounded cycles resume past completed prefixes across coordinator restarts',async t=>{

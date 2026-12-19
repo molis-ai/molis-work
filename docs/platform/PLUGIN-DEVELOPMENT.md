@@ -8,9 +8,9 @@
 
 **构建登记。** 每个内置插件包在 `src/registration.ts` 导出 `registration`，由包的 `./registration` 暴露。每项登记包含 `manifest`、`create`、`package_name` 和 `factory_export`。工厂从 `src/plugin.ts` 导出。一个包提供多个插件时，按顺序导出登记数组，构建把每项的 Manifest 传给工厂。各插件有各自的语言文件时，登记项用 `readLocale` 读取，见[服务插件目录](../../plugins/official-integrations/catalog/src/registration.ts)。
 
-`scripts/build-builtin-plugins.mjs` 从工作区插件包读取登记，把每个插件打成和外装相同的标准代码包（`manifest.json`、`index.mjs`、可选的 `client.mjs`、语言文件、提示词与方法正文、图标），用宿主自己的包检查核过，按包摘要展开在 `dist/preinstalled-plugins/<plugin_uuid>/<包摘要>/`，并写一份预装清单 `preinstalled.json`。所以内置插件的 Manifest 和外装包一样：入口写 `./index.mjs`，方法与技能写明正文路径（`skillBodyPath`）。宿主的 [plugin-registry.ts](../../apps/local-host/src/plugin-registry.ts) 读取预装清单，检查重复 UUID、平台保留标识和指向构建外插件的 `enable_with` 依赖。读取清单无需打开包，也不执行插件代码。
+`scripts/build-builtin-plugins.mjs` 从工作区插件包读取登记，把每个插件打成和外装相同的标准代码包（`manifest.json`、`index.mjs`、可选的 `client.mjs` 与 `client.css`、语言文件、提示词与方法正文、图标），用宿主自己的包检查核过，按包摘要展开在 `dist/preinstalled-plugins/<plugin_uuid>/<包摘要>/`，并写一份预装清单 `preinstalled.json`。所以内置插件的 Manifest 和外装包一样：入口写 `./index.mjs`，方法与技能写明正文路径（`skillBodyPath`）。宿主的 [plugin-registry.ts](../../apps/local-host/src/plugin-registry.ts) 读取预装清单，检查重复 UUID、平台保留标识和指向构建外插件的 `enable_with` 依赖。读取清单无需打开包，也不执行插件代码。
 
-**工作台页面。** `plugins/native` 下的包在 `package.json` 的 `molis-work` 块声明 `"registration": "./registration"`，在登记文件同时导出 [`workbench: PluginWorkbenchRegistration`](../../packages/contracts/src/platform/plugin-registration.ts)。`contributions` 和 `start()` 的 `views` 共用页面声明。按需提供帧内 `stylesheet`，用 `clientFactory: new URL("./client.mjs", import.meta.url)` 指向打包后的页面模块，见 [Feed 登记](../../plugins/native/feed/src/registration.ts)。`workbench.order` 只控制资源顺序。运行 `node scripts/generate-plugin-registry.mjs` 生成工作台和宿主的页面插件登记及依赖，再运行 `pnpm install`。`pnpm health:check` 检查生成结果。工作台用宿主提供的 `shown_plugins` 组织导航，插件在自己的隔离框中绘制页面，详见[宿主接入](../../skills/molis-plugin-dev/host.md)。
+**工作台页面。** `plugins/native` 下的包在 `package.json` 的 `molis-work` 块声明 `"registration": "./registration"`，在登记文件同时导出 [`workbench: PluginWorkbenchRegistration`](../../packages/contracts/src/platform/plugin-registration.ts)。`contributions` 和 `start()` 的 `views` 共用页面声明。按需提供帧内 `stylesheet`，用 `clientFactory: new URL("./client.mjs", import.meta.url)` 指向打包后的页面模块，见 [Feed 登记](../../plugins/native/feed/src/registration.ts)；构建把这两样写进预装包的 `client.mjs` 和 `client.css`（样式按 Host 送出时的压缩写），页面、脚本和样式都从包里供给，与外装包同一条路（129-6 ④a）。`workbench.order` 只控制资源顺序。构建时把客户端和样式表写入标准包。`pnpm health:check` 核对各包声明并拒绝应用依赖插件源码包。工作台用宿主提供的 `shown_plugins` 组织导航，插件在自己的隔离框中绘制页面，详见[宿主接入](../../skills/molis-plugin-dev/host.md)。
 
 平台合同变了（Manifest 字段、actions / action_scenes、MCP、事件、Slot、plugin-stage、来源和服务声明），同一任务内更新该 Skill 与本页，不要只改代码。
 
@@ -764,8 +764,11 @@ Manifest 顶层不写 `kind`。提供代码入口的插件用代码包，声明�
 | `manifest.json` | 与 `payload.manifest` 逐字段相同的清单 |
 | `index.mjs` | 插件代码：一个自包含的 ES module，默认导出它的 `PluginDefinition`，与自带插件同一写法；只在 ExtensionHost 里运行 |
 | `client.mjs` | 有页面时提供自包含的 ES 模块。可见的授权页面在自己的 `srcdoc` 框内调用默认导出，参数为 `host` |
+| `client.css` | 可选：页面的样式表，UTF-8 的普通 CSS，非空。页面框在平台样式之后链它 |
 
-`plugin pack` 优先打包根目录中的 `index.mjs`、`client.mjs`。某个入口不存在时，分别查找 `src/index.ts`、`src/client.ts`。
+`plugin pack` 优先打包根目录中的 `index.mjs`、`client.mjs`。某个入口不存在时，分别查找 `src/index.ts`、`src/client.ts`。`client.css` 放在项目根目录，按原样打包；空文件或不是 UTF-8 的会被拒绝并指名。
+
+页面的三样都从插件安装的包供给，预装的与本人装的一样：页面 `/plugins/<UUID>`（带安装实例的投影），脚本和样式在 `/plugins/<UUID>/client.mjs`、`client.css`，地址带文件的摘要和本机 Host 的钥匙，只答页面框自己的加载（`Origin: null`）。样式里 `url()` 取的图片只能是 `data:`、`blob:` 或 Host 自己的 `/assets/`，字体只能取 `/assets/`，`@import` 只能取 `/assets/` 和这份 `client.css` 自己（仍要带钥匙），取不到别的网站，也取不到别的插件包里的文件；需要图片就画在页面里或用包内 SVG 图标。
 
 动作、库、后台作业、设置与界面都照本手册前面各节在 Manifest 与 `PluginDefinition` 里写，和自带插件一样；安装确认列出 Manifest 的 `permissions`（同意即授予全部），插件要用的密钥只在连接卡片里填（S-57）。
 

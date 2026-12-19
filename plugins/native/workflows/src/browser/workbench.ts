@@ -19,7 +19,7 @@ export function mountWorkflowsWorkbench(root: HTMLElement): void {
     <div class="plugin-stage-workspace wf-workspace" data-wf-workspace hidden>
       <div class="wf-view" data-wf-view></div>
     </div>
-    <div class="wf-pop" data-wf-pop popover="auto" role="dialog" aria-label="${t("workflows.ui.edit")}"></div>
+    <div class="wf-pop" data-wf-pop popover="auto" role="dialog" aria-modal="false" aria-label="${t("workflows.ui.edit")}"></div>
     <dialog class="mw-dialog mw-dialog--form wf-dialog" data-wf-dialog aria-labelledby="wf-dialog-title">
       <form method="dialog" class="mw-form" data-wf-dialog-form>
         <header class="mw-form__header"><h2 id="wf-dialog-title" data-wf-dialog-title></h2><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-wf-action="dialog-close" aria-label="${t("workflows.ui.close")}">${icon("x")}</button></header>

@@ -427,7 +427,7 @@
 
 - 讲产品时用界面显示名。代码中用 `manifest.plugin_uuid` 精确指代插件，目录和包名只用来定位源码。
 - 插件在各语言里的名字写在 `name_text` 指向的词条里，`manifest.name` 是没有这种语言的词时的原名；界面显示名应与它在同一语言里一致。
-- 内置插件清单以各包 `src/registration.ts` 为准，`apps/workbench/src/builtin-plugins.ts` 的 `BUILTIN_PLUGIN_CATALOG` 从它们生成。
+- 构建脚本读取各包的 `src/registration.ts`，将发行清单写入 `preinstalled-plugins/preinstalled.json`。宿主按安装记录判断当前状态。
 
 ### 3.3 内置插件的名字对照
 

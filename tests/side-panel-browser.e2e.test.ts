@@ -21,7 +21,7 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const sharedUiChrome = sharedGoalChrome();
 import { locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
-import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { AgentReviewQueue, createPrologueNodeAdapter, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -720,6 +720,10 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
         row.focusAtCard = await focused();
         const detail = doc.fields.find(field => field.key === "detail")?.value_text;
         assert.ok(detail);
+        assert.ok(doc.summary_text?.some(word => typeof word !== "string" && "key" in word && word.key === "workbench.assistant-review.surface.browser.text"));
+        assert.deepEqual(detail, name === "no-focus"
+          ? [reviewText("workbench.assistant-review.surface.input-unreadable")]
+          : [reviewText("workbench.assistant-review.surface.input-in-field"), " ", "搜索", ":\n", "Molis Work"]);
         row.card = readReviewWords(detail, word => "literal" in word ? word.literal : readWorkbenchRef(word, "zh"));
         if (name === "rerender-on-focus") {
           await until(focused, value => value === "q#2", "rerendered field to gain focus");

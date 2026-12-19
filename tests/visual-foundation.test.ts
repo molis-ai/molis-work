@@ -365,7 +365,7 @@ test("RAC-412: the same-origin plugin client route sends only bundles in the hos
     assert.ok(!built.has(id));
     assert.equal(pluginWorkbenchClientAsset(id), null, `${id} is not served`);
   }
-  const served = pluginWorkbenchPacks().filter((pack) => pack.clientFactory || pack.platformClient).map((pack) => pack.plugin_uuid);
+  const served = pluginWorkbenchPacks().filter((pack) => pack.platformClient).map((pack) => pack.plugin_uuid);
   assert.ok(served.length > 0 && served.every((id) => pluginWorkbenchClientAsset(id) !== null));
   assert.equal(await serveStatus(`/assets/molis-work-plugins/${served[0]}.js`), 200, "a bundle in the host build is served");
   for (const pathname of ["/assets/molis-work-plugins/not-built-in.js", "/assets/molis-work-plugins/../../package.js", "/assets/molis-work-plugins/%2E%2E%2Fpackage.js", "/assets/molis-work-plugins/__proto__.js"]) {

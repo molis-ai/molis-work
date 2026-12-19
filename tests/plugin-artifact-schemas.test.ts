@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { formActions } from "@molis-ai/molis-work-plugin-form";
 import { pptActions } from "@molis-ai/molis-work-plugin-ppt";
@@ -7,13 +8,13 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import * as module from "@molis-ai/molis-work-module-artifacts";
 import { catalogProblems, homeStores } from "@molis-ai/molis-work-app-local-host";
-import { artifactBrowserUiContribution, artifactReferenceUiContribution, BUILTIN_PLUGIN_CATALOG, clientPluginDirectory, createWorkbenchUiHost, railEntries } from "@molis-ai/molis-work-app-workbench";
+import { artifactBrowserUiContribution, artifactReferenceUiContribution, clientPluginDirectory, createWorkbenchUiHost, railEntries } from "@molis-ai/molis-work-app-workbench";
 import { withPageText } from "./fixtures/page-text.js";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
 test("RAC-2340 platform Artifact navigation and declared surfaces remain reachable without any project Plugins", () => withPageText("zh", [], () => {
-  assert.equal(BUILTIN_PLUGIN_CATALOG.some(entry => entry.manifest.plugin_uuid === "artifacts"), false);
+  assert.equal(PAGE_REGISTRATIONS.some(entry => entry.manifest.plugin_uuid === "artifacts"), false);
   const nav = railEntries([], []);
   assert.deepEqual(nav.map(entry => [entry.id, entry.platform]), [["artifacts", true], ["sessions", true]]);
   const tabs = clientPluginDirectory([]);
@@ -34,9 +35,9 @@ test("RAC-2340 platform Artifact navigation and declared surfaces remain reachab
 }));
 
 test("RAC-2341 resolved registrations cannot take the platform key or replace its declared UI", () => {
-  assert.deepEqual(catalogProblems(BUILTIN_PLUGIN_CATALOG), []);
+  assert.deepEqual(catalogProblems(PAGE_REGISTRATIONS), []);
   const alias = ["arti", "facts"].join("");
-  const first = BUILTIN_PLUGIN_CATALOG[0]!;
+  const first = PAGE_REGISTRATIONS[0]!;
   assert.match(catalogProblems([{ ...first, manifest: { ...first.manifest, plugin_uuid: alias } }]).join("\n"), /id belongs to the platform/u);
   const host = createWorkbenchUiHost([]), before = host.list();
   assert.throws(() => host.register({ ...artifactBrowserUiContribution, descriptor: { ...artifactBrowserUiContribution.descriptor, plugin_id: "ea99aaa1-4179-4f08-861a-8ad6299c344d" } }), { code: "ui_host.contribution_conflict" });
@@ -104,10 +105,9 @@ test("RAC-2342: a 成果 the module's actions hand out is a reference to its bod
   assert.equal(valid(view({ ...record, content_kind: "inline", content_ref: null })), false);
 });
 
-test("RAC-2342: the Host and generated registry import no retired 成果库 Plugin code", () => {
+test("RAC-2342: the Host and workspace plugin packages import no retired 成果库 Plugin code", () => {
   const importers = readdirSync(new URL("../apps/local-host/src/", import.meta.url), { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".ts")
     && read(`apps/local-host/src/${file}`).includes("@molis-ai/molis-work-plugin-artifacts"));
-  assert.deepEqual(importers, [], "the generated registry no longer declares the retired Plugin either");
-  const specifiers = [...read("apps/local-host/src/plugin-registry.generated.ts").matchAll(/["'](@molis-ai\/molis-work-plugin-artifacts[^"']*)["']/g)].map(match => match[1]);
-  assert.deepEqual(specifiers, []);
+  assert.deepEqual(importers, []);
+  assert.equal(PAGE_REGISTRATIONS.some(entry => entry.package_name === "@molis-ai/molis-work-plugin-artifacts"), false);
 });

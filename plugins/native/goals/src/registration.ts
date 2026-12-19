@@ -4,10 +4,7 @@ import { GOALS_WORKBENCH_STYLESHEET } from "./workbench-styles.js";
 import { goalsStageUiContribution } from "./ui.js";
 import { goalsManifest } from "./manifest.js";
 
-/**
- * This plugin's entry in the built-in catalog (W5-02). `node scripts/generate-plugin-registry.mjs` lists it in
- * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
- */
+/** Build input for this package. The application loads its installed files. */
 export const registration: PluginRegistration = {
   manifest: goalsManifest,
   create: createGoalsPlugin,

@@ -8,7 +8,7 @@ import { activationMatchesInstallation, installedManifestMatches } from "./insta
 import { isPersonalScopePackage } from "./installed-release.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 import { installedDeclaration } from "./plugin-package-store.js";
-import { isPreinstalledRecord, PREINSTALLED_LIST, preinstalledRow } from "./preinstalled-packages.js";
+import { preinstalledRow } from "./preinstalled-packages.js";
 
 /** What the directory reads of a Runtime's supervisor: which plugins it holds enabled, how each one is doing, and its Manifest. */
 export interface DirectorySource {
@@ -18,9 +18,6 @@ export interface DirectorySource {
   manifest(pluginId: string): (DirectoryWordSource & Pick<PluginManifest, "runtime">) | undefined;
   icons?(pluginId: string): Readonly<Record<string, string>> | undefined;
 }
-
-/** The row an installation is read as: its own, or, for a declaration with no row yet, the row a listed package becomes. */
-const installationRow = (entry: Pick<PluginDeclaration, "plugin_id" | "record">) => entry.record ?? preinstalledRow(entry.plugin_id);
 
 /**
  * The plugins one Runtime runs, as the shell reads them (W5-06 余项 2): the declarations of each enabled plugin's Manifest. A
@@ -43,7 +40,7 @@ export function runningPluginDirectory(source: DirectorySource, home?: string): 
     if (installation?.record && (producer ? !activationMatchesInstallation(installation.record, producer) : state.status === "running")) return [];
     const manifest = producer ? producer.manifest : installation?.record ? installation.manifest : source.manifest(pluginId);
     if (!manifest || manifest.plugin_uuid !== pluginId || hostedPart(manifest)) return [];
-    const row = installation && installationRow(installation);
+    const row = installation?.record ?? (!home ? preinstalledRow(pluginId) : undefined);
     if (installation && (!installation.manifest || !row || !installedManifestMatches(row, manifest as PluginManifest))) return [];
     return [{ manifest, producer, installation }];
   });
@@ -80,11 +77,6 @@ export function effectivePageDirectory(projectId: string | undefined, home?: str
   });
 }
 
-const RELEASE_ORDER = new Map(PREINSTALLED_LIST.map((entry, index) => [entry.plugin_uuid, index]));
-/** Where a plugin stands in the release's list: only while its installation runs the listed package (or has no row yet). */
-const releasePosition = (entry: PluginDeclaration) =>
-  (entry.record ? isPreinstalledRecord(entry.record) : true) ? RELEASE_ORDER.get(entry.plugin_id) ?? Infinity : Infinity;
-
 /**
  * The directory a Home's pages read (the project list's as well as each project's) and the market lists: every plugin the Home has
  * installed, preinstalled or installed by a person alike, with the same marks, and words from its installation's package. The release's
@@ -93,12 +85,10 @@ const releasePosition = (entry: PluginDeclaration) =>
  */
 export function pagePluginDirectory(home?: string): PluginDirectoryEntry[] {
   const catalog = projectPluginCatalog(home);
-  const declared = home ? [...homeInstallationDirectory(home).values()] : installedPluginDeclarations();
+  const declared = installedPluginDeclarations(home);
   return declared
     .filter((entry): entry is PluginDeclaration & { manifest: PluginManifest } => entry.source === "installed" && !!entry.manifest
       && !hostedPart(entry.manifest) && entry.record?.state !== "uninstalled")
-    .sort((left, right) => (releasePosition(left) - releasePosition(right))
-      || (left.record?.installed_at ?? "").localeCompare(right.record?.installed_at ?? "") || left.plugin_id.localeCompare(right.plugin_id))
     .map(entry => ({ plugin_id: entry.plugin_id, ...pluginDirectoryMarks(entry.plugin_id, entry.manifest, catalog),
       ...projectDirectoryWords(entry.manifest, directoryWordResolver(declarationText(entry, home))) }));
 }
@@ -113,8 +103,8 @@ export function keptPluginDeclarations(home: string): (pluginId: string) => { re
   return pluginId => {
     const entry = installations.get(pluginId);
     if (!entry?.manifest) return undefined;
-    if (entry.source === "builtin") return { manifest: entry.manifest, text: platformSurfaceText(entry.manifest) };
-    const row = installationRow(entry), release = row && installedDeclaration(row, { home });
+    if (entry.source === "platform") return { manifest: entry.manifest, text: platformSurfaceText(entry.manifest) };
+    const release = entry.record && installedDeclaration(entry.record, { home });
     return release && { manifest: release.manifest, text: release.localePacks };
   };
 }

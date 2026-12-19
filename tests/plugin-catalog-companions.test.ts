@@ -1,13 +1,14 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  BUILTIN_PLUGIN_CATALOG, railEntries,
-} from "@molis-ai/molis-work-app-workbench";
-import { BUILTIN_PLUGIN_REGISTRY, BUILTIN_PLUGIN_IDS, requiredCompanions } from "@molis-ai/molis-work-app-local-host";
+import { railEntries } from "@molis-ai/molis-work-app-workbench";
+import { BUILTIN_PLUGIN_REGISTRY, BUILTIN_PLUGIN_IDS, installHostUiText, pagePluginDirectory, requiredCompanions } from "@molis-ai/molis-work-app-local-host";
 import { snapshotReaderManifest } from "./fixtures/snapshot-reader-plugin.js";
 import { snapshotSourcePlugin } from "./fixtures/snapshot-source-plugin.js";
+
+installHostUiText();
 
 /**
  * Enabling a Plugin has to leave the user with something that can work.
@@ -56,8 +57,8 @@ test("新插件都能被项目启用，否则面板永远挂不上去", () => {
 
 test("每个目录里的插件都在导航条上有自己的一格", () => {
   const enabled = BUILTIN_PLUGIN_IDS;
-  const rail = railEntries(enabled).map((entry) => entry.id);
-  for (const entry of BUILTIN_PLUGIN_CATALOG) {
+  const rail = railEntries(enabled, pagePluginDirectory()).map((entry) => entry.id);
+  for (const entry of PAGE_REGISTRATIONS) {
     const hasNavigator = (entry.manifest.ui.views ?? []).some((view) => view.slot === "navigator");
     if (!hasNavigator) continue;
     assert.equal(rail.includes(entry.manifest.plugin_uuid), true,
@@ -68,15 +69,16 @@ test("每个目录里的插件都在导航条上有自己的一格", () => {
 test("W1-c 内置插件在导航条上的顺序由各自声明的 order 决定，与插件身份无关", () => {
   // Batch 113 W1-c: identities became UUIDs, so the built-ins that shared an order (todo/workflows, git/inbox, jelly/schedule, form/issues)
   // now declare distinct ones. The rail is the one main showed when they were still ordered by their readable ids, in every language.
-  const keys = BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest.plugin_uuid);
-  assert.deepEqual(railEntries(keys).map(entry => entry.surface), [...["work-brief", "goals", "workflows", "todo", "git", "inbox", "jelly", "schedule", "cognia",
+  const keys = PAGE_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid);
+  assert.deepEqual(railEntries(keys).map(entry => entry.surface), ["artifacts", "sessions"], "IDs alone do not register plugin pages");
+  assert.deepEqual(railEntries(keys, pagePluginDirectory()).map(entry => entry.surface), [...["work-brief", "goals", "workflows", "todo", "git", "inbox", "jelly", "schedule", "cognia",
     "feed", "risk", "coding", "pages", "form", "issues", "dataset", "ppt", "images"].map(builtinPluginUuid), "artifacts", builtinPluginUuid("diff"), "sessions"]);
-  const orders = BUILTIN_PLUGIN_CATALOG.flatMap(entry => (entry.manifest.ui.views ?? []).filter(view => view.slot === "navigator").map(view => view.order));
+  const orders = PAGE_REGISTRATIONS.flatMap(entry => (entry.manifest.ui.views ?? []).filter(view => view.slot === "navigator").map(view => view.order));
   assert.equal(new Set(orders).size, orders.length, "no two built-in navigator views share an order, so none is placed by its plugin's identity");
 });
 
 test("没被启用的插件不会出现在导航条上，平台成果入口始终可见", () => {
-  const rail = railEntries([builtinPluginUuid("goals")]).map(entry => entry.surface);
+  const rail = railEntries([builtinPluginUuid("goals")], pagePluginDirectory()).map(entry => entry.surface);
   assert.deepEqual(rail, [builtinPluginUuid("goals"), "artifacts", "sessions"]);
-  assert.deepEqual(railEntries([]).map(entry => entry.surface), ["artifacts", "sessions"]);
+  assert.deepEqual(railEntries([], pagePluginDirectory()).map(entry => entry.surface), ["artifacts", "sessions"]);
 });

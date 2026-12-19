@@ -111,6 +111,7 @@ import { existingPartitionPluginHost, partitionPluginHostFor } from "./partition
 import { createPlacementHost, type PlacementHost, type PlacementProjectRecord } from "./placement-actions.js";
 import { isPersonalSpace } from "./personal-space.js";
 import { registerProjectRuntimeOwner } from "./project-deleted-runtime.js";
+import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import { installedPluginManifest, installedPluginManifestFor } from "./plugin-installation-directory.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -474,6 +475,8 @@ export class MolisWorkLocalHost {
       // The per-partition assembly runs while the Host does (batch 107): its due timer and idle sweep start now; a partition a due entry wakes
       // is opened from the catalog, without starting the project's platform.
       declarePartitionPlugins(home, this.host.actionRegistry());
+      // Preinstallation may change the set of cleanup owners. Resolve it now, before a read-only deletion preflight.
+      projectDeletedHooksFor(home).owners();
       partitionPluginHostFor(home, startPartitionPluginInstance).startServices(async (partitionId, work) => {
         const record = this.catalogRunner ? await this.catalogRunner({ homeDirectory: home }, catalog => catalog.listPartitions().find(project => project.project_id === partitionId)) : undefined;
         if (!record) throw new ActionError("actions.plugin_unavailable", "Plugin partition no longer exists", { text_key: "workbench.index.project-not-found" });

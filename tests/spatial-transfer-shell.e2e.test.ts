@@ -123,6 +123,7 @@ test("spatial transfer in the Workbench: places fall back by what is on screen, 
   await click("[data-bar-menu=plugins]");
   await click(`[data-bar-panel=plugins] [data-work-surface-open="${PLUGIN}"]`);
   const frame = await pluginFrameBrowser(t, browser, PLUGIN);
+  await frame.clientReady();
   await frame.waitFor("typeof window.pageHost?.transfer?.send === 'function'");
   const frameBox = await evaluate<{ x: number; y: number; width: number; height: number }>(`(() => {
     const frame = [...document.querySelectorAll('iframe[data-plugin-frame="${PLUGIN}"]')].find(one => one.getClientRects().length);
@@ -131,8 +132,8 @@ test("spatial transfer in the Workbench: places fall back by what is on screen, 
   await frame.evaluate(`(() => {
     const card = document.createElement("article");
     card.setAttribute("data-mw-transfer-source", "");
-    // Keep the test card above the page toolbar so the real pointer press reaches it.
-    card.style.cssText = "position:fixed;left:40px;top:60px;width:220px;height:90px;background:#fff;z-index:10";
+    // This probe overlaps Feed's positioned toolbar (z-index 5). The real press must land on the card in front of it.
+    card.style.cssText = "position:fixed;left:40px;top:60px;width:220px;height:90px;background:#fff;z-index:6";
     card.innerHTML = "<strong>探针卡片</strong><small>来自插件</small>";
     card.id = "probe-card";
     document.body.append(card);

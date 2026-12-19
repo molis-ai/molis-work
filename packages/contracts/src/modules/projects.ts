@@ -328,7 +328,8 @@ export interface ProjectDeletionResult {
 }
 
 export interface ProjectsQueryApi {
-  wasProjectPluginRemoved(projectId:string,pluginId:ProjectPluginId):boolean;
+  /** Plugins explicitly removed here at least once. Consult membership separately for later additions. */
+  projectPluginRemovals(projectId: string): readonly ProjectPluginId[];
   /** Stored display facts only, without derived membership or any assertion of plugin availability. Never use for authorization. */
   storedProjectPluginMembership(projectId: string): ProjectPluginMembership;
   /** Current membership, from one synchronous read. Later execution must read current state again. */

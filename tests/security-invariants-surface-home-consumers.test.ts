@@ -61,10 +61,11 @@ test("SCS-07 SCS-08 SCS-11 WBR-24: real Goals, Inbox, Coding and Feed supply one
   const startCoding = card(empty, "coding")?.plugin_card?.start?.[0];
   assert.ok(startGoal && startCoding);
   const goalBefore = count("goals.create");
-  const nav = await json<{ kind: string; selection: { panel: string }; producer: string }>(await click("goals", startGoal));
+  const nav = await json<{ kind: string; selection: { panel: string }; frame_path: string }>(await click("goals", startGoal));
   assert.equal(nav.kind, "stage");
   assert.equal(nav.selection.panel, "create-dialog");
-  assert.ok(nav.producer);
+  // Goals' stage is framed from the package its installation runs, as every plugin's is (129-6 ④a): its own page, pinned to that installation.
+  assert.ok(nav.frame_path.startsWith(prefix + "/plugins/" + owner("goals") + "?frame=workbench&installation="));
   assert.equal(count("goals.create"), goalBefore);
 
   const codingBefore = count("coding.sessions.create");

@@ -3,17 +3,18 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { pluginSurfaceClients } from "@molis-ai/molis-work-app-workbench";
+import { releasePage } from "./fixtures/release-pages.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { walkLayers } from "./fixtures/layer-walk.js";
+import { EDITOR_POPOVER, walkLayers } from "./fixtures/layer-walk.js";
 import { OVERLAY_BEFORE, OVERLAY_OPEN } from "./fixtures/overlay-audit.js";
 import { TITLES, seedLongChinese, writeLongChinese } from "./fixtures/chinese-walk.js";
 
 // specs/visual-ui-experience §adaptive-focus (VUX-29), the part that is about dialogs. Every dialog the project page and the
 // plugins open is reached the way a person reaches it (tests/fixtures/layer-walk: a create, rename or delete button, a menu's
 // item, a row's context menu) and read while it is open:
-//  - it is modal, so Tab and Shift+Tab go round inside it (the page behind it takes no focus);
+//  - a modal keeps Tab and Shift+Tab inside it (the page behind it takes no focus);
+//  - a non-modal editor popover takes focus and gives it back on Escape, checked separately from the modal count;
 //  - what is typed in it and sent twice at once goes out once;
 //  - when the Host refuses, it stays open with what was typed and says why next to its buttons.
 // Chrome holds every request that changes something and answers it with an error (Fetch.fulfillRequest), so the walk changes
@@ -96,11 +97,14 @@ async function setUp(t: TestContext) {
     void command("Page.handleJavaScriptDialog", { accept: event.type === "beforeunload" }, session).catch(() => undefined);
   }));
   // Each plugin runs in its own isolated frame: its dialogs are read and pressed there (the walk reads the shell and the frame).
-  const views: Record<string, View> = Object.fromEntries(await Promise.all(DETAILS.map(builtinPluginUuid).filter((id) => pluginSurfaceClients().some((client) => client.id === id))
-    .map(async (id) => [id, await pluginFrameBrowser(t, browser, id)])));
+  const views = new Map(await Promise.all(DETAILS.map(async name => {
+    const id = builtinPluginUuid(name);
+    assert.ok(releasePage(id).client, name + " ships the page whose dialogs the walk audits");
+    return [id, await pluginFrameBrowser(t, browser, id)] as const;
+  })));
   const viewFor = (path: string) => {
     const id = new URL(path, origin).searchParams.get("openPlugin");
-    return id ? views[id] : undefined;
+    return id ? views.get(id) : undefined;
   };
   const content = async (path: string) => {
     const child = viewFor(path); if (!child) return null;
@@ -112,7 +116,8 @@ async function setUp(t: TestContext) {
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=%2F` }, sessionId));
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor("document.readyState === 'complete' && typeof globalThis.molisWorkControlHeaders === 'function'", 20_000);
-  const opened = await writeLongChinese(evaluate, projectId!);
+  // A title alone leaves Start disabled. Offer a real Pages document to the first station of a two-step workflow.
+  const opened = await writeLongChinese(evaluate, projectId!, { runnableWorkflow: true });
   const pages = builtinPluginUuid("pages");
   const { folder } = await browser.web.post<{ folder: { id: string } }>(`/projects/${projectId}/api/plugins/${pages}/pages/folders`, { title: "目录交互验证" });
   const screens: [string, string][] = [["project", `/projects/${projectId}/`],
@@ -131,12 +136,13 @@ async function setUp(t: TestContext) {
 }
 
 /** Opens a dialog by pressing the selectors in turn (each once it is shown), as a person would, and reads it while it is open. */
-async function readDirect({ command, sessionId, navigate, origin }: Browser, view: View, [where, path, steps]: [string, string, string[]], read: Read) {
+async function readDirect({ command, sessionId, navigate, origin }: Browser, view: View | undefined, [where, path, steps]: [string, string, string[]], read: Read) {
+  assert.ok(view, where + ": the plugin frame is part of the walk");
   const { evaluate, waitFor } = view;
   await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
   await command("Page.bringToFront", {}, sessionId);
+  await view.clientReady();
   await waitFor("document.readyState === 'complete' && !!document.querySelector('[data-work-surface]')", 20_000);
-  await pause(1500);
   for (const [index, selector] of steps.entries()) {
     if (index === steps.length - 1) await evaluate(OVERLAY_BEFORE);
     // An open record takes the whole plugin page (36A-3): a row of its list is reached by going back first.
@@ -146,7 +152,7 @@ async function readDirect({ command, sessionId, navigate, origin }: Browser, vie
     assert.ok(point, `${where}: ${selector} can be pressed`);
     await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...point }, sessionId);
     for (const type of ["mousePressed", "mouseReleased"] as const) await command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }, sessionId);
-    await pause(index === steps.length - 1 ? 700 : 1200);
+    if (index === steps.length - 1) await waitFor("!!document.querySelector('dialog[open]:modal')", 15_000);
   }
   assert.ok(await evaluate(OVERLAY_OPEN), `${where}: the dialog opened`);
   await read(where, evaluate, view.point);
@@ -346,8 +352,24 @@ test("VUX-29: Tab and Shift+Tab go round inside every modal dialog of the projec
   const requests = await refusingChanges(browser);
   const read = focusLoop(browser, seen, leaks);
   try {
-    await walkLayers(browser, screens, names, new Set(), read, (line) => t.diagnostic(line), MORE_VERBS);
-    for (const one of direct) await readDirect(browser, viewFor(one[1])!, one, read);
+    let linkEditor = false;
+    await walkLayers(browser, screens, names, new Set(), async (where, inspect, point) => {
+      if (await inspect(`document.querySelector('${EDITOR_POPOVER}') !== null`)) {
+        assert.ok(await inspect(`document.querySelector('${EDITOR_POPOVER}').contains(document.activeElement)`), where + ": focus entered the editor");
+        if (await inspect("!!document.querySelector('[data-ov-active][data-wf-action=link]')")) {
+          assert.ok(await inspect("document.activeElement.matches('[role=radio][aria-checked=true]')"), where + ": the selected link kind received focus");
+          linkEditor = true;
+        }
+        return;
+      }
+      await read(where, inspect, point);
+    }, (line) => t.diagnostic(line), MORE_VERBS);
+    assert.ok(linkEditor, "the workflow's non-modal link editor was opened by its own trigger");
+    for (const one of direct) await readDirect(browser, viewFor(one[1]), one, read);
+    // Audit keyboard traversal through the import picker without choosing a file or starting an import.
+    const pages = `/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("pages")}`;
+    await readDirect(browser, viewFor(pages), ["pages 「导入」", pages, ["[data-pages-import].pages-import-trigger"]], read);
+    assert.ok(seen.dialogs.some(line => line.startsWith("pages 「导入」")), "the import dialog received keyboard focus");
   } finally { await requests.stop(); }
   t.diagnostic(`dialogs: ${seen.dialogs.length}; Tab presses: ${seen.presses}`);
   for (const line of seen.dialogs) t.diagnostic(line);
@@ -384,7 +406,7 @@ test("VUX-29: a dialog's submit sent twice goes out once, and a refused submit k
   const audit = await submitAudit(browser);
   try {
     await walkLayers(browser, screens, names, new Set(), audit.read, (line) => t.diagnostic(line), MORE_VERBS);
-    for (const one of direct) await readDirect(browser, viewFor(one[1])!, one, audit.read);
+    for (const one of direct) await readDirect(browser, viewFor(one[1]), one, audit.read);
   } finally { await audit.stop(); }
   const { result } = audit;
   t.diagnostic(`dialogs submitted: ${result.submitted}; refused with something typed: ${result.refusedWithInput}`);

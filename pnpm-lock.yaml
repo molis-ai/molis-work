@@ -46,9 +46,6 @@ importers:
       '@molis-ai/molis-work-design-system':
         specifier: workspace:*
         version: link:packages/design-system
-      '@molis-ai/molis-work-integration-catalog':
-        specifier: workspace:*
-        version: link:plugins/official-integrations/catalog
       '@molis-ai/molis-work-kernel':
         specifier: workspace:*
         version: link:packages/kernel
@@ -85,75 +82,15 @@ importers:
       '@molis-ai/molis-work-plugin-cli':
         specifier: workspace:*
         version: link:tooling/plugin-cli
-      '@molis-ai/molis-work-plugin-coding':
-        specifier: workspace:*
-        version: link:plugins/native/coding
-      '@molis-ai/molis-work-plugin-cognia':
-        specifier: workspace:*
-        version: link:plugins/native/cognia
-      '@molis-ai/molis-work-plugin-dataset':
-        specifier: workspace:*
-        version: link:plugins/native/dataset
-      '@molis-ai/molis-work-plugin-diff':
-        specifier: workspace:*
-        version: link:plugins/native/diff
-      '@molis-ai/molis-work-plugin-feed':
-        specifier: workspace:*
-        version: link:plugins/native/feed
-      '@molis-ai/molis-work-plugin-form':
-        specifier: workspace:*
-        version: link:plugins/native/form
-      '@molis-ai/molis-work-plugin-git':
-        specifier: workspace:*
-        version: link:plugins/native/git
-      '@molis-ai/molis-work-plugin-goals':
-        specifier: workspace:*
-        version: link:plugins/native/goals
-      '@molis-ai/molis-work-plugin-images':
-        specifier: workspace:*
-        version: link:plugins/native/images
-      '@molis-ai/molis-work-plugin-inbox':
-        specifier: workspace:*
-        version: link:plugins/native/inbox
-      '@molis-ai/molis-work-plugin-issues':
-        specifier: workspace:*
-        version: link:plugins/native/issues
-      '@molis-ai/molis-work-plugin-jelly':
-        specifier: workspace:*
-        version: link:plugins/native/jelly
-      '@molis-ai/molis-work-plugin-lingguang':
-        specifier: workspace:*
-        version: link:plugins/native/lingguang
-      '@molis-ai/molis-work-plugin-pages':
-        specifier: workspace:*
-        version: link:plugins/native/pages
-      '@molis-ai/molis-work-plugin-ppt':
-        specifier: workspace:*
-        version: link:plugins/native/ppt
-      '@molis-ai/molis-work-plugin-risk':
-        specifier: workspace:*
-        version: link:plugins/native/risk
       '@molis-ai/molis-work-plugin-runtime':
         specifier: workspace:*
         version: link:packages/plugin-runtime
-      '@molis-ai/molis-work-plugin-schedule':
-        specifier: workspace:*
-        version: link:plugins/native/schedule
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:packages/plugin-sdk
       '@molis-ai/molis-work-plugin-studio':
         specifier: workspace:*
         version: link:horizontal/plugin-studio
-      '@molis-ai/molis-work-plugin-todo':
-        specifier: workspace:*
-        version: link:plugins/native/todo
-      '@molis-ai/molis-work-plugin-work-brief':
-        specifier: workspace:*
-        version: link:plugins/native/work-brief
-      '@molis-ai/molis-work-plugin-workflows':
-        specifier: workspace:*
-        version: link:plugins/native/workflows
       '@molis-ai/molis-work-service-account':
         specifier: workspace:*
         version: link:horizontal/account
@@ -230,9 +167,72 @@ importers:
       '@molis-ai/molis-work-design-board':
         specifier: workspace:*
         version: link:tooling/design-board
+      '@molis-ai/molis-work-integration-catalog':
+        specifier: workspace:*
+        version: link:plugins/official-integrations/catalog
       '@molis-ai/molis-work-module-local-collab':
         specifier: workspace:*
         version: link:modules/local-collab
+      '@molis-ai/molis-work-plugin-coding':
+        specifier: workspace:*
+        version: link:plugins/native/coding
+      '@molis-ai/molis-work-plugin-cognia':
+        specifier: workspace:*
+        version: link:plugins/native/cognia
+      '@molis-ai/molis-work-plugin-dataset':
+        specifier: workspace:*
+        version: link:plugins/native/dataset
+      '@molis-ai/molis-work-plugin-diff':
+        specifier: workspace:*
+        version: link:plugins/native/diff
+      '@molis-ai/molis-work-plugin-feed':
+        specifier: workspace:*
+        version: link:plugins/native/feed
+      '@molis-ai/molis-work-plugin-form':
+        specifier: workspace:*
+        version: link:plugins/native/form
+      '@molis-ai/molis-work-plugin-git':
+        specifier: workspace:*
+        version: link:plugins/native/git
+      '@molis-ai/molis-work-plugin-goals':
+        specifier: workspace:*
+        version: link:plugins/native/goals
+      '@molis-ai/molis-work-plugin-images':
+        specifier: workspace:*
+        version: link:plugins/native/images
+      '@molis-ai/molis-work-plugin-inbox':
+        specifier: workspace:*
+        version: link:plugins/native/inbox
+      '@molis-ai/molis-work-plugin-issues':
+        specifier: workspace:*
+        version: link:plugins/native/issues
+      '@molis-ai/molis-work-plugin-jelly':
+        specifier: workspace:*
+        version: link:plugins/native/jelly
+      '@molis-ai/molis-work-plugin-lingguang':
+        specifier: workspace:*
+        version: link:plugins/native/lingguang
+      '@molis-ai/molis-work-plugin-pages':
+        specifier: workspace:*
+        version: link:plugins/native/pages
+      '@molis-ai/molis-work-plugin-ppt':
+        specifier: workspace:*
+        version: link:plugins/native/ppt
+      '@molis-ai/molis-work-plugin-risk':
+        specifier: workspace:*
+        version: link:plugins/native/risk
+      '@molis-ai/molis-work-plugin-schedule':
+        specifier: workspace:*
+        version: link:plugins/native/schedule
+      '@molis-ai/molis-work-plugin-todo':
+        specifier: workspace:*
+        version: link:plugins/native/todo
+      '@molis-ai/molis-work-plugin-work-brief':
+        specifier: workspace:*
+        version: link:plugins/native/work-brief
+      '@molis-ai/molis-work-plugin-workflows':
+        specifier: workspace:*
+        version: link:plugins/native/workflows
       '@molis-ai/molis-work-test-kit':
         specifier: workspace:*
         version: link:packages/test-kit
@@ -315,9 +315,6 @@ importers:
       '@molis-ai/molis-work-design-system':
         specifier: workspace:*
         version: link:../../packages/design-system
-      '@molis-ai/molis-work-integration-catalog':
-        specifier: workspace:*
-        version: link:../../plugins/official-integrations/catalog
       '@molis-ai/molis-work-kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -354,75 +351,15 @@ importers:
       '@molis-ai/molis-work-module-sync-replication':
         specifier: workspace:*
         version: link:../../modules/sync-replication
-      '@molis-ai/molis-work-plugin-coding':
-        specifier: workspace:*
-        version: link:../../plugins/native/coding
-      '@molis-ai/molis-work-plugin-cognia':
-        specifier: workspace:*
-        version: link:../../plugins/native/cognia
-      '@molis-ai/molis-work-plugin-dataset':
-        specifier: workspace:*
-        version: link:../../plugins/native/dataset
-      '@molis-ai/molis-work-plugin-diff':
-        specifier: workspace:*
-        version: link:../../plugins/native/diff
-      '@molis-ai/molis-work-plugin-feed':
-        specifier: workspace:*
-        version: link:../../plugins/native/feed
-      '@molis-ai/molis-work-plugin-form':
-        specifier: workspace:*
-        version: link:../../plugins/native/form
-      '@molis-ai/molis-work-plugin-git':
-        specifier: workspace:*
-        version: link:../../plugins/native/git
-      '@molis-ai/molis-work-plugin-goals':
-        specifier: workspace:*
-        version: link:../../plugins/native/goals
-      '@molis-ai/molis-work-plugin-images':
-        specifier: workspace:*
-        version: link:../../plugins/native/images
-      '@molis-ai/molis-work-plugin-inbox':
-        specifier: workspace:*
-        version: link:../../plugins/native/inbox
-      '@molis-ai/molis-work-plugin-issues':
-        specifier: workspace:*
-        version: link:../../plugins/native/issues
-      '@molis-ai/molis-work-plugin-jelly':
-        specifier: workspace:*
-        version: link:../../plugins/native/jelly
-      '@molis-ai/molis-work-plugin-lingguang':
-        specifier: workspace:*
-        version: link:../../plugins/native/lingguang
-      '@molis-ai/molis-work-plugin-pages':
-        specifier: workspace:*
-        version: link:../../plugins/native/pages
-      '@molis-ai/molis-work-plugin-ppt':
-        specifier: workspace:*
-        version: link:../../plugins/native/ppt
-      '@molis-ai/molis-work-plugin-risk':
-        specifier: workspace:*
-        version: link:../../plugins/native/risk
       '@molis-ai/molis-work-plugin-runtime':
         specifier: workspace:*
         version: link:../../packages/plugin-runtime
-      '@molis-ai/molis-work-plugin-schedule':
-        specifier: workspace:*
-        version: link:../../plugins/native/schedule
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
       '@molis-ai/molis-work-plugin-studio':
         specifier: workspace:*
         version: link:../../horizontal/plugin-studio
-      '@molis-ai/molis-work-plugin-todo':
-        specifier: workspace:*
-        version: link:../../plugins/native/todo
-      '@molis-ai/molis-work-plugin-work-brief':
-        specifier: workspace:*
-        version: link:../../plugins/native/work-brief
-      '@molis-ai/molis-work-plugin-workflows':
-        specifier: workspace:*
-        version: link:../../plugins/native/workflows
       '@molis-ai/molis-work-service-account':
         specifier: workspace:*
         version: link:../../horizontal/account
@@ -551,72 +488,12 @@ importers:
       '@molis-ai/molis-work-module-shelf':
         specifier: workspace:*
         version: link:../../modules/shelf
-      '@molis-ai/molis-work-plugin-coding':
-        specifier: workspace:*
-        version: link:../../plugins/native/coding
-      '@molis-ai/molis-work-plugin-cognia':
-        specifier: workspace:*
-        version: link:../../plugins/native/cognia
-      '@molis-ai/molis-work-plugin-dataset':
-        specifier: workspace:*
-        version: link:../../plugins/native/dataset
-      '@molis-ai/molis-work-plugin-diff':
-        specifier: workspace:*
-        version: link:../../plugins/native/diff
-      '@molis-ai/molis-work-plugin-feed':
-        specifier: workspace:*
-        version: link:../../plugins/native/feed
-      '@molis-ai/molis-work-plugin-form':
-        specifier: workspace:*
-        version: link:../../plugins/native/form
-      '@molis-ai/molis-work-plugin-git':
-        specifier: workspace:*
-        version: link:../../plugins/native/git
-      '@molis-ai/molis-work-plugin-goals':
-        specifier: workspace:*
-        version: link:../../plugins/native/goals
-      '@molis-ai/molis-work-plugin-images':
-        specifier: workspace:*
-        version: link:../../plugins/native/images
-      '@molis-ai/molis-work-plugin-inbox':
-        specifier: workspace:*
-        version: link:../../plugins/native/inbox
-      '@molis-ai/molis-work-plugin-issues':
-        specifier: workspace:*
-        version: link:../../plugins/native/issues
-      '@molis-ai/molis-work-plugin-jelly':
-        specifier: workspace:*
-        version: link:../../plugins/native/jelly
-      '@molis-ai/molis-work-plugin-lingguang':
-        specifier: workspace:*
-        version: link:../../plugins/native/lingguang
-      '@molis-ai/molis-work-plugin-pages':
-        specifier: workspace:*
-        version: link:../../plugins/native/pages
-      '@molis-ai/molis-work-plugin-ppt':
-        specifier: workspace:*
-        version: link:../../plugins/native/ppt
-      '@molis-ai/molis-work-plugin-risk':
-        specifier: workspace:*
-        version: link:../../plugins/native/risk
-      '@molis-ai/molis-work-plugin-schedule':
-        specifier: workspace:*
-        version: link:../../plugins/native/schedule
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
       '@molis-ai/molis-work-plugin-studio':
         specifier: workspace:*
         version: link:../../horizontal/plugin-studio
-      '@molis-ai/molis-work-plugin-todo':
-        specifier: workspace:*
-        version: link:../../plugins/native/todo
-      '@molis-ai/molis-work-plugin-work-brief':
-        specifier: workspace:*
-        version: link:../../plugins/native/work-brief
-      '@molis-ai/molis-work-plugin-workflows':
-        specifier: workspace:*
-        version: link:../../plugins/native/workflows
       '@molis-ai/molis-work-ui-host':
         specifier: workspace:*
         version: link:../../packages/ui-host

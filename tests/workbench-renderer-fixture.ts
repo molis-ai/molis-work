@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { frozenGoalsStage, goalParts, goalsFirstPaint } from "./fixtures/goals-stage.js";
 import { withGoalLocale } from "./goals-page-mount.js";
 import { goalStagePresentation } from "@molis-ai/molis-work-plugin-goals";
@@ -22,7 +23,8 @@ export {
 } from "@molis-ai/molis-work-plugin-goals";
 export type { GoalDocumentCollection } from "@molis-ai/molis-work-plugin-goals";
 import { creatableKinds } from "@molis-ai/molis-work-ui-host";
-import { pluginDirectoryFor, BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, pluginOnDemandStylesheet } from "@molis-ai/molis-work-app-workbench";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { renderStagePage, stageContributionId, pluginDirectoryFor, HOST_FRAMED_SURFACES, pluginOnDemandStylesheet } from "@molis-ai/molis-work-app-workbench";
 export type { MolisWorkOnboardingRenderOptions } from "@molis-ai/molis-work-app-workbench";
 
 // The platform's words, as the Host installs them when it starts: pages say stable keys (`t`) as well as `L`.
@@ -77,9 +79,34 @@ export async function readFeedFrame(reply: Response, prefix: string, draw = rend
     drawItem(buildFeedReaderUiModel(page, prefix)))) : drawFeedStage(page.data, prefix, draw);
 }
 
-/** The workbench sheet and the sheets the plugins bring themselves (PG-070): the rules a page with every plugin frame loaded has. */
+/** Unminified source rules for selector tests. plugin-styles checks the actual sheets shipped in the frames. */
 export const renderMolisWorkWorkbenchWithPluginStylesheets = (): string => renderMolisWorkWorkbenchStylesheet()
-  + [...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].map((entry) => pluginOnDemandStylesheet(entry.manifest.plugin_uuid) ?? "").join("");
+  + PAGE_REGISTRATIONS.map(({ workbench }) => workbench.stylesheet ?? "").join("")
+  + HOST_FRAMED_SURFACES.map((entry) => pluginOnDemandStylesheet(entry.manifest.plugin_uuid) ?? "").join("");
+
+/** A renderer fixture has no live Host. Supply the same per-installation frame inputs for the owners a test enables. */
+export function fixtureStages(view: MolisWorkWebView) {
+  const plugin_directory = view.plugin_directory ?? pagePluginDirectory();
+  if (view.plugin_stage_views) return { ...view, plugin_directory };
+  const shown = new Set(view.shown_plugins ?? view.enabled_plugins ?? []);
+  const plugin_stages = [...view.plugin_stages ?? []], plugin_stage_surfaces = [...view.plugin_stage_surfaces ?? []];
+  const plugin_stage_views: NonNullable<MolisWorkWebView["plugin_stage_views"]> = {};
+  let page_stage = view.page_stage;
+  for (const { manifest, workbench } of PAGE_REGISTRATIONS) {
+    const owner = manifest.plugin_uuid;
+    if (!shown.has(owner) || view.unavailable_plugin_stages?.some(stage => stage.surface === owner)) continue;
+    const title = plugin_directory.find(item => item.plugin_id === owner)?.name;
+    const contribution = workbench.contributions.find(item => item.descriptor.contribution_id === stageContributionId(manifest));
+    if (!contribution || !title) continue;
+    const projection = (view.route_prefix ?? "") + "/plugins/" + owner + "?frame=workbench";
+    const stage = renderStagePage(manifest, contribution, { ...view, projection, title, rendered: plugin_stage_surfaces });
+    Object.assign(plugin_stage_views, { ["project:" + owner]: { ...contribution, projection } });
+    plugin_stage_surfaces.push(...stage.surfaces);
+    if (stage.html) plugin_stages.push(stage.html);
+    page_stage ??= stage.page;
+  }
+  return { ...view, plugin_directory, plugin_stages, plugin_stage_surfaces, plugin_stage_views, page_stage };
+}
 
 /** Existing fixtures supply the owner-read collection; production obtains it through the declared stage action. */
 export function renderMolisWorkWeb(view: MolisWorkWebView, goalId?: string, archive = false, trash = false, token = "", cli: Record<string, boolean> = {}): string {
@@ -89,10 +116,10 @@ export function renderMolisWorkWeb(view: MolisWorkWebView, goalId?: string, arch
   const visible = (trash ? facts.trashed_goals : archive ? facts.archived_goals : facts.goals) ?? [];
   const item = visible.find(candidate => candidate.goal.goal_id === (goalId ?? (archive || trash ? visible[0]?.goal.goal_id : facts.active_goal_id)));
   const presentation = withGoalLocale(currentLocale(), () => goalStagePresentation(item, selection, goalId));
-  return renderer.renderMolisWorkWeb({ ...view, page_owner: builtinPluginUuid("goals"), cli_availability: cli,
+  return renderer.renderMolisWorkWeb(fixtureStages({ ...view, page_owner: builtinPluginUuid("goals"), cli_availability: cli,
     stage_request: { ...view.stage_request, [builtinPluginUuid("goals")]: { collection: selection, ...(goalId ? { goal_id: goalId } : {}) } },
     stage_data: { ...view.stage_data, [builtinPluginUuid("goals")]: { collection: view, selection, selected: null, presentation_states: [], presentation } },
-  }, token);
+  }), token);
 }
 
 export function goalFixture(view: MolisWorkWebView, goalId?: string, archive = false, trash = false) {
@@ -102,7 +129,7 @@ export function goalFixture(view: MolisWorkWebView, goalId?: string, archive = f
 
 function collectionParts(view: MolisWorkWebView, goalId: string | undefined, selection: "current" | "archive" | "trash") {
   const page = frozenGoalsStage(view, selection, goalId);
-  page.context = { demo: view.demo === true, creatable_kinds: creatableKinds(view.shown_plugins ?? [], pluginDirectoryFor(view.plugin_directory)) };
+  page.context = { demo: view.demo === true, creatable_kinds: creatableKinds(view.shown_plugins ?? [], pluginDirectoryFor(view.plugin_directory ?? pagePluginDirectory())) };
   return goalParts(page, view.project?.project_id ?? "", view.project?.display_name ?? "", currentLocale());
 }
 export const renderMolisWorkRefreshFragment = (view: MolisWorkWebView, goalId?: string, archive = false, trash = false) =>

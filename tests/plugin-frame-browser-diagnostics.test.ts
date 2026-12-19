@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { codeStyleKey } from "@molis-ai/molis-work-app-local-host";
+import { releasePage } from "./fixtures/release-pages.js";
 import { frameDocumentFor } from "./fixtures/frame-documents.js";
 import { renderPluginFrameSurface } from "@molis-ai/molis-work-app-workbench";
 import { browserExport } from "./fixtures/workbench-browser-module.js";
@@ -418,7 +421,15 @@ test("BLIND-23 plugin frames forward a pressed ⌥[ / ⌥L / ⌘W / ⌘1…9 / �
 
 test("102-1 frame head takes only declared styles, including when page data contains leading links", () => {
   const origin = "http://127.0.0.1:4173";
-  const input = `<link rel="stylesheet" href="/assets/molis-work-plugins/${builtinPluginUuid("coding")}.css">`
+  const id = builtinPluginUuid("feed"), page = `/projects/p/plugins/${id}`;
+  const stylesheet = (owner: string) => {
+    const css = releasePage(owner).style;
+    assert.ok(css, owner + " ships client.css");
+    const version = createHash("sha256").update(css).digest("hex");
+    return `${origin}/projects/p/plugins/${owner}/client.css?v=${version}&k=${codeStyleKey(owner, version)}`;
+  };
+  const input = `<link rel="stylesheet" crossorigin="anonymous" href="${stylesheet(builtinPluginUuid("coding"))}">`
+    + `<link rel="stylesheet" href="/assets/molis-work-plugins/${builtinPluginUuid("coding")}.css">`
     + '<link title="a>b" rel="stylesheet" href="/assets/molis-work-plugins/quoted.css">'
     + '<link title=\'rel="stylesheet" href="/assets/spoof.css"\' rel="icon" href="/favicon.ico">'
     + '<link rel="stylesheet" href="https://evil.invalid/assets/x.css">'
@@ -426,10 +437,12 @@ test("102-1 frame head takes only declared styles, including when page data cont
     + '<link data-rel="stylesheet" data-href="/assets/fake.css" rel="stylesheet" href="https://evil.invalid/b.css">'
     + '<link rel="stylesheet" href="http://user:pass@127.0.0.1:4173/assets/cred.css">'
     + '<main><textarea><link rel="stylesheet" href="/assets/in-body.css"></textarea></main>';
-  const id = builtinPluginUuid("feed");
-  const source = renderPluginFrameSurface({ id, title: "Page" }, { initial: { data: { input } } });
-  const doc = frameDocumentFor(source, id);
-  assert.ok(doc.includes(`<link rel="stylesheet" href="${origin}/assets/molis-work-plugins/${id}.css">`));
+  const source = renderPluginFrameSurface({ id, title: "Page", installed: { owner: id, page } }, { initial: { data: { input } } });
+  const style = stylesheet(id);
+  const doc = frameDocumentFor(source, id, [], style);
+  assert.ok(doc.includes(`<link rel="stylesheet" crossorigin="anonymous" href="${style.replaceAll("&", "&amp;")}">`));
+  assert.ok(!doc.includes(`/assets/molis-work-plugins/${id}.css`), "the shell has no sheet for the package");
+  assert.ok(!frameDocumentFor(source, id).includes("/client.css"), "page data cannot supply a missing stylesheet");
   assert.ok(!doc.includes(builtinPluginUuid("coding")), "a different owner's sheet in a string cannot be loaded");
   for (const name of ["quoted", "spoof", "x", "other", "fake", "b", "cred", "in-body"]) {
     assert.ok(!doc.includes("/" + name + ".css"), `${name} did not enter head or body`);

@@ -1,8 +1,8 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { EFFECT_CLASSES, type ActionAudience, type EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -24,7 +24,7 @@ test("113 W1-d every listed action declares one of the five effects, and the rev
     assert.ok(prior === undefined || prior === effect, `${id} is listed with two effects: ${String(prior)} and ${String(effect)}`);
     effects.set(id, effect);
   };
-  for (const entry of BUILTIN_PLUGIN_CATALOG) for (const definition of entry.manifest.actions ?? []) note(definition.capability_id, definition.action.effect);
+  for (const entry of PAGE_REGISTRATIONS) for (const definition of entry.manifest.actions ?? []) note(definition.capability_id, definition.action.effect);
   for (const audience of AUDIENCES) for (const [scope, projectId] of [[project.reference, project.project_id], [undefined, null]] as const) {
     for (const view of await home.host.inspectActions({ actor_id: "owner", project_id: projectId, audience, principal: simulatedPrincipal(audience, "owner"), permissions: [] }, scope)) note(view.capability_id, view.action.effect);
   }

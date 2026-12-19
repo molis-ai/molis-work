@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, PLATFORM_PLUGIN_REGISTRATIONS, createPluginPlatform, openHomePluginStore, partitionPluginScope, projectDeletedHooksFor, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, PREINSTALLED_LIST, createPluginPlatform, openHomePluginStore, partitionPluginScope, projectDeletedHooksFor, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { createFormPlugin } from "@molis-ai/molis-work-plugin-form";
@@ -60,7 +60,7 @@ test("RAC-562 an existing catalog project plugin with a declared deletion owner 
   const home = withHome(t), definition = createFormPlugin(), platform = partitionPlatform(t, home, definition.manifest);
   // Forms keeps a library in each partition (batch 107): its deletion step is declared on that library and runs for the partition.
   const schema = t.mock.method(DatabaseSync.prototype, "exec"), library = definition.manifest.databases!.partition!;
-  assert.deepEqual(library, PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === definition.manifest.plugin_uuid)?.manifest.databases?.partition);
+  assert.deepEqual(library, PREINSTALLED_LIST.find(entry => entry.manifest.plugin_uuid === definition.manifest.plugin_uuid)?.manifest.databases?.partition);
   assert.deepEqual((await platform.start([preinstalledEntry(platform, definition)])).running, [definition.manifest.plugin_uuid]);
   assert.ok(schema.mock.calls.some(call => call.arguments[0] === library.schema), "a supported real startup exercises the observed schema exec");
   assert.ok(existsSync(partitionLibraryFile(home, DEMO_PROJECT_ID, definition.manifest.plugin_uuid)));

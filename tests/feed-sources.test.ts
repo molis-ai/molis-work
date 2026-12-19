@@ -643,7 +643,8 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     };
     const homePage = await fetch(`${origin}${prefix}/`);
     assert.equal(homePage.status, 200);
-    assert.ok((await homePage.text()).includes(`data-work-surface="${builtinPluginUuid("feed")}"`));
+    const shell = await homePage.text();
+    assert.ok(shell.includes(`data-work-surface="${builtinPluginUuid("feed")}"`));
     const stage = () => fetch(`${origin}${prefix}/api/stage/${builtinPluginUuid("feed")}`);
     const page = await readFeedFrame(await stage(), prefix);
     assert.match(page, /data-feed-sources-dialog/);
@@ -658,7 +659,14 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.doesNotMatch(page, /data-source-config-field="connection_id"/);
     assert.ok([...page.matchAll(/data-plugin-record-slot="([^"]*)"/g)].every(([, slot]) => !slot!.includes("install_id") && !slot!.includes("connection_id")));
     assert.match(page, /<form class="feed-account-source" data-feed-add-account="github">/);
-    const client = await fetch(`${origin}/assets/molis-work-plugins/${builtinPluginUuid("feed")}.js`);
+    const cookie = homePage.headers.getSetCookie().find(value => value.startsWith("molis-work-web-"))!.split(";")[0]!;
+    const proof = /<meta name="molis-work-page-session" content="([^"]+)"/u.exec(shell)![1]!;
+    const projection = await fetch(`${origin}${prefix}/plugins/${builtinPluginUuid("feed")}?frame=workbench`,
+      { headers: { cookie, "x-molis-work-page-session": proof, accept: "application/json" } });
+    assert.equal(projection.status, 200);
+    const { page: { client: moduleUrl } } = await projection.json();
+    assert.ok(moduleUrl.startsWith(`${prefix}/plugins/${builtinPluginUuid("feed")}/client.mjs?`));
+    const client = await fetch(origin + moduleUrl, { headers: { origin: "null", "sec-fetch-dest": "script" } });
     assert.equal(client.status, 200);
     const script = await client.text();
     assert.ok(script.includes("connectionSlot") && script.includes("[data-plugin-record-slot-account]"), "the actual Feed owner reads and chooses through the Host's record-slot port");

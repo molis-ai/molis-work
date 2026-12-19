@@ -1,3 +1,6 @@
+import { installHostUiText, pagePluginDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
@@ -19,6 +22,8 @@ import {
 } from "@molis-ai/molis-work-plugin-runtime";
 import { UiViewRegistry } from "@molis-ai/molis-work-ui-host";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+
+installHostUiText();
 
 const GOALS = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -267,11 +272,11 @@ test("route parameters reach the handler as declared", async () => {
 
 test("the bundled catalog reproduces the shell's navigation exactly", async () => {
   const { railEntries, islandEntries, settingsEntries } = await import("@molis-ai/molis-work-app-workbench");
-  const { BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY, PLATFORM_PLUGIN_REGISTRATIONS } = await import("@molis-ai/molis-work-app-local-host");
+  const { BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY, PREINSTALLED_LIST } = await import("@molis-ai/molis-work-app-local-host");
 
   const everything = ["jelly", "goals", "todo", "inbox", "feed", "lingguang", "pages", "form", "dataset", "ppt"].map(builtinPluginUuid);
   assert.deepEqual(
-    railEntries(everything).map((entry) => [entry.surface, entry.label, entry.glyph]),
+    railEntries(everything, pagePluginDirectory()).map((entry) => [entry.surface, entry.label, entry.glyph]),
     [
       [builtinPluginUuid("goals"), "Goals", "target"],
       [builtinPluginUuid("todo"), "待办", "list"],
@@ -288,32 +293,32 @@ test("the bundled catalog reproduces the shell's navigation exactly", async () =
     "侧栏轨只挂 Manifest 声明了 navigator 的插件；灵光在岛上，Shelf 是侧栏的格",
   );
   assert.deepEqual(
-    islandEntries(everything).map((entry) => [entry.surface, entry.label, entry.glyph]),
+    islandEntries(everything, pagePluginDirectory()).map((entry) => [entry.surface, entry.label, entry.glyph]),
     [[builtinPluginUuid("lingguang"), "灵光", "idea"]],
     "岛槽从 Manifest 推导，不手写 id 特例",
   );
 
   assert.deepEqual(
-    railEntries(["goals", "pages"].map(builtinPluginUuid)).map((entry) => entry.surface),
+    railEntries(["goals", "pages"].map(builtinPluginUuid), pagePluginDirectory()).map((entry) => entry.surface),
     [builtinPluginUuid("goals"), builtinPluginUuid("pages"), "artifacts", "sessions"],
     "平台成果与外部会话入口始终存在，插件保持已启用集合和声明顺序",
   );
-  assert.deepEqual(railEntries([]).map(entry => [entry.id, entry.platform]), [["artifacts", true], ["sessions", true]]);
+  assert.deepEqual(railEntries([], pagePluginDirectory()).map(entry => [entry.id, entry.platform]), [["artifacts", true], ["sessions", true]]);
 
   assert.deepEqual(
-    settingsEntries(everything).map((entry) => entry.plugin_id),
+    settingsEntries(everything, pagePluginDirectory()).map((entry) => entry.plugin_id),
     [SHELF_PLUGIN_ID],
     "设置目录同样由 Manifest 决定（Goals 的规划设置页第 41 批随方法库删了）",
   );
 
   // A plugin can be enabled without offering anything a person can open.
-  const pages = PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.manifest.ui.views?.length).map(entry => entry.manifest.plugin_uuid);
+  const pages = PREINSTALLED_LIST.filter(entry => entry.manifest.ui.views?.length).map(entry => entry.manifest.plugin_uuid);
   assert.ok(BUILTIN_PLUGIN_IDS.some(id => !pages.includes(id)));
-  assert.deepEqual(railEntries(BUILTIN_PLUGIN_IDS), railEntries(pages));
-  assert.deepEqual(islandEntries(BUILTIN_PLUGIN_IDS), islandEntries(pages));
-  assert.deepEqual(settingsEntries(BUILTIN_PLUGIN_IDS), settingsEntries(pages));
+  assert.deepEqual(railEntries(BUILTIN_PLUGIN_IDS, pagePluginDirectory()), railEntries(pages, pagePluginDirectory()));
+  assert.deepEqual(islandEntries(BUILTIN_PLUGIN_IDS, pagePluginDirectory()), islandEntries(pages, pagePluginDirectory()));
+  assert.deepEqual(settingsEntries(BUILTIN_PLUGIN_IDS, pagePluginDirectory()), settingsEntries(pages, pagePluginDirectory()));
   assert.deepEqual(
-    railEntries([builtinPluginUuid("coding")]).map((entry) => [entry.surface, entry.label, entry.glyph]),
+    railEntries([builtinPluginUuid("coding")], pagePluginDirectory()).map((entry) => [entry.surface, entry.label, entry.glyph]),
     [[builtinPluginUuid("coding"), "Coding", "code"], ["artifacts", "成果", "package"], ["sessions", "外部会话", "history"]],
     "新插件的导航同样只由它自己的 Manifest 推导",
   );
@@ -335,7 +340,7 @@ test("Shelf is a platform part, not a project plugin: no project lists it and no
   const { pluginMarketCards } = await import("@molis-ai/molis-work-app-workbench");
   const { BUILTIN_PLUGIN_IDS } = await import("@molis-ai/molis-work-app-local-host");
   assert.equal(BUILTIN_PLUGIN_IDS.includes(SHELF_PLUGIN_ID), false);
-  assert.equal(pluginMarketCards().some((card) => card.id === SHELF_PLUGIN_ID), false, "nobody adds a platform part");
+  assert.equal(pluginMarketCards(pagePluginDirectory()).some((card) => card.id === SHELF_PLUGIN_ID), false, "nobody adds a platform part");
 });
 
 test("OPEN-PLACE-01 a plugin opens where its declarations put it: the work area if it has a stage, else its side tab", async () => {
@@ -351,27 +356,29 @@ test("OPEN-PLACE-01 a plugin opens where its declarations put it: the work area 
     entry("nowhere", [], []),
   ]), { [testPluginUuid("notes-sidecar")]: `plugin:${testPluginUuid("notes-sidecar")}/pad` });
   // The shipped plugins: Shelf is the only one with nothing but a side view.
-  assert.deepEqual(sideOpenedPlugins(), { [SHELF_PLUGIN_ID]: `plugin:${SHELF_PLUGIN_ID}/side` });
+  assert.deepEqual(sideOpenedPlugins([...PAGE_REGISTRATIONS, ...HOST_FRAMED_SURFACES]), { [SHELF_PLUGIN_ID]: `plugin:${SHELF_PLUGIN_ID}/side` });
 });
 
 test("OPEN-PLACE-01 RISK-04 a plugin installed at run time is placed by its Manifest as a built-in is: the page reads the places from the runtime directory", async () => {
-  const { CLIENT_SCRIPT, builtinPluginDirectory, clientPluginDirectory, sanitizePluginDirectory, sideOpenedItemPlugins, sideOpenedPlugins, sidePlaces } = await import("@molis-ai/molis-work-app-workbench");
-  const entry = (id: string, views: Array<{ view_id: string; slot: "side" | "stage"; opens_items?: boolean }>) => ({ plugin_id: testPluginUuid(`io.example.${id}`), name: id,
+  const { CLIENT_SCRIPT, clientPluginDirectory, sanitizePluginDirectory, sideOpenedItemPlugins, sideOpenedPlugins, sidePlaces } = await import("@molis-ai/molis-work-app-workbench");
+  const entry = (id: string, views: Array<{ view_id: string; slot: "side" | "stage" | "navigator"; opens_items?: boolean }>) => ({ plugin_id: testPluginUuid(`io.example.${id}`), name: id,
     ui: { views: views.map(view => ({ ...view, title: id })) } });
   const installed = sanitizePluginDirectory([
     entry("sidecar", [{ view_id: "pad", slot: "side" }]),
     entry("tracker", [{ view_id: "board", slot: "stage" }, { view_id: "one", slot: "side", opens_items: true }]),
     entry("plain", [{ view_id: "board", slot: "stage" }, { view_id: "aside", slot: "side" }]),
+    entry("listed", [{ view_id: "directory", slot: "navigator" }, { view_id: "aside", slot: "side" }]),
   ]);
   const [sidecar, tracker, plain, listed] = installed.map(entry => entry.plugin_id);
-  const places = sidePlaces([...builtinPluginDirectory(), ...installed]);
+  assert.equal(listed, testPluginUuid("io.example.listed"));
+  const places = sidePlaces([...pagePluginDirectory(), ...installed]);
   // Only a side view: opening the plugin lands in it. A stage too: the work area, and an item first in the `opens_items` view.
   assert.equal(places.side[sidecar!], `plugin:${sidecar}/pad`);
   assert.equal([tracker, plain, listed].some(id => Object.hasOwn(places.side, id!)), false, "a stage or a navigator view is a work-area place");
   assert.equal(places.items[tracker!], `plugin:${tracker}/one`);
   assert.equal(Object.hasOwn(places.items, plain!), false);
   // The built-ins are placed as before.
-  assert.deepEqual(sidePlaces(builtinPluginDirectory()), { side: sideOpenedPlugins(), items: sideOpenedItemPlugins() });
+  assert.deepEqual(sidePlaces(pagePluginDirectory()), { side: sideOpenedPlugins([...PAGE_REGISTRATIONS, ...HOST_FRAMED_SURFACES]), items: sideOpenedItemPlugins([...PAGE_REGISTRATIONS, ...HOST_FRAMED_SURFACES]) });
   // The page's directory data carries them; the tab workspace keeps no map of its own, so a plugin added in place is placed too.
   const client = clientPluginDirectory(installed, [], places);
   assert.deepEqual(client.filter(row => row.side || row.side_item).map(({ id, side, side_item }) => ({ id, side, side_item })),
@@ -389,7 +396,7 @@ test("OPEN-PLACE-01 RISK-04 a plugin installed at run time is placed by its Mani
 });
 
 test("RAC-84 PG-060 a plugin's tab opens one object when a Manifest view of it accepts objects, and is named by its views", async () => {
-  const { builtinPluginDirectory, clientPluginDirectory, pluginTabTitles } = await import("@molis-ai/molis-work-app-workbench");
+  const { clientPluginDirectory, pluginTabTitles } = await import("@molis-ai/molis-work-app-workbench");
   // What the page's scripts read is the directory's `accepts_objects` per plugin; the same projection serves a plugin installed at run time.
   const objectTabs = (directory: Parameters<typeof clientPluginDirectory>[0]) => clientPluginDirectory(directory).filter(entry => entry.accepts_objects).map(entry => entry.id);
   const entry = (id: string, views: Array<{ accepts_objects?: boolean }>) => ({ plugin_id: id, name: id,
@@ -397,22 +404,20 @@ test("RAC-84 PG-060 a plugin's tab opens one object when a Manifest view of it a
   assert.deepEqual(objectTabs([entry("notes", [{}, { accepts_objects: true }]), entry("plain", [{}]), entry("bare", [])]), ["artifacts", "sessions", "notes"]);
   // The shipped plugins: search, placement and side files open these as an object's tab (Artifacts and Sessions are the platform's own).
   // Git and Diff take no object by id (no `molis-work:select-item`, no row to click), so they declare none.
-  assert.deepEqual(new Set(objectTabs(builtinPluginDirectory())), new Set(["artifacts", "sessions", ...["goals", "inbox", "feed", "pages", "lingguang", "workflows", "coding", "risk", "work-brief", "todo", "issues"].map(builtinPluginUuid)]));
+  assert.deepEqual(new Set(objectTabs(pagePluginDirectory())), new Set(["artifacts", "sessions", ...["goals", "inbox", "feed", "pages", "lingguang", "workflows", "coding", "risk", "work-brief", "todo", "issues"].map(builtinPluginUuid)]));
   // The workbench writes no plugin's tab title: each is its navigator or island view's, in the page's language.
-  const { installHostUiText, runWithLocale } = await import("@molis-ai/molis-work-app-local-host");
-  installHostUiText();
-  const zh = runWithLocale("zh", () => pluginTabTitles()), en = runWithLocale("en", () => pluginTabTitles());
+  const zh = runWithLocale("zh", () => pluginTabTitles(pagePluginDirectory())), en = runWithLocale("en", () => pluginTabTitles(pagePluginDirectory()));
   assert.deepEqual([zh[builtinPluginUuid("feed")], zh[builtinPluginUuid("lingguang")], zh[builtinPluginUuid("ppt")], zh[builtinPluginUuid("workflows")]], ["Feed", "灵光", "PPT", "工作流程"]);
   assert.deepEqual([en[builtinPluginUuid("lingguang")], en[builtinPluginUuid("workflows")]], ["Lingguang", "Workflows"]);
 });
 
 test("PG-060 RAC-606 the side panel's 打开 opens an object-tab plugin's item as its own tab, a plugin without object tabs at its record", async () => {
-  const { CLIENT_SCRIPT, builtinPluginDirectory, clientPluginDirectory } = await import("@molis-ai/molis-work-app-workbench");
+  const { CLIENT_SCRIPT, clientPluginDirectory } = await import("@molis-ai/molis-work-app-workbench");
   // The side panel's file tab decides exactly as search does (specs/archive/side-panel P3): the initialization program reads the
   // object-tab list once from the page's plugin directory, so all three look at one list: Artifacts and every plugin declaring
   // accepts_objects. The script keeps no list by plugin.
   const { objectTabs: readObjectTabs, fileOpener } = browserModule("shell/initialization", { TextEncoder, TextDecoder });
-  const directory = clientPluginDirectory(builtinPluginDirectory());
+  const directory = clientPluginDirectory(pagePluginDirectory());
   let reads = 0;
   const objectTabs = readObjectTabs({ querySelector(selector: string) {
     assert.equal(selector, "script[data-plugin-directory]");
@@ -450,5 +455,5 @@ test("RISK-04 an item open lands in a plugin's opens_items side view; plugins wi
     entry("plain", ["workbench.main", "workbench.side"], [{ view_id: "side", slot: "side" }]),
     entry("side-only", ["workbench.side"], [{ view_id: "pad", slot: "side", opens_items: true }]),
   ]), { [testPluginUuid("risk")]: `plugin:${testPluginUuid("risk")}/detail` }, "a side-only plugin already opens everything in its side tab (sideOpenedPlugins)");
-  assert.deepEqual(sideOpenedItemPlugins(), { [builtinPluginUuid("risk")]: `plugin:${builtinPluginUuid("risk")}/record` }, "the shipped Risk plugin opens one risk in its side view first");
+  assert.deepEqual(sideOpenedItemPlugins([...PAGE_REGISTRATIONS, ...HOST_FRAMED_SURFACES]), { [builtinPluginUuid("risk")]: `plugin:${builtinPluginUuid("risk")}/record` }, "the shipped Risk plugin opens one risk in its side view first");
 });

@@ -280,7 +280,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   const afterClear = await call<{ focus: unknown }>("resume.summary", {});
   assert.equal(afterClear.focus, null, "notes.clear atomically emptied sample notes under trusted decision");
 
-  // P1-1: dynamic Workbench settings discovery exposes the sample plugin without hardcoding BUILTIN_PLUGIN_CATALOG,
+  // P1-1: dynamic Workbench settings discovery exposes the sample plugin without hardcoding PAGE_REGISTRATIONS,
   // and the person can write its setting and redeem its trusted decision via Workbench HTTP (PEQ-05).
   const appearancePage = await fetch(`${home.origin}/settings/appearance?project=${encodeURIComponent(project.project_id)}`);
   assert.equal(appearancePage.status, 200);
@@ -715,15 +715,26 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
     await page.click("[data-work-overview] " + event);
     await page.wait("document.querySelector('[data-assistant-panel]')?.checkVisibility()");
     await page.wait("document.querySelector('[data-info-tab=info]')?.getAttribute('aria-selected') === 'true'");
-    const menuButton = "[data-assistant-event-card] [data-event-receive-more]";
+    // The information tab opens before the owner paints the Feed object. That paint can replace the result buttons.
+    const card = `[data-assistant-event-card] [data-event-card="feed_item:${feedItem.item_id}"]`;
+    await page.wait(`document.querySelector('${card} [data-card-body]')?.textContent.includes(${JSON.stringify(sendTitle)})`);
+    const menuButton = card + " [data-event-receive-more]";
     await page.click(menuButton);
-    const receiver = '[data-assistant-event-card] [data-event-receive-menu] [data-event-receive="' + station.station + '"]';
+    const receiver = card + ' [data-event-receive-menu] [data-event-receive="' + station.station + '"]';
     await page.wait("document.querySelector(" + JSON.stringify(receiver) + ")?.textContent.includes('Card collection')");
-    await page.click(receiver);
+    await page.command("Network.enable");
+    const [receipt] = await Promise.all([
+      browser.event("Network.responseReceived", ({ response }, session) =>
+        session === page.sessionId && (response as { url: string }).url === home.origin + receive),
+      page.click(receiver),
+    ]);
+    assert.equal((receipt.response as { status: number }).status, 200, "the selected station accepted the placement");
     await page.wait("document.querySelector(" + JSON.stringify(menuButton) + ")?.textContent.includes('Card collection')");
     const search = byId("cards.search");
     const directory = await projectClient.invoke(person, { capability_id: search.capability_id, provider_id: search.provider.provider_id }, { cursor: null, limit: 40 }) as { entries: Array<{ title: string; subject: { id: string } }> };
-    const delivered = directory.entries.find(item => item.title === sendTitle);
+    const matches = directory.entries.filter(item => item.title === sendTitle);
+    assert.equal(matches.length, 1, "one click delivers one card");
+    const delivered = matches[0];
     assert.ok(delivered);
     const reader = byId("cards.read");
     const persisted = await projectClient.invoke(person, { capability_id: reader.capability_id, provider_id: reader.provider.provider_id }, { subject_id: delivered.subject.id }) as { content: string };

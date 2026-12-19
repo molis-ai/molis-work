@@ -24,7 +24,7 @@ import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { MemoryPluginConsentLedger, parsePluginPackage, PluginRuntime, pluginManifestDigest, pluginPackageDigest, SqlitePluginRuntimeRepository, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { createHostPermissions, recordInstallConsent, recordProjectEnabledConsentAtHome, DEMO_PROJECT_ID, HOST_PLUGIN_IDS, PREINSTALLED_PACKAGES, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, molisWorkHostProjectReference,
+import { createHostPermissions, ensurePreinstalled, recordInstallConsent, recordProjectEnabledConsentAtHome, DEMO_PROJECT_ID, HOST_PLUGIN_IDS, PREINSTALLED_PACKAGES, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, molisWorkHostProjectReference,
   pluginConsentProvider, pluginInstallActions, pluginInstallProvider, runLocalPluginDevelopment, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -303,21 +303,31 @@ test("A3 S-84 a replacement installation receives only its own confirmed subset 
   assert.deepEqual(await enable("second-project"), [[capability.service("vcs:run"), "allow"]]);
 });
 
-test("A3 S-84 enabling before the Home is reconciled uses the release's permissions and leaves the old installation untouched", async t => {
+test("A3 S-84 enabling before the Home is reconciled grants nothing, then only the current installation's permissions", async t => {
   const home = await mkdtemp(join(tmpdir(), "a3-previous-build-"));
   const { db } = openHomePluginStore(home), records = new SqlitePluginRuntimeRepository(db);
   const permissions = createHostPermissions(home, { partition: () => [], home: () => undefined });
   t.after(async () => { permissions.close(); db.close(); await rm(home, { recursive: true, force: true }); });
   const retired = "terminal:run", current = PROMPT_COMMANDS_READ_PERMISSION;
   const previous = { ...codingManifest, permissions: [{ permission: retired, reason: "Run a program" }] };
-  const old = { ...installRecord(previous), manifest_digest: pluginManifestDigest(previous), grants: [retired] };
+  const old = { ...installRecord(previous), package_source: "release" as const, package_digest: "a".repeat(64),
+    manifest_digest: pluginManifestDigest(previous), grants: [retired] };
   records.save(old, previous);
-  await recordProjectEnabledConsentAtHome(home, who.project_id, [codingManifest.plugin_uuid]);
-  const rows = permissions.service.listGrantsSync({ scopeKey: permissionScopeKey({ kind: "partition", partitionId: who.project_id }),
+  const allowed = () => permissions.service.listGrantsSync({ scopeKey: permissionScopeKey({ kind: "partition", partitionId: who.project_id }),
     subjectKey: pluginSubjectKey(codingManifest.plugin_uuid), effect: "allow" });
-  assert.ok(rows.some(row => row.capability === capability.service(current)));
-  assert.equal(rows.some(row => row.capability === capability.service(retired)), codingManifest.permissions.some(item => item.permission === retired));
+  await recordProjectEnabledConsentAtHome(home, who.project_id, [codingManifest.plugin_uuid]);
+  assert.deepEqual(allowed(), [], "neither an obsolete record nor the release list can authorize an action");
   assert.deepEqual(records.get(old.install_id), old);
+  ensurePreinstalled({ key: db, db, home });
+  const installed = records.get(old.install_id)!;
+  assert.ok(PREINSTALLED_PACKAGES.matches(installed.plugin_id, installed.package_digest!, installed.manifest_digest));
+  assert.deepEqual(allowed(), [], "reconciling the package grants nothing to this project");
+  await recordProjectEnabledConsentAtHome(home, who.project_id, [codingManifest.plugin_uuid]);
+  const rows = allowed();
+  assert.ok(rows.some(row => row.capability === capability.service(current)));
+  assert.equal(rows.some(row => row.capability === capability.service(retired)), false);
+  assert.ok(rows.every(row => installed.grants.some(permission => row.capability === capability.service(permission))));
+  assert.deepEqual(records.get(old.install_id), installed);
 });
 
 test("G9 S-84 an unknown top-level Manifest field refuses install before any writes", async t => {

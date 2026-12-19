@@ -1,5 +1,6 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
-import { BUILTIN_PLUGIN_CATALOG, renderStagePage } from "@molis-ai/molis-work-app-workbench";
+import { renderStagePage } from "@molis-ai/molis-work-app-workbench";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { readFileSync } from "node:fs";
@@ -95,8 +96,8 @@ function emptyView(): MolisWorkWebView {
 test("灵光由项目按分区启用（第 107 批做法 A），岛上叫灵光、图标用 idea", () => {
   assert.equal(BUILTIN_PLUGIN_IDS.includes(builtinPluginUuid("lingguang")), true);
   const enabled = [builtinPluginUuid("goals"), lingguangManifest.plugin_uuid, "files"] as const;
-  assert.equal(railEntries([...enabled]).some((item) => item.id === lingguangManifest.plugin_uuid), false);
-  const entry = islandEntries([...enabled]).find((item) => item.id === lingguangManifest.plugin_uuid);
+  assert.equal(railEntries([...enabled], pagePluginDirectory()).some((item) => item.id === lingguangManifest.plugin_uuid), false);
+  const entry = islandEntries([...enabled], pagePluginDirectory()).find((item) => item.id === lingguangManifest.plugin_uuid);
   assert.equal(entry?.label, "灵光");
   assert.equal(entry?.glyph, "idea");
   const market = pluginMarketCards(pagePluginDirectory()).find((card) => card.surface === LINGGUANG_PLUGIN_ID);
@@ -107,9 +108,9 @@ test("灵光由项目按分区启用（第 107 批做法 A），岛上叫灵光�
 });
 
 test("PRR-12 the Manifest fallback only renders stages no host path already rendered, and only for shown plugins", () => {
-  const pack = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === LINGGUANG_PLUGIN_ID)!;
+  const pack = PAGE_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === LINGGUANG_PLUGIN_ID)!;
   const contribution = pack.workbench.contributions.find(item => item.descriptor.contribution_id === LINGGUANG_UI_CONTRIBUTION_ID)!;
-  const stage = renderStagePage(lingguangManifest, contribution, { hasClient: true, producer: "live-spark" });
+  const stage = renderStagePage(lingguangManifest, contribution, { projection: "/projects/fixture/plugins/selected?frame=workbench", producer: "live-spark" });
   const view = {
     ...emptyView(),
     enabled_plugins: ["goals", "lingguang", "issues"].map(builtinPluginUuid),

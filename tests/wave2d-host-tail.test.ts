@@ -46,6 +46,7 @@ import { revokeCachedTeamIm } from "../apps/local-host/dist/cloud-im-client.js";
 import { pendingImDrafts } from "../apps/local-host/dist/team-recovery-drafts.js";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-initialization.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { installTestRelease } from "./fixtures/plugin-installations.js";
 import { createVercelPlugin } from "../plugins/official-integrations/catalog/dist/plugin.js";
 import { catalogIntegrationManifest } from "../plugins/official-integrations/catalog/dist/index.js";
 import { CATALOG_SERVICE_REQUEST_PROFILES } from "../plugins/official-integrations/catalog/dist/request-profiles.js";
@@ -356,8 +357,12 @@ test("P2 external plugin localePacks work in inactive/home directories and dynam
   });
 
   const pluginUuid = "7a1f3b4c-8d2e-4f10-9a3b-123456789abc";
+  installTestRelease(home);
   const hooks = projectDeletedHooksFor(home);
   assert.equal(hooks.owners().some(owner => owner.id === pluginUuid), false, "before install, plugin is not a deletion owner");
+  const unknown = runWithLocale("zh", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: pluginUuid },
+    reason: "unreadable", diagnostic_id: "diag-missing" }, null, "/", home));
+  assert.equal(unknown.title, "插件", "a missing installation has no name to show");
 
   const manifest: PluginManifest = {
     plugin_uuid: pluginUuid,
@@ -430,7 +435,7 @@ test("P2 external plugin localePacks work in inactive/home directories and dynam
   const zhPageDir = runWithLocale("zh", () => pagePluginDirectory(home).find(entry => entry.plugin_id === pluginUuid));
   assert.equal(zhPageDir?.name, "外部笔记中文名");
 
-  // ownerUnavailableCard localizes both external installed plugins and built-in plugins via the active UI locale.
+  // Both names now come from installed packages in the current UI language.
   const extUnavailableZh = runWithLocale("zh", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: pluginUuid }, reason: "unreadable", diagnostic_id: "diag-ext" }, null, "/", home));
   const extUnavailableEn = runWithLocale("en", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: pluginUuid }, reason: "unreadable", diagnostic_id: "diag-ext" }, null, "/", home));
   assert.equal(extUnavailableZh.title, "外部笔记中文名");

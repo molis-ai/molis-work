@@ -88,6 +88,8 @@ interface Running<Handle> {
   readonly ready: Promise<Handle>;
   /** The started instance, once `ready` settled with it. */
   handle?: Handle;
+  /** Retained solely so the next stop can finish. This activation cannot be leased again. */
+  stopFailed?: true;
   leases: number;
   /** Callers currently awaiting `ready`: `sweep()` never treats an instance with pending waiters as idle. */
   pending: number;
@@ -134,6 +136,11 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
         const stopping = this.stopping.get(key);
         if (stopping) await stopping.done.catch(() => {});
         if (read.stale || this.closed) continue;
+        if (this.hasUnfinishedStop(pluginId, partitionId)) {
+          await this.stopPlugin(pluginId, partitionId);
+          // The stop awaited plugin code. Re-read the installation and membership before starting its replacement.
+          continue;
+        }
         return this.lease(key, () => partitionPluginScope(this.options.home, partitionId, pluginId, record.install_id), reason);
       }
       throw new ActionError("actions.plugin_unavailable", "Partition plugin instance stopped", { text_key: "common.error.plugin-unavailable" });
@@ -164,7 +171,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
       }
       const existing = this.running.get(key);
       if (existing) {
-        if (existing.scope.install_id !== installId) {
+        if (existing.stopFailed || existing.scope.install_id !== installId) {
           await this.stopPlugin(pluginId, partitionId);
           if (attempt + 1 >= MEMBERSHIP_READS) throw new ActionError("actions.plugin_unavailable", "Partition plugin instance stopped", { text_key: "common.error.plugin-unavailable" });
           continue;
@@ -280,6 +287,10 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
     return this.running.get(keyOf(pluginId, partitionId))?.handle;
   }
 
+  hasUnfinishedStop(pluginId: string, partitionId: string): boolean {
+    return this.running.get(keyOf(pluginId, partitionId))?.stopFailed === true;
+  }
+
   /** Whether an instance of this plugin in this partition is running or currently starting; never starts one. */
   hasActiveOrStarting(pluginId: string, partitionId: string): boolean {
     return this.running.has(keyOf(pluginId, partitionId));
@@ -357,7 +368,10 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
           error => {
             if (this.stopping.get(entry.key) === tracked) this.stopping.delete(entry.key);
             // A failed disable still owns resources until the next reconcile or partition release.
-            if (tracked.restoreOnFailure && !this.closed && !this.running.has(entry.key)) this.running.set(entry.key, entry);
+            if (tracked.restoreOnFailure && !this.closed && !this.running.has(entry.key)) {
+              entry.stopFailed = true;
+              this.running.set(entry.key, entry);
+            }
             throw error;
           },
         ),

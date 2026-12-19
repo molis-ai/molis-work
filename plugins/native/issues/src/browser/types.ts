@@ -13,14 +13,14 @@ export interface Scope extends UiClientScope {
 }
 
 /** The page the person was on, as the shell reports it: a report, never proof of what was on screen. */
-export interface PageReport { readonly url: string; readonly title: string }
+export interface PageReport { readonly url: string | null; readonly title: string | null }
 
 /** What the workbench hands the Issue page's client. */
 export type IssuesHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
   "root" | "route" | "pluginRoute" | "pluginId" | "drafts" | "confirmBox" | "readRefusal" | "onRefresh" | "showToast" | "returns"> & {
   mountPluginClient(root: HTMLElement): Scope | null;
   status?(state: string): void;
-  page?(): PageReport | null | undefined;
+  page?(): unknown;
 };
 
 export type CaptureState = "organizing" | "attention";

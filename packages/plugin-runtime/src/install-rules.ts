@@ -139,12 +139,19 @@ export function holdsInstalledEdition(current: PluginInstanceRecord | null, expe
     && current.manifest_digest === expected.manifest_digest;
 }
 
+/** Neither a different package nor a reinstall inherits work owed by the previous preinstallation. */
+export function withoutPendingConsents(record: PluginInstanceRecord): PluginInstanceRecord {
+  if (!record.pending_preinstall_consents) return record;
+  const { pending_preinstall_consents: _pending, ...settled } = record;
+  return settled;
+}
+
 /** The record a confirmed replacement saves: the same installation, now running `target`. */
 export function replacementRecord(stopped: PluginInstanceRecord, target: PluginManifest, options: {
   deployment: PluginDeployment; entrypoint: string; grants: string[]; disabled: boolean; at: string;
 }): PluginInstanceRecord {
   return {
-    ...stopped, publisher_id: target.publisher?.publisher_id ?? "", manifest_digest: pluginManifestDigest(target), deployment: options.deployment, selected_entrypoint: options.entrypoint, grants: options.grants,
+    ...withoutPendingConsents(stopped), publisher_id: target.publisher?.publisher_id ?? "", manifest_digest: pluginManifestDigest(target), deployment: options.deployment, selected_entrypoint: options.entrypoint, grants: options.grants,
     state: options.disabled ? "disabled" : "installed", recovery_count: 0, last_error_code: null, updated_at: options.at, uninstalled_at: null,
   };
 }
@@ -164,7 +171,7 @@ export function normalizeGrants(manifest: PluginManifest, requested: string[]): 
  * deployment cannot change.
  */
 export function preinstalledReplacement(current: PluginInstanceRecord, manifest: PluginManifest, packageDigest: string, entrypoint: string, at: string): PluginInstanceRecord {
-  return { ...current, publisher_id: manifest.publisher?.publisher_id ?? "", package_digest: packageDigest, manifest_digest: pluginManifestDigest(manifest),
+  return { ...withoutPendingConsents(current), publisher_id: manifest.publisher?.publisher_id ?? "", package_digest: packageDigest, manifest_digest: pluginManifestDigest(manifest),
     selected_entrypoint: entrypoint, grants: installationGrants(manifest), updated_at: at, package_source: "release" };
 }
 

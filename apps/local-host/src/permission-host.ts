@@ -1,3 +1,4 @@
+import { isPreinstalledRecord } from "./preinstalled-packages.js";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { ActionError, isIrreversible, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -709,7 +710,7 @@ export function recordBuildMemberPermissions(service: LocalPermissionService, pr
   const scope = consentScope(projectId);
   const ops = pluginIds.flatMap(pluginId => {
     const member = directory.get(pluginId);
-    if (!member?.preinstalled || !member.confirmedGrants) return [];
+    if (!member?.record || !isPreinstalledRecord(member.record) || !member.confirmedGrants) return [];
     return confirmedConsent({ plugin_uuid: member.plugin_id }, member.confirmedGrants, scope, scope, () => reachable(pluginId));
   });
   service.applySync({ principal: { kind: "human", entry: "workbench" }, project_id: projectId }, ops);

@@ -15,7 +15,6 @@ import { rescheduleEnabledConversationTasks } from "./wakeup.js";
 import type { ScheduleWakeupReply } from "@molis-ai/molis-work-contracts/services/scheduler";
 
 export function createSchedulePlugin(): PluginDefinition {
-  let problem: string | null = null;
   let activeRuntime: ScheduleRuntime | undefined;
   return {
     manifest: scheduleManifest,
@@ -30,7 +29,7 @@ export function createSchedulePlugin(): PluginDefinition {
       const runtime = scheduleRuntimeDatabase(services.database, services.notifications, { due: services.due });
       activeRuntime = runtime;
       runtime.syncDue();
-      services.background.keep(SCHEDULE_RECONCILE_JOB, control => reconcileSchedule(runtime, services.installations!, control, value => { problem = value; },
+      services.background.keep(SCHEDULE_RECONCILE_JOB, control => reconcileSchedule(runtime, services.installations!, control,
         () => services.ui.invalidate({ topics: ["self", "search", "overview"] })));
       const wakeups = new Map(Object.values(scheduleWakeupActions).map(item => [item.capability_id, item]));
       return {
@@ -143,6 +142,5 @@ export function createSchedulePlugin(): PluginDefinition {
       activeRuntime?.schedule.abortAll(new DOMException("Schedule stopped", "AbortError"));
       activeRuntime = undefined;
     },
-    async health() { return problem ? { ok: false, message: problem } : { ok: true, message: "定时任务已接通" }; },
   };
 }

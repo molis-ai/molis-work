@@ -43,13 +43,17 @@ export function observePluginFrames(server: Server) {
   const observers = new Map<string, string>();
   const handlers = server.listeners("request"); server.removeAllListeners("request");
   server.on("request", (request, response) => {
-    // Wrap only the requested module in this test server. The frame imports the real client at the same path,
-    // and the observation sees the exact host passed to that client before it subscribes or reads a draft.
-    const path = request.url ?? "";
-    const observer = observers.get(path);
+    // Wrap only the requested module in this test server. The frame imports the real client at the same address (with `original`),
+    // and the observation sees the exact host passed to that client before it subscribes or reads a draft. A plugin's page code is
+    // its package's `client.mjs` at the keyed address its page names (129-6 ④a); a platform surface's is its bundle.
+    const url = new URL(request.url ?? "/", "http://observed");
+    const plugin = /^(?:\/projects\/[^/]+)?\/plugins\/([^/]+)\/client\.mjs$/u.exec(url.pathname)?.[1]
+      ?? /^\/assets\/molis-work-plugins\/([^/]+)\.js$/u.exec(url.pathname)?.[1];
+    const observer = plugin !== undefined && !url.searchParams.has("original") ? observers.get(decodeURIComponent(plugin)) : undefined;
     if (observer && request.method === "GET") {
+      url.searchParams.set("original", "");
       response.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "null" });
-      response.end(`import mount from ${JSON.stringify(path + "?original")};
+      response.end(`import mount from ${JSON.stringify(url.pathname + url.search)};
         export default function (host) { ${observer} }`);
     } else if (source && request.method === "GET" && request.url === "/assets/molis-work-plugin-frame.js") {
       response.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" });
@@ -60,7 +64,7 @@ export function observePluginFrames(server: Server) {
     setFrameInitScript(value: string) { source = value; },
     observePageClient(plugin: string, body: string, when: "before" | "mounted" = "before") {
       const script = when === "mounted" ? `const page = mount(host);\n${body}\nreturn page;` : body + "\nreturn mount(host);";
-      observers.set("/assets/molis-work-plugins/" + encodeURIComponent(plugin) + ".js", script);
+      observers.set(plugin, script);
     },
   };
 }

@@ -1,3 +1,4 @@
+import { releasePage } from "./fixtures/release-pages.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { compactClientScript } from "../scripts/client-literals.mjs";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
@@ -5,7 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { registration, workbench } from "@molis-ai/molis-work-plugin-goals/registration";
-import { workbenchClientSource, pluginOnDemandStylesheet,
+import { workbenchClientSource,
   renderMolisWorkCapabilitiesClientScript } from "@molis-ai/molis-work-app-workbench";
 import { renderMolisWorkArrivalStylesheet, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchClientScript, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 
@@ -16,17 +17,22 @@ const count = (text: string, part: string) => text.split(part).length - 1;
 
 test("RAC-2090 PEQ-08 Goals' page rules are served on demand from its registration, not embedded into shared shell sheets", () => {
   const sheet = renderMolisWorkWorkbenchStylesheet(), rules = goals.stylesheet!;
-  const own = pluginOnDemandStylesheet(builtinPluginUuid("goals")) ?? "";
+  const own = releasePage(builtinPluginUuid("goals")).style;
+  assert.ok(own, "the Goals package ships client.css");
+  // The package build compacts whitespace. Keep descendant combinators and both :is() branches significant.
+  const filters = /\.goal-event-document\s+\.filters\s*\{/u;
+  const workspace = /\.goal-node-workspace\s+:is\(\.goal-event-document,\s*\.trash-goal-document\)\s*\{/u;
   assert.equal(Object.hasOwn(goals, "stylesheetLayer"), false, "PEQ-08: Goals has no beneath-shell special layer");
   assert.equal(Object.hasOwn(goals, "stylesheetPrefixes"), false, "113-B1: Goals has no compile-time stylesheetPrefixes hook");
   assert.deepEqual(registration.manifest.ui.record_row, { selector: "[data-tree-item][data-goal-id]", id_dataset: "goalId" });
   assert.deepEqual(registration.manifest.ui.style_features, ["artifact-embed", "document-dialogs", "focus-sections", "tree-document"]);
-  assert.equal(count(sheet, ".goal-node-workspace :is(.goal-event-document, .trash-goal-document) {"), 0, "Goals' own rules are not bundled into shared workbench.css");
-  assert.ok(own.includes(".goal-event-document .filters") && own.includes(".goal-node-workspace :is(.goal-event-document, .trash-goal-document) {"),
-    "Goals' own rules are served on demand through the shared plugin channel");
-  // The open Goal's page restyles the Goal document inside Goals' own sheet (91B-2), so its rules come after the Goal document rules.
-  assert.ok(own.indexOf(".goal-event-document .filters") < own.indexOf(".goal-node-workspace :is(.goal-event-document, .trash-goal-document) {"));
-  assert.ok(rules.includes(".goal-node-workspace :is(.goal-event-document, .trash-goal-document) {"));
+  assert.doesNotMatch(sheet, workspace, "Goals' own rules are not bundled into shared workbench.css");
+  // The open Goal restyles the Goal document (91B-2). Its overrides must follow the document rules in both versions.
+  for (const css of [rules, own]) {
+    assert.match(css, filters);
+    assert.match(css, workspace);
+    assert.ok(css.search(filters) < css.search(workspace), "the document's rules precede the workspace overrides");
+  }
   for (const other of [renderMolisWorkSettingsStylesheet(), renderMolisWorkArrivalStylesheet()]) {
     assert.doesNotMatch(other, /\.goal-event-document \.filters\b/u, "the settings and arrival pages draw no Goal document");
   }

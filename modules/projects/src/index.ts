@@ -1,5 +1,5 @@
 import { ProjectRecycle } from "./recycle.js";
-import {wasProjectPluginRemoved} from "./plugin-removal.js";
+import { projectPluginRemovals } from "./plugin-removal.js";
 import { randomUUID } from "node:crypto";
 import { dirname as dirnameOf } from "node:path";
 import { projectDirectoryErrors } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -118,7 +118,10 @@ export class ProjectsModule implements ProjectsApplicationApi {
     this.deletionSteps = new ProjectDeletionSteps(options.db, now);
     const withSteps = (receipt: StoredProjectDeletion): ProjectDeletionRecord => ({ ...this.records.deletionRecord(receipt), owner_steps: this.deletionSteps.list(receipt.deletion_id) });
     this.query = {
-      wasProjectPluginRemoved:(projectId,pluginId)=>{this.records.get(projectId);return wasProjectPluginRemoved(options.db,projectId,pluginId);},
+      projectPluginRemovals: projectId => {
+        this.records.get(projectId);
+        return projectPluginRemovals(options.db, projectId);
+      },
       storedProjectPluginMembership: projectId => {
         this.records.get(projectId);
         return { plugins: repository.projects.listProjectPlugins(projectId) };

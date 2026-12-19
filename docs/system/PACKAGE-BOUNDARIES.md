@@ -201,7 +201,7 @@ Linux 先构建一次，各作业共用同一次构建的产物。`113-2`（决�
 - 对外只走动作，不再新增 typed 能力定义或注册口（N-12）。
 - `APP_IMPORT_ALLOWLIST`、`PLUGIN_MODULE_IMPORT_ALLOWLIST` 只删不加；名单里用不到的边仍由 `pnpm boundary:check` 的 `layer-exception-unused` 拒绝。
 - 插件包用 `manifest.plugin_uuid` 声明身份。宿主与工作台从声明读取页面和资源的键，不从包名、贡献名或源码目录推算。
-- 新的内置插件只经 Plugin Runtime 装配，包名不出现在它自己的包和生成的登记表之外（`tests/plugin-registry-generation.test.ts` 仍会核对）。
+- 每个插件都通过标准包进入发行物。外壳和宿主不能导入插件源码包，也不能各自维护一份插件清单（`tests/plugin-registry-generation.test.ts`）。
 - 内核核心不导入、不转出情境排序（情境排序走子入口 `@molis-ai/molis-work-kernel/contextual`）；情境排序只读 `contracts/platform/actions`、`contracts/services/contextual` 与 `node:crypto`，不做 I/O、不持有模块级可变状态，不点名插件或能力 id。其中导入方向按[决定 89](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-89)又回到 `pnpm boundary:check`（`scripts/check-package-boundaries.mjs` 的 `checkKernelContextualBoundary`，测试 `tests/kernel-contextual-boundary.test.mjs`）。
 
 旧根 `src/` 与 0.1.x 的根 SDK 都已退出产品实现，根包 `@molis-ai/molis-work` 只发布命令行入口，不导出代码。`pnpm boundary:check` 拒绝任何根目录 `src/`（不再有兼容白名单）；原 `pnpm health:check` 的巨大单元门禁（`scripts/gates/giant-units.mjs`）已随 `113-2` 退役，文件（800 行）、类（300 行 / 25 方法）与函数（150 行）的长度上限改为评审建议（见 [代码质量与防腐规范 §1](CODE-QUALITY-AND-ANTICORRUPTION.md#1-单一职责与反过度抽象)）。
@@ -226,14 +226,13 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 - 层：登记里的 `kind`，中文名由 `scripts/gates/package-inventory.mjs` 的 `LAYERS` 给出。包的职责、owner 和成熟度仍归 SSOT；不在这里另写一份可修改的包登记。
 - 源文件、行数：`<包>/src/` 下的 `.ts`、`.mts`，不含 `.d.ts`、测试、`dist`、`fixtures`；行数按换行切开的段数计算。最大文件路径相对 `src/`。与 `scripts/gates/giant-units.mjs` 共用同一源码计数口径（巨大单元门禁已随 `113-2` 退役，长度改为评审建议，见 [代码质量与防腐规范 §1](CODE-QUALITY-AND-ANTICORRUPTION.md#1-单一职责与反过度抽象)）。
 - 公开入口：`package.json` 的 `exports` 条数。依赖内部包：`dependencies` 里的 workspace 包个数。被依赖：反方向的个数。
-- 状态：从 `apps/desktop` 出发沿包内 `.ts`/`.mts` 的 import 判断可达性，包含启动器和类型导入，不含测试、声明文件、夹具或模板字符串里的生成代码。非内置插件可达时为「在用」；内置插件可达时再按下表区分。
+- 状态按产品入口判断可达性。入口包括 `apps/desktop` 和打包器收录的工作区插件，沿包内 TypeScript 导入计算，包括启动器和类型导入，排除测试、声明文件、夹具和生成代码。
 
 | 状态 | 代码里的判定 |
 | --- | --- |
-| 在用 | 从产品入口 `apps/desktop` 可达，且不是内置插件 |
-| Runtime | 可达的内置插件，其登记声明工厂（`create`、`package_name`、`factory_export`；预装插件可在 Manifest 中声明 `runtime: { scope: "home" }`，外部包安装到个人空间须经本人确认，见 S-80），或项目监督器 `apps/local-host/src/project-plugins.ts` 包含其包名 |
-| 构建期 | 可达的内置插件，没有上述 Runtime 声明且项目监督器没有其包名；旧路径冻结名单在 `tests/builtin-plugin-assembly-gate.test.ts`，只许减少 |
-| 非产品 | 从产品入口不可达；有自己的启动器或仅被测试导入不等于从产品入口可达 |
+| 在用 | 从产品入口可达的非插件包 |
+| Runtime | 工作区插件各自在包内提供构建声明，发行时打成供 Plugin Runtime 使用的标准包。Manifest 可以声明 Home 作用域，外部包安装到个人空间仍须本人确认，见 S-80 |
+| 非产品 | 没有产品入口通过导入到达该包 |
 
 **计划深度**按风险定。四个量各给分：源文件行数 ≥ 9,000 记 2 分、≥ 3,000 记 1 分；2026-09-08（Cutover）以来碰过这个包的非合并提交数 ≥ 100 记 2 分、≥ 40 记 1 分；被依赖数 ≥ 17 记 2 分、≥ 4 记 1 分；按 `package-inventory.mjs --table` 对当前源码量出的超大单元数（仅用于建议计划深度，`113-2` 起不作门禁）≥ 10 记 2 分、≥ 4 记 1 分。总分 ≥ 4 为「深」。另有两个包放在授权脊梁上，也列「深」：`packages/kernel`（`ActionService`：可信身份、`beforeEffect`、撤销后不再写，见 `AGENTS.md` 硬约束）和 `packages/plugin-runtime`（安装、启停与授权生命周期；决定 70 已取消运行期签名）；每个能力调用和每次插件安装都经过它们，体量小，出错的代价最大。其余有 ≥ 1,000 行源码、或有超大单元、或被 ≥ 3 个包依赖的为「中」，再其余为「浅」。深度是人工计划，`--check` 只校验「深/中/浅」取值；跨过风险阈值不会自动改列或让检查失败，审查时再判定。
 
@@ -306,7 +305,7 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 | `plugins/native/todo` | 插件 | 58 | 6,749 | `organize.ts` 432 | 3 | 2 | 2 | Runtime | 中 | 待审 |
 | `plugins/native/work-brief` | 插件 | 28 | 2,526 | `briefs.ts` 300 | 2 | 2 | 2 | Runtime | 中 | 已审 |
 | `plugins/native/workflows` | 插件 | 50 | 5,423 | `model.ts` 438 | 2 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/official-integrations/catalog` | 插件 | 59 | 7,983 | `catalog.ts` 1,012 | 4 | 2 | 1 | 非产品 | 中 | 已审 |
+| `plugins/official-integrations/catalog` | 插件 | 59 | 7,983 | `catalog.ts` 1,012 | 4 | 2 | 0 | Runtime | 中 | 已审 |
 | `tooling/design-board` | 工具 | 46 | 5,803 | `catalog.ts` 678 | 1 | 6 | 0 | 在用 | 中 | 已审 |
 | `tooling/plugin-cli` | 工具 | 9 | 745 | `cli.ts` 167 | 1 | 3 | 0 | 在用 | 浅 | 已审 |
 | `tooling/translation-check` | 工具 | 4 | 1,230 | `scan.ts` 754 | 1 | 2 | 1 | 在用 | 中 | 待审 |

@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 // Characterisation of the declaration rules a Manifest is held to (W3-03 PR-0). The rules moved out of the contracts
 // package into the plugin SDK and the two longest were split by declaration segment (B1, B2); what an author is told, word
@@ -6,7 +7,6 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 // dropped, reworded or reordered fails here, not somewhere downstream.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import {
   DUE_REMINDERS_INPUT_TYPE, FILE_ENTRIES_INPUT_TYPE, FRAGMENT_OFFERS_INPUT_TYPE, WORK_EVENTS_INPUT_TYPE, PLACEMENT_MOVE_INPUT_TYPE,
   SEARCH_ENTRIES_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, SUBJECT_REFERENCE_TYPE, WORKFLOW_CONTENT_SCHEMAS,
@@ -38,7 +38,7 @@ function scene(over: Part = {}): Part {
 // ---- (a) every bundled Manifest -------------------------------------------------------------------------------------
 
 test("every bundled Manifest parses and its action declarations raise no problem", () => {
-  const manifests = BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest);
+  const manifests = PAGE_REGISTRATIONS.map(entry => entry.manifest);
   const failures = manifests.flatMap(manifest => {
     const problems = inspectActionDeclarations(manifest.actions, manifest.action_scenes);
     return problems.length ? [`${manifest.plugin_uuid}: ${problems.join(SEPARATOR)}`] : [];
@@ -650,7 +650,7 @@ test("Manifest shape: a current Manifest with every optional block spelled out p
 
 
 test("every bundled Manifest passes the same contract a new plugin must meet, including declared action permissions", () => {
-  const failures = BUILTIN_PLUGIN_CATALOG.flatMap(entry => {
+  const failures = PAGE_REGISTRATIONS.flatMap(entry => {
     try {
       parsePluginManifest(entry.manifest);
       return [];

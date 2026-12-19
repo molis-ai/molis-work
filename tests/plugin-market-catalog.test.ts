@@ -1,3 +1,4 @@
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { runInNewContext } from "node:vm";
 import assert from "node:assert/strict";
@@ -5,7 +6,7 @@ import test from "node:test";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPickerExtend, renderPluginMarket } from "../apps/workbench/dist/immersive-shell.js";
 import { PLUGIN_MARKET_CATEGORIES, type PluginMarketCategory } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { builtinPluginDirectory, clientPluginDirectory, pluginMarketCards, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
+import { clientPluginDirectory, pluginMarketCards, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { renderMolisWorkWorkbenchClientScript } from "./workbench-renderer-fixture.js";
@@ -14,7 +15,7 @@ import { pageText } from "./fixtures/page-text.js";
 const PLUGIN_WORKBENCH_FACTORY_SCRIPT = browserExport("shell/plugin-workbench", "createPluginWorkbench");
 
 test("plugin market is a catalog directory, not a centered landing form", () => {
-  const html = renderPluginMarket({ readText: (value) => value, escapeHtml: String, icon });
+  const html = renderPluginMarket({ readText: (value) => value, escapeHtml: String, icon }, pagePluginDirectory());
   assert.match(html, /<h1>插件<\/h1>/);
   assert.doesNotMatch(html, /把需要的工作方式添加到项目|这里提供随 Molis Work/);
   assert.match(html, /class="plugin-market-search mw-input-group"/);
@@ -59,17 +60,17 @@ test("UPP-04 the market lists each plugin under the category it declares, in the
 });
 
 test("UPP-04 every built-in plugin the market lists declares its category", () => {
-  assert.deepEqual(pluginMarketCards().filter(card => !card.category).map(card => card.label), []);
+  assert.deepEqual(pluginMarketCards(pagePluginDirectory()).filter(card => !card.category).map(card => card.label), []);
 });
 
 test("RAC-1310 a market card says what it brings and what it takes, from the directory's companions", () => {
   const marked = (marks: Readonly<Record<string, { companions?: readonly string[] }>>) =>
-    builtinPluginDirectory().map(entry => ({ ...entry, ...marks[entry.plugin_id] }));
+    pagePluginDirectory().map(entry => ({ ...entry, ...marks[entry.plugin_id] }));
   const card = (html: string, id: string) => html.match(new RegExp(`<article[^>]*data-market-plugin="${builtinPluginUuid(id)}"[^>]*>`))?.[0] ?? "";
   const related = renderPluginMarket({ readText: value => value, escapeHtml: String, icon }, marked({ [builtinPluginUuid("feed")]: { companions: [builtinPluginUuid("inbox")] } }));
   assert.match(card(related, "feed"), new RegExp(`data-market-needs="${builtinPluginUuid("inbox")}"`), "adding Feed brings Inbox");
   assert.match(card(related, "inbox"), new RegExp(`data-market-needed-by="${builtinPluginUuid("feed")}"`), "removing Inbox takes Feed with it");
-  const plain = renderPluginMarket({ readText: value => value, escapeHtml: String, icon }, marked({}));
+  const plain = renderPluginMarket({ readText: value => value, escapeHtml: String, icon }, pagePluginDirectory().map(entry => ({ ...entry, companions: [] })));
   assert.doesNotMatch(plain, /data-market-needs|data-market-needed-by/, "no companions, no attributes");
 });
 
@@ -89,7 +90,7 @@ test("plugin market client is callable and the assembled workbench parses", () =
   assert.ok(PLUGIN_WORKBENCH_FACTORY_SCRIPT.includes(JSON.stringify(remove)));
   assert.equal(pageText("zh")(remove), "移除");
   assert.equal(pageText("en")(remove), "Remove");
-  const tabs = clientPluginDirectory(builtinPluginDirectory());
+  const tabs = clientPluginDirectory(pagePluginDirectory());
   assert.equal(tabs.find(entry => entry.id === builtinPluginUuid("feed"))?.icon, "rss");
   assert.equal(tabs.find(entry => entry.id === builtinPluginUuid("inbox"))?.icon, "inbox");
 
@@ -193,7 +194,7 @@ test("an artifact edit writes once and refreshes only its originating pane while
 test("P1-10 pluginMarketCards builds from runtime directory so external plugins remain visible alongside built-ins", () => {
   const externalUuid = "d1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
   const directory = [
-    ...builtinPluginDirectory(),
+    ...pagePluginDirectory(),
     {
       plugin_id: externalUuid,
       name: "External Board",
@@ -217,7 +218,7 @@ test("P1-10 pluginMarketCards builds from runtime directory so external plugins 
 test("pluginMarketCards reads runtime browser_sites declarations from directory entries and rejects non-origin values", () => {
   const externalUuid = "e2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e";
   const directory = [
-    ...builtinPluginDirectory(),
+    ...pagePluginDirectory(),
     {
       plugin_id: externalUuid,
       name: "Browser Helper",

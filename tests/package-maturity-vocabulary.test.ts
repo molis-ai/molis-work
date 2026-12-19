@@ -70,7 +70,7 @@ test("W5-15-04 W5-15-05 a built-in plugin declares a narrow block; every other p
   for (const item of WORKSPACE_PACKAGES) {
     const manifest = manifestOf(item.path);
     const block = manifest["molis-work"];
-    if (item.path.startsWith("plugins/native/")) {
+    if (item.path.startsWith("plugins/")) {
       assert.deepEqual(typeof block, "object", `${item.path}: built-in plugins declare their own block`);
       for (const key of Object.keys(block ?? {})) assert.ok(PLUGIN_BLOCK_KEYS.includes(key), `${item.path}: ${key} has a single writer elsewhere`);
       assert.ok(PACKAGE_MATURITY.includes(String(block?.maturity)), `${item.path}: ${String(block?.maturity)}`);

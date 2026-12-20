@@ -1,4 +1,4 @@
-import { EXTERNAL_SESSION_KEY_PATTERN } from "@molis-ai/molis-work-contracts/services/sessions";
+import { EXTERNAL_SESSION_KEY_PATTERN, type ExternalSessionHistoryAuthorizeInput } from "@molis-ai/molis-work-contracts/services/sessions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OnboardingModelAnswer } from "./configured-text-port.js";
 import { contextOnboardingErrors } from "./context-onboarding-errors.js";
@@ -8,18 +8,26 @@ import type { ContextJourney, ContextReference, SessionSummaryItem } from "./con
 
 const invalid = (message: string) => contextOnboardingErrors.invalid(message, { key: "common.error.invalid" });
 const sessionKey = new RegExp(EXTERNAL_SESSION_KEY_PATTERN, "u");
+const revision = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+export const hasSessionSelection = (input: Record<string, unknown>) => Object.hasOwn(input, "session_keys") || Object.hasOwn(input, "session_selection");
 
 /** An explicit selection cannot turn into a project-wide read, accept additional materials, or inherit a previous round's sources. */
-export function selectSessionKeys(journey: ContextJourney, input: Record<string, unknown>): void {
-  const keys = input.session_keys, sources = input.sources;
+export function selectSessionKeys(journey: ContextJourney, input: Record<string, unknown>): NonNullable<ExternalSessionHistoryAuthorizeInput["expected"]> {
+  const keys = input.session_keys, sources = input.sources, selected = input.session_selection;
   if (!journey.existing || (!journey.session_keys && (journey.sources.length || journey.epoch)) || !Array.isArray(keys) || !keys.length ||
     keys.some(key => typeof key !== "string" || !sessionKey.test(key)) || new Set(keys).size !== keys.length ||
     !Array.isArray(sources) || sources.length !== 1 || sources[0]?.kind !== "sessions" || sources[0].selected !== true ||
-    Object.hasOwn(sources[0], "session_keys")) {
+    hasSessionSelection(sources[0])) {
     throw invalid("Select one or more distinct sessions from an existing project");
+  }
+  if (!selected || typeof selected !== "object" || !("scope_revision" in selected) || !revision(selected.scope_revision) ||
+    !("permit_revision" in selected) || !revision(selected.permit_revision) || !("attribution_revisions" in selected) ||
+    !Array.isArray(selected.attribution_revisions) || selected.attribution_revisions.length !== keys.length || !selected.attribution_revisions.every(revision)) {
+    throw invalid("A session selection needs the scope, permission and filing versions shown to the person");
   }
   journey.session_keys = [...keys];
   journey.sources = [{ kind: "sessions", selected: true }];
+  return { scope_revision: selected.scope_revision, permit_revision: selected.permit_revision, attribution_revisions: [...selected.attribution_revisions] };
 }
 
 type ProposedItem = Pick<SessionSummaryItem, "kind" | "text" | "label" | "quote">;
@@ -99,10 +107,17 @@ export function editSessionReview(journey: ContextJourney, input: Record<string,
   const wanted = new Set(items.filter(item => item.keep).map(item => item.label));
   if (adopting && (!input.title.trim() || !wanted.size)) throw invalid("Choose at least one item and a title");
   summary.title = adopting ? input.title.trim() : input.title;
-  summary.items = adopting ? items.filter(item => item.keep) : items;
-  summary.body = reviewBody(summary.items);
-  if (adopting) summary.references = summary.references.filter(ref => wanted.has(ref.label));
   for (const ref of summary.references) ref.used_in_summary = wanted.has(ref.label);
+  summary.items = items;
+  if (adopting) {
+    // Dropped sessions and picker order must not change the document's identity. Renumber only Host metadata.
+    const kept = summary.references.filter(ref => wanted.has(ref.label))
+      .sort((a, b) => a.session_key! < b.session_key! ? -1 : a.session_key! > b.session_key! ? 1 : 0);
+    const labels = new Map(kept.map((ref, index) => [ref.label, "S" + (index + 1)]));
+    summary.references = kept.map(ref => ({ ...ref, label: labels.get(ref.label)! }));
+    summary.items = items.filter(item => item.keep).map(item => ({ ...item, label: labels.get(item.label)! }));
+  }
+  summary.body = reviewBody(summary.items);
   if (input.documents_taker !== undefined) {
     if (typeof input.documents_taker !== "string") throw invalid("Invalid document plugin choice");
     journey.documents_taker = input.documents_taker;

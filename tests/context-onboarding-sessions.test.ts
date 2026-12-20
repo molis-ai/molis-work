@@ -15,14 +15,15 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { EXTERNAL_SESSION_LIST_MAX, SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION, sessionsActions, sessionsErrors, type ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
+import { EXTERNAL_SESSION_LIST_MAX, SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION, sessionsActions, sessionsErrors,
+  type ExternalSessionEntry, type ExternalSessionHistoryAuthorizeInput, type ExternalSessionRow, type ExternalSessionScopeView } from "@molis-ai/molis-work-contracts/services/sessions";
 import {
   adoptContextJourney, bindLocalWebActions, bindLocalWebProjectAiActions, installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, onboardingTakers, readContextJourney, readOnboardingSessions,
   selectContextSources, sessionKeyOf, startContextJourney, updateContextDraft, waitContextJourney, withContextJourneys,
 } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { decideContextSecret, reopenContextJourney, stageContextFile } from "../apps/local-host/dist/context-onboarding-service.js";
+import { decideContextSecret, reopenContextJourney, selectAuthorizedContextSources, stageContextFile } from "../apps/local-host/dist/context-onboarding-service.js";
 import { CONTEXT_ONBOARDING_HOME_STORE } from "../apps/local-host/dist/context-onboarding-store.js";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
@@ -34,16 +35,19 @@ const entry = (position: string, role: ExternalSessionEntry["role"], at: string 
 
 /** What `sessions.list@1` and `sessions.history.read@1` answer the project's AI; `off` is the permit turned off. */
 function sessionsClient(sessions: readonly Session[], options: { off?: boolean; reads?: string[]; stopAfter?: number; project?: string;
+  selection?: (input: ExternalSessionHistoryAuthorizeInput) => void;
   authorize?: (keys: string[]) => string; scope?: (keys: string[]) => string; maxPageSize?: number; onList?: (cursor: string | null) => void; onHistory?: () => void } = {}): BoundActionClient {
   const row = (session: Session) => ({ session_key: session.key, tool: { entry_id: "claude-code", display_name: "Claude Code", surface: "cli", region: "global" }, seen_via: [],
     title: session.title, directory: "/work/app", last_activity_at: "2026-10-03T10:00:00.000Z", activity: "idle", forked_from: null, return_target: null,
     attribution: { state: "automatic", project: { project_id: options.project ?? "p", display_name: "App" }, evidence: { kind: "directory", path: "/work/app" } } });
   return {
     discoverOne: async () => undefined, discover: async () => [],
-    invoke: (async (definition: { capability_id: string }, input: { session_key?: string; session_keys?: string[]; limit?: number; cursor?: string; from?: { before: string } }) => {
+    invoke: (async (definition: { capability_id: string }, input: { session_key?: string; session_keys?: string[]; expected?: ExternalSessionHistoryAuthorizeInput["expected"];
+      limit?: number; cursor?: string; from?: { before: string } }) => {
       if (options.off) throw sessionsErrors.project_ai_read_off("当前项目的外部会话 AI 读取许可处于关闭状态", { key: "" }, { next_step: "open_project_ai_read" });
       if (definition.capability_id === sessionsActions.historyAuthorize.capability_id) {
         assert.ok(input.session_keys && input.session_keys.length <= EXTERNAL_SESSION_LIST_MAX);
+        if (input.expected) options.selection?.({ session_keys: input.session_keys, expected: input.expected });
         return { scope_revision: options.scope?.(input.session_keys) ?? "permit-1", revision: options.authorize?.(input.session_keys) ?? "scope-1" };
       }
       if (definition.capability_id === sessionsActions.list.capability_id) {
@@ -95,11 +99,12 @@ const reviewReply = (items = [decision, next]) => {
   const structured = { title: "App", items };
   return { value: JSON.stringify(structured), structured, validateResult() {} };
 };
-const selection = (...session_keys: string[]) => ({ sources: [{ kind: "sessions", selected: true }], session_keys });
-function workbenchRound(dir: string, project: string, ...keys: string[]) {
+const selection = (...session_keys: string[]) => ({ sources: [{ kind: "sessions", selected: true }], session_keys,
+  session_selection: { scope_revision: 1, permit_revision: 2, attribution_revisions: session_keys.map(() => 0) } });
+async function workbenchRound(dir: string, project: string, ports: { sessions: () => Promise<BoundActionClient> }, ...keys: string[]) {
   const id = randomUUID();
   withContextJourneys(dir, store => store.create(id, project));
-  selectContextSources(dir, id, selection(...keys));
+  await selectAuthorizedContextSources(dir, id, selection(...keys), ports);
   return id;
 }
 
@@ -111,17 +116,26 @@ test("SRB-20: only selected histories reach synthesis, and a changed permit, inc
   const id = randomUUID(), invalid = { code: "onboarding.context.invalid" };
   withContextJourneys(dir, store => store.create(id, "p"));
   for (const keys of [[], [workSession.key, workSession.key], ["../../outside"], [42], null]) {
-    assert.throws(() => selectContextSources(dir, id, { ...selection(), session_keys: keys }), invalid);
+    await assert.rejects(selectAuthorizedContextSources(dir, id, { ...selection(), session_keys: keys }, {}), invalid);
   }
-  assert.throws(() => selectContextSources(dir, id, { ...selection(workSession.key),
-    sources: [...selection().sources, { kind: "browser", selected: true, text: "Not a session" }] }), invalid);
+  const selected = selection(workSession.key);
+  for (const input of [
+    { ...selected, session_selection: undefined }, { ...selected, session_keys: undefined },
+    { ...selected, session_selection: { ...selected.session_selection, permit_revision: -1 } },
+    { ...selected, session_selection: { ...selected.session_selection, attribution_revisions: [] } },
+    { ...selected, sources: [...selection().sources, { kind: "browser", selected: true, text: "Not a session" }] },
+  ]) await assert.rejects(selectAuthorizedContextSources(dir, id, input, {}), invalid);
+  assert.throws(() => selectContextSources(dir, id, selected), invalid, "a selection cannot bypass its initial grant");
   assert.throws(() => selectContextSources(dir, id, { sources: [{ kind: "sessions", selected: true, session_keys: [] }] }), { code: "actions.input_invalid" });
   const other = { ...workSession, key: "xs_" + "c".repeat(32), entries: [entry("1", "you", null, "Unselected content")] };
   const keys = [workSession.key, followUp.key], reads: string[] = [], checks: string[][] = [], prompts: string[] = [];
-  const client = sessionsClient([other, followUp, workSession], { reads, authorize(keys) { checks.push([...keys]); return "initial"; } });
+  const client = sessionsClient([other, followUp, workSession], { reads, authorize(keys) { checks.push([...keys]); return "scope-1"; } });
   const ports = { withCatalog: withMolisWorkProjectCatalog, sessions: async () => client,
     model: async () => ({ completeText: async (prompt: PromptCall) => { prompts.push(prompt.data); return reviewReply(); } }) };
-  selectContextSources(dir, id, selection(...keys));
+  await selectAuthorizedContextSources(dir, id, selection(...keys), ports);
+  assert.deepEqual(checks, [keys]);
+  assert.deepEqual(reads, []);
+  await assert.rejects(selectAuthorizedContextSources(dir, id, { sources: selection().sources }, ports), invalid);
   startContextJourney(dir, id, ports);
   const review = await waitContextJourney(dir, id);
   assert.equal(review.phase, "review", review.error ?? "");
@@ -140,6 +154,32 @@ test("SRB-20: only selected histories reach synthesis, and a changed permit, inc
   assert.deepEqual(withContextJourneys(dir, store => store.sessionJourneys("p")).resume, { id });
   assert.throws(() => updateContextDraft(dir, id, { title: "App", body: "Invented", items: [] }), invalid);
 
+  const many = selection(...Array.from({ length: EXTERNAL_SESSION_LIST_MAX + 1 }, (_, index) => "xs_" + index.toString(16).padStart(32, "0")));
+  many.session_selection.attribution_revisions = many.session_keys.map((_, index) => index);
+  const pages: ExternalSessionHistoryAuthorizeInput[] = [], manyId = randomUUID();
+  withContextJourneys(dir, store => store.create(manyId, "p"));
+  await selectAuthorizedContextSources(dir, manyId, many, { sessions: async () => sessionsClient([], { selection: input => pages.push(input) }) });
+  assert.equal(pages.length, 2);
+  assert.deepEqual(pages.flatMap(page => page.session_keys), many.session_keys);
+  assert.deepEqual(pages.flatMap(page => page.expected!.attribution_revisions), many.session_selection.attribution_revisions);
+
+  const paused = deferred(), waitForClient = deferred(), picking = randomUUID();
+  withContextJourneys(dir, store => store.create(picking, "p"));
+  const late = selectAuthorizedContextSources(dir, picking, selection(workSession.key), { sessions: async () => {
+    waitForClient.resolve(); await paused.promise; return client;
+  } });
+  await waitForClient.promise;
+  await selectAuthorizedContextSources(dir, picking, selection(followUp.key), ports);
+  paused.resolve();
+  await assert.rejects(late, { code: "actions.conflict" });
+  assert.deepEqual(readContextJourney(dir, picking).session_keys, [followUp.key]);
+  const otherGrantReads: string[] = [];
+  startContextJourney(dir, picking, { ...ports, sessions: async () => sessionsClient([followUp], {
+    reads: otherGrantReads, authorize: () => "renewed",
+  }) });
+  assert.equal((await waitContextJourney(dir, picking)).failure?.code, "sessions.scope_changed");
+  assert.deepEqual(otherGrantReads, [], "the stale selection cannot use a newly granted read even for the first history page");
+
   for (const [session, options, code] of [
     [workSession, { off: true }, "sessions.project_ai_read_off"],
     [workSession, { project: "another" }, "sessions.scope_changed"],
@@ -147,7 +187,7 @@ test("SRB-20: only selected histories reach synthesis, and a changed permit, inc
     [{ ...workSession, partial: true }, {}, "actions.source_unavailable"],
     [{ ...workSession, entries: [entry("1", "you", null, "API_KEY=[REDACTED]")] }, {}, "onboarding.context.invalid"],
   ] as const) {
-    const blocked = workbenchRound(dir, "p", workSession.key);
+    const blocked = await workbenchRound(dir, "p", ports, workSession.key);
     startContextJourney(dir, blocked, { ...ports, sessions: async () => sessionsClient([session], options) });
     const failed = await waitContextJourney(dir, blocked);
     assert.equal(failed.failure?.code, code, failed.error ?? "");
@@ -155,7 +195,7 @@ test("SRB-20: only selected histories reach synthesis, and a changed permit, inc
   }
   assert.equal(prompts.length, 1, "no incomplete or unauthorized selection reached the model");
 
-  const timedOut = workbenchRound(dir, "p", workSession.key), beforeRetry = reads.length;
+  const timedOut = await workbenchRound(dir, "p", ports, workSession.key), beforeRetry = reads.length;
   startContextJourney(dir, timedOut, { ...ports, model: async () => ({ completeText: async () => {
     throw new ActionError("actions.timeout", "Model timeout", { text_key: "common.error.model-timed-out" });
   } }) });
@@ -168,7 +208,7 @@ test("SRB-20: only selected histories reach synthesis, and a changed permit, inc
   assert.deepEqual(reads.slice(beforeRetry), [workSession.key, workSession.key], "retry reauthorized the same staged original");
 
   // A later answer from a cancelled generation must never replace the new selection or appear in its draft.
-  const release = deferred(), started = deferred(), cancelled = workbenchRound(dir, "p", workSession.key);
+  const release = deferred(), started = deferred(), cancelled = await workbenchRound(dir, "p", ports, workSession.key);
   startContextJourney(dir, cancelled, { ...ports, model: async () => ({ completeText: async () => {
     started.resolve(); await release.promise; return reviewReply([decision]);
   } }) });
@@ -177,7 +217,7 @@ test("SRB-20: only selected histories reach synthesis, and a changed permit, inc
   reopenContextJourney(dir, cancelled);
   assert.notEqual(withContextJourneys(dir, store => store.sessionJourneys("p")).resume?.id, cancelled);
   assert.throws(() => startContextJourney(dir, cancelled, ports), invalid);
-  selectContextSources(dir, cancelled, selection(followUp.key));
+  await selectAuthorizedContextSources(dir, cancelled, selection(followUp.key), ports);
   release.resolve();
   assert.equal((await old).summary, null);
   const single = { ...next, label: "S1" };
@@ -193,7 +233,7 @@ test("SRB-20: only selected histories reach synthesis, and a changed permit, inc
     [workSession, { ...reviewReply(), kept: "truncated" }],
     [workSession, { value: "Missing citations", kept: "structure_invalid", validateResult() {} }],
   ] as const) {
-    const failed = workbenchRound(dir, "p", workSession.key);
+    const failed = await workbenchRound(dir, "p", ports, workSession.key);
     startContextJourney(dir, failed, { ...ports, sessions: async () => sessionsClient([source]),
       model: async () => ({ completeText: async () => answer }) });
     const round = await waitContextJourney(dir, failed);
@@ -560,7 +600,7 @@ test("SRB-21: only reviewed items and their sources reach documents; a lost rece
   const ports = { ...base, sessions: async () => sessionsClient([workSession, followUp], { project: project_id, authorize: () => revision }),
     model: async () => ({ completeText: async () => reviewReply() }) };
   const start = async () => {
-    const id = workbenchRound(dir, project_id, workSession.key, followUp.key);
+    const id = await workbenchRound(dir, project_id, ports, workSession.key, followUp.key);
     startContextJourney(dir, id, ports);
     const review = await waitContextJourney(dir, id);
     assert.equal(review.phase, "review", review.error ?? "");
@@ -630,6 +670,41 @@ test("SRB-21: only reviewed items and their sources reach documents; a lost rece
     assert.ok(text.includes(accepted) && text.includes(decision.quote));
     for (const value of ["Injected body", "Discarded follow-up", "Ignored replacement", next.quote]) assert.ok(!text.includes(value));
   } finally { pages.close(); }
+
+  // Keeping only S2 from A+B must be equivalent to keeping S1 from B alone. The person's own "[S2]" stays verbatim.
+  const secondText = "按 [S2] 样式检查字体。", secondTitle = "Font review";
+  const keepSecond = async (both: boolean) => {
+    const keys = both ? [workSession.key, followUp.key] : [followUp.key];
+    const round = await workbenchRound(dir, project_id, ports, ...keys);
+    const records = both ? [decision, next] : [{ ...next, label: "S1" }];
+    const context = { ...restarted, sessions: ports.sessions, model: async () => ({ completeText: async () => reviewReply(records) }) };
+    startContextJourney(dir, round, context);
+    const review = await waitContextJourney(dir, round);
+    assert.equal(review.phase, "review", review.error ?? "");
+    const result = await adoptContextJourney(dir, round, { title: secondTitle, body: "",
+      items: records.map(item => item.kind === "next" ? { keep: true, text: secondText } : { keep: false, text: item.text }) }, context);
+    assert.equal(result.phase, "complete", result.error ?? "");
+    assert.deepEqual(result.session_keys, [followUp.key]);
+    assert.deepEqual(result.summary!.references.map(ref => [ref.label, ref.session_key]), [["S1", followUp.key]]);
+    assert.deepEqual(result.summary!.items, [{ ...next, text: secondText, label: "S1", keep: true, at: null, position: "last", role: "you" }]);
+    assert.ok(result.summary!.body.includes(secondText + " [S1]"));
+    return result;
+  };
+  const fromPair = await keepSecond(true), fromSingle = await keepSecond(false);
+  assert.notDeepEqual(fromPair.summary_open, recovered.summary_open);
+  assert.deepEqual(fromSingle.summary_open, fromPair.summary_open);
+  assert.deepEqual(fromSingle.artifact_references, fromPair.artifact_references);
+  const ordinary = existingRound(dir, project_id);
+  startContextJourney(dir, ordinary, { ...restarted, sessions: async () => sessionsClient([followUp]),
+    model: async () => ({ completeText: async () => onboardingProposal(secondTitle, fromSingle.summary!.body, ["S1"]) }) });
+  assert.equal((await waitContextJourney(dir, ordinary)).phase, "review");
+  const againFromOnboarding = await adoptContextJourney(dir, ordinary, { title: secondTitle, body: fromSingle.summary!.body }, restarted);
+  assert.equal(againFromOnboarding.phase, "complete", againFromOnboarding.error ?? "");
+  assert.deepEqual(againFromOnboarding.summary_open, fromPair.summary_open);
+  assert.deepEqual(againFromOnboarding.artifact_references, fromPair.artifact_references);
+  const finalPages = openPagesStore(dir, project_id);
+  try { assert.equal(finalPages.list().length, 4, "both reviewed summaries and each source exist once"); }
+  finally { finalPages.close(); }
 });
 
 test("SRB-09 the reader is the project's AI: refused on a real Host while the permit is off, and it cannot turn the permit on; the person can", { timeout: 120_000 }, async t => {
@@ -742,16 +817,79 @@ test("B35-R2 the real Sessions owner fences a late model reply and a cached retr
   const config = () => api<{ resume: { id: string } | null; saved: { id: string } | null;
     ai_available: boolean; mailboxes?: unknown; document_takers: { plugin_id: string }[] }>(prefix + query + "&sessions=1");
   const key = kept!.session_key!;
-  const begin = async (project_id = alpha.project_id) => {
+  const projectPath = "/projects/" + alpha.project_id + "/api/sessions";
+  const list = () => api<{ sessions: ExternalSessionRow[] }>(projectPath + "/list", { view: "project" });
+  const chosen = async (keys = [key], project = alpha.project_id) => {
+    const scope = await api<ExternalSessionScopeView>(projectPath + "/scope?counts=0");
+    const { sessions } = await list();
+    return { ...selection(...keys), session_selection: { scope_revision: scope.scope_revision,
+      permit_revision: scope.project_ai_reads.find(p => p.project.project_id === project)!.revision,
+      attribution_revisions: keys.map(k => sessions.find(row => row.session_key === k)!.attribution_revision) } };
+  };
+  const create = async (project_id = alpha.project_id) => {
     const round = randomUUID();
     await api(prefix, { id: round, project_id });
-    await api(`${prefix}/${round}/selection`, selection(key));
+    return round;
+  };
+  const begin = async () => {
+    const round = await create();
+    await api(`${prefix}/${round}/selection`, await chosen());
     await api(`${prefix}/${round}/start`, {});
     return waitContextJourney(env.home, round);
   };
+  const rejectSelection = async (round: string, body: unknown, code: string) => {
+    const response = await env.request(`${prefix}/${round}/selection`, { method: "POST", body });
+    assert.equal(response.ok, false);
+    assert.equal((await response.json() as { code: string }).code, code);
+    assert.deepEqual(readContextJourney(env.home, round).sources, []);
+  };
   await api(`/projects/${beta.project_id}/api/sessions/project-ai-read`, { allowed: true });
-  const foreign = await begin(beta.project_id);
-  assert.equal(foreign.failure?.code, "sessions.not_found");
+  await rejectSelection(await create(beta.project_id), await chosen([key], beta.project_id), "sessions.not_found");
+  const { session_selection, ...missing } = await chosen();
+  await rejectSelection(await create(), missing, "onboarding.context.invalid");
+  await rejectSelection(await create(), { ...missing, session_selection: { ...session_selection, scope_revision: session_selection.scope_revision + 1 } },
+    "sessions.scope_changed");
+
+  // Pause delivery of /start. A fresh permit or a new decision returning the row to this project cannot authorize the old click.
+  for (const change of [
+    async () => { await api(permit, { allowed: false }); await api(permit, { allowed: true }); },
+    async () => {
+      for (const target of [beta, alpha]) await api(projectPath + "/attribution", { session_key: key, decision: { kind: "project", project_id: target.project_id } });
+    },
+  ]) {
+    const round = await create(), picked = await chosen();
+    const bound = await api(`${prefix}/${round}/selection`, picked);
+    assert.equal(bound.phase, "selecting");
+    const deliver = deferred();
+    const delayed = deliver.promise.then(() => api(`${prefix}/${round}/start`, {}));
+    await change();
+    deliver.resolve();
+    await delayed;
+    const stopped = await waitContextJourney(env.home, round);
+    assert.equal(stopped.failure?.code, "sessions.scope_changed");
+    assert.equal(stopped.sources[0]!.references, undefined, "no original was staged under the renewed grant");
+    assert.equal(stopped.summary, null);
+    // The same race while /selection itself is in flight must fail before the Host binds a grant.
+    await rejectSelection(await create(), picked, "sessions.scope_changed");
+  }
+
+  await writeFile(join(source, "another.jsonl"), JSON.stringify({ sessionId: "another", cwd: repo, timestamp: "2026-11-12T10:01:00Z",
+    message: { role: "user", content: "Not selected" } }) + "\n");
+  await api(projectPath + "/discovery", { entry_id: "claude-code" });
+  await env.host.sessions!.service.waitForDiscoveryIdle();
+  const keys = (await list()).sessions.map(row => row.session_key).sort().reverse();
+  assert.equal(keys.length, 2);
+  const expected = (await chosen(keys)).session_selection;
+  assert.notEqual(expected.attribution_revisions[0], expected.attribution_revisions[1]);
+  const ai = bindLocalWebProjectAiActions(env.host, alpha.reference, [SESSIONS_READ_PERMISSION, SESSIONS_HISTORY_PERMISSION]);
+  const authorize = (order: string[], versions: number[]) => ai.invoke(sessionsActions.historyAuthorize, {
+    session_keys: order, expected: { ...expected, attribution_revisions: versions },
+  });
+  const accepted = await authorize(keys, expected.attribution_revisions);
+  const reversed = [...expected.attribution_revisions].reverse();
+  await assert.rejects(authorize(keys, reversed), { code: "sessions.scope_changed" });
+  await assert.rejects(authorize(keys, reversed.slice(1)), { code: "sessions.scope_changed" });
+  assert.deepEqual(await authorize([...keys].reverse(), reversed), accepted, "the proof follows the request order, the grant covers the same sessions");
   assert.equal(model.requests.length, calls);
   const review = await begin();
   assert.equal(review.phase, "review", review.error ?? "");

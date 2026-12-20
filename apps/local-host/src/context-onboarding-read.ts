@@ -1,6 +1,6 @@
 import { contextFailure, contextOnboardingErrors } from "./context-onboarding-errors.js";
 import { ActionError, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { EXTERNAL_SESSION_LIST_MAX, sessionsActions, sessionsErrors } from "@molis-ai/molis-work-contracts/services/sessions";
+import { EXTERNAL_SESSION_LIST_MAX, sessionsActions, sessionsErrors, type ExternalSessionHistoryAuthorizeInput } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { ContextOnboardingPorts } from "./context-onboarding-service.js";
 import type { ContextJourney, ContextSource, ImportFile } from "./context-onboarding-store.js";
 import { prepareContextDocument } from "./context-onboarding-documents.js";
@@ -16,13 +16,16 @@ function sessionClient(home: string, journey: ContextJourney, ports: Pick<Contex
 }
 
 /** Each authorization covers one page of keys. Bind the grant, scope and filing decisions from before the first read through adoption. */
-async function authorizeSessions(client: BoundActionClient, keys: string[], current: () => void, scope?: string, expected?: string): Promise<SessionReadGuard> {
+async function authorizeSessions(client: BoundActionClient, keys: string[], current: () => void,
+  { scope, expected, selected }: { scope?: string; expected?: string; selected?: ExternalSessionHistoryAuthorizeInput["expected"] } = {}): Promise<SessionReadGuard> {
   const changed = () => sessionsErrors.scope_changed("External session read scope changed", { key: "workbench.sessions.organize-changed" });
   const authorize = async () => {
     const revisions: string[] = [];
     for (let start = 0; start < keys.length; start += EXTERNAL_SESSION_LIST_MAX) {
       current();
-      const result = await client.invoke(sessionsActions.historyAuthorize, { session_keys: keys.slice(start, start + EXTERNAL_SESSION_LIST_MAX) });
+      const end = start + EXTERNAL_SESSION_LIST_MAX;
+      const result = await client.invoke(sessionsActions.historyAuthorize, { session_keys: keys.slice(start, end),
+        ...(selected && { expected: { ...selected, attribution_revisions: selected.attribution_revisions.slice(start, end) } }) });
       current();
       scope ??= result.scope_revision;
       if (result.scope_revision !== scope) throw changed();
@@ -35,6 +38,13 @@ async function authorizeSessions(client: BoundActionClient, keys: string[], curr
   return { revision, check: async () => { if (await authorize() !== revision) throw changed(); } };
 }
 
+/** Bind the version shown in the picker before accepting the selection. No session history is read at this step. */
+export async function bindSessionSelection(home: string, journey: ContextJourney, ports: Pick<ContextOnboardingPorts, "sessions">,
+  selected: NonNullable<ExternalSessionHistoryAuthorizeInput["expected"]>, signal: AbortSignal, current: () => void): Promise<string> {
+  const client = await sessionClient(home, journey, ports, signal);
+  return (await authorizeSessions(client, journey.session_keys!, current, { selected })).revision;
+}
+
 /** Reopen the original permit with a fresh project AI client. A new grant never makes an old review current. */
 export async function verifySessionReview(home: string, journey: ContextJourney, ports: Pick<ContextOnboardingPorts, "sessions">,
   signal: AbortSignal = new AbortController().signal, assertCurrent?: () => void): Promise<SessionReadGuard> {
@@ -42,7 +52,7 @@ export async function verifySessionReview(home: string, journey: ContextJourney,
   return authorizeSessions(await sessionClient(home, journey, ports, signal), journey.session_keys, () => {
     signal.throwIfAborted();
     assertCurrent?.();
-  }, undefined, journey.session_revision);
+  }, { expected: journey.session_revision });
 }
 
 /** Stage permitted originals for the person and give the organizer a fence for any sessions it will actually use. */
@@ -54,8 +64,8 @@ export async function readContextMaterials(home: string, journey: ContextJourney
   const beforePublish = () => { signal.throwIfAborted(); assertCurrent(); };
   let selectionGuard: SessionReadGuard | undefined;
   if (journey.session_keys) {
-    selectionGuard = await authorizeSessions(await clientForRead(), journey.session_keys, beforePublish, undefined, journey.session_revision);
-    journey.session_revision = selectionGuard.revision;
+    if (!journey.session_revision) throw sessionsErrors.scope_changed("Session selection was not authorized", { key: "workbench.sessions.organize-changed" });
+    selectionGuard = await authorizeSessions(await clientForRead(), journey.session_keys, beforePublish, { expected: journey.session_revision });
   }
   const readSessionsSource = async () => {
     const client = await clientForRead();
@@ -174,7 +184,7 @@ export async function readContextMaterials(home: string, journey: ContextJourney
         if (!ref.session_key) throw sessionsErrors.scope_changed("Missing session origin for material", { key: "common.error.forbidden" });
         return ref.session_key;
       }))];
-      sessionGuard = await authorizeSessions(client, keys, beforePublish, readScope);
+      sessionGuard = await authorizeSessions(client, keys, beforePublish, { scope: readScope });
       sessionSource.failure = undefined;
     } catch (error) {
       signal.throwIfAborted();

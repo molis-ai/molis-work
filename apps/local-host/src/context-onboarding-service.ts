@@ -39,8 +39,8 @@ import {
 import type { PeriodicTasks } from "./periodic-tasks.js";
 import { onboardingTextModel, type OnboardingModelAnswer, type TextModelPort } from "./configured-text-port.js";
 import { sessionReadRefusal } from "./context-onboarding-sessions.js";
-import { readContextMaterials, verifySessionReview, type SessionReadGuard } from "./context-onboarding-read.js";
-import { editSessionReview, selectSessionKeys, SESSION_PROPOSAL_SCHEMA, sessionReview } from "./context-onboarding-session-review.js";
+import { bindSessionSelection, readContextMaterials, verifySessionReview, type SessionReadGuard } from "./context-onboarding-read.js";
+import { editSessionReview, hasSessionSelection, selectSessionKeys, SESSION_PROPOSAL_SCHEMA, sessionReview } from "./context-onboarding-session-review.js";
 import { partTitle, textParts } from "./context-onboarding-parts.js";
 import { ARTIFACTS_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -148,13 +148,34 @@ function keepPreviousSummary(journey: ContextJourney): void {
   journey.summary = null;
 }
 
-export function selectContextSources(home: string, id: string, input: Record<string, unknown>): ContextJourney {
+function selectingJourney(home: string, id: string): ContextJourney {
   const journey = loadContextJourney(home, id);
   if (journey.requires_reselection) throw contextOnboardingErrors.invalid("Staged files expired", { key: "common.error.invalid" });
   if (journey.phase !== "selecting" || journey.adoption) throw contextOnboardingErrors.invalid("Cannot change the selection after processing started", { key: "common.error.invalid" });
-  if (journey.session_keys || Object.hasOwn(input, "session_keys")) {
-    selectSessionKeys(journey, input);
-    return presentContextJourney(withContextJourneys(home, store => store.save(journey)));
+  return journey;
+}
+
+/** A selection made in the workbench is accepted only with a grant for the exact rows the person saw. */
+export async function selectAuthorizedContextSources(home: string, id: string, input: Record<string, unknown>, ports: Pick<ContextOnboardingPorts, "sessions">,
+  signal: AbortSignal = new AbortController().signal, assertCurrent?: () => void): Promise<ContextJourney> {
+  if (!hasSessionSelection(input)) return selectContextSources(home, id, input);
+  const journey = selectingJourney(home, id);
+  const selected = selectSessionKeys(journey, input);
+  const current = () => { signal.throwIfAborted(); assertCurrent?.(); };
+  journey.session_revision = await bindSessionSelection(home, journey, ports, selected, signal, current);
+  current();
+  const latest = selectingJourney(home, id);
+  if (latest.epoch !== journey.epoch || (!latest.session_keys && latest.sources.length)) {
+    throw new ActionError("actions.conflict", "Session selection superseded", { text_key: "workbench.sessions.organize-changed" });
+  }
+  journey.epoch = (journey.epoch ?? 0) + 1;
+  return presentContextJourney(withContextJourneys(home, store => store.save(journey)));
+}
+
+export function selectContextSources(home: string, id: string, input: Record<string, unknown>): ContextJourney {
+  const journey = selectingJourney(home, id);
+  if (journey.session_keys || hasSessionSelection(input)) {
+    throw contextOnboardingErrors.invalid("Session selections require authorization", { key: "workbench.sessions.organize-changed" });
   }
   journey.sources = contextSources(input.sources).map(next => {
     const previous = journey.sources.find(s => s.kind === next.kind);

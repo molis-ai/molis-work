@@ -3,7 +3,7 @@ import { ActionError, requireSynchronous, type ActionExecutionContext } from "@m
 import { secretDecision } from "./context-onboarding-action-schema.js";
 import { presentContextJourney, withContextJourneys } from "./context-onboarding-store.js";
 import { verifySessionReview } from "./context-onboarding-read.js";
-import { adoptContextJourney, decideContextSecret, reopenContextJourney, selectContextSources, stageContextFile, startContextJourney, updateContextDraft,
+import { adoptContextJourney, decideContextSecret, reopenContextJourney, selectAuthorizedContextSources, stageContextFile, startContextJourney, updateContextDraft,
   type ContextOnboardingPorts } from "./context-onboarding-service.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 
@@ -48,7 +48,7 @@ export const contextOnboardingActions = {
   select: door.define({ capability_id: "onboarding.context.select", scope, effect: "local_write",
     title: "保存整理来源", description: "首次引导：保存这一轮的来源范围与预览。",
     input_schema: { type: "object", properties: { journey, body }, required: ["journey", "body"] } },
-  (entry, input) => selectContextSources(entry.home, input.journey, { ...input.body })),
+  (entry, input, caller) => selectAuthorizedContextSources(entry.home, input.journey, { ...input.body }, entry.ports, caller.signal, () => assertCurrent(caller))),
   start: door.define({ capability_id: "onboarding.context.start", scope, effect: "local_write", metered: true,
     title: "开始整理", description: "首次引导：进入读取阶段并在后台整理这一轮的来源。",
     input_schema: { type: "object", properties: { journey }, required: ["journey"] } },

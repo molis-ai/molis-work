@@ -1412,3 +1412,74 @@ test("CUI-18: opening an unsent message after a failed receipt in another conver
   assert.deepEqual(await c.page.evaluate(`[${field}.value, ${field}.selectionStart, ${field}.selectionEnd, ${field}.selectionDirection]`),
     ["这段请重新核对", 3, 5, "backward"]);
 });
+
+test("requirement banner stays connected and re-homes when page receiver toggles non-null -> null -> non-null", { timeout: 120_000 }, async t => {
+  const c = await open(t);
+  if (!c) return;
+  await c.mountPlain();
+  await c.page.evaluate(`(() => {
+    const probe = document.getElementById("composer-probe");
+    globalThis.composerHandle.destroy();
+    probe.replaceChildren();
+    const capsule = document.createElement("div");
+    capsule.className = "mw-capsule";
+    capsule.dataset.receiver = "page";
+    const host = document.createElement("div");
+    capsule.append(host);
+    probe.append(capsule);
+    globalThis.receiverNow = { label: "Pages · 草稿" };
+    globalThis.reqRuns = 0;
+    globalThis.composerHandle = window.molisComposer(host, {
+      kind: "ai",
+      labels: ${JSON.stringify(COMPOSER_AI_LABELS)},
+      entry: "req-rehome",
+      draft: { conversation: "req-rehome" },
+      receiver: () => globalThis.receiverNow,
+      required: () => ({ text: "请先配置模型", label: "前往设置", run: () => { globalThis.reqRuns++; } }),
+      submit: async () => ({ state: "sent" }),
+    });
+  })()`);
+  await c.ready("#composer-probe");
+  await c.page.wait("Boolean(document.querySelector('#composer-probe .mw-composer-requirement'))");
+  const inspect = () => c.page.evaluate<{
+    connected: boolean;
+    inContext: boolean;
+    beforeCapsule: boolean;
+    contextCount: number;
+    sameNode: boolean;
+    described: boolean;
+  }>(`(() => {
+    const probe = document.getElementById("composer-probe");
+    const capsule = probe.querySelector(".mw-capsule");
+    const context = probe.querySelector(".mw-composer__context");
+    const req = probe.querySelector(".mw-composer-requirement");
+    const field = probe.querySelector(".mw-composer__input");
+    if (!globalThis.reqNode) globalThis.reqNode = req;
+    return {
+      connected: Boolean(req?.isConnected),
+      inContext: Boolean(context && req && req.parentElement === context),
+      beforeCapsule: Boolean(req && req.parentElement === capsule.parentElement && req.nextElementSibling === capsule),
+      contextCount: probe.querySelectorAll(".mw-composer__context").length,
+      sameNode: req === globalThis.reqNode,
+      described: (field.getAttribute("aria-describedby") ?? "").split(" ").includes(req?.id ?? "-"),
+    };
+  })()`);
+
+  assert.deepEqual(await inspect(), {
+    connected: true, inContext: true, beforeCapsule: false, contextCount: 1, sameNode: true, described: true,
+  });
+
+  await c.page.evaluate("globalThis.receiverNow = null; globalThis.composerHandle.refresh();");
+  assert.deepEqual(await inspect(), {
+    connected: true, inContext: false, beforeCapsule: true, contextCount: 0, sameNode: true, described: true,
+  });
+  await c.page.click("#composer-probe .mw-composer-requirement button");
+  assert.equal(await c.page.evaluate("globalThis.reqRuns"), 1);
+
+  await c.page.evaluate("globalThis.receiverNow = { label: 'Todo · 事项' }; globalThis.composerHandle.refresh();");
+  assert.deepEqual(await inspect(), {
+    connected: true, inContext: true, beforeCapsule: false, contextCount: 1, sameNode: true, described: true,
+  });
+  await c.page.click("#composer-probe .mw-composer-requirement button");
+  assert.equal(await c.page.evaluate("globalThis.reqRuns"), 2);
+});

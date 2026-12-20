@@ -388,7 +388,7 @@ export function createPrologueInference(runtime: Runtime,
         if (!outcome.reachable) {
           const why = outcome.why ?? "", status = outcome.httpStatus ?? (Number(/\((\d{3})[,)]/.exec(why)?.[1] ?? 0) || undefined);
           const code = status ? "MODEL_HTTP_ERROR"
-            : outcome.code && outcome.code !== "MODEL_NETWORK_FAILED" ? outcome.code
+            : outcome.code && outcome.code !== "MODEL_NETWORK_FAILED" && outcome.code !== "HOST_RESPONSE_INVALID" ? outcome.code
             : /needs a credential/u.test(why) ? "MODEL_KEYLESS_REMOTE"
             : /timed?[ -]?out|aborted due to timeout|UND_ERR_(?:HEADERS|BODY)_TIMEOUT/iu.test(why) ? "MODEL_TIMEOUT"
             : /\bECONNREFUSED\b/u.test(why) ? "MODEL_CONNECTION_REFUSED"

@@ -1,6 +1,6 @@
 {
   "revision": "fa8fc56f63a4b559ec7ff8564f93262868b199d2",
-  "generatedAt": "2026-12-20T09:41:52Z",
+  "generatedAt": "2026-12-20T09:48:57Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -9988,6 +9988,10 @@
     {
       "number": 3548,
       "title": "修复输入框改版后的两项遗留问题，压减插件资源并同步事项线看板"
+    },
+    {
+      "number": 3549,
+      "title": "fix(workbench): refresh modal aside inert set when visible plugin frame reparents"
     }
   ]
 }

@@ -7,7 +7,7 @@
 - [平台合同](../../packages/contracts/src/platform/actions.ts)：稳定能力引用、输入输出、调用者上下文、消费场景和绑定。
 - [Kernel](../../packages/kernel/src/action-service.ts)：注册、合同校验、发现、依赖检查、执行及场景消费。
 - [Local Host](../../apps/local-host/src/local-host.ts)：项目隔离、生命周期、队列和实时可用性。注册表里只有动作（R8 删掉了原 typed capability）。
-- [SDK](../../packages/plugin-sdk/README.md#actions-and-judgment-consumption-scenes)：插件贡献定义和实际处理器；声明不会自动产生授权。
+- [SDK](../../packages/plugin-sdk/README.md#subpath-exports-packagejson)：插件贡献定义和实际处理器；声明不会自动产生授权。
 - [MCP 适配](../../apps/mcp/src/action-tools.ts)：从共同目录生成工具，传输层绑定可信身份，业务参数不携带授权。
 
 生产 MCP 的动作入口每次都问统一权限服务：外部客户端只在本人为它打开所在空间的开关时可用，逐项授权随提供方的稳定身份和能力 ID 保存，版本和权限集合变化时继续有效；目录和执行读取此刻的回答，排队后的实际分发也重新检查。MCP 只有连接工具、受信管理入口与已授权的动作工具；没有按工具名称的旧开关（#269）。

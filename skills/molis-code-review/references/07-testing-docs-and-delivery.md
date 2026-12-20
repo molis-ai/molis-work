@@ -34,7 +34,7 @@
   - **严查双实例加载分裂（Health 4）**：用 `node scripts/test-imports.mjs --check --chains` 核查是否存在同一测试进程同时从 `src/`（tsx）和 `dist/`（包名）各加载一次同一包导致 `instanceof`、模块缓存与 `AsyncLocalStorage` 分裂。
   - 特别排查开发环境可用而发行物漏带静态资产/原生 Helper/词包、只有测试装配了某项依赖、开发缓存或 `vendor/**/*.tgz` 源归档误打入发行包、脚本依赖某台开发机私有路径或工具等隐患。
 - **包 `README.md` 存量开发要求核对（`docs/system/DEVELOPMENT-REQUIREMENTS.md`）**：
-  - 每个工作区包的 `README.md` 必须包含 `## 开发要求` 一节（由 `pnpm boundary:check` 校验、`affected-tests.mjs` 读取）及八项规范行：`- 负责：`（一句话唯一事实/职责）、`- 不负责：`、`- 公开入口：`（含 `@molis-ai/molis-work-*` 包名与公开子路径）、`- 依赖：`（与 `package.json` 工作区依赖严格一致）、`- 不变量：`（长期架构/安全不变量，**严禁贴 PR 流水账或单次修复日记，全文控制在 `<= 20 KB`**）、`- 改动后必跑：`（真实存在的测试路径）、可选 `- 界面改动加跑：`、`- 相关手册：`（有效相对链接）。
+  - 每个工作区包的 `README.md` 必须包含 `## Development requirements` 一节（由 `pnpm boundary:check` 校验、`affected-tests.mjs` 读取）及规范行：`- Owns:`（一句话唯一事实/职责）、`- Does not own:`、`- Public entry:`（含 `@molis-ai/molis-work-*` 包名与公开子路径）、`- Depends on:`（与 `package.json` 工作区依赖严格一致）、`- Invariants:`（长期架构/安全不变量，**严禁贴 PR 流水账或单次修复日记，全文控制在 `<= 20 KB`**）、`- Run after a change:`（真实存在的测试路径）、可选 `- Also run for UI changes:`、`- Related handbooks:`（有效相对链接）。
 - **仓库卫生规范核对（`docs/system/REPOSITORY-HYGIENE.md`，`113-2` 起由审查把关）**：
   1. **`.impeccable/` 截图与设计记录**：只保留被现行 spec、文档、Skill、测试（`REVIEW_EVIDENCE`）或设计文档 `sidecar`（`.impeccable/design.json`）明确点名的文件（仅被 `archive/` 点名的不算）；测试新截图一律写入被忽略的 `.impeccable/qa/review/`，默认不新入库。
   2. **根目录纯洁性**：根目录不无故新增入口外杂项，不入库 `outputs/` 商业材料或个人会话工具目录（如 `.zcode/`）。
@@ -88,9 +88,9 @@
 
 - **T0（定向快验，2-10s，免抢全局槽）**：`pnpm --filter <pkg> run build` + `node --test <test-file>`。
 - **按需专项核验工具（不挡日常 CI，审查对口模块时按需取证）**：
-  - 健康与静态门禁：`pnpm health:check`、`pnpm boundary:check`、`pnpm lint:ci`（绝对阻断的 Grit 规则，清单见 `tooling/gates/README.md`）、`pnpm lint`（含 `no-empty-catch`/`no-double-cast`/`noFloatingPromises` 提醒）、`pnpm secrets:check`、`node scripts/gates/native-checks.mjs rust|swift|shell|python`；
+  - 健康、类型与静态门禁：`pnpm health:check`、`pnpm boundary:check`、`pnpm lint:ci`（绝对阻断的 Grit 规则，清单见 `tooling/gates/README.md`）、`pnpm typecheck:tests`（零报错，已并入 `pnpm t1` 与 CI `checks`）、`pnpm lint`（含 `no-empty-catch`/`no-double-cast`/`noFloatingPromises` 提醒）、`pnpm secrets:check`、`node scripts/gates/native-checks.mjs rust|swift|shell|python`；
   - 界面文案与词包：`node scripts/gates/translations.mjs --missing`（缺译、参数不一致、拼出来的编号、没人读的词条都会列出并阻断）、`node scripts/audit-ui-copy.mjs --strict`；
-  - 包清单、测试分裂、验收映射与类型：`node scripts/gates/package-inventory.mjs --check`、`node scripts/test-imports.mjs --check --chains`、`node scripts/check-spec-coverage.mjs`、`pnpm typecheck:tests`；
+  - 包清单、测试分裂与验收映射：`node scripts/gates/package-inventory.mjs --check`、`node scripts/test-imports.mjs --check --chains`、`node scripts/check-spec-coverage.mjs --strict-refs`（`stale-reference`/`duplicate-id` 分级阻断，完整报告模式不加参数）；
   - 首屏与资源体积：`pnpm page-assets:check`、`node scripts/gates/first-screen.mjs`、`pnpm visual:compare`。
 - **T1（整链门禁）**：`pnpm t1`（按 `AGENTS.md`、`PARALLEL-DEVELOPMENT.md` 与决定 85 取本机执行槽）。
 - **T2（14 分片全量 `full-suite.yml`）**：**本机严禁跑完整 14 分片 `T2`，日常小 PR 也不强求挂 `full-suite`**；全量结果查对应版本 GitHub CI。

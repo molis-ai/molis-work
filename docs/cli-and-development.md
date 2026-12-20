@@ -183,7 +183,7 @@ Follow [decision 85](../specs/post-anticorruption-roadmap/reference/decisions.md
 
 - **Warm worktree**: `pnpm worktree:new <lane>` (supports `--from <ref>` for stacked branches, `--filter <pkg>` for a first-round prebuild, and reuse of the offline dependency / safe build cache).
 - **T0 · Coding loop (2–10 s, no global `machine-slot`)**: a single-package build `pnpm --filter <package> run build` (or `tsc --noEmit`) + a single-file unit test `node --test <file>` (or `node scripts/run-tests.mjs` to run 1–3 explicit non-browser unit test files). Unit tests of a new plugin or module use `createIsolatedPluginHarness` from `@molis-ai/molis-work-test-kit` by default (zero unrelated built-in plugins).
-- **T1 · Before opening a PR with the final change (run once, 2–3 min)**: `pnpm t1`, which runs in order `pnpm build`, `node scripts/affected-tests.mjs --run`, `pnpm health:check`, `pnpm boundary:check`, `pnpm lint:ci` and `pnpm secrets:check`.
+- **T1 · Before opening a PR with the final change (run once, 2–3 min)**: `pnpm t1`, which runs in order `pnpm build`, `node scripts/affected-tests.mjs --run`, `pnpm health:check`, `pnpm boundary:check`, `pnpm lint:ci`, `pnpm secrets:check` and `pnpm typecheck:tests`.
 - **Efficiency self-check (`pnpm dev:efficiency`)**: in the middle of a session (about every 30 minutes / 25 tool calls, or after 2 failures in a row) run `--hours 4` to check the 6 red lights and correct course at once. At the T1 handoff run `--hours 24`. Weekly or at a phase gate run `--hours 168` to keep non-development idle time at `< 30%`.
 - **T2 · Full `full-suite` (CI only; not run for everyday PRs)**: run in CI only for the nightly `main`, phase gates (`57`/`76`/`90`) and core engine package swaps (`packages/storage`/`packages/kernel`/`@prologue/sdk`). **Do not run the full suite locally.**
 
@@ -194,7 +194,7 @@ Follow [decision 85](../specs/post-anticorruption-roadmap/reference/decisions.md
 pnpm --filter @molis-ai/molis-work-plugin-goals run build
 node --test tests/goal-events-state.test.ts
 
-# T1 · Final handoff (run only once before the PR): build, affected-tests, health:check, boundary:check, lint:ci, secrets:check
+# T1 · Final handoff (run only once before the PR): build, affected-tests, health:check, boundary:check, lint:ci, secrets:check, typecheck:tests
 pnpm t1
 pnpm dev:efficiency --hours 24
 
@@ -285,4 +285,4 @@ When `syncOrigin` is empty, sync is not available. In dev you may choose the loc
 
 ### Inventory of test file types
 
-`pnpm typecheck:tests` checks all tests and their type dependencies with a strict noEmit configuration. It currently returns non-zero because of existing problems, and is not yet a required CI check. For the rules, the baseline comparison and the plan for follow-up batches, see the [D0069 stage record](reviews/daily-quality/2026-11-08-test-types.md).
+`pnpm typecheck:tests` checks all tests and their type dependencies with a strict noEmit configuration. It passes cleanly and runs as part of `pnpm t1` and the CI `checks` job (Decision 107 `#52`). For historical background, see the [D0069 stage record](reviews/daily-quality/2026-11-08-test-types.md).

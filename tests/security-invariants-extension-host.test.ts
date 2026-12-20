@@ -1852,23 +1852,25 @@ test("SEC: C-03 macOS Seatbelt with local:files judges every path of the shared 
 
   // Renaming a folder above an entry of several segments would take the file off the list: refused, while folders around it still move.
   const repo = join(base, "repo");
-  for (const file of [".config/gcloud/token.db", ".config/git/credentials", ".cargo/credentials.toml", ".config/app/a.txt"]) {
+  for (const file of [".config/gcloud/token.db", ".config/git/credentials", ".cargo/credentials.toml", ".config/app/a.txt", "kernel/.config"]) {
     await mkdir(dirname(join(repo, file)), { recursive: true });
     await writeFile(join(repo, file), "fixture");
   }
-  const moves = [[".config", "c"], [".config/git", ".config/g"], [".cargo", "d"], [".config/gcloud", "e"], [".config/app", "app"]]
+  const moves = [[".config", "c"], [".config/git", ".config/g"], [".cargo", "d"], [".config/gcloud", "e"], [".config/app", "app"], ["kernel/.config", "kernel/old"]]
     .map(pair => pair.map(name => join(repo, name)));
   const move = `
     const fs = require("node:fs");
     const tryOp = fn => { try { fn(); return "ALLOW"; } catch (e) { return e.code; } };
     const moved = ${JSON.stringify(moves)}.map(([from, to]) => tryOp(() => fs.renameSync(from, to)));
+    tryOp(() => fs.copyFileSync(${JSON.stringify(join(repo, ".config"))}, ${JSON.stringify(join(repo, "clone"))}, fs.constants.COPYFILE_FICLONE));
+    moved.push(fs.existsSync(${JSON.stringify(join(repo, "clone", "gcloud"))}) ? "CLONED" : "ABSENT");
     moved.push(tryOp(() => fs.writeFileSync(${JSON.stringify(join(repo, ".config", "new.txt"))}, "new")));
     moved.push(tryOp(() => fs.renameSync(${JSON.stringify(repo)}, ${JSON.stringify(join(base, "repo2"))})));
     moved.push(tryOp(() => fs.readFileSync(${JSON.stringify(join(base, "repo2", ".config", "gcloud", "token.db"))})));
     console.log(JSON.stringify(moved));
   `;
   const moving = await execFileAsync("/usr/bin/sandbox-exec", ["-p", launch.args[1]!, launch.args[2]!, "-e", move], { env: {} });
-  assert.deepEqual(JSON.parse(moving.stdout.trim()), ["EPERM", "EPERM", "EPERM", "EPERM", "ALLOW", "ALLOW", "ALLOW", "EPERM"]);
+  assert.deepEqual(JSON.parse(moving.stdout.trim()), ["EPERM", "EPERM", "EPERM", "EPERM", "ALLOW", "ALLOW", "ABSENT", "ALLOW", "ALLOW", "EPERM"]);
 });
 
 // @requires-platform darwin

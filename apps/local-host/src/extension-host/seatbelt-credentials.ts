@@ -50,7 +50,7 @@ const allSegments = (allowed: string[], last = "") => regex(`^(${separator}(${al
 export function seatbeltCredentialDenials(): string {
   const { exact, nested, suffixes, env, pem } = CREDENTIAL_PATH_RULES;
   const names = [...exact.map(fold), ...nested.map(entry => entry.split("/").map(fold).join(between)), ...suffixes.map(suffix => segment + fold(suffix))];
-  // Renaming a folder above an entry of several segments (`.config` to `c`) would take what is in it off the list: those folders stay put.
+  // Renaming a folder above an entry of several segments (`.config` to `c`) would take what is in it off the list: those folders stay put; a plain file of that name does not.
   const holders = [...new Set(nested.flatMap(entry => entry.split("/").map((_, index, parts) => parts.slice(0, index).map(fold).join(between))))].filter(Boolean);
   const envTemplates = segment + `(${env.templateSuffixes.map(fold).join("|")})`;
   const publicPem = `(${[...pem.publicNames.map(fold), segment + fold(pem.publicMarker) + segment + fold(pem.suffix)].join("|")})`;
@@ -62,6 +62,6 @@ export function seatbeltCredentialDenials(): string {
     `  (require-all ${regex(separator + fold(env.prefix))} (require-not ${envAllowed}))`,
     `  (require-all ${regex(fold(pem.suffix) + `(${separator}|$)`)} (require-not ${pemAllowed}))`,
     `  (require-all ${regex(fold(pem.suffix) + space + "+$")} (require-not ${regex(separator + publicPem + space + "+$")})))`,
-    `(deny file-write-unlink ${regex(`${separator}(${holders.join("|")})$`)})`,
+    `(deny file-write-unlink (require-all (vnode-type DIRECTORY) ${regex(`${separator}(${holders.join("|")})$`)}))`,
   ].join("\n");
 }

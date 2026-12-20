@@ -1,6 +1,6 @@
 {
   "revision": "644fef20ab3f2d285156fd1b14266391e9f88e01",
-  "generatedAt": "2026-12-20T08:55:06Z",
+  "generatedAt": "2026-12-20T08:57:55Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -9966,20 +9966,16 @@
       "title": "docs,chore(gates): audit batch B9 — PR-23, PR-24, PR-63..65"
     },
     {
-      "number": 3536,
-      "title": "fix(agent-host,local-host): preserve /btw truncation state and project/plugin usage attribution"
-    },
-    {
-      "number": 3537,
-      "title": "test(local-host): align team-cloud-request credential_ref assertion with #3520"
-    },
-    {
       "number": 3538,
       "title": "fix(local-host): grant HELD_SERVICES when restoring uninstalled preinstalled plugin"
     },
     {
       "number": 3539,
       "title": "fix(kernel): compare capability identity tuple fields without separator skew"
+    },
+    {
+      "number": 3540,
+      "title": "fix(security): credential list covers every Prologue SDK hard-sensitive path"
     }
   ]
 }

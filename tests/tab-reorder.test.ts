@@ -20,6 +20,21 @@ test("moveTab preview order matches the drop that will commit", () => {
   assert.equal(ops.focused(state).tabs[0].id, first.id, "preview clones state and does not mutate the live workspace");
 });
 
+test("PTG-11 the same gap can mean the end of either adjacent manual group", () => {
+  const ops = createTabWorkspaceOps(undefined, undefined);
+  const state = ops.create();
+  const pane = ops.focused(state);
+  const moving = ops.openItem(state, PAGES_PLUGIN_ID, "P1", "Programme");
+  const left = ops.openItem(state, PAGES_PLUGIN_ID, "P2", "Invitation");
+  const right = ops.openItem(state, GOALS_PLUGIN_ID, "CORE", "Core");
+  ops.addTabToNewGroup(state, pane.id, left.id);
+  ops.addTabToNewGroup(state, pane.id, right.id);
+  const preview = (group: string) => tabIdsAfterMove(state, ops, pane.id, moving.id, pane.id, right.id, false, group);
+  assert.deepEqual(preview(pane.groups[0]!.id).ids, [left.id, moving.id, right.id]);
+  assert.deepEqual(preview(pane.groups[1]!.id).ids, [left.id, right.id, moving.id]);
+  assert.equal(pane.tabs[0]?.id, moving.id);
+});
+
 test("copy preview inserts a new id and leaves the source in place", () => {
   const ops = createTabWorkspaceOps(undefined, undefined);
   const state = ops.create();

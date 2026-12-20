@@ -32,7 +32,7 @@ export function composerSender(c: Composer, drafts: ComposerDrafts, retained: Co
   // What the last Send carried: words and files added while it was on its way are not its, and stay.
   const snapshot = (): EditorSnapshot => ({
     text: field.value, items: c.items.slice(), selection: [field.selectionStart, field.selectionEnd, field.selectionDirection],
-    delivery: c.delivery, requestId: c.requestId, restoreTarget: options.captureTarget?.(),
+    delivery: c.delivery, requestId: c.requestId,
   });
   function settle(outcome: ComposerOutcome, submitted: NonNullable<ReturnType<typeof retained.submitted>>) {
     if (retained.submitted() !== submitted) return;

@@ -5,11 +5,9 @@ import { FOLDER_ANSWER, ASSIGNMENT, HAND_BACK_TRIGGER, REPORT_ONLY } from "./ass
 import { joinMaterialText, MATERIALS_NOTICE, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { isTerminalAgentPhase, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef, type AgentOriginalInputRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentAnswerControl } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { personalInputText, AGENT_INPUT_KEY_PATTERN, AGENT_STEER_MODES, type AgentInputSend, type AgentInputsPort, type AgentSteerMode, type AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { folderQuestion, type AssistantContextSnapshot, type AssistantMaterial, type AssistantSendInput, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendInput, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { WebLocale } from "../web-locale.js";
-import { textFieldId } from "../agent-question-card.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { carriesExternalSessionInput, sentMaterial } from "./assistant-external-sessions.js";
 import type { StoredWork } from "./assistant-store.js";
@@ -17,33 +15,26 @@ import type { StoredWork } from "./assistant-store.js";
 /** Validate the destination before looking up a work or its receipt. The
  * transport and direct callers share the same invalid combinations. */
 export function checkDelivery(input: AssistantSendInput) {
+  // A message cannot carry a question intent. Reject it before reserving a request or dispatching any words.
+  if ("target" in input || "answer_to" in input) throw assistantErrors.invalid("Messages cannot select an answer target", { key: "common.error.invalid" });
   // D37. Re-asking starts a fresh round in the same work. Do not look up mixed targets.
-  if (input.reask !== undefined && (!input.work_id || input.target !== undefined || input.about !== undefined
-    || input.delivery !== undefined || input.answer_to !== undefined || input.subtask !== undefined || input.steer_run_id !== undefined)) {
+  if (input.reask !== undefined && (!input.work_id || input.about !== undefined
+    || input.delivery !== undefined || input.subtask !== undefined || input.steer_run_id !== undefined)) {
     throw assistantErrors.invalid("A re-ask needs the original work and no other destination",
       { key: "workbench.assistant.error.reask-separate" });
   }
-  if (input.written_by && input.target === "answer") throw assistantErrors.invalid("A page handover cannot answer for the person",
-    { key: "workbench.assistant-send.review-target" });
-  if (input.delivery !== undefined && (!(AGENT_STEER_MODES as readonly unknown[]).includes(input.delivery) || !input.work_id || input.target === "answer")) {
+  if (input.delivery !== undefined && (!(AGENT_STEER_MODES as readonly unknown[]).includes(input.delivery) || !input.work_id)) {
     throw assistantErrors.invalid("Invalid delivery mode for this input", { key: "workbench.assistant-composer-labels.this-work-does-not-take-that-way-of" });
   }
   if (input.steer_run_id !== undefined && (typeof input.steer_run_id !== "string" || !input.steer_run_id || !input.work_id ||
-    input.target === "answer" || input.subtask || input.about !== undefined)) {
+    input.subtask || input.about !== undefined)) {
     throw assistantErrors.invalid("Invalid run target for a supplement", { key: "workbench.assistant-send.run-changed" });
   }
 }
 
 /** What became of a Send that reached a round already under way, or one that had just ended (its words wait for the next). */
-type RoundInputOutcome = "answered" | "steered" | "queued";
+type RoundInputOutcome = "steered" | "queued";
 
-/**
- * One press of Send as the round under way sees it. `id`: the page's id for it, which the supplement carries as its key,
- * so a Send repeated after a lost answer is the same supplement to the runtime, even when the Host crashed before it
- * recorded the outcome. `answer_to`: the exact question chosen while a question waits (§4.1, D14). `byHost`: the words are not
- * the person's (a page or the Host wrote them), so the runtime records them as the Host's. `about`: the earlier input
- * these words correct (D34); the runtime keeps the link, the words say what changes.
- */
 /** Host-authored events carry their own data. The displayed message is not parsed or sent as the person's task. */
 export type DelegationEvent =
   | { source: "delegation"; brief: string; acceptance?: string; requirements?: readonly import("./assistant-delegated-delivery.js").ListedRequirement[] }
@@ -58,13 +49,15 @@ export function inputEvent(intent: SendIntent | undefined, text: string) {
   return { prompt, event };
 }
 
+/** The page's `id` identifies the same supplement across retries, even if the Host lost its receipt.
+ * `byHost` marks words from a page or the Host. `about` links a correction to the earlier input (D34). */
 export interface SendIntent { submission_id?: string; schedule_label?: string; resume_wait?: "explicit" | "subtask-update"; reask?: true;
   folder?: ReturnType<typeof import("./assistant-round-start.js").holdRoundFolder>;
   folderAnswerRun?: string;
   /** Host-only, from the same scoped read as the supplied role bodies. */
   roles?: readonly PromptMaterial[];
   event?: DelegationEvent | { source: "parked-answer" | "folder-answer" } | { source: "report"; tasks: readonly import("./assistant-task-reports.js").ReportFact[] };
-  id?: string; steer_run_id?: string; answer_to?: AssistantSendInput["answer_to"]; delivery?: AgentSteerMode; byHost?: boolean; about?: string; original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef; reply_locale?: WebLocale; draftCurrent?: () => boolean;
+  id?: string; steer_run_id?: string; delivery?: AgentSteerMode; byHost?: boolean; about?: string; original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef; reply_locale?: WebLocale; draftCurrent?: () => boolean;
   /** False: the person asked for this round without automatic Skills (`AssistantSendInput.auto_skills`). */
   auto_skills?: false;
   /** Only categories from Skill bodies the original Assistant read as the person. */
@@ -138,7 +131,6 @@ export async function readAssistantInputs(adapter: AgentRuntimeAdapter, sessionR
 
 /** The round a Send reaches, whichever executor carries it (the Assistant's own runtime or an executor plugin's session). */
 interface RunningRoundPort {
-  answer(control: AgentAnswerControl & { pending_revision: number }): Promise<void>;
   send(input: AgentInputSend): Promise<AgentSteerReceipt | undefined>;
   /** Called before a supplement goes out; it throws when this executor cannot take one now. */
   beforeSteer?(): void;
@@ -197,18 +189,6 @@ export function queuedInputs(session: Pick<AgentSessionView, "queued_inputs"> | 
   }) };
 }
 
-/** Moving the draft and sending an answer must address the same question the person chose. */
-export function requireComposerQuestion(round: AgentRunView | undefined, to: NonNullable<SendIntent["answer_to"]>, intent: "answer" | "draft") {
-  const found = round?.phase === "awaiting-input" && composerQuestion(round.awaiting_input);
-  if (!found || Boolean(found.field) !== (intent === "draft") || found.question.answerable === false
-    || to.run_id !== round.ref.run_id || to.pending_id !== found.question.pending_id
-    || !Number.isSafeInteger(to.pending_revision) || to.pending_revision !== found.question.pending_revision) {
-    throw assistantErrors.stale("The original composer question is no longer available.",
-      { key: "workbench.assistant-send.review-target" });
-  }
-  return found.question;
-}
-
 /** The revision an answer names: the first one given. An answer to a question no one numbered is not sent. */
 export function exactRevision(...revisions: Array<number | undefined>): number {
   const revision = revisions.find(value => value !== undefined);
@@ -216,30 +196,11 @@ export function exactRevision(...revisions: Array<number | undefined>): number {
   return revision;
 }
 
-/**
- * The person's words to a round under way (specs/ai-input-receipts §4.1): an answer to its one open free-text question
- * (a question in words, or a questionnaire whose one question asks for words: specs/ai-interaction-experience D34),
- * or a supplement it reads at its next boundary. One place decides, for the Assistant's own rounds and for the executor
- * sessions it carries, so the two never disagree on where the same words go.
- */
+/** Messages supplement the running turn even while a question waits. Only the question card sends an answer. */
 export class AssistantInputs {
-  /**
-   * The person chooses (D14): words go to the round as a supplement unless they chose to answer its question. Answering
-   * takes its one free-text question, without materials; anything else is refused, never quietly sent as a supplement.
-   * To answer, `round` is the run as read (a session's summary has not read a questionnaire's questions yet).
-   */
   async deliver(round: AgentRunView, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, port: RunningRoundPort, intent: SendIntent = {}): Promise<RoundInputOutcome> {
     if (carriesExternalSessionInput(materials, context)) {
       throw assistantErrors.state("External context requires a new turn", { key: isTerminalAgentPhase(round.phase) ? "workbench.assistant.error.external-resend" : "workbench.assistant.error.external-next" });
-    }
-    const to = intent.answer_to;
-    if (to) {
-      const question = requireComposerQuestion(round, to, "answer");
-      if (materials.length) throw assistantErrors.invalid("Answer cannot include materials", { key: "workbench.assistant.error.answer-materials" });
-      const words = question.questions?.length ? { answers: [{ question: question.questions[0]!.index, value: text }] } : { text };
-      await port.answer({ kind: "answer", pending_id: question.pending_id, pending_revision: exactRevision(question.pending_revision), ...words });
-      intent.delivered?.(round.ref.run_id, "answered");
-      return "answered";
     }
     port.beforeSteer?.();
     const key = intent.id && new RegExp(AGENT_INPUT_KEY_PATTERN).test(`send.${intent.id}`) ? { key: `send.${intent.id}` } : {};
@@ -303,16 +264,16 @@ export class AssistantInputs {
   }
 }
 
-type RoundTarget = Pick<SendIntent, "answer_to" | "steer_run_id" | "delivery">;
+type RoundTarget = Pick<SendIntent, "steer_run_id" | "delivery">;
 
 /**
- * Answers, 打断并改向 and 下一轮再做 speak to the round under way (specs/unified-input-voice §4, UIV-17; specs/ai-input-receipts §4.1) and
+ * 打断并改向 and 下一轮再做 speak to the round under way (specs/unified-input-voice §4, UIV-17; specs/ai-input-receipts §4.1) and
  * never start one. A round that has ended still takes them: the runtime keeps them in its session for the next round the
  * person starts and says so (`queued`), just as when the round ends while they are on their way. 补充 (`next-boundary`, or
  * none) starts a round when idle only when no specific run was addressed.
  */
 export function addressesRound(intent?: RoundTarget): boolean {
-  return !!intent?.answer_to || !!intent?.steer_run_id || intent?.delivery === "interrupt" || intent?.delivery === "after-run";
+  return !!intent?.steer_run_id || intent?.delivery === "interrupt" || intent?.delivery === "after-run";
 }
 
 /**
@@ -321,21 +282,5 @@ export function addressesRound(intent?: RoundTarget): boolean {
  */
 export function assertRoundToAddress(hasRound: boolean, intent?: RoundTarget): void {
   if (hasRound) return;
-  if (intent?.answer_to) throw assistantErrors.stale("Original question changed or ended", { key: "workbench.assistant.error.question-changed" });
   if (addressesRound(intent)) throw assistantErrors.state("No turn to interrupt or queue behind", { key: "workbench.assistant.error.no-first-round" });
-}
-
-/**
- * Where words from the composer can go while the round waits on one question (specs/ai-interaction-experience D34, R4):
- * they answer it when it asks only for words (a question in words, or a questionnaire whose one question asks for words);
- * they go into its draft when it is a questionnaire with more than one question and one of them asks for words (`field`
- * names that field; the card's own submit hands it back). The page shows its chip by the same answer (`from_composer`,
- * `draft_from_composer` on the drawn view), so the two never disagree.
- */
-export function composerQuestion(questions: AgentRunView["awaiting_input"]): { question: AgentRunView["awaiting_input"][number]; field?: string } | undefined {
-  const [only, ...more] = questions.filter(item => !folderQuestion(item.questions)), asked = only?.questions ?? [], words = asked.filter(item => item.type === "text");
-  if (!only || only.answerable === false || more.length) return undefined;
-  if (!asked.length) return only.allows_free_text ? { question: only } : undefined;
-  if (words.length !== 1) return undefined;
-  return asked.length === 1 ? { question: only } : { question: only, field: textFieldId(words[0]!.index) };
 }

@@ -337,8 +337,8 @@ export class AssistantWorkReads {
     return out.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   }
 
-  /** Read only the current turn's actual fields before a move consumes a composer draft. */
-  async composerRun(workId: string): Promise<AgentRunView | undefined> {
+  /** Read the current question and revision before accepting a card draft. */
+  async questionRun(workId: string): Promise<AgentRunView | undefined> {
     const work = this.store.get(this.actorId, workId);
     if (work.archived || work.delegated_by?.taken_back_at) return;
     if (work.executor.kind === "plugin") {

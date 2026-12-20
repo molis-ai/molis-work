@@ -3,21 +3,17 @@ import test from "node:test";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
 
-// specs/ai-input-receipts §3.3, §4.1, §4.2, D14 (stages 1e, 3c): where the Assistant puts the shared receipt under the
-// person's supplements, and the chip that says what Send does while a question waits. The shipped script runs here on a small DOM port.
+// Exercise the Assistant’s shared supplement receipts in a small DOM.
 class Node {
-  textContent = ""; title = ""; hidden = true; dataset: Record<string, string> = {}; children: Node[] = []; parent: Node | null = null;
-  listeners: Array<() => void> = [];
+  dataset: Record<string, string> = {}; children: Node[] = []; parent: Node | null = null;
   constructor(public tag = "", public className = "") {}
-  addEventListener(_type: string, listener: () => void) { this.listeners.push(listener); }
-  click() { for (const listener of this.listeners) listener(); }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); this.parent = null; }
   querySelector(selector: string) { const name = /^:scope > \.([\w-]+)$/u.exec(selector)![1]!; return this.children.find(child => child.className.split(" ").includes(name)) ?? null; }
 }
 
 type Act = { withdraw(inputId: string): Promise<string>; correct(about: string, text: string, key: string): Promise<string> };
 function page(reply: (path: string, body: Record<string, unknown>) => Promise<unknown> = async () => ({})) {
-  const chip = new Node("button"), thread = new Node("div"), calls: Array<[string, string, Record<string, unknown>]> = [], acts: Array<Act | undefined> = [];
+  const thread = new Node("div"), calls: Array<[string, string, Record<string, unknown>]> = [], acts: Array<Act | undefined> = [];
   let reloads = 0;
   // The receipt itself is the design system's shared one (tests/input-receipts-client.test.ts); here it is a stand-in that
   // keeps one element per turn, as the shared one does.
@@ -25,16 +21,15 @@ function page(reply: (path: string, body: Record<string, unknown>) => Promise<un
   const shared = { release: () => made.clear(), tray: (owner: Node, queued: unknown, round: object, act?: Act) => (trays.push([owner, queued, round, act]), Array.isArray(queued) && !queued.length ? null : tray), line: (owner: Node, turn: { turn_id: string; kind: string; steer?: { state: string } }, _round: object, act?: Act) =>
     (acts.push(act), owners.push(owner), turn.kind === "user" && turn.steer ? made.get(turn.turn_id) ?? made.set(turn.turn_id, new Node("details", "mw-receipt")).get(turn.turn_id)! : null) };
   const api = (path: string, method: string, body: Record<string, unknown>) => { calls.push([path, method, body]); return reply(path, body); };
-  const ui = assistantModule("receipts", { Error, encodeURIComponent }).createReceipts({ readText: pageText("zh"), shared, chip, api, work: () => "work 1", check: (id: string, key: string) => api("/requests/" + key, "GET", { id }), reload: () => { reloads++; } }) as {
-    release(thread: Node): void; line(thread: Node, node: Node, put: (node: Node) => void, turn: object, round: object, executor: string): void; paint(round: object | undefined): void; target(): string | undefined; answerTo(): { run_id: string; pending_id: string; pending_revision: number }; into(): { pending_id: string; draft_from_composer?: string } | null;
-    bind(owner: object): void; edit(hasText: boolean, restored?: boolean): void; expired(): boolean;
+  const ui = assistantModule("receipts", { Error, encodeURIComponent }).createReceipts({ readText: pageText("zh"), shared, api, work: () => "work 1", check: (id: string, key: string) => api("/requests/" + key, "GET", { id }), reload: () => { reloads++; } }) as {
+    release(thread: Node): void; line(thread: Node, node: Node, put: (node: Node) => void, turn: object, round: object, executor: string): void;
     after(thread: Node, put: (node: Node) => void, view: object | null): void;
   };
   const put = (node: Node) => { if (node.parent !== thread) { node.parent = thread; thread.children.push(node); } };
-  return { ui, chip, thread, put, calls, acts, owners, trays, tray, reloads: () => reloads };
+  return { ui, thread, put, calls, acts, owners, trays, tray, reloads: () => reloads };
 }
 const steer = (state: string) => ({ turn_id: "t1", kind: "user", text: "顺便看一下截图", steer: { id: "steer-1", state } });
-const asking = (revision = 1) => ({ run_id: "run-1", phase: "awaiting-input", awaiting_input: [{ pending_id: "q1", pending_revision: revision, allows_free_text: true, from_composer: true }] });
+const asking = (revision = 1) => ({ run_id: "run-1", phase: "awaiting-input", awaiting_input: [{ pending_id: "q1", pending_revision: revision, allows_free_text: true }] });
 const running = { phase: "running", awaiting_input: [] };
 
 test("RC-14, RCPT-313: under a supplement the Assistant places the shared receipt, one per supplement, and removes it when the turn has none", () => {
@@ -46,68 +41,6 @@ test("RC-14, RCPT-313: under a supplement the Assistant places the shared receip
   assert.equal(thread.children[0]!.className, "mw-receipt"); assert.equal(thread.children[0]!.dataset.entry, "receipt:t1");
   ui.line(thread, thread, put, { turn_id: "t1", kind: "user", text: "顺便看一下截图" }, running, "assistant");
   assert.equal(thread.children.length, 0, "a turn that is not a supplement has no receipt");
-});
-
-test("RC-14: the chip shows only while the round waits on its one free-text question, starts at answering it, and one click switches", () => {
-  const { ui, chip } = page();
-  ui.paint(running);
-  assert.equal(chip.hidden, true); assert.equal(ui.target(), undefined, "with nothing waiting, Send adds to the round");
-  ui.paint(asking());
-  assert.equal(chip.hidden, false); assert.equal(chip.textContent, "回答上面的问题"); assert.equal(ui.target(), "answer");
-  chip.click();
-  assert.equal(chip.textContent, "补充这一轮"); assert.match(chip.title, /回答上面的问题/u); assert.equal(ui.target(), "steer");
-  ui.paint(asking());
-  assert.equal(ui.target(), "steer", "a redraw keeps the person's choice");
-  ui.paint(asking(2));
-  assert.equal(ui.target(), "answer", "a new question starts again at answering it");
-  assert.deepEqual({ ...ui.answerTo() }, { run_id: "run-1", pending_id: "q1", pending_revision: 2 });
-  ui.paint({ phase: "awaiting-input", awaiting_input: [{ pending_id: "q2", pending_revision: 1, allows_free_text: true, questions: [{ prompt: "选哪个？", type: "choice" }] }] });
-  assert.equal(chip.hidden, true, "a question the Host does not mark from_composer is answered on its own card (D34)");
-  ui.paint(undefined);
-  assert.equal(ui.target(), undefined);
-});
-
-test("CUI-17: a new question cannot take a drafted supplement or an answer to a previous revision", () => {
-  const { ui, chip } = page();
-  const a = {}, b = {};
-  ui.bind(a); ui.paint(running); ui.edit(true);
-  ui.paint(asking());
-  assert.equal(ui.target(), "steer");
-  chip.click(); assert.equal(ui.target(), "answer");
-  ui.bind(b); ui.paint(running); ui.edit(true);
-  ui.bind(a); ui.paint(asking(2));
-  assert.equal(ui.expired(), true);
-  assert.equal(ui.target(), undefined);
-  assert.equal(chip.hidden, false);
-  chip.click(); assert.equal(ui.expired(), false); assert.equal(ui.target(), "steer");
-  chip.click(); assert.equal(ui.target(), "answer");
-  assert.equal(ui.answerTo().pending_revision, 2);
-  ui.paint(running);
-  assert.equal(ui.expired(), true);
-  ui.edit(false);
-  assert.equal(ui.expired(), false);
-  assert.equal(chip.hidden, true);
-  ui.bind(b); ui.paint(asking(2));
-  assert.equal(ui.target(), "steer");
-});
-
-test("AC-03, R4: a questionnaire with its text question among others starts the chip at writing into that field; Send then targets nothing, and one click switches to adding to the round", () => {
-  const { ui, chip, calls } = page();
-  const form = (revision = 1) => ({ phase: "awaiting-input", awaiting_input: [{ pending_id: "q3", pending_revision: revision, questions: [{ index: 0, prompt: "选哪个？", type: "choice" }, { index: 1, prompt: "补充要求", type: "text" }], draft_from_composer: "t1" }] });
-  ui.paint(form());
-  assert.equal(chip.hidden, false); assert.equal(chip.textContent, "写进问卷", "the default is on the chip");
-  assert.match(chip.title, /补充这一轮/u);
-  assert.equal(ui.target(), undefined, "nothing is sent as an answer or a supplement"); assert.equal(ui.into()?.pending_id, "q3"); assert.equal(ui.into()?.draft_from_composer, "t1");
-  chip.click();
-  assert.equal(chip.textContent, "补充这一轮"); assert.match(chip.title, /写进问卷/u, "the way back names the form, not answering");
-  assert.equal(ui.target(), "steer"); assert.equal(ui.into(), null);
-  chip.click();
-  assert.equal(ui.into()?.pending_id, "q3", "one click back"); assert.equal(ui.target(), undefined);
-  chip.click(); ui.paint(form(2));
-  assert.equal(ui.into()?.pending_id, "q3", "a new question starts again at its default");
-  ui.paint(running);
-  assert.equal(chip.hidden, true); assert.equal(ui.into(), null, "nothing waiting, nothing to fill");
-  assert.equal(calls.length, 0, "the chip itself writes nothing");
 });
 
 test("RCPT-326: from a receipt, the Assistant takes a supplement back through the work's control and sends a correction as a Send naming it", async () => {

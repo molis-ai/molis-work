@@ -194,9 +194,6 @@ export interface ComposerCommonOptions {
    * a fresh draft on submit. The composer keeps the previous selection and
    * materials until a receipt. Recovering it swaps drafts without merging them. */
   newDraftOnSend?: { checking: string; restore: string; returnToDraft: string };
-  /** A local editor may bind its own destination (such as the question being answered) to the same unsent draft.
-   * Runs in the mounting document only. The returned callback restores that choice without submitting or saving anything. */
-  captureTarget?(): (() => void) | undefined;
   /** A local editor may carry context outside its field, e.g. the page selection. While its program loads, a press
    * applies only if this value still matches at handover. Compared in this document only, never sent or persisted. */
   sendContext?(): string;

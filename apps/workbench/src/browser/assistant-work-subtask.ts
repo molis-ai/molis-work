@@ -188,7 +188,7 @@ export function assistantWorkSubtaskSource(api: AssistantSubtaskRequest, storage
           return { state: "failed", message: failure.message, recovery: stepOf(failure) ?? undefined };
         }
         const outcome = await perform(view, input.request_id, "input", signal, () => api("/send", { work_id: binding.work_id, text: input.text, request_id: input.request_id, submission_id: input.request_id,
-          draft_revision: revision, target: "steer", subtask: { binding, operation: view.running ? "send" : "continue" } }, signal).then(result => requireSendReceipt(result, t.text, input.request_id)));
+          draft_revision: revision, subtask: { binding, operation: view.running ? "send" : "continue" } }, signal).then(result => requireSendReceipt(result, t.text, input.request_id)));
         return outcome.state === "applied" ? { state: "sent" } : outcome.state === "not-applied" ? { state: "failed", message: outcome.reason, recovery: outcome.recovery }
           : { state: "unknown", check: async () => { const found = await outcome.check(); return found.state === "applied" ? "sent" : found.state === "not-applied" ? "not-sent" : "unknown"; } };
       },

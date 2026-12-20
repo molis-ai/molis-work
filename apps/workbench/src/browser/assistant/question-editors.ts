@@ -3,7 +3,6 @@ import { folderQuestion, type AssistantWork } from "@molis-ai/molis-work-contrac
 import { keepDraft, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { InteractionClient, InteractionClientHost, InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { questionDraft } from "./drafts.js";
-import { questionKey } from "./receipts.js";
 import { el } from "./stage.js";
 import type { RecordElement } from "./step-row.js";
 import type { Api, Host, Problem, Question, ReadText, Round, Session, View } from "./types.js";
@@ -21,15 +20,14 @@ interface Options {
   poll(): void;
 }
 
-/** One editor per mounted question. Both typing on its card and moving a
- * line from the composer save the same values, never an implicit answer. */
+/** One editor per mounted question, with its own pending saves. */
 export function questionEditors({ session, api, host, readText, drawn, reaskQuestion, showError, adoptView, poll }: Options) {
   const questions = new Map<string, ReturnType<typeof mount>>();
   const submitDraft: Parameters<typeof questionDraft>[2] = (route, body) => api("", "POST", body, route);
   // Only writes not yet acknowledged live past the editor. Keep the same
   // queue if its original card returns while the request is in flight.
   const unsaved = new Map<string, {
-    work: string; draft: ReturnType<typeof questionDraft>; values: InteractionValues; revision?: number;
+    work: string; draft: ReturnType<typeof questionDraft>; values: InteractionValues;
   }>();
   function forgetQuestions(work: string, missingOnly = false) {
     for (const [key, item] of unsaved) if (item.work === work && (!missingOnly || !questions.has(key))) unsaved.delete(key);
@@ -54,7 +52,7 @@ export function questionEditors({ session, api, host, readText, drawn, reaskQues
     const target = { run_id: round.run_id, pending_id: question.pending_id, pending_revision: question.pending_revision };
     const draft = restored?.draft ?? questionDraft(path, target, submitDraft);
     const current = () => !session.signal.aborted && session.curId === work.work_id && card.isConnected && card.ix === client;
-    let timer = 0, transfer = restored?.revision, showingLocal = false;
+    let timer = 0, showingLocal = false;
     const stop = () => { clearTimeout(timer); timer = 0; };
     const client: InteractionClient = drawn(card, question.html, {
       onAction: async (action, button) => {
@@ -63,8 +61,8 @@ export function questionEditors({ session, api, host, readText, drawn, reaskQues
         try { if (await ready() && current()) await reaskQuestion(work, round, question); }
         finally { button.disabled = showingLocal; }
       },
-      // The existing card autosave pause only coalesces typing. A transition,
-      // an explicit submission or a transfer from the composer saves now.
+      // The existing card autosave pause only coalesces typing. A transition
+      // or an explicit submission saves now.
       onChange: () => { stop(); timer = window.setTimeout(flush, 600); },
       onSubmit: async () => {
         const button = card.querySelector<HTMLButtonElement>("[type=submit]");
@@ -102,12 +100,17 @@ export function questionEditors({ session, api, host, readText, drawn, reaskQues
       // in flight cannot replace it. Only a failed write needs recovering.
       if (!closed) client.write(restored.values);
       const pending = draft.pending();
-      if (pending) observe(pending, transfer);
+      if (pending) observe(pending);
       else failed();
     }
     function flush() {
       if (closed || !timer && (!retry.isConnected || draft.pending())) return draft.pending();
-      return save();
+      stop();
+      const values = client.read();
+      unsaved.set(id, { work: work.work_id, values, draft });
+      const saved = draft.write(values);
+      observe(saved);
+      return saved;
     }
     async function ready() {
       if (!current() || client.composing) return false;
@@ -120,21 +123,9 @@ export function questionEditors({ session, api, host, readText, drawn, reaskQues
         return true;
       } catch { return false; } // observe() keeps the draft and offers an in-place retry.
     }
-    function save() {
-      stop();
-      const revision = transfer;
-      const values = client.read();
-      unsaved.set(id, { work: work.work_id, values, revision, draft });
-      const saved = draft.write(values, revision);
-      observe(saved, revision);
-      return saved;
-    }
-    function observe(saved: ReturnType<typeof draft.write>, revision?: number) {
-      void saved.then(result => {
+    function observe(saved: ReturnType<typeof draft.write>) {
+      void saved.then(() => {
         if (!draft.pending() && unsaved.get(id)?.draft === draft) unsaved.delete(id);
-        const cached = session.works.find(one => one.work_id === work.work_id);
-        if (cached && cached.draft_revision === revision) { cached.draft = result.draft; cached.draft_revision = result.draft_revision; }
-        if (transfer === revision) transfer = undefined;
         if (!current() || draft.pending()) return;
         keepDraft(fields, true);
         if (retry.isConnected) { note.textContent = initial; delete note.dataset.tone; }
@@ -167,34 +158,10 @@ export function questionEditors({ session, api, host, readText, drawn, reaskQues
     return {
       card, flush, ready, run: round.run_id,
       destroy() { stop(); client.destroy(); delete card.ix; delete card.ixKey; },
-      async fill(field: string, text: string, revision?: number) {
-        if (!current() || question.answerable === false || client.composing) throw new Error(readText("workbench.assistant-send.review-target"));
-        const now = client.read()[field];
-        if (typeof now !== "string") throw new Error(readText("workbench.assistant-send.review-target"));
-        const value = now ? now + " " + text : text;
-        client.write({ [field]: value });
-        if (client.read()[field] !== value) {
-          client.write({ [field]: now });
-          throw new Error(readText("workbench.assistant-send.review-target"));
-        }
-        transfer = revision;
-        try { await save(); }
-        catch (error) {
-          if ((error as Problem).code === "assistant.stale") {
-            if (current()) poll();
-            throw error;
-          }
-          if (!current()) throw error;
-          // The words already moved into this local form. Its retry replaces
-          // the saved draft, never appends the same line or submits an answer.
-          return false;
-        }
-        return current();
-      },
     };
   }
   const renderQuestion = (card: RecordElement, work: AssistantWork, round: Round, question: Question) => {
-    const id = questionKey(round.run_id, question);
+    const id = JSON.stringify([round.run_id, question.pending_id, question.pending_revision]);
     const key = JSON.stringify([id, question.answerable, question.unavailable_code, work.executor.kind]);
     if (card.ixKey === key) return;
     // Closing in another window can also replace an editor before its autosave.
@@ -215,6 +182,5 @@ export function questionEditors({ session, api, host, readText, drawn, reaskQues
     delete card.dataset.folder;
     questions.set(id, mount(card, work, round, question, id, key));
   };
-  const fillFor = (question: Question & { run_id: string }) => questions.get(questionKey(question.run_id, question))?.fill;
-  return { renderQuestion, fillFor, releaseQuestions, flushQuestions, saveRound, forgetQuestions };
+  return { renderQuestion, releaseQuestions, flushQuestions, saveRound, forgetQuestions };
 }

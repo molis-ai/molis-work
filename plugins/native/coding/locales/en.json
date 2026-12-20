@@ -2575,7 +2575,6 @@
     "coding.server.plan-note-resolve-failed": "User marked as failed",
     "coding.server.plan-note-reconcile-done": "User confirmed completed",
     "coding.server.plan-note-reconcile-rerun": "User chose to rerun",
-    "coding.server.delegation-receiver-missing": "The receiving session no longer exists",
     "coding.server.fixed-change-label": "Fixed changes",
     "coding.server.wait-cancelled": "User cancelled waiting",
     "coding.server.wait-continue-now": "User chose to start now",

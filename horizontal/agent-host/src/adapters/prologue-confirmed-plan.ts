@@ -237,19 +237,6 @@ function reportNote(runtime: Runtime, report: Report, session: string): string {
   return tryUiText("workbench.agent-host.plan.handover-note", { from, to, why }) ?? `${from} → ${to} (${why})`;
 }
 
-/** English handover note for model-facing plan snapshots (Dec 74). */
-function reportNoteForModel(runtime: Runtime, report: Report, session: string): string {
-  if (!report.handover) return report.note;
-  const from = modelOwnerLabel(ownerOf(runtime, report.handover.from, session));
-  const to = modelOwnerLabel(ownerOf(runtime, report.handover.to, session));
-  const why = /^taken on by subagent /.test(report.note)
-    ? "handed off to subtask"
-    : /ended \((\w+)\) without finishing/.test(report.note)
-      ? "returned when subtask ended unfinished"
-      : report.note;
-  return `${from} -> ${to} (${why})`;
-}
-
 function modelReportNote(runtime: Runtime, report: Report, session: string): string {
   if (!report.handover) return report.note;
   const label = (one: Assignee) => modelOwnerLabel(ownerOf(runtime, one, session));
@@ -533,13 +520,9 @@ async function removeStepFromScope(options: {
       human: person,
     }));
   }
-<<<<<<< HEAD
-  await report(target.id, `User removed from scope${reason}`, "cancelled");
-=======
   await report(target.id, reason
     ? tryUiText("workbench.agent-host.plan.removed-reason", { reason }) ?? `User removed from this turn's scope: ${reason}`
     : tryUiText("workbench.agent-host.plan.removed") ?? "User removed from this turn's scope", "cancelled");
->>>>>>> b5c0c74d9d (fix(i18n,cleanup): audit batch B8 — PR-20..22, PR-38, PR-59, PR-60)
   for (const id of after) await rewire(id, replaced(node(id).dependsOn, target.id, target.dependsOn));
 }
 
@@ -589,11 +572,7 @@ async function amendPlan(
   const target = "node" in amendment ? node(amendment.node) : undefined;
   switch (amendment.kind) {
     case "skip": {
-<<<<<<< HEAD
-      const reason = amendment.reason?.trim() ? `: ${amendment.reason.trim()}` : "";
-=======
       const reason = amendment.reason?.trim() ?? "";
->>>>>>> b5c0c74d9d (fix(i18n,cleanup): audit batch B8 — PR-20..22, PR-38, PR-59, PR-60)
       if (["running", "succeeded", "cancelled"].includes(target!.state)) throw target!.state === "running"
         ? agentErrors.plan_step_refused("Cannot skip a running step", { key: "workbench.agent-host.error.step-running" })
         : agentErrors.plan_step_refused("Cannot skip a finished step", { key: "workbench.agent-host.error.step-ended" });
@@ -601,13 +580,6 @@ async function amendPlan(
       if (target!.state === "failed") {
         if (!after[0]) throw agentErrors.plan_step_refused("No dependent step follows the failed step", { key: "workbench.agent-host.error.step-no-next" });
         const at = Date.now();
-<<<<<<< HEAD
-        await report(after[0], `User bypassed failed step "${title(target!, place)}"${reason}`, undefined, at);
-        await record(target!.id, { kind: "skip", at_ms: at });
-      } else {
-        const at = Date.now();
-        await report(target!.id, `User skipped${reason}`, "cancelled", at);
-=======
         const stepTitle = title(target!, place);
         await report(after[0], reason
           ? tryUiText("workbench.agent-host.plan.bypassed-failed-reason", { title: stepTitle, reason }) ?? `User chose to bypass failed step "${stepTitle}": ${reason}`
@@ -618,7 +590,6 @@ async function amendPlan(
         await report(target!.id, reason
           ? tryUiText("workbench.agent-host.plan.user-skipped-reason", { reason }) ?? `User skipped: ${reason}`
           : tryUiText("workbench.agent-host.plan.user-skipped") ?? "User skipped", "cancelled", at);
->>>>>>> b5c0c74d9d (fix(i18n,cleanup): audit batch B8 — PR-20..22, PR-38, PR-59, PR-60)
         await record(target!.id, { kind: "skip", at_ms: at });
       }
       for (const id of after) await rewire(id, replaced(node(id).dependsOn, target!.id, target!.dependsOn));
@@ -640,11 +611,7 @@ async function amendPlan(
       board = await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [{ id, title: heading, ...(parentNode ? { parent: parentNode } : {}), dependsOn: [anchor.id], onFailure: "block-for-human", ...(holder ? { assignee: holder } : {}), ...origins }] });
       const at = Date.now();
       await record(id, { kind: "insert", at_ms: at, insertion: { acceptance, author: { kind: "person", actor_id: person.id } } });
-<<<<<<< HEAD
-      await report(id, `Acceptance criteria: ${acceptance}`, undefined, at);
-=======
       await report(id, tryUiText("workbench.agent-host.plan.acceptance", { acceptance }) ?? `Acceptance criteria: ${acceptance}`, undefined, at);
->>>>>>> b5c0c74d9d (fix(i18n,cleanup): audit batch B8 — PR-20..22, PR-38, PR-59, PR-60)
       if (amendment.story_points !== undefined) {
         await record(id, { kind: "estimate", at_ms: at, story_points: amendment.story_points, ...(reason ? { reason } : {}) });
       }
@@ -655,12 +622,6 @@ async function amendPlan(
       if (amendment.story_points !== null && !isValidStoryPoints(amendment.story_points)) {
         throw agentErrors.plan_input_invalid("Story point estimate must be positive or null", { key: "workbench.agent-host.error.step-estimate" });
       }
-<<<<<<< HEAD
-      const reason = amendment.reason?.trim() ? ` (reason: ${amendment.reason.trim()})` : "";
-      const at = Date.now();
-      await report(target!.id, amendment.story_points === null ? `User cleared estimate${reason}` : `User re-estimated: ${amendment.story_points} points${reason}`, undefined, at);
-      await record(target!.id, { kind: "estimate", at_ms: at, story_points: amendment.story_points, ...(reason ? { reason: amendment.reason!.trim() } : {}) });
-=======
       const reason = amendment.reason?.trim() ?? "";
       const at = Date.now();
       const estimateNote = amendment.story_points === null
@@ -672,7 +633,6 @@ async function amendPlan(
           : tryUiText("workbench.agent-host.plan.estimate-set", { points: amendment.story_points }) ?? `User updated estimate to ${amendment.story_points} points`;
       await report(target!.id, estimateNote, undefined, at);
       await record(target!.id, { kind: "estimate", at_ms: at, story_points: amendment.story_points, ...(reason ? { reason } : {}) });
->>>>>>> b5c0c74d9d (fix(i18n,cleanup): audit batch B8 — PR-20..22, PR-38, PR-59, PR-60)
       break;
     }
     case "progress": {
@@ -683,20 +643,12 @@ async function amendPlan(
       const basis = text(amendment.basis, "workbench.agent-host.error.step-basis");
       const pct = Math.min(99, Math.max(0, Math.round(amendment.progress * 100)));
       const at = Date.now();
-<<<<<<< HEAD
-      await report(target!.id, `Progress updated (${pct}%): ${basis}`, undefined, at);
-=======
       await report(target!.id, tryUiText("workbench.agent-host.plan.progress-updated", { percent: pct, basis }) ?? `Progress update (${pct}%): ${basis}`, undefined, at);
->>>>>>> b5c0c74d9d (fix(i18n,cleanup): audit batch B8 — PR-20..22, PR-38, PR-59, PR-60)
       await record(target!.id, { kind: "progress", at_ms: at, progress: Math.min(0.99, pct / 100), basis });
       break;
     }
     case "remove-scope": {
-<<<<<<< HEAD
-      await removeStepFromScope({ runtime, ref, target: target!, reason: amendment.reason?.trim() ? `: ${amendment.reason.trim()}` : "", person, dependents, node: exactNode, replaced, report, rewire, setBoard: next => { board = next; } });
-=======
       await removeStepFromScope({ runtime, ref, target: target!, reason: amendment.reason?.trim() ?? "", person, dependents, node: exactNode, replaced, report, rewire, setBoard: next => { board = next; } });
->>>>>>> b5c0c74d9d (fix(i18n,cleanup): audit batch B8 — PR-20..22, PR-38, PR-59, PR-60)
       await record(target!.id, { kind: "remove-scope", at_ms: Date.now() });
       break;
     }
@@ -708,11 +660,7 @@ async function amendPlan(
     case "unblock": {
       if (target!.state !== "blocked") throw agentErrors.plan_step_refused("Step is not blocked", { key: "workbench.agent-host.error.step-not-blocked" });
       const note = text(amendment.note, "workbench.agent-host.error.step-decision"), at = Date.now();
-<<<<<<< HEAD
-      await report(target!.id, `User decided: ${note}`, "ready", at);
-=======
       await report(target!.id, tryUiText("workbench.agent-host.plan.user-decision", { note }) ?? `User decision: ${note}`, "ready", at);
->>>>>>> b5c0c74d9d (fix(i18n,cleanup): audit batch B8 — PR-20..22, PR-38, PR-59, PR-60)
       await record(target!.id, { kind: "unblock", at_ms: at, note, reported: true });
       break;
     }
@@ -728,14 +676,10 @@ async function amendPlan(
       await rewire(second.id, replaced(second.dependsOn, first.id, base));
       await rewire(first.id, [second.id]);
       for (const id of tail) await rewire(id, replaced(node(id).dependsOn, second.id, [first.id]));
-<<<<<<< HEAD
-      await report(target!.id, `User moved this step ${amendment.direction === "up" ? "earlier" : "later"}, swapping with "${title(amendment.direction === "up" ? first : second, place)}"`);
-=======
       const swappedTitle = title(amendment.direction === "up" ? first : second, place);
       await report(target!.id, amendment.direction === "up"
         ? tryUiText("workbench.agent-host.plan.moved-up", { title: swappedTitle }) ?? `User moved this step earlier, swapping with "${swappedTitle}"`
         : tryUiText("workbench.agent-host.plan.moved-down", { title: swappedTitle }) ?? `User moved this step later, swapping with "${swappedTitle}"`);
->>>>>>> b5c0c74d9d (fix(i18n,cleanup): audit batch B8 — PR-20..22, PR-38, PR-59, PR-60)
       break;
     }
     case "assign": {
@@ -745,9 +689,6 @@ async function amendPlan(
       if (same(target!.assignee, to)) throw amendment.to === "me"
         ? agentErrors.plan_step_refused("Step already assigned to the person", { key: "workbench.agent-host.error.step-mine" })
         : agentErrors.plan_step_refused("Step already assigned to this session", { key: "workbench.agent-host.error.step-owned" });
-<<<<<<< HEAD
-      board = await runtime.boards.handOver({ ref, nodeId: target!.id, from: target!.assignee, to, note: amendment.to === "me" ? "User reassigned to themselves" : "User handed back to this session", atMs: Date.now(), human: person });
-=======
       board = await runtime.boards.handOver({
         ref, nodeId: target!.id, from: target!.assignee, to,
         note: amendment.to === "me"
@@ -755,7 +696,6 @@ async function amendPlan(
           : tryUiText("workbench.agent-host.plan.returned-to-session") ?? "User returned this step to this session",
         atMs: Date.now(), human: person,
       });
->>>>>>> b5c0c74d9d (fix(i18n,cleanup): audit batch B8 — PR-20..22, PR-38, PR-59, PR-60)
       break;
     }
     case "resolve": {
@@ -763,17 +703,11 @@ async function amendPlan(
       if (!same(target!.assignee, person)) throw agentErrors.plan_step_refused("Only the step assignee can report its result", { key: "workbench.agent-host.error.step-claim" });
       if (target!.state === "not-started") throw agentErrors.plan_step_refused("Step prerequisites are incomplete", { key: "workbench.agent-host.error.step-waiting" });
       if (ENDED.includes(target!.state)) throw agentErrors.plan_step_refused("Cannot report a result on a finished step", { key: "workbench.agent-host.error.step-ended" });
-<<<<<<< HEAD
-      if (target!.state === "blocked") await report(target!.id, "User started working", "ready");
-      if (node(target!.id).state === "ready") await report(target!.id, "User started working", "running");
-      await report(target!.id, `User ${amendment.state === "succeeded" ? "completed" : "marked failed"}: ${note}`, amendment.state);
-=======
       if (target!.state === "blocked") await report(target!.id, tryUiText("workbench.agent-host.plan.user-handling") ?? "User started handling", "ready");
       if (node(target!.id).state === "ready") await report(target!.id, tryUiText("workbench.agent-host.plan.user-handling") ?? "User started handling", "running");
       await report(target!.id, amendment.state === "succeeded"
         ? tryUiText("workbench.agent-host.plan.user-completed", { note }) ?? `User completed: ${note}`
         : tryUiText("workbench.agent-host.plan.user-failed", { note }) ?? `User marked failed: ${note}`, amendment.state);
->>>>>>> b5c0c74d9d (fix(i18n,cleanup): audit batch B8 — PR-20..22, PR-38, PR-59, PR-60)
       break;
     }
   }

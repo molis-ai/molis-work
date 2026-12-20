@@ -2317,7 +2317,6 @@
     "coding.server.plan-note-resolve-failed": "用户标记失败",
     "coding.server.plan-note-reconcile-done": "用户确认已完成",
     "coding.server.plan-note-reconcile-rerun": "用户决定重新运行",
-    "coding.server.delegation-receiver-missing": "接收委派的会话已不存在",
     "coding.server.fixed-change-label": "固定变更",
     "coding.server.wait-cancelled": "用户取消了等待",
     "coding.server.wait-continue-now": "用户选择现在开始",

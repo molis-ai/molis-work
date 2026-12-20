@@ -435,7 +435,7 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
       },
       matches() { return false; },
       contains() { return true; },
-      querySelector(sel: string) {
+      querySelector(sel: string): MockNode | null {
         if (sel === "[data-position-peek]") return peekContentNode ?? null;
         if (sel === "[data-position-offers]") return peekOffersNode ?? null;
         if (sel === '[data-home-control="close"]') return closeButtonNode ?? null;
@@ -443,7 +443,7 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
           return {
             set textContent(next: string) { html += next; },
             get textContent() { return html; },
-          };
+          } as unknown as MockNode;
         }
         return null;
       },

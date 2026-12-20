@@ -2492,7 +2492,6 @@
     "coding.server.plan-note-resolve-failed": "ユーザーが失敗として記録しました",
     "coding.server.plan-note-reconcile-done": "ユーザーが完了を確認しました",
     "coding.server.plan-note-reconcile-rerun": "ユーザーが再実行を選択しました",
-    "coding.server.delegation-receiver-missing": "委任先のセッションはすでに存在しません",
     "coding.server.fixed-change-label": "固定変更",
     "coding.server.wait-cancelled": "ユーザーが待機をキャンセルしました",
     "coding.server.wait-continue-now": "ユーザーが今すぐ開始することを選択しました",

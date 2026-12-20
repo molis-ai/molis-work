@@ -116,17 +116,21 @@ test("PR-20 Dec 97: contracts constants and fallbacks are English without a UI r
   });
 
   const cont = defineArtifactContinueAction("p.continue", "Note", [], { item_kind: "note", artifact_types: [{ artifact_type_id: "doc", schema_version: 1 }] });
-  assert.deepEqual(cont.action.intake?.verb_text, { key: "common.intake.continue" });
-  assert.doesNotMatch(cont.action.intake?.verb ?? "", HAN);
-  assert.doesNotMatch(cont.action.intake?.describe ?? "", HAN);
+  const contIntake = cont.action.intake;
+  assert.ok(contIntake && "verb" in contIntake);
+  assert.deepEqual(contIntake.verb_text, { key: "common.intake.continue" });
+  assert.doesNotMatch(contIntake.verb, HAN);
+  assert.doesNotMatch(contIntake.describe, HAN);
 
   const wf = defineWorkflowContentActions({
     id: "st", title: "Station", icon: "file", subject_kind: "doc",
     read_permissions: [], write_permissions: [], create: { title: "Doc" },
   });
-  assert.deepEqual(wf.create.action.intake?.verb_text, { key: "common.intake.new" });
-  assert.doesNotMatch(wf.create.action.intake?.verb ?? "", HAN);
-  assert.doesNotMatch(wf.create.action.intake?.describe ?? "", HAN);
+  const wfIntake = wf.create?.action.intake;
+  assert.ok(wfIntake && "verb" in wfIntake);
+  assert.deepEqual(wfIntake.verb_text, { key: "common.intake.new" });
+  assert.doesNotMatch(wfIntake.verb, HAN);
+  assert.doesNotMatch(wfIntake.describe, HAN);
 });
 
 test("PR-20 Dec 97: memory and agent-host messages follow zh/en/ja packs and English headless fallbacks", () => {

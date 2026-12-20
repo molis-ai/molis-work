@@ -1,4 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createHash } from "node:crypto";
 import {
   goalEventWorkStatuses,
@@ -398,13 +399,13 @@ function canRecord(goal: GoalRecord, owned: boolean): boolean {
 
 
 export function nextHint(state: GoalEventStateView): string {
-  if (state.work_status === "completed") return "已完成，明确继续后开启新一轮";
-  if (state.work_status === "cancelled") return "已取消，普通记录不会重开";
-  if (state.pending_decisions.length) return "可记录，待用户决定";
+  if (state.work_status === "completed") return tryUiText("goals.hint.completed-reopen") ?? "Completed; explicitly continue to start a new round";
+  if (state.work_status === "cancelled") return tryUiText("goals.hint.cancelled-no-reopen") ?? "Cancelled; ordinary records do not reopen it";
+  if (state.pending_decisions.length) return tryUiText("goals.hint.pending-decision") ?? "Can record; awaiting user decision";
   if (state.concerns.some((item) => item.status === "open" && item.blocks_closure)) {
-    return "可记录，尚不可完成";
+    return tryUiText("goals.hint.blocked-closure") ?? "Can record; cannot be completed yet";
   }
-  return "可记录";
+  return tryUiText("goals.hint.recordable") ?? "Can record";
 }
 
 function directoryItem(goal: Pick<GoalRecord, "goal_id" | "title" | "updated_at">, state: GoalEventStateView): GoalEventDirectoryItem {

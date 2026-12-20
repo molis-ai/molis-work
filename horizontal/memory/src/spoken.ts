@@ -17,12 +17,15 @@
  * Text not found in their messages at all is the Assistant's suggestion, which the person confirms.
  */
 import { fold, normalized } from "./text.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** Why a text not found in exactly one of the person's messages is only suggested. */
-export const UNSAID = "要记的内容在你这次发的消息里找不到原话（或者在两条意思不同的消息里都出现，分不清是哪一条），所以不记作你说的，先作为建议请你看一下";
+export const UNSAID = "The content to remember was not found verbatim in this message (or appeared in two different messages), so it was saved as a suggestion for your review";
+export const unsaidReason = (): string => tryUiText("workbench.memory.unsaid") ?? UNSAID;
 
 /** Why what an Agent writes through the `memory.write` action is only suggested: the Host holds none of the person's messages to Agent work, so its own quote is no message. */
-export const UNCHECKED = "宿主没有保存你对这个 Agent 说过的话，没法核对这是不是你的原话，所以不记作你说的，先作为建议请你看一下";
+export const UNCHECKED = "Your original message to this task is not saved here, so it cannot be verified as your exact words and was saved as a suggestion for your review";
+export const uncheckedReason = (): string => tryUiText("workbench.memory.unchecked") ?? UNCHECKED;
 
 // R8 词表（决定 90）：单向安全否决，命中只让系统少做（这一轮不学、这条不记），从不触发记忆；只能更严、不能放宽。
 // 提示词同时要求模型对任何语言的「不要记」一条不提。

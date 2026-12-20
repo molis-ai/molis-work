@@ -1,4 +1,6 @@
 import path from "node:path";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "../ui-error-words.js";
 import type { HostSurfaceAction, HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import type { BrowserLoadFailureDetail } from "@molis-ai/molis-work-contracts/services/browser";
 import { shortcutCommands } from "./browser-host.js";
@@ -32,7 +34,9 @@ async function pointer(round: BrowserSurfaceRound, session: BrowserSurfaceSessio
       const inputSession = target?.session ?? session;
       await inputSession.send("Input.dispatchMouseEvent", { type, clickCount, x, y, button: type === "mouseMoved" ? "none" : action.button, buttons: type === "mousePressed" ? 1 : 0 }, () => {
         session.assertCurrent(); target?.assertCurrent();
-        round.mark(`在 ${round.page.snapshot().origin || "空白页"} 点击${label ? `「${label}」` : `（${x}, ${y}）`}`, { x, y });
+        round.mark(label
+          ? readWorkbenchText("workbench.browser.step.click-label", undefined, textArgs({ origin: round.page.snapshot().origin || readWorkbenchText("workbench.browser.step.blank-page"), label }))
+          : readWorkbenchText("workbench.browser.step.click-point", undefined, textArgs({ origin: round.page.snapshot().origin || readWorkbenchText("workbench.browser.step.blank-page"), x: String(x), y: String(y) })), { x, y });
         if (type !== "mouseMoved") dispatched();
         // CDP may receive the press and lose its response. Retain the original session before sending it.
         if (type === "mousePressed") gesture.pressed = target?.session.send ?? session.cleanup;
@@ -64,7 +68,7 @@ async function key(round: BrowserSurfaceRound, session: BrowserSurfaceSession, k
   let held = false, failure: unknown;
   try {
     const press = () => session.send("Input.dispatchKeyEvent", { ...up, type: text ? "keyDown" : "rawKeyDown", ...(text ? { text } : {}), ...(commands.length ? { commands } : {}) }, () => {
-      round.mark(`在 ${round.page.snapshot().origin || "空白页"} 按下 ${label}`, null); dispatched(); held = true;
+      round.mark(readWorkbenchText("workbench.browser.step.press", undefined, textArgs({ origin: round.page.snapshot().origin || readWorkbenchText("workbench.browser.step.blank-page"), label })), null); dispatched(); held = true;
     });
     const stroke = async () => { await press(); await session.send("Input.dispatchKeyEvent", up, dispatched); held = false; };
     // Every key except pure Tab/Escape navigation is checked against the focused field so shortcuts like Meta+a/c/x and Backspace/Delete cannot bypass sensitive fields.
@@ -97,7 +101,7 @@ export async function performBrowserSurface(round: BrowserSurfaceRound, action: 
   const sent = () => { dispatched = true; };
   try {
     const session = await round.session(expected); session.assertCurrent();
-    const origin = round.page.snapshot().origin || "空白页";
+    const origin = round.page.snapshot().origin || readWorkbenchText("workbench.browser.step.blank-page");
     switch (action.what) {
       case "pointer": return await pointer(round, session, action, sent);
       case "key": return await key(round, session, action.keys, sent);
@@ -106,7 +110,9 @@ export async function performBrowserSurface(round: BrowserSurfaceRound, action: 
           if (field.sensitive) throw browserErrors.load_failed("Sensitive field has focus", { key: "workbench.browser.error.sensitive-field" });
           if (expected.approved_focus !== undefined && field.focus !== expected.approved_focus) throw browserErrors.load_failed("Approved input focus changed", { key: "workbench.prologue.error.focus-changed" });
           return session.send("Input.insertText", { text: action.text }, () => {
-            round.mark(`在 ${origin} ${field.label ? `的「${field.label}」里` : ""}输入 ${[...action.text].length} 个字`, null); sent();
+            round.mark(field.label
+              ? readWorkbenchText("workbench.browser.step.type-field", undefined, textArgs({ origin, field: field.label, count: String([...action.text].length) }))
+              : readWorkbenchText("workbench.browser.step.type", undefined, textArgs({ origin, count: String([...action.text].length) })), null); sent();
           });
         });
         round.assertCurrent(); return;
@@ -115,7 +121,7 @@ export async function performBrowserSurface(round: BrowserSurfaceRound, action: 
         const address = round.page.resolveAddress(action.url);
         if ("query" in address) throw browserErrors.load_failed("No browser search engine selected", { key: "workbench.side-panel-browser.choose-engine" });
         if ("blocked" in address) throw browserErrors.blocked_scheme("Unsupported browser URL scheme", { key: "workbench.side-panel-browser.problem-blocked-scheme", args: { scheme: address.blocked } });
-        const result = await round.page.navigate(address.url, () => { session.assertCurrent(); round.assertDestination(address.url); }, () => { round.mark(`打开 ${address.url === "about:blank" ? "空白页" : new URL(address.url).origin}`, null); sent(); }, round.assertCurrent);
+        const result = await round.page.navigate(address.url, () => { session.assertCurrent(); round.assertDestination(address.url); }, () => { round.mark(readWorkbenchText("workbench.browser.step.open", undefined, textArgs({ target: address.url === "about:blank" ? readWorkbenchText("workbench.browser.step.blank-page") : new URL(address.url).origin })), null); sent(); }, round.assertCurrent);
         if (result?.problem) {
           knownFailure = true;
           throw browserErrors.load_failed(`Browser navigation failed (${result.problem.detail})`, { key: LOAD_FAILURE_WORDS[result.problem.detail] });
@@ -123,12 +129,12 @@ export async function performBrowserSurface(round: BrowserSurfaceRound, action: 
         await round.settle(); return;
       }
       case "wait":
-        round.mark(`等待页面（${Math.round(Math.min(action.ms, 10_000) / 100) / 10} 秒）`, null);
+        round.mark(readWorkbenchText("workbench.browser.step.wait", undefined, textArgs({ seconds: String(Math.round(Math.min(action.ms, 10_000) / 100) / 10) })), null);
         await wait(session, Math.max(0, Math.min(action.ms, 10_000))); return;
       case "upload": {
         const file = path.resolve(path.sep, ...action.from), chooser = round.page.snapshot().file_chooser;
         if (!chooser) throw browserErrors.load_failed("No open file chooser", { key: "workbench.browser.error.file-chooser" });
-        await round.page.chooseFiles(chooser.id, [file], session.assertCurrent, () => { round.mark(`向 ${origin} 上传 ${path.basename(file)}`, null); sent(); });
+        await round.page.chooseFiles(chooser.id, [file], session.assertCurrent, () => { round.mark(readWorkbenchText("workbench.browser.step.upload", undefined, textArgs({ origin, file: path.basename(file) })), null); sent(); });
         await round.settle(); return;
       }
       case "download": throw browserErrors.load_failed("Assistant cannot set a download destination", { key: "workbench.browser.error.save-download" });

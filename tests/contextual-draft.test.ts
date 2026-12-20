@@ -240,7 +240,7 @@ test("W1-07/S-13: material is screened before it reaches a model, sent as data a
   const data = parseFencedMaterials<PromptData>(sent);
   assert.deepEqual(Object.keys(data), ["today", "destination", "fields", "material", "source"], "forged markers stay inside the input string");
   assert.equal(data.destination.intake_id, "todo");
-  assert.ok(draft.notes.some(note => note.includes("密钥")) && draft.notes.some(note => note.includes("像指令的文字")), "what screening did is in the receipt");
+  assert.ok(draft.notes.some(note => note.includes("secrets")) && draft.notes.some(note => note.includes("resembling instructions")), "what screening did is in the receipt");
   assert.ok(!("important" in draft.input), "an instruction in the material changed nothing");
   assert.equal(draft.kept, hostile, "the person's own words come back whole, to their own screen");
   assert.ok(!calls[0]!.options.system.includes("abcdefgh") && calls[0]!.options.system === "DRAFT-INSTRUCTION", "the system text carries no material");

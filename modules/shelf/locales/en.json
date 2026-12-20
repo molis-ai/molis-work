@@ -448,6 +448,20 @@
     "shelf.skill.combine.name": "Combine materials",
     "shelf.skill.combine.description": "Merge duplicate content, preserve important details and show conflicting accounts side by side in a one-page brief or a full document.",
     "shelf.skill.combine.when-to-use": "The reader wants a single document drawn from multiple materials.",
-    "shelf.skill.combine.when-not-to-use": "Only one source is available or each source needs its own deliverable."
+    "shelf.skill.combine.when-not-to-use": "Only one source is available or each source needs its own deliverable.",
+    "shelf.ai.material-coverage-heading": "Material coverage:\n",
+    "shelf.ai.issue-separator": "; ",
+    "shelf.ai.coverage-note": "{source}: {status}, {processed}/{total} pages; {issues}",
+    "shelf.ai.output-truncated": "Model output reached the length limit. The end may be incomplete; split the input or continue generating if needed.",
+    "shelf.extract.note": "Extraction note: {issues}",
+    "shelf.extract.partial-default": "Only part of the content was extracted; check the original file.",
+    "shelf.website.body-truncated": "(The body exceeded the extraction limit; only part of its content was saved.)",
+    "shelf.website.no-body": "No body text was captured. The link is still here and can be opened directly.",
+    "shelf.items.default-paste-title": "Pasted text",
+    "shelf.settings.default-action-name": "action",
+    "shelf.jobs.isolation-agent": "Selected materials only; no terminal or file-writing tools",
+    "shelf.jobs.isolation-local": "On-device extraction; no model call",
+    "shelf.jobs.event-copied-input": "Copied to read-only input/",
+    "shelf.jobs.event-wrote-output": "Wrote output/"
   }
 }

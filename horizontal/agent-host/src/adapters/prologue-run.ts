@@ -1,3 +1,4 @@
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { prepareToolClauses, type ActionLabels } from "./prologue-tool-clauses.js";
 import { modelReceipts } from "./prologue-model-receipts.js";
 import { ROLE_POINTER } from "../run-prompts.js";
@@ -447,7 +448,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     if (queuedCell) {
       await surfaceControl.beforeEffect();
       await deps.conversationBoards.project.release(index.owner.project_id, { session: session.ref.id, cell: queuedCell }, index.owner.actor_id ?? "user",
-        "你没有等，直接开始了这一轮").catch(() => undefined);
+        tryUiText("workbench.agent-host.wait.started-without-waiting") ?? "You started this turn without waiting").catch(() => undefined);
     }
     const binding = await roundBinding(deps, index, session, onBoard);
     // Read once and staged with the round's opening materials, so every model call of the round, a role retry included, reads the same bytes.

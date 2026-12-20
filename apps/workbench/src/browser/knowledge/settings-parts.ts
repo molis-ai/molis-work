@@ -43,7 +43,7 @@ export function drawReceipts(root: HTMLElement, recent: readonly KnowledgeReadRe
   const titles = new Map(cards.map(card => [subjectKey(card.subject), card.title]));
   box.replaceChildren(...recent.map(receipt => {
     const item = el("li", "knowledge-receipt");
-    const what = titles.get(subjectKey(receipt.subject)) ?? receipt.subject.id;
+    const what = titles.get(subjectKey(receipt.subject)) ?? uiText.text("workbench.settings-parts.untitled-item");
     item.append(el("strong", "", readerOf(receipt)),
       el("span", "", (receipt.via === "grep" ? uiText.text("workbench.settings-parts.found-lines-title", { title: what }) : uiText.text("workbench.settings-parts.read-title", { title: what })) + " · " + uiText.text("workbench.settings-parts.chars-chars", { chars: count(receipt.chars) })),
       el("span", "settings-muted", when(receipt.at)));

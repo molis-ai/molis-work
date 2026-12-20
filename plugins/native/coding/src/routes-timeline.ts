@@ -63,7 +63,7 @@ function stepAmendment(value: unknown): AgentStepAmendment {
     case "progress": {
       const progress = Number(entry.progress);
       if (!Number.isFinite(progress) || progress < 0 || progress > 1) throw codingErrors.invalid("Invalid plan amendment", { key: "common.error.invalid" });
-      const basis = optionalWords("basis", "coding.field.result-note") ?? "用户更新进度";
+      const basis = optionalWords("basis", "coding.field.result-note") ?? codingText("coding.server.plan-note-progress");
       return { kind: "progress", node: id("node"), progress, basis };
     }
     case "insert": {
@@ -80,19 +80,19 @@ function stepAmendment(value: unknown): AgentStepAmendment {
       };
     }
     case "unblock": {
-      const note = optionalWords("note", "coding.field.decision") ?? "用户决定继续";
+      const note = optionalWords("note", "coding.field.decision") ?? codingText("coding.server.plan-note-unblock");
       return { kind: "unblock", node: id("node"), note };
     }
     case "move": if (entry.direction !== "up" && entry.direction !== "down") throw codingErrors.invalid("Unknown step direction", { key: "common.error.invalid" }); return { kind: "move", node: id("node"), direction: entry.direction };
     case "assign": if (entry.to !== "me" && entry.to !== "session") throw codingErrors.invalid("Unknown step assignee", { key: "common.error.invalid" }); return { kind: "assign", node: id("node"), to: entry.to };
     case "resolve": {
       if (entry.state !== "succeeded" && entry.state !== "failed") throw codingErrors.invalid("Unknown step result", { key: "common.error.invalid" });
-      const note = optionalWords("note", "coding.field.result-note") ?? (entry.state === "succeeded" ? "用户标记完成" : "用户标记失败");
+      const note = optionalWords("note", "coding.field.result-note") ?? codingText(entry.state === "succeeded" ? "coding.server.plan-note-resolve-done" : "coding.server.plan-note-resolve-failed");
       return { kind: "resolve", node: id("node"), state: entry.state, note };
     }
     case "reconcile": {
       if (entry.action !== "confirm-done" && entry.action !== "rerun") throw codingErrors.invalid("Invalid plan amendment", { key: "common.error.invalid" });
-      const note = optionalWords("note", "coding.field.result-note") ?? (entry.action === "confirm-done" ? "用户确认已完成" : "用户决定重新运行");
+      const note = optionalWords("note", "coding.field.result-note") ?? codingText(entry.action === "confirm-done" ? "coding.server.plan-note-reconcile-done" : "coding.server.plan-note-reconcile-rerun");
       return { kind: "reconcile", node: id("node"), action: entry.action, note };
     }
     default: throw codingErrors.invalid("Invalid plan amendment", { key: "common.error.invalid" });

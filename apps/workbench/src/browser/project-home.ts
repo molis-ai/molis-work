@@ -216,9 +216,14 @@ export function mountHome(host: HomeHost) {
   const placement = createPositionPeek(groups, (body, signal) => host.read(body.click ? "/click" : "", body.click ?? body, signal), host,
     { source: () => ({}), expanded: () => false, visible, displayed: () => display ?? undefined, lookup: key => controls.get(key),
       navigate: async () => { /* Placement offers have no peek navigation. */ } });
-  const caption = (word?: string, button?: string) => {
-    const html = (word ? "<p>" + escapeHtml(homeWord(word)) + "</p>" : "") + (button ? homeButton(button, homeWord(button === "refresh" ? "workbench.home.retry" : "workbench.home.open-result")) : "");
+  const caption = (word?: string, button?: string, error?: unknown) => {
+    const html = (word || error ? "<p></p>" : "") + (button ? homeButton(button, homeWord(button === "refresh" ? "workbench.home.retry" : "workbench.home.open-result")) : "");
     status.innerHTML = html;
+    const message = status.querySelector("p");
+    if (message) {
+      if (error !== undefined) molisWorkRequest.show(message, error, word ? homeWord(word) : undefined);
+      else if (word) message.textContent = homeWord(word);
+    }
   };
   const closePeek = () => {
     offers.clear();
@@ -254,8 +259,9 @@ export function mountHome(host: HomeHost) {
     },
     invokeAction(reference, input, signal) {
       if (host.invokeCustomAction) return host.invokeCustomAction(reference, input, signal);
-      const err = new Error("Custom block action invocation is not enabled on this host") as Error & { code?: string };
+      const err = new Error("Custom block action invocation is not enabled on this host") as Error & { code?: string; text_key?: string };
       err.code = "actions.forbidden";
+      err.text_key = "common.error.forbidden";
       return Promise.reject(err);
     },
   });
@@ -424,7 +430,7 @@ export function mountHome(host: HomeHost) {
         if (inspected?.read.state === "ok") offers.refresh();
       }
     } catch (error) {
-      if (!sliceRead?.signal.aborted && visible()) { if (unsafe(error)) drop(); caption("workbench.home.refresh-failed", "refresh"); }
+      if (!sliceRead?.signal.aborted && visible()) { if (unsafe(error)) drop(); caption("workbench.home.refresh-failed", "refresh", error); }
     } finally {
       applying = false; sliceRead = undefined; sliceKey = undefined;
       // A newer change to the slice being read stopped that read; read it again now.
@@ -509,7 +515,7 @@ export function mountHome(host: HomeHost) {
         closePeek();
         placement.close(false);
       }
-      caption("workbench.home.refresh-failed", "refresh");
+      caption("workbench.home.refresh-failed", "refresh", error);
     } finally { if (reading === request) { reading = null; void applySlices(); } }
   }
 
@@ -541,7 +547,7 @@ export function mountHome(host: HomeHost) {
       const target = focus ?? keep;
       if (target) groups.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
     } catch (error) {
-      if (!request.signal.aborted) { if (unsafe(error)) drop(); caption("workbench.home.refresh-failed", "refresh"); }
+      if (!request.signal.aborted) { if (unsafe(error)) drop(); caption("workbench.home.refresh-failed", "refresh", error); }
     } finally { if (arranging === request) arranging = null; }
   }
   const currentBlocks = () => display ? homeBlocks(display.layout?.layout ?? null,
@@ -660,7 +666,7 @@ export function mountHome(host: HomeHost) {
           drop();
           closePeek();
         }
-        caption(key === "open-result" ? "workbench.home.open-failed" : "workbench.home.navigation-failed", key === "open-result" ? key : "refresh");
+        caption(key === "open-result" ? "workbench.home.open-failed" : "workbench.home.navigation-failed", key === "open-result" ? key : "refresh", error);
       }
     } finally {
       focus.removeAttribute("aria-busy");

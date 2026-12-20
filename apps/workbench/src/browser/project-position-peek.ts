@@ -144,12 +144,13 @@ export function createPositionPeek(root: HTMLElement, read: ReadPosition, host: 
       if (!dialog!.open) dialog!.showModal();
       (refocusOpen ? content!.querySelector<HTMLElement>("[data-presentation-action]") : button())?.focus({ preventScroll: true });
       refocusOpen = false;
-    } catch {
+    } catch (error) {
       if (pending !== task || task.signal.aborted || !ports.visible()) return;
       setup();
       dialog!.setAttribute("aria-label", presentationWord("peek"));
-      content!.innerHTML = '<p role="alert">' + e(uiText.text("workbench.position.could-not-read")) + '</p>'
+      content!.innerHTML = '<p role="alert" data-position-error></p>'
         + renderButton({ label: uiText.text("common.control.retry"), variant: "secondary", attrs: { "data-position-retry": "" } });
+      molisWorkRequest.show(content!.querySelector<HTMLElement>("[data-position-error]")!, error, uiText.text("workbench.position.could-not-read"));
       drawChoices();
       if (!dialog!.open) dialog!.showModal();
       content!.querySelector<HTMLElement>("[data-position-retry]")?.focus();

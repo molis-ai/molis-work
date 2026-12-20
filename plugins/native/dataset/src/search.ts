@@ -1,11 +1,12 @@
 import { datasetDisplayTitle } from "./display-title.js";
 import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, fileContentOf, searchText, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DATASET_PLUGIN_ID, type DatasetRecord } from "./contract.js";
 import { fixedDatasetContent, fixedDatasetCsv, type DatasetStore } from "./store.js";
 import { datasetErrors } from "./error.js";
 
-const searchKinds = [{ kind: "dataset", title: "数据表", surface: DATASET_PLUGIN_ID, glyph: "database" }];
+const searchKinds = [{ kind: "dataset", title: "Table", surface: DATASET_PLUGIN_ID, glyph: "database" }];
 const subjectReader = defineSubjectContextAction("dataset.subject.read", "dataset", "table", ["dataset:read"]);
 const entries = defineSearchEntriesAction("dataset.search.entries", searchKinds, "tables", ["dataset:read"]);
 
@@ -15,15 +16,19 @@ export const datasetSearchActions = {
   entries: { ...entries, action: { ...entries.action, search_source: { kinds: searchKinds, refresh: {} } } },
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
   /** The side panel's file tab (specs/archive/side-panel): each table as the CSV it would export to. */
-  files: defineFileEntriesAction("dataset.files.entries", [{ kind: "dataset", title: "数据表", surface: DATASET_PLUGIN_ID }], "数据表", ["dataset:read"]),
-  fileContent: defineFileContentAction("dataset.files.content", [{ kind: "dataset", title: "数据表", surface: DATASET_PLUGIN_ID }], "数据表", ["dataset:read"]),
+  files: defineFileEntriesAction("dataset.files.entries", [{ kind: "dataset", title: "Table", surface: DATASET_PLUGIN_ID }], "Tables", ["dataset:read"]),
+  fileContent: defineFileContentAction("dataset.files.content", [{ kind: "dataset", title: "Table", surface: DATASET_PLUGIN_ID }], "Table", ["dataset:read"]),
 };
 
 
 function datasetSearchContent(dataset: DatasetRecord): string {
   const columns = [...dataset.columns].sort((a, b) => a.order - b.order);
   const rows = dataset.rows.map(row => columns.map(column => row.cells[column.id] ?? "").filter(Boolean).join(" | ")).filter(Boolean);
-  return [dataset.description, columns.length ? "列：" + columns.map(column => column.name).join("、") : "", ...rows].filter(Boolean).join("\n");
+  const columnNames = columns.map(column => column.name);
+  const columnsLine = columnNames.length
+    ? (tryUiText("dataset.search.columns", { columns: listArg(columnNames) }) ?? `Columns: ${columnNames.join(", ")}`)
+    : "";
+  return [dataset.description, columnsLine, ...rows].filter(Boolean).join("\n");
 }
 
 export function createDatasetSearchHandlers(withStore: <T>(run: (store: DatasetStore) => T) => T): ActionHandlerBinding[] {

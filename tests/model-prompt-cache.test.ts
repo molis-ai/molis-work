@@ -176,7 +176,7 @@ test("能不能打开断点是按格式判的，不是按供应商名字", () =>
   assert.equal(inspectPromptCacheChoice({ api_format: "openai-chat-completions", prompt_cache: "off" }), null);
   assert.match(
     inspectPromptCacheChoice({ api_format: "openai-chat-completions", prompt_cache: "required" }) ?? "",
-    /要求缓存支持/,
+    /prompt cache breakpoints/i,
   );
   // 这一行只是确认上面那个渲染测试用的辅助还在，不是这条的重点。
   assert.equal(typeof formatContext, "function");

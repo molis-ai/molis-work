@@ -222,7 +222,7 @@ test("S-13 the contextual judgment reads the selection as declared one-line mate
 
   // 4. Before it leaves the machine the material is screened: secret-shaped text goes, instruction-shaped wording is noted (and stays data).
   const screened = screenModelMaterial(`${state.text}\nsk-ant-api03-${"x".repeat(40)}`);
-  assert.ok(screened.notes.some(note => note.startsWith("有像指令的文字")), screened.notes.join(" | "));
+  assert.ok(screened.notes.some(note => note.startsWith("Text resembling instructions")), screened.notes.join(" | "));
   assert.ok(!screened.text.includes("sk-ant-api03"), "a secret-shaped text is redacted");
 
   // 5. The judgment can only pick among the available candidates: a key it invents, or one that is not available, is dropped, and an

@@ -2807,7 +2807,7 @@
     "workbench.catalog-board.ws.offline": "断线了，这是 {time} 的样子",
     "workbench.catalog-board.ws.more-running": "还有 {n} 件在办",
     "workbench.catalog-board.ws.spec-evening": "平常的一次",
-    "workbench.catalog-board.ws.spec-host": "宿主给的同一块板：AI 只写了每件的标题",
+    "workbench.catalog-board.ws.spec-host": "平台给的同一块板：AI 只写了每件的标题",
     "workbench.catalog-board.ws.spec-long": "很长的任务",
     "workbench.catalog-board.ws.spec-marks": "八种记号",
     "workbench.catalog-board.ws.spec-offline": "断线",

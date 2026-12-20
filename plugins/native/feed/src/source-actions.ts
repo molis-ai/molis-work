@@ -136,7 +136,7 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
       try {
         const result = await tick(caller, at);
         await ports.afterWake?.(caller, input.job_id);
-        return { status: "ok" as const, detail: `到期 ${result.due}，完成 ${result.completed}，失败 ${result.failed}，跳过 ${result.skipped}` };
+        return { status: "ok" as const, detail: `due ${result.due}, completed ${result.completed}, failed ${result.failed}, skipped ${result.skipped}` };
       } catch (error) {
         await ports.afterWake?.(caller, input.job_id).catch(() => undefined);
         throw error;

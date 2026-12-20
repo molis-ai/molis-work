@@ -1,5 +1,6 @@
 import { GOALS_PLUGIN_ID } from "./identity.js";
 import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineResumeSummaryAction, type ResumeItem, type ResumeSummary } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { GoalEventDirectoryItem } from "./contract/goal-events.js";
@@ -9,9 +10,14 @@ import type { GoalEventDirectoryItem } from "./contract/goal-events.js";
  * It derives no lifecycle facts: the order is the one the MCP view used — an open Goal waiting on a decision first, then one that can
  * record progress, other open ones, cancelled, completed; newer before older.
  */
-export const goalsResumeSummaryAction = defineResumeSummaryAction("goals.resume.summary", ["goal"], "目标接续摘要", ["goals:read"]);
+export const goalsResumeSummaryAction = defineResumeSummaryAction("goals.resume.summary", ["goal"], "Goal resume summary", ["goals:read"]);
 
-const STATUS: Record<GoalEventDirectoryItem["work_status"], string> = { open: "进行中", completed: "已完成", cancelled: "已取消" };
+const STATUS_KEYS = {
+  open: "goals.resume.status.open",
+  completed: "goals.resume.status.completed",
+  cancelled: "goals.resume.status.cancelled",
+} as const satisfies Record<GoalEventDirectoryItem["work_status"], string>;
+const STATUS_FALLBACK: Record<GoalEventDirectoryItem["work_status"], string> = { open: "In progress", completed: "Completed", cancelled: "Cancelled" };
 const rank = (goal: GoalEventDirectoryItem): number => {
   if (goal.work_status === "open" && goal.pending_decision_count > 0) return 0;
   if (goal.work_status === "open" && goal.can_record) return 1;
@@ -23,7 +29,7 @@ const itemOf = (goal: GoalEventDirectoryItem, detail?: string | null): ResumeIte
   subject: { kind: "goal", id: goal.goal_id },
   title: goal.title,
   next_hint: goal.next_hint,
-  status_label: STATUS[goal.work_status],
+  status_label: tryUiText(STATUS_KEYS[goal.work_status]) ?? STATUS_FALLBACK[goal.work_status],
   open: { surface: GOALS_PLUGIN_ID, id: goal.goal_id },
   ...(detail ? { detail } : {}),
 });
@@ -43,7 +49,7 @@ export function goalsResumeSummary(
   const progress = pageByKey(goals, page, 100, goal => goal.goal_id, reader, ["goals.resume"]);
   const done = live.filter(goal => goal.work_status === "completed").length;
   return {
-    title: "目标",
+    title: tryUiText("goals.directory.name") ?? "Goals",
     focus: focused ? itemOf(focused, focused.goal_id === activeBrief?.goal_id ? focusDetail : (readDetail ? readDetail(focused.goal_id) : null)) : null,
     next: ordered.filter(goal => goal.goal_id !== focused?.goal_id && goal.work_status !== "completed").slice(0, 5).map(goal => itemOf(goal)),
     progress: {

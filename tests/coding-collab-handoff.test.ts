@@ -243,6 +243,6 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
     t.mock.method(Date, "now", () => later);
     const stale = (await adapter.read(aRound.ref)).step_board!.nodes.find(step => step.id === "step-1")!;
     assert.deepEqual([stale.state, stale.owner?.kind, stale.owner?.expired], ["running", "session", true]);
-    assert.match(stale.owner!.label, /认领已过期，3 小时没有动静/);
+    assert.match(stale.owner!.label, /claim expired, no activity for 3 hours/);
   } finally { releaseHolders(); releaseK(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });

@@ -2,6 +2,8 @@ import { runMaterialWorker } from "./material-worker.js";
 import { materialFormatOf, type MaterialExtraction, type MaterialExtractionOptions, type MaterialExtractor, type MaterialLimits, type MaterialSource } from "@molis-ai/molis-work-contracts/services/materials";
 import { extractNativeMaterial, type NativeMaterialOptions } from "./material-native.js";
 import { boundedMaterialText, extractMaterialText, materialErrors } from "./material-text.js";
+import { readWorkbenchText } from "./ui-error-words.js";
+import { activeLocale } from "./web-locale.js";
 
 // R8 L5-16: one worker reply holds both text and page objects. startPage continues the PDF text window.
 const defaults: MaterialLimits = { maxBytes: 25 * 1024 * 1024, maxCharacters: 2_000_000, maxTextBytes: 8_000_000, maxPages: 200 };
@@ -20,7 +22,7 @@ function checkedStartPage(options: MaterialExtractionOptions): number {
   return options.startPage;
 }
 function extractPdf(source: MaterialSource, options: MaterialExtractionOptions, limits: MaterialLimits, startPage: number): Promise<MaterialExtraction> {
-  return runMaterialWorker("material-pdf-worker.js", { bytes: new Uint8Array(source.bytes), limits, startPage }, options, "PDF");
+  return runMaterialWorker("material-pdf-worker.js", { bytes: new Uint8Array(source.bytes), limits, startPage, locale: activeLocale() ?? undefined }, options, "PDF");
 }
 
 async function extractOffice(source: MaterialSource, type: string, options: MaterialExtractionOptions, limits: MaterialLimits): Promise<MaterialExtraction> {
@@ -28,7 +30,7 @@ async function extractOffice(source: MaterialSource, type: string, options: Mate
   const text = boundedMaterialText(read.text, limits), truncated = text !== read.text;
   return { text, extractor: "office-markdown", pages: [{ number: 1, text, method: "office-markdown", confidence: null }],
     coverage: { status: !text ? "insufficient" : truncated ? "partial" : "sufficient", truncated, processed_pages: 1, total_pages: 1,
-      issues: truncated ? ["正文达到提取容量上限"] : [] } };
+      issues: truncated ? [readWorkbenchText("workbench.material.issue.text-limit")] : [] } };
 }
 
 /** Untruncated HTML conversion for document import; the caller owns its input/output and empty-content rules. */

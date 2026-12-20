@@ -303,6 +303,9 @@
     "form.fillpage.ok-title": "Answer file saved",
     "form.fillpage.ok-text": "Send the file you just downloaded back to whoever asked. To change an answer, fill it in again and save another; each file counts once when it is imported.",
     "form.fillpage.again": "Fill in again",
-    "form.fillpage.foot": "Molis Work form · filled in your browser, no account needed"
+    "form.fillpage.foot": "Molis Work form · filled in your browser, no account needed",
+    "form.question.default-answer-prompt": "Please enter your answer",
+    "form.question.default-title": "Question {n}",
+    "form.option.default-label": "Option {n}"
   }
 }

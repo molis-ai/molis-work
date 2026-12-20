@@ -16,6 +16,7 @@ import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "@molis-ai/molis-work-c
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 
 import { bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, workflowStartPage, arraySchema as array, createActionDefinition, nullableSchema as nullable, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { text, id, version, reference, consumerTypes, record } from "./plugin-action-schemas.js";
 import { externalImportInput, fileImportInput, projectReferenceInput, type ArtifactExternalImport, type ArtifactFileImport, type ArtifactProjectReferenceInput } from "./action-schema.js";
 export type { ArtifactExternalImport, ArtifactFileImport } from "./action-schema.js";
@@ -45,9 +46,9 @@ const bindInput = object({ reference, plugin_id: id, port: id, restore: { type: 
 const pluginInputsOutput = object({ inputs: array(object({ plugin_id: text, plugin_title: text, port: text,
   source: { enum: ["this", "another-version", "plugin", "none"] }, source_title: nullable(text) })) });
 /** System search: the newest available version of each Artifact, by title and the text inside its payload. */
-const searchEntries = defineSearchEntriesAction("artifacts.search.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "成果", surface: "artifacts", glyph: "package" }], "project artifacts", read);
+const searchEntries = defineSearchEntriesAction("artifacts.search.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "Artifacts", surface: "artifacts", glyph: "package" }], "project artifacts", read);
 /** The side panel's file tab (specs/archive/side-panel): the newest available version of each Artifact; previews read `subject`. */
-const fileEntries = defineFileEntriesAction("artifacts.files.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "成果", surface: "artifacts" }], "项目成果", read);
+const fileEntries = defineFileEntriesAction("artifacts.files.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "Artifacts", surface: "artifacts" }], "项目成果", read);
 /**
  * The text of a payload that a person can read under a search hit. Producers keep ids, node types, encodings and
  * references in the same payload, so only these fields count, wherever they sit in it. A `cells` object is a table row
@@ -106,7 +107,7 @@ export const artifactsActions = {
  * A version in the 成果库 as the first station of a workflow run (artifact-positioning 五.1): any version starts a run with
  * its text; workflows never hand content to the 成果库.
  */
-const artifactsContentActions = defineWorkflowContentActions({ id: "artifacts", title: "成果", icon: "package", receive: false,
+const artifactsContentActions = defineWorkflowContentActions({ id: "artifacts", title: "Artifacts", icon: "package", receive: false,
   subject_kind: ARTIFACT_SUBJECT_KIND, read_permissions: read, write_permissions: read });
 export const ARTIFACT_ACTIONS: readonly ActionDefinition[] = [...Object.values(artifactsActions), ...Object.values(artifactsContentActions)];
 export const ARTIFACT_ACTION_PERMISSIONS = [...new Set(ARTIFACT_ACTIONS.flatMap(value => value.action.permissions))];
@@ -332,7 +333,7 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
         if (!record || record.availability !== "available") throw new ActionError("actions.subject_unavailable", "Artifact version missing or unavailable", { text_key: "workbench.artifacts.error.version-unavailable" });
         const version = await withLibraryBody(ports, record, caller);
         const text = await ports.previewText?.(version, caller) ?? importedDocumentFile(version)?.text ?? null;
-        return { title: record.title, body: text ?? record.title, url: artifactVersionPath(record), source: "成果库" };
+        return { title: record.title, body: text ?? record.title, url: artifactVersionPath(record), source: tryUiText("workbench.artifacts.source-library") ?? "Artifacts" };
       },
     }),
   ];

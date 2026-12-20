@@ -3,7 +3,8 @@ import type { AgentMemoryCaller, AgentMemoryEntry, AgentMemoryPromotion, AgentMe
 import { MEMORY_KINDS, type MemoryChangeRecord, type MemoryKind, type MemoryLedgerPort, type MemoryPrefs, type MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import { fromEntryMeta } from "./facts.js";
 import { memoryErrors } from "./errors.js";
-import { MEMORY_GATE_POLICY, MEMORY_GATE_RULE, MEMORY_GATE_VERSION, automaticMemoryHold } from "./policy.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, automaticMemoryHold, memoryGateRuleText } from "./policy.js";
 import { theirWords } from "./spoken.js";
 import { formationAllowed } from "./prefs.js";
 import { callerClassAllowed } from "./class-restrictions.js";
@@ -116,9 +117,9 @@ export class MemoryPromotion {
       : sources.map(source => ({ kind: "said" as const, ref: { kind: "memory-source", id: source.event_id, revision: source.version }, at: input.at }));
     const change: MemoryChangeRecord = { change_id, operation_id: input.operation_id, applied_version: entry.version, actor_id: caller.actor_id,
       scope: input.scope, owner: input.owner, project_id: input.scope === "personal" ? null : note.project_id, memory_id: entry.memory_id,
-      kind: before !== undefined ? "auto_replaced" : "auto_kept", text: entry.text, by: "policy", rule: MEMORY_GATE_RULE,
+      kind: before !== undefined ? "auto_replaced" : "auto_kept", text: entry.text, by: "policy", rule: memoryGateRuleText(),
       policy: { policy: input.policy.policy, version: input.policy.version }, ...(trigger_evidence.length ? { trigger_evidence } : {}),
-      reason: "两份独立的本人原始表态，经当前规则复核", work: note.work ?? null, at: input.at, undoable: true, state: "active",
+      reason: tryUiText("workbench.memory.change.promoted") ?? "Two independent statements from you, verified under the current rule", work: note.work ?? null, at: input.at, undoable: true, state: "active",
       undo: before !== undefined ? { action: "restore", version: before } : { action: "remove" } };
     this.ports.ledger.saveChange(change);
     return change;

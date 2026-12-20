@@ -81,7 +81,7 @@ test("W5-01-CODING-20 面板来自运行中的插件，会话来自它自己的�
       const read = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/search/entries`);
       const answer = await read.text();
       assert.equal(read.status, 200, answer);
-      assert.match(answer, /关联目标：让首次使用不再卡住/);
+      assert.match(answer, /Linked goal: 让首次使用不再卡住/);
     } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
     // Goal 标题是读时从 Goals 取的，不是存在 Coding 自己表里的会话字段
     assert.match(await codingView(host), /让首次使用不再卡住/);

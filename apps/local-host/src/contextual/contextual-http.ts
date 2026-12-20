@@ -3,6 +3,8 @@ import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-
 import { draftReferenceActions } from "./draft-references.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "../ui-error-words.js";
 import { ActionError, type ActionReference, type ActionView, type FragmentActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import { FUNCTIONS_DEFAULT_MODEL } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -154,14 +156,20 @@ export async function recallForJudgment(
     query, situation: { plugin_id: focus.plugin_id, object_kind: focus.object.kind,
       objects: [{ plugin_id: focus.plugin_id, kind: focus.object.kind, id: focus.object.id },
         ...(focus.belongs_to ? [{ plugin_id: focus.belongs_to.plugin_id, kind: focus.belongs_to.kind, id: focus.belongs_to.id }] : [])] },
-    limit: 6, budget_chars: 800, used_for: "给选中的内容排动作" }, signal) as { state?: string; items?: readonly { kind?: unknown; text?: unknown }[] };
+    limit: 6, budget_chars: 800, used_for: readWorkbenchText("workbench.contextual.recall-used-for") }, signal) as { state?: string; items?: readonly { kind?: unknown; text?: unknown }[] };
   if (out.state === "off") return { state: "off", items: [] };
   return { state: "ok", items: (out.items ?? []).filter(item => typeof item.text === "string" && item.text)
     .map(item => ({ kind: typeof item.kind === "string" ? item.kind : "memory", text: String(item.text) })) };
 }
 
 const SIGNALS: ReadonlySet<string> = new Set(["accepted", "ignored", "rewritten", "undone"]);
-const WHERE: Readonly<Record<string, string>> = { word: "选中的词", range: "选中的文字", block: "这一段", blocks: "选中的几段", objects: "选中的几份内容" };
+const WHERE: Readonly<Record<string, string>> = {
+  word: "workbench.contextual.where.word",
+  range: "workbench.contextual.where.range",
+  block: "workbench.contextual.where.block",
+  blocks: "workbench.contextual.where.blocks",
+  objects: "workbench.contextual.where.objects",
+};
 
 /**
  * What the person did with an offered action (P3), for the memory service to count: the capability and its title only,
@@ -174,10 +182,13 @@ async function reportSignal(focus: SurfaceFocus, landing: SurfaceLanding | undef
   const candidate = contextualCandidates(views, focus, landing).find(item => item.key === key);
   if (!candidate) throw contextualErrors.stale("Action no longer offered for this selection", { key: "workbench.context-bus.action-no-longer-offered-what-have-open" });
   const surface = views.find(item => (item.provider.plugin_id ?? item.provider.provider_id) === focus.plugin_id)?.provider.title;
-  const where = focus.activity === "completed" ? "刚完成的一步" : focus.activity === "editing" ? "正在写的段落" : WHERE[focus.granularity] ?? "选中的内容";
+  const where = readWorkbenchText(focus.activity === "completed" ? "workbench.contextual.where.completed"
+    : focus.activity === "editing" ? "workbench.contextual.where.editing"
+      : WHERE[focus.granularity] ?? "workbench.contextual.where.default");
+  const situationLabel = surface ? readWorkbenchText("workbench.contextual.situation-in-surface", undefined, textArgs({ surface, where })) : where;
   return caller.actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {
     event_id: eventId, signal, subject: { capability_id: candidate.action.capability_id, label: cutHead(candidate.title, 40) },
-    situation: { plugin_id: focus.plugin_id, object_kind: focus.object.kind, label: cutHead(`${surface ? surface + " 里" : ""}${where}`, 40) },
+    situation: { plugin_id: focus.plugin_id, object_kind: focus.object.kind, label: cutHead(situationLabel, 40) },
     occurrence: cutHead(focus.context_id, 120) });
 }
 

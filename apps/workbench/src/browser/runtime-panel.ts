@@ -129,9 +129,14 @@ if (root && request) {
             || run.source.provider_id !== choice.dataset.provider || run.source.scope_project_id !== (choice.dataset.scope || null)) };
           paint();
         }
-      } catch {
+      } catch (error) {
         controls.forEach(control => { control.disabled = false; });
-        line?.insertAdjacentHTML("beforeend", `<small class="runtime-failed" role="alert" data-runtime-failed>${escapeHtml(globalThis.t.text("workbench.runtime-panel.decide-failed"))}</small>`);
+        const failed = document.createElement("small");
+        failed.className = "runtime-failed";
+        failed.setAttribute("role", "alert");
+        failed.dataset.runtimeFailed = "";
+        request.show(failed, error, globalThis.t.text("workbench.runtime-panel.decide-failed"));
+        line?.append(failed);
       }
       return;
     }
@@ -149,7 +154,12 @@ if (root && request) {
         if (result?.applied === false) {
           if (!(await load(true))) {
             seen.disabled = false;
-            line?.insertAdjacentHTML("beforeend", `<small class="runtime-failed" role="alert" data-runtime-failed>${escapeHtml(globalThis.t.text("workbench.runtime-panel.decide-failed"))}</small>`);
+            const failed = document.createElement("small");
+            failed.className = "runtime-failed";
+            failed.setAttribute("role", "alert");
+            failed.dataset.runtimeFailed = "";
+            failed.textContent = globalThis.t.text("workbench.runtime-panel.decide-failed");
+            line?.append(failed);
           }
           return;
         }
@@ -163,7 +173,12 @@ if (root && request) {
           if (await load(true)) return;
         }
         seen.disabled = false;
-        line?.insertAdjacentHTML("beforeend", `<small class="runtime-failed" role="alert" data-runtime-failed>${escapeHtml(globalThis.t.text("workbench.runtime-panel.decide-failed"))}</small>`);
+        const failed = document.createElement("small");
+        failed.className = "runtime-failed";
+        failed.setAttribute("role", "alert");
+        failed.dataset.runtimeFailed = "";
+        request.show(failed, error, globalThis.t.text("workbench.runtime-panel.decide-failed"));
+        line?.append(failed);
       }
     }
   });

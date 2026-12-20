@@ -1,4 +1,5 @@
 import { ActionError, bindActionHandler, retainActionAuthority, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PLUGIN_NOTIFICATION_DELIVERY_ACTOR, PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA, PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA, type PluginNotificationDeliveryReceipt } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { FeedApplication } from "./application.js";
 
@@ -36,7 +37,7 @@ export function createFeedNotificationHandlers(projectId: string, ports: FeedNot
     const sourceId = "plugin-notifications:" + input.sender_plugin_id;
     const source = feed.sources.list(projectId).find(item => item.source_id === sourceId) ?? feed.sources.upsert({
       project_id: projectId, source_id: sourceId, kind: "plugin", definition_id: null, sync_kind: "manual", name: input.sender_name,
-      description: "插件发送的通知", status: "active", enabled: true, origin: "molis_work", config: {}, schedule: { mode: "manual" },
+      description: tryUiText("feed.notification.source-description") ?? "Notifications sent by plugins", status: "active", enabled: true, origin: "molis_work", config: {}, schedule: { mode: "manual" },
       credential_ref: null, account_label: null, last_sync_at: null, last_outcome: null, last_error_code: null,
       imported_at: input.created_at, updated_at: input.created_at, item_count: 0, cursor: null,
     });

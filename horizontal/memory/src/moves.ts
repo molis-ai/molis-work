@@ -5,6 +5,7 @@ import { MemoryOperations, type MemoryPurgeTarget } from "./operations.js";
 import type { MemoryPreferences } from "./preferences.js";
 import type { Located, MemoryScopeCommands } from "./scope-commands.js";
 import { fromEntryMeta, toEntryMeta } from "./facts.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { memoryErrors } from "./errors.js";
 import { assertManagedMemorySession } from "./classification.js";
 import { placeOf } from "./places.js";
@@ -143,7 +144,11 @@ export class MemoryMoves {
   private async create(caller: MemoryCaller, original: Located, target: { scope: MemoryScope; owner: string; project: string | null }, at: string, operation_id: string,
     kind: "move" | "erase", rewrite: (text: string) => string): Promise<Located> {
     const { scope, owner } = target, date = this.ports.date(at), backend = this.ports.backend.withCaller(caller);
-    const origin = kind === "erase" ? rewrite(original.entry.origin) : scope === "personal" ? `${date} · 由项目记忆改为个人记忆` : `${date} · 由个人记忆改为项目记忆`;
+    const origin = kind === "erase"
+      ? rewrite(original.entry.origin)
+      : scope === "personal"
+        ? tryUiText("workbench.memory.origin.moved-to-personal", { date }) ?? `${date} · Moved from project to personal memory`
+        : tryUiText("workbench.memory.origin.moved-to-project", { date }) ?? `${date} · Moved from personal to project memory`;
     const evidence = kind === "move" && scope === "personal" ? original.meta.evidence.filter(item => item.kind === "said") : original.meta.evidence;
     const moved = { ...original.meta, evidence: evidence.map(item => item.text === undefined ? item : { ...item, text: rewrite(item.text) }) };
     let entry = await backend.write({ scope, owner, text: rewrite(original.entry.text), origin, tags: [moved.source, moved.kind],

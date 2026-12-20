@@ -435,10 +435,16 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
       },
       matches() { return false; },
       contains() { return true; },
-      querySelector(sel: string) {
+      querySelector(sel: string): MockNode | null {
         if (sel === "[data-position-peek]") return peekContentNode ?? null;
         if (sel === "[data-position-offers]") return peekOffersNode ?? null;
         if (sel === '[data-home-control="close"]') return closeButtonNode ?? null;
+        if (sel === "[data-position-error]" && html.includes("data-position-error")) {
+          return {
+            set textContent(next: string) { html += next; },
+            get textContent() { return html; },
+          } as unknown as MockNode;
+        }
         return null;
       },
       querySelectorAll() { return []; },
@@ -482,6 +488,7 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     sessionStorage: { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => { storage.set(k, v); }, removeItem: (k: string) => { storage.delete(k); } },
     Element: EventTarget, Event, CustomEvent, AbortController, DOMException, URL, CSS: { escape: (v: string) => v },
+    molisWorkRequest: { show(el: { textContent: string }, _error: unknown, fallback?: string) { el.textContent = fallback ?? ""; } },
     setTimeout, clearTimeout, console,
   };
   const ctx = vm.createContext(ctxGlobals);

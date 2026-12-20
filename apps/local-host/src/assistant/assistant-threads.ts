@@ -1,5 +1,6 @@
 import { savedFailure, type SavedFailure } from "./assistant-saved-text.js";
-import { readWorkbenchRef } from "../ui-error-words.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchRef, readWorkbenchText } from "../ui-error-words.js";
 import { workPartition } from "./assistant-service-shared.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { randomUUID } from "node:crypto";
@@ -60,7 +61,7 @@ export class AssistantThreads {
       if (!run || !isTerminalAgentPhase(run.phase) || run.phase === "completed") throw assistantErrors.state("Previous comment turn still active", { key: "workbench.assistant.error.reply-busy" });
       await caller.beforeEffect();
     }
-    if (!work) work = this.store.create({ actor_id: this.ports.actorId, title: `${context.title} · 评论`,
+    if (!work) work = this.store.create({ actor_id: this.ports.actorId, title: readWorkbenchText("workbench.assistant.thread-reply-title", undefined, textArgs({ title: context.title })),
       scope: project.project_id, project_ref: project, origin: { surface: "discussion", plugin_id: input.target.provider_id, title: context.title } });
     if (work.archived || work.session_id) {
       await this.service.archive(work.work_id, false, { beforeEffect: () => caller.beforeEffect(),

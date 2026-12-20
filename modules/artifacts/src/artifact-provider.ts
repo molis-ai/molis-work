@@ -5,7 +5,7 @@ export const ARTIFACTS_PLUGIN_ID = "system.artifacts";
  * had as a plugin, so MCP grants, workflow references and the search index, which all name the provider by id, stay as they are.
  */
 export const ARTIFACTS_PROVIDER_ID = "system.artifacts";
-export const ARTIFACTS_PROVIDER_TITLE = "成果";
+export const ARTIFACTS_PROVIDER_TITLE = "Artifacts";
 /** The identity a version imported through the 成果库 carries: what is stored on the version, whatever registers the actions. */
 export const ARTIFACT_PRODUCER = {
   plugin_id: ARTIFACTS_PLUGIN_ID,

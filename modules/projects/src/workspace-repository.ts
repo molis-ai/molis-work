@@ -8,6 +8,7 @@ import type {
   ProjectWorkspaceRef,
 } from "@molis-ai/molis-work-contracts/modules/projects";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 import { PROJECT_OUTPUT_PATH_PREFIX, projectOutputDirectoryPath } from "./project-output.js";
 import { booleanInt, text, type ProjectsSqliteDatabase, type Row } from "./sqlite.js";
@@ -73,7 +74,7 @@ export class WorkspaceRepository {
       workspace_id: text(row.workspace_id),
       canonical_path: output ?? stored,
       realpath_verified: output !== null || booleanInt(row.realpath_verified),
-      display_name: output !== null ? "默认位置" : text(row.display_name),
+      display_name: output !== null ? (tryUiText("workbench.projects.default-location") ?? "Default location") : text(row.display_name),
     };
   }
 

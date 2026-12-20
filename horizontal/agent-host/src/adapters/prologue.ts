@@ -1,5 +1,6 @@
 import { refusalWords } from "./prologue-refusals.js";
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -183,7 +184,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
         action: refusalWords("common.recovery.open-model-settings"),
       };
     }
-    return { ok: true, status: "ready", message: `已配置 ${configuration.model}` };
+    return { ok: true, status: "ready", message: tryUiText("workbench.agent-host.health.configured", { model: configuration.model }) ?? `Configured ${configuration.model}` };
   }
 
   async createSession(input: AgentCreateSessionRequest, execution?: AgentStartExecution): Promise<AgentSessionRef> {

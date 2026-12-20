@@ -1,3 +1,5 @@
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "./ui-error-words.js";
 import { selectedMailbox } from "./connectors/oauth.js";
 import {
   readHeldSecretMaterialInMemory,
@@ -155,12 +157,12 @@ export function readScopePathTags(home: string, sources: readonly ContextSource[
     if (s.kind === "mail") {
       if (s.connection_id || s.references?.length || s.issues?.length || s.held_secrets?.length) {
         const driver = selectedMailbox(home, s);
-        const label = driver?.title ?? s.service_id ?? "邮箱";
-        out.push(`mail:${label}（最近 ${s.days === 7 ? 7 : 30} 天）`);
+        const label = driver?.title ?? s.service_id ?? readWorkbenchText("workbench.context-onboarding.scope.mailbox-fallback");
+        out.push(`mail:${readWorkbenchText("workbench.context-onboarding.scope.mail-window", undefined, textArgs({ label, days: String(s.days === 7 ? 7 : 30) }))}`);
       }
     } else if (s.kind === "browser") {
       if (s.text?.trim() || s.references?.length) {
-        out.push("browser:网页内容.md");
+        out.push(`browser:${readWorkbenchText("workbench.context-onboarding.source.browser-file")}`);
       }
     } else if (s.metadata) {
       for (const f of includedContextFiles(s)) out.push(`${s.kind}:${f.path}`);

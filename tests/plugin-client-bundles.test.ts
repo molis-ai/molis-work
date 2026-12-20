@@ -252,18 +252,16 @@ test("SLIM-15 all 16 plugin/module browser bundles satisfy typed esbuild, factor
 });
 
 test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translation keys with both languages", () => {
-  const SHARED_IMAGES_PHRASES = ["来自 {source}", "可以在 Shelf 里用于项目"];
   const checkScanOwner = (owner: string, owns: (file: string) => boolean, opts: {
     allowDynamic?: (call: (typeof SHARED_SCAN.dynamicCalls)[number]) => boolean;
-    allowHan?: (key: string) => boolean;
     extraKeys?: readonly string[];
   } = {}) => {
     const calls = SHARED_SCAN.calls.filter(call => owns(call.file));
     assert.ok(calls.length > 0, `${owner}: translation scanner sees calls`);
-    assert.deepEqual(calls.filter(call => /\p{Script=Han}/u.test(call.key) && !opts.allowHan?.(call.key)), [], `${owner}: no Chinese translation key`);
+    assert.deepEqual(calls.filter(call => /\p{Script=Han}/u.test(call.key)), [], `${owner}: no Chinese translation key`);
     const dynamic = SHARED_SCAN.dynamicCalls.filter(call => owns(call.file) && !opts.allowDynamic?.(call));
     assert.deepEqual(dynamic, [], `${owner}: no unenumerated dynamic translation key`);
-    assertPageWords(owner, [...calls.map(call => call.key).filter(key => !opts.allowHan?.(key)), ...(opts.extraKeys ?? [])]);
+    assertPageWords(owner, [...calls.map(call => call.key), ...(opts.extraKeys ?? [])]);
   };
 
   checkScanOwner("coding", f => f.startsWith("plugins/native/coding/src/browser/"), {
@@ -283,9 +281,7 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   }).metafile.inputs));
   checkScanOwner("goals", f => f.startsWith("plugins/native/goals/src/") && (goalSources.has(f) ||
     f.startsWith("plugins/native/goals/src/browser/") || f === "plugins/native/goals/src/event-history-keys.ts"));
-  checkScanOwner("images", f => f === "plugins/native/images/src/ui.ts" || f.startsWith("plugins/native/images/src/browser/"), {
-    allowHan: key => SHARED_IMAGES_PHRASES.includes(key),
-  });
+  checkScanOwner("images", f => f === "plugins/native/images/src/ui.ts" || f.startsWith("plugins/native/images/src/browser/"));
   checkScanOwner("lingguang", f => f === "plugins/native/lingguang/src/ui.ts" || f.startsWith("plugins/native/lingguang/src/browser/"));
   checkScanOwner("pages", f => [
     "plugins/native/pages/src/ui.ts", "plugins/native/pages/src/template-cards.ts",

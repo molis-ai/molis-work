@@ -220,6 +220,9 @@
     "images.permission.images-read.reason": "查看当前项目的生图任务、记录与已生成的图片",
     "images.permission.model-invoke.reason": "在你明确发起生成时调用所选的图片生成服务",
     "images.permission.storage-private.reason": "在这台电脑上保存生图服务配置、项目生成记录与图片文件",
-    "images.service.delete-action": "删除服务"
+    "images.service.delete-action": "删除服务",
+    "images.connection.model-detail": "生图模型：{model}",
+    "images.search.record-title": "生成记录",
+    "images.files.default-folder": "生成的图片"
   }
 }

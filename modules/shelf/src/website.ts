@@ -1,4 +1,5 @@
 import { isMaterialProxyConfigurationError, type MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ShelfMaterialPorts } from "./contract.js";
 
 /** Shelf's product representation; transport and parsing are supplied by the Host. */
@@ -28,7 +29,9 @@ export async function captureWebsite(url: string, read?: ShelfMaterialPorts["rea
   options.signal?.throwIfAborted();
   const title = page?.title || hostOf(trimmed) || "page", body = page?.text ?? "";
   // A truncated extraction is useful, but its incompleteness must survive saving as Markdown.
-  const content = page?.coverage.truncated ? `${body}\n\n（正文超过提取上限，仅保存了部分内容。）` : body;
+  const content = page?.coverage.truncated
+    ? `${body}\n\n${tryUiText("shelf.website.body-truncated") ?? "(The body exceeded the extraction limit; only part of its content was saved.)"}`
+    : body;
   return { title, url: trimmed, markdown: websiteMarkdown(title, trimmed, content), captured: Boolean(body), status };
 }
 
@@ -37,7 +40,7 @@ export function websiteMarkdown(title: string, url: string, body: string): strin
   if (title.trim()) lines.push(`# ${title.trim()}`, "");
   lines.push(url.trim());
   if (body.trim()) lines.push("", body.trim());
-  else lines.push("", "没有抓到正文。链接还在，可以直接打开。");
+  else lines.push("", tryUiText("shelf.website.no-body") ?? "No body text was captured. The link is still here and can be opened directly.");
   return `${lines.join("\n")}\n`;
 }
 

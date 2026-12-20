@@ -545,8 +545,14 @@ fn on_main<T: Send + 'static>(
     app.run_on_main_thread(move || {
         let _ = tx.send(call());
     })
-    .map_err(|error| error.to_string())?;
-    rx.recv().map_err(|error| error.to_string())
+    .map_err(|error| {
+        eprintln!("shelf_hotkeys_macos::on_main dispatch error: {error}");
+        text(words::SHELF_COULDNT_COMPLETE_ACTION_RIGHT_NOW).to_string()
+    })?;
+    rx.recv().map_err(|error| {
+        eprintln!("shelf_hotkeys_macos::on_main receive error: {error}");
+        text(words::SHELF_COULDNT_COMPLETE_ACTION_RIGHT_NOW).to_string()
+    })
 }
 
 fn copy_file_urls(app: &AppHandle, pid: i32) -> Result<Vec<PathBuf>, String> {

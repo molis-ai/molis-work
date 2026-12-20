@@ -7,8 +7,8 @@ const uiText = globalThis.t;
 
 /** The name a shortcut action's result gets: the source's name, a dash and the action's name. */
 const shortcutOutput = (sourceName: string, actionName: string): string => {
-  const base = String(sourceName || "").replace(/.[^.]+$/, "") || "output";
-  const action = String(actionName || "").replace(/[/:*?"<>|]/g, "").trim() || "动作";
+  const base = String(sourceName || "").replace(/\.[^.]+$/u, "") || "output";
+  const action = String(actionName || "").replace(/[\\/:*?"<>|]/gu, "").trim() || uiText.text("shelf.settings.default-action-name");
   return base + "-" + action + ".md";
 };
 

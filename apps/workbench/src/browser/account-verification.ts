@@ -13,7 +13,7 @@ export function verifyAccountMethod(ui: AccountUi, transaction: AccountReply, me
   async function advance(result: AccountReply){
     if(!current())return;form.reset();
     if(result.challengeHandle){challenge=result.challengeHandle;retryAt=Date.now()+result.retryAfterSeconds*1000;draw();return;}
-    if(result.nextStep==='COMPLETE'){const completed=await step({step:'COMPLETE'});if(!completed.operationReady)throw Error('Verification missing');done();}
+    if(result.nextStep==='COMPLETE'){const completed=await step({step:'COMPLETE'});if(!completed.operationReady)throw Object.assign(new Error('Verification missing'),{text_key:'workbench.account.error.restart-verification'});done();}
   }
   function draw(){
     clearInterval(timer);form.replaceChildren(node('h3',uiText.text("workbench.account-verification.verify-sign-method")));form.onsubmit=e=>e.preventDefault();
@@ -24,7 +24,7 @@ export function verifyAccountMethod(ui: AccountUi, transaction: AccountReply, me
         if(!external&&!popup){message.textContent=uiText.text("workbench.account-verification.allow-sign-window-open-try-again");return;}
         await perform(async()=>{
           const result=await step({step:'START_PROVIDER'});if(!current())return;
-          if(!result.browserStartUrl)throw Error('Provider missing');
+          if(!result.browserStartUrl)throw Object.assign(new Error('Provider missing'),{text_key:'workbench.account.error.provider-url-missing'});
           if(external)await external(result.browserStartUrl);else popup!.location.replace(result.browserStartUrl);
           form.replaceChildren(node('p',uiText.text("workbench.account-verification.complete-authorization-browser-view-updates-automatically")));button('common.control.cancel',onCancel);
           const poll=async()=>{if(!current())return;try{

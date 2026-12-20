@@ -1,5 +1,6 @@
 import { CODING_PLUGIN_ID } from "./contract.js";
 import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { roundRequest, withRound } from "./rounds.js";
 import { defineErrorCodes, searchRevisionOf, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -16,7 +17,7 @@ const sourceErrors = defineErrorCodes("coding", { subject_archived: "unavailable
 
 /** The owner's existing listing material; updated_at/state retain their original Search invalidation meaning. */
 export function codingSessionEntry(record: CodingSessionRecord, goalTitle?: string): SearchEntry {
-  const title = sessionTitleFor(record), summary = record.goal_id ? `关联目标：${goalTitle ?? record.goal_id}` : "";
+  const title = sessionTitleFor(record), summary = record.goal_id ? (tryUiText("coding.server.linked-goal", { title: goalTitle ?? record.goal_id }) ?? `Linked goal: ${goalTitle ?? record.goal_id}`) : "";
   return { subject: { kind: "coding_session", id: record.session_id },
     revision: `${record.updated_at}:${record.state}`, title, summary, updated_at: record.updated_at,
     content: "context", open: { surface: CODING_PLUGIN_ID, id: record.session_id } };
@@ -37,7 +38,7 @@ export async function codingSessionSubject(a: CodingActivation, request: PluginR
   const saved = execution.sessions.configuration(record.session_id);
   const intent = saved === null ? undefined : (JSON.parse(saved) as { intent?: string }).intent;
   const entry = codingSessionEntry(record, record.goal_id ? execution.goalTitles.known(record.goal_id) : undefined), summary = entry.summary;
-  const lines = [`状态：${record.state}${intent ? `；下一轮方式：${intent}` : ""}`, summary];
+  const lines = [`Status: ${record.state}${intent ? `; next turn mode: ${intent}` : ""}`, summary];
   // A copied session keeps its historical requests and answers even before it has a local runtime binding.
   for (const run of codingSavedHistoryPage(execution, a.projectId, record.session_id, undefined, 3).runs) {
     lines.push("", ...run.messages.filter(message => message.role === "user" || message.role === "assistant").map(message => message.text));
@@ -47,12 +48,12 @@ export async function codingSessionSubject(a: CodingActivation, request: PluginR
     const snapshot = await actions.invoke(agent.readSession, [session]);
     const runs = await Promise.all(snapshot.runs.slice(-3).map(ref => actions.invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view))));
     const earlier = snapshot.runs.length - runs.length;
-    if (earlier) lines.push(`前 ${earlier} 轮未列出（coding.runs.list，session_id=${record.session_id}，before=${earlier}）`);
+    if (earlier) lines.push(`${earlier} earlier turns omitted (coding.runs.list, session_id=${record.session_id}, before=${earlier})`);
     for (const run of runs) {
       const task = roundRequest(run);
       const reply = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text ?? "";
       const changed = [...new Set(run.activity.filter(item => item.activity_kind === "file-change" && item.state === "completed").map(item => item.target))];
-      lines.push("", `一轮（${run.phase}）：${task}`, ...(changed.length ? [`改动的文件：${changed.join("、")}`] : []), ...(reply ? [`结果：${reply}`] : []));
+      lines.push("", `Turn (${run.phase}): ${task}`, ...(changed.length ? [`Changed files: ${changed.join(", ")}`] : []), ...(reply ? [`Result: ${reply}`] : []));
     }
   }
   current();

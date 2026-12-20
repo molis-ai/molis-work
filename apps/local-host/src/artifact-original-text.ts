@@ -49,7 +49,7 @@ export async function readOriginalText(file: { filename: string; bytes: Buffer }
   };
   try {
     if (format?.office) {
-      const read = await runMaterialWorker<{ text: string }>("material-office-worker.js", { bytes: new Uint8Array(source.bytes), type: format.office }, within(LIMIT_MS.office), "文档");
+      const read = await runMaterialWorker<{ text: string }>("material-office-worker.js", { bytes: new Uint8Array(source.bytes), type: format.office }, within(LIMIT_MS.office), "Document");
       return read.text ? { text: read.text, warnings: [] } : nameOnly("workbench.import.warning-empty-document");
     }
     if (type === "image") return await native(within(LIMIT_MS.image), "workbench.import.warning-empty-image");

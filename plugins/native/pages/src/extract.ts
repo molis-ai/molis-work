@@ -1,5 +1,6 @@
 import type { PagesBody } from "./contract.js";
 import { EMPTY_PAGES_BODY } from "./document.js";
+import { readPagesText as localized } from "./ui-text-safe.js";
 
 interface JsonNode {
   type?: unknown;
@@ -91,7 +92,7 @@ function knowledgePagesFrom(sourceTitle: string, nodes: readonly JsonNode[]): Ex
   for (const node of nodes) {
     if (node.type === "heading" && Number(node.attrs?.level) === 2) {
       flush();
-      current = { heading: textOf(node).trim() || "小节", blocks: [] };
+      current = { heading: textOf(node).trim() || localized("pages.extract.section-fallback", "Section"), blocks: [] };
       continue;
     }
     if (current && node.type !== "heading") current.blocks.push(node);

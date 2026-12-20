@@ -650,7 +650,7 @@ test("P1-25 observation records redact secrets in subjects, conditions, stage, a
         platform_version: "forged-9.9.9",
         model: { provider: "custom", model_id: `model-${stripeSecret}` },
         tools: [`tool-${ghSecret}`],
-        prompts: [{ key: `prompt-${npmSecret}`, version: `ver-${stripeSecret}` }],
+        prompts: [{ key: `prompt-${npmSecret}`, hash: `ver-${stripeSecret}` }],
         plugin: { id: `plug-${hfSecret}` },
       } as never,
     }],

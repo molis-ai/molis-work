@@ -1,12 +1,7 @@
 import type { ArtifactReference, ArtifactVersionRecord, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { PluginWiringError, type PluginManifest, type PluginUpstreamUnavailableReason, type PluginWiringRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginManifest, PluginUpstreamUnavailableReason, PluginWiringRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SystemOutputSource } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import type { PluginArtifactReaderPort } from "./wiring.js";
-
-/** The graph and plugin services keep the wiring contract's code and error class. */
-export function wiringRefusal(code: PluginWiringError["code"], message: string, words: { text_key: string }) {
-  return Object.assign(new PluginWiringError(code, message), words);
-}
 
 /** A version a port can hand on: still readable and not archived. Its content is read by its reference (`services.artifacts.content`). */
 export function usableVersion(record: FixedVersionRecord | null): boolean {

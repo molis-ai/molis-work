@@ -68,7 +68,7 @@ export const pluginInstallActions = {
         jobs: { type: "array", items: { type: "object", required: ["job_id", "reason", "permissions"], properties: { job_id: text, reason: text, permissions: { type: "array", items: text } } } },
         declarations: { type: "array", items: { type: "object", required: ["kind", "subject", "summary"], properties: { kind: text, subject: text, summary: text } } } } } } } } } as ActionDefinition<InferActionInput<typeof previewInput>, PluginInstallPreviewResult>,
   bundled: { capability_id: "plugins.bundled.list", operation: "query", action: { ...metadata, scope: "home",
-    title: "查看随安装包带上的插件", description: "列出这个安装包随带的插件包（如官方技能包）：ID、版本、名称、说明、装到个人空间还是项目，以及它的发布者。每次都重新读、重新核对；读不了或核对不过的单列出原因。只读：不安装、不登记技能、不留设置；要装，就把 ID 和内容摘要交给 plugins.install.preview 的 bundled，和别的包同一条预览、确认的路。装没装看 plugins.installed.list 与 plugins.home.installed.list。",
+    title: "查看随安装包带上的插件", description: "列出这个安装包随带的插件包：ID、名称、说明、装到个人空间还是项目，以及它的发布者。每次都重新读、重新核对；读不了或核对不过的单列出原因。只读：不安装、不登记技能、不留设置；要装，就把 ID 和内容摘要交给 plugins.install.preview 的 bundled，和别的包同一条预览、确认的路。装没装看 plugins.installed.list 与 plugins.home.installed.list。",
     kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
     input_schema: noInput,
     output_schema: { type: "object", required: ["plugins", "refused"], properties: {
@@ -162,7 +162,7 @@ export function pluginInstallPerson(caller: Parameters<ActionHandlerBinding["han
 
 /**
  * Importing Skills declares `scope: "home"` (specs/skill-packs/contract-design.md §6, §8):
- * absence of `project_id` resolves to the personal space (`home`), while keeping direct-human authorization intact.
+ * absence of `project_id` resolves to `PERSONAL_SPACE_PROJECT_ID`, while keeping direct-human authorization intact.
  */
 function skillImportPerson(caller: Parameters<ActionHandlerBinding["handle"]>[0]): { project_id: string; actor_id: string } {
   const actor_id = directInstallPerson(caller);

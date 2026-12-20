@@ -96,7 +96,8 @@ export type ImSearchPage = Page<ImMessage>;
 export interface ImReadState { positions: Record<string, number>; unread: Record<string, boolean> }
 /** Safe invitation state. The caller keeps the original token only in its current page's memory. */
 export interface ImInviteState { room_id: string; token_hash: string | null }
-export interface ImFailure { code: string; error: string }
+/** A refusal body: `error` is the sentence in the reader's language, `text_key` the dictionary words it was read from (decision 97). */
+export interface ImFailure { code: string; error: string; text_key: string }
 export interface ImChange {
   cursor: number;
   room_id: string;

@@ -3,7 +3,8 @@ import type http from "node:http";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { COMPUTER_SOCKET_PATH, type ComputerClientMessage, type ComputerServerMessage } from "@molis-ai/molis-work-contracts/services/computer";
 import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { localizeWebErrorMessage } from "../ui-error-words.js";
@@ -37,8 +38,8 @@ export function attachMolisWorkComputerSocket(server: http.Server, controlToken:
   wss.on("connection", (ws: WebSocket, request: IncomingMessage) => {
     const refuse = (error: ActionError) => {
       const locale = resolveWebLocale(request.headers.cookie, request.headers["accept-language"]);
-      const frame = { type: "error", code: error.code, text_key: error.text_key, message: localizeWebErrorMessage(error, "common.error.internal", locale) } as const;
-      send(ws, frame);
+      send(ws, { type: "error", code: error.code, text_key: error.text_key ?? ACTION_ERROR_TEXT_KEYS[actionErrorKind(error)],
+        message: localizeWebErrorMessage(error, "common.error.internal", locale) });
       ws.close();
     };
     let authed = false;

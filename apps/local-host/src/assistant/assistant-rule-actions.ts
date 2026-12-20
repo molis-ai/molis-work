@@ -16,7 +16,7 @@ import { assistantPermissionCaller } from "./assistant-work-permissions.js";
 
 export const ASSISTANT_RULES_PROVIDER = "system.assistant.rules";
 
-const rulesOutput: ActionSchema = { type: "object", properties: { rules: { type: "array", title: "现在的提醒规则", items: { type: "object" } } }, required: ["rules"] };
+const rulesOutput: ActionSchema = { type: "object", properties: { rules: { type: "array", title: "Current reminder rules", items: { type: "object" } } }, required: ["rules"] };
 
 /** The person's own rules and timed rounds, in the personal space: a plugin enabled there reaches them by that space's default, a plugin of any other space never (C-11). */
 const define = <const S extends ActionSchema>(capability: string, operation: ActionShape, title: string, description: string, input: S, output: ActionSchema = rulesOutput) => ({ ...createActionDefinition<InferActionInput<S>>(capability, operation, { title, description, scope: "home", space: "personal", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
@@ -28,10 +28,10 @@ export const ASSISTANT_RULE_ACTIONS = {
     "Add the rule the person requested. Use quiet to mute selected pages (all if omitted) or pause to mute until a specified time. Keep the exceptions in except. Use failed for “except failures”. Copy the person’s own wording into label. For a temporary pause, supply an end time.",
     addRuleInput),
   remove: define("assistant.rules.remove", "local_write", "删除提醒规则", "Remove one reminder rule. Read assistant.rules.list first and use its rule_id.",
-    { type: "object", required: ["rule_id"], properties: { rule_id: { type: "string", title: "规则" } } }),
+    { type: "object", required: ["rule_id"], properties: { rule_id: { type: "string", title: "Rule ID" } } }),
 } as const;
 
-const followUpsOutput: ActionSchema = { type: "object", properties: { followups: { type: "array", title: "这项工作的定时", items: { type: "object" } } }, required: ["followups"] };
+const followUpsOutput: ActionSchema = { type: "object", properties: { followups: { type: "array", title: "Scheduled turns for this work", items: { type: "object" } } }, required: ["followups"] };
 const defineFollowUp = <const S extends ActionSchema>(capability: string, operation: ActionShape, title: string, description: string, input: S) =>
   define(capability, operation, title, description, input, followUpsOutput);
 
@@ -42,7 +42,7 @@ export const ASSISTANT_FOLLOW_UP_ACTIONS = {
     "Schedule a turn for this work at the person’s request. Use text as the new task at the exact time at, with an explicit time zone offset. A daily or weekly repeat runs at the same local time. Molis Work must be running here then. Missed runs are reported and never replayed automatically. Use the person’s wording for label.",
     addFollowUpInput),
   remove: defineFollowUp("assistant.followups.remove", "local_write", "取消定时", "Cancel a scheduled turn for this work. Use a followup_id returned by assistant.followups.list.",
-    { type: "object", required: ["followup_id"], properties: { followup_id: { type: "string", title: "定时" } } }),
+    { type: "object", required: ["followup_id"], properties: { followup_id: { type: "string", title: "Scheduled turn ID" } } }),
 } as const;
 
 /** The follow-ups as an owner of runs, for the menu-bar panel: what comes next and what was missed (resident-runtime-design §2.1). */

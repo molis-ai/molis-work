@@ -25,10 +25,10 @@ export async function learnFromWork(service: MemoryService, request: MemoryLearn
   stillWanted: () => Promise<boolean> = async () => true): Promise<MemoryLearningResult> {
   // Every original the caller gave is read whole (D-18): a window here would quietly make the oldest one not "their words".
   const said = request.said.map(text => text.trim()).filter(Boolean);
-  if (!await stillWanted()) return { ran: false, reason: "原始输入或学习权限已变化，什么都没有记", learned: [] };
+  if (!await stillWanted()) return { ran: false, reason: "Original inputs or learning permissions changed; nothing was saved.", learned: [] };
   const result = await service.learnFromWork(request.caller, { said, ...(request.sources ? { sources: request.sources } : {}) });
   return { ran: result.formation.extraction.calls > 0,
-    reason: result.formation.outcome === "completed" ? "已完成本轮提炼" : result.formation.outcome === "skipped" ? "本轮没有形成信号" : "本轮形成未全部完成，请按逐项结果对账",
+    reason: result.formation.outcome === "completed" ? "Memory extraction completed." : result.formation.outcome === "skipped" ? "No memory signals were formed in this round." : "Memory formation did not fully complete; reconcile each item.",
     learned: result.learned, formation: result.formation, ...(result.recording_error ? { recording_error: result.recording_error } : {}) };
 }
 
@@ -42,7 +42,7 @@ export async function learnFromQueuedWork(home: string, task: Pick<AgentSchedule
   projectExists?(id: string): Promise<boolean | null>;
 }): Promise<MemoryLearningResult> {
   const originals = await assistantMemorySources(home, input.adapter, task);
-  if (!originals) return { ran: false, reason: "原始输入已失效或无法核验，没有提炼", learned: [] };
+  if (!originals) return { ran: false, reason: "Original inputs are invalid or could not be verified; nothing was extracted.", learned: [] };
   const { caller, said } = originals.request;
   const binding = formationSourceBinding(home, input.adapter, caller);
   const assertCurrent = () => {
@@ -57,7 +57,7 @@ export async function learnFromQueuedWork(home: string, task: Pick<AgentSchedule
     return await originals.current() && input.alive() && input.service.worthLearning(caller, said);
   };
   try {
-    if (!await stillWanted()) return { ran: false, reason: "原始输入或学习权限已变化，没有提炼", learned: [] };
+    if (!await stillWanted()) return { ran: false, reason: "Original inputs or learning permissions changed; nothing was extracted.", learned: [] };
     const controlled = controlledMemoryService({ ...input.ports, bindFormationSources: binding.bind }, input.backend, {
       assert_current: assertCurrent,
       beforeEffect: async () => { if (!await stillWanted()) throw memoryErrors.forbidden("Source input or learning permission changed before write", { key: "workbench.memory.error.learning-changed" }); },

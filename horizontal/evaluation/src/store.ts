@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import type { DatabaseSync, SQLInputValue, SQLOutputValue } from "node:sqlite";
+import { parseLocalDayBoundary } from "@molis-ai/molis-work-contracts/platform/local-date";
 import type {
   EvaluationExperimentListInput,
   EvaluationExperimentView,
@@ -280,12 +281,11 @@ function normalizeMetricsTimestamp(raw: string, endOfDay: boolean): string {
   });
   const trimmed = raw.trim();
   if (/^\d{4}-\d{2}-\d{2}$/u.test(trimmed)) {
-    const expanded = endOfDay ? `${trimmed}T23:59:59.999Z` : `${trimmed}T00:00:00.000Z`;
-    const ms = Date.parse(expanded);
-    if (!Number.isFinite(ms) || !new Date(ms).toISOString().startsWith(trimmed)) {
+    const iso = parseLocalDayBoundary(trimmed, endOfDay);
+    if (iso === null) {
       throw invalid();
     }
-    return new Date(ms).toISOString();
+    return iso;
   }
   const ms = Date.parse(trimmed);
   if (!Number.isFinite(ms)) {

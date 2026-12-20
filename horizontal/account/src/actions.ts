@@ -4,19 +4,10 @@ import schemas from "./upstream/schemas.json" with { type: "json" };
 import type { AccountOperationInput } from "@molis-ai/molis-work-contracts/services/account";
 import { accountManagementActions } from "./management-actions.js";
 import { accountErrors } from "./errors.js";
-import { isRecord } from "./operations.js";
+import { expandAccountSchema, isRecord } from "./operations.js";
 export const ACCOUNT_PROVIDER_ID = "system.account";
 export const ACCOUNT_PERMISSIONS = ["account:read", "account:write"] as const;
-function expand(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(expand);
-  if (!value || typeof value !== "object") return value;
-  const entry = value as Record<string, unknown>;
-  // Auth custom URL format is represented with standard action-schema keywords; the client also validates the exact frozen Auth schema.
-  if (entry.format === "http-url") return { ...entry, format: "uri", pattern: "^https?://" };
-  if (typeof entry.$ref === "string") return expand((schemas.$defs as Record<string, unknown>)[entry.$ref.split('/').at(-1)!]);
-  return Object.fromEntries(Object.entries(entry).map(([key, child]) => [key, expand(child)]));
-}
-const schema = (name: keyof typeof schemas.$defs) => expand(schemas.$defs[name]) as Record<string, unknown>;
+const schema = (name: keyof typeof schemas.$defs) => expandAccountSchema(schemas.$defs[name]) as Record<string, unknown>;
 const profileSchema = schema("ProfileUpdateRequest");
 const profileInput = { ...profileSchema, properties: { ...profileSchema.properties as Record<string, unknown>, idempotencyKey: { type: "string", minLength: 16, maxLength: 128, pattern: "^[ -~]+$" } }, required: [...profileSchema.required as string[], "idempotencyKey"] };
 const metadata = { scope: "home", audiences: ["user"], subject_kinds: [], scheduling: "concurrent" } as const;

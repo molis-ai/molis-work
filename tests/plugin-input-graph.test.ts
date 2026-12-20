@@ -15,7 +15,7 @@ import type {
   PluginUpstreamUnavailableReason,
   PluginInputDeliveryContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PluginWiringError } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isPluginWiringError } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   MemoryPluginWiringRepository,
@@ -434,7 +434,7 @@ test("a binding whose types do not match is refused before it is persisted", asy
       origin: "user",
       actor_id: "actor",
     }),
-    (error: unknown) => error instanceof PluginWiringError && error.code === "plugin.port_type_mismatch",
+    (error: unknown) => isPluginWiringError(error) && error.code === "plugin.port_type_mismatch",
   );
   assert.deepEqual(rig.graph.view().plugins.find((entry) => entry.plugin_id === CODING)?.ports[0]?.state, "missing");
 });
@@ -691,7 +691,7 @@ test("an input port can be given a fixed 成果 version instead of another plugi
       library: (reference) => library.has(reference.version_uuid) ? store.read(reference) : null } });
   await supervisor.start([projects.definition, coding.definition].map((definition) => ({ definition })));
   const give = (reference: ArtifactReference, port = "project") => graph.bindArtifact({ target_plugin_id: CODING, target_port: port, ...reference, actor_id: "actor" });
-  const refused = (code: string, key: string) => (error: unknown) => error instanceof PluginWiringError
+  const refused = (code: string, key: string) => (error: unknown) => isPluginWiringError(error)
     && error.code === code && "text_key" in error && error.text_key === key;
   const port = () => graph.view().plugins.find((plugin) => plugin.plugin_id === CODING)!.ports[0]!;
 

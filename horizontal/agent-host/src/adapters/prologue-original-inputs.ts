@@ -6,6 +6,7 @@ import type { AgentInputOriginal, AgentInputRef } from "@molis-ai/molis-work-con
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
 import { agentErrors } from "../errors.js";
+import { readSdkRunEvents } from "./prologue-run-events.js";
 
 const invalid = () => agentErrors.capability_unavailable("Original input identity or content mismatch", { key: "common.error.invalid" });
 function validate(input: AgentOriginalInputDraft): void {
@@ -108,13 +109,8 @@ export function recordOriginalInput(index: SessionIndex, attempt: SessionIndex["
 }
 
 /** Input lookup and opened conversations read the SDK ledger, including a live attempt's committed progress. */
-export async function originalRunEvents(session: Session, run: ExactRef<"run">) {
-  if ((await session.terminalRuns()).some(one => one.id === run.id)) return session.replay(run);
-  try { return await session.readRunProgress(run); }
-  catch (error) {
-    if ((error as { code?: string })?.code !== "RUN_NOT_REPLAYABLE") throw error;
-    return session.replay(run);
-  }
+export function originalRunEvents(session: Session, run: ExactRef<"run">) {
+  return readSdkRunEvents(session, run);
 }
 
 /** The Session input book owns settled keys; a live Run's durable receipt has not reached that book yet. */

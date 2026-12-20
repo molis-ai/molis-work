@@ -3,7 +3,8 @@ import type http from "node:http";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorKind, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { BROWSER_SOCKET_PATH, type BrowserClientMessage, type BrowserServerMessage } from "@molis-ai/molis-work-contracts/services/browser";
 import { localizeWebErrorMessage } from "../ui-error-words.js";
@@ -41,7 +42,11 @@ export function attachMolisWorkBrowserSocket(server: http.Server, controlToken: 
 
   wss.on("connection", (ws: WebSocket, request: IncomingMessage) => {
     const socketLocale = resolveWebLocale(request.headers.cookie, request.headers["accept-language"]);
-    const fail = (error: unknown) => send(ws, { type: "error", message: localizeWebErrorMessage(error, "common.error.internal", socketLocale) });
+    const fail = (error: unknown) => {
+      const { body } = actionErrorResponse(error);
+      send(ws, { type: "error", code: body.code, text_key: body.text_key ?? ACTION_ERROR_TEXT_KEYS[actionErrorKind(error)],
+        message: localizeWebErrorMessage(error, "common.error.internal", socketLocale) });
+    };
     let authed = false;
     let authority: ReturnType<typeof bindWebSocketAuthority>;
     const bindAuthority = (proof: unknown) => {

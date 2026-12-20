@@ -6,7 +6,7 @@ import { pluginHomeFor } from "./home-side.js";
 import { installedDefinitions } from './installed-code-definition.js';
 import { installedLocalAccess } from './installed-local-access.js';
 import { realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { canonicalHomePath } from './home-path.js';
 import { pluginErrors, type PluginDefinition, type PluginInstanceRecord, type PluginManifest, type PluginStartControl } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import { ActionError, asActionError } from '@molis-ai/molis-work-contracts/platform/actions';
@@ -91,17 +91,12 @@ export function installedPluginsStarting(store: LocalProjectDatabase, projectId:
   return !!entry && !entry.current;
 }
 
-function canonicalHomePath(home: string): string {
-  const resolved = resolve(home);
-  try { return realpathSync(resolved); } catch { return resolved; }
-}
-
 export function ensureInstalledPlugins(options: InstalledPluginHostOptions): Promise<InstalledPluginHost> {
   const boards = hosts.get(options.store) ?? new Map();
   const identity = { home: canonicalHomePath(options.homeDirectory), actor: options.actorId ?? 'web-user', project: options.actions?.project_id ?? options.projectId };
   const existing = boards.get(options.projectId);
   if (existing) {
-    if (existing.home !== identity.home || existing.actor !== identity.actor || existing.project !== identity.project) throw new Error('Installed plugin registry identity mismatch');
+    if (existing.home !== identity.home || existing.actor !== identity.actor || existing.project !== identity.project) throw new ActionError('actions.execution_failed', 'Installed plugin registry identity mismatch', { text_key: 'common.error.internal' });
     return existing.ready;
   }
   if (inLanguagePreview()) throw languagePreviewUnavailable();
@@ -236,13 +231,13 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   };
   const lifecycleContext: InstalledLifecycleContext = { platform, platformOf, installedManifest: record => packages.installedManifest(record),
     beforeInstallationChange: async pluginId => {
-      for (const other of [...live]) if (other.home === resolve(homeDirectory) && other.projectId !== projectId) await other.suspend(pluginId);
+      for (const other of [...live]) if (other.home === canonicalHomePath(homeDirectory) && other.projectId !== projectId) await other.suspend(pluginId);
       // Also stop any dormant cold-woken assembly instance in closed partitions before the shared installation changes (`C-09`, `P0-1`).
       await partitionHost()?.stopPlugin(pluginId, undefined, projectId);
     },
     afterInstallationChange: async pluginId => {
       partitionHost()?.syncInstalledEntries(true);
-      for (const other of [...live]) if (other.home === resolve(homeDirectory) && other.projectId !== projectId) await other.reload(pluginId);
+      for (const other of [...live]) if (other.home === canonicalHomePath(homeDirectory) && other.projectId !== projectId) await other.reload(pluginId);
     },
     home: homeDirectory, library: store.path, project_id: projectId, privateStorage, recoveryErrors, closed: () => closed, recordFor, releaseFor, definition, registerPrompts,
     async forget(pluginId, installId) {
@@ -288,7 +283,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     platformNow(pluginId).supervisor.revoke(pluginId);
     await partitionHost()?.stopPlugin(pluginId, projectId);
   };
-  const reloading = { home: resolve(homeDirectory), projectId,
+  const reloading = { home: canonicalHomePath(homeDirectory), projectId,
     async suspend(pluginId: string) {
       const record = recordFor(pluginId);
       if (closed || !owned.has(pluginId) || !record) return;

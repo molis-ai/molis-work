@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type { MemoryLedgerPort, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import { projectPrefsKey } from "./prefs.js";
 import type { MemoryBackendPort, MemoryCaller } from "./service.js";
@@ -15,7 +16,7 @@ function projectScopes(ledger: MemoryLedgerPort, projectId: string): Array<{ sco
   for (const found of [...ledger.owners(projectId), ...ledger.candidateOwners(projectId)]) {
     if (found.scope === "character" && !scopes.some(target => target.scope === "character" && target.owner === found.owner)) scopes.push({ scope: "character", owner: found.owner });
   }
-  return [scopes[0]!, ...scopes.slice(1).sort((a, b) => a.owner.localeCompare(b.owner))];
+  return [scopes[0]!, ...scopes.slice(1).sort((a, b) => compareCodeUnits(a.owner, b.owner))];
 }
 
 /**

@@ -80,12 +80,24 @@ function compile(manifest: PluginManifest): CompiledRoute[] {
   }));
 }
 
-function splitPath(pathname: string): string[] | null {
+/**
+ * The decoded segments after the prefix. A segment with bad percent-encoding is kept as written and the path marked `malformed`, so the
+ * matcher can still tell whether it is one of the declared shapes (`matchRoute`).
+ */
+function splitPath(pathname: string): { parts: string[]; malformed: boolean } | null {
   if (!pathname.startsWith(`${PLUGIN_ROUTE_PREFIX}/`)) return null;
-  return pathname.slice(PLUGIN_ROUTE_PREFIX.length + 1)
+  let malformed = false;
+  const parts = pathname.slice(PLUGIN_ROUTE_PREFIX.length + 1)
     .split("/")
     .filter((segment) => segment !== "")
-    .map((segment) => decodeURIComponent(segment));
+    .map((segment) => {
+      try { return decodeURIComponent(segment); } catch (error) {
+        if (!(error instanceof URIError)) throw error;
+        malformed = true;
+        return segment;
+      }
+    });
+  return { parts, malformed };
 }
 
 /** Matching for a page capability and actual dispatch uses the same compiled Manifest routes. */
@@ -95,9 +107,9 @@ export function pluginRouteMatcher(manifest: PluginManifest): (method: string, p
 }
 
 function matchRoute(routes: readonly CompiledRoute[], method: string, pathname: string): PluginRouteMatch | null {
-  const parts = splitPath(pathname);
-  if (parts === null || parts.length === 0) return null;
-  const [pluginId, ...rest] = parts;
+  const split = splitPath(pathname);
+  if (split === null || split.parts.length === 0) return null;
+  const [pluginId, ...rest] = split.parts;
   for (const route of routes) {
     if (route.plugin_id !== pluginId || route.method !== method) continue;
     if (route.segments.length !== rest.length) continue;
@@ -116,6 +128,9 @@ function matchRoute(routes: readonly CompiledRoute[], method: string, pathname: 
       }
     }
     if (!matched) continue;
+    // One of the declared shapes with bad percent-encoding is the caller's invalid path (400), before any handler runs; any other
+    // shape is no route of this plugin (null).
+    if (split.malformed) throw new ActionError("actions.input_invalid", "Malformed percent encoding in plugin route", { text_key: "common.error.invalid" });
     return {
       plugin_id: route.plugin_id,
       route_id: route.route_id,
@@ -178,7 +193,11 @@ export class PluginRouteRouter {
 
   /** Returns null when no Plugin declares this path, so the Host can fall through. */
   async dispatch(input: PluginRouteDispatchInput): Promise<PluginRouteResponse | null> {
-    const match = this.match(input.method, input.pathname);
+    let match: PluginRouteMatch | null;
+    try { match = this.match(input.method, input.pathname); } catch (error) {
+      if (isCodedFailure(error)) return refusalAnswer(error);
+      throw error;
+    }
     if (!match) return null;
     const assertCallerReady = (): PluginRouteResponse | null => {
       try {

@@ -156,7 +156,7 @@ export async function walk(plugin: Shipped, host: Partial<HostOptions> = {}) {
         { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: `plugin:${plugin.plugin_id}`, capability: capability.service(plugin.revoke!), enabled });
       await toggle(false);
       assert.deepEqual(await plugin.titles(served.web, at.routes, at.call), kept, `${plugin.key}: with ${plugin.revoke} off it still starts, with its data`);
-      assert.equal(await answer(plugin.write(served.web, at.routes, "refused", at.call)), "400 plugin.grant_denied", `${plugin.key}: using ${plugin.revoke} is refused`);
+      assert.equal(await answer(plugin.write(served.web, at.routes, "refused", at.call)), "403 plugin.grant_denied", `${plugin.key}: using ${plugin.revoke} is refused`);
       assert.deepEqual(await plugin.titles(served.web, at.routes, at.call), kept, `${plugin.key}: the refused call wrote nothing`);
       await toggle(true);
     }

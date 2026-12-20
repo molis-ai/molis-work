@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type {
   PluginManifest,
   PluginRequirementDeclaration,
@@ -81,7 +82,7 @@ function requirementsOf(manifest: PluginManifest): readonly PluginRequirementDec
 export function resolvePluginActivation(input: PluginResolutionInput): PluginResolution {
   const diagnostics: PluginResolutionDiagnostic[] = [];
   const manifests = [...input.manifests].sort((left, right) =>
-    left.plugin_uuid.localeCompare(right.plugin_uuid));
+    compareCodeUnits(left.plugin_uuid, right.plugin_uuid));
 
   const providersByCapability = new Map<string, string[]>();
   for (const provider of input.hostCapabilities ?? []) {

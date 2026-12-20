@@ -7,6 +7,7 @@ import { BLUEPRINT_PART_ORIGIN_SCHEMA, type BlueprintPartOrigin } from "../platf
 import { objectSchema } from "../platform/object-schema.js";
 import { TEXT_REF_SCHEMA, type TextRef } from "../platform/ui-text.js";
 import { parseCharacterImportSnapshot, type CharacterImportSnapshot } from "./character-import.js";
+import { characterErrors } from "./characters-errors.js";
 import {
   CHARACTER_ROLE_READ_INPUT_SCHEMA, CHARACTER_ROLE_READ_OUTPUT_SCHEMA, CHARACTER_ROLE_SCHEMAS, CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA,
   personalRef, projectRef, type CharacterDefaultSelection, type CharacterDefaults, type CharacterMemberAddInput, type CharacterMemberResult,
@@ -254,11 +255,11 @@ export interface CharactersCommand {
 }
 
 export function parseCharacterContent(value: unknown): CharacterContent {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected a character object");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw characterErrors.invalid("Expected a character object", { key: "common.error.invalid" });
   const x = value as Record<string, unknown>;
   if (typeof x.character_id !== "string" || !x.character_id.trim() || x.character_id.length > 200
     || typeof x.title !== "string" || !x.title.trim()
-    || typeof x.instructions !== "string") throw new Error("Missing character content or source");
+    || typeof x.instructions !== "string") throw characterErrors.invalid("Missing character content or source", { key: "common.error.invalid" });
   return { character_id: x.character_id, title: x.title, instructions: x.instructions,
     host_tools: parseCharacterTools(x.host_tools),
     ...(x.action_tools === undefined ? {} : { action_tools: x.action_tools === null ? null : parseExactActionReferences(x.action_tools) }),
@@ -269,6 +270,6 @@ export function parseCharacterContent(value: unknown): CharacterContent {
 export function parseCharacterTools(value: unknown): string[] | null {
   if (value === null) return null;
   if (!Array.isArray(value) || value.some(tool => typeof tool !== "string"
-    || !/^[a-z][a-z0-9-]{0,79}$/.test(tool)) || new Set(value).size !== value.length) throw new Error("Invalid or duplicate character tool");
+    || !/^[a-z][a-z0-9-]{0,79}$/.test(tool)) || new Set(value).size !== value.length) throw characterErrors.invalid("Invalid or duplicate character tool", { key: "workbench.characters.error.tools-invalid" });
   return [...value] as string[];
 }

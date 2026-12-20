@@ -157,8 +157,8 @@ test("RAC-462 BL-521 S-54 a refused or unchanged settings change sends no worksp
   const before = f.heard.length;
   const MEMBER = "catalog.context.workspace_membership_not_found";
   const refusals: Array<[string, Response, number, string]> = [
-    ["another project's folder is not made the default directory", await f.change(f.first, "set_default", { workspace_id: "workspace-of-another-project" }), 400, MEMBER],
-    ["a folder the project never linked is not removed", await f.change(f.first, "remove", { workspace_id: "workspace-unknown" }), 400, MEMBER],
+    ["another project's folder is not made the default directory", await f.change(f.first, "set_default", { workspace_id: "workspace-of-another-project" }), 404, MEMBER],
+    ["a folder the project never linked is not removed", await f.change(f.first, "remove", { workspace_id: "workspace-unknown" }), 404, MEMBER],
     ["a folder that is still where it was is not repaired", await f.change(f.first, "repair", { workspace_id: workspace.workspace_id, workspace_path: f.folders[2] }), 400, "actions.input_invalid"],
     ["a change the settings page does not know is refused", await f.call(f.first, "/api/project-settings/directories", "POST", { change: "link", input: {} }), 400, "actions.input_invalid"],
   ];
@@ -172,12 +172,12 @@ test("RAC-462 BL-521 S-54 a refused or unchanged settings change sends no worksp
   assert.equal((await f.change(f.first, "remove", { workspace_id: workspace.workspace_id })).status, 200);
   assert.equal(f.settings().length, 2);
   const again = await f.change(f.first, "remove", { workspace_id: workspace.workspace_id });
-  assert.deepEqual([again.status, (await again.json() as { code?: string }).code], [400, MEMBER], "removed once, it is not removed again");
+  assert.deepEqual([again.status, (await again.json() as { code?: string }).code], [404, MEMBER], "removed once, it is not removed again");
   const other = await f.change(f.second, "add", { workspace_path: f.folders[1] });
   const foreign = (await other.json() as ProjectDirectories).directories.find(item => !item.default)!;
   const settled = f.settings().length;
   const never = await f.change(f.first, "remove", { workspace_id: foreign.workspace_id });
-  assert.deepEqual([never.status, (await never.json() as { code?: string }).code], [400, MEMBER], "another project's folder is not unlinked by this project");
+  assert.deepEqual([never.status, (await never.json() as { code?: string }).code], [404, MEMBER], "another project's folder is not unlinked by this project");
   assert.equal((await f.directories(f.second)).directories.some(item => item.workspace_id === foreign.workspace_id), true, "and stays the other project's");
   assert.equal(f.settings().length, settled, "a folder this project never linked is not announced");
 });

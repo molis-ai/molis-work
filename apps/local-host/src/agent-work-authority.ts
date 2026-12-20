@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
@@ -18,7 +19,7 @@ export function registerWorkAuthority(owner: object, resolver: WorkAuthorityReso
 export function workAuthorityCheck(owner: object): WorkAuthorityResolver {
   return async at => {
     const resolve = resolvers.get(owner);
-    if (!resolve) throw new Error("Background task service not configured");
+    if (!resolve) throw new ActionError("actions.service_unavailable", "Background task service not configured", { text_key: "common.error.unavailable" });
     return resolve(at);
   };
 }

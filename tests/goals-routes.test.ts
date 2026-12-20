@@ -89,7 +89,10 @@ test("PG094-09: each plugin-prefix path reaches the route the Manifest declares 
   }
   assert.equal(at("GET", "/goals"), null);
   assert.equal(at("DELETE", "/goals/goal-1/trash"), null);
-  assert.throws(() => at("GET", "/goals/%E0%A4%A/event-state"), URIError);
+  // P2-13: bad percent-encoding on a declared shape is the caller's structured invalid path (400), never a bare URIError; any other
+  // shape with bad encoding is simply no route.
+  assert.throws(() => at("GET", "/goals/%E0%A4%A/event-state"), { name: "ActionError", code: "actions.input_invalid", text_key: "common.error.invalid" });
+  assert.equal(at("GET", "/not-declared/%E0%A4%A"), null);
 });
 
 test("PG094-09: a Goals binding answers refusals with the shared error body and ignores undeclared extra fields (plugins-14)", async () => {

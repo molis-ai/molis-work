@@ -147,7 +147,7 @@ test("AC-07 AC-11 a round parked on its question at shutdown comes back with tha
   const restored = await adapter.readSession(session);
   assert.equal(restored.recovery?.required, true, "the parked round is not taken for a finished one");
   const view = await adapter.read(asked.ref);
-  assert.equal(view.phase, "reconcile-required");
+  assert.equal(view.phase, "awaiting-input");
   assert.deepEqual(view.awaiting_input.map(item => item.pending_id), [question.pending_id], "its question is still the one it asked");
   await assert.rejects(start(), (error: { code?: string }) => error.code === "agent.session_busy", "no new round before it is answered or closed: the Host refuses it, the runtime is not asked");
 

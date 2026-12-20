@@ -171,7 +171,7 @@ test("a person takes a step on, records its result, adds a step for themselves a
     await amend({ kind: "resolve", node: "step-1", state: "succeeded", note: "手动改了 a 并跑过测试" });
     const one = view.nodes.find(node => node.id === "step-1")!;
     assert.equal(one.state, "succeeded");
-    assert.deepEqual(one.reports.slice(-2).map(entry => [entry.by, entry.note]), [[{ kind: "person", label: "用户" }, "用户开始处理"], [{ kind: "person", label: "用户" }, "用户完成：手动改了 a 并跑过测试"]]);
+    assert.deepEqual(one.reports.slice(-2).map(entry => [entry.by, entry.note]), [[{ kind: "person", label: "用户" }, "User started working"], [{ kind: "person", label: "用户" }, "User completed: 手动改了 a 并跑过测试"]]);
     // A step the person adds for themselves is theirs from the start.
     const acceptance = "检查完成条件：x < 10；由用户处理\n以及完成条件：x > 10";
     await amend({ kind: "insert", after: "step-2", title: "手工核对页面", acceptance, mine: true });
@@ -188,7 +188,7 @@ test("a person takes a step on, records its result, adds a step for themselves a
     await amend({ kind: "assign", node: "step-2", to: "session" });
     const two = view.nodes.find(node => node.id === "step-2")!;
     assert.equal(two.owner?.kind, "session");
-    assert.deepEqual(two.reports.map(entry => entry.note), ["本会话 → 用户（用户改派给自己处理）", "用户 → 本会话（用户交回本会话）"]);
+    assert.deepEqual(two.reports.map(entry => entry.note), ["本会话 → 用户（User reassigned to themselves）", "用户 → 本会话（User handed back to this session）"]);
     // A directory reads who holds the open steps without opening the round: the added step is yours.
     assert.deepEqual((await b.adapter.readSessionStatus!(started.ref as never)).status.steps, { mine: 1, subtasks: 0, unowned: 0 });
     // A later round without a plan of its own starts knowing who holds what on the unfinished graph.

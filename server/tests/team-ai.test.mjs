@@ -172,6 +172,10 @@ test('T6 failure, cancellation, insufficient credit and untrusted fields cannot 
   for (const key of ['actorUserId','displayName','apiKey','tools','remoteDeviceId','amount','segments']) {
     assert.equal((await cancel.send({requestId:'two',prompt:'safe',[key]:'x'})).status,400);
   }
+  const extra = fixture();
+  assert.equal((await extra.send({requestId:'three',prompt:'safe',futureHint:'v2'})).status,200);
+  assert.equal('futureHint' in extra.state.runInput,false);
+  assert.equal('futureHint' in extra.state.quoteInput,false);
 });
 
 test('T6 renewed admission reuses the original hold and runs or charges once', async () => {

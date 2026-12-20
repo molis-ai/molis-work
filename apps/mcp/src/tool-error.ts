@@ -1,8 +1,12 @@
 import { ACTION_ERROR_TEXT_KEYS, ActionError, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorBody, actionErrorKind, responseWords } from "@molis-ai/molis-work-plugin-sdk";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { tryUiText, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-/** Without the Host's provider directory only platform words can be attributed to their owner. */
+/**
+ * What this package reads for a failure when its embedder supplies no words of its own. Without the Host's provider directory only platform
+ * words can be attributed to their owner. Neither the developer's message nor a bare key is ever shown (decision 97): without a language
+ * this process has no sentence to say, and `code` stays in the body for developers.
+ */
 export function mcpRefusalWords(error: unknown): string {
   // A refusal forwarded from the Host already carries the words its exit chose, with the refusing owner's dictionary this process lacks.
   const given = responseWords(error);
@@ -11,8 +15,7 @@ export function mcpRefusalWords(error: unknown): string {
     const words = tryUiText(error.text_key, error.text_args);
     if (words) return words;
   }
-  const key = ACTION_ERROR_TEXT_KEYS[actionErrorKind(error)];
-  return tryUiText(key) ?? key;
+  return tryUiText(ACTION_ERROR_TEXT_KEYS[actionErrorKind(error)]) ?? UI_TEXT_UNAVAILABLE;
 }
 
 /**

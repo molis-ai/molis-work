@@ -282,7 +282,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       assertStartIdentity(input.definition, this.options.owners, this.options.inProcess, this.options.releaseIds, current.package_digest ? input.definition.package_digest : undefined);
       assertPresentationAdmitted(target, this.options.assertPresentation);
       const ceiling = input.definition.manifest, declaredPermissions = new Set(ceiling.permissions.map(permission => permission.permission));
-      if (input.grants === undefined && current.grants.some(permission => !declaredPermissions.has(permission))) {
+      if (input.grants !== undefined && current.grants.some(permission => declaredPermissions.has(permission) && !input.grants!.includes(permission))) {
         throw pluginErrors.grant_denied("Upgrade would drop existing grants", { key: "workbench.plugin-runtime.error.upgrade-permissions" });
       }
       const targetGrants = normalizeGrants(ceiling, input.grants ?? [...declaredPermissions]);

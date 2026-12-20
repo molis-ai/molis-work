@@ -661,7 +661,8 @@ async function continueSubagentAttempt(
     ? deps.options.modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined;
   if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
   const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
-  const resume = () => deps.dispatchGuards.run({ ...control, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), bindModelDispatch: modelReceipts(state, child.session.id, dispatch?.sent, undefined, labels) }, () => runtime.subagents.continue({
+  const childCleanup = new AbortController();
+  const resume = () => deps.dispatchGuards.run({ ...control, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), bindModelDispatch: modelReceipts(state, child.session.id, dispatch?.sent, undefined, labels, undefined, childCleanup.signal) }, () => runtime.subagents.continue({
     child: child.ref,
     expected: { parent: { session: child.parentSession, run: child.parentRun }, expectedRun: child.run },
     assertBeforeAccept: () => { requireSynchronous(execution?.assertBeforeStart?.()); execution?.assertSubagent?.(role); directoryProof?.assertCurrent(); },
@@ -693,9 +694,9 @@ async function continueSubagentAttempt(
   }));
   const continued = await (!child.character && parentAttempt.memory_context
     ? deps.memoryAuthority.forAttempt(parentRun.session_id, parentIndex.attempts.indexOf(parentAttempt), resume, authority.prepare, undefined, child.session)
-    : resume()).catch(error => { bound.reject(error); work?.release(); state.childActionControllers.get(child.session.id)?.abort(); state.childActionControllers.delete(child.session.id); throw error; });
+    : resume()).catch(error => { childCleanup.abort(); bound.reject(error); work?.release(); state.childActionControllers.get(child.session.id)?.abort(); state.childActionControllers.delete(child.session.id); throw error; });
   deps.effects.accept();
-  try { work?.accept(continued.run); } catch (error) { bound.reject(error); continued.control.stop("cancelled"); work?.release(); throw error; }
+  try { work?.accept(continued.run); } catch (error) { childCleanup.abort(); bound.reject(error); continued.control.stop("cancelled"); work?.release(); throw error; }
   const newRunId = continued.run.ref.id;
   const childRun = { session_id: child.session.id, run_id: newRunId };
   state.sessionRuns.add(newRunId);
@@ -747,6 +748,7 @@ async function continueSubagentAttempt(
       state.runRefs.delete(newRunId);
       state.runRoots.delete(newRunId);
       childController?.abort(); state.actionControllers.delete(newRunId);
+      childCleanup.abort();
     }
     if (event.type === "command-receipt") {
       const events = state.commandEvents.get(newRunId) ?? [];
@@ -1004,9 +1006,22 @@ export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
       const session = item.origin.session;
       if (!session && item.kind !== "run" && !item.origin.run) continue; // Manual Git operations are guarded by the existing review queue.
       if (item.kind === "run" && session && textRuns.has(session) && await textRuns.get(session) === item.id) continue;
-      const saved = session && await index.read(session);
+      let saved = session && await index.read(session);
+      if (!saved && session) {
+        // Read-only children in the main folder intentionally have no SessionIndex (prologue-run.ts:508-509);
+        // trace back to their owning parent session via runtime.subagents.list() so project B cannot block project A (P1-14).
+        const seen = new Set<string>([session]);
+        let cursor: string | undefined = session;
+        while (cursor && !saved) {
+          const child = runtime.subagents.list().find(one => one.session.id === cursor);
+          if (!child || seen.has(child.parentSession.id)) break;
+          cursor = child.parentSession.id;
+          seen.add(cursor);
+          saved = await index.read(cursor);
+        }
+      }
       if (!saved) throw agentErrors.directory_busy("Open run lacks a directory owner", { key: "workbench.prologue.error.folder-unknown" });
-      const attempts = saved.attempts.filter(attempt => !item.origin.run || attempt.run_id === item.origin.run);
+      const attempts = saved.attempts.filter(attempt => !item.origin.run || attempt.run_id === item.origin.run || saved!.ref.id !== session);
       if (!attempts.length || attempts.some(attempt => attempt.frozen.execution !== "read-only" && attempt.frozen.directory && paths.includes(attempt.frozen.directory.canonical_path)
         || attempt.subagent_roots?.some(root => paths.includes(root.path)))) throw agentErrors.directory_busy("Directory still has pending writes or unverified effects", { key: "workbench.prologue.error.folder-busy", args: { title: saved.title } });
     }

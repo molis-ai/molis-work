@@ -2,6 +2,7 @@ import { inputSchemaFor } from "./action-input.js";
 import { ActionError } from "./action-errors.js";
 import type { ActionDefinition, ActionSubject } from "./actions.js";
 import { ACTION_SUBJECT_SCHEMA } from "./action-subjects.js";
+import type { PartitionId } from "./partition-scope.js";
 
 /**
  * Reminders the person set themselves in a Plugin (a time on a to-do, an alert on a calendar entry), read by the Host
@@ -19,8 +20,8 @@ export interface DueReminder {
   /** What to be reminded of, in the person's words. */
   title: string;
   subject: ActionSubject | null;
-  /** The project it belongs to, or null for the personal space. */
-  project_id: string | null;
+  /** The partition it belongs to: a project id, or `PERSONAL_SPACE_PROJECT_ID` for the personal space. */
+  project_id: PartitionId;
   /** Where the person opens it: the Plugin surface and item. */
   open: { surface: string; id: string } | null;
 }
@@ -31,7 +32,7 @@ const token = { ...id, pattern: "^[a-zA-Z0-9_-]+$" };
 const instant = { ...id, format: "date-time" } as const;
 export const DUE_REMINDER_WINDOW_SCHEMA = { type: "object", properties: { from: instant, to: instant }, required: ["from", "to"] } as const;
 export const DUE_REMINDER_SCHEMA = { type: "object", properties: { reminder_id: id, due_at: instant, title: id,
-  subject: { anyOf: [{ type: "null" }, ACTION_SUBJECT_SCHEMA] }, project_id: { type: ["string", "null"] },
+  subject: { anyOf: [{ type: "null" }, ACTION_SUBJECT_SCHEMA] }, project_id: id,
   open: { anyOf: [{ type: "null" }, { type: "object", properties: { surface: token, id }, required: ["surface", "id"] }] } },
   required: ["reminder_id", "due_at", "title", "subject", "project_id", "open"] };
 export const DUE_REMINDER_COLLECTION_SCHEMA = { type: "object", properties: {

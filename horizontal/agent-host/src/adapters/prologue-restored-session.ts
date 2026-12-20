@@ -72,6 +72,9 @@ export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number
         ? "Stopped; the service was interrupted as the round ended and the record is incomplete, nothing left to check"
         : "The round ended when the service was interrupted; the record is incomplete, nothing left to check";
       state.stop_category = saved.uncertain_effect ? "outcome-unknown" : saved.stop_intent === "stopped" ? "stopped" : "interrupted";
+    } else if (saved.parked && !saved.uncertain_effect) {
+      // Pure Q&A parked at a normal shutdown has no unverified external write, so it stays awaiting-input instead of reconcile-required (S2C-09).
+      state.phase = "awaiting-input";
     } else {
       state.phase = "reconcile-required";
       state.stop_reason = "The round was interrupted before its event ledger was committed; its effects need checking";

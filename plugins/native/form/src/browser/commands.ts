@@ -311,7 +311,7 @@ const toDataset: Command = {
     if (!table.count) { showNote(page, uiText.text("form.note.no-responses-dataset"), true); return; }
     const displayTitle = sel.title || uiText.text("form.untitled");
     window.dispatchEvent(new CustomEvent("molis:placement-convert", { detail: { source: { kind: "form", id: sel.id }, station: "dataset",
-      title: displayTitle + " · " + uiText.text("form.result.response-word"), payload: { title: displayTitle + " · " + uiText.text("form.result.response-word"), body: table.content, url: "molis-source://form/" + encodeURIComponent(sel.id) },
+      title: displayTitle + " · " + uiText.text("form.result.response-word"), payload: { title: displayTitle + " · " + uiText.text("form.result.response-word"), body: table.content },
       note: uiText.text("form.note.dataset-made", { count: table.count }) } }));
   },
 };

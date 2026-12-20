@@ -41,6 +41,7 @@ interface LearningPorts {
   beforeEffect?(): void | Promise<void>;
   bindFormationSources?(refs: readonly AgentMemorySourceRef[]): void | Promise<void>;
   isForgotten: MemoryService["isForgotten"];
+  now?: () => Date;
 }
 const TWIN_WAITING = "同样的建议已经在等你认可";
 const CONTEXT_CHANGED = "提炼期间这里的记忆或建议有变化，请核对后再认可";
@@ -50,6 +51,10 @@ const placeKey = (where: { scope: string; owner: string }) => JSON.stringify([wh
 /** Product admission and promotion surround the SDK's sole automatic formation owner. */
 export class MemoryLearning {
   constructor(private readonly ports: LearningPorts) {}
+
+  private nowMs(): number {
+    return (this.ports.now?.() ?? new Date()).getTime();
+  }
 
   /**
    * Only structural conditions decide whether the formation model is asked: the person said something, and there is somewhere they
@@ -86,13 +91,13 @@ export class MemoryLearning {
         ? await refusedAsNothing(this.ports.backend.withCaller({ ...caller, purpose: "management", source_use: undefined }).candidates.list(where.scope, where.owner)) : [];
       for (const note of this.ports.ledger.candidates(caller.actor_id).filter(item => item.scope === where.scope && item.owner === where.owner)) {
         const entry = canonical.find(item => item.candidate_id === note.candidate_id);
-        if (entry && entry.version === note.version && formationPending(caller, entry)
+        if (entry && entry.version === note.version && formationPending(caller, entry, this.nowMs())
           && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, where), caller, where.scope, entry.meta, "formation")
           && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, where), caller, where.scope, entry.meta, "task")) snapshot.pending.push({ note, entry });
       }
     }
     snapshot.existing = snapshot.existing.filter(row => !this.ports.isForgotten(row.scope, row.owner, "memory", row.entry.memory_id) && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row), caller, row.scope, row.entry.meta, "task"));
-    snapshot.pending = snapshot.pending.filter(row => !this.ports.isForgotten(row.note.scope, row.note.owner, "memory-candidate", row.entry.candidate_id) && formationPending(caller, row.entry) && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "formation")
+    snapshot.pending = snapshot.pending.filter(row => !this.ports.isForgotten(row.note.scope, row.note.owner, "memory-candidate", row.entry.candidate_id) && formationPending(caller, row.entry, this.nowMs()) && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "formation")
       && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "task"));
     return snapshot;
   }
@@ -127,8 +132,8 @@ export class MemoryLearning {
           const next = current.find(one => one.candidate_id === row.entry.candidate_id);
           // A suggestion the person decided on is no longer listed: that is their change, not a withdrawal.
           if (next && (!callerClassAllowed(prefs, caller, where.scope, next.meta, "formation") || !callerClassAllowed(prefs, caller, where.scope, next.meta, "task")
-            || !formationPending(caller, { ...next, meta: { ...next.meta, expires_at_ms: undefined } }))) throw memoryErrors.off("Source suggestion is no longer readable", { key: "workbench.memory.error.source-unavailable" });
-          if (!next || next.version !== row.entry.version || !formationPending(caller, next)) {
+            || !formationPending(caller, { ...next, meta: { ...next.meta, expires_at_ms: undefined } }, this.nowMs()))) throw memoryErrors.off("Source suggestion is no longer readable", { key: "workbench.memory.error.source-unavailable" });
+          if (!next || next.version !== row.entry.version || !formationPending(caller, next, this.nowMs())) {
             if (!answered) throw memoryErrors.conflict("Source suggestion changed before model dispatch", { key: "workbench.memory.error.learning-context-changed" });
             changed.add(placeKey(where));
           }
@@ -143,7 +148,7 @@ export class MemoryLearning {
     }) || snapshot.pending.some(row => !callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "formation")
       || !callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "task")
       || !consumerAccess(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller.consumer, caller.plugin_id, "task").allowed
-      || !formationPending(caller, row.entry)))
+      || !formationPending(caller, row.entry, this.nowMs())))
       throw memoryErrors.off("Memory class permissions changed before model dispatch", { key: "workbench.memory.error.learning-changed" });
     if (snapshot.existing.some(one => this.ports.isForgotten(one.scope, one.owner, "memory", one.entry.memory_id))
       || snapshot.pending.some(one => this.ports.isForgotten(one.note.scope, one.note.owner, "memory-candidate", one.entry.candidate_id)))
@@ -225,7 +230,7 @@ export class MemoryLearning {
         const record = stale ? { ...planned, hold_reason: looksLikeInstruction(entry.text) ?? CONTEXT_CHANGED } : planned;
         // Another work already suggested the same thing and it is still waiting: unless this one adds an independent original (repeated), one suggestion is enough.
         const twin = !saved && record.basis !== "repeated" ? this.ports.ledger.candidates(caller.actor_id).find(note => note.scope === slot.scope && note.owner === slot.owner
-          && note.state === "pending" && note.kind === record.kind && sameText(note.text, entry.text) && Date.parse(note.created_at) > Date.now() - CANDIDATE_TTL_MS
+          && note.state === "pending" && note.kind === record.kind && sameText(note.text, entry.text) && Date.parse(note.created_at) > this.nowMs() - CANDIDATE_TTL_MS
           && !this.ports.isForgotten(note.scope, note.owner, "memory-candidate", note.candidate_id)) : undefined;
         if (twin) {
           // The App does not register it (the SDK's own copy is left to its 14-day expiry: a learning caller may not decline a suggestion).

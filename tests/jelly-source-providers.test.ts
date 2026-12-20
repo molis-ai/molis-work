@@ -645,7 +645,7 @@ test("C-04 D-19 a SOCKS-only material read returns the proxy remedy before sendi
   try {
     process.env.ALL_PROXY = "socks5h://proxy.example:1080";
     await assert.rejects(readMaterialSource("https://docs.example.test/guide"), {
-      name: "ActionError", code: "material.source.unavailable", kind: "invalid",
+      name: "ActionError", code: "material.source.unavailable", kind: "unavailable",
       details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
     });
     assert.equal(send.mock.callCount(), 0);

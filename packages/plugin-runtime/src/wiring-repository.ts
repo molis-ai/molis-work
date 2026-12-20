@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type {
   PluginInputGroupSelectionRecord,
   PluginPortArtifactBindingRecord,
@@ -19,6 +20,18 @@ function key(...parts: string[]): string {
   return parts.join("\u0000");
 }
 
+function withSavepoint(db: PluginWiringDatabase, name: string, run: () => void): void {
+  db.exec(`SAVEPOINT ${name}`);
+  try {
+    run();
+    db.exec(`RELEASE SAVEPOINT ${name}`);
+  } catch (error) {
+    try { db.exec(`ROLLBACK TO SAVEPOINT ${name}`); } catch { /* preserve original error */ }
+    try { db.exec(`RELEASE SAVEPOINT ${name}`); } catch { /* preserve original error */ }
+    throw error;
+  }
+}
+
 /** Reference repository for tests and project-less reference runs. */
 export class MemoryPluginWiringRepository implements PluginWiringRepository {
   readonly #bindings = new Map<string, PluginPortBindingRecord>();
@@ -31,8 +44,8 @@ export class MemoryPluginWiringRepository implements PluginWiringRepository {
       .filter((record) => record.project_id === projectId
         && (targetPluginId === undefined || record.target_plugin_id === targetPluginId))
       .map((record) => ({ ...record }))
-      .sort((left, right) => left.target_plugin_id.localeCompare(right.target_plugin_id)
-        || left.target_port.localeCompare(right.target_port));
+      .sort((left, right) => compareCodeUnits(left.target_plugin_id, right.target_plugin_id)
+        || compareCodeUnits(left.target_port, right.target_port));
   }
 
   getBinding(
@@ -186,23 +199,25 @@ export class SqlitePluginWiringRepository implements PluginWiringRepository {
   }
 
   saveBinding(record: PluginPortBindingRecord): void {
-    this.db.prepare(`DELETE FROM plugin_port_artifact_bindings WHERE project_id = ? AND target_plugin_id = ? AND target_port = ?`)
-      .run(record.project_id, record.target_plugin_id, record.target_port);
-    this.db.prepare(`INSERT INTO plugin_port_bindings (
-      project_id, target_plugin_id, target_port, source_plugin_id, source_port, origin, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT (project_id, target_plugin_id, target_port) DO UPDATE SET
-      source_plugin_id = excluded.source_plugin_id, source_port = excluded.source_port,
-      origin = excluded.origin, updated_at = excluded.updated_at`).run(
-      record.project_id,
-      record.target_plugin_id,
-      record.target_port,
-      record.source_plugin_id,
-      record.source_port,
-      record.origin,
-      record.created_at,
-      record.updated_at,
-    );
+    withSavepoint(this.db, "plugin_wiring_save_binding", () => {
+      this.db.prepare(`DELETE FROM plugin_port_artifact_bindings WHERE project_id = ? AND target_plugin_id = ? AND target_port = ?`)
+        .run(record.project_id, record.target_plugin_id, record.target_port);
+      this.db.prepare(`INSERT INTO plugin_port_bindings (
+        project_id, target_plugin_id, target_port, source_plugin_id, source_port, origin, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (project_id, target_plugin_id, target_port) DO UPDATE SET
+        source_plugin_id = excluded.source_plugin_id, source_port = excluded.source_port,
+        origin = excluded.origin, updated_at = excluded.updated_at`).run(
+        record.project_id,
+        record.target_plugin_id,
+        record.target_port,
+        record.source_plugin_id,
+        record.source_port,
+        record.origin,
+        record.created_at,
+        record.updated_at,
+      );
+    });
   }
 
   getArtifactBinding(projectId: string, targetPluginId: string, targetPort: string): PluginPortArtifactBindingRecord | null {
@@ -213,27 +228,33 @@ export class SqlitePluginWiringRepository implements PluginWiringRepository {
   }
 
   saveArtifactBinding(record: PluginPortArtifactBindingRecord): void {
-    this.db.prepare(`DELETE FROM plugin_port_bindings WHERE project_id = ? AND target_plugin_id = ? AND target_port = ?`)
-      .run(record.project_id, record.target_plugin_id, record.target_port);
-    this.db.prepare(`INSERT INTO plugin_port_artifact_bindings (project_id, target_plugin_id, target_port, version_uuid, actor_id, created_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT (project_id, target_plugin_id, target_port) DO UPDATE SET
-        version_uuid = excluded.version_uuid, actor_id = excluded.actor_id, created_at = excluded.created_at`).run(
-      record.project_id, record.target_plugin_id, record.target_port, record.version_uuid, record.actor_id, record.created_at);
+    withSavepoint(this.db, "plugin_wiring_save_artifact_binding", () => {
+      this.db.prepare(`DELETE FROM plugin_port_bindings WHERE project_id = ? AND target_plugin_id = ? AND target_port = ?`)
+        .run(record.project_id, record.target_plugin_id, record.target_port);
+      this.db.prepare(`INSERT INTO plugin_port_artifact_bindings (project_id, target_plugin_id, target_port, version_uuid, actor_id, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT (project_id, target_plugin_id, target_port) DO UPDATE SET
+          version_uuid = excluded.version_uuid, actor_id = excluded.actor_id, created_at = excluded.created_at`).run(
+        record.project_id, record.target_plugin_id, record.target_port, record.version_uuid, record.actor_id, record.created_at);
+    });
   }
 
   deleteBinding(projectId: string, targetPluginId: string, targetPort: string): void {
-    for (const table of ["plugin_port_bindings", "plugin_port_artifact_bindings"]) {
-      this.db.prepare(`DELETE FROM ${table} WHERE project_id = ? AND target_plugin_id = ? AND target_port = ?`)
-        .run(projectId, targetPluginId, targetPort);
-    }
+    withSavepoint(this.db, "plugin_wiring_delete_binding", () => {
+      for (const table of ["plugin_port_bindings", "plugin_port_artifact_bindings"]) {
+        this.db.prepare(`DELETE FROM ${table} WHERE project_id = ? AND target_plugin_id = ? AND target_port = ?`)
+          .run(projectId, targetPluginId, targetPort);
+      }
+    });
   }
 
   deleteBindingsForPlugin(projectId: string, pluginId: string): void {
-    this.db.prepare(`DELETE FROM plugin_port_bindings
-      WHERE project_id = ? AND (target_plugin_id = ? OR source_plugin_id = ?)`)
-      .run(projectId, pluginId, pluginId);
-    this.db.prepare("DELETE FROM plugin_port_artifact_bindings WHERE project_id = ? AND target_plugin_id = ?").run(projectId, pluginId);
+    withSavepoint(this.db, "plugin_wiring_delete_plugin_bindings", () => {
+      this.db.prepare(`DELETE FROM plugin_port_bindings
+        WHERE project_id = ? AND (target_plugin_id = ? OR source_plugin_id = ?)`)
+        .run(projectId, pluginId, pluginId);
+      this.db.prepare("DELETE FROM plugin_port_artifact_bindings WHERE project_id = ? AND target_plugin_id = ?").run(projectId, pluginId);
+    });
   }
 
   getInputGroup(projectId: string, pluginId: string): PluginInputGroupSelectionRecord | null {

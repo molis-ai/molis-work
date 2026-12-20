@@ -32,7 +32,7 @@ import { PREINSTALLED_LIST, isPreinstalledRecord } from "../preinstalled-package
 import { withReadOnlyHomePluginStore } from "../home-plugin-store.js";
 import { readPluginRuntimeRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { PRODUCT_VERSION } from "../product-version.js";
-import { publicAddress, sendPublicHttpsResponse } from "../public-https.js";
+import { publicAddress, sendPublicHttpsResponse, type PublicLookup } from "../public-https.js";
 import { assertConnectorCredentialVault, MCP_CALLBACK as CALLBACK, mcpOAuthOrigins } from "./install-auth.js";
 import { type ConnectorSetupPlan, beginConnectorAuthorization, checkConnectorSetupSubmission, connectorAuthorizationPending, connectorProductAuth, finishConnectorAuthorization, saveConnectorAuthorizationPresentation, startConnectorSetupSubmission, submitConnectorActivation } from "./oauth.js";
 import { CONNECTOR_MCP_CAPABILITY_PREFIX, CUSTOM_MCP_SERVICE, type ConnectorProtocolConfiguration, EXTERNAL_MCP_PERMISSION, connectorHomeKey, connectorProtocolSecrets, mcpInputFingerprint, onConnectorResourcesClose, subscribeConnectorChanges, withConnectorConnections, withConnectorProtocols, withConnectorRequest } from "./store.js";
@@ -1207,7 +1207,7 @@ function isEventStreamRequest(method: string, headers: Headers): boolean {
  * checked only against what the connection stands on (the connection still active, the pooled connection not retired), carries no
  * operation's signal or effect check, and is closed by the transport itself when the connection closes.
  */
-function guardConnectorMcpFetch(config: McpConfiguration, { server, oauthOrigins }: McpOperationAuthority, checkActive: () => void, operation: () => McpRequestOptions, testEndpoints: boolean): typeof fetch {
+export function guardConnectorMcpFetch(config: McpConfiguration, { server, oauthOrigins }: McpOperationAuthority, checkActive: () => void, operation: () => McpRequestOptions, testEndpoints: boolean, lookup?: PublicLookup): typeof fetch {
   return async (input, init) => {
     const method = init?.method ?? (input instanceof Request ? input.method : "GET");
     const mergedHeaders = new Headers(input instanceof Request ? input.headers : undefined);
@@ -1232,12 +1232,16 @@ function guardConnectorMcpFetch(config: McpConfiguration, { server, oauthOrigins
     await beforeDispatch?.();
     current();
     init?.signal?.throwIfAborted();
+    let pendingBusinessId: RequestId | undefined;
     if (dispatch && method === "POST" && typeof init?.body === "string" && /^application\/json(?:\s*;|$)/iu.test(mergedHeaders.get("content-type") ?? "")) {
-      const id = businessMcpRequestId(JSON.parse(init.body));
-      if (id !== undefined) dispatch.send(id);
+      pendingBusinessId = businessMcpRequestId(JSON.parse(init.body));
     }
+    const markDispatched = () => {
+      if (pendingBusinessId !== undefined && dispatch && !dispatch.dispatched()) dispatch.send(pendingBusinessId);
+    };
     const requestSignal = AbortSignal.any([...(init?.signal ? [init.signal] : []), ...(signal ? [signal] : [])]);
     if (permittedLocal) {
+      markDispatched();
       const response = await fetch(input, { ...init, redirect: "error", signal: requestSignal });
       current();
       return limitMcpMessages(response, MCP_MESSAGE_MAX_BYTES);
@@ -1249,16 +1253,19 @@ function guardConnectorMcpFetch(config: McpConfiguration, { server, oauthOrigins
       headers: Object.fromEntries(mergedHeaders.entries()),
       ...(body !== undefined ? { body } : {}),
       signal: requestSignal,
-      ...(beforeDispatch ? { beforeEffect: async () => { await beforeDispatch(); } } : {}),
+      ...(lookup ? { lookup } : {}),
+      ...(beforeDispatch || pendingBusinessId !== undefined ? { beforeEffect: async () => { await beforeDispatch?.(); current(); markDispatched(); } } : {}),
       current,
       // A redirect goes only where a request of its own could (the same rule as the first hop), and comes back as it is otherwise.
       // The bearer stays behind on another origin.
       redirect: oauthOrigins ? "manual" : { check: publicMcpTarget, credentials: [] },
-      // The outcome the door gives a failure is not used here: a business MCP request is already recorded as sent by `dispatch.send(id)`
-      // above, before it leaves, and its caller keeps the account of what may have taken effect from that.
-      failure: reason => reason === "private_address"
-        ? connectorErrors["connector.mcp.configuration"]("Unsafe MCP authorization URL", { key: "workbench.connectors.error.authorization-address" })
-        : connectorErrors["connector.mcp.provider"]("MCP transport failed", { key: "workbench.connectors.error.mcp-failed" }),
+      // `dispatch.send(id)` runs only inside `beforeEffect` after address validation passes, so a pre-send SSRF/connect refusal stays non-unknown.
+      failure: (reason, _detail, outcome) => {
+        if (outcome === "unknown") return new ActionError("actions.outcome_unknown", "MCP call dispatched without a reliable result", { text_key: "common.service.unknown" });
+        return reason === "private_address"
+          ? connectorErrors["connector.mcp.configuration"]("Unsafe MCP authorization URL", { key: "workbench.connectors.error.authorization-address" })
+          : connectorErrors["connector.mcp.provider"]("MCP transport failed", { key: "workbench.connectors.error.mcp-failed" });
+      },
     });
     current();
     return limitMcpMessages(response, MCP_MESSAGE_MAX_BYTES);

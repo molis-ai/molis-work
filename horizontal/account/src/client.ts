@@ -10,6 +10,8 @@ export interface AccountServicePorts {
   /** Resolve only the current Host's credential store; never delegate this port to plugins. */
   readonly resolveSecret: (reference: string) => Promise<string | null>;
   readonly fetch?: typeof fetch;
+  readonly now?: () => number;
+  readonly requestTimeoutMs?: number;
 }
 
 function checkpoint(control: AccountCallControl): void {
@@ -26,11 +28,12 @@ function sameReference(left: AccountCredentialReference | null, right: AccountCr
 export function createAccountService(config: AccountEnvironmentConfig, ports: AccountServicePorts): AccountService {
   return new CentralAccountService(parseAccountEnvironment(config), {
     currentCredential: ports.currentCredential.bind(ports), resolveSecret: ports.resolveSecret.bind(ports), fetch: ports.fetch ?? globalThis.fetch,
+    now: ports.now ?? Date.now, requestTimeoutMs: ports.requestTimeoutMs,
   });
 }
 
 class CentralAccountService implements AccountService {
-  constructor(private readonly config: AccountEnvironmentConfig, private readonly ports: Required<AccountServicePorts>) {}
+  constructor(private readonly config: AccountEnvironmentConfig, private readonly ports: Omit<Required<AccountServicePorts>, "requestTimeoutMs"> & Pick<AccountServicePorts, "requestTimeoutMs">) {}
 
   private async credential(control: AccountCallControl): Promise<AccountCredentialReference | null> {
     checkpoint(control);
@@ -97,7 +100,7 @@ class CentralAccountService implements AccountService {
     let result: AccountEnvelope;
     try {
       result = await sendOperation(this.ports.fetch, prepared.url, operation, { method: operation.method, headers, ...(control.signal ? { signal: control.signal } : {}),
-        ...(snapshot.body === undefined ? {} : { body: JSON.stringify(snapshot.body) }) });
+        ...(snapshot.body === undefined ? {} : { body: JSON.stringify(snapshot.body) }) }, this.ports.requestTimeoutMs);
     } finally {
       await this.recheck(credential, control);
     }
@@ -112,7 +115,7 @@ class CentralAccountService implements AccountService {
     const session = validateNamed("SessionView", data) ? data : data.session;
     if (isRecord(session) && (session.clientId !== this.config.clientId || session.applicationId !== this.config.applicationId
       || (credential && session.loginSessionId !== credential.sessionId))) throw accountErrors.forbidden("Account session does not match this Host", { key: "common.error.forbidden" });
-    if (isRecord(session) && (Date.parse(String(session.idleExpiresAt)) <= Date.now() || Date.parse(String(session.absoluteExpiresAt)) <= Date.now())) throw accountErrors.login_required("Account session has expired", { key: "common.error.account-session-expired" });
+    if (isRecord(session) && (Date.parse(String(session.idleExpiresAt)) <= this.ports.now() || Date.parse(String(session.absoluteExpiresAt)) <= this.ports.now())) throw accountErrors.login_required("Account session has expired", { key: "common.error.account-session-expired" });
     const user = "userId" in data && "issuer" in data ? data : data.user;
     if (isRecord(user) && (user.issuer !== this.config.authOrigin || (credential && user.userId !== credential.userId))) throw accountErrors.forbidden("Account user does not match the current session", { key: "common.error.forbidden" });
     if (typeof data.browserStartUrl === "string") {

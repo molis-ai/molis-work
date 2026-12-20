@@ -67,7 +67,7 @@ function runOf(value: unknown): ScheduledRun | null {
   if (!value || typeof value !== "object") return null;
   const run = value as Partial<Record<keyof ScheduledRun, unknown>>;
   const open = run.open === null ? null : run.open && typeof run.open === "object" ? run.open as { surface?: unknown; id?: unknown } : undefined;
-  if (!text(run.run_id, 300) || typeof run.title !== "string" || !run.title.trim() || !instant(run.due_at) || !(run.project_id === null || text(run.project_id, 120)) || open === undefined
+  if (!text(run.run_id, 300) || typeof run.title !== "string" || !run.title.trim() || !instant(run.due_at) || !text(run.project_id, 120) || open === undefined
     || (open && (!text(open.surface, 64) || !SURFACE.test(open.surface) || !text(open.id, 400))) || !Array.isArray(run.needs)) return null;
   const needs = run.needs.filter((need): need is ScheduledRun["needs"][number] => need === "network" || need === "model");
   return { run_id: run.run_id, title: run.title, due_at: run.due_at, project_id: run.project_id, open: open ? { surface: open.surface as string, id: open.id as string } : null, needs };
@@ -147,9 +147,9 @@ export async function runtimeOverview(ports: RuntimeOverviewPorts, signal?: Abor
   const waiting = { network: !ports.online(), model: !ports.model() };
   return {
     state: "running", ...(projects?.refreshing?.some(id => allowed.has(id)) && { updating: true }), waiting, gaps: ports.gaps(),
-    upcoming: upcoming.filter(run => !run.project_id || allowed.has(run.project_id)).sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at))
+    upcoming: upcoming.filter(run => allowed.has(run.project_id)).sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at))
       .map(run => ({ ...run, waiting: run.needs.some(need => need === "network" ? waiting.network : waiting.model) })),
-    missed: missed.filter(run => !run.project_id || allowed.has(run.project_id)).sort((a, b) => Date.parse(b.due_at) - Date.parse(a.due_at)),
+    missed: missed.filter(run => allowed.has(run.project_id)).sort((a, b) => Date.parse(b.due_at) - Date.parse(a.due_at)),
     expired: { count: [...expired.values()].reduce((sum, count) => sum + count, 0), through: now.toISOString(),
       sources: [...expired].map(([title, count]) => ({ title, count })).sort((a, b) => b.count - a.count || a.title.localeCompare(b.title)), owners: owners.sort() },
     unavailable_sources: unavailable,

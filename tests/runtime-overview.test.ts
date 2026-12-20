@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLocalWebCoreFactory, decideRuntimeRun, expiredOwnerKey, expiredSeen, markExpiredSeen, runtimeExpiredSeenRequest, runtimeOverview, runtimeRunDecisionRequest, scheduledRunsOf, type RuntimeOverviewPorts, type RunsClient } from "@molis-ai/molis-work-app-local-host";
 import { desktopWorkbenchRendererPorts, NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ActionError, defineRunDecisionAction, defineRunsOverviewAction, type ActionDefinition, type ActionView, type RunsOverview,
+import { ActionError, defineRunDecisionAction, defineRunsOverviewAction, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type ActionView, type RunsOverview,
   type RunsWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { OverviewIndexRow } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -32,7 +32,7 @@ const view = (definition: ActionDefinition, provider: string, projectId: string 
 const projectDecision = (id: string) => defineRunDecisionAction(`${id}.runs.decide`, id, [], "project");
 const homeOverview = defineRunsOverviewAction("assistant.runs.overview", "助理", [], "home");
 const homeDecision = defineRunDecisionAction("assistant.runs.decide", "助理", [], "home");
-const run = (id: string, due: string, needs: Array<"network" | "model"> = [], project: string | null = null) =>
+const run = (id: string, due: string, needs: Array<"network" | "model"> = [], project: string | null = PERSONAL_SPACE_PROJECT_ID) =>
   ({ run_id: id, title: id, due_at: due, project_id: project, open: null, needs });
 const SCHEDULE_PLUGIN_ID = builtinPluginUuid("schedule");
 const FEED_PLUGIN_ID = builtinPluginUuid("feed");
@@ -96,7 +96,7 @@ test("RES-05 UPP-37 the partitions' runs are read from the overview and the Home
   assert.equal(result.state, "running");
   assert.deepEqual(calls, ["home:assistant.runs.overview"], "only the Home owner is asked; no project is");
   assert.deepEqual(result.upcoming.map(item => [item.run_id, item.project_id, item.source.scope_project_id, item.source.provider_id, item.source.title]), [
-    ["pull", "p1", "p1", FEED_PLUGIN_ID, "Feed 来源"], ["fu", null, null, "assistant", "assistant"], ["t2", "p1", "p1", SCHEDULE_PLUGIN_ID, "定时任务"]], "by time; a partition's run is that partition's");
+    ["pull", "p1", "p1", FEED_PLUGIN_ID, "Feed 来源"], ["fu", PERSONAL_SPACE_PROJECT_ID, null, "assistant", "assistant"], ["t2", "p1", "p1", SCHEDULE_PLUGIN_ID, "定时任务"]], "by time; a partition's run is that partition's");
   assert.deepEqual(result.missed.map(item => [item.run_id, item.source.surface]), [["fu-old", "assistant"]], "partition missed rows are not backfilled (User 12-06 §5.3)");
   assert.equal(result.upcoming.find(item => item.run_id === "fu")?.title, title);
   assert.equal(result.missed[0]?.title, title);
@@ -122,6 +122,9 @@ test("RES-05 a Home owner that fails, times out or answers what cannot be drawn 
   await assert.rejects(pendingOverview, /overview cancelled/);
   const undrawable = await runtimeOverview(harness([], { "home:assistant.runs.overview": () => ({ source: { surface: "bad surface!", title: "x" }, upcoming: [], missed: [], expired: 0 }) }).ports);
   assert.deepEqual(undrawable.unavailable_sources.map(issue => issue.code), ["actions.output_invalid"]);
+  // Batch 110 (P1-21): a Home owner returning `project_id: null` is dropped instead of treated as personal space.
+  const nullPartition = await runtimeOverview(harness([], { "home:assistant.runs.overview": () => overview("assistant", [run("bad", "2026-11-11T11:00:00.000Z", [], null)]) }).ports);
+  assert.deepEqual(nullPartition.upcoming, []);
 });
 
 test("RES-05 现在做 and 跳过 go to the decision action of the same owner in the same place (in a partition, its plugin); an owner no longer there is gone", async () => {

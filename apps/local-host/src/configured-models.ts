@@ -49,23 +49,30 @@ export function configuredModelChoices(home: string): { provider_id: string; mod
   const opened = openConfiguredModels(home);
   if (!opened) return [];
   try {
-    const providers = opened.store.list().filter(provider => supportsTextModels(provider)
-      && provider.models.some(model => model.enabled) && hasSealedCredential(home, provider));
-    if (!providers.length) return [];
-    return withConnectorConnections(home, store => {
-      const byCredential = new Map<string, ConnectorConnectionRecord>();
-      for (const connection of store.list("model-api")) {
-        const ref = connection.credential_ref;
-        if (ref && !byCredential.has(ref)) byCredential.set(ref, connection);
-      }
-      return providers.flatMap(provider => {
-        if (!currentModelConnection(store, byCredential.get(provider.credential_ref), provider)) return [];
-        return provider.models.filter(model => model.enabled).map(model => ({
-          provider_id: provider.provider_id, model_id: model.model_id, ...(model.vision === undefined ? {} : { vision: model.vision }),
-          reasoning_effort: model.reasoning_effort === true, label: `${provider.display_name} · ${model.display_name ?? model.model_id}`,
-        }));
-      });
-    }, true) ?? [];
+    const candidates = opened.store.list().filter(provider => supportsTextModels(provider)
+      && provider.models.some(model => model.enabled));
+    if (!candidates.length) return [];
+    const keyedAvailability = candidates.some(provider => provider.auth_mode !== "none")
+      ? withConnectorConnections(home, store => {
+        const byCredential = new Map<string, ConnectorConnectionRecord>();
+        for (const connection of store.list("model-api")) {
+          const ref = connection.credential_ref;
+          if (ref && !byCredential.has(ref)) byCredential.set(ref, connection);
+        }
+        return new Map(candidates.filter(provider => provider.auth_mode !== "none")
+          .map(provider => [provider.provider_id, providerAvailability(home, provider, ref => ({ store, connection: byCredential.get(ref) }))]));
+      }, true)
+      : undefined;
+    return candidates.flatMap(provider => {
+      const availability = provider.auth_mode === "none"
+        ? providerAvailability(home, provider)
+        : keyedAvailability?.get(provider.provider_id);
+      if (!availability?.available) return [];
+      return provider.models.filter(model => model.enabled).map(model => ({
+        provider_id: provider.provider_id, model_id: model.model_id, ...(model.vision === undefined ? {} : { vision: model.vision }),
+        reasoning_effort: model.reasoning_effort === true, label: `${provider.display_name} · ${model.display_name ?? model.model_id}`,
+      }));
+    });
   } finally { opened.storage.close(); }
 }
 
@@ -112,16 +119,30 @@ export function modelCredentialMetadata(home: string, provider: CredentialProvid
   }, true) ?? absent;
 }
 
+/** Shared availability check for choices and snapshots; keyless providers (D-30) skip credential and connection lookups. */
+function providerAvailability(
+  home: string,
+  provider: ModelProviderRecord,
+  lookupConnection?: (credentialRef: string) => { store: ConnectorConnectionStore; connection: ConnectorConnectionRecord | undefined },
+): { available: boolean; connection_id: string | null } {
+  // Reached without a key (D-30): there is no key to find, and none is sent.
+  if (provider.auth_mode === "none") return { available: true, connection_id: null };
+  if (!lookupConnection) return modelCredentialMetadata(home, provider);
+  if (!hasSealedCredential(home, provider)) return { available: false, connection_id: null };
+  const { store, connection } = lookupConnection(provider.credential_ref);
+  return connection && currentModelConnection(store, connection, provider)
+    ? { available: true, connection_id: connection.connection_id }
+    : { available: false, connection_id: null };
+}
+
 export function selectConfiguredTextModel(home: string, store: ModelProviderStore, selection?: TextModelSelection): ConfiguredTextModel | undefined {
   // Same default order as ModelProviderStore.resolveConfiguration; explicit selections never fall back.
   for (const provider of store.list()) {
     if ((selection && provider.provider_id !== selection.provider_id) || !supportsTextModels(provider)) continue;
     const model = provider.models.find(row => row.enabled && (!selection || row.model_id === selection.model_id));
     if (!model) continue;
-    // Reached without a key (D-30): there is no key to find, and none is sent.
-    if (provider.auth_mode === "none") return { provider, model, connection_id: null };
-    const credential = modelCredentialMetadata(home, provider);
-    if (credential.available) return { provider, model, connection_id: credential.connection_id };
+    const availability = providerAvailability(home, provider);
+    if (availability.available) return { provider, model, connection_id: availability.connection_id };
   }
   return undefined;
 }

@@ -96,18 +96,19 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
       runs: [...report.runs.map(run => view(run)), ...children] };
   };
 
-  /** Why a restored session needs checking before a new round, if it does. */
-  const restoreReasons = async (id: string, index: SessionIndex, terminal: readonly { id: string }[], open: OpenWork): Promise<string[]> => {
+  /** Why a restored session needs checking before a new round, if it does, and which runs are cleanly parked on a pure Q&A question. */
+  const restoreReasons = async (id: string, index: SessionIndex, terminal: readonly { id: string }[], open: OpenWork): Promise<{ reasons: string[]; parkedRuns: Array<{ ref: { id: string }; pendingId: string }> }> => {
     const reasons: string[] = [];
     if (open.unavailable.length) reasons.push("未能查清运行时的未结束工作，暂不能安全继续");
     const mine = open.items.filter(item => item.origin.session === id);
     // A round parked at a normal shutdown on a question that can still be answered waits for the person, not for checking.
     const parked = mine.length ? (await runtime.sessions.inspectRecovery(index.ref).catch(() => undefined))?.runs.filter(run => run.canAnswer && run.parked) ?? [] : [];
+    const parkedRuns = parked.map(run => ({ ref: run.ref, pendingId: run.parked!.pending.id }));
     if (mine.length && mine.every(item => parked.some(run => item.id === run.ref.id || item.id === run.parked!.pending.id))) reasons.push("上一轮停在一道等你回答的问题上：回答后接着做，也可以结束那一轮");
     else if (mine.length) reasons.push("此会话仍有中断的执行、等待或结果未知的操作，需要核对");
     if (childrenToReconcile(id).length) reasons.push("有子任务在中断后结果待核对：核对并结束它的中断轮次后，才能开始新一轮");
     if (terminal.some(ref => !claimsRun(index, ref.id))) reasons.push("SDK 有执行记录缺少宿主启动索引，需要核对对应关系");
-    return reasons;
+    return { reasons, parkedRuns };
   };
 
   // Both paths inspect every start and all SDK recovery facts; only transcript replay is selective.
@@ -121,7 +122,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
     const open = await runtime.listOpenWork();
     const uncertainRuns = new Set(runtime.effects.openEffects().filter(effect => effect.proposal.origin?.session === id)
       .map(effect => effect.proposal.origin?.run));
-    const reasons = await restoreReasons(id, index, terminal, open);
+    const { reasons, parkedRuns } = await restoreReasons(id, index, terminal, open);
     const runs: PrologueRestoredSession["runs"] = [];
     const reverse = [...index.attempts].reverse();
     const last = reverse.find(attempt => attempt.run_id);
@@ -136,6 +137,10 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
       const pendingQuestions = !ref && (!statusOnly || attempt === last) ? (await runtime.effects.pendings.readByOrigin({ session: id, run: attempt.run_id })).filter(pending => pending.state !== "settled" && ["text", "questionnaire"].includes(pending.kind)) : [];
       if (!ref) reasons.push("中断轮次仅有已保存的过程，结束状态与操作仍需核对，不会自动重复执行");
       if (statusOnly && attempt !== last) continue;
+      const parkedRun = !ref && !uncertainRuns.has(attempt.run_id) ? parkedRuns.find(run => run.ref.id === attempt.run_id) : undefined;
+      const parkedOnly = Boolean(parkedRun && pendingQuestions.some(pending => pending.ref.id === parkedRun.pendingId)
+        && open.items.filter(item => item.origin.session === id && (!item.origin.run || item.origin.run === attempt.run_id || item.id === attempt.run_id))
+          .every(item => item.id === parkedRun.ref.id || item.id === parkedRun.pendingId));
       runs.push({ ref: { run_id: attempt.run_id, session_id: id }, frozen: attempt.frozen,
         started_at: attempt.started_at, task: attempt.task, task_opening: attempt.paged_task?.opening,
         original_input: originalInputOf(index, attempt.original_input?.ref ?? attempt.original_input_ref),
@@ -149,6 +154,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
         ...(desktopTargets.length ? { desktop_targets: desktopTargets } : {}),
         ...(ref ? { terminal: true } : {}),
         ...(uncertainRuns.has(attempt.run_id) ? { uncertain_effect: true as const } : {}),
+        ...(parkedOnly ? { parked: true as const } : {}),
         ...(!ref ? { original_questions: pendingQuestions.filter(pending => pending.origin?.run === attempt.run_id).map(pending => ({ pending_id: pending.ref.id, pending_revision: pending.ref.revision, kind: pending.kind, why: pending.why })) } : {}),
         events: (await readSdkRunEvents(session, attempt.run_id, terminal))
           .map(event => projectReminder(sessionIndex, id, projectPeerNotice(runtime, session.ref, event))) });

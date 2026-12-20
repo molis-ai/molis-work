@@ -147,8 +147,8 @@ export interface AgentPendingQuestion {
   unavailable_code?: typeof AGENT_QUESTION_UNAVAILABLE_CODES[number];
 }
 
-/** The phase a round has while its question takes an answer: waiting for it live, or parked at a restart. */
-export const answerablePhase = (question: Pick<AgentPendingQuestion, "parked">) => question.parked ? "reconcile-required" : "awaiting-input";
+/** The phase a round has while its question takes an answer: pure Q&A never enters reconcile-required, even when parked at a restart. */
+export const answerablePhase = (_question: Pick<AgentPendingQuestion, "parked">) => "awaiting-input" as const;
 
 /**
  * What a plugin action that asks the person first, without an Agent run, answers instead of its result

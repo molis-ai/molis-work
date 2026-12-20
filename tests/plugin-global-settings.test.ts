@@ -1227,3 +1227,48 @@ test("P2-13: settings plugin-entries refusal (L549) and ambiguous settings slug 
     assert.equal(ambiguousBody.error, messages["common.error.same-name-choice"], `${locale}: L605 localized from dictionary`);
   }
 });
+
+// RB-P1-06: a projects store that cannot be read refuses a plugin settings write as it is, never as an empty list that reads as
+// "plugin settings changed" (409 `actions.provider_changed`).
+test("RB-P1-06 a plugin settings write keeps the projects store's own refusal", async () => {
+  installHostUiText();
+  const refusal = new ActionError("storage.owner.busy", "Projects store busy", { kind: "unavailable", text_key: "common.error.storage-busy" });
+  const req = new IncomingMessage(new Socket());
+  req.method = "POST";
+  req.url = "/api/settings/plugin-entries/write";
+  req.headers = { host: "127.0.0.1", "content-type": "application/json" };
+  req.push(JSON.stringify({ plugin_id: "5e08d574-ba8b-4fc7-9650-27eda74735c5", scope: "home", key: "k", layer: "home", change: { set: "x" }, expected_revision: "1", request_id: "r" }));
+  req.push(null);
+  const chunks: Buffer[] = [];
+  let status = 0;
+  const res = new ServerResponse(req);
+  res.writeHead = ((code: number) => { status = code; return res; }) as ServerResponse["writeHead"];
+  res.end = ((chunk?: string | Buffer) => {
+    if (chunk !== undefined) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    res.emit("finish");
+    return res;
+  }) as ServerResponse["end"];
+  let reads = 0;
+  const handled = await handlePluginSettingsPage({
+    request: req,
+    response: res,
+    url: new URL("http://127.0.0.1/api/settings/plugin-entries/write"),
+    serverOptions: { homeDirectory: "/molis-work-test-home-unused" },
+    webService: {} as never,
+    controlToken: "synthetic-control-token",
+    localHost: {} as never,
+    composition: { PAGE_CSP: "", projectSettings: { settingsProjects: async () => { reads++; throw refusal; } }, workbenchRenderer: { renderMolisWorkSettings: () => "" } } as never,
+    agentRuntimes: async () => [],
+    projects: [],
+    projectCount: 0,
+    runtimeIntegrations: {} as never,
+    deletionPorts: {} as never,
+  });
+  assert.equal(handled, true);
+  assert.equal(reads, 1);
+  assert.equal(status, 503, "the store's own status, not 409");
+  const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { code?: string; text_key?: string };
+  assert.equal(body.code, "storage.owner.busy");
+  assert.notEqual(body.code, "actions.provider_changed");
+  assert.equal(body.text_key, "common.error.storage-busy");
+});

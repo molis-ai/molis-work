@@ -17,7 +17,7 @@ import type {
   PluginManifest,
   PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PluginEventError } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isPluginEventError } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { buildEventContract, MemoryPluginEventsRepository, PluginEventBus, PluginRuntime, PluginSupervisor, SqlitePluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
@@ -429,7 +429,7 @@ test("publishing is refused outside the Plugin's own declared contract", async (
   for (const [label, run, code] of cases) {
     assert.throws(
       run,
-      (error: unknown) => error instanceof PluginEventError && error.code === code,
+      (error: unknown) => isPluginEventError(error) && error.code === code,
       label,
     );
   }
@@ -677,4 +677,35 @@ test("PEV-X04: a listener on accepted events that throws never undoes the publis
   await rig.bus.drain();
   assert.deepEqual(received, [{ path: "src/a.ts" }]);
   assert.equal(rig.bus.log(BOARD).length, 1);
+});
+
+test("P1-10 PluginEventBus.close() waits for an active onEvent callback to settle after abort", async () => {
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let handlerFinished = false;
+  const coding = eventPlugin({ id: CODING, publishes: [{ type: CHANGED, version: 1 }] });
+  const files = eventPlugin({
+    id: FILES,
+    subscribes: [{ type: CHANGED, version: 1, from: [CODING] }],
+    onEvent: async () => {
+      entered.resolve();
+      await release.promise;
+      handlerFinished = true;
+    },
+  });
+  const rig = harness([coding.definition, files.definition]);
+  await rig.start();
+  rig.publish(CODING, CHANGED, 1, { path: "src/slow.ts" });
+  await entered.promise;
+
+  let closeResolved = false;
+  const closing = rig.bus.close().then(() => { closeResolved = true; });
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(closeResolved, false, "close() must wait until the active onEvent callback finishes unwinding");
+  assert.equal(handlerFinished, false);
+
+  release.resolve();
+  await closing;
+  assert.equal(closeResolved, true);
+  assert.equal(handlerFinished, true);
 });

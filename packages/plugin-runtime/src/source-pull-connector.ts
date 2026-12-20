@@ -75,8 +75,10 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
   return Object.freeze<PluginConnectorSourceClient>({
     async open(slot_id, integration_id) {
       const slot = slotOf(slot_id), id = integration(integration_id), scope = enter(both, false);
-      currentFor(scope, both, scope.signal)();
+      const current = currentFor(scope, both, scope.signal);
+      current();
       const adapter = await port.open(slot.service_id, id);
+      current();
       return { adapter: { plugin_id: String(adapter.plugin_id) } };
     },
     async configure(request) {
@@ -130,8 +132,11 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
     async adapt(request) {
       const checked = checkedAdapt(request), slot = slotOf(checked.slot_id), scope = enter(both, false);
       const target = slotTarget(manifest, gate, slot, checked.record_key, scope.caller.project_id);
-      currentFor(scope, both, scope.signal)();
-      return structuredClone(await port.adapt(target, checked.integration_id, checked.event));
+      const current = currentFor(scope, both, scope.signal);
+      current();
+      const adapted = await port.adapt(target, checked.integration_id, checked.event);
+      current();
+      return structuredClone(adapted);
     },
     async catalog() {
       const current = enterPluginRead(gate, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION, message => errors.source_pull_connector_call_required(message, { key: "common.error.forbidden" }));
@@ -158,7 +163,7 @@ export function createPluginConnectorSourceClient(manifest: PluginManifest, port
       const answer = await port.accounts([...services]);
       current();
       return Object.fromEntries(Object.entries(answer).filter(([service]) => services.has(service)).map(([service, state]) => [service, {
-        bound: state.bound === true, pullable: state.pullable === true, title: typeof state.title === "string" && state.title.trim() ? state.title.trim().slice(0, 120) : service }]));
+        bound: state.bound === true, pullable: state.pullable === true, title: typeof state.title === "string" && state.title.trim() ? [...state.title.trim()].slice(0, 120).join("") : service }]));
     },
   });
 

@@ -19,7 +19,8 @@ export async function handleAccountCallbackHttp(request: IncomingMessage, respon
       auth.callback(new URL(url.pathname + url.search, origin), request.headers.origin, control));
     response.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer",
       "content-security-policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'", "x-content-type-options": "nosniff" });
-    response.end(`Molis Work\n\n${result.status === "COMPLETE" ? "验证完成" : "验证已取消"}\n请回到 Molis Work，可关闭此窗口。\n`);
+    const label = "account" in result || "operationReady" in result ? "验证完成" : result.status === "FAILED" ? "验证失败" : "验证已取消";
+    response.end(`Molis Work\n\n${label}\n请回到 Molis Work，可关闭此窗口。\n`);
   } finally { response.off("close", disconnected); }
   return true;
 }

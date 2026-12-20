@@ -335,7 +335,7 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
         sendLocalWebJson(response,200,{signedOut:true,remoteRevoked,redirectTo:home});return true;
       }
       writeLocalJson(response, 405, { error: "Method not allowed" });
-    }catch{
+    }catch(error){
       const failedLogin=(['/api/personal/login','/api/personal/switch'].includes(url.pathname))&&navigation!==null&&navigation===pendingNavigation;
       if(failedLogin){
         service?.cancelLogin();
@@ -348,8 +348,10 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
       if(failedLogin&&service?.identity()&&(desktop||session?.authenticated)){
         const lease=service.accountLease(),preparation=refreshPages.snapshot(lease);if(preparation)refreshPages.cancel(preparation.ownerPageId,lease,preparation.id);
       }
-      // Keep the user at a useful local surface, without echoing codes or upstream responses.
-      sendLocalWebRefusal(response, new ActionError("actions.service_unavailable", "Account service unavailable", { text_key: "common.error.account-service-unavailable" }));
+      // A refusal keeps its own status, code and words (an expired page preparation is 403 `actions.forbidden`, RB-P1-06); only a failure
+      // with no code of its own reads as the account service being unavailable. Words are localized at this exit, never the raw message.
+      sendLocalWebRefusal(response, error instanceof ActionError ? error
+        : new ActionError("actions.service_unavailable", "Account service unavailable", { text_key: "common.error.account-service-unavailable" }));
     }
     return true;
   }

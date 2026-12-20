@@ -186,6 +186,13 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
   ];
 }
 
+function isMolisSourceUri(value: string | undefined): value is string {
+  if (!value || !value.startsWith("molis-source://")) return false;
+  const rest = value.slice("molis-source://".length);
+  const slash = rest.indexOf("/");
+  return slash > 0 && slash < rest.length - 1;
+}
+
 /** The table as a workflow content station: hands its rows on as CSV and turns CSV it receives into a table. */
 export function createDatasetContentHandlers(stores: DatasetStores): ActionHandlerBinding[] {
   const { read, write } = stores;
@@ -194,8 +201,7 @@ export function createDatasetContentHandlers(stores: DatasetStores): ActionHandl
     read: ({ item_id }) => read(store => { const dataset = store.get(item_id); return { title: dataset.title, body: toCsv(dataset), source: t.text("dataset.create.kind-title") }; }),
     receive: ({ title, body, request_id, url }, caller) => write(caller, store => {
       const sourceKey = url?.trim();
-      const dataset = store.receiveCsv(request_id, title, body,
-        sourceKey?.startsWith("molis-source://form/") && sourceKey.length > "molis-source://form/".length ? sourceKey : undefined);
+      const dataset = store.receiveCsv(request_id, title, body, isMolisSourceUri(sourceKey) ? sourceKey : undefined);
       return { subject: { kind: "dataset", id: dataset.id }, title: dataset.title };
     }),
     create: ({ title, request_id }, caller) => write(caller, store => { const dataset = store.createOnce(title, request_id); return { subject: { kind: "dataset", id: dataset.id }, title: dataset.title }; }),

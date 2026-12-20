@@ -5,6 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
 import { WorkDelegationStore, actionDelegationMatches, createPrologueNodeAdapter, delegationScopesNarrow, workDelegationKey, type WorkDelegationStorage } from "@molis-ai/molis-work-service-agent-host";
@@ -33,16 +35,27 @@ function fixture(now: () => number = () => Date.parse("2026-11-13T12:00:00.000Z"
   const records = new Map<string, { version: number; value: unknown }>();
   const faults: { beforeCommit?: () => Promise<void>; afterCommit?: () => void | Promise<void>; beforeRead?: () => Promise<void>; beforeList?: () => Promise<void> } = {};
   const calls = { list: 0, read: 0, write: 0 };
+  const memory = memoryPermissionDatabase();
+  const permissions = createPermissionService({ database: memory.database, host: { enabled: () => true, holdsPermission: () => true, pathFloor: () => undefined } });
   const storage: WorkDelegationStorage = {
     async read(id) { await faults.beforeRead?.(); calls.read++; return structuredClone(records.get(id)?.value); },
     async list() { await faults.beforeList?.(); calls.list++; return [...records.keys()]; },
     async compareAndSet(id, expected, value, authority) {
       await faults.beforeCommit?.(); await authority.beforeEffect(); authority.assertCurrent();
       if ((records.get(id)?.version ?? 0) !== expected) throw new Error("storage CAS conflict");
+      const next = value as AgentDelegationState;
+      const current = next.selection_id ? next.selections.find(row => row.id === next.selection_id) : undefined;
+      const automatic = next.lifecycle === "open" && current?.mode === "automatic" && current.revoked_at === null && current.scopes.length > 0;
+      const scope = next.subject.project_id === null ? { kind: "home" as const } : { kind: "partition" as const, partitionId: next.subject.project_id };
+      const subjectKey = subjectKeyOf({ kind: "plugin", pluginUuid: next.subject.executor.plugin_id as PluginUuid });
+      await permissions.recordGrant(
+        { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: next.subject.project_id, permissions: [] },
+        { scope, subjectKey, capability: `delegation:${id}`, effect: automatic ? "allow" : "deny", origin: automatic ? "action_as_grant" : "explicit_grant", source: "approval_card", coverage: { state: value } },
+      );
       calls.write++; records.set(id, { version: expected + 1, value: structuredClone(value) }); await faults.afterCommit?.();
     },
   };
-  return { store: new WorkDelegationStore(storage, now), restart: () => new WorkDelegationStore(storage, now), records, faults, calls };
+  return { store: new WorkDelegationStore(storage, now, permissions), restart: () => new WorkDelegationStore(storage, now, permissions), records, faults, calls };
 }
 
 test("APR-07/08: complete target rows match without combining separate object/folder grants", () => {

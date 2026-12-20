@@ -12,6 +12,7 @@ import { knowledgeFailure } from "./errors.js";
 import { outlineOf } from "./text.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
+import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 
 /** One piece in a project's catalog, as the system search indexed it with the local person's access (spec §4.4). */
@@ -484,7 +485,7 @@ export class KnowledgeOrganizer {
 
   private clock(): Date { return this.options.clock?.() ?? new Date(); }
   /** The day the allowance counts, on this computer's calendar (the person's day, not UTC's). */
-  private day(): string { const at = this.clock(); return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`; }
+  private day(): string { return formatLocalDate(this.clock()); }
 }
 
 class MaterialQuotaReached extends Error {}

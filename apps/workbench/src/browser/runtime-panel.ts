@@ -10,7 +10,7 @@ import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
  * that is inlined into the page.
  */
 
-interface Run { run_id: string; title: string; due_at: string; project_id: string | null; needs: string[]; waiting?: boolean;
+interface Run { run_id: string; title: string; due_at: string; project_id: string; needs: string[]; waiting?: boolean;
   missed_at?: string; source: { scope_project_id: string | null; provider_id: string; surface: string; title: string } }
 interface Gap { from: string; to: string; cause: "quit" | "crash" | "sleep" }
 interface Expired { count: number; through: string; sources: Array<{ title: string; count: number }> }

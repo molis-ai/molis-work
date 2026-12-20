@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  pluginEventErrors,
   type PluginEventCursorRecord,
   type PluginEventRecoveryInput,
   type PluginEventRecoveryView,
@@ -7,7 +8,6 @@ import {
   type PluginEventsRepository,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { eventRefusal } from "./event-contract.js";
 import type { PluginHostLifecycle } from "./lifecycle.js";
 
 interface RecoveryPorts {
@@ -59,18 +59,18 @@ export function resolveEventRecovery(ports: RecoveryPorts & { now(): Date; busy(
     || !Number.isSafeInteger(input.type_version) || input.type_version < 1
     || [input.subscriber_plugin_id, input.source_plugin_id, input.event_type_id, input.event_id,
       input.expected_install_id, input.expected_generation, input.expected_manifest_digest].some(value => typeof value !== "string" || !value)) {
-    throw eventRefusal("plugin.event_recovery_invalid", "Invalid event recovery decision", { text_key: "workbench.plugin-runtime.error.review-notification" });
+    throw pluginEventErrors.event_recovery_invalid("Invalid event recovery decision", { key: "workbench.plugin-runtime.error.review-notification" });
   }
   const previous = ports.repository.cursor(ports.projectId, input.subscriber_plugin_id, input,
     { install_id: input.expected_install_id, installation_generation: input.expected_generation });
   if (!previous || previous.state !== "quarantined") {
-    throw eventRefusal("plugin.event_recovery_changed", "Event is no longer pending review", { text_key: "workbench.plugin-event-recovery.notification-has-been-handled-no-longer-available-close" });
+    throw pluginEventErrors.event_recovery_changed("Event is no longer pending review", { key: "workbench.plugin-event-recovery.notification-has-been-handled-no-longer-available-close" });
   }
   const view = recoveryView(ports, previous);
   if (!view.can_recover || view.subscriber_manifest_digest !== input.expected_manifest_digest || view.event?.event_id !== input.event_id
     || ports.busy(input.subscriber_plugin_id, input.source_plugin_id)) {
-    throw eventRefusal("plugin.event_recovery_changed", "Event or subscriber changed during review",
-      { text_key: view.text_key ?? "workbench.plugin-runtime.error.review-notification" });
+    throw pluginEventErrors.event_recovery_changed("Event or subscriber changed during review",
+      { key: view.text_key ?? "workbench.plugin-runtime.error.review-notification" });
   }
   const at = ports.now().toISOString();
   const resolution: PluginEventResolutionRecord = {
@@ -85,7 +85,7 @@ export function resolveEventRecovery(ports: RecoveryPorts & { now(): Date; busy(
     delivered_sequence: input.decision === "skip" ? view.event!.sequence : previous.delivered_sequence,
   };
   if (!ports.repository.resolveCursor(previous, next, resolution)) {
-    throw eventRefusal("plugin.event_recovery_changed", "Event recovery was already resolved", { text_key: "workbench.plugin-event-recovery.notification-has-been-handled-no-longer-available-close" });
+    throw pluginEventErrors.event_recovery_changed("Event recovery was already resolved", { key: "workbench.plugin-event-recovery.notification-has-been-handled-no-longer-available-close" });
   }
   return resolution;
 }

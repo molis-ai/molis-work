@@ -1,3 +1,4 @@
+import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
 import { randomBytes } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { findSubjectReader, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -147,12 +148,22 @@ async function objectState(localHost: MolisWorkLocalHost, ref: { kind: string; i
  * `actions.subject_unavailable` among them) pauses what rests on it — reversibly, it resumes once readable again;
  * anything else (a busy or failing service) tells nothing, and nothing changes.
  */
+const MISSING_EXACT_CODES = new Set([
+  "actions.subject_unavailable",
+  "actions.forbidden",
+  "actions.not_found",
+  "actions.permission_denied",
+]);
+const MISSING_CODE_SUFFIXES = new Set(["not_found", "missing", "deleted", "forbidden", "permission", "permission_denied"]);
+
 export function readerOutcome(code: string): "missing" | "unknown" {
-  return /not_found|missing|deleted|subject_unavailable|forbidden|permission/.test(code) ? "missing" : "unknown";
+  if (MISSING_EXACT_CODES.has(code)) return "missing";
+  const suffix = code.slice(code.lastIndexOf(".") + 1);
+  return MISSING_CODE_SUFFIXES.has(suffix) ? "missing" : "unknown";
 }
 
 const UPKEEP_STALE_MS = 26 * 3_600_000;
-const localDay = (at: Date) => `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
+const localDay = (at: Date) => formatLocalDate(at);
 
 /**
  * Where the next daily upkeep goes, in order of preference: one key per local calendar day, so the key always names the

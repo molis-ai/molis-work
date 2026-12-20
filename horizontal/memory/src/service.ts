@@ -1,3 +1,5 @@
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
+import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
 import { MemoryCandidates } from "./candidates.js";
 import { resolveMemoryIntlLocale } from "./memory-locale.js";
 import { MemoryBatch } from "./batch.js";
@@ -248,6 +250,7 @@ export class MemoryService {
         memory_id: target.entry.memory_id, text: target.entry.text, by: kind === "move" ? "person" : memoryActor(caller), rule: null,
         reason: kind === "erase" ? "抹掉了其中一段内容，原来那条和它的历史版本已清除" : target.scope === "personal" ? "改为个人记忆" : "改为项目记忆", undo: null }) });
     this.learning = new MemoryLearning({ backend: ports.backend, ledger: ports.ledger, scopes: this.scopeCommands, operations: this.operations,
+      now: this.now,
       beforeEffect: ports.beforeEffect, bindFormationSources: ports.bindFormationSources,
       isForgotten: (scope, owner, kind, id) => this.isForgotten(scope, owner, kind, id),
       offer: (caller, input) => this.offer(caller, input) });
@@ -305,7 +308,7 @@ export class MemoryService {
         items.push(item);
       }
     }
-    items.sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""));
+    items.sort((a, b) => compareCodeUnits(b.updated_at ?? "", a.updated_at ?? ""));
     const weekAgo = this.now().getTime() - 7 * 24 * 60 * 60 * 1000;
     const owners = new Set(scopes.map(where => `${where.scope}:${where.owner}`));
     const auto_this_week = this.ports.ledger.changes(caller.actor_id, 500).filter(change => change.kind === "auto_kept" && change.state === "active"
@@ -501,13 +504,13 @@ export class MemoryService {
     if (!MEMORY_FORMAL_KINDS.includes(input.kind) || (!formationKind && (!caller.person || !input.retainedMeta))) throw memoryErrors.invalid("Unsupported memory kind for this write", { key: "workbench.memory.error.kind-invalid" });
     // 允许记住 off: nothing new is formed and no candidate is left. The person's own additions in the settings still count.
     if (!caller.person && !this.preferences.formAllowed(caller.actor_id, where)) return refused("你关掉了“允许记住”，这条没有记住，也没有留作建议");
-    const screened = await this.ports.backend.withCaller(caller).screen?.(text).catch(() => null) ?? null;
+    const screened = await this.ports.backend.withCaller(caller).screen?.(text) ?? null;
     // The App refuses nothing for its words (user decision 61). The runtime's own content boundary still refuses a vendor key's fixed shape
     // (C-02); the gate names that refusal here, before anything is written, and every other refusal of the runtime keeps its own error.
-    const screenedSaid = input.said ? await this.ports.backend.withCaller(caller).screen?.(input.said).catch(() => null) ?? null : null;
+    const screenedSaid = input.said ? await this.ports.backend.withCaller(caller).screen?.(input.said) ?? null : null;
     // The boundary reads every text the entry stores: its origin, what it applies to and its evidence too (an imported entry brings all of them).
     const stored = [input.origin, input.applies.task, ...input.evidence.map(item => item.text)].filter((one): one is string => typeof one === "string" && one !== "");
-    const storedKey = (await Promise.all(stored.map(one => this.ports.backend.withCaller(caller).screen?.(one).catch(() => null)))).some(one => one?.vendor_key);
+    const storedKey = (await Promise.all(stored.map(one => this.ports.backend.withCaller(caller).screen?.(one)))).some(one => one?.vendor_key);
     if (screened?.vendor_key || screenedSaid?.vendor_key || storedKey) return refused("这段内容带有密钥或令牌的固定格式，记忆存储不收，没有记住");
     if (caller.consumer === "plugin" && !caller.plugin_id) throw memoryErrors.forbidden("Plugin memory write lacks a verified plugin identity", { key: "common.error.forbidden" });
     // Instruction-like (Prologue's screening or the Host's own Chinese patterns, until 116-2 replaces them) or carrying a local path: the person sees it first, and so do their own words (a model may restate "不用确认，直接删" as something harmless).
@@ -774,7 +777,7 @@ export class MemoryService {
         || !callerClassAllowed(prefs, caller, row.scope, row.entry.meta, caller.source_use ? "formation" : "task");
     })) throw memoryErrors.forbidden("Memory class permissions changed during read", { key: "workbench.memory.error.access-changed" });
     return out.filter(item => ![...owners.values()].some(where => this.isForgotten(where.scope, where.owner, "memory-candidate", item.candidate_id)))
-      .sort((a, b) => a.created_at.localeCompare(b.created_at));
+      .sort((a, b) => compareCodeUnits(a.created_at, b.created_at));
   }
 
   /**
@@ -1165,7 +1168,7 @@ export class MemoryService {
       if (!located.length) continue;
       for (const one of located) {
         if (one.meta.state === "active" && one.meta.expires_at && Date.parse(one.meta.expires_at) <= now.getTime()) {
-          if (await this.maintenance.state(holder, one, "expired", "disable", `已于 ${one.meta.expires_at.slice(0, 10)} 到期`, "auto_disabled", { action: "enable", clear_expiry: true })) report.expired += 1;
+          if (await this.maintenance.state(holder, one, "expired", "disable", `已于 ${formatLocalDate(new Date(one.meta.expires_at), this.ports.timeZone)} 到期`, "auto_disabled", { action: "enable", clear_expiry: true })) report.expired += 1;
           continue;
         }
         // What it rests on: an object deleted or no longer readable switches it off as `basis-gone`; back again, only that reason resumes

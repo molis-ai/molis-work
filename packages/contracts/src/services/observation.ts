@@ -103,7 +103,8 @@ export interface ObservationEvidence { readonly role: string; readonly ref: Obse
 export interface ObservationConditionsInput {
   /** A plugin has no version (decision 70): it is named by its UUID alone. */
   readonly plugin?: { readonly id: string };
-  readonly prompts?: readonly { readonly key: string; readonly version: string | number }[];
+  /** Prompts have no version numbers (decision 70): each is identified by its key and content hash. */
+  readonly prompts?: readonly { readonly key: string; readonly hash: string }[];
   /** A Skill keeps only its latest version (decision 70): it is named by its id alone. */
   readonly skills?: readonly { readonly id: string }[];
   readonly model?: { readonly provider: string; readonly model_id: string };
@@ -230,7 +231,7 @@ const FACT_SCHEMA = objectSchema({
   work: objectSchema({ run_id: token, work_ref: token, confirmed_by: objectSchema({ owner: token, work_ref: token }) }, []),
   conditions: objectSchema({
     plugin: objectSchema({ id: token }),
-    prompts: { type: "array", items: objectSchema({ key: token, version }) },
+    prompts: { type: "array", items: objectSchema({ key: token, hash: token }) },
     skills: { type: "array", items: objectSchema({ id: token }) },
     model: objectSchema({ provider: token, model_id: token }),
     tools: { type: "array", items: token },
@@ -489,8 +490,6 @@ export interface ObservationCleanupPreview {
   readonly unreferenced_snapshots: number;
   readonly preserved: {
     readonly business_objects: true;
-    readonly pages_versions: true;
-    readonly saved_briefs: true;
     readonly evaluation_samples_count: number;
   };
   readonly impacts: readonly {
@@ -723,8 +722,6 @@ export const observationActions = {
         unreferenced_snapshots: { type: "integer", minimum: 0 },
         preserved: objectSchema({
           business_objects: { const: true },
-          pages_versions: { const: true },
-          saved_briefs: { const: true },
           evaluation_samples_count: { type: "integer", minimum: 0 },
         }),
         impacts: { type: "array" },

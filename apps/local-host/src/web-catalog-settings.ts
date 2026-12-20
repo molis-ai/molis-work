@@ -242,11 +242,10 @@ async function discoverDynamicSettingsPlugins(
 ): Promise<DiscoveredDynamicSettingsPlugin[]> {
   if (!contextProject) return [];
   const projectRef = molisWorkHostProjectReference({ databasePath: contextProject.database_path, projectId: contextProject.project_id });
-  try {
-    await bindLocalWebActions(localHost, projectRef, LOCAL_OWNER_PERMISSIONS).discover();
-    return await localHost.withProject(projectRef, runtime =>
-      runningSettingsPlugins(runtime.store, runtime.project_id, shownInProject, homeDirectory));
-  } catch { return []; /* Project plugin runtime unavailable */ }
+  // A project with no running settings plugin lists none; a project that cannot be read is a failure, never an empty list (RB-P1-06).
+  await bindLocalWebActions(localHost, projectRef, LOCAL_OWNER_PERMISSIONS).discover();
+  return await localHost.withProject(projectRef, runtime =>
+    runningSettingsPlugins(runtime.store, runtime.project_id, shownInProject, homeDirectory));
 }
 
 /** The shell already has an open project. Show its declared settings entries and settings views without starting a plugin or reading any settings. */
@@ -610,7 +609,8 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       control.assertCurrent();
       const pluginId = typeof body.plugin_id === "string" ? body.plugin_id : "";
       const projectId = typeof body.project_id === "string" && body.project_id ? body.project_id : null;
-      const projects = await projectSettings.settingsProjects(serverOptions.homeDirectory).catch(() => [] as WebSettingsProject[]);
+      // The projects that cannot be read refuse the write as they are: never an empty list that reads as "settings changed" (RB-P1-06).
+      const projects = await projectSettings.settingsProjects(serverOptions.homeDirectory);
       control.assertCurrent();
       const contextProject = projectId
         ? projects.find(p => p.project_id === projectId) ?? null

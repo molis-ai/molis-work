@@ -88,7 +88,7 @@ type Handlers = { readonly [Type in RecordedRunEvent]: (event: ModelEvent & { re
 export function observeRun(recorder: ObservationRecorder, ref: AgentRunRef, frozen: AgentRunView["frozen"], start: RunObservationStart, model: PrologueModelConfiguration | undefined): RoundObserver {
   const work = { run_id: ref.run_id }, subjects = [{ kind: "agent_session", id: ref.session_id }];
   const conditions = {
-    prompts: frozen.prompts.map(prompt => ({ key: prompt.prompt_id, version: prompt.user_revision === undefined ? prompt.hash : `${prompt.hash}+${prompt.user_revision}` })),
+    prompts: frozen.prompts.map(prompt => ({ key: prompt.prompt_id, hash: prompt.user_revision === undefined ? prompt.hash : `${prompt.hash}+${prompt.user_revision}` })),
     skills: frozen.skills.map(skillSubject),
     model: { provider: model?.protocol ?? "unknown", model_id: frozen.model_id },
   };
@@ -184,10 +184,12 @@ export function observeRun(recorder: ObservationRecorder, ref: AgentRunRef, froz
       // (`withToolAttempt`): a success keeps them there, and a failed or refused call has them in neither record (S-18).
       const call = tools.get(event.callId), action = actionTools.get(event.name), calls = action !== undefined || CALLING_TOOLS.has(event.name);
       tools.delete(event.callId);
-      record("agent.tool", event.outcome === "failed" ? "failed" : "succeeded", { stage: event.name, detail: { tool_call_id: event.callId,
-        ...(event.outcome === "failed" ? event.errorCode ? failed(event.errorCode) : { failure_class: "unclassified" } : {}),
+      const failedCall = event.outcome === "failed";
+      record("agent.tool", failedCall ? "failed" : "succeeded", { stage: event.name, detail: { tool_call_id: event.callId,
+        ...(failedCall ? event.errorCode ? failed(event.errorCode) : { failure_class: "unclassified" } : {}),
         ...(action ? { provider_id: action.provider_id, capability_id: action.capability_id } : calls ? { calls_action: true, ...askedFor(call?.input) } : {}) },
-        evidence: calls ? [kept("input"), kept("result")] : [text("input", JSON.stringify(call?.input ?? {}), "application/json"), text("result", event.text ?? "")] });
+        // A failed call keeps neither raw input nor raw result in observation evidence (S-18 / P2-10).
+        evidence: calls || failedCall ? [kept("input"), kept("result")] : [text("input", JSON.stringify(call?.input ?? {}), "application/json"), text("result", event.text ?? "")] });
     },
     "usage-recorded": event => usage("model", event),
     "compaction-usage-recorded": event => usage("compaction", event),

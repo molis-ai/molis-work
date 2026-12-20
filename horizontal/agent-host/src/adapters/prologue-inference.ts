@@ -81,11 +81,14 @@ export function createPrologueInference(runtime: Runtime,
     const destinations = new Map<string, PrologueAttemptReceipt["target"]>();
     const primary = input.fallback?.length && input.protocol ? dispatchTargetKey({ protocol: input.protocol, endpoint: input.endpoint, model: input.model }) : undefined;
     const targetOf = (id: string) => destinations.get(id) ?? (fallback.length ? "indeterminate" : "primary");
-    const backupChecks = new Map<string, () => Promise<void>>();
+    const backupChecks = new Map<string, Array<() => Promise<void>>>();
     for (const target of input.fallback ?? []) {
       const { ref, assertCurrent } = await waitForInference(credential({ credential_ref: target.credential_ref, resolveCredential: input.resolveCredential }, wait.signal), wait.signal);
       fallback.push({ protocol: target.protocol as ModelProtocol, endpoint: target.endpoint, model: target.model, ...(ref ? { credentialRef: ref } : {}) });
-      backupChecks.set(dispatchTargetKey(target), async () => { await assertCurrent(); target.assertCurrent?.(); });
+      const key = dispatchTargetKey(target);
+      const queue = backupChecks.get(key) ?? [];
+      queue.push(async () => { await assertCurrent(); target.assertCurrent?.(); });
+      backupChecks.set(key, queue);
     }
     let refused: Error | undefined;
     const checkAuthorityOnly = async () => {
@@ -107,17 +110,57 @@ export function createPrologueInference(runtime: Runtime,
       const idleMinutes = wait.timeoutMs >= MAX_TIMER_MS ? modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined;
       if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
       const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
+      const backupCursors = new Map<string, number>();
+      let lastSequence = 0;
+      let activeAttempt: { role: "primary" | "fallback"; key: string; check?: () => Promise<void> } | undefined;
+      const runBackupCheck = async (check: () => Promise<void>) => {
+        try { await waitForInference(check(), wait.signal); }
+        catch (error) { if (!wait.signal.aborted && error instanceof Error) refused = markDispatchRefusal(error); throw error; }
+      };
       const approveModelAttempt = async (attempt: ModelDispatchAttempt) => {
         if (!fallback.length) return;
         const key = dispatchTargetKey(attempt.target);
-        const check = backupChecks.get(key);
+        if (attempt.kind === "first" || attempt.sequence <= lastSequence) {
+          backupCursors.clear();
+          activeAttempt = undefined;
+        }
+        lastSequence = attempt.sequence;
         // The SDK starts a new logical call after reading material. Link the actual route to its
-        // usage event by handle, independently of attempt counters, retry kinds and reported names.
-        if (key === primary) destinations.set(attempt.callId, check ? "indeterminate" : "primary");
-        else if (check) destinations.set(attempt.callId, "fallback");
-        if (!check) return;
-        try { await waitForInference(check(), wait.signal); }
-        catch (error) { if (!wait.signal.aborted && error instanceof Error) refused = markDispatchRefusal(error); throw error; }
+        // usage event by handle, keeping backup checks off primary attempts and queued per target key.
+        if (attempt.kind === "first") {
+          activeAttempt = { role: "primary", key };
+          destinations.set(attempt.callId, "primary");
+          return;
+        }
+        const queue = backupChecks.get(key);
+        if (attempt.kind === "retry") {
+          if (activeAttempt?.role === "primary" && activeAttempt.key === key) {
+            destinations.set(attempt.callId, "primary");
+            return;
+          }
+          if (activeAttempt?.role === "fallback" && activeAttempt.key === key && activeAttempt.check) {
+            destinations.set(attempt.callId, "fallback");
+            await runBackupCheck(activeAttempt.check);
+            return;
+          }
+          if (key === primary) destinations.set(attempt.callId, queue?.length ? "indeterminate" : "primary");
+          else if (queue?.length) destinations.set(attempt.callId, "fallback");
+          if (!queue?.length) return;
+          for (const check of queue) await runBackupCheck(check);
+          return;
+        }
+        destinations.set(attempt.callId, "fallback");
+        if (!queue?.length) return;
+        const cursor = backupCursors.get(key) ?? 0;
+        const check = queue[cursor];
+        if (!check) {
+          const unexpected = inferenceRefusal("agent.inference.fallback_mismatch", "Unexpected fallback attempt for target", { key: "common.error.unavailable" });
+          refused = markDispatchRefusal(unexpected);
+          throw unexpected;
+        }
+        backupCursors.set(key, cursor + 1);
+        activeAttempt = { role: "fallback", key, check };
+        await runBackupCheck(check);
       };
       return await withDispatchGuard({ beforeEffect: guard, bindModelDispatch: () => sent, approveModelAttempt, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), assertCurrent: () => { wait.signal.throwIfAborted(); input.assertDispatchCurrent?.(); if (closed) throw inferenceRefusal("agent.inference.closed", "Inference service is closed", { key: "common.error.unavailable" }); } },
         async () => {

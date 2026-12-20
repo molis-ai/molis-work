@@ -13,7 +13,7 @@ import { consentsChanged } from "./consent-revision.js";
 import { pluginConsentSettingsDoor } from "./settings-entry-doors.js";
 
 // Taking an agreement back (ac-trust T5, specs/archive/repository-anti-corruption/slices/ac-trust-install.md §3.3, S-77). The Home's consent ledger
-// holds one row for each declaration of a plugin that changes what it does elsewhere (常开, a default wiring, a default input group). Only
+// holds one row for each declaration of a plugin that changes what it does elsewhere (a default wiring, a default input group, or a local directory). Only
 // the person lists and takes them back: the audience is `user` and the handler requires the Host's settings entry credential, so neither an
 // Agent, MCP, a workflow nor a plugin can withdraw (or by withdrawing, keep) an agreement. Revoking writes `revoked_at` on the row and
 // nothing else is rewritten. Default wirings reconcile on the project's next request.
@@ -40,12 +40,12 @@ const defaultSourceInput = { type: "object", properties: { target: uninstallTarg
 
 export const pluginConsentActions = {
   list: { capability_id: "plugins.consents.list", operation: "query", action: { ...metadata,
-    title: "查看插件的同意", description: "列出一个插件在本机的同意记录：常开、默认连线、默认输入组，含已撤回的；每一行说明是谁同意的（本人，或宿主为自己随带的插件代为同意）。",
+    title: "查看插件的同意", description: "列出一个插件在本机的同意记录：默认连线、默认输入组、本机目录，含已撤回的；每一行说明是谁同意的（本人，或宿主代为同意）。",
     kind: "query", effect: "read", permissions: [PLUGIN_CONSENT_READ],
     input_schema: listInput,
     output_schema: { type: "object", properties: { consents: { type: "array", items: consentView } }, required: ["consents"] } } } as ActionDefinition<InferActionInput<typeof listInput>, { consents: PluginConsentRecord[] }>,
   revoke: { capability_id: "plugins.consents.revoke", operation: "command", action: { ...metadata,
-    title: "撤回插件的同意", description: "撤回一条同意：常开的插件从此可以隐藏、移除、停用；默认连线下次评估时解开（人自己选的来源不动）。撤回后宿主不会为同一个插件再次代为同意；要恢复得由本人重新同意。",
+    title: "撤回插件的同意", description: "撤回一条同意：默认连线下次评估时解开（人自己选的来源不动）。撤回后宿主不会为同一个插件再次代为同意；要恢复得由本人重新同意。",
     kind: "operation", effect: "local_write", permissions: [PLUGIN_CONSENT_WRITE],
     input_schema: revokeInput,
     output_schema: { type: "object", properties: { consent: consentView }, required: ["consent"] } } } as ActionDefinition<InferActionInput<typeof revokeInput>, { consent: PluginConsentRecord }>,
@@ -55,7 +55,7 @@ export const pluginConsentActions = {
    * Manifest declares; the agreement is recorded as the person's, never the Host's.
    */
   grantDefaultSource: { capability_id: "plugins.consents.grant_default_source", operation: "command", action: { ...metadata,
-    title: "同意默认来源", description: "本人同意已安装的插件按它声明的默认来源，从平台的资料服务读取输入（例如 Diff 的前后快照）；只能同意 Manifest 声明的端口与来源，记为本人的同意。",
+    title: "同意默认来源", description: "本人同意已安装的插件按它声明的默认来源，从平台的资料服务读取输入；只能同意 Manifest 声明的端口与来源，记为本人的同意。",
     kind: "operation", effect: "local_write", permissions: [PLUGIN_CONSENT_WRITE],
     input_schema: defaultSourceInput,
     output_schema: { type: "object", properties: { consent: consentView }, required: ["consent"] } } } as ActionDefinition<InferActionInput<typeof defaultSourceInput>, { consent: PluginConsentRecord }>,

@@ -6,6 +6,7 @@ import type {
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { advanceReadCheckGeneration } from "./action-scope.js";
 import {
+  pluginWiringErrors,
   portTypeKey,
   requiredPorts,
   type PluginInputGroupSelectionRecord,
@@ -27,7 +28,7 @@ import type { PluginPortDeclaration, SystemOutputSource } from "@molis-ai/molis-
 import type { PluginHostLifecycle } from "./lifecycle.js";
 import { buildWiringView } from "./wiring-view.js";
 import { outsidePluginAction } from "./action-scope.js";
-import { acceptsLibraryVersion, resolvePortInput, usableVersion, wiringRefusal } from "./wiring-input.js";
+import { acceptsLibraryVersion, resolvePortInput, usableVersion } from "./wiring-input.js";
 
 /** Reads a published Artifact version. The graph never owns Artifact storage. */
 export interface PluginArtifactReaderPort {
@@ -170,27 +171,21 @@ export class PluginInputGraph implements PluginWiringApi {
     const inputPort = (target.ports?.inputs ?? [])
       .find((port) => port.port === input.target_port);
     if (!inputPort) {
-      throw wiringRefusal(
-        "plugin.port_unknown",
-        `Unknown input ${input.target_port} on ${input.target_plugin_id}`,
-        { text_key: "common.error.invalid" },
+      throw pluginWiringErrors.port_unknown(`Unknown input ${input.target_port} on ${input.target_plugin_id}`,
+        { key: "common.error.invalid" },
       );
     }
     const outputPort = sourceOutputs.find((port) => port.port === input.source_port);
     if (!outputPort) {
-      throw wiringRefusal(
-        "plugin.port_unknown",
-        `Unknown output ${input.source_port} on ${input.source_plugin_id}`,
-        { text_key: "common.error.invalid" },
+      throw pluginWiringErrors.port_unknown(`Unknown output ${input.source_port} on ${input.source_plugin_id}`,
+        { key: "common.error.invalid" },
       );
     }
     const wanted = portTypeKey(inputPort.artifact_type_id, inputPort.schema_version);
     const offered = portTypeKey(outputPort.artifact_type_id, outputPort.schema_version);
     if (wanted !== offered) {
-      throw wiringRefusal(
-        "plugin.port_type_mismatch",
-        `Input expects ${wanted}, output provides ${offered}`,
-        { text_key: "workbench.plugin-runtime.error.input-type" },
+      throw pluginWiringErrors.port_type_mismatch(`Input expects ${wanted}, output provides ${offered}`,
+        { key: "workbench.plugin-runtime.error.input-type" },
       );
     }
     const at = this.#now().toISOString();
@@ -217,14 +212,14 @@ export class PluginInputGraph implements PluginWiringApi {
   bindArtifact(input: PluginPortArtifactBindingInput): PluginPortArtifactBindingRecord {
     const manifest = this.#requireManifest(input.target_plugin_id);
     const port = (manifest.ports?.inputs ?? []).find((candidate) => candidate.port === input.target_port);
-    if (!port) throw wiringRefusal("plugin.port_unknown", `Unknown input ${input.target_port} on ${input.target_plugin_id}`, { text_key: "common.error.invalid" });
-    if (!isUuid(input.version_uuid)) throw wiringRefusal("plugin.port_artifact_invalid", "Invalid artifact version UUID", { text_key: "common.error.invalid" });
+    if (!port) throw pluginWiringErrors.port_unknown(`Unknown input ${input.target_port} on ${input.target_plugin_id}`, { key: "common.error.invalid" });
+    if (!isUuid(input.version_uuid)) throw pluginWiringErrors.port_artifact_invalid("Invalid artifact version UUID", { key: "common.error.invalid" });
     const version = this.#artifacts.library?.({ version_uuid: input.version_uuid }) ?? null;
-    if (!version || version.version_uuid !== input.version_uuid) throw wiringRefusal("plugin.port_artifact_invalid", "Artifact version not found in library", { text_key: "workbench.plugin-runtime.error.version-missing" });
+    if (!version || version.version_uuid !== input.version_uuid) throw pluginWiringErrors.port_artifact_invalid("Artifact version not found in library", { key: "workbench.plugin-runtime.error.version-missing" });
     const wanted = portTypeKey(port.artifact_type_id, port.schema_version), offered = portTypeKey(version.artifact_type_id, version.schema_version);
-    if (wanted !== offered) throw wiringRefusal("plugin.port_type_mismatch", `Input expects ${wanted}, artifact provides ${offered}`, { text_key: "workbench.plugin-runtime.error.input-type" });
-    if (!acceptsLibraryVersion(manifest, version)) throw wiringRefusal("plugin.port_artifact_invalid", "Plugin does not consume this artifact type", { text_key: "workbench.plugin-runtime.error.input-type" });
-    if (!usableVersion(version)) throw wiringRefusal("plugin.port_artifact_invalid", "Artifact version unavailable or archived", { text_key: "workbench.plugin-runtime.error.version-unavailable" });
+    if (wanted !== offered) throw pluginWiringErrors.port_type_mismatch(`Input expects ${wanted}, artifact provides ${offered}`, { key: "workbench.plugin-runtime.error.input-type" });
+    if (!acceptsLibraryVersion(manifest, version)) throw pluginWiringErrors.port_artifact_invalid("Plugin does not consume this artifact type", { key: "workbench.plugin-runtime.error.input-type" });
+    if (!usableVersion(version)) throw pluginWiringErrors.port_artifact_invalid("Artifact version unavailable or archived", { key: "workbench.plugin-runtime.error.version-unavailable" });
     const record: PluginPortArtifactBindingRecord = {
       project_id: this.#projectId, target_plugin_id: input.target_plugin_id, target_port: input.target_port,
       version_uuid: version.version_uuid, actor_id: input.actor_id, created_at: this.#now().toISOString(),
@@ -241,7 +236,7 @@ export class PluginInputGraph implements PluginWiringApi {
     const manifest = this.#requireManifest(pluginId);
     const groups = manifest.ports?.input_groups ?? [];
     if (!groups.some((group) => group.group_id === groupId)) {
-      throw wiringRefusal("plugin.input_group_unknown", `Unknown input group ${groupId} on ${pluginId}`, { text_key: "common.error.invalid" });
+      throw pluginWiringErrors.input_group_unknown(`Unknown input group ${groupId} on ${pluginId}`, { key: "common.error.invalid" });
     }
     const record: PluginInputGroupSelectionRecord = {
       project_id: this.#projectId,
@@ -265,13 +260,11 @@ export class PluginInputGraph implements PluginWiringApi {
     scope_key?: string | null;
   }): void {
     if (!outputsOf(this.#systemSources, input.plugin_id, () => this.#requireManifest(input.plugin_id)).some((port) => port.port === input.port)) {
-      throw wiringRefusal(
-        "plugin.port_unknown",
-        `Unknown output ${input.port} on ${input.plugin_id}`,
-        { text_key: "common.error.invalid" },
+      throw pluginWiringErrors.port_unknown(`Unknown output ${input.port} on ${input.plugin_id}`,
+        { key: "common.error.invalid" },
       );
     }
-    if (!isUuid(input.reference.version_uuid)) throw wiringRefusal("plugin.port_artifact_invalid", "Output lacks a valid version UUID", { text_key: "common.error.invalid" });
+    if (!isUuid(input.reference.version_uuid)) throw pluginWiringErrors.port_artifact_invalid("Output lacks a valid version UUID", { key: "common.error.invalid" });
     this.#repository.saveOutput({
       project_id: this.#projectId,
       plugin_id: input.plugin_id,
@@ -324,7 +317,7 @@ export class PluginInputGraph implements PluginWiringApi {
    * Retention is a Host fact, so it is recorded rather than left to the Plugin.
    */
   retain(pluginId: string, reference: ArtifactReference): void {
-    if (!isUuid(reference.version_uuid)) throw wiringRefusal("plugin.port_artifact_invalid", "Invalid fixed version UUID", { text_key: "common.error.invalid" });
+    if (!isUuid(reference.version_uuid)) throw pluginWiringErrors.port_artifact_invalid("Invalid fixed version UUID", { key: "common.error.invalid" });
     this.#retained.add(`${pluginId}\u0000${reference.version_uuid}`);
   }
 
@@ -377,7 +370,7 @@ export class PluginInputGraph implements PluginWiringApi {
         const reject = () => {
           controller.abort();
           if (!entered && this.#controllers.get(pluginId) === controller) this.#dispatched.delete(pluginId);
-          throw wiringRefusal("plugin.port_binding_invalid", "Input or plugin execution identity expired", { text_key: "common.error.invalid" });
+          throw pluginWiringErrors.port_binding_invalid("Input or plugin execution identity expired", { key: "common.error.invalid" });
         };
         if (controller.signal.aborted || this.#shutdown.signal.aborted || !this.#canReadCommitted() || !consumer.active()
           || this.#lifecycle.generation(pluginId) !== generation) reject();
@@ -431,7 +424,7 @@ export class PluginInputGraph implements PluginWiringApi {
 
   #requireSource(pluginId: string): PluginManifest {
     const manifest = this.sourceManifest(pluginId);
-    if (!manifest) throw wiringRefusal("plugin.port_binding_invalid", `Plugin ${pluginId} is not registered`, { text_key: "common.error.invalid" });
+    if (!manifest) throw pluginWiringErrors.port_binding_invalid(`Plugin ${pluginId} is not registered`, { key: "common.error.invalid" });
     return manifest;
   }
 
@@ -444,7 +437,7 @@ export class PluginInputGraph implements PluginWiringApi {
   #requireManifest(pluginId: string): PluginManifest {
     const manifest = this.#lifecycle.manifest(pluginId);
     if (!manifest) {
-      throw wiringRefusal("plugin.port_binding_invalid", `Plugin ${pluginId} is not registered`, { text_key: "common.error.invalid" });
+      throw pluginWiringErrors.port_binding_invalid(`Plugin ${pluginId} is not registered`, { key: "common.error.invalid" });
     }
     return manifest;
   }

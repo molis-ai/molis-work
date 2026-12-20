@@ -8,7 +8,8 @@ import type { SessionTokens } from "./session-types.js";
 export type PrivateAccountOperation = "exchangeToken" | "getMe" | "logoutCurrent" | "logoutAll";
 /** Separate from mutable current credentials: bootstrap and revocation must not borrow a later login. */
 export async function privateAccountRequest(config: AccountEnvironmentConfig, fetcher: typeof fetch, id: PrivateAccountOperation,
-  input: AccountOperationInput, signal: AbortSignal, accessToken?: string): Promise<AccountEnvelope> {
+  input: AccountOperationInput, signal: AbortSignal, accessToken?: string, timeoutMs?: number): Promise<AccountEnvelope> {
+  if (signal.aborted) throw accountErrors.cancelled("Account request was cancelled", { key: "common.error.cancelled" });
   const operation = accountOperation(id), prepared = prepareOperation(config, operation, input);
   if (prepared.requiresSession && !accessToken) throw accountErrors.login_required("Account login is required", { key: "workbench.account.error.sign-in-required" });
   if (accessToken && isRecord(input.body) && "refreshProof" in input.body) throw accountErrors.invalid_request("Conflicting account credentials", { key: "common.error.invalid" });
@@ -17,11 +18,11 @@ export async function privateAccountRequest(config: AccountEnvironmentConfig, fe
   if (input.body !== undefined) headers["Content-Type"] = "application/json";
   if (input.idempotencyKey) headers["Idempotency-Key"] = input.idempotencyKey;
   return sendOperation(fetcher, prepared.url, operation, { method: operation.method, headers,
-    signal, ...(input.body === undefined ? {} : { body: JSON.stringify(input.body) }) });
+    signal, ...(input.body === undefined ? {} : { body: JSON.stringify(input.body) }) }, timeoutMs);
 }
-export async function identifyAccountTokens(config: AccountEnvironmentConfig, fetcher: typeof fetch, input: unknown, signal: AbortSignal): Promise<{ tokens: SessionTokens; user: UserView; capabilities: readonly string[] }> {
+export async function identifyAccountTokens(config: AccountEnvironmentConfig, fetcher: typeof fetch, input: unknown, signal: AbortSignal, timeoutMs?: number): Promise<{ tokens: SessionTokens; user: UserView; capabilities: readonly string[] }> {
   const tokens = sessionTokens(config, input);
-  const result = await privateAccountRequest(config, fetcher, "getMe", {}, signal, tokens.accessToken);
+  const result = await privateAccountRequest(config, fetcher, "getMe", {}, signal, tokens.accessToken, timeoutMs);
   const value = result.data;
   if (!isRecord(value) || !validUser(config, value.user) || !validSession(config, value.session)
     || value.session.loginSessionId !== tokens.session.loginSessionId || value.session.authenticatedAt !== tokens.session.authenticatedAt

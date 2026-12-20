@@ -16,7 +16,8 @@ export async function castTeamApproval(lease: PersonalAccountLease, teamId: stri
   assertCurrent: () => void, signal?: AbortSignal): Promise<number> {
   const origin = cloudServiceEndpoint()?.endpoint;
   if (!origin) throw new ActionError("actions.unavailable", "Team approval service unavailable", { text_key: "common.error.unavailable" });
-  const lifetime = AbortSignal.any([lease.signal, ...(signal ? [signal] : []), AbortSignal.timeout(15000)]);
+  // Signal-driven only (D8): no wall-clock kill on explicit human approval votes.
+  const lifetime = signal ? AbortSignal.any([lease.signal, signal]) : lease.signal;
   const body = JSON.stringify(ballot);
   const response = await requestTeamJson(lease, lifetime, token => fetch(new URL("/v1/team/approvals/vote", origin), {
     method: "POST", redirect: "error", signal: lifetime,

@@ -45,8 +45,8 @@ const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
 /** A part with a step not yet ended still has something to do, or waits on the person: its delegating work waits for it. */
 const open = (steps: readonly AgentBoardCell[]) => steps.filter(step => !ENDED.includes(step.state));
 const followUps = (steps: readonly AgentBoardCell[]) => steps.filter(step => /\.f\d+$/.test(step.node_id)).length;
-const TAKEN_BACK_NOTE = "用户把这个子任务收回到这项工作：它已停下，已产出的保留。";
-const WAITS_FOR_PARTS = "等交出去的子任务有结果，再接着做这项工作";
+const TAKEN_BACK_NOTE = "The user withdrew this subtask back into this work: it has stopped, and outputs already produced are kept.";
+const WAITS_FOR_PARTS = "Waiting for delegated subtasks to return before continuing this work";
 /** The latest-ended step of a part's steps. */
 const lastEnded = (steps: readonly AgentBoardCell[]) => steps.filter(step => step.ended_at).sort((a, b) => a.ended_at!.localeCompare(b.ended_at!)).at(-1);
 
@@ -162,9 +162,11 @@ export class AssistantDelegations {
         // The acceptance owner records each requirement on the sub-task in its partition.
         const listed = (input.requirements ?? []).map((item, index) => ({ id: `r${index + 1}`, statement: item.statement, ...(item.expected ? { expected: item.expected } : {}), requires_person: item.requires_person === true }));
         const node_id = `p-${randomUUID().slice(0, 12)}`;
+        const originCharacter = parent.character ? { character_id: parent.character.character_id, title: parent.character.title } : undefined;
         const child = store.create({ actor_id: actorId, title: input.title, scope: parent.scope.project_id, ...(parent.scope_title ? { scope_title: parent.scope_title } : {}),
-          origin: { surface: "assistant", title: `「${parent.title}」委托` }, project_ref: partition,
-          delegated_by: { taskboard_id, node_id, title: parent.title, acceptance: input.acceptance, ...(listed.length ? { requirements: listed.length } : {}) },
+          origin: { surface: "assistant", title: originCharacter ? `${originCharacter.title} · 「${parent.title}」委托` : `「${parent.title}」委托` }, project_ref: partition,
+          delegated_by: { taskboard_id, node_id, title: parent.title, acceptance: input.acceptance, ...(listed.length ? { requirements: listed.length } : {}),
+            ...(originCharacter ? { origin_character: originCharacter } : {}) },
           // Done for the event the round named; else, unless it is registered as an event of its own, for the event this work is (or is done for).
           ...(input.for_event ? { serves: [{ kind: input.for_event.kind, id: input.for_event.id }] } : input.track ? {} : { serves: eventBehind(parent) }),
           ...(input.track ? { line_event: true as const } : {}) });
@@ -172,9 +174,9 @@ export class AssistantDelegations {
         const materials: AssistantMaterial[] = (input.materials ?? []).map((material, index) => ({ material_id: `delegated-${index + 1}`, kind: "text",
           title: material.title, text: material.text, explicit: true, source: { surface: "assistant", title: parent.title } }));
         try {
-          // A conversation with a Character hands its parts to that Character unless it names another role: the task is done, and
-          // reported back, by the one the person is talking to (WLN-40).
-          const carrier = role?.ref ?? parent.character?.ref;
+          // Decision 107 (3C #22, resolving work-line/spec.md:639): subtasks dispatched from a Character conversation belong to
+          // the project/partition work line with only a Character origin label; only an explicit `input.character` assigns a role.
+          const carrier = role?.ref;
           const assigned = carrier ? await this.ports.chooseCharacter(child, carrier, assertCurrent) : child;
           // What being delegated means is the delegated role's own layer; the message is only this part's brief and its bar.
           // Written as the sub-task itself, before its first round: what it is measured against stands before it starts.
@@ -275,8 +277,9 @@ export class AssistantDelegations {
   shown(work: StoredWork): AssistantWork["delegated_by"] {
     const parent = this.parentOf(work);
     if (!work.delegated_by || !parent) return undefined;
-    const { title, acceptance, taken_back_at } = work.delegated_by;
-    return { work_id: parent.work_id, title, acceptance, ...(taken_back_at !== undefined ? { taken_back_at } : {}) };
+    const { title, acceptance, taken_back_at, origin_character } = work.delegated_by;
+    return { work_id: parent.work_id, title, acceptance, ...(taken_back_at !== undefined ? { taken_back_at } : {}),
+      ...(origin_character ? { origin_character } : {}) };
   }
 
   /** The sub-tasks `work` handed out, as its board lists them. */
@@ -338,7 +341,7 @@ export class AssistantDelegations {
   async closed(work: StoredWork): Promise<void> {
     const parent = this.parentOf(work);
     if (!parent) return;
-    await this.#endOpen(work, "用户核对后关闭了中断的一轮");
+    await this.#endOpen(work, "The user closed the interrupted round after reviewing it");
   }
 
   /** The person stopped `work`: what its sub-tasks hand back waits for the person's next round; it does not go on by itself. */
@@ -348,7 +351,7 @@ export class AssistantDelegations {
     if (preparing) preparing.withdrawn = true;
     if (work.taskboard_id && !work.delegated_by) {
       const taskboard_id = work.taskboard_id, host = await this.ports.host(), graphs = await this.#graphs(host);
-      await inAssistantWorkEffect(host.adapter(RUNTIME), control, () => graphs.hold({ taskboard_id, note: "用户停止了这项工作，子任务交回的结果等用户下一轮再看" }));
+      await inAssistantWorkEffect(host.adapter(RUNTIME), control, () => graphs.hold({ taskboard_id, note: "The user stopped this work; delegated subtask results await the user's next round" }));
     }
   }
 

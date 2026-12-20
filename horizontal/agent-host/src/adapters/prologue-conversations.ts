@@ -4,6 +4,7 @@ import type { AgentSessionRef } from "@molis-ai/molis-work-contracts/services/ag
 import { agentErrors } from "../errors.js";
 import { goalObjective, goalOf } from "./prologue-goals.js";
 import type { RunDeps } from "./prologue-run.js";
+import { acknowledgeWrites } from "./prologue-handoff.js";
 import { latestPlan, SESSION_INDEX_SCHEMA } from "./prologue-session-index.js";
 
 /** Where a branched conversation came from, as a session view and the conversation's state say it. */
@@ -34,20 +35,22 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
     async setStepPause(ref, mode) {
       await index.update(ref.session_id, saved => { if (mode === "auto") delete saved.step_pause_mode; else saved.step_pause_mode = mode; });
     },
-    async continue(ref) {
-      const { saved } = await open(ref);
+    async continue(ref, writes) {
+      const { saved, session } = await open(ref);
       if (saved.continued_by) return { ...ref, session_id: saved.continued_by };
       const conversation = saved.conversation ?? saved.ref.id;
       // The board exists before the hand-over, so what this session holds on it moves with everything else it holds.
       await boards.open(saved.ref.id);
       // A session is handed over once, so its own id is the key: asked again after a crash, the runtime answers the same successor.
-      const { sessionSuccessor: next } = await runtime.handoffSession({ from: saved.ref, idempotencyKey: `continue-${saved.ref.id}`, boards: "assigned" }).catch(error => {
+      const { sessionSuccessor: next, checkFirst } = await runtime.handoffSession({ from: saved.ref, idempotencyKey: `continue-${saved.ref.id}`, boards: "assigned",
+        ...(session.state === "active" && writes && { acknowledgeUnknown: await acknowledgeWrites(runtime, writes) }) }).catch(error => {
         if (error?.code === "SESSION_HANDOFF_BUSY") throw agentErrors.session_busy("The session still has work or results to settle", { key: "workbench.handoff.busy" });
         if (error?.code === "RUNTIME_IDEMPOTENCY_CONFLICT") throw new ActionError("actions.conflict", "Session already handed off by another request", { text_key: "workbench.handoff.conflict" });
         throw error;
       });
+      const ids = checkFirst.map(item => item.effect.id);
       if (!await index.read(next.id)) await index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title: saved.title, owner: saved.owner, attempts: [], conversation, continues: saved.ref.id,
-        earlier_plan: latestPlan(saved), ...(saved.step_pause_mode ? { step_pause_mode: saved.step_pause_mode } : {}) });
+        earlier_plan: latestPlan(saved), ...(saved.step_pause_mode ? { step_pause_mode: saved.step_pause_mode } : {}), ...(ids.length ? { handoff_effects: ids } : {}) });
       await boards.moved(saved.ref.id, next.id);
       await index.update(saved.ref.id, held => { held.continued_by = next.id; });
       state.sessions.set(next.id, next);

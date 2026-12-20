@@ -1,6 +1,6 @@
 import type { SelectPrompt } from "../model-dispatch.js";
 import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { fillPrompt, composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { CONFIRMED_PLAN, PLAN_OPEN, PLAN_SNAPSHOT, PLAN_UPDATE } from "../coordination-prompts.js";
@@ -217,11 +217,22 @@ function reportNote(runtime: Runtime, report: Report, session: string): string {
   return `${name(report.handover.from)} → ${name(report.handover.to)}（${why}）`;
 }
 
+function modelReportNote(runtime: Runtime, report: Report, session: string): string {
+  if (!report.handover) return report.note;
+  const label = (one: Assignee) => modelOwnerLabel(ownerOf(runtime, one, session));
+  return `${label(report.handover.from)} -> ${label(report.handover.to)} (${report.note})`;
+}
+
+/** Deterministic, collision-resistant fence boundary bound to the complete serialized payload (`S-13` / KV-cache stability). */
+function deterministicBoundary(prefix: string, data: unknown): string {
+  return `${prefix}_${createHash("sha256").update(JSON.stringify(data)).digest("hex")}`;
+}
+
 /** One step formatted for English model-facing plan context. */
 function stepLine(runtime: Runtime, node: TaskNode, place: PlanPlace, session: string, alive?: (session: string) => boolean, unknownStepIds?: ReadonlySet<string>): string {
   const last = node.reports.at(-1), owner = claimOf(runtime, node, session, alive);
   const by = last && reportBy(runtime, last, session)?.kind;
-  const latest = last ? `; latest${by ? ` (${by})` : ""}: ${reportNote(runtime, last, session)}` : "";
+  const latest = last ? `; latest${by ? ` (${by})` : ""}: ${modelReportNote(runtime, last, session)}` : "";
   const canonical = canonicalLocalId(place, node.id);
   const unknown = Boolean(canonical && unknownStepIds?.has(canonical));
   const stateText = unknown ? "needs-reconciliation (unknown command outcome)" : node.state;
@@ -232,10 +243,11 @@ function stepLine(runtime: Runtime, node: TaskNode, place: PlanPlace, session: s
 function summary(runtime: Runtime, board: SdkBoard, place: PlanPlace, session: string, alive?: (session: string) => boolean, unknownStepIds?: ReadonlySet<string>): string {
   const nodes = executionOrder(board, place);
   const open = nodes.filter(node => !node.assignee && (!ENDED.includes(node.state) || Boolean(unknownStepIds?.has(canonicalLocalId(place, node.id) ?? ""))));
-  return composePrompt(fillPrompt(PLAN_SNAPSHOT.body, { version: board.version }), fencedMaterials({
+  const payload = {
     source: "plan", steps: nodes.map(node => stepLine(runtime, node, place, session, alive, unknownStepIds)),
     unclaimed: open.map(node => node.id),
-  }, "PLAN_" + randomUUID()));
+  };
+  return composePrompt(fillPrompt(PLAN_SNAPSHOT.body, { version: board.version }), fencedMaterials(payload, deterministicBoundary("PLAN", payload)));
 }
 
 interface ParsedNodeMetrics {
@@ -411,13 +423,13 @@ async function reconcileAmendedStep(options: {
       throw agentErrors.plan_step_refused("Cannot confirm an unstarted or skipped step", { key: "workbench.agent-host.error.step-not-executed" });
     }
     if (target.state === "failed") {
-      setBoard(await runtime.boards.retry({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: target.id, note: "用户开始核对", atMs: nowMs, human: person }));
+      setBoard(await runtime.boards.retry({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: target.id, note: "User started reconciling", atMs: nowMs, human: person }));
     } else if (target.state === "needs-reconciliation" || target.state === "blocked" || target.state === "waiting") {
-      await report(target.id, "用户开始核对", "ready", nowMs);
+      await report(target.id, "User started reconciling", "ready", nowMs);
     }
-    if (exactNode(target.id).state === "ready") await report(target.id, "用户核对中", "running", nowMs);
+    if (exactNode(target.id).state === "ready") await report(target.id, "User reconciling", "running", nowMs);
     const reported = exactNode(target.id).state === "running";
-    if (reported) await report(target.id, `用户核对完成：${note}`, "succeeded", nowMs);
+    if (reported) await report(target.id, `User confirmed done: ${note}`, "succeeded", nowMs);
     return { kind: "confirm-done", at_ms: nowMs, note, reported };
   }
   if (target.state === "cancelled") throw agentErrors.plan_step_refused("Cannot directly rerun a skipped step", { key: "workbench.agent-host.error.step-skipped" });
@@ -438,17 +450,17 @@ async function reconcileAmendedStep(options: {
         ...(holder ? { assignee: holder } : {}),
       }],
     }));
-    await report(rerunId, `用户决定重新执行：${note}`, undefined, nowMs);
+    await report(rerunId, `User chose to rerun: ${note}`, undefined, nowMs);
     for (const nextId of after) await rewire(nextId, replaced(exactNode(nextId).dependsOn, target.id, [rerunId]));
   } else if (target.state === "failed") {
-    setBoard(await runtime.boards.retry({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: target.id, note: `用户决定重新执行：${note}`, atMs: nowMs, human: person }));
+    setBoard(await runtime.boards.retry({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: target.id, note: `User chose to rerun: ${note}`, atMs: nowMs, human: person }));
   } else if (target.state === "running") {
-    await report(target.id, "标记待重新执行", "needs-reconciliation", nowMs);
-    await report(target.id, `用户决定重新执行：${note}`, "ready", nowMs);
+    await report(target.id, "Marked for rerun", "needs-reconciliation", nowMs);
+    await report(target.id, `User chose to rerun: ${note}`, "ready", nowMs);
   } else if (target.state === "needs-reconciliation" || target.state === "blocked" || target.state === "waiting") {
-    await report(target.id, `用户决定重新执行：${note}`, "ready", nowMs);
+    await report(target.id, `User chose to rerun: ${note}`, "ready", nowMs);
   } else {
-    await report(target.id, `用户决定重新执行：${note}`, undefined, nowMs);
+    await report(target.id, `User chose to rerun: ${note}`, undefined, nowMs);
   }
   return { kind: "rerun", at_ms: nowMs, note, reported: true };
 }
@@ -478,12 +490,12 @@ async function removeStepFromScope(options: {
       ref,
       expectedVersion: runtime.boards.get(ref).version,
       nodeId: target.id,
-      note: `用户移出本轮范围（原为失败步骤）${reason}`,
+      note: `User removed from scope (previously failed)${reason}`,
       atMs: Date.now(),
       human: person,
     }));
   }
-  await report(target.id, `用户移出本轮范围${reason}`, "cancelled");
+  await report(target.id, `User removed from scope${reason}`, "cancelled");
   for (const id of after) await rewire(id, replaced(node(id).dependsOn, target.id, target.dependsOn));
 }
 
@@ -533,7 +545,7 @@ async function amendPlan(
   const target = "node" in amendment ? node(amendment.node) : undefined;
   switch (amendment.kind) {
     case "skip": {
-      const reason = amendment.reason?.trim() ? `：${amendment.reason.trim()}` : "";
+      const reason = amendment.reason?.trim() ? `: ${amendment.reason.trim()}` : "";
       if (["running", "succeeded", "cancelled"].includes(target!.state)) throw target!.state === "running"
         ? agentErrors.plan_step_refused("Cannot skip a running step", { key: "workbench.agent-host.error.step-running" })
         : agentErrors.plan_step_refused("Cannot skip a finished step", { key: "workbench.agent-host.error.step-ended" });
@@ -541,11 +553,11 @@ async function amendPlan(
       if (target!.state === "failed") {
         if (!after[0]) throw agentErrors.plan_step_refused("No dependent step follows the failed step", { key: "workbench.agent-host.error.step-no-next" });
         const at = Date.now();
-        await report(after[0], `用户决定越过失败的「${title(target!, place)}」${reason}`, undefined, at);
+        await report(after[0], `User bypassed failed step "${title(target!, place)}"${reason}`, undefined, at);
         await record(target!.id, { kind: "skip", at_ms: at });
       } else {
         const at = Date.now();
-        await report(target!.id, `用户跳过${reason}`, "cancelled", at);
+        await report(target!.id, `User skipped${reason}`, "cancelled", at);
         await record(target!.id, { kind: "skip", at_ms: at });
       }
       for (const id of after) await rewire(id, replaced(node(id).dependsOn, target!.id, target!.dependsOn));
@@ -567,7 +579,7 @@ async function amendPlan(
       board = await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [{ id, title: heading, ...(parentNode ? { parent: parentNode } : {}), dependsOn: [anchor.id], onFailure: "block-for-human", ...(holder ? { assignee: holder } : {}), ...origins }] });
       const at = Date.now();
       await record(id, { kind: "insert", at_ms: at, insertion: { acceptance, author: { kind: "person", actor_id: person.id } } });
-      await report(id, `完成条件：${acceptance}`, undefined, at);
+      await report(id, `Acceptance criteria: ${acceptance}`, undefined, at);
       if (amendment.story_points !== undefined) {
         await record(id, { kind: "estimate", at_ms: at, story_points: amendment.story_points, ...(reason ? { reason } : {}) });
       }
@@ -578,9 +590,9 @@ async function amendPlan(
       if (amendment.story_points !== null && !isValidStoryPoints(amendment.story_points)) {
         throw agentErrors.plan_input_invalid("Story point estimate must be positive or null", { key: "workbench.agent-host.error.step-estimate" });
       }
-      const reason = amendment.reason?.trim() ? `（理由：${amendment.reason.trim()}）` : "";
+      const reason = amendment.reason?.trim() ? ` (reason: ${amendment.reason.trim()})` : "";
       const at = Date.now();
-      await report(target!.id, amendment.story_points === null ? `用户清除点数估算${reason}` : `用户重估点数：${amendment.story_points} 点${reason}`, undefined, at);
+      await report(target!.id, amendment.story_points === null ? `User cleared estimate${reason}` : `User re-estimated: ${amendment.story_points} points${reason}`, undefined, at);
       await record(target!.id, { kind: "estimate", at_ms: at, story_points: amendment.story_points, ...(reason ? { reason: amendment.reason!.trim() } : {}) });
       break;
     }
@@ -592,12 +604,12 @@ async function amendPlan(
       const basis = text(amendment.basis, "workbench.agent-host.error.step-basis");
       const pct = Math.min(99, Math.max(0, Math.round(amendment.progress * 100)));
       const at = Date.now();
-      await report(target!.id, `进度更新（${pct}%）：${basis}`, undefined, at);
+      await report(target!.id, `Progress updated (${pct}%): ${basis}`, undefined, at);
       await record(target!.id, { kind: "progress", at_ms: at, progress: Math.min(0.99, pct / 100), basis });
       break;
     }
     case "remove-scope": {
-      await removeStepFromScope({ runtime, ref, target: target!, reason: amendment.reason?.trim() ? `：${amendment.reason.trim()}` : "", person, dependents, node: exactNode, replaced, report, rewire, setBoard: next => { board = next; } });
+      await removeStepFromScope({ runtime, ref, target: target!, reason: amendment.reason?.trim() ? `: ${amendment.reason.trim()}` : "", person, dependents, node: exactNode, replaced, report, rewire, setBoard: next => { board = next; } });
       await record(target!.id, { kind: "remove-scope", at_ms: Date.now() });
       break;
     }
@@ -609,7 +621,7 @@ async function amendPlan(
     case "unblock": {
       if (target!.state !== "blocked") throw agentErrors.plan_step_refused("Step is not blocked", { key: "workbench.agent-host.error.step-not-blocked" });
       const note = text(amendment.note, "workbench.agent-host.error.step-decision"), at = Date.now();
-      await report(target!.id, `用户决定：${note}`, "ready", at);
+      await report(target!.id, `User decided: ${note}`, "ready", at);
       await record(target!.id, { kind: "unblock", at_ms: at, note, reported: true });
       break;
     }
@@ -625,7 +637,7 @@ async function amendPlan(
       await rewire(second.id, replaced(second.dependsOn, first.id, base));
       await rewire(first.id, [second.id]);
       for (const id of tail) await rewire(id, replaced(node(id).dependsOn, second.id, [first.id]));
-      await report(target!.id, `用户把这一步${amendment.direction === "up" ? "提前" : "推后"}，与「${title(amendment.direction === "up" ? first : second, place)}」对调`);
+      await report(target!.id, `User moved this step ${amendment.direction === "up" ? "earlier" : "later"}, swapping with "${title(amendment.direction === "up" ? first : second, place)}"`);
       break;
     }
     case "assign": {
@@ -635,7 +647,7 @@ async function amendPlan(
       if (same(target!.assignee, to)) throw amendment.to === "me"
         ? agentErrors.plan_step_refused("Step already assigned to the person", { key: "workbench.agent-host.error.step-mine" })
         : agentErrors.plan_step_refused("Step already assigned to this session", { key: "workbench.agent-host.error.step-owned" });
-      board = await runtime.boards.handOver({ ref, nodeId: target!.id, from: target!.assignee, to, note: amendment.to === "me" ? "用户改派给自己处理" : "用户交回本会话", atMs: Date.now(), human: person });
+      board = await runtime.boards.handOver({ ref, nodeId: target!.id, from: target!.assignee, to, note: amendment.to === "me" ? "User reassigned to themselves" : "User handed back to this session", atMs: Date.now(), human: person });
       break;
     }
     case "resolve": {
@@ -643,9 +655,9 @@ async function amendPlan(
       if (!same(target!.assignee, person)) throw agentErrors.plan_step_refused("Only the step assignee can report its result", { key: "workbench.agent-host.error.step-claim" });
       if (target!.state === "not-started") throw agentErrors.plan_step_refused("Step prerequisites are incomplete", { key: "workbench.agent-host.error.step-waiting" });
       if (ENDED.includes(target!.state)) throw agentErrors.plan_step_refused("Cannot report a result on a finished step", { key: "workbench.agent-host.error.step-ended" });
-      if (target!.state === "blocked") await report(target!.id, "用户开始处理", "ready");
-      if (node(target!.id).state === "ready") await report(target!.id, "用户开始处理", "running");
-      await report(target!.id, `用户${amendment.state === "succeeded" ? "完成" : "标记失败"}：${note}`, amendment.state);
+      if (target!.state === "blocked") await report(target!.id, "User started working", "ready");
+      if (node(target!.id).state === "ready") await report(target!.id, "User started working", "running");
+      await report(target!.id, `User ${amendment.state === "succeeded" ? "completed" : "marked failed"}: ${note}`, amendment.state);
       break;
     }
   }
@@ -682,8 +694,9 @@ export function createConfirmedPlanBoards(
         const lines = [...round.nodes].flatMap(id => { const found = board.nodes.find(one => one.id === id); return found ? [stepLine(runtime, found, round.place, round.run.session_id, alive)] : []; });
         round.nodes.clear();
         if (!lines.length) return;
+        const payload = { source: "plan", changes: lines };
         void steer(round.run, composePrompt(fillPrompt(PLAN_UPDATE.body, { version: board.version }),
-          fencedMaterials({ source: "plan", changes: lines }, "PLAN_" + randomUUID())))
+          fencedMaterials(payload, deterministicBoundary("PLAN", payload))))
           .then(live => { if (!live) stopFollowing(round.run.run_id); }, () => undefined);
       }, 1500);
     }

@@ -1,17 +1,18 @@
-/** Format a Date as `YYYY-MM-DD` in the local timezone (or an explicit IANA `timeZone`). */
-export function formatLocalDate(date: Date, timeZone?: string): string {
-  if (timeZone) {
-    return new Intl.DateTimeFormat("en-CA", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      timeZone,
-    }).format(date);
-  }
-  const year = String(date.getFullYear()).padStart(4, "0");
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+/**
+ * Pure local civil date helpers shared across horizontal services (`R6`).
+ * Always uses the Gregorian calendar and Latin digits; never slice an ISO UTC string for a local calendar day.
+ */
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/u;
+const pad = (value: number, width = 2) => String(value).padStart(width, "0");
+
+/** Formats `at` as `YYYY-MM-DD` in this computer's local time zone or the given IANA `timeZone`. */
+export function formatLocalDate(at: Date = new Date(), timeZone?: string): string {
+  if (!Number.isFinite(at.getTime())) throw new RangeError("formatLocalDate needs a valid date");
+  if (timeZone === undefined) return `${pad(at.getFullYear(), 4)}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+  // Machine-only format for reading the zone's calendar parts: Gregorian calendar, Latin digits.
+  const parts = new Intl.DateTimeFormat("en-u-ca-gregory-nu-latn", { timeZone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(at);
+  const part = (type: "year" | "month" | "day") => Number(parts.find(entry => entry.type === type)?.value);
+  return `${pad(part("year"), 4)}-${pad(part("month"))}-${pad(part("day"))}`;
 }
 
 /**
@@ -22,7 +23,7 @@ export function formatLocalDate(date: Date, timeZone?: string): string {
 export function parseLocalDayBoundary(raw: string, endOfDayForDateOnly = false): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/u.test(trimmed)) {
+  if (DATE_ONLY.test(trimmed)) {
     const expanded = endOfDayForDateOnly ? `${trimmed}T23:59:59.999` : `${trimmed}T00:00:00.000`;
     const ms = Date.parse(expanded);
     if (!Number.isFinite(ms) || formatLocalDate(new Date(ms)) !== trimmed) return null;

@@ -589,7 +589,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
   const wiring = options.wiring;
   const artifacts = platformClient(artifactService.client);
   const notifications = pluginNotificationsFor(manifest, context, options.projectLibrary?.db, options.project_id, assertActive, () => options.record?.(context.install_id) ?? null, options.installations);
-  const installations = pluginInstallationsFor(manifest, context, options.project_id, options.installations, assertActive);
+  const installations = pluginInstallationsFor(context, options.project_id, options.installations, assertActive);
   return Object.freeze({ ...context,
     ...(options.home?.startedAt ? { host_started_at: options.home.startedAt } : {}),
     project_id: options.project_id,

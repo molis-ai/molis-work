@@ -1242,3 +1242,51 @@ test("P0-05: startOnce and recoverOnce stop activation without publishing runnin
     assert.deepEqual(writes.filter(state => state === "running" || state === "crashed"), [], `${mode}: revoked activation must write neither running nor crashed`);
   }
 });
+
+test("P1-10 upgrade allows shrinking undeclared permissions without grants, rejects omitting declared grants when passed explicitly, and exposes new grants during start", async () => {
+  const repository = new MemoryPluginRuntimeRepository();
+  const withPerms = (summary: string, perms: string[], onStart?: () => void): PluginDefinition => ({
+    manifest: {
+      plugin_uuid: ID,
+      name: "Probe",
+      summary,
+      publisher: { publisher_id: "example" },
+      entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: perms.map(permission => ({ permission, reason: "test" })),
+      capabilities: { provides: [] },
+      artifacts: { produces: [], consumes: [] },
+      ui: { contributions: [] },
+    },
+    async start() { onStart?.(); return {}; },
+  });
+  const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+  const supervisor = new PluginSupervisor(runtime);
+  await supervisor.start([{ definition: withPerms("v1", ["alpha:read", "beta:write"]), grants: ["alpha:read", "beta:write"] }]);
+  const id = runtime.list()[0]!.install_id;
+
+  // Implicit upgrade to a smaller permission set drops the removed permission instead of refusing.
+  const shrunk = await supervisor.upgrade(ID, withPerms("v2-shrunk", ["alpha:read"]));
+  assert.equal(shrunk.status, "running");
+  assert.deepEqual(runtime.get(id).grants, ["alpha:read"]);
+
+  // Explicit grants that omit a permission still declared by the manifest remain refused.
+  await runtime.upgrade({ install_id: id, definition: withPerms("v3-both", ["alpha:read", "beta:write"]) });
+  assert.deepEqual(runtime.get(id).grants, ["alpha:read", "beta:write"]);
+  await assert.rejects(
+    runtime.upgrade({ install_id: id, definition: withPerms("v4-still-both", ["alpha:read", "beta:write"]), grants: ["alpha:read"] }),
+    { code: "plugin.grant_denied", text_key: "workbench.plugin-runtime.error.upgrade-permissions" },
+  );
+
+  // Expanding permissions exposes the new grant to supervisor.grantsOf() during candidate start().
+  let grantsDuringStart: readonly string[] | undefined;
+  const expanded = await supervisor.upgrade(
+    ID,
+    withPerms("v5-expanded", ["alpha:read", "beta:write", "gamma:use"], () => {
+      grantsDuringStart = supervisor.grantsOf(ID);
+    }),
+  );
+  assert.equal(expanded.status, "running");
+  assert.deepEqual([...(grantsDuringStart ?? [])].sort(), ["alpha:read", "beta:write", "gamma:use"]);
+  await runtime.stop(id);
+});
+});

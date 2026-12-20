@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -53,11 +54,20 @@ test("ROLE-01 ROLE-04 ROLE-07 ROLE-08 roles are saved, added to a project, froze
   const created = await a("POST", "/originals", { ...patch, owner_actor_id: "other" }); assert.equal(created.status, 200, JSON.stringify(created.body));
   assert.equal(created.body.character.instructions, patch.instructions);
   const id = created.body.character.character_id, path = `/originals/${id}`;
-  // RAC-71: the Host's door answers what the person's action answers: a role that is not there and a body that is no object are 400.
+  // RAC-71: the Host's door answers what the person's action answers: a role that is not there is 404, a body that is no object 400.
   const missing = await a("POST", "/originals/missing/state", { state: "disabled" });
-  assert.deepEqual([missing.status, missing.body.code], [400, "characters.not_found"]);
+  assert.deepEqual([missing.status, missing.body.code], [404, "characters.not_found"]);
   const shapeless = await a("POST", path + "/state", [1]);
   assert.deepEqual([shapeless.status, shapeless.body.code], [400, "actions.input_invalid"]);
+  // S2A-P1-07 (decision 97): both refusals read as their dictionary words in a shipped language, never the English developer message.
+  const shipped = (key: string) => (["zh", "en", "ja"] as const).map(locale => pageText(locale)(key));
+  for (const refusal of [missing, shapeless]) {
+    // A key the answer keeps is what it reads as; one with no key left reads as its kind's shared sentence.
+    const key = typeof refusal.body.text_key === "string" ? refusal.body.text_key : "common.error.invalid";
+    assert.ok(shipped(key).includes(refusal.body.error), JSON.stringify(refusal.body));
+  }
+  assert.doesNotMatch(String(missing.body.error), /^Character /u);
+  assert.notEqual(shapeless.body.error, "Invalid character request");
   // ROLE-04: a member in this project, both sections following the original.
   const added = await a("POST", "/members", { character_id: id }); assert.equal(added.status, 200, JSON.stringify(added.body));
   const member = added.body.role.current.member_id as string, choice = { kind: "project", member_id: member } as const;
@@ -83,14 +93,14 @@ test("ROLE-01 ROLE-04 ROLE-07 ROLE-08 roles are saved, added to a project, froze
   assert.deepEqual((await choices(first.project_id)).members.map(item => item.availability), [{ available: false, reason: "disabled" }]);
   assert.equal(readCurrentRole(home, "web-user", first.project_id, frozen.ref).instructions, "新的做事方式");
   const fromOtherProject = await b("POST", "/roles/content", { role: choice });
-  assert.deepEqual([fromOtherProject.status, fromOtherProject.body.code], [400, "characters.not_found"]);
+  assert.deepEqual([fromOtherProject.status, fromOtherProject.body.code], [404, "characters.not_found"]);
   await new Promise<void>(resolve => server.close(() => resolve()));
   server = createMolisWorkWebServer({ homeDirectory: home, controlToken: token }); origin = await start();
   const reopened = await a("GET", "/roles"); assert.equal(reopened.status, 200);
   assert.deepEqual([reopened.body.originals[0].ref.character_id, reopened.body.members[0].availability.available], [id, false]);
   // Deleting the original ends access for new and running rounds alike.
   assert.equal((await a("POST", path + "/state", { state: "tombstoned" })).status, 200);
-  assert.throws(() => readCurrentRole(home, "web-user", first.project_id, frozen.ref), { code: "characters.not_found", kind: "invalid", text_key: "workbench.characters.error.not-found" });
+  assert.throws(() => readCurrentRole(home, "web-user", first.project_id, frozen.ref), { code: "characters.not_found", kind: "not_found", text_key: "workbench.characters.error.not-found" });
   // Plan C: the project's roles page is 项目设置 › 角色, embedded in project settings.
   const page = await fetch(`${origin}/projects/${first.project_id}/settings/characters?embed=1`, { headers: { "x-molis-work-control-token": token } }); assert.equal(page.status, 200);
   const html = await page.text(); assert.ok(html.includes('data-settings-panel="characters"')); assert.ok(html.includes('data-character-api="/projects/' + first.project_id));

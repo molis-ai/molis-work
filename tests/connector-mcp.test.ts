@@ -1145,7 +1145,8 @@ test("D-22 settings keep the same trusted tool on re-login and C-09 withdraws a 
   const first = await details();
   assert.deepEqual(first.reads, ["echo"]);
   assert.deepEqual(first.remembered, [{ tool: "append", grants: [granted.grantId] }]);
-  await assert.rejects(details({ revoke: "append", grants: ["not-this-permission"] }), { status: 400 });
+  // RB-P1-06: a grant group that changed since it was shown is a conflict with its own code, not a malformed request.
+  await assert.rejects(details({ revoke: "append", grants: ["not-this-permission"] }), { status: 409, code: "actions.provider_changed" });
   assert.ok(await queue.matchRule(await toolPermission(), false));
   const revoked = await details({ revoke: "append", grants: first.remembered[0]!.grants, identity: first.identity });
   assert.deepEqual(revoked.remembered, []);
@@ -1163,7 +1164,7 @@ test("D-22 settings keep the same trusted tool on re-login and C-09 withdraws a 
   const current = await toolPermission();
   const fresh = await permissions.recordGrant(user, { scope: { kind: "home" }, subjectKey: "assistant", capability: current.capability,
     origin: "explicit_grant", source: "approval_card", coverage: current.lasting!.coverage });
-  await assert.rejects(details({ revoke: "append", grants: [old.grantId], identity: first.identity }), { status: 400 });
+  await assert.rejects(details({ revoke: "append", grants: [old.grantId], identity: first.identity }), { status: 409, code: "actions.provider_changed" });
   const after = await details({ revoke: "append", expired: true, grants: [old.grantId], identity: first.identity });
   assert.deepEqual(after.remembered, [{ tool: "append", grants: [fresh.grantId] }]);
   assert.ok(!after.ask.includes("append"));

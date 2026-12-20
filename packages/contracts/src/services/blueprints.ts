@@ -80,8 +80,7 @@ export type BlueprintCurrentValue =
   | { state: "unavailable"; reason: string };
 
 export type BlueprintPreviewCandidate =
-  | { kind: "owner"; action: ExactActionReference; subject?: ActionSubject; current: BlueprintCurrentValue }
-  | { kind: "bundled"; plugin_id: string; version: string };
+  { kind: "owner"; action: ExactActionReference; subject?: ActionSubject; current: BlueprintCurrentValue };
 
 const actionableDecisions = ["create", "reuse", "update", "needs_choice", "needs_install"] as const;
 const previewSkipReasons = ["invalid_proposal", "undeclared", "owner_disabled", "unsupported", "scope_mismatch", "owner_unavailable", "value_unavailable", "dependency_unmet"] as const;
@@ -260,10 +259,7 @@ const currentValue = { oneOf: [
   objectSchema({ state: { const: "missing" } }),
   objectSchema({ state: { const: "unavailable" }, reason: token }),
 ] };
-const previewCandidate = { oneOf: [
-  objectSchema({ kind: { const: "owner" }, action: exactAction, subject: ACTION_SUBJECT_SCHEMA, current: currentValue }, ["kind", "action", "current"]),
-  objectSchema({ kind: { const: "bundled" }, plugin_id: token, version: token }),
-] };
+const previewCandidate = objectSchema({ kind: { const: "owner" }, action: exactAction, subject: ACTION_SUBJECT_SCHEMA, current: currentValue }, ["kind", "action", "current"]);
 const previewFields = {
   part_id: token, title: OWNED_TEXT_REF_SCHEMA, summary: OWNED_TEXT_REF_SCHEMA, proposal: proposalBody, layer: { enum: SETTINGS_LAYERS }, candidates: items(previewCandidate),
   device_only: { const: true }, correction_type: { enum: ["boolean", "string", "json"] }, consequences: { ...items({ enum: SETTINGS_CONSEQUENCES }), uniqueItems: true }, affected_step_ids: partIds,

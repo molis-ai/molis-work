@@ -382,7 +382,7 @@ test("S-15 with todo:write revoked from its installation, Todo's web route refus
   const refusal = await refused.json() as { code: string };
   // The route's call is checked against what the installation holds now, as the permission service answers it (perm-11b): the write is
   // refused by Todo's own activation check (`plugin.grant_denied`) before anything reaches Todo's action.
-  assert.deepEqual([refused.status, refusal.code], [400, "plugin.grant_denied"]);
+  assert.deepEqual([refused.status, refusal.code], [403, "plugin.grant_denied"]);
   assert.equal(await listed(), before, "reading still works, and nothing was written");
   await assert.rejects(async () => granted.validate_authority!({ ...create, provider_id: offered.provider_id }), { code: "actions.forbidden" });
   const revoked = await localWebActionContext(host, space.reference, owner);

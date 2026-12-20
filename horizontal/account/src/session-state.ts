@@ -66,7 +66,6 @@ export class AccountSessionState {
       try { raw = this.storage.read(); } catch { throw accountErrors.unavailable("Account session storage is unavailable", { key: "common.error.account-credential-store" }, { reason: "credential_store" }); }
       this.saved = raw === null ? { version: 1, binding: this.binding, epoch: 0, state: "EMPTY" } : parseSaved(this.config, this.binding, raw);
       this.epoch = this.saved.epoch; this.loaded = true;
-      if (this.saved.state === "REFRESHING") this.write({ state: "OFFLINE", user: this.saved.user });
     }
     return this.saved!;
   }

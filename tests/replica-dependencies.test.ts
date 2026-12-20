@@ -231,3 +231,76 @@ test('PCSYNC-20 passive project inspection reads retained partitions without ena
  assert.equal(replica.next(),null);assert.equal(replica.hasProjectChanges!('archived'),true);assert.deepEqual(calls,[{id:'archived',passive:true}]);
  assert.throws(()=>replica.receive({key:'asset',operationId:'remote',base:0,revision:1,value:null}),/DISABLED/);
 });
+
+test('P1-08 cursor() and counts() authorize on entry/exit and filter conflicts through visibility and protection', t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec(replicaSchemaSql());
+  initializeReplica(db);
+  let calls = 0;
+  let failAt: number | null = null;
+  let failOpen = false;
+  const protection = {
+    seal(bytes: Uint8Array, binding: string) {
+      return Buffer.from(JSON.stringify([binding, Buffer.from(bytes).toString('base64')]));
+    },
+    open(bytes: Uint8Array, binding: string) {
+      if (failOpen) throw new ActionError('sync.key_missing', 'Missing sync key', { kind: 'internal', text_key: 'common.error.internal' });
+      const [stored, body] = JSON.parse(Buffer.from(bytes).toString()) as [string, string];
+      assert.equal(stored, binding);
+      return Buffer.from(body, 'base64');
+    },
+  };
+  const owner = {
+    authorize() {
+      calls += 1;
+      if (failAt !== null && calls === failAt) throw new ActionError('actions.forbidden', 'Unauthorized', { kind: 'forbidden', text_key: 'common.error.forbidden' });
+    },
+    authorizeKey(key: string) {
+      if (key === 'secret') throw new ActionError('actions.forbidden', 'Hidden conflict', { kind: 'forbidden', text_key: 'common.error.forbidden' });
+    },
+    protection,
+    read: () => null,
+    apply() { throw new ActionError('sync.apply_failed', 'Conflict', { kind: 'conflict', text_key: 'common.error.conflict' }); },
+  };
+  const replica = createSqliteReplica(db, owner);
+  replica.receive({ key: 'visible', operationId: 'remote:1', base: 0, revision: 1, value: 'v1' });
+  const rawSecretEvent = JSON.stringify({ key: 'secret', operationId: 'remote:2', base: 0, revision: 2, value: 's1' });
+  db.prepare('INSERT INTO replica_conflicts(key,event,reason,waiting) VALUES (?,?,?,0)').run(
+    'secret',
+    protection.seal(Buffer.from(rawSecretEvent), 'conflict:secret'),
+    'sync.concurrent_edits',
+  );
+
+  calls = 0;
+  assert.equal(replica.cursor(), 1);
+  assert.equal(calls, 2, 'cursor() checks authorize() on entry and exit');
+
+  calls = 0;
+  failAt = 2;
+  assert.throws(() => replica.cursor(), { code: 'actions.forbidden' });
+  failAt = null;
+
+  calls = 0;
+  assert.deepEqual(replica.counts(), { pending: 0, conflicts: 1 });
+  assert.ok(calls >= 2, 'counts() checks authorize() on entry and exit');
+  assert.equal(replica.conflicts().length, 1);
+
+  failOpen = true;
+  assert.throws(() => replica.counts(), { code: 'sync.key_missing' });
+  failOpen = false;
+
+  failAt = 1;
+  calls = 0;
+  assert.throws(() => replica.counts(), { code: 'actions.forbidden' });
+});
+
+test('P2-13 resolving a vanished conflict is a conflict and an unknown choice is invalid, never an internal failure',t=>{
+ const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec(replicaSchemaSql());initializeReplica(db);
+ const replica=createSqliteReplica(db,{authorize(){},read(){return 'local';},apply(){}});
+ assert.throws(()=>replica.resolve('doc','local'),{code:'sync.conflict_changed',kind:'conflict',text_key:'workbench.sync-error.conflict-changed'});
+ queueReplicaChange(db,'doc');replica.receive({key:'doc',operationId:'remote:1',base:0,revision:1,value:'remote'});
+ assert.equal(replica.conflicts().length,1);
+ assert.throws(()=>replica.resolve('doc','neither' as 'local'),{code:'sync.conflict_choice_invalid',kind:'invalid',text_key:'workbench.sync-error.conflict-choice-invalid'});
+ assert.equal(replica.conflicts().length,1,'a refused resolution keeps the conflict');
+});

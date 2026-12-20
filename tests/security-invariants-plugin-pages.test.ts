@@ -500,7 +500,7 @@ async function serveItemPage(t: Parameters<typeof serveHomeRuntime>[0], name: st
 
 test("SYS-15 S-47 RAC-1809 a page's request to a declared route's shape with bad percent-encoding is the caller's invalid path, never an unhandled failure", { timeout: 30_000 }, async t => {
   // The page guard asked the Runtime matcher for the route, which decodes every segment and throws a URIError on a bad one; nothing took it and the
-  // Host answered 500 (plugin-page-authority.ts:134). `matchPluginRoute` now answers the plugin's own declared shape with 400 before any handler runs.
+  // Host answered 500 (plugin-page-authority.ts:134). The matcher now answers the plugin's own declared shape with a structured 400 before any handler runs.
   const { f, id, page, answered } = await serveItemPage(t, "pagebad");
   const headers = { "x-molis-plugin-page": page }, route = `/api/plugins/${id}/items/`;
   const plain = await f.request(route + "abc", { headers });
@@ -510,7 +510,7 @@ test("SYS-15 S-47 RAC-1809 a page's request to a declared route's shape with bad
   for (const bad of ["%E0%A4%A", "%zz", "50%"]) {
     const refused = await f.request(route + bad, { headers });
     assert.equal(refused.status, 400, `${bad}: ${await refused.clone().text()}`);
-    assert.equal((await refused.json()).code, "host.request_path_invalid", bad);
+    assert.equal((await refused.json()).code, "actions.input_invalid", bad);
   }
   assert.deepEqual(answered, ["abc", "✓"], "the route's handler did not run for a malformed path");
 });
@@ -533,13 +533,13 @@ test("SYS-15 S-47 RAC-1810 a page's request with bad percent-encoding outside it
 
 test("SYS-15 S-47 RAC-1811 a plain request with bad percent-encoding is 400 for a declared route's shape and the project's 404 for any other path", { timeout: 30_000 }, async t => {
   // No page header: the guard lets the request by and `dispatchRuntimePluginRoute` decides (T-043, #1391). This already holds on main; it pins the project
-  // prefix (a plugin's routes are a partition's, batch 109-3) and the function the dispatch now shares with the page guard. A path the plugin did not
+  // prefix (a plugin's routes are a partition's, batch 109-3) and the Runtime matcher the dispatch shares with the page guard. A path the plugin did not
   // declare is not its route: the dispatch falls through, and the project's last route answers 404 (the Home plugin host that answered its own 404
   // runs no ordinary plugin since 109-3).
   const { f, id, answered } = await serveItemPage(t, "plainbad");
   const declared = await f.request(`/api/plugins/${id}/items/%E0%A4%A`);
   assert.equal(declared.status, 400, await declared.clone().text());
-  assert.equal((await declared.json()).code, "host.request_path_invalid");
+  assert.equal((await declared.json()).code, "actions.input_invalid");
   const other = await f.request(`/api/plugins/${id}/not-declared/%E0%A4%A`);
   assert.equal(other.status, 404, await other.clone().text());
   assert.deepEqual(await other.json(), { error: pageText("zh")("workbench.project-platform-routes.page-api-not-found"), code: "actions.missing", text_key: "workbench.project-platform-routes.page-api-not-found" });

@@ -627,7 +627,8 @@ test("S-computer-action-risk C-08 D9: permanent UPS desktop grant auto-approves 
   );
   assert.equal(sendCard.document.kind, "tool-operation");
   assert.equal(sendCard.document.round_allow, undefined, "irreversible Japanese send cannot offer round_allow");
-  assert.match(JSON.stringify(sendCard.document), /IRREVERSIBLE/u);
+  assert.match(JSON.stringify(sendCard.document), /workbench\.assistant-review\.surface\.irreversible-warning/u);
+  assert.doesNotMatch(JSON.stringify(sendCard.document), /IRREVERSIBLE/u);
   assert.deepEqual(executed, ["click:Unread", "key:Tab", "click:Archived"], "reversible actions ran automatically via UPS grant before 送信 paused");
   await f.queue.respond({ review_id: sendCard.review_id, version: sendCard.reference.version, decision: "approve", actor_id: "person" });
 
@@ -638,7 +639,8 @@ test("S-computer-action-risk C-08 D9: permanent UPS desktop grant auto-approves 
   );
   assert.equal(uncertainCard.document.kind, "tool-operation");
   assert.equal(uncertainCard.document.round_allow, undefined);
-  assert.match(JSON.stringify(uncertainCard.document), /IRREVERSIBLE/u);
+  assert.match(JSON.stringify(uncertainCard.document), /workbench\.assistant-review\.surface\.irreversible-warning/u);
+  assert.doesNotMatch(JSON.stringify(uncertainCard.document), /IRREVERSIBLE/u);
   await f.queue.respond({ review_id: uncertainCard.review_id, version: uncertainCard.reference.version, decision: "reject", actor_id: "person" });
 
   await f.finished(run.ref);
@@ -669,7 +671,12 @@ for (const irreversible of [false, true]) test(`APR-13: a desktop node approval 
   const run = await f.adapter.start(f.request);
   const review = await until(async () => f.queue.list(f.owner.project_id, "pending")[0], "desktop selector review did not appear");
   assert.ok(JSON.stringify(review.document).includes(selector)); assert.deepEqual(selected, []);
-  if (irreversible) { assert.match(JSON.stringify(review.document), /IRREVERSIBLE/u); assert.ok(review.document.kind === "tool-operation"); assert.equal(review.document.round_allow, undefined); }
+  if (irreversible) {
+    assert.match(JSON.stringify(review.document), /workbench\.assistant-review\.surface\.irreversible-warning/u);
+    assert.doesNotMatch(JSON.stringify(review.document), /IRREVERSIBLE/u);
+    assert.ok(review.document.kind === "tool-operation");
+    assert.equal(review.document.round_allow, undefined);
+  }
   await f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person" });
   await f.finished(run.ref); assert.deepEqual(selected, [selector]);
 });

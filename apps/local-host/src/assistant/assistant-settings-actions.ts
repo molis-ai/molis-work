@@ -15,7 +15,7 @@ export const assistantSettingActions = defineSettingsActions({
   read: { capability_id: "assistant.preferences.read", 
     title: "读取助理偏好", description: "Let the person inspect their assistant preferences, their effective source and current revision.", permissions: [] },
   write: { capability_id: "assistant.preferences.write", effect: "local_write",
-    title: "修改助理偏好", description: "按本人已查看的版本设置或恢复助理偏好", permissions: [] },
+    title: "修改助理偏好", description: "Set or reset assistant preferences against the revision the person last viewed.", permissions: [] },
 });
 const declaration: SettingsDeclaration = {
   entries: [

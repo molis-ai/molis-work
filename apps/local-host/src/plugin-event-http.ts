@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PluginEventError, type PluginEventRecoveryInput } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isPluginEventError, type PluginEventRecoveryInput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginEventBus } from "@molis-ai/molis-work-plugin-runtime";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 
@@ -43,7 +43,7 @@ export async function handlePluginEventHttp(request: IncomingMessage, response: 
     const resolution = target.recover(input.projectId, input.actorId, body);
     sendLocalWebJson(response, 200, { resolution });
   } catch (error) {
-    if (!(error instanceof PluginEventError)) throw error;
+    if (!isPluginEventError(error)) throw error;
     sendLocalWebRefusal(response, error.code === "plugin.event_recovery_invalid"
       ? new ActionError(error.code, "Invalid event recovery decision", { kind: "invalid", text_key: "common.error.invalid" })
       : new ActionError(error.code, "Event recovery target changed", {

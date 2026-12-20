@@ -76,6 +76,6 @@ export function theirWords(text: string, messages: readonly string[]): string | 
 export function quotedFrom(quote: string, spoken: readonly string[]): boolean {
   const needle = normalized(quote), length = [...needle].length;
   if (length < 2) return false;
-  const substantial = length >= 6 && (quote.normalize("NFKC").toLowerCase().match(/[一-鿿]|[a-z0-9]+/g) ?? []).length >= 3;
+  const substantial = length >= 6 && (quote.normalize("NFKC").toLowerCase().match(/[\u3041-\u3096\u30a1-\u30fa\u30fc\u4e00-\u9fff]|[a-z0-9]+/gu) ?? []).length >= 3;
   return spoken.some(text => { const body = normalized(text); return body === needle || (substantial && body.includes(needle)); });
 }

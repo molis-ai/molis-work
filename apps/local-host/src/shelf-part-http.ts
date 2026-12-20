@@ -127,7 +127,7 @@ export async function handleShelfHttp(request: IncomingMessage, response: Server
       holds: permission => shelf.lifecycle.installation(pluginId)?.holds(permission) === true,
       // Shelf refuses in its own words: the reader is its running activation, never what the answer says (`withPluginRefusalWords`).
       words: () => { const source = shelf.lifecycle.activeInstance?.(pluginId)?.source?.(); return source ? pluginTextReader(source.activation) : null; } },
-    pluginId, request, response, url, LOCAL_PERSON_ACTOR_ID, {}, {
+    request, response, url, LOCAL_PERSON_ACTOR_ID, {}, {
       platformWords: true,
       execution: routed?.control ?? plain,
       stop,

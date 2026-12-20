@@ -76,7 +76,7 @@ export class PersonalAuth {
         owner.record=value;
       },
     }});
-    owner.authentication=createAccountAuthentication(this.config,owner.manager,this.http);
+    owner.authentication=createAccountAuthentication(this.config,owner.manager,this.http,{now:this.now});
     return owner;
   }
   private retire(owner:SessionOwner):void{

@@ -168,7 +168,7 @@ test("the catalog's failures are ActionErrors with a code and the kind each answ
   await assert.rejects(catalog.createProject({ display_name: "  ", actor_id: "user" }), (error: unknown) => { expect(error, "catalog.invalid_name", 400); return (error as ActionError).code === "catalog.invalid_name"; });
   expect(capture(() => catalog.addProjectPlugin({ project_id: "no-such-project", plugin_id: builtinPluginUuid("goals"), actor_id: "user" })), "catalog.project_not_found", 404);
   const project = await catalog.createProject({ display_name: "目录项目", actor_id: "user" });
-  expect(capture(() => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "no-such-plugin", actor_id: "user" })), "catalog.plugin_not_found", 400);
+  expect(capture(() => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "no-such-plugin", actor_id: "user" })), "catalog.plugin_not_found", 404);
   // The codes of the runtime-context entries the catalog serves are its callers' mistakes: 400, as the class answered them.
   expect(capture(() => catalog.bindRuntimeContext({ context: { runtime_id: "codex", stable_work_context_id: "entry-1", host_declares_stable: true }, project_id: project.project_id, actor_id: "runtime", binding_scope: "workspace_default" })),
     "work.context.workspace_required", 400);
@@ -240,7 +240,9 @@ for (const leavesRow of [false, true]) {
     assert.equal(reply.result.isError, true);
     const line = JSON.parse(reply.result.content[0]!.text) as Record<string, unknown>;
     const { call_id: id, ...fields } = line;
-    assert.deepEqual(fields, { error: "目录读取器版本过旧", code: "storage.schema_version_mismatch", details: ordinary }, "ordinary details survive, and the error owns its code");
+    // A failure that names no words reads as its code's shared sentence (decision 97, S3-5-P1-05): the raise site's own message never reaches the client.
+    assert.deepEqual(fields, { error: pageText("zh")("common.error.storage-unavailable"), code: "storage.schema_version_mismatch", details: ordinary },
+      "ordinary details survive, and the error owns its code");
     if (leavesRow) {
       assert.equal(typeof id, "string");
       assert.notEqual(id, forgedId);
@@ -274,7 +276,7 @@ test("the plugin routes of the settings tell a missing project from every other 
   const missing = await call("POST", "/api/settings/projects/no-such-project/plugins", { plugin_id: builtinPluginUuid("goals"), expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
   assert.deepEqual([missing.status, missing.body.code], [404, "catalog.project_not_found"]);
   const unknown = await call("POST", `/api/settings/projects/${project.project_id}/plugins`, { plugin_id: testPluginUuid("no-such-plugin"), expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
-  assert.deepEqual([unknown.status, unknown.body.code], [400, "catalog.plugin_not_found"]);
+  assert.deepEqual([unknown.status, unknown.body.code], [404, "catalog.plugin_not_found"]);
   const removed = await call("DELETE", "/api/settings/projects/no-such-project/plugins", { plugin_id: builtinPluginUuid("goals"), expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
   assert.deepEqual([removed.status, removed.body.code], [404, "catalog.project_not_found"]);
   // IUI-02: pre-runWithLocale 404 (inner platform-part route) responds in the request's resolved locale (en/ja), never leaking Chinese.

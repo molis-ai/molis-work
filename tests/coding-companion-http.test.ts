@@ -74,7 +74,7 @@ test("Standalone companion HTTP routes admit only enabled surfaces", async () =>
       { change: "set_default", input: { workspace_id: files.workspace, expected_revision: (await readProjectDirectories(directories, project.id)).revision } }, authorized);
     assert.equal((await setDefault(files, false)).status, 403);
     const elsewhere = await setDefault(other);
-    assert.deepEqual([elsewhere.status, elsewhere.body.code], [400, "catalog.context.workspace_membership_not_found"], JSON.stringify(elsewhere.body));
+    assert.deepEqual([elsewhere.status, elsewhere.body.code], [404, "catalog.context.workspace_membership_not_found"], JSON.stringify(elsewhere.body));
     assert.equal((await readProjectDirectories(directories, other.id)).directories.some(item => item.workspace_id === files.workspace), false);
     // Diff reads the versions fixed through the platform's materials service, as the reader's 固定快照 menu fixes them
     // (materials-ui-contract §2).

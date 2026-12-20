@@ -753,6 +753,14 @@ test("Host error edge localizes account.*, technical leaks, and opposite-languag
       }
     }
 
+    // RB-P1-05: a delivery that may already have taken effect says to check the result, never "try again in a moment".
+    for (const locale of ["zh", "en", "ja"] as const) {
+      const answer = await server.post(`/leak-fetch?locale=${locale}`, "{}");
+      assert.equal(answer.body.code, "actions.delivery_unknown");
+      assert.equal(answer.body.error, pageText(locale)("common.error.outcome-unknown"), locale);
+      assert.notEqual(answer.body.error, pageText(locale)("common.error.upstream"), locale);
+    }
+
     // 104-2 (decision 97): a body that names no words reads as its code's sentence in every language, even one written in the
     // reader's language: what a raise site wrote is for developers, never shown.
     for (const locale of ["zh", "en", "ja"] as const) {

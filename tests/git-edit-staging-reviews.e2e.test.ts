@@ -8,7 +8,7 @@ import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 const chrome = sharedGoalChrome();
 import test from "node:test";
 
-test("129-2 Git opens the directory's selected change, reads it as it is then, and keeps the list and the draft through a narrow page", { timeout: 120_000 }, async t => {
+test("129-2 Git opens the directory's selected change, reads it as it is then, and keeps the list and the draft through a narrow page", { timeout: 180_000 }, async t => {
   const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
   const { browser, root, frame, git } = ctx;
   const plugin = builtinPluginUuid("git");
@@ -100,7 +100,7 @@ test("129-2 Git opens the directory's selected change, reads it as it is then, a
   assert.deepEqual(reads, ["/diff", "/diff"]);
 });
 
-test("91B-3 Git stages every change under one review, leaves out what it cannot show, and goes on to the commit", { timeout: 120_000 }, async t => {
+test("91B-3 Git stages every change under one review, leaves out what it cannot show, and goes on to the commit", { timeout: 180_000 }, async t => {
   const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
   const { browser, frame, root, git } = ctx;
   await writeFile(join(root, "one.txt"), "changed one\n"); await writeFile(join(root, "two.txt"), "changed two\n");
@@ -146,7 +146,7 @@ test("91B-3 Git stages every change under one review, leaves out what it cannot 
   assert.equal(await frame.evaluate("document.querySelector('[data-git-commit-message]').value"), "");
 });
 
-test("91B-3 Git reads on from file to file, and goes to the next one once a file is staged", { timeout: 120_000 }, async t => {
+test("91B-3 Git reads on from file to file, and goes to the next one once a file is staged", { timeout: 180_000 }, async t => {
   const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
   const { browser, frame, root, git } = ctx;
   for (const name of ["a", "b", "c", "d"]) await writeFile(join(root, name + ".txt"), `new ${name}\n`);

@@ -43,8 +43,8 @@ async function fixture(t: test.TestContext) {
 test("a built-in plugin writes only the types its Manifest declares, each to the store it declares it for", async t => {
   const { store, library, home } = await fixture(t);
   // Without a supervisor bound to this project, even a built-in plugin is refused identically to an external plugin.
-  assert.throws(() => library.processItems.commands.registerVersion(write("changeset-unsupervised", "coding.changeset.v1", coding, "变更集")), { code: "artifacts.artifact.type_undeclared", kind: "invalid", text_key: "common.error.invalid",
-      details: { artifact_type_id: "coding.changeset.v1", producer_plugin_id: coding.plugin_id } });
+  assert.throws(() => library.processItems.commands.registerVersion(write("changeset-unsupervised", "workspace.run-changeset.v1", coding, "变更集")), { code: "artifacts.artifact.type_undeclared", kind: "invalid", text_key: "common.error.invalid",
+      details: { artifact_type_id: "workspace.run-changeset.v1", producer_plugin_id: coding.plugin_id } });
   const codingManifest = createCodingPlugin().manifest;
   const unbind = bindProjectArtifacts(store.db, {
     alive: () => true,
@@ -55,10 +55,10 @@ test("a built-in plugin writes only the types its Manifest declares, each to the
   // Pages declares documents as 成果 and nothing else.
   await assert.rejects(keepLibraryVersion(home, library.artifacts, kept(write("pages-stray", "io.molis.work.pages.outline", pages, "未声明"))), { code: "artifacts.artifact.type_undeclared" });
   // Coding's change set is a process item; its report is a 成果. Neither goes to the other store.
-  await assert.rejects(keepLibraryVersion(home, library.artifacts, kept(write("changeset-in-library", "coding.changeset.v1", coding, "变更集"))), { code: "artifacts.artifact.type_undeclared" });
+  await assert.rejects(keepLibraryVersion(home, library.artifacts, kept(write("changeset-in-library", "workspace.run-changeset.v1", coding, "变更集"))), { code: "artifacts.artifact.type_undeclared" });
   assert.throws(() => library.processItems.commands.registerVersion(write("report-as-process", "coding.report.v1", coding, "报告")), { code: "artifacts.artifact.type_undeclared" });
   assert.equal(library.artifacts.query.listArtifacts(DEMO_PROJECT_ID).filter(item => ["pages-stray", "changeset-in-library"].includes(item.artifact_id)).length, 0);
-  assert.equal(library.processItems.commands.registerVersion(write("changeset-ok", "coding.changeset.v1", coding, "变更集")).replayed, false);
+  assert.equal(library.processItems.commands.registerVersion(write("changeset-ok", "workspace.run-changeset.v1", coding, "变更集")).replayed, false);
   // A plugin not installed in this project's supervisor is refused.
   const installed = { plugin_id: "9c02db83-9fd2-4388-bb7c-330a04f47e14", plugin_version: "1.0.0", binding_signature: "installed-binding" };
   await assert.rejects(keepLibraryVersion(home, library.artifacts, kept(write("installed-1", "com.example.note", installed, "安装的插件"))), { code: "artifacts.artifact.type_undeclared" });
@@ -82,7 +82,7 @@ test("process items never reach the 成果库, the side panel's files or the sys
         knownPluginIds: () => [codingManifest.plugin_uuid],
       });
       try {
-        runtime.processItems.commands.registerVersion(at(write("coding-changeset:s:r", "coding.changeset.v1", coding, "过程项甲乙丙")));
+        runtime.processItems.commands.registerVersion(at(write("coding-changeset:s:r", "workspace.run-changeset.v1", coding, "过程项甲乙丙")));
         // A 成果 with a title of the same shape is the positive control: every list below does show 成果.
         await keepLibraryVersion(home, runtime.artifacts, { ...kept(at(write("coding-report:s:r", "coding.report.v1", coding, "成果甲乙丙"))),
           payload: { title: "成果甲乙丙", body: "成果甲乙丙", summary: "成果甲乙丙" } });

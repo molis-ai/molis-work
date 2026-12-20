@@ -79,5 +79,5 @@ export { createFeedPlugin } from "./plugin.js";
 export { createFeedWriter, type FeedWriter } from "./runtime-writes.js";
 export type { FeedHydrate } from "./item-hydration.js";
 
-export { createFeedRunsHandlers, decideMissedPull, feedRunsActions, feedRunsOverview, missedPullRunId } from "./missed-pulls.js";
+export { createFeedRunsHandlers, feedRunsActions, feedRunsOverview, missedPullRunId } from "./missed-pulls.js";
 export * from "./scene-options.js";

@@ -235,7 +235,7 @@ function requestRefusalLocale(request: IncomingMessage): string {
 
 /**
  * What every request of the web host meets before any route (S-02, S-21). The answer is marked as one that no other origin's frame may show
- * (clickjacking: the pages hold the control token, and the plugin Studio's pages set no CSP of their own, so the rule is made once, here);
+ * (clickjacking: the pages carry the browser page session, while the control token never enters any page, see S-web-sessions, and the plugin Studio's pages set no CSP of their own, so the rule is made once, here);
  * and a request not addressed to this machine by a loopback name is refused with 403 (DNS rebinding). Returns true when it has answered.
  */
 export function refuseForeignRequest(request: IncomingMessage, response: ServerResponse): boolean {

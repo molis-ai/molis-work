@@ -371,9 +371,9 @@ function insertFeedItem(project: { database_path: string; project_id: string }, 
     const feedDb = feedDatabaseOf(store.db, project.project_id);
     feedDb.prepare(`
       INSERT OR IGNORE INTO feed_sources (
-        source_id, kind, name, description, status, enabled, item_count,
+        source_id, kind, name, description, status, enabled,
         origin, last_sync_at, last_outcome, last_error_code, imported_at, updated_at
-      ) VALUES ('source-inbox-plugin', 'rss', '测试 RSS', '测试来源', 'active', 1, 1,
+      ) VALUES ('source-inbox-plugin', 'rss', '测试 RSS', '测试来源', 'active', 1,
         'molis_work', ?1, 'completed', NULL, ?1, ?1)
     `).run(now);
     feedDb.prepare(`

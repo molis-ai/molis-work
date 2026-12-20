@@ -4,7 +4,7 @@
 
 ## macOS Desktop 安装包
 
-安装实现已迁至 Local Host；从源码安装前需运行整体 `pnpm build`：workspace 包按构建记录增量重建，根入口与安装指纹重新生成；需要强制整体重建时用 `pnpm build:clean`。旧构建会被拒绝，已有安装不受这次拒绝影响。当前分发验收、实际 App 升级/恢复和独立 npm 消费证据集中在 [DV4 验收报告](../specs/molis-work-architecture-reorganization/dv4-validation.md)。本机内部包验证不代表 Apple 公证、Intel 实机或公开发布资格。
+安装实现已迁至 Local Host；从源码安装前需运行整体 `pnpm build`：workspace 包按构建记录增量重建，根入口与安装指纹重新生成；需要强制整体重建时用 `pnpm build:clean`。旧构建会被拒绝，已有安装不受这次拒绝影响。当前分发验收、实际 App 升级/恢复和独立 npm 消费证据集中在 [DV4 验收报告](../specs/archive/molis-work-architecture-reorganization/dv4-validation.md)。本机内部包验证不代表 Apple 公证、Intel 实机或公开发布资格。
 
 产品目前处于**开发前阶段（2026-11-26 定）**：产品与内置插件版本为 0.1.0，所有持久化库与带版本文件固定为干净 v1 基线，无旧 Home 迁移或历史兼容；本机旧开发 Home 可随时删除并干净重建。原 v0.3.0 候选只作历史记录，已发布的 GoalBoard v0.2.0 只有源码。当前试用走下面的仓库构建路径；发布范围与缺口见 [0.1.0 候选记录](releases/v0.1.0.md)。公开安装包发布后，再从 [GitHub Releases](https://github.com/molis-ai/molis-work/releases) 按实际附件下载 `macos-arm64`（Apple Silicon）或 `macos-x64`（Intel）DMG，把 Molis Work 拖入 Applications 后启动。App 内含匹配架构的 Node、Molis Work Core 和生产依赖；首次打开才调用同一套 `molis-work install` 服务写入 `~/.molis-work`，随后启动本地 Web。它不会在首次启动时创建项目、接入 Runtime、创建 demo 或修改用户项目。
 
@@ -148,4 +148,4 @@ Molis Work 不往 Runtime 里装推进 Goal 的 Skill（第 44 批删除了 `goa
 
 项目创建和当前 Session 关联是独立操作：Runtime 经 MCP 的 `molis_work_v1_context_list_projects`、`molis_work_v1_context_bind` 或 `molis_work_v1_context_create_and_bind` 操作，并且只在用户明确选择后写入 Molis Work 自己的数据目录。Web 可创建、改名和打开项目，也可管理已经确认过的 Session 与 workspace 关联；网页中的项目选择本身不会改变 Runtime 连接，新 Session 仍要先确认项目。
 
-Web 只监听 loopback 地址。控制令牌保存在 Molis Work home 的 `config/web-control-token`，并写入本机页面；所有 Web API 写请求还必须通过同源 Origin、控制令牌和一次性操作键校验。非本机 Host、第三方页面盲发、缺少凭据或重复请求都会在进入项目 catalog、Runtime 配置服务或各插件动作前被拒绝。这个浏览器门禁不替代各领域流程原有的用户确认和幂等规则。
+Web 只监听 loopback 地址。控制令牌保存在 Molis Work home 的 `config/web-control-token`，仅供本机 CLI／服务调用，**永不写入页面**；浏览器页面改用 HttpOnly 会话 Cookie 与 `x-molis-work-page-session` 请求头（见 [S-web-sessions](system/security-invariants/S-web-sessions.md)）。所有 Web API 写请求还必须通过同源 Origin、会话校验（或本机调用的控制令牌）和一次性操作键校验。非本机 Host、第三方页面盲发、缺少凭据或重复请求都会在进入项目 catalog、Runtime 配置服务或各插件动作前被拒绝。这个浏览器门禁不替代各领域流程原有的用户确认和幂等规则。

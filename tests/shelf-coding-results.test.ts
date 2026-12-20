@@ -69,7 +69,7 @@ test("W5-01-CODING-09 Audit #10 Coding declares the artifact-document role and S
 
 test("P-07 Shelf names no plugin's types: Coding marks the report and the change set copy_out, and not its plan", () => {
   assert.deepEqual({ artifacts: shelfManifest.artifacts.consumes, process_items: shelfManifest.process_items }, { artifacts: [], process_items: undefined });
-  assert.deepEqual([...CONSUMED].sort(), ["coding.changeset.v1", "coding.report.v1"]);
+  assert.deepEqual([...CONSUMED].sort(), ["coding.report.v1", "workspace.run-changeset.v1"]);
 });
 
 test("SCC-03 W5-01-CODING-10 Shelf uses the platform's consumable list for the caller's project, and skips candidates whose producer declares no way to read them", async () => {

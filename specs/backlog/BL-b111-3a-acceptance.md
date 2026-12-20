@@ -1,6 +1,8 @@
 # BL-b111-3a-acceptance
 
-| 编号 | 待办 | 来源 | 类型 | 现状 | 前置 | 优先级 | 负责人 |
+分组：1. 待你验收
+
+| 编号 | 事项 | 来源 | 类型 | 为什么还没做 | 依赖 | 优先级 | 负责人 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | BL-b111-3a-acceptance | 试用个人空间、发布与引用、随手记、市场分组和存储占用 | [第 111 批](../post-anticorruption-roadmap/reference/batches/111.md#batch-111-item-3a)、[决定 105](../post-anticorruption-roadmap/reference/decisions.md#decision-105) | 待你验收 | 工程门禁、独立评审和隔离 Home 的真实走查已过。手感、文案和桌面应用里的表现待本人看 | #3343、#3345 合入后的构建 | 中 | 一骏 |
 

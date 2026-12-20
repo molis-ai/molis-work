@@ -4,7 +4,7 @@
 
 <a id="rel-3"></a>
 
-**交付进度**　交付 PR 合入前，按[收尾规则](../batch-runbook.md#delivery-status)只更新[交付状态表](../delivery-status.json)中本项的一行。三个视图自动同步。
+**交付进度**　交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块（规则见[收尾规则](../batch-runbook.md#delivery-status)），不手改[交付状态表](../delivery-status.json)，合入 `main` 后自动同步三个视图。
 
 ## 给人讲清楚
 
@@ -19,7 +19,7 @@
 - **需求来源**：[C 端就绪 C-5A][CEND]、[`BL-812`][BL812]
 - **前置／待决**：开工由用户定；**`REL-3-A`** 仅等 `05`、`25`（已合入）与 **[`113-6`](113.md#batch-113-item-6)（[决定 84](../decisions.md#decision-84) M-10：`BLIND-01` 桌面落盘轮转 `desktop-host.log`）**即可尽早启动（不等 [`111`](111.md)，诊断包按现有分区目录与原生清单读出，随 `111`/`112-1` 合入自然覆盖最新分区与 `molis-material`）；`REL-3-B` 等 `W0-A`（`DiagnosticLogger` 薄契约）与 `REL-3-A`，吞错扫改延至 Boy Scout／post-`76` 安静窗口。发布符号归档位置从 [26-9](26.md#batch-26-item-9) 发行配置读取。**2026-11-25 用户已拍板结清 `BL-812` 日志端口位置与形状**（放 `packages/contracts/src/platform/` 可选默认 no-op 窄口，独立拆入 `REL-3-B`）。按[决定 66](../decisions.md#decision-66)、[决定 84](../decisions.md#decision-84)与 `REL-2`，仅覆盖 `arm64` 原生组件（`molis-material`、`120-2` Swift 语音 helper、`Computer Helper.app`、Node、`node-pty`）、纯平台 `system.shelf`／`horizontal/plugin-studio` 及分区健康摘要，不含已删 `jelly-whisper`、旧 Alchemist、`better-sqlite3` 与 `x64`。
 - **可并行项**：[REL-2](rel-2.md)（`REL-2-PREP`/`REL-2-FINAL`）、[`REL-4-B`](rel-4.md#rel-4-item-2)——叶子文件 `apps/local-host/src/host-log.ts`、`apps/desktop/adapters/tauri/src/host_log.rs` 与诊断包 UI 可并行开发；若涉及 `apps/desktop/adapters/tauri/src/main.rs` 或 `apps/desktop/src-tauri/{Cargo.toml,tauri.conf.json,runtime-capabilities/default.json}` 公共接线，统一按[发行批总则](../release-batch.md#release-batch)的唯一桌面主线顺序排队防撞
-- **UI 要求**：复用 [runtime-and-recovery](../../../../docs/design/runtime-and-recovery/README.md) 已定样，在本地保存诊断包前展示包含文件与脱敏字段透明预览清单（覆盖 `zh`/`en`/`ja` 中英日三语，零二元语言分支）
+- **UI 要求**：复用 [runtime-and-recovery](../../../../docs/design/archive/runtime-and-recovery/README.md)（决定 70 豁免：原型仅作界面参考，不含已废 SemVer 与重型副本演练） 已定样，在本地保存诊断包前展示包含文件与脱敏字段透明预览清单（覆盖 `zh`/`en`/`ja` 中英日三语，零二元语言分支）
 - **粒度**（2026-11-25 拍板 ＋ [决定 86](../decisions.md#decision-86)）：~20 行 `DiagnosticLogger` 薄契约已前移入 **`W0-A`**；**`REL-3-A`**（Mode L，`113-6` 后可提前启动）单独 1 个小 PR；**`REL-3-B`** 延至 Boy Scout／post-`76` 安静窗口按子系统小 PR 补记，绝不在活跃开发期跨 20 个核心包扫 `catch`。
 - **Decision 86 预评估摘要**（[决定 86](../decisions.md#decision-86)）：`DiagnosticLogger` 薄契约归 **`W0-A`**（`<200L` Wave-0 契约）；切片为 **`REL-3-A`**（Mode L / T0→T1 + `native-checks.mjs rust`，`113-6` 后可提前启动，独占 `host-log.ts`/`host_log.rs`/诊断 UI，与 `REL-2`/`REL-4-B`/`REL-4-D` 零文件撞车）→ **`REL-3-B`**（Mode S / Boy Scout 或 post-`76` 安静窗口按子系统小 PR 补高价值 `catch`）。**开工前仍须基于当时 `origin/main` 实查执行 Step-0 批前拆解与模式评估。**
 
@@ -53,7 +53,7 @@
 本 PR 交付：
 1. `REL-3-A` 本机脱敏日志轮转、崩溃恢复、温和闪退本地反馈条与诊断包导出（#rel-3-item-1）：复用现有凭据保护与 Prologue 脱敏出口并统一承接 113-6 BLIND-01 已落盘轮转的 ~/.molis-work/logs/desktop-host.log（已替代旧 Stdio::null()，决定 84 已显式标为前置），实现结构化日志落盘与大小／天数轮转（必须带密钥、令牌、隐私裸路径与用户内容原文零出现拒绝测试）；补齐 Node 与 Rust（过 native-checks.mjs rust）崩溃捕获与重启衔接、按决定 70（D-58 ⑤）落地意外闪退重启后的温和一键脱敏本地反馈条（查看脱敏摘要／导出本地反馈／忽略，零强制遥测、纯本机零外发，为 SRV-8-C 留可选上报接缝）、arm64 发布符号（含 molis-material、120-2 Swift 语音 helper、Computer Helper.app，不含已删 jelly-whisper 与 x64）及覆盖 system.shelf／plugin-studio／listPartitions() 的纯本机诊断包导出（保存前展示包含文件与脱敏字段预览，zh/en/ja 三语，全程零联网外送）。
 
-交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
+交付进度只登记一次。交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块（规则见 batch-runbook.md#delivery-status），不手改 specs/post-anticorruption-roadmap/reference/delivery-status.json，合入 main 后自动结算并区分 partial 与 done。只读或已移交的项不填。
 ```
 
 ### `REL-3-B`（Boy Scout / post-`76` 安静窗口按子系统小 PR：消费 `W0-A` `DiagnosticLogger` 窄口补记关键静默 `catch`）
@@ -66,7 +66,7 @@
 本项交付：
 1. `REL-3-B` BL-812 收口（#rel-3-item-2）：直接消费已在 W0-A 冻结的 packages/contracts/src/platform/diagnostic-logger.ts 可选默认 no-op DiagnosticLogger 窄口（若尚未合入则先合极薄契约小 PR，只收错误码、模块名与脱敏结构化元数据，严禁传入用户正文或密钥），由宿主注入 REL-3-A 脱敏日志器；按子系统小 PR 仅针对真正影响线上排障的高价值静默 catch／Promise.catch 补记诊断，严禁无差别机械扫改全仓或改变业务返回与取消语义。
 
-交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
+交付进度只登记一次。交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块（规则见 batch-runbook.md#delivery-status），不手改 specs/post-anticorruption-roadmap/reference/delivery-status.json，合入 main 后自动结算并区分 partial 与 done。只读或已移交的项不填。
 ```
 
 [ASC]: ../../../assistant-service-connections/spec.md

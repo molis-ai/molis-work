@@ -30,7 +30,7 @@
   - 彻底移除 Host 中 Goals/Todo 插件名特判；补齐未启用插件分区被动检查边界；新增 `ProjectDeletionService.finalizeExpiredPersonalProject`（核验云端 `server_purged_at`、全部子 owner 未结算队列、活动任务与终端后才执行本机最终删除）；新增本地→个人多选项目结构复制预览、隐藏暂存、原子发布与幂等重试链路（`/api/sync/copy/{projects,preview,execute}`）。[项目结构复制](../../apps/local-host/src/personal-project-copy.ts) · [项目删除服务](../../apps/local-host/src/project-deletion-service.ts)
 - **工作台 UI 与资源体积（`OPT-18`）**：
   - 同步设置按「平台与项目 / 插件内容」分组展示，状态栏与常驻指示器均展示实时附件字节进度，新增「从本地复制项目结构」多选预览与二次确认，明确文档、附件和其他插件内容保留在本地原项目，完善 Markdown 行级差异与图片缩略图对比，所有文案 100% 走中英双语词表。
-  - 通过复用已有本地翻译别名清理冗余 `globalThis.t.text` 展开，`/assets/molis-work-workbench.js` 较 merge-base 净缩减 651 字节（`1,350,265 → 1,349,614`）。[同步设置](../../apps/workbench/src/settings-sync.ts) · [版本对比](../../apps/workbench/src/settings-sync-comparison.ts) · [常驻指示器](../../apps/workbench/src/sync-indicator.ts)
+  - 通过复用已有本地翻译别名清理冗余 `globalThis.t.text` 展开，`/assets/molis-work-workbench.js` 较 merge-base 净缩减 651 字节（`1,350,265 → 1,349,614`）。[同步设置](../../apps/workbench/src/settings-sync.ts) · 版本对比（原路径 `../../apps/workbench/src/settings-sync-comparison.ts`，已移除或迁移） · [常驻指示器](../../apps/workbench/src/sync-indicator.ts)
 
 ## 3. 逐项验收总览
 

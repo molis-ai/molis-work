@@ -24,10 +24,10 @@ export const OBSERVATION_OUTCOMES = ["succeeded", "failed", "refused", "cancelle
 export const OBSERVATION_ENTRIES = ["workbench", "desktop", "assistant", "mcp", "cli", "workflow", "schedule", "plugin", "agent", "background", "host"] as const;
 
 /**
- * Where the records may be used (design §6, OCL-11). `lookback` is always on for the person; `upload` is not offered in this version.
+ * Where the records may be used (design §6, OCL-11). `lookback` is always on for the person.
  * `statistics` is the person's own usage and cost view (75-A): its own consent, off until they turn it on, and never implied by another use.
  */
-export const OBSERVATION_USES = ["lookback", "assistant", "evaluation", "export", "upload", "statistics"] as const;
+export const OBSERVATION_USES = ["lookback", "assistant", "evaluation", "export", "statistics"] as const;
 
 /** The five user-facing record kinds (design §8), each bound to one `--mark-*` tone. */
 export const OBSERVATION_RECORD_KINDS = ["user", "ai", "content", "flow", "present"] as const;

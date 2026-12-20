@@ -1,10 +1,10 @@
 # 对话与执行流式体验（Coding 插件 + 个人助理）
 
-**91-3 与 91-4 联合方案（待实施）**　先看两端完整对话，按 [91-2T](#conversation-board) 共用一张按对话更新的任务板和一套交互，再在两端各验 [CUI-20～23](#conversation-board-checks)。界面、AI 回复和过程播报一起验。
+**91-3 与 91-4 联合方案（已合入 `main`，待本人验收）**　先看两端完整对话，按 [91-2T](#conversation-board) 共用一张按对话更新的任务板和一套交互，再在两端各验 [CUI-20～23](#conversation-board-checks)。界面、AI 回复和过程播报一起验。
 
-**91-3 需求补充（2026-12-14，待实施）**　个人助理的[对话信息信噪比与输入交互](#assistant-signal)随本项交付。既看 AI 实际说了什么，也看人能否读到重点、继续输入和纠正。新增[验收 CUI-14～19](#assistant-signal-checks)。
+**91-3 需求补充（2026-12-14，已随 `#3348` 合入 `main`，待本人验收）**　个人助理的[对话信息信噪比与输入交互](#assistant-signal)随本项交付。既看 AI 实际说了什么，也看人能否读到重点、继续输入和纠正。新增[验收 CUI-14～19](#assistant-signal-checks)。
 
-状态：需求已整理，待实施（2026-11-18；需求维护：Antigravity，实现：第 91 批主会话）。已与[全产品界面、空间布局与行为反馈深度打磨](../product-experience-polish/spec.md)合并统筹，排期为路线书[第 91 批（第一段 91A）](../post-anticorruption-roadmap/reference/batches/91.md)（紧邻续批为[第 91B 批](../post-anticorruption-roadmap/reference/batches/91b.md)，[决定 55](../post-anticorruption-roadmap/reference/decisions.md#decision-55)）。
+状态：`91-2T`、`91-3`、`91-4` 已合入 `main`，本人验收与已知尾项见 `pnpm roadmap:status 91-3 91-4` 及关联待办（2026-12-19 更新；立项 2026-11-18；需求维护：Antigravity，实现：第 91 批主会话）。已与[全产品界面、空间布局与行为反馈深度打磨](../product-experience-polish/spec.md)合并统筹，排期为路线书[第 91 批（第一段 91A）](../post-anticorruption-roadmap/reference/batches/91.md)（紧邻续批为[第 91B 批](../post-anticorruption-roadmap/reference/batches/91b.md)，[决定 55](../post-anticorruption-roadmap/reference/decisions.md#decision-55)）。
 
 > [!NOTE]
 > **2026-12-01 与第 113 批任务板重构及[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70)／[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78) 校准**：① 上游 Prologue 唯一换包已提前由 `113-7` 完成（且 `D-32` 已删除窗口 `A4` 熔断器），`91-2` 零重复换包；② 113 已删除「每事项主对话（`AssistantWork.main`）」特例（总规范 §5.9 第 31～32 条：对话仅 `active | archived | deleted` 三态，所有对话平等运行）；③ [113](../taskboard-refactor/spec.md) 统一每个对话的任务板。Coding 仍在生成 `taskboard_plans` 视图，已确认的计划与执行中的任务要分别处理。
@@ -91,8 +91,8 @@
 ## 4. 现状根因诊断（代码核实）
 
 1. **传输、流式合同与运行时热路径**：
-   - 个人助理的 [assistant-follow.ts](../../apps/workbench/src/scripts/client/assistant-follow.ts) 已通过共享 `/api/events` 得知变化，按 `120ms` 合并后重取工作视图。[工作视图](../../apps/local-host/src/assistant/assistant-work-reads.ts)里有活动、步骤和委派。正文增长时要减少整份重取，跨轮任务变化则要按对话追踪。两种更新不能互相替代。
-   - Coding `plugins/native/coding/src/routes-timeline.ts` 与 `rich-html.ts` 每次轮询对流式增长正文从头做 Micromark 解析（`O(N²)`），同时下发冗余的 `text` 与 `html`，且 `coding.live` 快照不含实时 `subagents` 与对话任务板格进度（[现有视图](../../plugins/native/coding/src/taskboard.ts)从固定计划和 `run.step_board` 组装 `taskboard_plans`，[任务树](../../plugins/native/coding/src/browser/taskboard-tree.ts)仅靠计划与子运行无法覆盖自主创建的任务）；同时 `packages/contracts/src/platform/plugin-manifest.ts` 与 `apps/local-host/src/plugin-route-stream.ts` 原仅允许 `POST` + `ndjson`（限 10,000 行／1 MiB 且只透传 `{ stage, progress, text_delta }`），插件若高频轮询 `agent.runs.wait@1` 还会消耗每分钟动作调用配额。
+   - 个人助理的 assistant-follow.ts（原路径 `../../apps/workbench/src/scripts/client/assistant-follow.ts`，已移除或迁移） 已通过共享 `/api/events` 得知变化，按 `120ms` 合并后重取工作视图。[工作视图](../../apps/local-host/src/assistant/assistant-work-reads.ts)里有活动、步骤和委派。正文增长时要减少整份重取，跨轮任务变化则要按对话追踪。两种更新不能互相替代。
+   - Coding `plugins/native/coding/src/routes-timeline.ts` 与 `rich-html.ts` 每次轮询对流式增长正文从头做 Micromark 解析（`O(N²)`），同时下发冗余的 `text` 与 `html`，且 `coding.live` 快照不含实时 `subagents` 与对话任务板格进度（现有视图（原路径 `../../plugins/native/coding/src/taskboard.ts`，已移除或迁移）从固定计划和 `run.step_board` 组装 `taskboard_plans`，任务树（原路径 `../../plugins/native/coding/src/browser/taskboard-tree.ts`，已移除或迁移）仅靠计划与子运行无法覆盖自主创建的任务）；同时 `packages/contracts/src/platform/plugin-manifest.ts` 与 `apps/local-host/src/plugin-route-stream.ts` 原仅允许 `POST` + `ndjson`（限 10,000 行／1 MiB 且只透传 `{ stage, progress, text_delta }`），插件若高频轮询 `agent.runs.wait@1` 还会消耗每分钟动作调用配额。
    - `horizontal/agent-host/src/adapters/prologue-run-store.ts` 在每个 `text-delta` 执行至少 2 次整棵运行视图 `structuredClone`；`prologue-stream.ts` 未映射 `subagent-started`／`subagent-ended`。
    - 上游 `molis-prologue` 的 `packages/sdk/src/session/core/run.ts` 在分发 `text-delta`／`reasoning-delta` 前同步等待 `run-journal.ts` 全量序列化整本事件账、AES-256-GCM 加密与主线程 `fsyncSync`；模型流解析器（`packages/sdk/src/model/plugin/anthropic-compatible.ts`、`openai-compatible.ts`）将工具参数缓冲至块结束（OpenAI 兼容单工具甚至拖至 `[DONE]`）才发出，大文件写入工具生成期出现 5～25 秒静默空窗；前台长命令无增量尾行输出。
 2. **流式动画与状态切换断裂**：
@@ -218,7 +218,7 @@
 **谁负责减少重复**
 
 - [助理的回复规则](../../apps/local-host/prompts/assistant-base.md)和[交办规则](../../apps/local-host/prompts/assistant-work.md)已要求结论在前、交办有去处。用当前要求、已说过的进展、工具回执及真实交付物约束本轮表达。默认省去复述题目、空泛预告、逐步自述和重复收尾。已有待办或问题卡时，正文只补充卡上缺少的判断依据。保留已登记的英文提示词机制和用户对提示词的改写，不为精简再调用一次模型，也不设统一字数上限。
-- 当前[过程摘要](../../apps/workbench/src/scripts/client/assistant-process.ts)遇到仍在运行的步骤就先返回，收起时可能看不到同组已失败的步骤。91-3 按实际任务分组，在同一摘要内同步更新进展和异常。同一事件重连后只出现一次，真实重试各留记录。按[决定 98](../post-anticorruption-roadmap/reference/decisions.md#decision-98)在过程中用一行说明实际使用的技能，明细保留每次调用。展开可核对对象、动作、结果及原因。正文中的必要解释、用户原话和已生成的回复完整保留，禁止按关键词或正则删句、合并正文或推测成败。
+- 当前过程摘要（原路径 `../../apps/workbench/src/scripts/client/assistant-process.ts`，已移除或迁移）遇到仍在运行的步骤就先返回，收起时可能看不到同组已失败的步骤。91-3 按实际任务分组，在同一摘要内同步更新进展和异常。同一事件重连后只出现一次，真实重试各留记录。按[决定 98](../post-anticorruption-roadmap/reference/decisions.md#decision-98)在过程中用一行说明实际使用的技能，明细保留每次调用。展开可核对对象、动作、结果及原因。正文中的必要解释、用户原话和已生成的回复完整保留，禁止按关键词或正则删句、合并正文或推测成败。
 - 沿用[信息主次](../visual-ui-experience/spec.md#assistant-information)和 VUX-26 的阅读位置规则。上翻、选字、展开或查来源时，新进展不抢焦点。回到最新后继续跟随。已展开的步骤保持展开，收起对话后沿用底栏的提示点。
 
 **边读边写**

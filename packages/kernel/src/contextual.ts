@@ -262,7 +262,7 @@ export function readContextualJudgment(body: unknown, candidates: readonly Conte
   const answers = record(record(body).answers);
   const keys = new Set(candidates.filter(candidate => candidate.available).map(candidate => candidate.key));
   const intents = new Set<string>(INTENT_ORDER);
-  const next = record(answers.next), intent = record(answers.intent), surface = record(answers.surface), speak = record(answers.speak_up);
+  const next = record(answers.next), intent = record(answers.intent), surface = record(answers.surface);
   const form = typeof surface.choice === "string" && (ASSISTANT_FORMS as readonly string[]).includes(surface.choice) ? surface.choice as AssistantForm : "none";
   const nextProbabilities = probabilities(next, keys);
   // Intents follow `next` by each candidate's declared intent unless answered directly, so the two cannot disagree.
@@ -279,7 +279,6 @@ export function readContextualJudgment(body: unknown, candidates: readonly Conte
   return {
     basis, next: nextProbabilities, intent: intentProbabilities, surface: form,
     surface_probability: surfaceProbabilities[form] ?? (form === "none" ? null : 1),
-    speak_up: typeof speak.noul === "number" && Number.isFinite(speak.noul) ? speak.noul : null,
     confidence: typeof next.confidence === "number" ? next.confidence : null,
     latency_ms, ...(model || typeof record(body).model === "string" ? { model: model ?? String(record(body).model) } : {}),
   };

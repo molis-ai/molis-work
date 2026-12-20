@@ -4,7 +4,7 @@
 
 <a id="rel-2"></a>
 
-**交付进度**　交付 PR 合入前，按[收尾规则](../batch-runbook.md#delivery-status)只更新[交付状态表](../delivery-status.json)中本项的一行。三个视图自动同步。
+**交付进度**　交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块（规则见[收尾规则](../batch-runbook.md#delivery-status)），不手改[交付状态表](../delivery-status.json)，合入 `main` 后自动同步三个视图。
 
 ## 给人讲清楚
 
@@ -20,7 +20,7 @@
 - **需求来源**：[C 端就绪 M1][CEND]、[产品建议 A1～5／H14][P]
 - **前置／待决**：开工由用户定；按[决定 86](../decisions.md#decision-86) 拆为先后两段解除过早阻塞——① **`REL-2-PREP`**（早启动：仅等 `26-9`、[`112-1`](112.md#batch-112-item-1) 与 [`113-8`](113.md#batch-113-item-8)，先行落 `tooling/release/profile.mjs`、`.github/workflows/release-macos.yml` 去 `x64`＋接 `.p8` 分支［改 CI 前先问用户］及 `REL-2-3` 字体核对）；② **`REL-2-FINAL`**（叠在 `REL-2-PREP` 上，等 [`111`](111.md)、[`119-6`](119.md#batch-119-item-6)［原 `75-B`］、[`120-2`](120.md#batch-120-item-2)［[决定 84](../decisions.md#decision-84) R-19］与 [`REL-1-1`](rel-1.md#rel-1-item-1) 正式凭据，完成 `tauri.macos.conf.json`/`Info.plist`/entitlements、逐件重签公证与 `REL-2-2` 首次自检；正式凭据未填入前可先用 `arm64` 开发档 `ad-hoc` 走通）。
 - **可并行项**：[REL-3](rel-3.md)（叶子 `host_log.rs`/`host-log.ts`）、[`REL-4-B`](rel-4.md#rel-4-item-2)（叶子 `rollback.rs`/`home-backup.ts`）——各特性叶子 `.rs`/Swift 文件可并发开发，凡改动 `apps/desktop/adapters/tauri/src/main.rs` 或 `apps/desktop/src-tauri/{Cargo.toml,tauri.conf.json,runtime-capabilities/default.json}` 的公共接线统一归入唯一桌面主线顺序排队（`127-4b → 65-0 → 120-2 → 125-3b → 119-6 → REL-2-FINAL → REL-4-D`）
-- **UI 要求**：复用：安装与首次启动自检已定样（[docs/design/runtime-and-recovery](../../../../docs/design/runtime-and-recovery/README.md)，用户 2026-11-04 五题选 A），三语文案对齐 `#2307`
+- **UI 要求**：复用：安装与首次启动自检已定样（[docs/design/archive/runtime-and-recovery](../../../../docs/design/archive/runtime-and-recovery/README.md)（决定 70 豁免：原型仅作界面参考，不含已废 SemVer 与重型副本演练），用户 2026-11-04 五题选 A），三语文案对齐 `#2307`
 - **粒度**（[决定 86](../decisions.md#decision-86) 取代原单 PR 写法）：拆为 **2 个清晰顺序小 PR（`REL-2-PREP` → `REL-2-FINAL`）**——绝不把 CI 工作流修改与 `120-2`/`119-6` 桌面签名打包、自检恢复捆成一个跨 TS＋Rust＋CI 的大 PR。
 - **Decision 86 预评估摘要**（[决定 86](../decisions.md#decision-86)）：切片为 **`REL-2-PREP`**（Mode C / T1，早启动 post-`113-8`+`112-1`，独占 `tooling/release/profile.mjs`、`.github/workflows/release-macos.yml` 与 `REL-2-3` 字体核对）→ **`REL-2-FINAL`**（Mode C / T1+macOS 签名验，叠在 `REL-2-PREP` 后且等 `120-2`+`119-6`+`REL-1-1`，独占 `apps/desktop/src-tauri/tauri.macos.conf.json`、`Info.plist`/entitlements 与 `REL-2-2` 自检）；与 `REL-3-A`（`host_log.rs`）/`REL-4-B`（`rollback.rs`）文件隔离，`REL-4-D` 排在本批之后改 `Cargo.toml`/`tauri.conf.json`/`main.rs`。**开工前仍须基于当时 `origin/main` 实查执行 Step-0 批前拆解与模式评估。**
 
@@ -61,7 +61,7 @@
 1. `REL-2-1`（流水线部分）：在 tooling/release/profile.mjs 与 .github/workflows/release-macos.yml 聚焦 arm64 单架构（移除老旧 macos-15-intel x64 矩阵），补通 notarization: "api-key"（.p8 + Key ID + Issuer ID）分支（#rel-2-item-1）。
 2. `REL-2-3` SIL OFL 字体（Inter Variable + Noto Sans SC 400/500/600 许可随附）与零新增字节 :lang(ja) 系统日文字体栈随包分发核对（#rel-2-item-3；零随包官方包发布者密钥签名）。
 
-交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
+交付进度只登记一次。交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块（规则见 batch-runbook.md#delivery-status），不手改 specs/post-anticorruption-roadmap/reference/delivery-status.json，合入 main 后自动结算并区分 partial 与 done。只读或已移交的项不填。
 ```
 
 ### `REL-2-FINAL`（PR 2，叠在 `REL-2-PREP` 后：签名公证、桌面声明与随包原生组件首次自检）
@@ -75,9 +75,9 @@
 
 本 PR 交付：
 1. `REL-2-1`（签名公证与声明部分，#rel-2-item-1，决定 84 R-19）：对 Resources 内各 arm64 Mach-O 逐件重签（含内嵌 Node 去 get-task-allow、node-pty arm64、molis-material、120-2 Swift 语音 helper、Computer Helper.app，零 better_sqlite3.node 与 jelly-whisper），补齐 com.apple.security.device.audio-input、NSMicrophoneUsageDescription/NSSpeechRecognitionUsageDescription 与 119-6 NSServices/App Intents 声明，过公证、stapler、spctl 与 /api/platform/shelf 核验。
-2. `REL-2-2` 瘦身后 arm64 原生组件随包预置与首次自检恢复（#rel-2-item-2；复用 docs/design/runtime-and-recovery/ 已定样与 zh/en/ja 三语）。
+2. `REL-2-2` 瘦身后 arm64 原生组件随包预置与首次自检恢复（#rel-2-item-2；复用 docs/design/archive/runtime-and-recovery/ 已定样与 zh/en/ja 三语）。
 
-交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
+交付进度只登记一次。交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块（规则见 batch-runbook.md#delivery-status），不手改 specs/post-anticorruption-roadmap/reference/delivery-status.json，合入 main 后自动结算并区分 partial 与 done。只读或已移交的项不填。
 ```
 
 [ASC]: ../../../assistant-service-connections/spec.md

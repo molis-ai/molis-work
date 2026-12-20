@@ -3,8 +3,8 @@
  * Home: one work at a time may use it, and the person can pause, stop, take over and hand back at any time. The tab
  * hears state and the target app's pictures over one socket at `COMPUTER_SOCKET_PATH`, authenticated like the browser's.
  *
- * Binary socket messages are pictures (PNG) of the app the Assistant is looking at — only that app's window, password
- * fields covered; everything else is JSON.
+ * Binary socket messages are pictures (PNG) of the app the Assistant is looking at — only that app's window (captures showing
+ * another process or an uncovered password field are refused before leaving the helper); everything else is JSON.
  */
 export const COMPUTER_SOCKET_PATH = "/computer";
 

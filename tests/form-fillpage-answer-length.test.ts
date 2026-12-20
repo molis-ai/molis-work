@@ -215,7 +215,7 @@ const runFillPage = (form: FormRecord) => {
 };
 
 /** Mount the same browser module in an empty document and open a form from its list. */
-const runWorkbenchFillPage = async (record: FormRecord) => {
+const runWorkbenchFillPage = async (record: FormRecord, lifetime: AbortController) => {
   const bench = new FakeElement("section");
   const requests: Array<{ method: string; path: string }> = [];
   const document = {
@@ -243,11 +243,11 @@ const runWorkbenchFillPage = async (record: FormRecord) => {
     return {};
   }, { show: () => {} });
   const factory = vm.runInNewContext(`${pageTextScript("zh", "form")}\n(${pageClientScript("form")})`, {
-    document, window, molisWorkRequest, setTimeout, clearTimeout, crypto, HTMLElement: FakeElement, HTMLInputElement: FakeInput,
+    document, window, molisWorkRequest, setTimeout, clearTimeout, crypto, AbortController, AbortSignal, HTMLElement: FakeElement, HTMLInputElement: FakeInput,
     HTMLTextAreaElement: FakeTextarea, HTMLLabelElement: FakeLabel, HTMLSelectElement: FakeSelect,
     requestAnimationFrame: (callback: () => void) => callback(),
   }) as (host: unknown) => void;
-  factory({ root: bench, scope: { signal: new AbortController().signal }, translate: pageText("zh", "form"), download: async () => {}, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
+  factory({ root: bench, scope: { get alive() { return !lifetime.signal.aborted; }, signal: lifetime.signal, own: (fn: () => void) => lifetime.signal.addEventListener("abort", fn, { once: true }) }, translate: pageText("zh", "form"), download: async () => {}, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
     route: (path: string) => path, pluginRoute: (path: string) => path, confirmBox: async () => false });
   await settle();
   const rows = bench.querySelector("[data-form-rows]")!;
@@ -267,14 +267,15 @@ const textQuestion = (): FormQuestion => ({ id: "words", title: "备注", type: 
 
 test("B-F2 the shipped fill page and the workbench fields keep a long answer as typed, and the saved answer file carries it whole", async t => {
   const home = await mkdtemp(join(tmpdir(), "form-fillpage-long-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  const lifetime = new AbortController();
+  t.after(() => { lifetime.abort(); return rm(home, { recursive: true, force: true }); });
   const store = openFormStore(home, "a");
   let form: FormRecord;
   try { form = store.receive("fillpage-long", "长度", [textQuestion()]); }
   finally { store.close(); }
 
   const page = runFillPage(form);
-  const workbench = await runWorkbenchFillPage(form);
+  const workbench = await runWorkbenchFillPage(form, lifetime);
   for (const field of [page.input, workbench.input]) assert.equal(field.maxLength, -1, "neither native text field limits typing");
   for (const text of ["a".repeat(4001), "🟢".repeat(4001), "第一行\n第二行\n混🟢".repeat(2500)]) {
     page.input.value = text; page.input.fire("input");
@@ -335,11 +336,13 @@ test("P0-33 (Dec 91): workbench description and AI prompt render as <textarea> a
     document, window, molisWorkRequest,
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; },
     clearTimeout: () => {},
-    crypto, HTMLElement: FakeElement, HTMLInputElement: FakeInput, HTMLTextAreaElement: FakeTextarea,
+    crypto, AbortController, AbortSignal, HTMLElement: FakeElement, HTMLInputElement: FakeInput, HTMLTextAreaElement: FakeTextarea,
     HTMLLabelElement: FakeLabel, HTMLSelectElement: FakeSelect,
     requestAnimationFrame: (callback: () => void) => callback(),
   }) as (host: unknown) => void;
-  factory({ root: bench, scope: { signal: new AbortController().signal }, translate: pageText("zh", "form"), download: async () => {}, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
+  const lifetime = new AbortController();
+  t.after(() => lifetime.abort());
+  factory({ root: bench, scope: { get alive() { return !lifetime.signal.aborted; }, signal: lifetime.signal, own: (fn: () => void) => lifetime.signal.addEventListener("abort", fn, { once: true }) }, translate: pageText("zh", "form"), download: async () => {}, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
     route: (path: string) => path, pluginRoute: (path: string) => path, confirmBox: async () => false });
   await settle();
   const description = bench.querySelector("[data-form-description]");

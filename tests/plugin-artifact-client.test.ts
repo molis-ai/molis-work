@@ -383,6 +383,88 @@ test("a plugin reads the content of a version it produced, restored into the 成
   await assert.rejects(stranger.client().content(reference), { code: "artifacts.plugin_incompatible" });
 });
 
+test("PR-27 / P0-27: produced/content check artifact:read before peeking, never trigger versionMissed on unauthorized calls, and fall back to own after read reconciles", async t => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-work-pr27-p027-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const databasePath = join(directory, "board.db");
+  seedBoard(databasePath);
+  const store = new LocalProjectDatabase(databasePath);
+  t.after(() => store.close());
+  const pluginId = testPluginUuid("com.example.pr27-owner");
+  const versionUuid = randomUUID();
+  let missedCalls = 0;
+  let reconcileOnMiss = false;
+  const api = new ArtifactsModule({
+    db: store.db,
+    appendEvent: event => store.appendEvent(event),
+    eventCursor: projectId => store.eventCursor(projectId),
+    versionMissed: () => {
+      missedCalls += 1;
+      if (!reconcileOnMiss) return false;
+      reconcileOnMiss = false;
+      api.commands.reconcileOwnerVersions(DEMO_PROJECT_ID, { plugin_id: pluginId, binding_signature: pluginId }, {
+        versions: [{
+          version_uuid: versionUuid, object_kind: "note", object_id: "n-1", ordinal: 1, source_revision: "1",
+          artifact_type_id: "example.owned-only", schema_version: 1, title: "Owned", media_type: "application/json",
+          sha256: "a".repeat(64), size: 2, fixed_at: "2026-12-19T00:00:00.000Z", fixed_by: "author",
+          withdrawn_at: null, local_refs_json: null,
+        }],
+      });
+      return true;
+    },
+  });
+  const processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
+  const actions = pluginActions(store, DEMO_PROJECT_ID);
+  let allowRead = true;
+  const runtime = new PluginRuntime(undefined, undefined, {
+    owners: ISOLATED_OWNERS,
+    actions,
+    servicePermits: (_record, permission) => permission !== "artifact:read" || allowRead,
+  });
+  const preview = artifactPreview(pluginId);
+  const manifest: PluginManifest = {
+    plugin_uuid: pluginId, name: "pr27-owner",
+    publisher: { publisher_id: "fixture" },
+    entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions: [{ permission: "artifact:read", reason: "Read notes" }],
+    capabilities: { provides: [] },
+    actions: [preview.definition],
+    artifacts: { produces: [preview.type], consumes: [{ artifact_type_id: "example.other", schema_version: 1 }] },
+    ui: { contributions: [] },
+  };
+  let hosted!: ReturnType<typeof createPluginArtifactClient>;
+  const definition: PluginDefinition = {
+    manifest,
+    async start(context) {
+      hosted = createPluginArtifactClient({
+        assertInput: assertActionInput, api, process: processItems, context, manifest, actions,
+        project_id: DEMO_PROJECT_ID, actor_id: "author", plugin_caller: sessionCaller(manifest, context, "author"),
+        assertCallerCurrent: () => assertPluginActionCurrent(context),
+        keptContent: async () => ({ ok: true }),
+      });
+      return { actions: [preview.handler] };
+    },
+    async stop() { hosted.dispose(); },
+  };
+  const { install } = runtime.install({ definition, deployment: "local", grants: ["artifact:read"] });
+  await runtime.start(install.install_id);
+  t.after(() => runtime.stop(install.install_id));
+
+  // Missing version with authorized caller: content triggers versionMissed once via read (peek itself does not).
+  assert.equal(await hosted.client.content({ version_uuid: randomUUID() }), null);
+  assert.equal(missedCalls, 1, "read reconciles once; produced peeks without reconciling");
+
+  // Unindexed owner-kept version of an unconsumed type: read reconciles it and throws plugin_incompatible; content falls back to own.
+  reconcileOnMiss = true;
+  assert.deepEqual(await hosted.client.content({ version_uuid: versionUuid }), { ok: true });
+
+  // Revoke artifact:read grant: content refuses before calling produced or triggering versionMissed.
+  allowRead = false;
+  const missedBeforeRevoke = missedCalls;
+  await assert.rejects(() => hosted.client.content({ version_uuid: randomUUID() }), { code: "plugin.grant_denied" });
+  assert.equal(missedCalls, missedBeforeRevoke, "revoked content call must never trigger versionMissed");
+});
+
 /** W5-01-D1-05: independent expected contracts pin the full schemas for all six operations. */
 function sdkContracts() {
   const id = { type: "string", minLength: 1, pattern: "\\S" }, version = { type: "integer", minimum: 1 }, text = { type: "string" };

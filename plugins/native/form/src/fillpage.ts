@@ -77,10 +77,12 @@ h1{font-size:22px;margin:0 0 6px}.lede,.hint{color:var(--muted);margin:0 0 18px}
       var s = el("select"); s.name = q.id; s.appendChild(new Option("", "")); (q.options || []).forEach(function(o){ s.appendChild(new Option(o.label, o.label)); }); box.appendChild(s);
     } else if (q.type === "rating") {
       var r = el("div"); r.className = "opts rating"; for (var n = 1; n <= 5; n++) { var l2 = el("label"); var i2 = el("input"); i2.type = "radio"; i2.name = q.id; i2.value = String(n); l2.appendChild(i2); l2.appendChild(document.createTextNode(String(n))); r.appendChild(l2); } box.appendChild(r);
+    } else if (q.type === "date") {
+      var t = el("input"); t.type = "date"; t.name = q.id; box.appendChild(t);
     } else {
-      var t = el("input"); t.type = q.type === "date" ? "date" : "text"; t.name = q.id; box.appendChild(t);
+      var t = el("textarea"); t.rows = 2; t.name = q.id; box.appendChild(t);
     }
-    [].forEach.call(box.querySelectorAll("input[type=text],input[type=date],select"), function(input){ input.id = label.id + "-input"; label.htmlFor = input.id; input.setAttribute("aria-labelledby", label.id); input.setAttribute("aria-required", String(q.required)); input.required = Boolean(q.required); });
+    [].forEach.call(box.querySelectorAll("input[type=text],input[type=date],select,textarea"), function(input){ input.id = label.id + "-input"; label.htmlFor = input.id; input.setAttribute("aria-labelledby", label.id); input.setAttribute("aria-required", String(q.required)); input.required = Boolean(q.required); });
     qs.appendChild(box);
   });
   var answers = function(){
@@ -89,7 +91,7 @@ h1{font-size:22px;margin:0 0 6px}.lede,.hint{color:var(--muted);margin:0 0 18px}
       var id = box.dataset.id, type = box.dataset.type;
       if (type === "multiChoice") out[id] = [].map.call(box.querySelectorAll("input:checked"), function(i){ return i.value; }).join(String.fromCharCode(10));
       else if (type === "singleChoice" || type === "rating") { var c = box.querySelector("input:checked"); out[id] = c ? c.value : ""; }
-      else { var f = box.querySelector("input,select"); out[id] = f ? f.value.trim() : ""; }
+      else { var f = box.querySelector("input,select,textarea"); out[id] = f ? f.value.trim() : ""; }
     });
     return out;
   };

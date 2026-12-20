@@ -147,13 +147,22 @@ test("a folder comes in whole: children stay in place and a recipe gets the tree
       entries: [
         { relative: "说明.md", bytes: Buffer.from("总价 12 万元。", "utf8"), mime: "text/markdown" },
         { relative: "附件/明细.md", bytes: Buffer.from("人力 8 万，硬件 4 万。", "utf8"), mime: "text/markdown" },
-        { relative: "../逃逸.md", bytes: Buffer.from("不该出现", "utf8") },
       ],
     });
     assert.equal(folder.kind, "folder");
-    assert.equal(folder.children.length, 3);
+    assert.equal(folder.children.length, 2);
     assert.equal(folder.children.some((child) => child.relative.includes("..")), false);
     assert.equal(folder.children.find((child) => child.relative === "附件/明细.md")?.name, "明细.md");
+
+    await assert.rejects(
+      () => store.admitFolder({
+        name: "越界材料",
+        entries: [
+          { relative: "../逃逸.md", bytes: Buffer.from("不该出现", "utf8") },
+        ],
+      }),
+      (error: unknown) => isShelfFailure(error) && error.code === "shelf.invalid",
+    );
 
     const child = store.readChild(folder.item_id, "附件/明细.md");
     assert.match(child.bytes.toString("utf8"), /人力 8 万/u);

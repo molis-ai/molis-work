@@ -157,7 +157,7 @@ export function createArtifactSyncContent(spaceId:string, store?:{authorize():vo
       const {value,artifact,versions}=envelope(key,input);
       // A line travels only with its bodies as attachments; one that came without them is refused.
       if(artifact.format!==ARTIFACT_ATTACHED_ENCODING.format)throw invalidPayload();
-      const restored=[],arriving:{asset:LibraryAsset;bytes:Uint8Array}[]=[];
+      const restored=[],arriving:{kept:KeptAsset;bytes:Uint8Array;refuse:()=>Error}[]=[];
       for(const version of versions){
         const content=object(version.payload);if(!('body' in content)||!('file' in content))throw invalidPayload();
         const readChecked=async(input:unknown)=>{const ref=object(input);if(typeof ref.digest!=='string'||!/^[a-f0-9]{64}$/.test(ref.digest)||!Number.isSafeInteger(ref.size)||Number(ref.size)<1)throw artifactErrors.content_invalid('Invalid synced attachment reference', { key: 'common.error.invalid' });const reference={digest:ref.digest,size:Number(ref.size)};const bytes=await read(reference);if(bytes.byteLength!==reference.size||hash(bytes)!==reference.digest)throw artifactErrors.hash_mismatch('Synced attachment digest or size mismatch', { key: 'common.error.invalid' });return bytes;};
@@ -174,7 +174,7 @@ export function createArtifactSyncContent(spaceId:string, store?:{authorize():vo
         else{
           bytes=await readChecked(ref);
           if(json&&!canonicalBody(bytes))throw foreignBody();
-          arriving.push({asset:body.asset,bytes});
+          arriving.push({kept:body,bytes,refuse:foreignBody});
         }
         // The second attachment is the original the body names, by the digest and size the body records, and nothing when it names none.
         const original=json?keptOriginal(body,bytes):null;
@@ -182,23 +182,35 @@ export function createArtifactSyncContent(spaceId:string, store?:{authorize():vo
         else{
           const file=content.file===null?null:object(content.file);
           if(!file||file.digest!==original.reference.digest||file.size!==original.reference.size)throw invalidOriginal();
-          if(!keptHere(original,invalidOriginal)?.local)arriving.unshift({asset:original.asset,bytes:await readChecked(file)});
+          if(!keptHere(original,invalidOriginal)?.local)arriving.unshift({kept:original,bytes:await readChecked(file),refuse:invalidOriginal});
         }
         restored.push({...version,payload:null});
       }
       const decoded={...value,artifact:{...artifact,...ARTIFACT_INLINE_ENCODING,versions:restored}};
       if(arriving.length){
         // The whole line is checked before anything is kept, so a line refused afterwards leaves nothing behind; then the originals and the
-        // bodies, before their rows. A receive refused between two of them lets go of what it put.
+        // bodies, before their rows. A receive refused between two of them lets go of what it put, unless authority was revoked (C-09).
         const authorize=()=>{store!.authorize();};
         validateFixedVersionBundle(decoded.artifact,{spaceId,projectId:String(artifact.projectId),authorize},true);
         // Every arriving asset is of this one line (its object); a local import of the line takes the same turn (`withLibraryLine`).
-        await withLibraryLine(String(artifact.projectId),arriving[0]!.asset.object_id,async()=>{
+        await withLibraryLine(String(artifact.projectId),arriving[0]!.kept.asset.object_id,async()=>{
           const put:string[]=[];
           try{
-            for(const {asset,bytes} of arriving){put.push(asset.asset_uuid);await bodies().put({...asset,content:bytes},{beforeEffect:authorize});}
             authorize();
-          }catch(error){store!.bodies!.release(put);throw error;}
+            for(const {kept,bytes,refuse} of arriving){
+              if(keptHere(kept,refuse)?.local)continue;
+              await bodies().put({...kept.asset,content:bytes},{beforeEffect:authorize});
+              put.push(kept.asset.asset_uuid);
+            }
+            authorize();
+          }catch(error){
+            if(put.length){
+              let allowed=false;
+              try{authorize();allowed=true;}catch{/* C-09: never release/delete after revocation or cancellation */}
+              if(allowed)store!.bodies!.release(put);
+            }
+            throw error;
+          }
         });
       }
       return decoded;

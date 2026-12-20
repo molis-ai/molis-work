@@ -1020,3 +1020,66 @@ test("multi-step folding preserves long ids, dependencies, all evidence, and no 
     assert.deepEqual(arrived.candidates.map(c => [c.existing, c.selected]), [[null, false], [null, true]]);
   }
 });
+
+test("PR-41 / P0-31: Todo organize propagates reply.validateResult failure immediately and rechecks all validators inside write", async t => {
+  const home = mkdtempSync(join(tmpdir(), "todo-pr41-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const store = openTodoStore(home, undefined, "personal");
+  t.after(() => store.close());
+  let calls = 0;
+  let failImmediately = true;
+  const service = new ActionService();
+  service.registerProvider({
+    provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
+    definitions: [...todoManifest.actions!],
+    handlers: createTodoActionHandlers({
+      ...ownTodoStores(run => run(store)),
+      today: () => TODAY,
+      complete: async () => {
+        calls += 1;
+        const callIndex = calls;
+        return {
+          value: { candidates: [{ ref: "c1", kind: "request", title: "Follow up", owner: { who: "你", stated: true }, evidence: [{ material: 1, excerpt: "Please follow up" }] }], reference_only: [] },
+          text: "",
+          validateResult: () => {
+            if (failImmediately && callIndex === 1) throw new ActionError("actions.configuration_changed", "model revoked");
+          },
+        };
+      },
+    }),
+  });
+  const me = bindActionClient(service, () => ({ actor_id: "web-user", project_id: "personal", audience: "user", principal: simulatedPrincipal("user"), permissions: [...TODO_ACTION_PERMISSIONS] }));
+  const materials = [
+    { title: "One", text: "Please follow up" },
+    { title: "Two", text: "Please follow up" },
+  ];
+  // Failure inside validateResult escapes try/catch immediately (never folded into unorganized).
+  await assert.rejects(() => me.invoke(organize.extract, { materials }), { code: "actions.configuration_changed" });
+  assert.equal(calls, 1);
+  assert.deepEqual(new TodoOrganizer(store).list({ actor: "user", actorId: "web-user" }, "all").items, []);
+
+  // Pass per-part checks, then turn stale before writing: writing() rechecks every collected validator and saves 0 batches.
+  failImmediately = false;
+  let partCheckCalls = 0;
+  const service2 = new ActionService();
+  service2.registerProvider({
+    provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
+    definitions: [...todoManifest.actions!],
+    handlers: createTodoActionHandlers({
+      ...ownTodoStores(run => run(store)),
+      today: () => TODAY,
+      complete: async () => ({
+        value: { candidates: [{ ref: "c1", kind: "request", title: "Check", owner: { who: "你", stated: true }, evidence: [{ material: 1, excerpt: "Please follow up" }] }], reference_only: [] },
+        text: "",
+        validateResult: () => {
+          partCheckCalls += 1;
+          if (partCheckCalls >= 2) throw new ActionError("actions.configuration_changed", "stale on commit");
+        },
+      }),
+    }),
+  });
+  const me2 = bindActionClient(service2, () => ({ actor_id: "web-user", project_id: "personal", audience: "user", principal: simulatedPrincipal("user"), permissions: [...TODO_ACTION_PERMISSIONS] }));
+  await assert.rejects(() => me2.invoke(organize.extract, { materials: [materials[0]!] }), { code: "actions.configuration_changed" });
+  assert.equal(partCheckCalls, 2);
+  assert.deepEqual(new TodoOrganizer(store).list({ actor: "user", actorId: "web-user" }, "all").items, []);
+});

@@ -139,17 +139,20 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
       // A long material can have both successful and failed parts.
       const organized = new Set<number>();
       const unorganized = new Map<number, TodoMaterialFailure>();
+      const validators: Array<() => void> = [];
       let failure: unknown;
       for (const [part, pieces] of parts.entries()) {
         caller.signal?.throwIfAborted();
         caller.on_progress?.({ stage: "organizing", progress: part / Math.max(parts.length, 1) });
         let parsed, reason: TodoMaterialFailure = "other", unread: Omit<TodoRawReply, "materials"> | undefined;
+        let replyValidate: (() => void) | undefined;
         // One model call per part (113-6 ③ C12): a reply that is not the requested JSON is not paid for twice. It is kept as it came
         // and this part is marked; a model call that fails (not a cancel) marks this part too, so the parts already organized are kept.
         try {
           const { prompt, text_materials } = organizePrompt(method, { materials: input.materials, pieces, existing, today, request: input.request, me: input.me });
           const reply = await ports.complete(prompt, { signal: caller.signal, ...(organizer ? { system: basic } : {}),
             output: { schema: TODO_ORGANIZE_REPLY_SCHEMA, name: "todo_organize" }, ...(text_materials ? { text_materials } : {}) });
+          replyValidate = reply.validateResult;
           if (reply.json_invalid || reply.truncated) unread = { text: reply.text, ...replyFlags(reply) };
           else {
             const value = reply.value as TodoOrganizeReply;
@@ -161,6 +164,11 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
           caller.signal?.throwIfAborted();
           failure = error;
           reason = materialFailure(error);
+        }
+        // Recheck outside try/catch so revocation or stale model configuration propagates instead of being marked unorganized.
+        if (replyValidate) {
+          replyValidate();
+          validators.push(replyValidate);
         }
         if (!parsed) {
           const indexes = pieces.map(piece => piece.index);
@@ -179,8 +187,11 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
         const failure = unorganized.get(index);
         return failure ? { ...material, read: organized.has(index) ? "truncated" as const : "failed" as const, failure } : material;
       });
-      return writing(caller, value => value.create({ title: input.title ?? "", origin: input.origin === "onboarding" ? "onboarding" : caller.audience === "agent" ? "assistant" : "manual", method,
-        materials, candidates: drafts, reference_only: reference, raw_replies: rawReplies, request_id: input.request_id }, access));
+      return writing(caller, value => {
+        for (const validate of validators) validate();
+        return value.create({ title: input.title ?? "", origin: input.origin === "onboarding" ? "onboarding" : caller.audience === "agent" ? "assistant" : "manual", method,
+          materials, candidates: drafts, reference_only: reference, raw_replies: rawReplies, request_id: input.request_id }, access);
+      });
   };
   // One handler instance serves one partition. The two entry points share only completion notifications, never answers or grants.
   const pending = new Map<string, Set<() => void>>();

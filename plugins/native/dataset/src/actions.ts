@@ -85,7 +85,7 @@ export const DATASET_ACTION_PERMISSIONS = [...new Set(Object.values(datasetActio
 export interface DatasetActionPorts extends DatasetStores {
   modelAvailability(): ActionAvailability;
   /** The Host's text model, asked for one structured answer; absent when this Home has no model service. */
-  complete?(prompt: PromptCall, request: { signal?: AbortSignal; beforeDispatch?: () => Promise<void>; output: PluginModelSchemaOutput }): Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid" | "truncated">>;
+  complete?(prompt: PromptCall, request: { signal?: AbortSignal; beforeDispatch?: () => Promise<void>; output: PluginModelSchemaOutput }): Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid" | "truncated"> & Partial<Pick<PluginModelResult, "validateResult">>>;
   fixed?: Pick<PluginFixedVersionsClient, "fix" | "readJson" | "latest">;
 }
 /** The list shows the reason to people in the words the availability names. Agents and MCP need only the code, even without a UI locale. */
@@ -146,7 +146,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       if (!name) throw datasetErrors.invalid("The model returned an empty column name", { key: "dataset.ai.invalid-reply" });
       await caller.beforeEffect();
       // The name is paid for: a table edited while the model answered still gets the column, added to its latest version.
-      return write(caller, store => ({ dataset: store.generateColumn(input.id, name) }));
+      return write(caller, store => { reply.validateResult?.(); return { dataset: store.generateColumn(input.id, name) }; });
     }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) }),
     bindActionHandler(datasetActions.import, (input, caller) => write(caller, store => ({ dataset: store.importCsv(input.id, input.csv) }))),
     bindActionHandler(datasetActions.export, (input) => read(store => { const dataset = store.get(input.id); return { dataset: datasetContent(dataset), csv: toCsv(dataset, true) }; })),

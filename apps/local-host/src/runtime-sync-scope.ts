@@ -23,6 +23,11 @@ export function readRuntimeSyncValue(scope: RuntimeSyncScope, value: unknown): u
   return value.value;
 }
 
+function scopeLocation(target: string | null, projectId: string | null): string | null {
+  if (!target || !projectId) return target;
+  return target.startsWith('/?') ? `/projects/${encodeURIComponent(projectId)}${target}` : target;
+}
+
 /** Host-only namespacing. The owner receives its original key/value and never a request-selected project identity. */
 export function scopeRuntimeReplica(source: SyncReplicaAdapter, scope: RuntimeSyncScope, committed?: () => void): SyncReplicaAdapter {
   const change = <T>(run: () => T): T => {
@@ -57,7 +62,7 @@ export function scopeRuntimeReplica(source: SyncReplicaAdapter, scope: RuntimeSy
       }
     },
     ...(source.maintain?{maintain:()=>source.maintain!()}:{}),
-    ...(source.locate?{locate:(key:string)=>source.locate!(localKey(key))}:{}),
+    ...(source.locate?{locate:(key:string)=>scopeLocation(source.locate!(localKey(key)),scope.projectId)}:{}),
     acknowledge: (key, id, revision) => source.acknowledge(localKey(key), id, revision),
     receive: (event, options) => change(() => source.receive({ ...event, key: localKey(event.key), value: readRuntimeSyncValue(scope, event.value) }, options)),
     cursor: () => source.cursor(), counts: () => source.counts(), conflicts: () => source.conflicts().map(row => ({ ...row, key: wrapKey(row.key) })),

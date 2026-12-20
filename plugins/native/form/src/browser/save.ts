@@ -17,8 +17,8 @@ const uiText = globalThis.t;
 export const bringIn = (page: FormPage, read: FormRecord, form: FormRecord, sent: Parameters<typeof applySavedQuestions>[1] = read.questions) => {
   applySavedQuestions(page, sent, read.version, form);
   // Another writer's title or description reaches the page when the person has not touched that field since the read.
-  if (page.titleInput.value === read.title) page.titleInput.value = form.title;
-  if (page.descriptionInput.value === read.description) { page.descriptionInput.value = form.description; window.molisFit?.(page.descriptionInput); }
+  if (unchangedLines(read.title, page.titleInput.value) === read.title) page.titleInput.value = form.title;
+  if (unchangedLines(read.description, page.descriptionInput.value) === read.description) { page.descriptionInput.value = form.description; window.molisFit?.(page.descriptionInput); }
   // The Host's record, so the next save says what changed since it; edits made meanwhile are still on the page. An answer that comes
   // after a later write's (starting collection while a save is out) holds nothing that later one does not.
   if (form.version >= page.sel!.version) remember(page, form, false);
@@ -52,8 +52,14 @@ export const showSaveFailure = (page: FormPage, error: unknown) => {
   } });
 };
 
+const unchangedLines = (before: string, value: string) => before.replace(/\r\n?/gu, "\n") === value ? before : value;
+
 /** Saving the editor: every edit bumps a revision; one save at a time sends the newest, until the Host has them all. */
-const draftFromDom = (page: FormPage) => ({ title: page.titleInput.value, description: page.descriptionInput.value, questions: questionsFromDom(page) });
+const draftFromDom = (page: FormPage, read: FormAnswer["form"]) => ({
+  title: unchangedLines(read.title, page.titleInput.value),
+  description: unchangedLines(read.description, page.descriptionInput.value),
+  questions: questionsFromDom(page),
+});
 
 const drain = async (page: FormPage) => {
   if (page.saveError) throw page.saveError;
@@ -61,7 +67,7 @@ const drain = async (page: FormPage) => {
   while (page.sel && page.savedRevision < page.editRev) {
     if (page.editorSeq !== seq) return null;
     const revision = page.editRev;
-    const edits = draftFromDom(page), read = page.sel;
+    const read = page.sel, edits = draftFromDom(page, read);
     try {
       // Sent with the version this page read and the questions changed since: what another writer added or changed meanwhile
       // stays. The title and description go only when the person changed them, so a page that read earlier does not put back

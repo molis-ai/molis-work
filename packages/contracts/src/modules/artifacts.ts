@@ -254,6 +254,8 @@ export interface ArtifactConsumptionCompatibility {
 
 export interface FixedVersionQueryApi<R extends FixedVersionRecord> {
   getArtifactVersion(projectId: string, reference: ArtifactReference): R | null;
+  /** Reads a version strictly by UUID without triggering owner-kept index reconciliation writes. */
+  peekArtifactVersion?(projectId: string, reference: ArtifactReference): R | null;
   /** One version by its line and number on it: for the 成果库's own lists and for rows that still record a line (batch 111 transition). */
   getLineVersion(projectId: string, artifactId: string, version: number): R | null;
   listArtifactVersions(projectId: string, artifactId: string): R[];

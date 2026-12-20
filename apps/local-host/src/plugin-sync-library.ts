@@ -142,7 +142,20 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncLibrar
     return adapter(collectionId, (db, context, until) => {
       const owner = definition.create(scopedBusinessDatabase(context.authorize, until), outlivesCall({ ...context, actorId: port.actorId() }, until));
       const projection = collectionId === ATTENTION_SYNC_COLLECTION_ID ? withAttentionExtras(db, owner) : owner;
-      return createSqliteReplica(db, { ...projection, authorize: context.authorize, conflictState: context.conflictState });
+      const partition = port.manifest.databases?.partition ? port.projectId() : undefined;
+      const scopedProjection = partition === undefined ? projection : {
+        ...projection,
+        authorizeKey: (key: string) => { projection.authorizeKey?.(key); context.authorize(); context.project(partition); },
+        canUpload: (key: string) => {
+          if (projection.canUpload && projection.canUpload(key) === false) return false;
+          return context.canUploadProject(partition) !== false;
+        },
+        belongsToProject: (key: string, target: string, retained: () => readonly import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncMutation[]) => {
+          projection.belongsToProject?.(key, target, retained);
+          return target === partition;
+        },
+      };
+      return createSqliteReplica(db, { ...scopedProjection, authorize: context.authorize, conflictState: context.conflictState });
     }, definition.statusRevision ? () => definition.statusRevision!() : definition.statusScope === 'library' ? () => 'library' : undefined);
   }, collectionCopy(collectionId, definition, direction) {
     const strategy = definition.copy;

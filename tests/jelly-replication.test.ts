@@ -16,15 +16,15 @@ const note = (id: string, title: string): JellyNote => ({ id, title, body: `${ti
 const item = (id: string, title: string): JellyItem => ({ id, title, kind: "event", category_id: "uncategorized", notes: "", start_date: "2026-10-20", end_date: "2026-10-20",
   start_time: null, end_time: null, time_zone: "Asia/Shanghai", reminder_minutes: null, completed_at: null, revision: 1, created_at: at, updated_at: at });
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, partition = "personal") {
   const root = mkdtempSync(join(tmpdir(), "jelly-sync-"));
   const homes = [join(root, "a"), join(root, "b")];
   const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
   homes.forEach(home => ensureStorageSpace(home, space));
-  const stores = homes.map(home => openJellyStore(home));
+  const stores = homes.map(home => openJellyStore(home, partition));
   const context: AggregateReplicaContext = {
-    spaceId: space.spaceId, authorize() {}, canUploadProject: () => false,
-    project: () => { throw new Error("Jelly must not need a project"); }, hasArtifact: () => false,
+    spaceId: space.spaceId, authorize() {}, canUploadProject: id => id === partition,
+    project: id => ({ title: id }), hasArtifact: () => false,
   };
   const replicas = stores.map(store => store.replica(context));
   let revision = 0;
@@ -44,8 +44,10 @@ function fixture(t: TestContext) {
 test("Jelly syncs one row per key, a note and an entry travelling on their own, and needs no project", t => {
   const f = fixture(t), [a, b] = f.stores;
   a!.write(store => { store.insert("note", note("n1", "计划")); store.insert("item", item("i1", "评审")); });
-  assert.equal(f.replicas[0]!.hasProjectChanges!("unrelated-project"), false, "Home rows are not owned by a project");
+  assert.equal(f.replicas[0]!.hasProjectChanges!("personal"), true, "pending rows belong to their own partition");
+  assert.equal(f.replicas[0]!.hasProjectChanges!("unrelated-project"), false, "unrelated projects see no pending rows");
   const events = f.drain();
+  assert.equal(f.replicas[0]!.hasProjectChanges!("personal"), false, "drained rows clear partition unsettled state");
   assert.deepEqual(events.map(event => event.key).sort(), ['["jelly","item","i1"]', '["jelly","note","n1"]']);
   events.forEach(event => f.replicas[1]!.receive(event));
   const received = b!.read(store => ({ note: store.get("note", "n1"), item: store.get("item", "i1") }));
@@ -114,4 +116,29 @@ test("SLIM-20-L1a B2R-04 all reminders sync and deleting one preserves every oth
     expected.delete("slot-0");
     assert.deepEqual(reminders(), expected);
   } finally { target.close(); }
+});
+
+test("PR-42 / P0-32: Jelly project partition attributes pending rows, blocks recycled upload, and rejects unauthorized project access", t => {
+  const f = fixture(t, "project-jelly"), [a] = f.stores;
+  const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
+  a!.write(store => store.insert("note", note("p1", "项目笔记")));
+  assert.equal(f.replicas[0]!.hasProjectChanges!("project-jelly"), true);
+  assert.equal(f.replicas[0]!.hasProjectChanges!("other-project"), false);
+
+  const recycled = a!.replica({
+    spaceId: space.spaceId, authorize() {}, canUploadProject: () => false,
+    project: id => ({ title: id }), hasArtifact: () => false,
+  });
+  assert.equal(recycled.next(), null, "recycled partition must not upload queued Jelly rows");
+  assert.equal(recycled.hasProjectChanges!("project-jelly"), true, "unsent row stays attributed while upload is blocked");
+
+  const denied = a!.replica({
+    spaceId: space.spaceId, authorize() {}, canUploadProject: () => true,
+    project: () => { throw new Error("PROJECT_FORBIDDEN"); }, hasArtifact: () => false,
+  });
+  assert.throws(() => denied.authorizeKey!(JSON.stringify(["jelly", "note", "p1"])), /PROJECT_FORBIDDEN/);
+  assert.throws(() => denied.receive({
+    key: JSON.stringify(["jelly", "note", "p1"]), operationId: "op-denied", base: 0, revision: 1,
+    value: { format: 1, spaceId: space.spaceId, kind: "note", record: note("p1", "越权笔记") },
+  }), /PROJECT_FORBIDDEN/);
 });

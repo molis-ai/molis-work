@@ -14,9 +14,9 @@ import { jellyUiContribution } from "./ui.js";
 export function createJellyPlugin(): PluginDefinition {
   return {
     manifest: jellyManifest,
-    syncProjection(_id, { database, due }) {
+    syncProjection(_id, { projectId, database, due }) {
       const refresh = () => { if (database) armJellyWindow(database, due); };
-      return { records: jellyCollection, afterApply: refresh, afterRetry: refresh };
+      return { records: jellyCollection(projectId), afterApply: refresh, afterRetry: refresh };
     },
     async start(context) {
       // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).

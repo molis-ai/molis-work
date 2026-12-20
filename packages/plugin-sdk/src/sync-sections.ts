@@ -33,18 +33,26 @@ export function syncSectionsTracking(definition: SyncSectionsDeclaration): reado
   }));
 }
 
+const JOURNAL_TYPE_PATTERN = /^[a-z][a-z0-9_.]*%?$/u;
+const RECEIPT_OPERATION_PATTERN = /^[a-z][a-z0-9_.]*$/u;
+const SEQUENCE_FIELD_PATTERN = /^[a-z][a-z0-9_]*$/u;
+const JOURNAL_IGNORED_PATTERN = /^[a-z][a-z0-9_.]*$/u;
+
 export function parseSyncSections(input: unknown): SyncSectionsDeclaration {
   function fail(): never { throw syncError('invalid','sync.section_declaration_invalid'); }
   const object=(value:unknown,keys:readonly string[]):Record<string,unknown>=>{if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!keys.includes(k)))fail();return value as Record<string,unknown>;};
   const list=(value:unknown):unknown[]=>{if(!Array.isArray(value))fail();return value;};
   const names=(value:unknown)=>{for(const name of list(value))if(typeof name!=='string'||!name||name.length>200)fail();};
+  const matching=(value:unknown,pattern:RegExp)=>{for(const name of list(value))if(typeof name!=='string'||!name||name.length>200||!pattern.test(name))fail();};
   const value=object(input,['kind','business','platform','journal','journalIgnoredTypes']);
   if(typeof value.kind!=='string'||!/^[a-z][a-z0-9_]*$/u.test(value.kind)||typeof value.journal!=='boolean')fail();
   if(list(value.platform).some(p=>p!=='relation-edges'))fail();
-  if(value.journalIgnoredTypes!==undefined)names(value.journalIgnoredTypes);
+  if(value.journalIgnoredTypes!==undefined)matching(value.journalIgnoredTypes,JOURNAL_IGNORED_PATTERN);
   const business=list(value.business);if(!business.length&&!list(value.platform).length)fail();
   for(const item of business){const section=object(item,['id','tables','journalTypes','receiptOperations','sequenceFields']);if(typeof section.id!=='string')fail();
-    for(const key of ['journalTypes','receiptOperations','sequenceFields'])names(section[key]);
+    matching(section.journalTypes,JOURNAL_TYPE_PATTERN);
+    matching(section.receiptOperations,RECEIPT_OPERATION_PATTERN);
+    matching(section.sequenceFields,SEQUENCE_FIELD_PATTERN);
     for(const item of list(section.tables)){const table=object(item,['name','columns','keys','keepRoot','projectColumn','parent']);if(typeof table.name!=='string')fail();names(table.columns);names(table.keys);
       if(table.keepRoot!==undefined&&typeof table.keepRoot!=='boolean')fail();if(table.projectColumn!==undefined&&typeof table.projectColumn!=='string')fail();
       if(table.parent!==undefined){const parent=object(table.parent,['table','column','key','projectColumn']);for(const key of ['table','column','key'])if(typeof parent[key]!=='string')fail();}

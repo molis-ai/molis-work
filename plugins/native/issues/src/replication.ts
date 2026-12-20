@@ -12,11 +12,14 @@ const columns = [
 ] as const;
 type Row = Record<string, string | number | null>;
 
-export const issuesCollection: PluginSyncCollectionDefinition = {
+export const issuesTracking: PluginSyncCollectionDefinition["tracking"] = [{table:"issues", key:[{literal:"issue"},{column:"id"}],
+  where:[{column:"submitter_id",op:"eq",value:{actorId:true}}],
+  revision:{table:"issue_editor_versions",key:[{column:"id",rowColumn:"id"}],column:"version",rowColumn:"version"}}];
+
+export function issuesCollection(projectId: string): PluginSyncCollectionDefinition {
+ return {
   statusScope: "library",
-  tracking: [{table:"issues", key:[{literal:"issue"},{column:"id"}],
-    where:[{column:"submitter_id",op:"eq",value:{actorId:true}}],
-    revision:{table:"issue_editor_versions",key:[{column:"id",rowColumn:"id"}],column:"version",rowColumn:"version"}}],
+  tracking: issuesTracking,
   create(db, context) {
   const owner=context.actorId;
   const decode = (key: string): string => {
@@ -27,8 +30,9 @@ export const issuesCollection: PluginSyncCollectionDefinition = {
     return parts[1] as string;
   };
   return {
-    authorizeKey(key){decode(key);context.authorize();},
-    belongsToProject(key) { decode(key); return false; },
+    authorizeKey(key){decode(key);context.authorize();context.project(projectId);},
+    canUpload(key){decode(key);return context.canUploadProject(projectId)!==false;},
+    belongsToProject(key, target) { decode(key); return target === projectId; },
     read(key) {
       const id = decode(key);
       const row = db.prepare("SELECT * FROM issues WHERE id=? AND submitter_id=?").get(id, owner) as Row | undefined;
@@ -54,7 +58,8 @@ export const issuesCollection: PluginSyncCollectionDefinition = {
         .run(...columns.map(column => row[column] as string | number | null));
     },
   };
-} };
+ } };
+}
 
 function validate(value: unknown, id: string, owner: string, spaceId: string): Row {
   const envelope = object(value);
@@ -106,5 +111,5 @@ export const issuesSync: PluginSyncDeclaration = {
   // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
   collections: [{ id: "issues",
       adapter: { projection: "owner", conflict: "keep-both", location: { surface: ISSUES_PLUGIN_ID, project: false, record: 1 } },
-      title: "Issue 记录", schema_version: 1, requires: [], tracking: issuesCollection.tracking }],
+      title: "Issue 记录", schema_version: 1, requires: [], tracking: issuesTracking }],
 };

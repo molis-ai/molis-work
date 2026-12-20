@@ -79,7 +79,20 @@ export function createPluginArtifactClient(input: Omit<PluginArtifactOperationsI
     // its own version's record; only then is the content opened, under its own checks.
     async content(value) {
       const reference = referenceInput(value);
-      return invoke(operations.client.produced(reference) ? own : read, reference) === null ? null : await operations.client.content(reference);
+      if (!read && !own) throw pluginArtifactErrors.plugin_denied("Undeclared artifact permission", { key: "common.error.forbidden" });
+      context.requireGrant("artifact:read");
+      const isOwn = operations.client.produced(reference);
+      let record: unknown;
+      try {
+        record = invoke(isOwn ? own : read, reference);
+      } catch (error) {
+        if (!isOwn && (error as { code?: string } | null)?.code === "artifacts.plugin_incompatible" && operations.client.produced(reference)) {
+          record = invoke(own, reference);
+        } else {
+          throw error;
+        }
+      }
+      return record === null ? null : await operations.client.content(reference);
     },
     listConsumable: filter => invoke(list, normalizeConsumableFilter(filter)) as ReturnType<PluginArtifactClient["listConsumable"]>,
   }, process: {

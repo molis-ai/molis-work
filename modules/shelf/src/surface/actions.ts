@@ -140,7 +140,7 @@ export interface ShelfActionPorts {
   snapshot(): ShelfSnapshot | Promise<ShelfSnapshot>;
   settings(): ShelfDeviceSettings;
   admit(input: ShelfAdmitInput, control?: ShelfExecutionControl): ShelfItemRecord | Promise<ShelfItemRecord>;
-  admitText(body: string, title?: string, capture?: boolean, control?: ShelfExecutionControl): Promise<ShelfItemRecord>;
+  admitText(body: string, title?: string, capture?: boolean, control?: ShelfExecutionControl, options?: { sensitive?: boolean }): Promise<ShelfItemRecord>;
   captureUrl(url: string, control?: ShelfCaptureControl): Promise<ShelfWebsiteReceipt>;
   claimOriginal(itemId: string): Promise<void>;
   admitFolder(input: ShelfAdmitFolderInput): ShelfItemRecord | Promise<ShelfItemRecord>;
@@ -234,7 +234,11 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
       const control = { signal: caller.signal, beforeEffect: () => caller.beforeEffect() };
       // A link stays a link here: fetching its page is `capture`'s, under its own permissions.
       const typed = input.text?.trim();
-      if (typed) return { item: await ports.admitText(typed, input.title?.trim() || undefined, false, control) };
+      if (typed) {
+        const title = input.title?.trim() || undefined;
+        const textSensitive = input.sensitive === true || (Boolean(title) && isCredentialPath(title!));
+        return { item: await ports.admitText(typed, title, false, control, textSensitive ? { sensitive: true } : undefined) };
+      }
       const filename = input.filename?.trim();
       const sensitive = input.sensitive === true
         || (Boolean(filename) && isCredentialPath(filename!))

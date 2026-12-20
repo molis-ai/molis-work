@@ -166,15 +166,21 @@ function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>
     return;
   }
   const project = objectLink ? null : otherProjectHome(url, prefix);
-  if (project) { openProjectHome(project, () => notice(uiText.text("workbench.plugin-frame.project-jump-held"))); return; }
+  if (project) {
+    if (!consumeGesture(message.credential)) return;
+    openProjectHome(project, () => notice(uiText.text("workbench.plugin-frame.project-jump-held")));
+    return;
+  }
   if (!objectLink) {
     const ownPage = ownProjectRouteUrl(url.href, prefix, pageRoutes);
     if (ownPage) {
+      if (!consumeGesture(message.credential)) return;
       let shell: Window = window;
       try { if (window.top && window.top.location.origin === location.origin) shell = window.top; } catch { /* A foreign embedder keeps its own document. */ }
       shell.location.assign(ownPage.pathname + ownPage.search + ownPage.hash);
       return;
     }
+    if (!consumeGesture(message.credential)) return;
     openSettings(url);
     return;
   }
@@ -875,8 +881,10 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       else if (message.type === "ui") {
         frameUi(host, pack, message, route(""), ownItemTab(root, pack)?.tabId, root, claimReload, port, scope, interactionGate.consume);
       } else if (message.type === "link") {
-        if (message.download) void downloadFrameFile(new URL(message.url), grant.page_id, scope).catch(error => toastFailure(error));
-        else navigate(root, message, route(""), returns.link, text => host.showToast?.(text), interactionGate.consume, pageRoutes);
+        if (message.download) {
+          if (!scope.visible || frame.hidden || !interactionGate.consume(message.credential)) return;
+          void downloadFrameFile(new URL(message.url), grant.page_id, scope).catch(error => toastFailure(error));
+        } else navigate(root, message, route(""), returns.link, text => host.showToast?.(text), interactionGate.consume, pageRoutes);
       }
       else if (message.type === "context") {
         const { context, refusal } = frameAssistantContext(message.value, pack.plugin_id);

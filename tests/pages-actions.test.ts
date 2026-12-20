@@ -224,6 +224,9 @@ test("what an agent writes is what the editor can show: Markdown is converted by
     assert.equal((await typed.invoke(caller, actions.list, {})).items.length, 0, "nothing was saved");
     const { document } = await typed.invoke(agent, actions.create, { markdown: "# Q4 plan 项目现状报告\n\n## 目标清单\n\n| 目标 | 状态 |\n| --- | --- |\n| 卡片测试 | 待开始 |\n\n- 进展一\n- 进展二" });
     assert.equal(document.title, "Q4 plan 项目现状报告", "the Markdown's own heading names the page");
+    assert.equal((document.body.content?.[0] as { type?: string; attrs?: { level?: number }; content?: Array<{ text?: string }> })?.type, "heading");
+    assert.equal((document.body.content?.[0] as { attrs?: { level?: number } })?.attrs?.level, 1);
+    assert.equal((document.body.content?.[0] as { content?: Array<{ text?: string }> })?.content?.[0]?.text, "Q4 plan 项目现状报告");
     const types = JSON.stringify(document.body);
     for (const name of ["heading", "table", "bullet_list", "list_item"]) assert.match(types, new RegExp(`"type":"${name}"`));
     assert.match(types, /卡片测试/);
@@ -247,6 +250,35 @@ test("rewriting a body from Markdown keeps the title the person gave; only a new
     }
     const { document: fresh } = await bound.invoke(actions.create, { markdown: "# 来自 Markdown 的标题\n\n正文" });
     assert.equal(fresh.title, "来自 Markdown 的标题");
+    assert.equal((fresh.body.content?.[0] as { type?: string; attrs?: { level?: number }; content?: Array<{ text?: string }> })?.type, "heading");
+    assert.equal((fresh.body.content?.[0] as { content?: Array<{ text?: string }> })?.content?.[0]?.text, "来自 Markdown 的标题");
+
+    // P0-34 (Dec 91): explicit title on create, update({ markdown }), and heading-only markdown never strip leading # H1.
+    const { document: explicit } = await bound.invoke(actions.create, { title: "Q4 Plan", markdown: "# Executive Summary\n\nBody text" });
+    assert.equal(explicit.title, "Q4 Plan");
+    assert.equal((explicit.body.content?.[0] as { type?: string; attrs?: { level?: number }; content?: Array<{ text?: string }> })?.type, "heading");
+    assert.equal((explicit.body.content?.[0] as { attrs?: { level?: number } })?.attrs?.level, 1);
+    assert.equal((explicit.body.content?.[0] as { content?: Array<{ text?: string }> })?.content?.[0]?.text, "Executive Summary");
+    assert.equal((explicit.body.content?.[1] as { type?: string; content?: Array<{ text?: string }> })?.content?.[0]?.text, "Body text");
+
+    const { document: rewritten } = await bound.invoke(actions.update, { id: explicit.id, read_version: explicit.version, markdown: "# Chapter 1\n\nUpdated body" });
+    assert.equal(rewritten.title, "Q4 Plan");
+    assert.equal((rewritten.body.content?.[0] as { type?: string; attrs?: { level?: number }; content?: Array<{ text?: string }> })?.type, "heading");
+    assert.equal((rewritten.body.content?.[0] as { attrs?: { level?: number } })?.attrs?.level, 1);
+    assert.equal((rewritten.body.content?.[0] as { content?: Array<{ text?: string }> })?.content?.[0]?.text, "Chapter 1");
+    assert.equal((rewritten.body.content?.[1] as { content?: Array<{ text?: string }> })?.content?.[0]?.text, "Updated body");
+
+    const { document: onlyCreate } = await bound.invoke(actions.create, { title: "Only", markdown: "# Only Heading" });
+    assert.equal(onlyCreate.body.content?.length, 1);
+    assert.equal((onlyCreate.body.content?.[0] as { type?: string; attrs?: { level?: number }; content?: Array<{ text?: string }> })?.type, "heading");
+    assert.equal((onlyCreate.body.content?.[0] as { attrs?: { level?: number } })?.attrs?.level, 1);
+    assert.equal((onlyCreate.body.content?.[0] as { content?: Array<{ text?: string }> })?.content?.[0]?.text, "Only Heading");
+
+    const { document: onlyUpdate } = await bound.invoke(actions.update, { id: onlyCreate.id, read_version: onlyCreate.version, markdown: "# Only Heading" });
+    assert.equal(onlyUpdate.body.content?.length, 1);
+    assert.equal((onlyUpdate.body.content?.[0] as { type?: string; attrs?: { level?: number }; content?: Array<{ text?: string }> })?.type, "heading");
+    assert.equal((onlyUpdate.body.content?.[0] as { attrs?: { level?: number } })?.attrs?.level, 1);
+    assert.equal((onlyUpdate.body.content?.[0] as { content?: Array<{ text?: string }> })?.content?.[0]?.text, "Only Heading");
   });
 });
 

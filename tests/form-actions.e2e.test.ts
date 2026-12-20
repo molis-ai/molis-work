@@ -573,3 +573,43 @@ test("91B-3 Form: the form can be left while the model writes; its questions wai
   await open(asked, "Asked");
   await waitFor(card);
 });
+
+test("P0-33 (Dec 91): real browser preserves multiline description and multiline text answer through DOM edit and submit", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser?.projectId) return;
+  const project = browser.projectId;
+  const originalDescription = "第一行说明\r\n第二行说明\r\n第三行保留";
+  const normalizedDescription = originalDescription.replace(/\r\n?/gu, "\n");
+  const store = openFormStore(browser.homeDirectory, project);
+  const form = (() => {
+    try {
+      const created = store.receive("form-multiline-e2e", "多行问卷", [{ id: "notes", title: "详情", type: "text", required: false }]);
+      return store.update(created.id, { description: originalDescription });
+    } finally { store.close(); }
+  })();
+  const child = await pluginFrameBrowser(t, browser, FORM_PLUGIN_ID);
+  const read = () => {
+    const db = openFormStore(browser.homeDirectory, project);
+    try { return { form: db.get(form.id), submissions: db.listSubmissions(form.id) }; }
+    finally { db.close(); }
+  };
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${project}/?openPlugin=${FORM_PLUGIN_ID}` }, browser.sessionId));
+  await child.clientReady();
+  await child.click(`[data-form-id=${JSON.stringify(form.id)}]`);
+  await child.waitFor("document.querySelector('[data-form=workbench]').dataset.expanded === 'true'");
+  assert.equal(await child.evaluate<string>("document.querySelector('[data-form-description]').tagName"), "TEXTAREA");
+  assert.equal(await child.evaluate<string>("document.querySelector('[data-form-ai-prompt]').tagName"), "TEXTAREA");
+  assert.equal(await child.evaluate<string>("document.querySelector('[data-form-description]').value"), normalizedDescription);
+  await child.evaluate("(() => { const n = document.querySelector('[data-form-question] [data-question-title]'); n.value = '改后的题目'; n.dispatchEvent(new Event('input', { bubbles: true })); })()");
+  await child.waitFor("['已保存','已发布'].includes(document.querySelector('[data-form-editor-status]').textContent)");
+  assert.equal(read().form.description, originalDescription, "editing another field must not strip description newlines");
+  assert.equal(read().form.questions[0]!.title, "改后的题目");
+
+  await child.click("[data-form-tab=preview]");
+  await child.waitFor("document.querySelector('[data-answer-id=\"notes\"]')?.tagName === 'TEXTAREA'");
+  const multilineAnswer = "回答第一行\n回答第二行\n  保留缩进";
+  await child.evaluate(`(() => { const n = document.querySelector('[data-answer-id="notes"]'); n.value = ${JSON.stringify(multilineAnswer)}; n.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await child.click("[data-form-submit]");
+  await child.waitFor("document.querySelector('[data-form=workbench]').getAttribute('aria-busy') === 'false'");
+  assert.equal(read().submissions.length, 1);
+  assert.equal(read().submissions[0]!.answers.notes, multilineAnswer, "submitted text answer preserves newlines");
+});

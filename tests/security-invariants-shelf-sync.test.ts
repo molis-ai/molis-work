@@ -1,6 +1,7 @@
 import {SHELF_OWNER_FILES} from '@molis-ai/molis-work-module-shelf/surface';
 import { openTestShelfFiles, saveShelfSettings, testShelfRoot } from './shelf-direct-actions.js';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, utimesSync, mkdirSync, symlinkSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -229,4 +230,65 @@ test('S-shelf-true-delete C-08 deleting an edited material removes all versions 
 
  f.revoke();
  assert.throws(()=>s.replica().maintain!(),/REVOKED/);
+});
+
+test('PR-26 / P0-25 C-03 remote Shelf sync apply forces sensitive=true and clears preview_text for credential paths and nested .gnupg folders',async t=>{
+ const f=fixture(t),s=f.open();
+ const envText=Buffer.from('API_KEY=sk-secret-value-123');
+ const envId='item_remote_env_1';
+ const envKey=JSON.stringify(['item',envId]);
+ const envHash=hashBytes(envText);
+ s.replica().receive({
+  base:0,
+  key:envKey,
+  operationId:'op-remote-env',
+  revision:1,
+  value:{
+   format:1,
+   spaceId:f.options.spaceId,
+   jobs:[],
+   items:[{
+    record:{
+     item_id:envId,group:'material',kind:'text',name:'.env',mime:'text/plain',size_bytes:envText.byteLength,
+     origin_hash:envHash,copy_hash:envHash,hidden:false,created_at:'2026-12-10T00:00:00.000Z',
+     source_item_id:null,source_item_ids:[],job_id:null,preview_text:'API_KEY=sk-secret-value-123',status:'done',children:[],
+    },
+    files:[{relative:'.env',digest:envHash,size:envText.byteLength,data:envText.toString('base64')}],
+   }],
+  },
+ });
+ const envItem=s.findItem(envId)!;
+ assert.equal(envItem.sensitive,true);
+ assert.equal(envItem.preview_text,null);
+ assert.equal(s.replica().next(),null,'forced-sensitive remote item must not be re-observed for upload');
+
+ const gpgBytes=Buffer.from('gpg-secret-ring');
+ const gpgHash=hashBytes(gpgBytes);
+ const folderHash=createHash('sha256').update(`.gnupg/secring.gpg:${gpgHash}\n`).digest('hex');
+ const folderId='item_remote_gnupg_1';
+ const folderKey=JSON.stringify(['item',folderId]);
+ s.replica().receive({
+  base:0,
+  key:folderKey,
+  operationId:'op-remote-gnupg',
+  revision:2,
+  value:{
+   format:1,
+   spaceId:f.options.spaceId,
+   jobs:[],
+   items:[{
+    record:{
+     item_id:folderId,group:'material',kind:'folder',name:'backup',mime:'inode/directory',size_bytes:gpgBytes.byteLength,
+     origin_hash:folderHash,copy_hash:folderHash,hidden:false,created_at:'2026-12-10T00:00:00.000Z',
+     source_item_id:null,source_item_ids:[],job_id:null,preview_text:'leaked-preview',status:'done',
+     children:[{relative:'.gnupg/secring.gpg',name:'secring.gpg',kind:'file',size_bytes:gpgBytes.byteLength}],
+    },
+    files:[{relative:'.gnupg/secring.gpg',digest:gpgHash,size:gpgBytes.byteLength,data:gpgBytes.toString('base64')}],
+   }],
+  },
+ });
+ const folderItem=s.findItem(folderId)!;
+ assert.equal(folderItem.sensitive,true);
+ assert.equal(folderItem.preview_text,null);
+ assert.equal(s.replica().next(),null,'forced-sensitive remote folder must not be re-observed for upload');
 });

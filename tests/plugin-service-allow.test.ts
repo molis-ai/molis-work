@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { capability, permissionScopeKey, type PermissionRevokedEvent, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { createHostPermissions } from "@molis-ai/molis-work-app-local-host";
 import { onHomePermissionRevoked } from "../apps/local-host/dist/permission-host.js";
@@ -78,7 +79,9 @@ test("createStoredServiceAllows partition revocation only ends that partition an
 
 test("C-09 a running thing that fails to end does not keep the revocation from the Home's other listeners", async t => {
   const home = mkdtempSync(join(tmpdir(), "molis-service-allow-"));
-  const permissions = createHostPermissions(home, { partition: () => [], home: () => undefined });
+  const manifest: Pick<PluginManifest, "permissions"> = { permissions: [{ permission: "terminal:run", reason: "Runs a program" }] };
+  const enabled = { enabledPluginIds: () => [PLUGIN_A], manifest: () => manifest, grantsOf: () => undefined };
+  const permissions = createHostPermissions(home, { partition: () => [enabled], home: () => undefined });
   const heard: string[] = [], stop = onHomePermissionRevoked(home, event => { heard.push(event.capability); });
   t.after(() => { stop(); permissions.close(); rmSync(home, { recursive: true, force: true }); });
   const me = { principal: { kind: "human", entry: "workbench" }, project_id: null } as const, running = capability.service("terminal:run");

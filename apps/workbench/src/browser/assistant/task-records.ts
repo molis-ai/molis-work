@@ -220,7 +220,7 @@ export function taskRecords({ session, host, workKind, island, panel, thread, sa
     else if (link?.dataset.recordParent) openTask(link.dataset.recordParent);
   }, { signal });
   island.addEventListener("keydown", event => {
-    if (selected && event.key === "Escape" && !event.defaultPrevented && !event.isComposing && !document.querySelector("dialog[open], [popover]:popover-open")) {
+    if (selected && event.key === "Escape" && !event.defaultPrevented && !event.isComposing && !document.querySelector("dialog[open], [popover]:popover-open:not(.mw-transfer-stage)")) {
       event.preventDefault(); close(selected);
     }
   }, { signal });

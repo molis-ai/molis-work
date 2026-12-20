@@ -66,6 +66,8 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
   const participant = {kind:"human",userId,id:"member"};
   const lease = {signal:new AbortController().signal,assertCurrent:assertTeamCurrent,async accessToken(){return "test";}};
   // Authorize the page and accept its seed, then withhold acknowledgements across navigation.
+  const ownTitle=" 我的标题", ownBody="一骏的正文";
+  let sentTitle = false, sentBody = false;
   let seed: unknown;
   let setRoomReadOnly: (locked: boolean) => void;
   const teamRealtime = new PluginRealtimeRooms(()=>({endpoint:"https://sync.invalid",teamId,lease}),()=>false,async (_,target,signal)=>{
@@ -74,6 +76,12 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
       if (message.type === "op" && message.value.seed && !seed) {
         seed = {...message,seq:1,participant};
         socket.emit("message",JSON.stringify(seed));
+      }
+      if (message.type === "op") {
+        if (message.value.title === document.title + ownTitle) sentTitle = true;
+        for (const edit of message.value.edits ?? []) {
+          if (edit.next?.content?.some((part: { text?: string }) => part.text?.includes(ownBody))) sentBody = true;
+        }
       }
     });
     signal.addEventListener("abort",()=>socket.terminate(),{once:true});
@@ -86,7 +94,6 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
     return socket;
   });
   const host = await serveTestHost(null, { home: teamHome, assertAccountCurrent: assertTeamCurrent, teamRealtime });
-  const ownTitle=" 我的标题", ownBody="一骏的正文";
   let browser: ChromeHarness | undefined;
   const input = { personalHome, teamHome, userId, assertCurrent() {} };
   const shared = "Words filled from a team page:";
@@ -184,8 +191,10 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
     await page.command("Input.imeSetComposition", {text:"yijun",selectionStart:5,selectionEnd:5});
     await page.command("Input.insertText", { text: ownBody });
     await documentFrame.waitFor(`document.querySelector('.ProseMirror').textContent.includes(${JSON.stringify(ownBody)})`);
-    for (const deadline = Date.now() + 5_000; savedDrafts(teamHome) < 3;) {
-      assert.ok(Date.now() < deadline, "the side view stored its active thread and typed drafts in the team Home");
+    // The side drafts predate this edit. Only the room's own sends establish that its local
+    // append finished, including the final IME text, before accepting the leave prompt.
+    for (const deadline = Date.now() + 5_000; !sentTitle || !sentBody || savedDrafts(teamHome) < 3;) {
+      assert.ok(Date.now() < deadline, "the team Home kept the side drafts and sent both unacknowledged room edits");
       await new Promise(resolve => setTimeout(resolve, 25));
     }
     // The room withholds acknowledgements, so Pages can ask to leave even with drafts stored locally.

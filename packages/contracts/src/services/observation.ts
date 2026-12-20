@@ -261,7 +261,6 @@ export interface ObservationUses {
   readonly assistant: boolean;
   readonly evaluation: boolean;
   readonly export: boolean;
-  readonly upload: false;
   /** The person's usage and cost view (75-A). Off until they turn it on. */
   readonly statistics: boolean;
 }
@@ -534,7 +533,6 @@ const SETTINGS_VIEW_SCHEMA = objectSchema({
     assistant: { type: "boolean" },
     evaluation: { type: "boolean" },
     export: { type: "boolean" },
-    upload: { const: false },
     statistics: { type: "boolean" },
   }),
   retention: objectSchema({

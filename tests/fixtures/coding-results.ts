@@ -75,7 +75,7 @@ export const CHANGE_SET_MARKDOWN = [
 
 /** A Coding change set as its process-item store holds it (exchange data, not a 成果). */
 export function changeSetRecord(over: Partial<ProcessItemRecord> = {}): ProcessItemRecord {
-  return fixed({ ...CHANGESET_REFERENCE, artifact_id: "coding-changeset:session-a:run-1", artifact_type_id: "coding.changeset.v1", metadata: { title: "这一轮的固定变更" }, payload: structuredClone(CHANGE_SET) as unknown as ProcessItemRecord["payload"], ...over });
+  return fixed({ ...CHANGESET_REFERENCE, artifact_id: "coding-changeset:session-a:run-1", artifact_type_id: "workspace.run-changeset.v1", metadata: { title: "这一轮的固定变更" }, payload: structuredClone(CHANGE_SET) as unknown as ProcessItemRecord["payload"], ...over });
 }
 
 /**

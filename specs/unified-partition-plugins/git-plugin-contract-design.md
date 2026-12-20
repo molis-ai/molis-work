@@ -163,6 +163,11 @@
 - 读派生目录或 `source_run` 目录里的文本，返回 `{text, fingerprint, mode}`。
 - 项目目录照旧走 `projects.workspace.files.read`，它已经返回 `fingerprint`（`workspace-artifacts.ts:23`）。
 
+**`isCredentialFile({directory, path})`**
+
+- 这个文件是否在凭据名单（`C-03`）上。按关联目录的真实路径加 `path` 判断；派生目录与 `source_run` 按它来自的目录算。
+- 经 `run` 读正文之前先问；`readFile` 自己会拒绝。不拦 `git` 参数（决定 107 `#6`）。
+
 **`indexState({directory})`**
 
 - 读模式。返回活索引的校验和，供审查时记下。

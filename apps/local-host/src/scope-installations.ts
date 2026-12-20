@@ -10,13 +10,13 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { KitSource } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { PluginHostLifecycle } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextReader, pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { runningProjectPluginPlatforms } from "./project-plugins.js";
+import { runningProjectPluginPlatforms } from "./project-plugin-state.js";
 import { directoryWordResolver, installationText } from "./ui-text-provider.js";
 import { hasPackage, isPersonalSkillPack, sameInstalledRelease } from "./installed-release.js";
 import { activationMatchesInstallation } from "./installed-stage-identity.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { personalSpaceMembershipOf, readPartitionPluginMembershipSet } from "./project-plugin-enablement.js";
-import { existingPartitionPluginHost } from "./partition-plugin-host.js";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { readHomeInstallRecords } from "./project-plugin-ports.js";
 
 /** One installation a call's scope reaches: the Home's, or the calling project's, with a check that it is still the one read. */

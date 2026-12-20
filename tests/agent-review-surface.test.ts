@@ -117,8 +117,6 @@ test("APR-12: approval history shows the recorded automatic source in both langu
     [{ kind: "delegation", delegation }, "沿用授权", "Delegated authority"],
     [{ kind: "policy", owner: "agent.session-rule", id: "rule", revision: 1, set_by: "original-grantor", set_at: "2026-09-19T14:00:00Z" },
       "自动策略", "Automatic policy"],
-    [{ kind: "ai", delegation, assessment: { id: "assessment", version: "assessment-version", provider_id: "f73bd1c2-0202-4f55-8aa7-b37a73df0361", model_id: "fixture-model" },
-      reason: "Recorded low-risk assessment" }, "AI 代批", "AI approval"],
   ] as const;
   for (const [source, zh, en] of sources) {
     const recorded = row({ receipt: receipt({ source, decided_by: "original-grantor" }) });

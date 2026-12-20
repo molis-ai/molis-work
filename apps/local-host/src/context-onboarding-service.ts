@@ -25,7 +25,7 @@ import {
   stageHeldSecretDecision,
 } from "./context-onboarding-delta.js";
 import { draftPartition, handToTaker, importAdoptedMaterialsAndSummary, keepDrafts } from "./context-onboarding-adopt.js";
-import { existingPartitionPluginHost } from "./partition-plugin-host.js";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import {
   diskFull,
   isStagedDigest,

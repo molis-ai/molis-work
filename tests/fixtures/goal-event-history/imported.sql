@@ -261,11 +261,6 @@ CREATE TABLE feed_materials (
       PRIMARY KEY (material_id),
       FOREIGN KEY (item_id) REFERENCES feed_items(item_id) ON DELETE CASCADE
     );
-CREATE TABLE feed_missed_pulls (
-      run_id TEXT NOT NULL, source_id TEXT NOT NULL, title TEXT NOT NULL, due_at TEXT NOT NULL, missed_at TEXT NOT NULL,
-      decision TEXT CHECK (decision IN ('run_now', 'skip')), decided_at TEXT,
-      PRIMARY KEY (run_id)
-    );
 CREATE TABLE feed_out_rules (
       rule_id TEXT NOT NULL,
       name TEXT NOT NULL,
@@ -305,7 +300,6 @@ CREATE TABLE feed_sources (
       description TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL,
       enabled INTEGER NOT NULL DEFAULT 1,
-      item_count INTEGER NOT NULL DEFAULT 0,
       origin TEXT NOT NULL CHECK (origin = 'molis_work'),
       config_json TEXT NOT NULL DEFAULT '{}',
       schedule_json TEXT NOT NULL DEFAULT '{"mode":"manual"}',

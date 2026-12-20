@@ -1,4 +1,4 @@
-import type { TextArgs } from "./ui-text.js";
+import type { OwnedTextRef, TextArgs } from "./ui-text.js";
 
 /**
  * Optional localized text reader for common action field labels, lists and booleans.
@@ -68,31 +68,74 @@ export const ACTION_FIELD_CHOICE_KEYS = {
   "connection": "workbench.assistant-choice.connection",
   "plugin": "workbench.assistant-choice.plugin",
 } as const;
-type ChoiceKey = (typeof ACTION_FIELD_CHOICE_KEYS)[keyof typeof ACTION_FIELD_CHOICE_KEYS];
+export type ActionFieldChoiceKey = (typeof ACTION_FIELD_CHOICE_KEYS)[keyof typeof ACTION_FIELD_CHOICE_KEYS];
 const choiceKeys = Object.values(ACTION_FIELD_CHOICE_KEYS);
 
-/**
- * Structured choices carry const, title and an optional text key. A plain enum keeps its values. Descriptions are prose.
- */
-export function actionFieldOptions(declared?: unknown, readText?: ActionFieldTextReader): Array<{ value: string; label: string }> | null {
+interface ParsedChoiceEntry {
+  readonly value: string;
+  readonly title?: string;
+  readonly key?: ActionFieldChoiceKey;
+}
+
+function parseChoiceEntries(declared?: unknown): ParsedChoiceEntry[] | null {
   if (!declared || typeof declared !== "object") return null;
   const schema = declared as { enum?: unknown; oneOf?: unknown; anyOf?: unknown };
   const isNull = (item: unknown) => Boolean(item) && typeof item === "object" && (item as { type?: unknown }).type === "null";
   const listedAll = [schema.oneOf, schema.anyOf].find(Array.isArray) as unknown[] | undefined;
   // A nullable field wraps its choices with a null branch: read the choices inside.
   const listed = listedAll?.filter(item => !isNull(item));
-  if (listed?.length === 1 && listed[0] && typeof listed[0] === "object" && (listed[0] as { const?: unknown }).const === undefined) return actionFieldOptions(listed[0], readText);
+  if (listed?.length === 1 && listed[0] && typeof listed[0] === "object" && (listed[0] as { const?: unknown }).const === undefined) return parseChoiceEntries(listed[0]);
   if (listed?.length && listed.every(item => item && typeof item === "object" && typeof (item as { const?: unknown }).const === "string")) {
     return listed.map(item => {
       // The explicit i18n annotation names a label. Other schema comments have no effect on presentation.
       const { const: value, title, $comment } = item as { const: string; title?: unknown; $comment?: unknown };
-      const key: ChoiceKey | undefined = typeof $comment === "string" ? choiceKeys.find(word => $comment === "i18n:" + word) : undefined;
-      const translated = key ? readText?.(key) : undefined;
-      return { value, label: translated || (typeof title === "string" ? title : value) };
+      const key: ActionFieldChoiceKey | undefined = typeof $comment === "string" ? choiceKeys.find(word => $comment === "i18n:" + word) : undefined;
+      return { value, ...(typeof title === "string" ? { title } : {}), ...(key ? { key } : {}) };
     });
   }
   if (!Array.isArray(schema.enum) || !schema.enum.length || !schema.enum.every(item => typeof item === "string")) return null;
-  return (schema.enum as string[]).map(value => ({ value, label: value }));
+  return (schema.enum as string[]).map(value => ({ value }));
+}
+
+/** Unwraps an array field's `items` schema through a nullable `oneOf`/`anyOf` wrapper. */
+export function actionFieldItemsSchema(declared?: unknown): unknown {
+  if (!declared || typeof declared !== "object") return undefined;
+  const schema = declared as { items?: unknown; oneOf?: unknown; anyOf?: unknown };
+  if (schema.items !== undefined) return schema.items;
+  const listed = ([schema.oneOf, schema.anyOf].find(Array.isArray) as unknown[] | undefined)
+    ?.filter(item => !(item && typeof item === "object" && (item as { type?: unknown }).type === "null"));
+  return listed?.length === 1 ? actionFieldItemsSchema(listed[0]) : undefined;
+}
+
+/**
+ * The allowlisted platform text key (`$comment: "i18n:..."`) for one declared choice value on a `oneOf`/`anyOf` field
+ * (through nullable wrappers), or `undefined` when the field has no annotated choice for that value.
+ * Only keys in `ACTION_FIELD_CHOICE_KEYS` are resolved; a schema cannot name arbitrary words.
+ */
+export function actionFieldChoiceKey(value: string, declared?: unknown): ActionFieldChoiceKey | undefined {
+  return parseChoiceEntries(declared)?.find(entry => entry.value === value)?.key;
+}
+
+/**
+ * The allowlisted platform `OwnedTextRef` (bound under `"workbench"`) for one declared `oneOf`/`anyOf` choice carrying
+ * `$comment: "i18n:..."`, or `undefined` when the value has no allowlisted platform choice key.
+ */
+export function actionFieldChoiceTextRef(value: string, declared?: unknown): OwnedTextRef | undefined {
+  const key = actionFieldChoiceKey(value, declared);
+  return key ? { owner: "workbench", key } : undefined;
+}
+
+/**
+ * Structured choices carry const, title and an optional text key. A plain enum keeps its values. Descriptions are prose.
+ */
+export function actionFieldOptions(declared?: unknown, readText?: ActionFieldTextReader): Array<{ value: string; label: string }> | null {
+  const entries = parseChoiceEntries(declared);
+  if (!entries) return null;
+  return entries.map(entry => {
+    const key: ActionFieldChoiceKey | undefined = entry.key;
+    const translated = key ? readText?.(key) : undefined;
+    return { value: entry.value, label: translated || entry.title || entry.value };
+  });
 }
 
 /**
@@ -131,7 +174,7 @@ export function actionFieldValue(key: string, value: unknown, declared?: unknown
     return ((value as { content?: unknown[] }).content ?? []).map(inline).join("\n");
   }
   if (Array.isArray(value) && value.every(item => typeof item === "string")) {
-    const options = actionFieldOptions((declared as { items?: unknown } | undefined)?.items, readText);
+    const options = actionFieldOptions(actionFieldItemsSchema(declared), readText);
     const labels = new Map(options?.map(option => [option.value, option.label]));
     const items = value.map(item => labels.get(item) ?? item);
     // A caller without a UI reader only has the runtime’s locale.

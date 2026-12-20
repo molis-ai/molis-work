@@ -11,7 +11,7 @@ import {PERSONAL_SPACE_PROJECT_ID} from './personal-space.js';
 import {projectCatalogSyncSelection} from './platform-sync-catalog.js';
 import {catalogErrors} from './project-catalog-contract.js';
 import {projectCatalogTitle} from './personal-sync-words.js';
-import {existingPartitionPluginHost} from './partition-plugin-host.js';
+import { existingPartitionPluginHost } from './partition-plugin-hosts.js';
 import {partitionMembersMoved} from './project-workspace-actions.js';
 import {pluginPagesFor} from './plugin-page-authority.js';
 import {hostLog} from './host-log.js';

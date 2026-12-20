@@ -563,7 +563,7 @@ export class ComputerDriver {
         case "window.changed": return refused("outside-target", "Target window changed", { key: "workbench.computer.error.window-changed" }, error.partial === true);
         case "file.delivery_unavailable": return refused("outside-target", "File delivery unavailable", { key: "workbench.desktop-shelf.file-read-failed" }, error.partial === true);
         case "landing.covered": return refused("outside-target", "Pointer target covered", { key: "workbench.computer.error.landing" }, error.partial);
-        case "capture.password": return refused("outside-target", "Unmasked password field in capture", { key: "workbench.computer.error.capture-password" }, error.partial);
+        case "capture.password": return refused("capture-password", "Unmasked password field in capture", { key: "workbench.computer.error.capture-password" }, error.partial);
         case "field.password": return refused("outside-target", "Password field focused", { key: "workbench.computer.error.password" }, error.partial);
         case "field.none": return refused("outside-target", "No focused field", { key: "workbench.computer.error.field" }, error.partial);
         case "presence.unavailable": return refused("screen-locked", "User presence unavailable", { key: "workbench.computer.error.locked" }, error.partial);

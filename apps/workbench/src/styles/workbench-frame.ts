@@ -21,6 +21,7 @@ const PANE = `${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane
 const EXPANDED = 'html[data-native-desktop="true"] .tab-workspace-panes[data-focused-only]>.is-focused';
 /** What carries a page: a pane's body, or the cover over the panes. */
 const SHEET_BODY = ":is(.tab-pane-body,.tab-workspace-exclusive)";
+const FOOT = ":is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)";
 const HOVER = "var(--dur-hover) var(--ease-quint)";
 const ELLIPSIS = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
 const PHONE = "(max-width:760px)";
@@ -74,19 +75,22 @@ ${PAGE} .tab-strip{
   &>.tab-strip-spacer{flex:1 1 0;align-self:stretch;min-width:0}
 }
 
-/* The sheet. Its ground is drawn behind the page, so the page stops above the bar (--foot) and the ground can go on fading past it.
-   On a phone the bar stacks and grows with the input, so there the foot follows its measured height (--dock-h). */
+/* Every sheet casts the same shadow. WebKit clips outer shadows on a masked box even with mask-clip:no-clip.
+   Fade the window colour in over the paper and its shadow, behind the page. The page keeps its own short fade. */
 ${STAGE} :is(.tab-workspace,.tab-workspace-panes,.tab-pane){background:none;box-shadow:none;border:0;border-radius:0;overflow:visible}
-${STAGE} ${SHEET_BODY}{position:relative;isolation:isolate;overflow:visible;border-radius:0;background:none;box-shadow:none}
+${STAGE} ${SHEET_BODY}{position:relative;isolation:isolate;overflow:visible;border-radius:18px;background:var(--paper);box-shadow:var(--sheet-shadow)}
 ${STAGE} .tab-workspace[data-exclusive]>.tab-workspace-exclusive{position:absolute;inset:0}
 /* The return control can wrap a kept question onto another line. Keep the settings' scroll edge
    above the measured dock so the last action is reachable without clearing the question. */
 ${STAGE} .tab-workspace:is([data-exclusive="settings"],[data-exclusive="project-settings"])>.tab-workspace-exclusive{--foot:var(--dock-h)}
-${STAGE} ${SHEET_BODY}::before{content:"";position:absolute;z-index:-1;inset:0;border-radius:18px;background:var(--paper);box-shadow:var(--sheet-shadow)}
 ${STAGE} ${SHEET_BODY}>*{border-radius:18px;background:none}
-${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive){clip-path:inset(-60px -60px 0 -60px)}
-${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)::before{border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--foot) - var(--foot-fade)),transparent calc(100% - var(--foot) + 8px));mask-clip:no-clip}
-${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)>*{bottom:calc(var(--foot) - 4px);block-size:auto;border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--foot-fade)),transparent)}
+/* Only spread the fade into the space available for the shadow. Stop at a neighbouring page or the window edge. */
+${STAGE}{--foot-left:max(-60px,0px - var(--phone-sheet-inset,var(--stage-start)));--foot-right:max(-60px,0px - var(--phone-sheet-inset,var(--stage-end)))}
+${STAGE} .tab-workspace-panes:not([data-focused-only])>.tab-pane:not([data-at-start]){--foot-left:calc(0px - var(--tab-sash-gutter))}
+${STAGE} .tab-workspace-panes:not([data-focused-only])>.tab-pane:not([data-at-end]){--foot-right:calc(0px - var(--tab-sash-gutter))}
+${STAGE} ${FOOT}{border-radius:18px 18px 0 0;clip-path:inset(-60px var(--foot-right) 0 var(--foot-left))}
+${STAGE} ${FOOT}::before{content:"";position:absolute;z-index:-1;pointer-events:none;inset:auto var(--foot-right) 0 var(--foot-left);height:calc(var(--foot) + var(--foot-fade));background:var(--page);mask-image:linear-gradient(transparent,#000 calc(var(--foot-fade) + 8px))}
+${STAGE} ${FOOT}>*{bottom:calc(var(--foot) - 4px);block-size:auto;border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--foot-fade)),transparent)}
 ${STAGE} ${SHEET_BODY}${SHEET_BODY}>[data-page-dialog]{border-radius:0;mask-image:none}
 /* Split: each pane has its own strip and its body is the sheet; the space between two is the divider's. The strips at the top stand
    in the top strip itself, each over its own sheet and clear of the keys at the two ends; what they leave empty still drags the window. */
@@ -158,6 +162,8 @@ ${STAGE}{transition:filter var(--dur-move) var(--ease-quint),opacity var(--dur-m
 ${PAGE} .immersive-workspace[data-directory="over"]>.immersive-plugin-stage{filter:blur(14px);opacity:.22}
 ${PAGE} .immersive-sidebar-scrim{position:absolute;z-index:32;grid-area:2/1/3/-1;inset:0;display:block;width:auto;height:auto;padding:0;border:0;background:none;cursor:default}
 ${PAGE} .immersive-sidebar-scrim[hidden]{display:none}
+${PAGE}.is-tab-dragging [data-directory="over"]>:is(.workbench-directory,.immersive-sidebar-scrim){opacity:0;pointer-events:none}
+${PAGE}.is-tab-dragging .immersive-workspace[data-directory="over"]>.immersive-plugin-stage{filter:none;opacity:1}
 
 /* The bottom bar stands on the same ground as the sheet's foot; only its parts take a press. */
 ${BAR}{position:fixed;z-index:40;inset:auto 0 0;display:block;width:auto;height:auto;min-height:0;margin:0;padding:0;border:0;background:none;box-shadow:none;pointer-events:none}
@@ -331,9 +337,12 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${PAGE}{--phone-sheet-inset:8px;--phone-input-inset:11px}
   ${STAGE}{margin:0 var(--phone-sheet-inset)}
   ${SETTINGS},${READING}{padding-inline:calc(var(--phone-input-inset) - var(--phone-sheet-inset))}
-  html body[data-side-open=true].immersive-workbench:not(.arrival-page) .immersive-workspace[data-workspace]>.immersive-plugin-stage{margin-bottom:calc(var(--bar-h) + var(--side-sheet-h) + 8px)}
-  html body[data-side-open=true] .immersive-plugin-stage ${SHEET_BODY}>*{bottom:0!important;border-radius:18px!important;mask-image:none!important}
-  html body[data-side-open=true] .immersive-plugin-stage ${SHEET_BODY}::before{border-radius:18px!important;mask-image:none!important}
+  html body[data-side-open=true].immersive-workbench:not(.arrival-page) .immersive-workspace[data-workspace]>.immersive-plugin-stage{
+    margin-bottom:calc(var(--bar-h) + var(--side-sheet-h) + 8px);
+    & ${FOOT}{border-radius:18px;clip-path:none}
+    & ${FOOT}::before{content:none}
+    & ${FOOT}>*{bottom:0;border-radius:18px;mask-image:none}
+  }
   ${BAR} .work-line-row{grid-template-columns:auto minmax(0,1fr);padding:6px var(--phone-input-inset) 12px}
   ${BAR} .mw-bar-circles{justify-self:start;margin:0 0 8px 4px}
   ${BAR} [data-bar-menu="publish"]{order:0}

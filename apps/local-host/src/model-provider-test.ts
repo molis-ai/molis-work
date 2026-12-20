@@ -1,4 +1,4 @@
-import { modelRequestShape } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { modelEndpointUrl } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { PrologueInferenceError, prologueProtocolFor, type ResolvedModelSelection } from "@molis-ai/molis-work-service-agent-host";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { readWorkbenchText } from "./ui-error-words.js";
@@ -18,7 +18,7 @@ export async function testConfiguredModel(selection: ResolvedModelSelection, opt
   try {
     const inference = await resolvePrologueInference(options.home);
     await inference.probeModel({
-      protocol: prologueProtocolFor(selection.provider.api_format), endpoint: modelRequestShape(selection.provider, "").url,
+      protocol: prologueProtocolFor(selection.provider.api_format), endpoint: modelEndpointUrl(selection.provider),
       model: selection.model.model_id, credential_ref: credentialRef,
       resolveCredential: (ref) => ref === credentialRef ? selection.api_key : null,
       timeout_ms: CHECK_WAIT_MS, ...(options.signal ? { signal: options.signal } : {}),

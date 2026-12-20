@@ -6,7 +6,7 @@ import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
-import { DEFAULT_PROMPT_CACHE_MODE, MODEL_FAILURE_TEXT_KEYS, TEXT_MODEL_API_FORMATS, modelProviderCheckErrors, modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { DEFAULT_PROMPT_CACHE_MODE, MODEL_FAILURE_TEXT_KEYS, TEXT_MODEL_API_FORMATS, modelEndpointUrl, modelProviderCheckErrors, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, isDispatchRefusal, modelFailureReason, PrologueInferenceError, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -418,7 +418,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   const live = () => answered ? signal : waiting;
   let authorityFailure: { cause: unknown } | undefined;
   // Prologue moves to the backup only after a send that was not made or that the service said may be made again (104-1).
-  const recovery = backup ? { fallback: [{ protocol: prologueProtocolFor(backup.config.api_format), endpoint: modelRequestShape(backup.config, "").url,
+  const recovery = backup ? { fallback: [{ protocol: prologueProtocolFor(backup.config.api_format), endpoint: modelEndpointUrl(backup.config),
     model: backup.config.model_id, credential_ref: backupRef,
     assertCurrent: () => { if (!backup.offered()) throw new ActionError("actions.configuration_changed", "Backup model or connection changed before dispatch", { text_key: "workbench.host-complete-text.error.backup-changed" }); } }] } : {};
   // The backup is sent this same request, sized for the default: it is offered only when its model settings take it, the output
@@ -449,7 +449,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
           beforeDispatch: sent ? modelDispatch(recheck, sent, select) : recheck,
           ...(request.assertDispatchCurrent ? { assertDispatchCurrent: request.assertDispatchCurrent } : {}),
           ...(request.readText ? { readText: request.readText } : {}),
-          protocol, endpoint: modelRequestShape(config, "").url,
+          protocol, endpoint: modelEndpointUrl(config),
           model: config.model_id, credential_ref: primaryRef,
           resolveCredential: (ref: string) => {
             live()?.throwIfAborted();

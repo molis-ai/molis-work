@@ -231,9 +231,9 @@ export interface AgentDraftTextRequest {
   material: string;
   model_selection?: { provider_id: string; model_id: string };
   /**
-   * With `{ schema }` the Host checks the whole answer against the supplied JSON Schema and hands the decoded answer over as `value`.
-   * A code fence around the JSON is allowed. An answer with extra prose or one that does not fit is still handed over as `text`
-   * with `json_invalid`. The default is "text".
+   * With `{ schema }` the Host requests structured output according to protocol ability (decision Q7) and hands the decoded
+   * answer over as `value` (JSON `null` is valid). When no valid structured value is returned, the paid answer is still kept
+   * in `text` with `json_invalid` (decision 70). The default is "text".
    */
   output?: "text" | PluginModelSchemaOutput;
 }

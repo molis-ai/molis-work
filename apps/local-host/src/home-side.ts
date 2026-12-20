@@ -1,7 +1,6 @@
 import path from "node:path";
 import { homeKey } from "@molis-ai/molis-work-storage";
 import { assertCurrentHomeStorageOwner } from "./home-storage-lifetime.js";
-import { closeAssistantService } from "./assistant/assistant-http.js";
 import { pluginErrors, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
@@ -11,10 +10,11 @@ import type { InProcessAdmission, PluginConsentLedger } from "@molis-ai/molis-wo
 import type { PluginOwnerFilesEntry } from "./plugin-owner-files-entries.js";
 import type { PartitionPluginEntry, PluginPlatformEntry } from "./plugin-platform.js";
 import type { StoredServiceAllows } from "./plugin-service-allow.js";
-import { existingPartitionPluginHost } from "./partition-plugin-host.js";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
-import { molisWorkHostProjectReference, type MolisWorkLocalHost, type MolisWorkLocalHostOptions } from "./project-host.js";
-import { ensureSystemAgentService, releaseSystemAgentService } from "./system-agent-service.js";
+import type { MolisWorkLocalHost, MolisWorkLocalHostOptions } from "./project-host.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
+import type { AgentHostComposition } from "./agent-host-composition.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 /**
@@ -38,13 +38,13 @@ export interface PluginPlatformHome {
   storedServiceAllows(): StoredServiceAllows | undefined;
 }
 
-type HomeSideOptions = Pick<MolisWorkLocalHostOptions, "completeText" | "pluginFixtures" | "bundledPluginsDirectory" | "workspaceFor" | "workspacesFor" | "directoriesFor" | "prepareDirectory" | "membersWithoutCatalog">;
+type HomeSideOptions = Pick<MolisWorkLocalHostOptions, "completeText" | "pluginFixtures" | "bundledPluginsDirectory" | "membersWithoutCatalog">;
 
 /**
  * What each Home's Host was built with, by resolved path. A Home has one open Host at a time (its Agent service binds the
  * Home's inference once), so there is one entry per Home, and it leaves with its Host.
  */
-const sides = new Map<string, { host: MolisWorkLocalHost; options: HomeSideOptions; startedAt: string; platformHome?: PluginPlatformHome; catalog?: LocalWebCatalogRunner }>();
+const sides = new Map<string, { host: MolisWorkLocalHost; options: HomeSideOptions; agents: () => AgentHostComposition; startedAt: string; platformHome?: PluginPlatformHome; catalog?: LocalWebCatalogRunner }>();
 
 /** An unscoped service call belongs to the personal partition, even before any project page opens. */
 export async function openPersonalPlugins(home: string): Promise<void> {
@@ -85,18 +85,15 @@ export function everyShippedPluginWithoutCatalog(home: string): boolean {
 }
 
 /**
- * Binds a Host to its Home when it is built: the Home's Agent service, as before, and what a plugin platform reads of this Host
- * (its model injection, the fixtures it was given). Platforms read it when they start or when a call needs it, not here.
+ * Binds a Host to its Home when it is built: what a plugin platform reads of this Host (its model injection, the fixtures it was given)
+ * and `agents`, the Host's one Agent service. Platforms read it when they start or when a call needs it, not here.
  */
-export function bindHomeSide(host: MolisWorkLocalHost, homeDirectory: string, options: HomeSideOptions): void {
-  ensureSystemAgentService(host, homeDirectory, undefined, { workspaceFor: options.workspaceFor, workspacesFor: options.workspacesFor, directoriesFor: options.directoriesFor, prepareDirectory: options.prepareDirectory });
-  sides.set(homeKey(homeDirectory), { host, options, startedAt: new Date().toISOString() });
+export function bindHomeSide(host: MolisWorkLocalHost, homeDirectory: string, options: HomeSideOptions, agents: () => AgentHostComposition): void {
+  sides.set(homeKey(homeDirectory), { host, options, agents, startedAt: new Date().toISOString() });
 }
 
-/** A closing Host stops offering its Home's inference at once (its successor can bind before teardown finishes) and leaves the Home side. */
+/** A closing Host leaves the Home side, so its successor can bind before teardown finishes. */
 export function releaseHomeSide(host: MolisWorkLocalHost): void {
-  closeAssistantService(host);
-  releaseSystemAgentService(host);
   for (const [directory, side] of sides) if (side.host === host) sides.delete(directory);
 }
 
@@ -122,8 +119,7 @@ function homeStorageAssertion(directory: string, key: string): () => StorageOwne
 
 /** The existing, single Agent runtime of this Home; never creates a second runtime for a plugin. */
 export function pluginAgentRuntime(home: PluginPlatformHome) {
-  const side = sides.get(homeKey(home.directory));
-  return side ? ensureSystemAgentService(side.host, home.directory) : undefined;
+  return sides.get(homeKey(home.directory))?.agents();
 }
 
 /**

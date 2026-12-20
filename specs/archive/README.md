@@ -10,3 +10,5 @@
 2026-11-13 新增归档：daily-quality-d0002、d0071、d0039、d0244、d0038。
 
 2026-12-12 新增归档：action-input-contracts。
+
+2026-12-19 新增归档（`3C #29` / 决定 107）：molis-work-architecture-reorganization、plugin-platform-v2、desktop-startup（`<3s` 目标已并入 `REL-1`）、catalog-consolidation（12 条审计发现已并入 `91B-3`）、craft-finish、onboarding-coverage/{role-scope-contract,role-service-design}.md、coding-plugin/（历史子稿 12 项，保留 `spec.md` 与 `next-requirements.md`）；`service-matrix.md` 与 `delegation-contract-design.md` 迁至 `docs/platform/`。

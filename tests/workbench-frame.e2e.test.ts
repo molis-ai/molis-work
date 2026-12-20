@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
+import { decodePng } from "../scripts/visual/png.mjs";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -327,6 +328,48 @@ test("a split stands in the top strip: each pane's tabs over its own sheet, clea
   await b.click("[data-layout-open]");
   await b.click('[data-layout-action="turn"]');
   await b.waitFor("document.querySelectorAll('[data-tab-pane][data-at-top]').length === 1");
+});
+
+test("a stacked sheet keeps the upper sheet's shadow on three sides and fades only at the bar", sandboxTimeout, async t => {
+  const b = await open(t, 1440, 1000);
+  if (!b) return;
+  await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] }, b.sessionId);
+  await b.plugin(TODO);
+  await b.plugin(PAGES);
+  await b.click("[data-layout-open]");
+  await b.click("[data-layout-split=bottom]");
+  const upper = "[data-tab-pane][data-at-top]", lower = "[data-tab-pane]:not([data-at-top])";
+  await b.waitFor(`document.querySelector('${lower} [data-tab-pane-body]')?.checkVisibility()`);
+  await b.settle();
+  // Measure the painted edge. A nonempty computed box-shadow can still be entirely lost to a mask.
+  const top = await b.box(upper + " [data-tab-pane-body]"), bottom = await b.box(lower + " [data-tab-pane-body]");
+  const page = await b.box(lower + " [data-work-surface]:not([hidden])");
+  const shot = await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId);
+  const { data, width } = decodePng(Buffer.from(shot.data, "base64"));
+  // Red channel on the light skin. Sample away from the tabs and the controls on the bar.
+  const pixel = (x: number, y: number) => data[4 * (Math.floor(y) * width + Math.floor(x))]!;
+  const mid = top.left + top.width / 2;
+  const upperEdge = pixel(mid, top.top - 1), lowerEdge = pixel(mid, bottom.top - 1);
+  assert.ok(pixel(mid, top.top - 24) - upperEdge > 4 && Math.abs(upperEdge - lowerEdge) < 3, `top shadow: upper ${upperEdge}, lower ${lowerEdge}`);
+  for (const x of [top.left - 2, top.right + 1]) {
+    const reference = pixel(x, top.top + top.height / 2);
+    const edge = pixel(x, bottom.top + bottom.height / 2);
+    const ground = pixel(x, bottom.bottom - 4);
+    assert.ok(ground - reference > 4 && Math.abs(edge - reference) < 3, `side at ${x}: upper ${reference}, lower ${edge}, ground ${ground}`);
+    const fade = pixel(x, page.bottom - 4);
+    assert.ok(fade > edge && fade < ground, `the shadow fades gradually at ${x}: ${edge}, ${fade}, ${ground}`);
+  }
+  assert.ok(await b.evaluate("document.querySelector('[data-workspace]').scrollWidth <= innerWidth"), "the fade does not widen the workspace");
+
+  // A formerly upper page now shares the bar's edge. Reopening the split returns the whole page to its own row.
+  await b.click(upper + " .tab-item-trigger");
+  await b.setViewport(460, 800);
+  await b.settle();
+  const content = upper + " [data-work-surface]:not([hidden])";
+  assert.ok((await b.box(content)).bottom <= (await b.box("[data-bar-you]")).top, "the last line clears the bar");
+  await b.setViewport(1440, 1000);
+  await b.settle();
+  assert.equal((await b.box(content)).bottom, top.bottom, "no space for the bar in the upper pane");
 });
 
 test("the project home opened beside the work comes back after a reload, with every tab and the split", sandboxTimeout, async t => {

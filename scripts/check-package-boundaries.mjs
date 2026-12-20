@@ -7,6 +7,7 @@ import { actionContractCycleProblems } from "./gates/action-contract-cycle.mjs";
 import { checkPlatformNoPluginPackageImports } from "./gates/platform-plugin-imports.mjs";
 import { checkPluginBuiltinImports } from "./gates/plugin-builtin-imports.mjs";
 import { checkPluginPackageIntegrity } from "./gates/plugin-package-integrity.mjs";
+import { sourceImportCycleProblems } from "./gates/source-import-cycle.mjs";
 
 import {
   evaluateImportBoundary,
@@ -453,6 +454,8 @@ export function checkPackageBoundaries(repositoryRoot) {
     ...checkPluginBuiltinImports(repositoryRoot).map((message) => `[plugin-builtin-import] ${message}`),
     ...dependencyGraph.errors,
     ...actionContractCycleProblems(repositoryRoot),
+    // The package whose parts are still to become packages of their own (62-4B-2).
+    ...sourceImportCycleProblems(repositoryRoot, "apps/local-host/src"),
     ...checkLayerExceptionsInUse(sourceImports.edges, dependencyGraph.edges),
     ...rootSource.map((message) => `[root-source] ${message}`),
     ...checkKernelContextualBoundary(repositoryRoot).map((message) => `[kernel-contextual-boundary] ${message}`),

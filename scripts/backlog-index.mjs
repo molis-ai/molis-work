@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DIR = path.join(ROOT, "specs/backlog");
 const ROW = /^\|\s*(BL-(?:\d+|[a-z][a-z0-9-]*))\s*\|/;
+const VALID_TYPES = new Set(["待你验收", "待你决定", "未实现", "部分实现", "明确后续做", "已知缺口"]);
+const VALID_PRIORITIES = new Set(["高", "中", "低"]);
 
 function cells(line) {
   return line.split(/(?<!\\)\|/).slice(1, -1).map((cell) => cell.trim());
@@ -16,15 +18,33 @@ function cells(line) {
 
 function readRecords() {
   const records = [];
+  const missingRow = [];
   for (const file of readdirSync(DIR).filter((name) => /^BL-.*\.md$/.test(name)).sort()) {
     const text = readFileSync(path.join(DIR, file), "utf8");
     const line = text.split("\n").find((entry) => ROW.test(entry));
-    if (!line) continue;
-    const group = (text.match(/^分组：(.+)$/m) ?? [])[1] ?? "";
+    if (!line) {
+      missingRow.push(file);
+      continue;
+    }
+    const group = (text.match(/^分组：(.+)$/m) ?? [])[1]?.trim() ?? "";
     const [id, title, source, type, why, dependency, priority, owner] = cells(line);
     records.push({ id, group, title, source, type, why, dependency, priority, owner, file });
   }
-  return records;
+  return { records, missingRow };
+}
+
+function validateRecords(records, missingRow) {
+  const errors = [];
+  const seen = new Map();
+  for (const file of missingRow) errors.push(`${file}: missing canonical BL row`);
+  for (const record of records) {
+    if (seen.has(record.id)) errors.push(`${record.file}: duplicate id ${record.id} (already in ${seen.get(record.id)})`);
+    else seen.set(record.id, record.file);
+    if (!record.group) errors.push(`${record.file}: missing 分组：`);
+    if (!VALID_TYPES.has(record.type)) errors.push(`${record.file}: invalid type ${JSON.stringify(record.type)}`);
+    if (!VALID_PRIORITIES.has(record.priority)) errors.push(`${record.file}: invalid priority ${JSON.stringify(record.priority)}`);
+  }
+  return errors;
 }
 
 function count(records, key) {
@@ -42,7 +62,17 @@ function has(name) {
   return process.argv.includes(name);
 }
 
-const records = readRecords();
+const { records, missingRow } = readRecords();
+if (has("--check")) {
+  const errors = validateRecords(records, missingRow);
+  if (errors.length > 0) {
+    console.error(`backlog-index --check failed (${errors.length} issue(s)):`);
+    for (const error of errors) console.error(`  - ${error}`);
+    process.exit(1);
+  }
+  console.log(`backlog-index --check OK (${records.length} records)`);
+  process.exit(0);
+}
 const group = option("--group");
 const type = option("--type");
 const priority = option("--priority");
@@ -68,6 +98,6 @@ if (has("--json")) {
     console.log(`${label}: ${count(records, key).map(([value, amount]) => `${value}=${amount}`).join("；")}\n`);
   }
   if (!has("--quiet")) {
-    console.log("用法: node scripts/backlog-index.mjs [--group <前缀>] [--type <类型>] [--priority <高|中|低>] [--owner <片段>] [--list] [--json]");
+    console.log("用法: node scripts/backlog-index.mjs [--check] [--group <前缀>] [--type <类型>] [--priority <高|中|低>] [--owner <片段>] [--list] [--json]");
   }
 }

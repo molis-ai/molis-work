@@ -17,7 +17,7 @@ import { forgetPluginQuestions } from "@molis-ai/molis-work-service-evaluation";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { PRODUCT_VERSION } from "./product-version.js";
-import { WORK_RECORDS_PRIORITY, projectDeletedHooksFor } from "./project-deleted-hooks.js";
+import { WORK_RECORDS_PRIORITY, projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { observationShellDoor } from "./observation-shell-entry.js";
 import { liveObservation, setLiveObservation } from "./observation-live.js";
 import { modelBillingLookup } from "./model-price.js";
@@ -239,7 +239,7 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
   let closed = false, stepDown = () => {};
   // The block's deletion step for the work records (OBSERVATION_HOME_TABLES.forgetProject), taken over to drop what waits in the queue first.
   const { id, label } = OBSERVATION_HOME_TABLES.forgetProject!;
-  const disposeOwner = projectDeletedHooksFor(home).register({ id, label, priority: WORK_RECORDS_PRIORITY, survivesRebuild: false, alive: () => !closed,
+  const disposeOwner = projectDeletedRegistrar(home).register({ id, label, priority: WORK_RECORDS_PRIORITY, survivesRebuild: false, alive: () => !closed,
     clear: projectId => { seenAnyProject = true; projects.delete(projectId); layer.clearProject(projectId); } });
   const host: HostObservation = {
     layer,

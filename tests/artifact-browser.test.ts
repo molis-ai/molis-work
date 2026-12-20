@@ -70,7 +70,7 @@ async function fixture(t: test.TestContext, seed: "sample" | "board" = "sample",
   const coordinator = new GoalProjectApplication(store), library = openProjectVersionStores(store);
   // Installed in this project (S-81): the fixture's own writer, which also writes other owners' type ids to prove it gets no preview of theirs.
   installProducers(store.db, { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", artifact_types: ["io.example.report", "io.molis.work.goal.delivery", "io.molis.work.feed.capture", "io.molis.work.pages.document", "coding.report.v1"] },
-    { plugin_id: "9c02db83-9fd2-4388-bb7c-330a04f47e14", artifact_types: ["coding.changeset.v1"] });
+    { plugin_id: "9c02db83-9fd2-4388-bb7c-330a04f47e14", artifact_types: ["workspace.run-changeset.v1"] });
   const server = createMolisWorkWebServer({ databasePath, projectId: DEMO_PROJECT_ID, homeDirectory: directory,
     controlToken: "artifact-browser-test-control-token-0123456789" });
   t.after(async () => {
@@ -570,13 +570,13 @@ test("A Coding changeset is a process item: it never shows in the 成果库, and
     origin: { session_id: "session-fixed", runtime_session_id: "sdk", workspace_id: "w", workspace_name: "授权工作区" },
     files: [{ path: "cart.mjs", kind: "modified", added_lines: 1, removed_lines: 1,
       review: { review_id: "review-0", before_text: "before\n", after_text: "after\n", decision: "approved", execution: "applied" } }] };
-  const line = registration({ artifact_id: fixedId, artifact_type_id: "coding.changeset.v1",
+  const line = registration({ artifact_id: fixedId, artifact_type_id: "workspace.run-changeset.v1",
     producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
     payload, metadata: { title: "购物车的固定变更" } });
   // A process item keeps its content inline; only a 成果 is a reference to its body (batch 111-3b).
   const { payload: _body, ...identity } = line;
   const input = { ...identity, content: { kind: "inline" as const, payload } };
-  const releaseCodingProcess = installProducers(store.db, { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", process_types: ["coding.changeset.v1"] });
+  const releaseCodingProcess = installProducers(store.db, { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", process_types: ["workspace.run-changeset.v1"] });
   let recorded: ReturnType<typeof library.processItems.commands.registerVersion>["artifact"];
   try {
     recorded = library.processItems.commands.registerVersion(input).artifact;

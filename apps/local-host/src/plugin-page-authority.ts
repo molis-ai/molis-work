@@ -17,7 +17,8 @@ import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/pl
 import { homeConnectionSlot } from "./plugin-connections-service.js";
 import { pluginActivationOpen, pluginRouteMatcher, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
+import { onHomePermissionRevoked } from "./permission-host.js";
+import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import type { PageActionRequest } from "./plugin-page-actions.js";
 import { installedPageRelease, sameInstalledRelease } from "./installed-stage-identity.js";
 import { pageSurfaceSlotState, type SurfaceSlotSource } from "./surface-slot-state.js";
@@ -162,7 +163,7 @@ interface Page {
 }
 const refused = () => new ActionError("actions.forbidden", "Plugin page authority expired or does not cover this entry", { text_key: "workbench.plugin-page.error.access" });
 const cancelled = () => new ActionError("actions.cancelled", "Request cancelled when the plugin page closed", { text_key: "workbench.plugin-page.error.closed" });
-const homes = new Map<string, PluginPageAuthority>();
+const homes = new Map<string, { readonly pages: PluginPageAuthority; readonly stopRevocations: () => void }>();
 const hostBindings = new WeakMap<PluginPageAuthority, number>();
 const requests = new WeakMap<IncomingMessage, { page: Page; check(): void; pageCurrent(): void; signal: AbortSignal; surfaceSlot: boolean; checkSource(source: unknown): void }>();
 
@@ -181,20 +182,26 @@ function pageTextSources(id: string, page: Page): PageTextSource[] {
 /** Authority stays in the trusted outer document. The embedded document receives only a MessagePort. */
 export function pluginPagesFor(home: string): PluginPageAuthority {
   const key = realpathSync(home);
-  let authority = homes.get(key);
-  if (!authority) {
-    const space = readStorageSpace(key);
-    const storageScope = createHash("sha256").update(JSON.stringify([key, space?.spaceId ?? null])).digest("hex");
-    homes.set(key, authority = new PluginPageAuthority(storageScope, space?.kind === 'team'));
-  }
-  return authority;
+  const known = homes.get(key);
+  if (known) return known.pages;
+  const space = readStorageSpace(key);
+  const storageScope = createHash("sha256").update(JSON.stringify([key, space?.spaceId ?? null])).digest("hex");
+  const pages = new PluginPageAuthority(storageScope, space?.kind === 'team');
+  // A plugin's grant to refresh its pages in a scope ends with any of its grants there (X1, C-09). It listens from the moment it is made, so
+  // there is no page registry that a revocation does not reach.
+  const stopRevocations = onHomePermissionRevoked(key, event => {
+    if (!event.subjectKey.startsWith("plugin:")) return;
+    pages.revokeRefresh(event.subjectKey.slice("plugin:".length), event.scopeKey === "home" ? null : event.scopeKey.slice("partition:".length));
+  });
+  homes.set(key, { pages, stopRevocations });
+  return pages;
 }
 
 /** Deletion hooks and the Home's live page registry have the same lifetime as their Host. */
 export function retainHostPluginPages(home: string) {
   const key = realpathSync(home), pages = pluginPagesFor(key);
   hostBindings.set(pages, (hostBindings.get(pages) ?? 0) + 1);
-  const detach = [...new Set([home, key])].map(path => projectDeletedHooksFor(path).register({
+  const detach = [...new Set([home, key])].map(path => projectDeletedRegistrar(path).register({
     id: "plugin-pages", label: null, survivesRebuild: true, clear: project => pages.clearProject(project),
   }));
   return { pages, release() {
@@ -204,6 +211,7 @@ export function retainHostPluginPages(home: string) {
     if (remaining) hostBindings.set(pages, remaining);
     else {
       hostBindings.delete(pages);
+      homes.get(key)?.stopRevocations();
       homes.delete(key);
       pages.events.close();
     }

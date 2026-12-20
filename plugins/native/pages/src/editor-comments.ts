@@ -53,6 +53,7 @@ function markCommentBlock(view: EditorView, index: number): string | null {
   });
   if (from < 0 || ids.size > 1) return null;
   if (ids.size === 1) return [...ids][0]!;
+  if (!view.editable) return null;
   const id = crypto.randomUUID();
   view.dispatch(view.state.tr.addMark(from, to, pagesSchema.marks.comment.create({ id, text: "" })));
   return id;

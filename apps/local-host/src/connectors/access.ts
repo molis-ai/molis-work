@@ -823,21 +823,33 @@ async function sendThrough(home: string, reader: AccountReader, service: Connect
     // An OAuth connection to a gateway service goes to the gateway of the site it was authorized for; the credential as its scheme writes it.
     const sendWith = async ({ token, authExtras }: { token: string; authExtras?: Record<string, string> }) => {
       const url = tenant?.gateway && auth_method === "oauth" ? gatewayUrl(tenant, service_id, dispatch.url, origin, authExtras) : dispatch.url;
+      const attachPartsHeader = (target: URL, targetHeaders: Record<string, string>, parts: ReturnType<typeof tokenParts>) => {
+        if (!parts.header) return;
+        const { header: name, query, value } = parts.header;
+        if (Object.hasOwn(dispatch.headers, name) || target.searchParams.has(query)) {
+          throw new ActionError("plugin.connections_request_invalid", "Account credential supplied by the caller", { text_key: "common.error.invalid" });
+        }
+        targetHeaders[name] = value;
+        target.searchParams.set(query, value);
+      };
       if (exchange) {
         const parts = tokenParts(service_id, token, home);
         const result = await exchangeCredential(home, connection_id, { ...dispatch, ...control }, exchange, parts.username!, parts.token);
         if ("status" in result) return result;
         const target = new URL(dispatch.url);
         const header = exchange.as_query ? queryCredential(target, exchange.as_query, result.token) : credentialHeader(scheme, { token: result.token });
-        return sendOnce({ ...dispatch, ...control, url: target }, header, undefined, options, [parts.token, result.token]);
+        attachPartsHeader(target, header, parts);
+        return sendOnce({ ...dispatch, ...control, url: target }, header, undefined, options, [parts.token, result.token, ...(parts.header ? [parts.header.value] : [])]);
       }
-      let header: Record<string, string>, parts: ReturnType<typeof tokenParts>;
+      let header: Record<string, string>, parts: ReturnType<typeof tokenParts>, target: URL;
       try {
         if (!url) throw new Error("no gateway");
         parts = auth_method === "token" ? tokenParts(service_id, token, home) : { token };
+        target = new URL(url);
         header = credentialHeader(scheme, parts);
       } catch { throw pluginRequestErrors.connection_unavailable("Bound account lacks required request metadata", { key: "workbench.connectors.error.reconnect" }); }
-      return send({ ...dispatch, ...control, url }, header, followWithin(service, pinned, url, what, checkRead), options, [parts.token]);
+      attachPartsHeader(target, header, parts);
+      return send({ ...dispatch, ...control, url: target }, header, followWithin(service, pinned, target, what, checkRead), options, [parts.token, ...(parts.header ? [parts.header.value] : [])]);
     };
     const answer = async (): Promise<PluginConnectionResponse> => {
       const first = await sendWith(await access(resolveApiConnection(home, connection_id, control, service_id, false, options)));

@@ -53,8 +53,8 @@ export async function createSurfaceReview(runtime: Runtime, state: RoundState, s
   const current = () => { try { assertPending(); assertAuthority(); return true; } catch { return false; } };
   const label = effect.proposal.summary.replace(/^On this \w+: /u, "").replace(/\.$/u, "");
   const fallback = subject.surface === "desktop"
-    ? (await desktopActionCard(undefined, subject.action, subject.scope, label, undefined, effect.proposal.kind)).document
-    : browserCard(subject, await describeBrowserAction(undefined, subject.action, label));
+    ? (await desktopActionCard(undefined, subject.action, subject.scope, label, undefined, effect.proposal.kind, effect.proposal.uiProposal)).document
+    : browserCard(subject, await describeBrowserAction(undefined, subject.action, label, undefined, effect.proposal.uiProposal));
   let document = fallback;
   let focus: string | undefined;
   const typed = current() && subject.action === "text" && effect.proposal.reviewRef
@@ -65,10 +65,10 @@ export async function createSurfaceReview(runtime: Runtime, state: RoundState, s
       assertPending();
       assertAuthority();
       if (subject.surface === "desktop") {
-        const candidate = await desktopActionCard(binding, subject.action, subject.scope, label, typed, effect.proposal.kind);
+        const candidate = await desktopActionCard(binding, subject.action, subject.scope, label, typed, effect.proposal.kind, effect.proposal.uiProposal);
         if (current() && candidate.reviewable) { document = candidate.document; readable = true; focus = candidate.focus; }
       } else {
-        const detail = await binding!.describe(subject.action, label, typed);
+        const detail = await binding!.describe(subject.action, label, typed, effect.proposal.uiProposal);
         if (current() && detail.reviewable && (subject.action !== "text" || detail.focus)) {
           document = browserCard(subject, detail); readable = true; focus = detail.focus;
         }
@@ -85,8 +85,8 @@ export async function createSurfaceReview(runtime: Runtime, state: RoundState, s
       await binding!.beforeEffect();
       if (subject.action === "text" || subject.action === "pointer") {
         const latest = subject.surface === "desktop"
-          ? await desktopActionCard(binding, subject.action, subject.scope, label, typed, effect.proposal.kind)
-          : await binding!.describe(subject.action, label, typed).then(detail => ({ reviewable: detail.reviewable, focus: detail.focus, document: browserCard(subject, detail) }));
+          ? await desktopActionCard(binding, subject.action, subject.scope, label, typed, effect.proposal.kind, effect.proposal.uiProposal)
+          : await binding!.describe(subject.action, label, typed, effect.proposal.uiProposal).then(detail => ({ reviewable: detail.reviewable, focus: detail.focus, document: browserCard(subject, detail) }));
         if (!latest.reviewable || latest.focus !== focus || !isDeepStrictEqual(latest.document, document)) {
           throw agentErrors.review_not_permitted("Review target or input focus changed", { key: "workbench.prologue.error.focus-changed" });
         }

@@ -648,6 +648,47 @@ test("a plugin tab dragged to another pane takes its group, and the pane it left
   assert.equal(state.panes.some((pane) => pane.viewPlugin === FEED_PLUGIN_ID && pane.id !== right), false);
 });
 
+test("PTG-11 moving the last plugin to its own edge keeps a usable project home and carries the active record", () => {
+  for (const edge of ["left", "top", "right", "bottom"]) for (const withItems of [true, false]) {
+    const ops = grouped();
+    const state = ops.create();
+    const source = ops.focused(state);
+    const head = ops.openPlugin(state, PAGES_PLUGIN_ID);
+    if (withItems) ops.openItem(state, PAGES_PLUGIN_ID, "a", "First");
+    const current = withItems ? ops.openItem(state, PAGES_PLUGIN_ID, "b", "Second") : head;
+    const ids = source.tabs.map(tab => tab.id);
+    ops.splitPane(state, source.id, edge, "move", source.id, head.id);
+    assert.equal(state.panes.length, 2);
+    assert.equal(state.panes[["left", "top"].includes(edge) ? 1 : 0].id, source.id);
+    assert.equal(ops.shownPlugin(source), "home");
+    assert.equal(source.tabs.length, 0);
+    assert.deepEqual(ops.focused(state).tabs.map(tab => tab.id), ids);
+    assert.equal(ops.viewTab(state, state.focusedPaneId)?.id, current.id);
+    assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(state))), true);
+    ops.moveTab(state, state.focusedPaneId, head.id, source.id);
+    assert.equal(state.panes.length, 1, "merging into another pane still removes the empty source");
+    assert.deepEqual(source.tabs.map(tab => tab.id), ids);
+    assert.equal(ops.viewTab(state, source.id)?.id, head.id, "merging selects the dragged head");
+  }
+});
+
+test("PTG-11 splitting a pinned or manually grouped plugin leaves its independent records behind", () => {
+  for (const mode of ["pinned", "manual"]) {
+    const ops = grouped();
+    const state = ops.create();
+    const original = ops.focused(state);
+    const plugin = ops.openPlugin(state, PAGES_PLUGIN_ID);
+    if (mode === "pinned") ops.togglePinned(state, original.id, plugin.id);
+    else ops.addTabToNewGroup(state, original.id, plugin.id);
+    const active = ops.openItem(state, PAGES_PLUGIN_ID, "page", "Contents");
+    ops.splitPane(state, original.id, "left", "move", original.id, plugin.id);
+    assert.deepEqual(ops.focused(state).tabs.map(tab => tab.id), [plugin.id]);
+    assert.equal(ops.viewTab(state, original.id)?.id, active.id);
+    assert.equal(original.tabs.filter(tab => tab.kind === "plugin").length, 1);
+    assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(state))), true);
+  }
+});
+
 test("a plugin tab split off to an edge takes its group into the new pane", () => {
   const ops = grouped();
   const state = ops.create();
@@ -988,6 +1029,40 @@ test("MLN-05 / PFG-22 system tabs (lightweight work-item First Page) round-trip 
   const badPlugin = JSON.parse(JSON.stringify(state));
   badPlugin.panes[0].tabs[0].plugin = TODO_PLUGIN_ID;
   assert.equal(isCurrentTabWorkspace(badPlugin), false);
+});
+
+test("PTG-13 splitting the only system page keeps the saved layout readable, including an Option drop", () => {
+  const ops = grouped();
+  for (const mode of ["move", "copy"]) {
+    const state = ops.create(), source = ops.focused(state);
+    const tab = { id: "system:one", kind: "system", owner: "work-item", plugin: "", itemId: "one", title: "One" };
+    source.tabs.push(tab);
+    source.activeTabId = tab.id;
+    ops.splitPane(state, source.id, "right", mode, source.id, tab.id);
+    const restored = JSON.parse(JSON.stringify(state));
+    assert.ok(isCurrentTabWorkspace(restored));
+    assert.equal(restored.panes.length, 2);
+    assert.deepEqual(ops.activeTab(restored), tab);
+    assert.equal(ops.shownPlugin(restored.panes[0]), "home");
+    assert.equal(restored.panes[0].tabs.length, 0);
+  }
+});
+
+test("PTG-11 a group drop affects only the dragged tab or its copy, including a drop back in place", () => {
+  const ops = grouped(), state = ops.create(), pane = ops.focused(state);
+  const first = ops.openItem(state, PAGES_PLUGIN_ID, "X");
+  ops.addTabToNewGroup(state, pane.id, first.id);
+  const group = pane.groups[0]!.id;
+  const dragged = ops.openItem(state, PAGES_PLUGIN_ID, "A");
+  ops.addTabToGroup(state, pane.id, dragged.id, group);
+  const other = ops.openItem(state, TODO_PLUGIN_ID, "B");
+  const saved = structuredClone(state);
+  ops.moveTab(state, pane.id, dragged.id, pane.id, dragged.id, false, group);
+  assert.deepEqual(state, saved);
+  ops.moveTab(state, pane.id, other.id, pane.id, undefined, true, group);
+  assert.equal(other.groupId, undefined);
+  assert.notEqual(ops.activeTab(state)?.id, other.id);
+  assert.equal(ops.activeTab(state)?.groupId, group);
 });
 
 test("a plugin left in the background after closing its record can split beside home", () => {

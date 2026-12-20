@@ -58,7 +58,6 @@ export interface EditorSnapshot {
   selection: [number, number, HTMLTextAreaElement["selectionDirection"]];
   delivery: AgentSteerMode;
   requestId: string;
-  restoreTarget?: () => void;
   failure?: string;
 }
 export interface Composer {

@@ -60,19 +60,19 @@ test("P1-25: surface review localizes IRREVERSIBLE warnings and accepts negative
   }
 });
 
-test("P1-25: roundInstructions detects both SDK instruction truncation markers", () => {
+test("P1-25: roundInstructions forwards structured SDK truncated flag without scanning marker text", () => {
   const input = { root_path: "/repo", project_trusted: true as const };
-  const makePack = (text: string) => ({
-    items: [{ source: "project-instructions", origin: "AGENTS.md", chars: text.length, truncated: false, text }],
+  const makePack = (text: string, truncated: boolean) => ({
+    items: [{ source: "project-instructions", origin: "AGENTS.md", chars: text.length, truncated, text }],
   }) as unknown as Parameters<typeof roundInstructions>[1];
 
-  const charCut = roundInstructions(input, makePack("rules\n…[truncated: this instruction file was cut at 12000 characters]"));
-  assert.equal(charCut?.files[0]?.truncated, true);
+  const flagged = roundInstructions(input, makePack("rules", true));
+  assert.equal(flagged?.files[0]?.truncated, true);
 
-  const hostLimitCut = roundInstructions(input, makePack("rules\n…[truncated: this instruction file is larger than the Host read limit and was cut]"));
-  assert.equal(hostLimitCut?.files[0]?.truncated, true);
+  const literalMarkerNotTruncated = roundInstructions(input, makePack("rules\n…[truncated: this instruction file was cut at 12000 characters]", false));
+  assert.equal(literalMarkerNotTruncated?.files[0]?.truncated, false);
 
-  const intact = roundInstructions(input, makePack("rules"));
+  const intact = roundInstructions(input, makePack("rules", false));
   assert.equal(intact?.files[0]?.truncated, false);
 });
 

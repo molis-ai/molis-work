@@ -20,9 +20,10 @@ test("the Assistant module exports one factory and tolerates a page without a do
 });
 
 test("the browser hand-back, re-ask and skill redo are page sends, while the input preserves its author", async () => {
-  const sent: Array<{ written_by?: string; text?: string; submission_id?: string; target?: string; answer_to?: unknown; materials?: unknown[]; context?: unknown }> = [];
+  const sent: Array<{ written_by?: string; text?: string; submission_id?: string; steer_run_id?: string; materials?: unknown[]; context?: unknown }> = [];
   const work = { ...assistantWorkFixture, session_id: "held" };
-  const session = { signal: new AbortController().signal, works: [work], curId: work.work_id, view: { work, rounds: [] } };
+  const rounds: Array<{ run_id: string; phase: string }> = [];
+  const session = { signal: new AbortController().signal, works: [work], curId: work.work_id, view: { work, rounds } };
   const api = async (path: string, method: string, body: typeof sent[number]) => {
     assert.deepEqual([path, method], ["/send", "POST"]);
     sent.push(body);
@@ -36,18 +37,18 @@ test("the browser hand-back, re-ask and skill redo are page sends, while the inp
   const sender = assistantModule("send", globals).createSend({ ...shared, inPartition: (_: string, path: string) => path, readText: t.text, remember: noop, paintList: noop, setPanel: noop,
     drafts: { writing: new Map() }, heading: { drawHead: noop }, scoped: String, store: { get: () => null, set: noop },
     targeting: {}, choices: {}, materials: { pageContext: () => ({ selection: { text: "not for the page" } }), sendMaterials: () => [], takeMaterials: noop },
-    tray: { files: [], joined: new Set(), removed: new Set() }, receipts: { target: () => "answer", answerTo: () => ({ run_id: "held", pending_id: "q", pending_revision: 1 }) }, conversation: { scrollOwner: noop, pending: { settle: noop, draw: noop } },
+    tray: { files: [], joined: new Set(), removed: new Set() }, conversation: { scrollOwner: noop, pending: { settle: noop, draw: noop } },
   });
   await sender.reaskQuestion(work, { run_id: "r" }, { pending_id: "q" });
   await sender.redoWithSkills(work, { text: "redo" }, []);
-  await sender.post("person", {});
+  rounds.push({ run_id: "held", phase: "awaiting-input" });
+  await sender.post("person", { delivery: "next-boundary" });
   await sender.post("page", { written_by: "page" });
   assert.deepEqual(sent.map(body => body.written_by), ["page", "page", "page", undefined, "page"]);
   assert.equal(sent[3]!.text, "person");
-  assert.equal(sent[3]!.target, "answer");
-  assert.ok(sent[3]!.answer_to);
-  assert.notEqual(sent[4]!.target, "answer", "a page handover cannot answer a question waiting in the person's composer");
-  assert.equal(sent[4]!.answer_to, undefined);
+  assert.equal(sent[3]!.steer_run_id, "held");
+  assert.equal(sent[4]!.steer_run_id, undefined);
+  for (const body of sent) assert.ok(!("target" in body || "answer_to" in body), "messages never answer a waiting question");
   assert.equal(sent[4]!.context, undefined);
 });
 
@@ -378,9 +379,14 @@ test("the sidebar starts reading a new work or revision immediately and ignores 
   const factory = assistantModule("surroundings", { t: { text: pageText("zh") } }).createSurroundings;
   const env = { dataset: {} }, tools = {}, reads: Array<{ url: string; answer: (title: string) => void }> = [];
   const shown: string[] = [];
-  const sidebar = factory({ environmentBlock: () => env, toolsBlock: () => tools, el: () => ({ children: [], append() {} }),
+  const sidebar = factory({ environmentBlock: () => env, toolsBlock: () => tools,
+    el: () => ({ children: [], append() {}, role: "", setAttribute(key: string, value: string) { if (key === "role") this.role = value; } }),
     keepFocus: (_node: unknown, fn: () => void) => fn(), card: (value: unknown) => value, stack: (values: unknown[]) => values, group: () => null,
-    paintBlock(node: unknown, _label: string, _icon: string, rows: Array<{ title: string }> | null) { if (node === env && rows) shown.push(rows[0]!.title); },
+    paintBlock(node: unknown, _label: string, _icon: string, rows: Array<{ title: string }> | { role: string } | null) {
+      if (node !== env || !rows) return;
+      if (Array.isArray(rows)) shown.push(rows[0]!.title);
+      else assert.equal(rows.role, "status");
+    },
     api: (url: string) => new Promise(resolve => reads.push({ url, answer: title => resolve({ environment: { scope: { project_id: "sample", title } },
       connections: [], tools: { callable: [], unavailable: { items: [], next_cursor: null } } }) })),
   });

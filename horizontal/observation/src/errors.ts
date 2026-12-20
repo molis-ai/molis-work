@@ -10,7 +10,7 @@ export const observationErrors = defineErrorCodes("observation", {
   reporter_unknown: "forbidden",
   /** The caller asked to read outside its project reach, or asked for a person-only read or management surface (S-observation-records, §16.3). */
   forbidden: "forbidden",
-  /** The requested observation use (`assistant`, `evaluation`, `export`, `upload`) is turned off or not offered in this version (OCL-11). */
+  /** The requested observation use (`assistant`, `evaluation`, `export`, `statistics`) is turned off (OCL-11). */
   use_disabled: "forbidden",
   /** No stored record matches the requested `record_id` (within the caller's reach). */
   not_found: "not_found",

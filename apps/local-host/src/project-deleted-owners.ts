@@ -9,9 +9,9 @@ import { memoryErrors, purgeProjectMemories, hasMemoryLedger, openMemoryLedger }
 import { sessionsProjectData } from "@molis-ai/molis-work-service-sessions";
 import { randomUUID } from "node:crypto";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { TEXT_SEARCH_STORE, forgetHomeProject, hasStorageBusinessFiles, homeSqlitePath, pluginLibraryFile, type HomeBlock, type HomeProjectForgetting, type HomeTables } from "@molis-ai/molis-work-storage";
+import { TEXT_SEARCH_STORE, forgetHomeProject, hasStorageBusinessFiles, homeSqlitePath, pluginLibraryFile, resolveHomeDirectory, type HomeBlock, type HomeProjectForgetting, type HomeTables } from "@molis-ai/molis-work-storage";
 import { HOME_DATABASE_TABLES } from "./home-stores.js";
-import { WORK_RECORDS_PRIORITY, type ProjectDeletedOwner } from "./project-deleted-hooks.js";
+import { projectDeletedRegistry, WORK_RECORDS_PRIORITY, type ProjectDeletedHooks, type ProjectDeletedOwner } from "./project-deleted-hooks.js";
 import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { namedProjectDataLabel, projectDataLabel } from "./project-deletion-words.js";
@@ -169,4 +169,20 @@ export function homeProjectOwners(home: string): ProjectDeletedOwner[] {
     ...declaredProjectOwners(home),
     ...staticHomeProjectOwners(home),
   ];
+}
+
+/**
+ * The owners of one Home in this process. It has every owner whose data is plain files in the Home, so any
+ * catalog opened on the Home (the Web server's, an MCP call's, the CLI's) clears them; a running Host adds the owners
+ * that need its live services (runtimes, indexes, queues) for as long as it runs. Declared partition plugin owners
+ * refresh on the next read after a plugin change. This is the only way to read or run them: `projectDeletedRegistrar` can only add one.
+ */
+export function projectDeletedHooksFor(homeDirectory: string): ProjectDeletedHooks {
+  const hooks = projectDeletedRegistry(homeDirectory);
+  if (!hooks.based) {
+    // The owners look up live services by the Home's own path, not by the table's key.
+    const home = resolveHomeDirectory(homeDirectory);
+    hooks.addBase(() => declaredProjectOwners(home), staticHomeProjectOwners(home));
+  }
+  return hooks;
 }

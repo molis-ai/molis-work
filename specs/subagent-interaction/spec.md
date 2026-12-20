@@ -540,7 +540,7 @@ Native 审批挂载候选复用原 Work mount/retitle 与 Agent review factory�
 
 ### 12.16 Coding 完整生产入口的合同核对
 
-用户选定 B 后，真实隔离 Host/SDK/浏览器从 Coding 主输入派出子任务，经宿主原审批及确认执行成功，随后的列表动作却以 `additionalProperties` 拒绝结果。原因是本批 `AgentSubagentView` 与实际投影新增的冻结 `role_version`、`execution` 没有同步登记到 `subagentOutput`；原 Host 直测和空列表夹具不经过非空动作返回校验，未暴露该遗漏。补齐同一公开返回 schema 的必填字段、整数版本与现行 execution 枚举，并更新动作快照；保持 `additionalProperties: false`，不截掉冻结权限事实或绕过校验。真实 Coding 浏览器用例贯穿原审批、TaskBoard/卡片/成果三个入口、子上下文继续、主输入及原成果返回，作为本缺陷的生产调用路径回归。
+用户选定 B 后，真实隔离 Host/SDK/浏览器从 Coding 主输入派出子任务，经宿主原审批及确认执行成功，随后的列表动作却以 `additionalProperties` 拒绝结果。原因是本批 `AgentSubagentView` 与实际投影新增的冻结 `role_version`、`execution` 没有同步登记到 `subagentOutput`；原 Host 直测和空列表夹具不经过非空动作返回校验，未暴露该遗漏。补齐同一公开返回 schema 的必填字段与现行 execution 枚举，并更新动作快照（注：按决定 70 `D-03` / `SLIM-08`，非安全边界的 `additionalProperties: false` 硬锁与版本号字段已退役，保留冻结权限事实校验本身）。真实 Coding 浏览器用例贯穿原审批、TaskBoard/卡片/成果三个入口、子上下文继续、主输入及原成果返回，作为本缺陷的生产调用路径回归。
 
 同一路径继续暴露首次挂载空白：Coding 将公共对话直接挂在其生命周期观察根；组件初始隐藏该节点，而 `whenVisible` 又等它可见才调用 open，形成互等。改为在原生命周期根内挂独立的对话容器，父级只反映 Host 页面可见性，组件自行隐藏/显示内容。关窗、重开及切对象仍沿原 page/task lifetime，未增加页面或新事实状态。真实三个入口用例保留首次非空对话与重开断言。
 

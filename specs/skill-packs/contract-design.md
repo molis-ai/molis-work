@@ -1,6 +1,6 @@
 # 技能包的合同设计（路线书 08）
 
-状态：设计稿，2026-11-04 写，没有实现。合同归 C 轨；界面定样（安装预览、启用和管理）归 E 轨，两边字段在这里对齐（E 轨 2026-11-04 已回，第 5、7、8 节按它改了）；呈现相关的第 10 节请 D 轨看。合同实现等 C 轨接手（第 02 批 Codex 交接之后），按「合同先行」开小 PR（第 12 节）。第 13 节的问题统筹已于 2026-11-04 裁定，并写进了正文。
+状态：历史设计稿（2026-11-04 撰写，基础能力已随第 08 批 #1984 合入；**2026-12 校准**：文中 `kind: "content"`、版本号、签名与 `additionalProperties: false` 等旧条款均已由决定 70 `SLIM-08` / `D-03` 与 T6 技能分层裁定取代，现行实现见 `specs/skill-packs/spec.md` 与 `docs/platform/PLUGIN-DEVELOPMENT.md`）。
 
 
 > [!IMPORTANT]
@@ -26,7 +26,7 @@
 - [技能包需求](spec.md)：§2～§5、SKP-01～12，以及 2026-10-27 用户定的「启用后默认自动选用，可改为仅手动」；
 - [产品建议](../../docs/product-operations/产品优化建议.md) G1、G2；
 - BL-165，设计与无障碍内容包；
-- [plugin-platform-v2](../plugin-platform-v2/spec.md) S1 与 PLP-01、PLP-02；
+- [plugin-platform-v2](../archive/plugin-platform-v2/spec.md) S1 与 PLP-01、PLP-02；
 - [官方场景套组](../onboarding-coverage/spec.md) §3.8.1 与 ONB-50～56。
 
 本稿只写合同长什么样、归谁、怎么拆 PR，不写实现。现有合同能用的都直接复用：
@@ -344,7 +344,7 @@ interface SkillCatalogEntry {
 **C-2 定下的**（`packages/contracts/src/services/skills.ts`，只声明，提供方由 08-7、08-8 登记；稿子没写死的在这里定）：
 
 - **读不了的原因**（`SkillReadRefusal`）：上表的七个码，加 `not_current`（选择的安装、代次或技能修订已失效）、`off`（本范围没启用）、`not_named`（`manual`，且不在本轮冻结名单里）。`skills.body.read@1` 逐项回答这些原因；`skills.resource.read@1` 只读一项，读不了就抛 `skills.read_refused`，`details.reason` 是同一组词。
-- **范围**：目录、设置和导入动作的 `scope` 都是 `home`，调用上下文带项目就是那个项目（连同装给个人空间的），不带项目时，技能设置只读本人层。项目 id、操作者、调用方的安装都不进输入；输入 schema 一律 `additionalProperties: false`，夹带 `project_id`、`actor_id` 就被拒。`skills.settings.set@1` 与 `skills.import.confirm@1` 里的 `scope` 是第 6、7 节已有的二选一 `"project" | "home"`：`project` 指上下文里的项目，不能借它点名别的项目；上下文没有项目时由实现拒绝。
+- **范围**：目录、设置和导入动作的 `scope` 都是 `home`，调用上下文带项目就是那个项目（连同装给个人空间的），不带项目时，技能设置只读本人层。项目 id、操作者、调用方的安装都不进输入；由 Host 从上下文注入并覆盖（按决定 70 `D-03` / `SLIM-08`，非安全边界的 `additionalProperties: false` 已退役，安全归属仍只认 Host 注入）。`skills.settings.set@1` 与 `skills.import.confirm@1` 里的 `scope` 是第 6、7 节已有的二选一 `"project" | "home"`：`project` 指上下文里的项目，不能借它点名别的项目；上下文没有项目时由实现拒绝。
 - **权限**：读目录、正文、资源要 `skills:read`；改状态、导入要 `skills:manage`。宿主在 `local-owner-permissions.ts` 给本人这两项，随 08-7 接。导入的确认和 `plugins.install.confirm` 一样只认受保护入口的本人操作（`user_action`），随 08-8 接。
 - **`skills.settings.set@1` 的输出**是改完的那一项 `SkillCatalogEntry`，界面拿它就地刷新；`settings_revision` 取自生效的设置行，两层都没有行时是 0。
 - **错误码**（`skillErrors`，主人 `skills`，只给这个新文件在 `tooling/gates/error-owners.json` 加了一条）：`not_found`、`read_refused`、`resource_undeclared`、`settings_conflict`、`settings_locked`（`details.reason` 是 `plugin_disabled`、`resource_invalid` 之一）、`scope_mismatch`（对装进项目的 Skill 写 `home`）、`import_source_unavailable`、`import_preview_unknown`、`import_skill_unknown`、`import_applies_to_invalid`（08-8 加）。

@@ -1,4 +1,4 @@
-import { TAB_SASH_GUTTER, TAB_SASH_HIT, TAB_SPLIT_EDGE_X_CSS, TAB_SPLIT_EDGE_Y_CSS } from "../tab-split-drop.js";
+import { TAB_SASH_GUTTER, TAB_SASH_HIT } from "../tab-split-drop.js";
 import { TAB_SHARE_MAX } from "../tab-strip-share.js";
 
 // At 760 and under only the focused pane shows, so a tile's 「在旁边打开」 (PFG-23) would have nothing to open beside; it is left
@@ -6,7 +6,7 @@ import { TAB_SHARE_MAX } from "../tab-strip-share.js";
 // `[data-split-narrow]` repeats the narrow layout for a stage too small for every pane's minimum (VUX-24); while a divider moves,
 // `.is-resizing` holds its cursor over the panes and selects nothing under it.
 export const TAB_WORKSPACE_STYLES = `
-  body.immersive-workbench .tab-workspace { --tab-split-edge-x: ${TAB_SPLIT_EDGE_X_CSS}; --tab-split-edge-y: ${TAB_SPLIT_EDGE_Y_CSS}; --tab-sash-gutter: ${TAB_SASH_GUTTER}px; --tab-sash-hit: ${TAB_SASH_HIT}px; }
+  body.immersive-workbench .tab-workspace { --tab-sash-gutter: ${TAB_SASH_GUTTER}px; --tab-sash-hit: ${TAB_SASH_HIT}px; }
   body.immersive-workbench .immersive-plugin-stage > .tab-workspace { position: absolute; inset: 0; min-width: 0; min-height: 0; display: flex; overflow: hidden; background: var(--canvas); }
   body.immersive-workbench .tab-workspace-panes { flex: 1; min-width: 0; min-height: 0; display: grid; position: relative; gap: 0; background: var(--canvas); }
   body.immersive-workbench .tab-workspace-pool { display: none; }
@@ -51,18 +51,7 @@ export const TAB_WORKSPACE_STYLES = `
   body.immersive-workbench .tab-pane-body > * { position: absolute; inset: 0; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
   body.immersive-workbench .tab-pane-body > .desktop-work-surface:not(.immersive-home) { background: var(--paper); padding: 0; }
   body.immersive-workbench .tab-pane-body > .immersive-artifact-surface { padding: 8px 24px 32px; }
-  body.immersive-workbench .tab-drop-edges { display: none; position: absolute; inset: 0; pointer-events: none; }
-  body.immersive-workbench .tab-workspace.is-tab-dragging .tab-drop-edges { display: block; }
-  body.immersive-workbench .tab-workspace[data-split] .tab-drop-edges { top: var(--tab-strip-h); }
-  body.immersive-workbench .tab-drop-edges [data-tab-edge] { position: absolute; z-index: 4; border: 0; padding: 0; background: transparent; pointer-events: auto; }
-  body.immersive-workbench .tab-drop-edges [data-tab-edge="left"], body.immersive-workbench .tab-drop-edges [data-tab-edge="right"] { top: 0; bottom: 0; width: var(--tab-split-edge-x); z-index: 5; }
-  body.immersive-workbench .tab-drop-edges [data-tab-edge="left"] { left: 0; }
-  body.immersive-workbench .tab-drop-edges [data-tab-edge="right"] { right: 0; }
-  body.immersive-workbench .tab-drop-edges [data-tab-edge="top"], body.immersive-workbench .tab-drop-edges [data-tab-edge="bottom"] { left: 0; right: 0; height: var(--tab-split-edge-y); z-index: 4; }
-  body.immersive-workbench .tab-drop-edges [data-tab-edge="top"] { top: 0; }
-  body.immersive-workbench .tab-drop-edges [data-tab-edge="bottom"] { bottom: 0; }
   @media (max-width: 760px) {
-    body.immersive-workbench .tab-drop-edges { display: none !important; }
     body.immersive-workbench .tab-item { min-width: 0; max-width: 156px; padding: 0 4px 0 8px; }
   }
 
@@ -98,8 +87,8 @@ export const TAB_WORKSPACE_STYLES = `
   }
   body.immersive-workbench [data-tab-reorder-slot] {
     flex: none; box-sizing: border-box; width: var(--tab-share-width, var(--tab-reorder-width, ${TAB_SHARE_MAX}px)); max-width: ${TAB_SHARE_MAX}px; height: 34px; border-radius: 6px; pointer-events: none;
-    background: color-mix(in srgb, var(--plugin-color, var(--ink)) 10%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--plugin-color, var(--ink)) 22%, transparent);
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 18%, transparent);
   }
   body.immersive-workbench .tab-item-close { border-radius: 50%; }
   body.immersive-workbench .tab-add-button { flex: none; align-self: center; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 6px; color: var(--muted); background: transparent; cursor: pointer; }
@@ -116,11 +105,45 @@ export const TAB_WORKSPACE_STYLES = `
   body.immersive-workbench .tab-sash:focus-visible { outline: none; }
   body.immersive-workbench .tab-workspace:is(.is-tab-dragging, .is-resizing) iframe { pointer-events: none; }
   body.immersive-workbench .tab-workspace.is-resizing .tab-pane-body { pointer-events: none; }
-  body.immersive-workbench .tab-workspace-panes[data-split-drop-preview]::after { content: ""; position: fixed; left: var(--split-preview-left); top: var(--split-preview-top); width: var(--split-preview-width); height: var(--split-preview-height); box-sizing: border-box; pointer-events: none; z-index: 2147483646; border: 2px solid var(--blue); border-radius: 8px; background: color-mix(in srgb, var(--blue) 14%, transparent); animation: craft-fade-in var(--dur-hover) var(--ease-quint); }
+  /* The sheet is a sibling of the workspace. It never intercepts the next hit, even over a frame. */
+  body.immersive-workbench.is-tab-dragging, body.immersive-workbench.is-tab-dragging * { user-select: none; -webkit-user-select: none; cursor: grabbing !important; }
+  body.immersive-workbench.is-tab-dragging :is([data-directory-list],.tab-strip) button:focus { outline-color: var(--line-strong); }
+  body.immersive-workbench .tab-workspace.is-tab-dragging :is(.tab-strip,.tab-scroll) { pointer-events: auto !important; }
+  body.immersive-workbench .tab-workspace.is-tab-dragging .tab-pane-body > * { pointer-events: none !important; }
+  body.immersive-workbench :is(.tab-drop-preview,.tab-drag-ghost) {
+    position: fixed; pointer-events: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
+    z-index: 2147483646; color: var(--ink); font-size: 13px; font-weight: var(--weight-control, 500); line-height: 18px;
+  }
+  body.immersive-workbench .tab-drop-preview[hidden] { display: none; }
+  body.immersive-workbench .tab-drop-preview {
+    border-radius: 16px; background: color-mix(in srgb, var(--ink) 6%, color-mix(in srgb, var(--paper) 68%, transparent));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 24%, transparent), var(--lift-1);
+    animation: craft-fade-in var(--dur-hover) var(--ease-quint);
+  }
+  body.immersive-workbench .tab-drop-hint {
+    display: inline-flex; align-items: center; gap: 8px; padding: 8px 13px; border-radius: 12px;
+    color: var(--paper); background: var(--ink); box-shadow: var(--lift-1);
+  }
+  body.immersive-workbench .tab-drop-hint::before {
+    content: ""; width: 16px; height: 13px; border-radius: 4px; box-shadow: inset 0 0 0 1.2px currentColor;
+    background: linear-gradient(currentColor,currentColor) center / 10px 7px no-repeat;
+  }
+  body.immersive-workbench [data-split-drop-preview="left"] .tab-drop-hint::before { background-position: left 3px center; background-size: 5px 7px; }
+  body.immersive-workbench [data-split-drop-preview="right"] .tab-drop-hint::before { background-position: right 3px center; background-size: 5px 7px; }
+  body.immersive-workbench [data-split-drop-preview="top"] .tab-drop-hint::before { background-position: center top 3px; background-size: 10px 3px; }
+  body.immersive-workbench [data-split-drop-preview="bottom"] .tab-drop-hint::before { background-position: center bottom 3px; background-size: 10px 3px; }
+  body.immersive-workbench .tab-drag-ghost {
+    left: 0; top: 0; z-index: 2147483647; max-width: min(240px, 60vw); gap: 7px; padding: 6px 11px;
+    background: var(--paper); border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line), var(--lift-2); white-space: nowrap;
+  }
+  body.immersive-workbench .tab-drag-ghost > span { overflow: hidden; text-overflow: ellipsis; }
+  body.immersive-workbench .tab-drag-ghost > small { color: var(--ink-soft); }
+  body.immersive-workbench .tab-drag-ghost[data-copy] > small { display: none; }
+  body.immersive-workbench .tab-drag-ghost[data-copy]::before { content: "+"; }
   body.immersive-workbench .tab-workspace.is-resizing { user-select: none; }
   body.immersive-workbench .tab-workspace.is-resizing[data-resizing=row] * { cursor: col-resize !important; }
   body.immersive-workbench .tab-workspace.is-resizing[data-resizing=column] * { cursor: row-resize !important; }
-  @media (prefers-reduced-motion: reduce) { body.immersive-workbench :is(.tab-item, .tab-sash, .tab-sash-handle, .tab-group-label svg) { transition: none; } body.immersive-workbench .tab-workspace-panes[data-split-drop-preview]::after { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { body.immersive-workbench :is(.tab-item, .tab-sash, .tab-sash-handle, .tab-group-label svg) { transition: none; } body.immersive-workbench .tab-drop-preview { animation: none; } }
   @media (max-width: 760px), (pointer: coarse) {
     body.immersive-workbench .tab-strip { padding-block: 0; align-items: center; }
     body.immersive-workbench .tab-item { padding-right: 0; }

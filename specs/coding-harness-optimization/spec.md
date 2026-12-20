@@ -44,7 +44,7 @@ Coding 的 TaskBoard 按每项任务的 Story Point 加权展示整体预计进�
 | 发现 | 证据等级与当前判断 | 落点 |
 | --- | --- | --- |
 | Finder 默认执行器 `await` 回调版 `execFile`，立即返回 ChildProcess，输出流被当作空字符串，误报取消 | 旧检出最小真实进程实验复现；最新主线实现仍在。[目录选择器](../../apps/local-host/src/directory-picker.ts) | R1，待修 |
-| Coding 状态更新替换工具组与列表节点，可能重启动画并干扰阅读位置 | ~~新主线仍有 `innerHTML` 重建~~ 已不成立：时间线按调用号保留节点、只改变化的文字（VUX-13，`d7077301f`；第 12 批核账）；旧专用旋转样式已被共享状态体系替换，不能继续把旧缓动当作当前根因；滚动与帧耗时未实测。[时间线](../../plugins/native/coding/src/timeline.ts)、[状态体系](../archive/status-ring-system/spec.md) | R7，测量并修复 |
+| Coding 状态更新替换工具组与列表节点，可能重启动画并干扰阅读位置 | ~~新主线仍有 `innerHTML` 重建~~ 已不成立：时间线按调用号保留节点、只改变化的文字（VUX-13，`d7077301f`；第 12 批核账）；旧专用旋转样式已被共享状态体系替换，不能继续把旧缓动当作当前根因；滚动与帧耗时未实测。[时间线](../../plugins/native/coding/src/page/timeline.ts)、[状态体系](../archive/status-ring-system/spec.md) | R7，测量并修复 |
 | 模型窗口被 Runtime 默认上限截住，Coding 固定 12,000 tokens 开始压缩，另有跨轮摘要 | 新主线静态确认；旧包默认窗口 120,000 仅是当时测量，不推定所有新版 SDK 仍相同。[冻结配置](../../horizontal/agent-host/src/adapters/prologue-frozen.ts)、[角色](../../plugins/native/coding/src/roles.ts)、[摘要](../../plugins/native/coding/src/history-digest.ts) | R4，待统一 |
 | 只把最后五条用户补充交给摘要模型；备用摘要不带执行中的补充 | 生产函数最小实验复现；最新主线及 Claude Coding 分支仍有对应逻辑 | Claude 输入回执需求 §20，P0 |
 | thinking 覆盖显式输出预算，记录 8,192、实际请求 32,768 | 旧检出通过真实适配器、SDK、本地 HTTP/SSE 模型替身复现；**最新主线已修正**，`runModelParams` 以显式预算优先，已有组合断言。本次未在新树重新运行测试。[参数解析](../../horizontal/agent-host/src/adapters/prologue-run-params.ts)、[用例](../../tests/model-thinking.test.ts) | R4，保留回归，不再列待修 |
@@ -53,7 +53,7 @@ Coding 的 TaskBoard 按每项任务的 Story Point 加权展示整体预计进�
 | 动作发现不到统一提示“没有可用 Coding 插件” | 最新主线静态确认；用户当时事件缺日志，未确定是安装、激活、版本、项目还是发现失败 | R2，需分类诊断与实操复现 |
 | 浏览器/桌面只挂给 business 工作区，真实目录 Coding 被排除 | 最新主线 `roundSurface` 仍有此条件；SDK 与 Host 已有 surface 能力 | R8，接入已有能力 |
 | 讨论模式不能执行，过多逐项审查影响连贯；结束检查偏重表达 | 机制与角色可确认；不能推断为所有真实任务失败的根因；不得降低已有安全边界换取成功率 | R3、R5、R12 |
-| Dataset 列表读取完整行数据，所有单元格建控件，筛选全量重建并重复查找旧行 | 最新主线静态确认；未测大数据性能。[存储](../../plugins/native/dataset/src/store.ts)、[界面](../../plugins/native/dataset/src/client.ts) | R9，待测量与优化 |
+| Dataset 列表读取完整行数据，所有单元格建控件，筛选全量重建并重复查找旧行 | 最新主线静态确认；未测大数据性能。[存储](../../plugins/native/dataset/src/store.ts)、界面（原路径 `../../plugins/native/dataset/src/client.ts`，已移除或迁移） | R9，待测量与优化 |
 | Builder 已有多阶段、检查、修复、浏览器与视觉验收，但配置与阶段上下文需要核对 | 流程存在；尚无用户失败任务的端到端归因，不能宣称缺少 Harness。适配器（旧 `plugin-builder.ts`，已随 113-5 波 2 删除） | R11、R12 |
 | Git 已有本地关键操作和 `gh` 建 PR，缺完整 PR/CI/CD 后半段 | 已审查现有动作与 Git 操作（`apps/local-host/src/workspace-git-operations.ts`，已删）；平台连接与本机 `gh` 登录不是同一事实 | R10 |
 | 工具并发、循环保护、延迟加载工具 schema、检查点与未知副作用恢复 | 当前 SDK/适配器已具备相关机制，不列作从零建设项 | 复用；按真实任务验证接入 |

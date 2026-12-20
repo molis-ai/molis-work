@@ -59,7 +59,7 @@ export interface PluginHostExecutorOptions {
    * The (plugin, partition) instance this executor runs for the per-partition assembly: a plugin that declares `databases.partition` gets its
    * library at the scope's `<partition root>/libraries/<plugin_uuid>.db` and nowhere else (S-partition-isolation). Absent: such a plugin does not start.
    */
-  partitionScope?: import("./partition-plugin-assembly.js").PartitionPluginScope;
+  partitionScope?: import("./partition-plugin-scope.js").PartitionPluginScope;
   /** The partition's main SQLite library, used for platform services. */
   projectLibrary?: ProjectLibrary | null;
   installations?: Pick<import("@molis-ai/molis-work-contracts/platform/plugin").PluginInstallationClient, "list" | "get">;

@@ -30,9 +30,9 @@ SDK 输入仍是现有的可空字符串，返回现有的清洗后 HTML 或压�
 
 实验使用本地固定 Marked、现行 `sanitize-html` 配置和固定公开候选版本。重现时先逐项用公开解析入口打印 token 范围及正文，再通过基线 SDK 的同一白名单清洗。先模拟 HTML 行尾预处理，再回读 `<pre><code>` 文本并逐字比较。安全样本包含闭标签、脚本、带引号的语言名及字面 `&#13;`。临时脚本曾位于 `/private/tmp/molis-rich-text-probe.g16IAm1v/` 的 `fence-probe.mjs` 与 `markdown-it-fence-probe.mjs`，需指向有基线 SDK 构建物和固定依赖的工作树。上表及验收样本足以在仓库测试中重建，临时路径只作实验索引。[Marked 扩展接口](https://github.com/markedjs/marked/blob/master/docs/USING_PRO.md) · [Micromark 4.0.2](https://github.com/micromark/micromark/tree/4.0.2) · [Markdown-it 15.0.3](https://registry.npmjs.org/markdown-it/15.0.3)
 
-上面的 `- >` 样本在 Micromark 的围栏范围是 `[4, 51)`，`codeFlowValue` 是 `[16, 35)`，编译后正文为 `  \tconst row = 1;  \r\n`。着色另用生产 `codeTokens` 与 `growCodeTokens` 复现 `// first\rconst second = 2;\rconst third = 3;`。现行实现把整段标为注释，尾追加从偏移 0 重分。同样三行用 LF 或 CRLF 时，注释在首行结束，分别从偏移 25 或 26 重分。
+上面的 `- >` 样本在 Micromark 的围栏范围是 `4, 51)`，`codeFlowValue` 是 `[16, 35)`，编译后正文为 `  \tconst row = 1;  \r\n`。着色另用生产 `codeTokens` 与 `growCodeTokens` 复现 `// first\rconst second = 2;\rconst third = 3;`。现行实现把整段标为注释，尾追加从偏移 0 重分。同样三行用 LF 或 CRLF 时，注释在首行结束，分别从偏移 25 或 26 重分。
 
-直接 npm 包解包体积约 230 KB（Micromark 与 GFM，传递依赖另计）和 2.06 MB（Markdown-it，含分发文件）。实验的浏览器 bundle 分别约 77.2 KB 和 124.7 KB，Marked 现有库文件约 43.8 KB。当前 `/rich-text` 生产导入在 [Coding 服务端](../../../../plugins/native/coding/src/rich-html.ts) 和 [Feed 服务端](../../../../plugins/native/feed/src/stage-ui.ts)，页面收到渲染后的 HTML。解析器体积用于评估依赖成本，实际页面资源变化由候选构建和 Host 测量。`/highlight` 及 painter 的改动会进入客户端资源。
+直接 npm 包解包体积约 230 KB（Micromark 与 GFM，传递依赖另计）和 2.06 MB（Markdown-it，含分发文件）。实验的浏览器 bundle 分别约 77.2 KB 和 124.7 KB，Marked 现有库文件约 43.8 KB。当前 `/rich-text` 生产导入在 [Coding 服务端（原路径 `../../../../plugins/native/coding/src/rich-html.ts`，已移除或迁移） 和 Feed 服务端（原路径 `../../../../plugins/native/feed/src/stage-ui.ts`，已移除或迁移），页面收到渲染后的 HTML。解析器体积用于评估依赖成本，实际页面资源变化由候选构建和 Host 测量。`/highlight` 及 painter 的改动会进入客户端资源。
 
 ## 推荐实现
 

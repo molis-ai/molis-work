@@ -112,7 +112,6 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
       <div class="assistant-next-row" data-assistant-next-row hidden></div>
       <div class="assistant-popover assistant-notices" id="assistant-notices" data-assistant-notices role="group" aria-label="${uiText("workbench.assistant-dock.needs-attention")}" hidden></div>
       <div class="assistant-composer" data-assistant-composer data-composer-tools-in-add data-composer-next="${escapeHtml(add)}">
-        <button class="assistant-answer" type="button" data-assistant-answer hidden></button>
         ${renderComposer({ kind: "ai", labels: assistantComposerLabels(uiText.text, true, "conversations"), placeholder: uiText.text("workbench.assistant-island.say") })}
       </div>
     </div>`;

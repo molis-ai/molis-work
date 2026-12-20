@@ -1,3 +1,4 @@
+import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { ActionError, bindActionHandler, isSearchEntriesSource, isSubjectReader, type ActionCallContext, type ActionSubject, type ActionClient, type ActionHandlerBinding, type ActionProvider, type ActionRegistryPort, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { callerSees, type ActionSelection } from "@molis-ai/molis-work-kernel";
 import { selectedActionClient, type HostActionClient } from "./local-host-types.js";
@@ -5,7 +6,6 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { SEARCH_PROVIDER_ID, prepareSearchFragmentOffers, searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { SearchService, findReferenceCandidates, readReferences, type SearchAccess, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
-import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import { SEARCH_OWNER } from "./project-deleted-owners.js";
 import type { KnowledgeAccess } from "@molis-ai/molis-work-service-knowledge";
 import { createKnowledgeHost, type KnowledgeHost } from "./knowledge-actions.js";
@@ -123,7 +123,7 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     knowledge.registration].map(registration => ports.registry.registerProvider(registration));
   let closed = false;
   // A deleted project's entries leave the index with it; the index is derived, so this needs no label in the dialog.
-  const disposeProjectOwner = projectDeletedHooksFor(ports.homeDirectory).register({ ...SEARCH_OWNER, alive: () => !closed, clear: projectId => { service.removeProject(projectId); knowledge.projectDeleted(projectId); } });
+  const disposeProjectOwner = projectDeletedRegistrar(ports.homeDirectory).register({ ...SEARCH_OWNER, alive: () => !closed, clear: projectId => { service.removeProject(projectId); knowledge.projectDeleted(projectId); } });
   const read = async (projectId: string, picked: readonly ActionSubject[], kinds?: readonly string[]) => {
     const reference = ports.project(projectId);
     if (!reference) return picked.map(() => null);

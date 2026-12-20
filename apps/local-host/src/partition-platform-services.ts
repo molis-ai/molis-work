@@ -1,4 +1,4 @@
-import { realPathThroughExisting, SQLITE_BUSY_TIMEOUT_MS } from "@molis-ai/molis-work-storage";
+import { SQLITE_BUSY_TIMEOUT_MS } from "@molis-ai/molis-work-storage";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
@@ -14,7 +14,8 @@ import {
 } from "@molis-ai/molis-work-storage";
 import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
 import { attentionOverviewNotificationRows } from "./attention-reader.js";
-import { partitionPluginScope, type PartitionPluginLease } from "./partition-plugin-assembly.js";
+import type { PartitionPluginLease } from "./partition-plugin-assembly.js";
+import { assertOwnPartitionFile, partitionPluginScope } from "./partition-plugin-scope.js";
 import { hostLog } from "./host-log.js";
 import { liveObservation } from "./observation-live.js";
 import { platformChanged } from "./platform-changes.js";
@@ -34,40 +35,6 @@ import { partitionDatabasePath, partitionRoot, partitionRootsOnDisk } from "@mol
 export interface OverviewInstallation {
   readonly install_id: string;
   readonly manifest: Pick<PluginManifest, "plugin_uuid" | "overview_projection" | "databases">;
-}
-
-/** Verifies `candidate` stays strictly inside `partitionId`'s root under `home`, rejecting any symlink segment or outside realpath (S-partition-isolation). */
-export function assertOwnPartitionFile(home: string, partitionId: string, candidate: string): string {
-  const rawHome = path.resolve(home);
-  const realHome = realpathSync(rawHome);
-  const root = partitionRoot(realHome, partitionId);
-  let normalized = path.resolve(candidate);
-  if (normalized.startsWith(rawHome + path.sep)) {
-    normalized = path.join(realHome, path.relative(rawHome, normalized));
-  }
-  if (normalized !== root && !normalized.startsWith(root + path.sep)) {
-    throw new ActionError("actions.forbidden", "Plugin storage access outside its partition", { text_key: "common.error.forbidden" });
-  }
-  const relative = path.relative(realHome, normalized);
-  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
-    throw new ActionError("actions.forbidden", "Plugin storage access outside its partition", { text_key: "common.error.forbidden" });
-  }
-  let current = realHome;
-  for (const segment of relative.split(path.sep)) {
-    current = path.join(current, segment);
-    try {
-      if (lstatSync(current).isSymbolicLink()) throw new ActionError("actions.forbidden", "Plugin storage access outside its partition", { text_key: "common.error.forbidden" });
-    } catch (error) {
-      if (error instanceof ActionError) throw error;
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") break;
-      throw error;
-    }
-  }
-  const resolved = realPathThroughExisting(normalized);
-  if (resolved !== root && !resolved.startsWith(root + path.sep)) {
-    throw new ActionError("actions.forbidden", "Plugin storage access outside its partition", { text_key: "common.error.forbidden" });
-  }
-  return resolved;
 }
 
 /**

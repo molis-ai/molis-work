@@ -70,7 +70,7 @@
   - 每个窗口复用[工作台入口](../work-line/spec.md#workbench-entry-layout)，能看清当前项目与事项、选择另一项、回到事项首页。
   - 内容：项目名、「›」、当前事项的状态环和名字，带这件事里等你的数量（琥珀）；没选事项时写项目名和「项目主页」。
   - 交互沿用宿主定样。空间列表中个人空间置顶。浏览当前项目的事项列表不切换，选中一件事项才换。
-  - 按[工作台分工](../product-experience-polish/spec.md#workbench-directory)，左侧全局目录由「布局」控制，按插件浏览内容。展开插件组不切空间、事项或正文。「整理主线」从当前项目的事项入口进入，不占目录或设置导航。
+  - 按[工作台分工](../product-experience-polish/spec.md#workbench-directory)，左侧全局目录由「布局」控制；**现行口径已由 D-104 校准**（不再按「全局插件目录」分组，改按空间与工作内容组织）。「整理主线」从当前项目的事项入口进入，不占目录或设置导航。
 - **列表菜单。**
   - 顶上是最近切过的 3 件（不含已完成）；下面按组和顺序列出事项，各组默认折叠，组头带件数和等你的件数，展开与否按用户上次的样子记住；搜索时不折叠，按组列出匹配的事项（用户 11-03 定，见 §9 第 3 条）；
   - 每行用智能呈现的「行」形态：标题、状态、等你的数量、最近一次动作；
@@ -118,7 +118,7 @@
   - 每项可以在主区或分屏里打开。
 - **助理的范围。** 在一件事项下开的对话记在这件事项下（`work_item_id`），不选事项时记在项目下（2026-11-17 定；2026-12-01 起没有主对话，见[事项线 §17](../work-line/spec.md)）。助理对话默认带上这件事项和它的相关对象作上下文，输入框里第二行有一枚小片写着「在：发布 v2」，点上面的 × 这句话就对整个项目说；已经在跑的助理任务不换范围（[统一输入](../unified-input-voice/spec.md)的发送对象规则照旧）。
 - **等你与通知。** 事项入口和列表里显示每件事项等你的数量；工作台的卡叠只叠当前事项里等你的，最后一张写「别的事项还有 N 件」，点它打开事项列表，别的事项等你的不藏起来。
-- **项目讨论。** 讨论里可以把一段对话关联到某件事项；切到这件事项时，「这件事的东西」里能看到它。
+- **项目讨论。** [122-2](../post-anticorruption-roadmap/reference/batches/122.md#batch-122-item-2) 维护讨论与事项的关系。选一段讨论关联到事项，在「这件事的东西」里点回原话，解除关联不删消息。与 [132-6](../project-discussion/spec.md#handoff) 联验。
 
 ## 5. 插件要声明的
 
@@ -204,11 +204,11 @@
    - 事项的第一页：由插件对象变成的开主人的对象页，轻量事项由平台画一页；右侧是「这件事的东西」。
    - 当前事项在输入框里以「在：事项名」的小片可见，能一点去掉。
    - 别的事项等你的不藏：卡叠最后一张写还有几件。
-   - 每件事项有自己的助理主对话（改助理的工作合同，走合同流程）。
+   - 每件事项有自己的助理对话上下文（注：按 **D-76**，独立「主对话」与「助理在等你确认」确认卡已废除，改为统一对话与按需卡片）。
    没选的：留在线头；放在输入框上沿（第五到第十二版试过的几种）。主线服务的合同一处不改，改的只有页面画它的位置；页面这一侧归第 36A 批的壳层和第 37 批第 2 项。
 6. **第 37 批补齐交互定样与合同定稿**（用户 2026-11-23 弹窗拍板，原型 [`docs/design/batch-37-workbench/`](../../docs/design/batch-37-workbench/README.md)）：
    - **选方案 A**：左上角切换器右列底部**内联新建事项**（轻量事项或已声明创建动作的来源插件）+ **阅读节奏轻量事项第一页**（对齐 36A 第一页；含决定 66 左列「个人空间」置顶与右栏保留「讨论 / IM」R21、空态可一键清除示例）；否掉方案 B（弹窗新建 + 四格看板轻量事项页）。
-   - **同意每件事项助理主对话合同设计稿**（[assistant-main-contract-design.md](assistant-main-contract-design.md)）：阶段一原位在 `AssistantWork` / `AssistantSendInput` 增加可选 `work_item_id?: string`，经 `system.mainline` 核验，不动 `assistant.db` 表结构。
+   - **历史记录（已由 D-76 校准）**：阶段一曾原位在 `AssistantWork` / `AssistantSendInput` 增加可选 `work_item_id?: string`（[assistant-main-contract-design.md](assistant-main-contract-design.md)）；独立「主对话」字段与确认卡已随 D-76 废除。
 
 ## 10. 验收标准
 
@@ -258,7 +258,7 @@
 | 12 页面、外壳与文字 | 37-1 挂在 36A「项目的第一页」正文位（Work Brief 开头在上，删旧细栏「看基础首页」）；37-2 接左上角「项目 › 事项」与 36A 底栏第十三版，不为事项另设左栏、不自造第二套基础控件；新增 3 件组件板标本（对照采用条、检查摘要、改动对照）先上 `/__ui/catalog`；全部文字走 `workbench.*` 稳定键与中英双语词典，颜色/字号/曲线全走语义变量，文案过 `audit-ui-copy` 与 `translations` 门禁。 |
 | 13 错误 | `horizontal/home` 新增错误码使用 `defineErrorCodes("home", …)`，登记进 `tooling/gates/error-owners.json`，不新增 `Error` 子类。 |
 | 14 冲突面 | 新建 `horizontal/home`（C3 独占）；改 `apps/local-host/src/plugin-page-authority.ts`、`plugin-page-actions.ts`、`project-database-schema.ts`、`mainline-http.ts`、`assistant/`、`apps/workbench/src/`、`packages/design-system/`、`packages/contracts/src/services/assistant.ts`。已核 `#1743`：当前在途 `batch/44b` 不占 `horizontal/home`、`services/assistant` 与 `top-corner`/第一页正文位；`111` 落地个人空间置顶时与本批切换器对齐。 |
-| 15 全局最优 | **插件**：任何声明 `item` 的内置/第三方插件自动接入事项与「这件事的东西」；任何插件公开动作均可被生成页面按批准调用。**平台**：首页服务独立 `horizontal/home`，页面网关复用 `plugin-page-authority` 扩展主体类型而非另起一套沙箱网关。**助理**：助理可调用 `home.pages.drafts.save@1` 写草稿、调用 `mainline.*@1` 管事项，并按 `work_item_id` 把对话记在各自事项下。**各类平台能力**：复用 `surfaces.compose@1`、呈现声明、`placement` 关联、`observation` 记录与 `design-system` 组件板。**后续开发**：第 45 批直接消费 `system.home` 完成场景引导生成首页闭环，第 `91A`（`91-3`）直接在 `37-2` 的每事项主对话上接 SSE 流，第 `111` 批在宿主空间列表中直接承接个人空间置顶。 |
+| 15 全局最优 | **插件**：任何声明 `item` 的内置/第三方插件自动接入事项与「这件事的东西」；任何插件公开动作均可被生成页面按批准调用。**平台**：首页服务并入平台宿主（历史 `horizontal/home` 已移除），页面网关复用 `plugin-page-authority` 扩展主体类型而非另起一套沙箱网关。**助理**：助理可调用无版本后缀的 `home.pages.drafts.save` / `mainline.*`（决定 70），并按 `work_item_id` 关联对话（独立主对话已由 D-76 废除）。**各类平台能力**：复用 `surfaces.compose@1`、呈现声明、`placement` 关联、`observation` 记录与 `design-system` 组件板。**后续开发**：第 45 批直接消费 `system.home` 完成场景引导生成首页闭环，第 `91A`（`91-3`）直接在 `37-2` 的每事项主对话上接 SSE 流，第 `111` 批在宿主空间列表中直接承接个人空间置顶。 |
 
 ### 11.2 平台能力检查（开发流程 §4.1）
 

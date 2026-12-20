@@ -70,9 +70,83 @@ export const HEADER_VALUE_INVALID = /[^\t\x20-\x7e\x80-\xff]/u;
 
 export const METHOD_OVERRIDE_HEADERS = new Set(["x-http-method-override", "x-http-method", "x-method-override"]);
 
-/** C-08. An operation must be a query (including the anonymous selection form). Veto a second operation that can change state. */
+/** C-08. Top-level lexical scan: every depth-0 GraphQL definition must be a `query` (or anonymous `{...}` shorthand), never a mutation, subscription, or malformed document. */
 export function isGraphqlRead(document: unknown): document is string {
-  return typeof document === "string" && /^\s*(?:query\b|\{)/u.test(document) && !/\b(?:mutation|subscription)\b/u.test(document);
+  if (typeof document !== "string") return false;
+  let i = 0, depth = 0, parenDepth = 0, definitions = 0, expectingHeader = false, sawOperation = false;
+  const n = document.length;
+  const isNameStart = (ch: string) => /[A-Za-z_]/u.test(ch);
+  const isNameChar = (ch: string) => /[A-Za-z0-9_]/u.test(ch);
+  while (i < n) {
+    const ch = document[i]!;
+    // Whitespace, commas, and BOM are ignored tokens in GraphQL.
+    if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n" || ch === "," || ch === "\ufeff") { i++; continue; }
+    // Line comment.
+    if (ch === "#") { while (i < n && document[i] !== "\n" && document[i] !== "\r") i++; continue; }
+    // Block string or quoted string literal.
+    if (ch === "\"") {
+      if (document.startsWith("\"\"\"", i)) {
+        i += 3;
+        let closed = false;
+        while (i < n) {
+          if (document.startsWith("\\\"\"\"", i)) { i += 4; continue; }
+          if (document.startsWith("\"\"\"", i)) { i += 3; closed = true; break; }
+          i++;
+        }
+        if (!closed) return false;
+        continue;
+      }
+      i++;
+      let closed = false;
+      while (i < n) {
+        const c = document[i++]!;
+        if (c === "\\") { if (i >= n) return false; i++; continue; }
+        if (c === "\n" || c === "\r") return false;
+        if (c === "\"") { closed = true; break; }
+      }
+      if (!closed) return false;
+      continue;
+    }
+    if (ch === "(") { parenDepth++; i++; continue; }
+    if (ch === ")") { if (parenDepth === 0) return false; parenDepth--; i++; continue; }
+    if (parenDepth > 0) { i++; continue; }
+    if (ch === "{") {
+      if (depth === 0) {
+        if (!expectingHeader) { definitions++; sawOperation = true; }
+        expectingHeader = false;
+      }
+      depth++;
+      i++;
+      continue;
+    }
+    if (ch === "}") {
+      if (depth === 0) return false;
+      depth--;
+      i++;
+      continue;
+    }
+    if (depth === 0) {
+      if (isNameStart(ch)) {
+        let end = i + 1;
+        while (end < n && isNameChar(document[end]!)) end++;
+        const word = document.slice(i, end);
+        i = end;
+        if (!expectingHeader) {
+          if (word === "query") { definitions++; sawOperation = true; expectingHeader = true; continue; }
+          if (word === "fragment") { definitions++; expectingHeader = true; continue; }
+          return false;
+        }
+        continue;
+      }
+      if (expectingHeader && (ch === ":" || ch === "=" || ch === "$" || ch === "@" || ch === "[" || ch === "]" || ch === "!" || ch === "." || /[0-9-]/u.test(ch))) {
+        i++;
+        continue;
+      }
+      return false;
+    }
+    i++;
+  }
+  return depth === 0 && parenDepth === 0 && !expectingHeader && definitions > 0 && sawOperation;
 }
 
 export interface PluginConnectionRequest {

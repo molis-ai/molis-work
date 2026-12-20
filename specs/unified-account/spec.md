@@ -20,7 +20,7 @@ T-01 接续记录见文末；已整理提交并进入远端评审。K-06 及首�
 
 ## 验收标准
 
-- **WUA-01** 固定 Auth 合同摘要、生成 DTO 与共享夹具一致；拒绝未知操作、字段、错误 client／环境／回调及不合法响应。证明：`tests/account-client.test.ts`。
+- **WUA-01**（安全豁免：`C-01`/`C-02`/`D-59`，保留固定 Auth 合同严格校验）固定 Auth 合同摘要、生成 DTO 与共享夹具一致；拒绝未知操作、字段、错误 client／环境／回调及不合法响应。证明：`tests/account-client.test.ts`。
 - **WUA-02** 账号 HTTP 读取只接受本机 Host、控制 Token 与同源来源；错误 Origin 不回退，未知路径／查询／正文拒绝。证明：`tests/security-invariants-account-host.test.ts`，安全不变量 S-unified-account-host。
 - **WUA-03** 未配置或配置错误不破坏本地 Host；匿名不调用中央服务；安全视图不泄露中央凭据。证明：上述两个测试文件。
 - **WUA-04** 当前账号变化、请求取消或 Host 关闭后拒绝迟到响应；独立 Home 隔离，借用 Web 监听器关闭不销毁 Host 账号。证明：上述两个测试文件。
@@ -111,7 +111,7 @@ MOLIS_AUTH_SOURCE=/absolute/path/to/auth node scripts/central-account.test.mjs
 Google/GitHub 使用中央事务和受控 mock。浏览器从账号弹窗打开独立授权窗口，桌面复用既有系统浏览器端口；发起 URL 必须为当前配置的 Auth 来源和对应提供方 browser-start 路径。没有新增桌面 IPC 或任意网络代理。Auth 回到精确 `/account/callback` 后，Host 校验 state、事务、提供方、当前尝试和中央状态，完成 PKCE 换取；原弹窗通过受保护查询更新。回跳只返回纯文本完成/取消提示，不含 Token、控制头、HTML、脚本或外链资源。
 
 - **WUA-13** 两种提供方均可实际授权登录；GitHub 无邮箱身份可用；原页面完成更新，桌面桥只传受控 URL。证明：`scripts/account-provider.test.mjs`。
-- **WUA-14** 非导航、错误来源/state/事务、额外字段、重放、取消竞争、重启及不可信提供方 URL 均拒绝；不能安装迟到 Token。证明：`tests/security-invariants-account-host.test.ts`「S-unified-account-provider-callback」、`scripts/account-provider.test.mjs`。
+- **WUA-14**（安全豁免：`C-01`/`C-02`/`D-59`，保留 OAuth 回调严格校验）非导航、错误来源/state/事务、额外字段、重放、取消竞争、重启及不可信提供方 URL 均拒绝；不能安装迟到 Token。证明：`tests/security-invariants-account-host.test.ts`「S-unified-account-provider-callback」、`scripts/account-provider.test.mjs`。
 - **WUA-15** 浏览器与桌面桥共用入口和状态，提供取消与打开失败提示；1440/1024/390 深浅色截图无横向溢出。证明：`scripts/account-provider.test.mjs`。桌面桥的浏览器用例模拟既有 native opener 的调用，真实授权和本机回跳保持；不将其表述为 Tauri 安装包端到端验证。
 
 复现：构建 Work 与 Auth WASM 后，运行 `MOLIS_AUTH_SOURCE=/absolute/path/to/auth node scripts/account-provider.test.mjs`，截图写已有的被忽略账号评审目录。

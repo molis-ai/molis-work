@@ -1,7 +1,6 @@
-import type { LayoutNode, Pane } from "./tabs.js";
+import type { LayoutNode, Pane, Tab } from "./tabs.js";
 import { isCurrentTabWorkspace } from "../../tab-workspace-ops.js";
-import { splitRatioRange, clampSplitRatio, splitTreeFits } from "../../tab-split-drop.js";
-import { TAB_SASH_HALF, TAB_SASH_INSET } from "../../tab-split-drop.js";
+import { splitDimensions, splitTreeFits, TAB_SASH_HALF, TAB_SASH_INSET } from "../../tab-split-drop.js";
 import type { Workspace } from "./tab-workspace.js";
 
 interface SplitLeaf {
@@ -167,9 +166,7 @@ export function createPanes(
       leaves.push({ paneId: node.paneId, x0: box.x, x1: box.x + box.w, y0: box.y, y1: box.y + box.h });
       return;
     }
-    const length = (node.direction === "row" ? stage.width * box.w : stage.height * box.h) / 100;
-    const bounds = splitRatioRange(node, length) || [0.15, 0.85];
-    const ratio = Math.min(bounds[1], Math.max(bounds[0], clampSplitRatio(node.ratio)));
+    const { bounds, ratio } = splitDimensions(node, box, stage);
     const split = workspace.panesEl.querySelector<HTMLElement>('[data-split-id="' + node.id + '"]');
     if (split) {
       Object.assign(split.style, { left: box.x + "%", top: box.y + "%", width: box.w + "%", height: box.h + "%" });
@@ -188,8 +185,9 @@ export function createPanes(
       collectSplitLeaves(node.children![1], { ...box, y: box.y + box.h * ratio, h: box.h * (1 - ratio) }, leaves, stage);
     }
   };
-  const syncSplitSizes = (node: LayoutNode) => {
-    const stage = workspace.panesEl.getBoundingClientRect();
+  const layoutSplits = () => {
+    const { stage, alone } = markVisiblePanes();
+    const node = workspace.state.solo ? { paneId: workspace.state.solo.paneId } : workspace.state.layout.tree!;
     const leaves: SplitLeaf[] = [];
     collectSplitLeaves(node, { x: 0, y: 0, w: 100, h: 100 }, leaves, stage);
     if (!leaves.length) return;
@@ -217,28 +215,26 @@ export function createPanes(
       pane.toggleAttribute("data-at-top", leaf.y0 <= 0.01);
       pane.toggleAttribute("data-at-start", leaf.x0 <= 0.01);
       pane.toggleAttribute("data-at-end", leaf.x1 >= 99.99);
-      pane.toggleAttribute("data-at-foot", leaf.y1 >= 99.99);
+      // A narrow window can show just the upper pane. Keep its split position, but clear the bar it now reaches.
+      pane.toggleAttribute("data-at-foot", leaf.y1 >= 99.99 || (alone && !pane.hidden));
     }
   };
   // Splits that cannot all keep their panes' minimum size at this stage size take the narrow layout (VUX-24), not a squeeze.
   // 独看 (口径 2) lays the focused pane over the whole stage; the others keep their places, hidden (data-solo).
-  const markNarrow = () => {
+  const markVisiblePanes = () => {
     const stage = workspace.panesEl.getBoundingClientRect();
     if (stage.width && stage.height)
       workspace.root.toggleAttribute(
         "data-split-narrow",
         !workspace.state.solo && !splitTreeFits(workspace.state.layout.tree!, stage.width, stage.height),
       );
-  };
-  // Only the panes that show load their pages (SLIM-06): while the stage shows the focused pane alone (独看, the narrow
-  // layout, a phone-width window), the others are [hidden], which the deferred client reads, so their plugin pages are not
-  // built until they show. The same three conditions hide them in the stylesheet (styles/tab-workspace.ts).
-  const markHiddenPanes = () => {
+    // The deferred client reads [hidden] before it builds a page (SLIM-06). Match styles/tab-workspace.ts.
     const alone = document.body.classList.contains("immersive-workbench") && (narrow() || workspace.root.hasAttribute("data-solo"));
     workspace.panesEl.toggleAttribute("data-focused-only", alone);
     workspace.panesEl.querySelectorAll<HTMLElement>(":scope > [data-tab-pane]").forEach((section) => {
       section.hidden = alone && section.dataset.tabPane !== workspace.state.focusedPaneId;
     });
+    return { stage, alone };
   };
   // A phone-width window shows the focused pane alone too. The listener goes with the panes: the first change after they left the page removes it.
   const phoneWidth = matchMedia("(max-width: 760px)");
@@ -247,23 +243,74 @@ export function createPanes(
       phoneWidth.removeEventListener("change", onPhoneWidth);
       return;
     }
-    markHiddenPanes();
+    layoutSplits();
   };
   phoneWidth.addEventListener("change", onPhoneWidth);
-  const layoutSplits = () => {
-    syncSplitSizes(
-      (workspace.state.solo
-        ? { paneId: workspace.state.solo.paneId }
-        : workspace.state.layout.tree)!,
-    );
-    markNarrow();
-    markHiddenPanes();
-  };
   const paneFrameKey = (pane: Pane) => {
     // A plugin's own page has a saved tab too, even though activeTabId is null.
     const tab = workspace.ops.viewTab(workspace.state, pane.id, pane.activeTabId ?? undefined);
     if (tab) return tab.kind === "system" ? null : tab.id;
     return pane.id + ":view";
+  };
+  const canMove = "moveBefore" in workspace.panesEl && typeof workspace.panesEl.moveBefore === "function";
+  const createSection = (paneId: string) => {
+    const section = document.createElement("section");
+    section.className = "tab-pane";
+    section.dataset.tabPane = paneId;
+    section.innerHTML = workspace.strip.paneMarkup();
+    workspace.panesEl.append(section);
+    return section;
+  };
+  // Reconcile live tabs before closing a pane or pruning its former tabs. A copy gets a new
+  // place key, so only a move can take an existing plugin page and its unsaved edits.
+  const arrangeSections = () => {
+    const previous = [...workspace.panesEl.querySelectorAll<HTMLElement>(":scope > [data-tab-pane], :scope > [data-parked-tab]")];
+    const destinations = new Map<string, { pane: Pane; tab: Tab }>();
+    for (const pane of workspace.state.panes) {
+      for (const tab of pane.tabs) destinations.set(tab.id, { pane, tab });
+    }
+    const sections = new Map<string, HTMLElement>();
+    const kept = new Set<HTMLElement>();
+    const moves = new Map<HTMLElement, { pane: Pane; tab: Tab }>();
+    for (const section of previous) {
+      for (const node of section.querySelectorAll<HTMLElement>(":scope > [data-tab-pane-body] > [data-pane-tab]")) {
+        const key = node.dataset.paneTab!;
+        const destination = destinations.get(key);
+        if (!destination || destination.tab.plugin !== node.dataset.workSurface || !workspace.clones.mountedObjects.has(node)) continue;
+        const { pane } = destination;
+        if (canMove) {
+          if (section.dataset.tabPane !== pane.id) moves.set(node, destination);
+          continue;
+        }
+        // WebKit without moveBefore reloads an iframe even on insertBefore. Keep a connected
+        // section per mounted tab there, and assign its grid position when the tab is shown.
+        kept.add(section);
+        if (paneFrameKey(pane) === key) {
+          sections.set(pane.id, section);
+          section.dataset.tabPane = pane.id;
+          delete section.dataset.parkedTab;
+        } else {
+          section.hidden = true;
+          section.dataset.parkedTab = key;
+          delete section.dataset.tabPane;
+          section.classList.remove("is-focused");
+          section.querySelector("[data-tab-strip]")?.replaceChildren();
+        }
+      }
+    }
+    for (const pane of workspace.state.panes) {
+      if (sections.has(pane.id)) continue;
+      const section = previous.find(el => el.dataset.tabPane === pane.id && !kept.has(el)) ?? createSection(pane.id);
+      sections.set(pane.id, section);
+      kept.add(section);
+    }
+    for (const [node, { pane, tab }] of moves) {
+      const body = sections.get(pane.id)!.querySelector<HTMLElement>("[data-tab-pane-body]")!;
+      workspace.clones.mountObject(body, {
+        plugin: workspace.clones.ownerOf(node)!, surface: tab.plugin, itemId: tab.itemId, view: tab.view, placeKey: tab.id, reason: "restore",
+      }, node);
+    }
+    return previous.filter(section => !kept.has(section));
   };
   // A cover stays attached after its first visit. Moving it would reload its frames and lose drafts.
   const showCover = (current?: HTMLElement) => {
@@ -298,11 +345,7 @@ export function createPanes(
         markSplit();
         workspace.state.panes.forEach((pane) => {
           if (workspace.panesEl.querySelector<HTMLElement>('[data-tab-pane="' + pane.id + '"]')) return;
-          const section = document.createElement("section");
-          section.className = "tab-pane";
-          section.dataset.tabPane = pane.id;
-          section.innerHTML = workspace.strip.paneMarkup();
-          workspace.panesEl.append(section);
+          createSection(pane.id);
         });
         workspace.setWorkSurface(workspace.state.exclusive, false, false);
         return;
@@ -367,8 +410,7 @@ export function createPanes(
       const mountedNow = new Set<Element>();
 
       const removedCanonicalIds = new Set<string>();
-      workspace.panesEl.querySelectorAll<HTMLElement>("[data-tab-pane]").forEach((section) => {
-        if (workspace.state.panes.some((pane) => pane.id === section.dataset.tabPane)) return;
+      arrangeSections().forEach((section) => {
         section
           .querySelectorAll<HTMLElement>(":scope > [data-tab-pane-body] > [data-pane-clone]")
           .forEach((child) => workspace.clones.disposeClone(child));
@@ -397,21 +439,12 @@ export function createPanes(
       });
       workspace.clones.prunePaneClones(removedCanonicalIds);
       workspace.clones.promoteSurvivingClones(removedCanonicalIds);
-      // Create missing pane sections in state.panes order so DOM/Tab order stays stable across reloads,
-      // then mount surfaces for already-populated panes first so splitting never steals a live surface.
+      // Mount already-populated panes first so splitting never steals a live surface.
       const populatedPanes = new Set(
         [...workspace.panesEl.querySelectorAll<HTMLElement>("[data-tab-pane]")]
           .filter((el) => el.querySelector<HTMLElement>("[data-tab-pane-body] > *"))
           .map((el) => el.dataset.tabPane),
       );
-      workspace.state.panes.forEach((pane) => {
-        if (workspace.panesEl.querySelector<HTMLElement>('[data-tab-pane="' + pane.id + '"]')) return;
-        const section = document.createElement("section");
-        section.className = "tab-pane";
-        section.dataset.tabPane = pane.id;
-        section.innerHTML = workspace.strip.paneMarkup();
-        workspace.panesEl.append(section);
-      });
       const orderedPanes = [...workspace.state.panes].sort((a, b) => {
         const aExists = populatedPanes.has(a.id);
         const bExists = populatedPanes.has(b.id);
@@ -419,8 +452,7 @@ export function createPanes(
         return a.id === workspace.state.focusedPaneId ? -1 : b.id === workspace.state.focusedPaneId ? 1 : 0;
       });
       // Before anything mounts, so a pane that does not show builds nothing.
-      markNarrow();
-      markHiddenPanes();
+      markVisiblePanes();
       orderedPanes.forEach((pane) => {
         const section = workspace.panesEl.querySelector<HTMLElement>('[data-tab-pane="' + pane.id + '"]');
         if (!section) return;
@@ -604,6 +636,7 @@ export function createPanes(
   return {
     paneById,
     paneFrameKey,
+    canMove,
     apply,
     persist,
     readView,

@@ -9,7 +9,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import { personalPartition } from "./fixtures/assistant-partition.js";
 import { pagePack, pageText } from "./fixtures/page-text.js";
-import { createTextReader, format } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, format, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { inAssistantPage, noticeText } from "./fixtures/assistant-saved-text.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { ensureProjectRoot } from "./fixtures/goals-board.js";
@@ -45,7 +45,7 @@ import { actionKey } from "../apps/local-host/dist/assistant/assistant-round-act
 import { feedbackFor, GATEWAY_FEEDBACK } from "../horizontal/agent-host/dist/gateway-feedback.js";
 import { HOST_GOVERNED_TOOLS, gatewayProblem } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
 import { capabilityInput } from "../horizontal/agent-host/dist/adapters/prologue-gateway-input.js";
-import { inputFields } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
+import { actionToolReview, inputFields } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 import { withObservedSdk, type ObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { observeRoundCatalog, roundEvent, roundMaterial, roundParts, roundPointers } from "./fixtures/round-parts.js";
@@ -3226,4 +3226,141 @@ test("decision 61: erase-from-memory runs the person's own memory erase at once,
   assert.equal(handed.names.includes("erase-from-memory"), false);
   await assert.rejects(handed.executors["erase-from-memory"]!({ args: { memory_id: "m-router", passage: "Tr0ub4dor" } } as never), /actions\.forbidden: This work has no erase-from-memory tool/);
   assert.equal(erased.length, 1);
+});
+
+test("P2-2d: gateway reviews emit structured value_text for oneOf/anyOf and array i18n choices in background context and render in en/ja/zh", async () => {
+  const { assistantReviewHtml, renderAgentReviewSurface } = await import("@molis-ai/molis-work-app-workbench");
+  const { assistantReviewDisplay, projectAssistantReview } = await import("../apps/local-host/dist/assistant/assistant-review-words.js");
+  const { reviewPrimitives } = await import("./fixtures/agent-review-row.js");
+
+  // Run outside any UI locale (background agent turn: no active UI locale, so tryUiText returns undefined).
+  assert.equal(tryUiText("workbench.assistant-choice.weekly"), undefined);
+
+  // Deliberately put hardcoded Chinese schema `title`s alongside `$comment: "i18n:..."` to prove EN/JA never leak them.
+  const schema = {
+    type: "object",
+    properties: {
+      repeat: {
+        type: "string",
+        title: "Repeat",
+        oneOf: [
+          { const: "none", title: "写死中文一次", $comment: "i18n:workbench.assistant-choice.once" },
+          { const: "weekly", title: "写死中文每周", $comment: "i18n:workbench.assistant-choice.weekly" },
+        ],
+      },
+      mode: {
+        anyOf: [
+          { const: "pause", title: "写死中文暂停", $comment: "i18n:workbench.assistant-choice.pause" },
+          { type: "null" },
+        ],
+      },
+      except: {
+        type: "array",
+        title: "Exceptions",
+        items: {
+          type: "string",
+          oneOf: [
+            { const: "failed", title: "写死中文失败", $comment: "i18n:workbench.assistant-choice.failed" },
+            { const: "needs-decision", title: "写死中文待确认", $comment: "i18n:workbench.assistant-choice.needs-decision" },
+          ],
+        },
+      },
+      untrusted: {
+        type: "string",
+        oneOf: [
+          { const: "x", title: "Plain X", $comment: "i18n:workbench.agent-review.unreadable" },
+        ],
+      },
+      starred: { type: "boolean" },
+    },
+  };
+
+  const sent = { repeat: "weekly", mode: "pause", except: ["failed", "needs-decision"], untrusted: "x", starred: true };
+  const fields = inputFields(schema, sent);
+  const byKey = new Map(fields.map(field => [field.key, field]));
+
+  assert.deepEqual(byKey.get("repeat"), {
+    key: "repeat",
+    label_text: ["Repeat"],
+    value_text: [{ owner: "workbench", key: "workbench.assistant-choice.weekly" }],
+  });
+  assert.deepEqual(byKey.get("mode"), {
+    key: "mode",
+    label_text: ["mode"],
+    value_text: [{ owner: "workbench", key: "workbench.assistant-choice.pause" }],
+  });
+  assert.deepEqual(byKey.get("except"), {
+    key: "except",
+    label_text: ["Exceptions"],
+    value_text: [
+      { owner: "workbench", key: "workbench.assistant-choice.failed" },
+      { owner: "workbench", key: "common.punctuation.clause-separator" },
+      { owner: "workbench", key: "workbench.assistant-choice.needs-decision" },
+    ],
+  });
+  // Non-allowlisted $comment key is ignored (keeps plain schema title, no value_text).
+  assert.equal(byKey.get("untrusted")?.value_text, undefined);
+  assert.equal(byKey.get("untrusted")?.value, "Plain X");
+  // Boolean field uses English fallback in background (not hardcoded Chinese) plus structured value_text.
+  assert.equal(byKey.get("starred")?.value, "Yes");
+  assert.deepEqual(byKey.get("starred")?.value_text, [{ owner: "workbench", key: "common.generated.yes" }]);
+
+  // Build full tool-operation review document in background (`locale === null`) and render in zh / en / ja.
+  const view: ActionView = {
+    capability_id: "fixture.rules.add",
+    provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff",
+    operation: "command",
+    provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", title: "Assistant", kind: "system" },
+    availability: { available: true },
+    action: {
+      title: "Add rule",
+      description: "Add a notification rule",
+      kind: "operation",
+      scope: "project",
+      effect: "local_write",
+      audiences: ["agent"],
+      permissions: [],
+      subject_kinds: [],
+      input_schema: schema,
+      output_schema: { type: "object" },
+    },
+  };
+  const doc = actionToolReview(view, "change-capability", sent);
+  const request = {
+    review_id: "rev-p2-2d",
+    reference: { owner: { kind: "agent-review" as const, project_id: "p", plugin_id: "51356ef3-5972-4da7-acd6-9636384c01ff", install_id: "i" }, id: "rev-p2-2d", version: "v1" },
+    project_id: "p",
+    plugin_id: "51356ef3-5972-4da7-acd6-9636384c01ff",
+    run: { session_id: "s1", run_id: "r1" },
+    kind: "tool-operation" as const,
+    document: doc,
+    requested_at: "2026-12-20T00:00:00.000Z",
+  };
+  const decisions = { approve: { available: true as const }, reject: { available: true as const } };
+
+  for (const [locale, weekly, pause, failed, needsDecision, sep] of [
+    ["zh", "每周", "暂停提醒", "一轮失败", "需要你确认或回答", "，"],
+    ["en", "Weekly", "Pause notifications", "A turn failed", "Your decision or reply is needed", ", "],
+    ["ja", "毎週", "通知を一時停止", "実行が失敗したとき", "確認や回答が必要なとき", "、"],
+  ] as const) {
+    inAssistantPage(locale, () => {
+      const surfaceHtml = renderAgentReviewSurface({ rows: [{ request, decisions }], primitives: reviewPrimitives });
+      assert.ok(surfaceHtml.includes(weekly), `${locale} surface missing ${weekly}`);
+      assert.ok(surfaceHtml.includes(pause), `${locale} surface missing ${pause}`);
+      assert.ok(surfaceHtml.includes(`${failed}${sep}${needsDecision}`), `${locale} surface missing joined array choices`);
+      assert.ok(!surfaceHtml.includes("写死中文"), `${locale} surface leaked hardcoded Chinese title`);
+
+      const pending = projectAssistantReview(request, () => null, decisions);
+      assert.ok(pending.fields.some(field => field.value === weekly), `${locale} pending.fields missing ${weekly}`);
+      assert.ok(pending.fields.some(field => field.value === pause), `${locale} pending.fields missing ${pause}`);
+      assert.ok(pending.fields.some(field => field.value === `${failed}${sep}${needsDecision}`), `${locale} pending.fields missing array choices`);
+      assert.ok(!pending.fields.some(field => field.value.includes("写死中文")), `${locale} pending.fields leaked hardcoded Chinese title`);
+
+      const assistantHtml = assistantReviewHtml(pending, pageText(locale), assistantReviewDisplay(pending));
+      assert.ok(assistantHtml.includes(weekly), `${locale} assistant card missing ${weekly}`);
+      assert.ok(assistantHtml.includes(pause), `${locale} assistant card missing ${pause}`);
+      assert.ok(assistantHtml.includes(failed) && assistantHtml.includes(needsDecision), `${locale} assistant card missing array choices`);
+      assert.ok(!assistantHtml.includes("写死中文"), `${locale} assistant card leaked hardcoded Chinese title`);
+    });
+  }
 });

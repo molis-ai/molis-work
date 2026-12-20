@@ -141,6 +141,8 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   readonly binding: { board: string; node?: string; requestKey?: string } | undefined;
   readonly referenceKinds?: Array<{ kind: string; title: string }>;
   readonly resolveCheck?: ResolveCheck;
+  readonly modelIdleMs?: number;
+  readonly repeatNotice?: boolean;
 }): Parameters<Runtime["startAgentRun"]>[0] {
   const { session, root, bare, credentialRef, childRoles, childRoots } = parts;
   const { budget, reasoning_effort, model_context } = input.provenance.frozen;
@@ -187,9 +189,10 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       model: input.model.model,
       credentialRef,
       ...(Object.keys(params).length ? { params } : {}),
-      // A round with a time budget keeps that budget; one without has no platform clock (Decision 88 D8). R8 (A2#35): the Host's
-      // user-adjustable idle watchdog stops a stream that stays silent too long (user 2026-12-10); MAX_TIMER_MS keeps the SDK timer finite.
+      // A round with a time budget keeps that budget; one without has no platform clock (Decision 88 D8). R8 (A2#35): the SDK's
+      // native idle timeout stops a stream that stays silent too long (user 2026-12-10); MAX_TIMER_MS keeps the SDK timer finite.
       timeoutMs: input.provenance.frozen.budget?.max_duration_ms ?? MAX_TIMER_MS,
+      ...(parts.modelIdleMs === undefined ? {} : { idleTimeoutMs: parts.modelIdleMs }),
       // The round's own words ride at the tail of the dynamic system part, after the cached instructions (decision 92 ⑤).
       messages: [...parts.tail.map(text => ({ role: "system" as const, zone: "dynamic" as const, text })),
         { role: "user", text: input.provenance.paged_task?.opening ?? input.task }],
@@ -225,6 +228,8 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
         budgetChars: input.memory.budget_chars, budgetTokens: input.memory.budget_tokens } } : {}),
       // This round's project's kinds replace the Runtime's built-in ones; its subagents keep them (BL-152).
       ...(parts.referenceKinds ? { askUserReferenceKinds: parts.referenceKinds } : {}),
+      // Per-round repeatNotice override (Molis Prologue #262): toggles take effect on the next round without restarting Runtime.
+      ...(parts.repeatNotice === false ? { repeatNotice: { consecutiveErrors: Infinity, repeatedCalls: Infinity, repeatedText: Infinity } } : {}),
     },
   };
 }
@@ -285,7 +290,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
   // The person's execution reminder switches, read once for the round and kept with it; repeat notices as the runtime holds them (62-4B-1f).
   const switches = deps.options.executionReminders?.() ?? DEFAULT_AGENT_EXECUTION_REMINDERS;
   if (!isAgentExecutionReminders(switches)) throw new RangeError("Invalid executionReminders");
-  input.provenance.frozen.execution_reminders = { ...structuredClone(switches), repeat_notice: deps.repeatNotice ?? DEFAULT_AGENT_EXECUTION_REMINDERS.repeat_notice };
+  input.provenance.frozen.execution_reminders = structuredClone(switches);
   const ref = state.sessions.get(input.session_id);
   const stopping: { current: Promise<void> | undefined } = { current: undefined };
   const runDone = new AbortController();
@@ -518,6 +523,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         compactionConnection,
         attemptIndex, session, root, bare: reach.bare, credentialRef, childRoles, childMaterials, childDispatches, childRoots, isRevoked: () => revoked, ...prepared, work, reader, readOpening, submitResult, textResources: materials.textResources, binding, referenceKinds,
         ...(resolveCheck ? { resolveCheck } : {}),
+        ...(modelIdleMs === undefined ? {} : { modelIdleMs }),
+        repeatNotice: switches.repeat_notice,
       });
       const compact = config.compactor;
       return runtime.startAgentRun(compact ? { ...config, compactor: request => dispatchCompaction(() => compact(request)) } : config);

@@ -23,7 +23,7 @@ import { homeIntegrationRegistry, installHostUiText, MolisWorkLocalHost, pluginB
 import { applySqliteBaseline, createEvidenceContentStore, createLazyFileSecretStore, ensureStorageSpace, LocalSqliteStorage, openPartitionLibrary, releaseHeldHomeSqlite, runWithMolisWorkHome, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { goalEntryActions, goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { createConnectionWatch, createFeedContentHandlers, createFeedInboxHandlers, createFeedItemHandlers, createFeedPlugin, createFeedRuleHandlers, createFeedRuntimePorts, createFeedSourceSyncLease, createFeedWriter, FEED_DATABASE, FEED_PLUGIN_ID, FeedOutRuleStore, assembleFeedApplication, feedCaptureScene, feedContentActions, feedInboxActions, feedItemActions, feedNotificationActions, feedQueryActions, feedRuleActions, feedRunsActions, feedManifest, feedSceneBindingId, feedSourceActions, feedSubjectAction, keepFeedReconcile, missedPullRunId, type FeedApplication, type FeedDirectorySnapshot } from "@molis-ai/molis-work-plugin-feed";
+import { createConnectionWatch, createFeedContentHandlers, createFeedInboxHandlers, createFeedItemHandlers, createFeedPlugin, createFeedRuleHandlers, createFeedRuntimePorts, createFeedSourceSyncLease, createFeedWriter, FEED_DATABASE, FEED_PLUGIN_ID, FeedOutRuleStore, assembleFeedApplication, feedCaptureScene, feedContentActions, feedInboxActions, feedItemActions, feedNotificationActions, feedQueryActions, feedRuleActions, feedManifest, feedSceneBindingId, feedSourceActions, feedSubjectAction, keepFeedReconcile, type FeedApplication, type FeedDirectorySnapshot } from "@molis-ai/molis-work-plugin-feed";
 const FEED_WAKE_OBJECT = "sources";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { artifactsActions, ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -851,11 +851,6 @@ test("BL-feed-precise-wakeup updates the exact wake time on pull failure, connec
   assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId), 0, "tick also skips overdue slot without backfilling");
   const afterMissed = JSON.parse((f.feedDb.prepare("SELECT schedule_json FROM feed_sources WHERE source_id = ?").get(f.sourceId) as { schedule_json: string }).schedule_json) as { next_pull_at: string };
   assert.equal(f.due!.next(), afterMissed.next_pull_at, "missed slot advances the wake entry to the future interval");
-
-  const runId = missedPullRunId(f.sourceId, overdueDue);
-  assert.deepEqual(await f.client.invoke(caller(WRITE).context, feedRunsActions.decide, { run_id: runId, decision: "run_now" }), { state: "gone" });
-  assert.deepEqual(await f.client.invoke(caller(WRITE).context, feedRunsActions.decide, { run_id: runId, decision: "skip" }), { state: "gone" });
-  assert.equal(f.due!.next(), afterMissed.next_pull_at, "decide leaves the future wake time untouched");
 });
 
 test("BL-feed-precise-wakeup honors connector rate-limit retry_after_at backoff and account disconnect on the wake clock", async t => {
@@ -871,9 +866,9 @@ test("BL-feed-precise-wakeup honors connector rate-limit retry_after_at backoff 
   const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: "github", displayName: "RateLimit", token: "secret-rate-limit-token" }));
   const sourceId = "feed-source-github-backoff";
   const now = new Date().toISOString();
-  f.feedDb.prepare(`INSERT INTO feed_sources (source_id, kind, definition_id, sync_kind, name, description, status, enabled, item_count, origin, config_json, schedule_json,
+  f.feedDb.prepare(`INSERT INTO feed_sources (source_id, kind, definition_id, sync_kind, name, description, status, enabled, origin, config_json, schedule_json,
     credential_ref, account_label, last_sync_at, last_outcome, last_error_code, imported_at, updated_at)
-    VALUES (?, 'github', 'github', 'github', 'GitHub Backoff', '', 'active', 1, 0, 'molis_work', '{}', '{"mode":"manual"}', NULL, NULL, NULL, NULL, NULL, ?, ?)`).run(sourceId, now, now);
+    VALUES (?, 'github', 'github', 'github', 'GitHub Backoff', '', 'active', 1, 'molis_work', '{}', '{"mode":"manual"}', NULL, NULL, NULL, NULL, NULL, ?, ?)`).run(sourceId, now, now);
   const scope = pluginBindingScope({ install_id: f.installId(), project_id: DEMO_PROJECT_ID, record_key: sourceId });
   withConnectorConnections(f.home, store => store.bind({ scopeId: scope, pluginId: feedManifest.plugin_uuid, slotId: "github", serviceId: "github", connectionId: account.connection_id }));
   const scheduled = await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, {
@@ -913,9 +908,9 @@ test("BL-feed-precise-wakeup reconciles a stale due entry on plugin startup/reco
         initialize: db => applySqliteBaseline(db, scope.libraryPath(), declaration),
       });
       try {
-        lib.writer.prepare(`INSERT INTO feed_sources (source_id, kind, definition_id, sync_kind, name, description, status, enabled, item_count, origin, config_json, schedule_json,
+        lib.writer.prepare(`INSERT INTO feed_sources (source_id, kind, definition_id, sync_kind, name, description, status, enabled, origin, config_json, schedule_json,
           credential_ref, account_label, last_sync_at, last_outcome, last_error_code, imported_at, updated_at)
-          VALUES ('scheduled', 'rss', 'custom-rss', 'public_source', 'Scheduled', '', 'active', 1, 0, 'molis_work', '{"values":{"feed_url":"https://example.com/scheduled.xml"}}', ?, NULL, NULL, NULL, NULL, NULL, ?, ?)`)
+          VALUES ('scheduled', 'rss', 'custom-rss', 'public_source', 'Scheduled', '', 'active', 1, 'molis_work', '{"values":{"feed_url":"https://example.com/scheduled.xml"}}', ?, NULL, NULL, NULL, NULL, NULL, ?, ?)`)
           .run(JSON.stringify({ mode: "interval", enabled: true, interval_minutes: 45, next_pull_at: futureDue }), now, now);
       } finally { lib.close(); }
     }
@@ -991,9 +986,9 @@ async function connecting(t: TestContext, options: { sync?: (binding: Integratio
   /** A GitHub source of the project, as the Host's connector flow leaves it (the Runtime Feed has no way to make one before FI-7); `of(id)` is everything about one. */
   const of = (sourceId: string) => {
     const now = new Date().toISOString();
-    f.feedDb.prepare(`INSERT INTO feed_sources (source_id, kind, definition_id, sync_kind, name, description, status, enabled, item_count, origin, config_json, schedule_json,
+    f.feedDb.prepare(`INSERT INTO feed_sources (source_id, kind, definition_id, sync_kind, name, description, status, enabled, origin, config_json, schedule_json,
       credential_ref, account_label, last_sync_at, last_outcome, last_error_code, imported_at, updated_at)
-      VALUES (?, 'github', 'github', 'github', 'GitHub', '', 'active', 1, 0, 'molis_work', '{}', '{"mode":"manual"}', NULL, NULL, NULL, NULL, NULL, ?, ?)`).run(sourceId, now, now);
+      VALUES (?, 'github', 'github', 'github', 'GitHub', '', 'active', 1, 'molis_work', '{}', '{"mode":"manual"}', NULL, NULL, NULL, NULL, NULL, ?, ?)`).run(sourceId, now, now);
     const scope = pluginBindingScope({ install_id: f.installId(), project_id: DEMO_PROJECT_ID, record_key: sourceId });
     return { sourceId,
       bind: (connectionId: string, expectedConnectionId?: string) => withConnectorConnections(f.home, store => store.bind({ expectedConnectionId, scopeId: scope, pluginId: feedManifest.plugin_uuid, slotId: "github", serviceId: "github", connectionId })),
@@ -2107,17 +2102,13 @@ test("FBR-01 FBR-02 FBR-04 FBR-05 owner pages include later data, facets and ded
   assert.deepEqual([...feed.reads.history("foreign-source")], []);
 });
 
-test("113-6 scheduled and missed Feed pulls share the host's projection budget", async t => {
+test("113-6 scheduled Feed pulls use the host's projection budget without catch-up rows", async t => {
   const f = await syncing(t);
   const feed = createLocalFeedApplication(f.feedDb, undefined, DEMO_PROJECT_ID), source = feed.sources.get(DEMO_PROJECT_ID, f.sourceId);
   const now = Date.now();
   f.feedDb.transaction(() => {
     for (let i = 0; i < 205; i++) feed.sources.upsert({ ...source, source_id: "projection-next-" + i,
       schedule: { mode: "interval", enabled: true, interval_minutes: 60, next_pull_at: new Date(now + (120 + i) * 60_000).toISOString() } });
-    for (let i = 0; i < 255; i++) {
-      const due = new Date(now - (i + 1) * 60_000).toISOString();
-      feed.sources.missed.record({ run_id: "pull:projection-missed:" + due, source_id: source.source_id, title: "Missed", due_at: due, missed_at: due });
-    }
   })();
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, { source_id: source.source_id, mode: "interval", enabled: true, interval_minutes: 60 });
   const projected = (prefix: string) => f.count(`SELECT COUNT(*) AS n FROM ${OVERVIEW_TABLE} WHERE kind = 'scheduled_run' AND row_id LIKE ?`, prefix + "%");

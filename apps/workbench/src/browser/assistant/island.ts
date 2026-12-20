@@ -111,8 +111,7 @@ export function createAssistant(host: Host) {
   };
   const receipts = createReceipts({
     readText,
-    shared: host.receipts,
-    chip: compose.querySelector<HTMLElement>("[data-assistant-answer]")!, api,
+    shared: host.receipts, api,
     work: () => session.curId,
     reload: force => { void (force ? refresh() : reload()); },
     check: (id, key): Promise<"sent" | "not-sent" | "unknown"> => sender.checkCorrection(id, key),
@@ -135,7 +134,7 @@ export function createAssistant(host: Host) {
     if (island.dataset.receiver === "page") { if (sync) composer.syncComposer(); return; }
     input.readOnly = !!work?.reply_target;
     const hint = !work && targeting.nextExec === "assistant" && host.placeholder ? host.placeholder(session.project) : "";
-    input.placeholder = work?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : session.curEvent ? info.eventPlaceholder() : work ? readText("workbench.assistant-island.add-answer-correct") : targeting.nextExec !== "assistant" && choices.executorOffer(targeting.nextExec) ? readText("workbench.assistant-island.ask-name-do-something", { name: choices.executorOffer(targeting.nextExec)!.title })
+    input.placeholder = work?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : session.curEvent ? info.eventPlaceholder() : !work && targeting.nextExec !== "assistant" && choices.executorOffer(targeting.nextExec) ? readText("workbench.assistant-island.ask-name-do-something", { name: choices.executorOffer(targeting.nextExec)!.title })
       : hint || readText(keyless?.matches ? "workbench.assistant-island.say-touch" : "workbench.assistant-island.say");
     if (sync) composer.syncComposer();
   };
@@ -450,7 +449,7 @@ export function createAssistant(host: Host) {
     getDraft: (...args) => composer.getDraft(...args), input,
   });
   const sender = createSend({
-    inPartition, drafts, paintList, showError, readText, getWork, receipts, choices, materials, targeting, heading, scoped,
+    inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped,
     tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming: follower.streaming, renderer, poll,
   });
   const composer = createComposer({
@@ -459,7 +458,7 @@ export function createAssistant(host: Host) {
     openSendTo: (...args) => recipients.openSendTo(...args), newDraftKey, heading, paintAim, drafts, catalog,
     control,
     closeSendTo: (...args) => recipients.closeSendTo(...args), isLive,
-    paintItemPill: (...args) => workItem.paintItemPill(...args), receipts, conversation, sender, starters,
+    paintItemPill: (...args) => workItem.paintItemPill(...args), sender, starters,
     showError, host, readText, getWork, reload, poll, session, editorState, compose, workNav, setWorks,
     worksToggle, materials, notifications, layout, sideToggle, panel, display, island, setPanel, input,
   });

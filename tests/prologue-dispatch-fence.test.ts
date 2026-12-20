@@ -1,6 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { createRequire } from "node:module";
-import { withModelIdleWatchdog } from "../horizontal/agent-host/dist/adapters/prologue-model-idle.js";
 import { createServer as createLocalServer, type Socket } from "node:net";
 import { homePrompts } from "@molis-ai/molis-work-app-local-host";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
@@ -71,9 +69,8 @@ test("a refused local proxy tunnel never delivers a model prompt", { timeout: 15
   const local = `127.0.0.1:${address.port}`;
   const sdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
   const { createNodeHost } = await import(sdk.resolve("@prologue/sdk/node"));
-  const guards: Parameters<typeof withModelIdleWatchdog>[1] = new AsyncLocalStorage();
   // The endpoint and its rejecting proxy are the same local fixture. No credentials or external traffic.
-  const host = withModelIdleWatchdog(createNodeHost({ storageRoot: root, network: { proxy: { url: `http://${local}` } } }), guards);
+  const host = createNodeHost({ storageRoot: root, network: { proxy: { url: `http://${local}` } } });
   t.after(async () => {
     await host.closeStorage();
     await new Promise<void>(resolve => server.close(() => resolve()));
@@ -82,8 +79,7 @@ test("a refused local proxy tunnel never delivers a model prompt", { timeout: 15
   await host.allowNetwork({ model: true, loopback: true });
   const handle = await host.prepareModelNetwork({ channel: "model", method: "POST", endpoint: `https://${local}/v1/messages`,
     authScheme: "none", body: new TextEncoder().encode("{}"), timeoutMs: 5_000 });
-  await assert.rejects(guards.run({ beforeEffect() {}, assertCurrent() {}, bindModelDispatch: () => () => { uses++; } },
-    () => host.executeModelNetwork({ handle, onFrame() {} })), { code: "HOST_RESPONSE_INVALID", message: "fetch failed" });
+  await assert.rejects(host.executeModelNetwork({ handle, onDispatched: () => { uses++; }, onFrame() {} }), { code: "HOST_RESPONSE_INVALID", message: "fetch failed" });
   assert.deepEqual([tunnels, messages, uses], [1, 0, 0]);
 });
 

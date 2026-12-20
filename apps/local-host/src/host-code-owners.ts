@@ -1,6 +1,5 @@
 import type { PluginOwners } from "@molis-ai/molis-work-plugin-runtime";
-import { HOST_PLUGIN_IDS } from "./host-plugin-ids.js";
-import { PREINSTALLED_PACKAGES } from "./preinstalled-packages.js";
+import { HOST_OWNED_IDS } from "./host-owned-ids.js";
 import { hostRuleKeyOwners } from "./scene-rule-admission.js";
 import { PLATFORM_TEXT_PREFIX_OWNERS } from "./ui-text-provider.js";
 
@@ -10,8 +9,7 @@ import { PLATFORM_TEXT_PREFIX_OWNERS } from "./ui-text-provider.js";
  * package its list names (129-6, S-34); the rule keys and word prefixes are read from the declarations.
  */
 export const HOST_CODE_OWNERS: PluginOwners = {
-  ids: HOST_PLUGIN_IDS,
-  preinstalled: PREINSTALLED_PACKAGES,
+  ...HOST_OWNED_IDS,
   ruleKeyOwners: hostRuleKeyOwners,
   textPrefixOwners: () => PLATFORM_TEXT_PREFIX_OWNERS,
 };

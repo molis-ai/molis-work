@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import type { ComposerOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingMentions, type WorkspaceEntry } from "../plugins/native/coding/src/browser/mentions.js";
-import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+import { mountCodingComposer } from "../plugins/native/coding/src/browser/main/composer-mount.js";
+import { materialSelection } from "../plugins/native/coding/src/materials.js";
+import { chinesePagePacks, pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 test("ja in Los Angeles: explain a missing service, then offer all the definitions it supplies, each taken as its exact reference", async t => {
   const previous = process.env.TZ;
@@ -50,4 +54,95 @@ test("62-4B-1a a file or folder chosen with @ is taken through the session as it
   // With no folder chosen there is nothing to look in.
   const nowhere = codingMentions({ translate: key => key, workspace: () => "", files: async () => ({ entries }), symbols: async () => ({ outcome: "no-service" }), pick: async () => ({ ref: refOf(entries[0]!) }) });
   await assert.rejects(nowhere("s", signal), { message: "coding.palette.choose-workspace" });
+});
+
+test("P2-9: active-round supplement deduplicates repeated @file and +file picks before steer", async t => {
+  t.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("coding") }));
+  const zh = pageTextForPacks("zh", chinesePagePacks("coding"));
+  const fileRef: MaterialRef = {
+    subject: { kind: "workspace_file", id: "ws-1:src/a.ts" },
+    pin: { mode: "current", read_revision: "a".repeat(64) },
+  };
+  const otherRef: MaterialRef = {
+    subject: { kind: "workspace_file", id: "ws-1:src/b.ts" },
+    pin: { mode: "current", read_revision: "b".repeat(64) },
+  };
+
+  const mounted: ComposerOptions[] = [];
+  const steered: unknown[][] = [];
+  const previousWindow = (globalThis as { window?: unknown }).window;
+  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const previousRequest = (globalThis as { molisWorkRequest?: unknown }).molisWorkRequest;
+  Object.defineProperty(globalThis, "navigator", { value: { platform: "MacIntel" }, configurable: true });
+  Object.assign(globalThis, {
+    window: {
+      molisComposer: (_el: unknown, opts: ComposerOptions) => {
+        mounted.push(opts);
+        return { hold() {}, setRunning() {}, refresh() {}, destroy() {} };
+      },
+    },
+    molisWorkRequest: async () => ({ sessions: [], models: [], workspaces: [], runtime: {} }),
+  });
+  try {
+    const fakeEl = () => ({ hidden: false, disabled: false, href: "", textContent: "", title: "", dataset: { memoryBase: "/m" }, removeAttribute() {}, querySelectorAll: () => [] });
+    const page = {
+      readText: zh,
+      host: { pluginRoute: (p: string) => p, invalidate() {}, openItem() {} },
+      lifetime: { alive: false, visible: false, signal: new AbortController().signal },
+      root: { dataset: {} },
+      input: { placeholder: "" },
+      q: () => fakeEl(),
+      refs: {
+        composerModels: { current: () => "", sighted: () => "", summary: () => "", controls() {}, choose() {} },
+        draft: { adapter: () => ({ read: async () => "", write: async () => {} }), flush: async () => {}, took: async () => {} },
+        mentions: async () => [],
+        inputReceipts: {
+          steer: async (_id: string, _runId: string, _task: string, _delivery: string, materials: unknown[], arrived: () => void) => {
+            steered.push(materials);
+            arrived();
+            return "ok";
+          },
+          inDoubt: () => false,
+        },
+      },
+      s: {
+        current: "s1",
+        sessionOnShow: true,
+        lastRun: { phase: "running", ref: { session_id: "rs1", run_id: "run-1" }, frozen: {} },
+        materialSelections: new Map(),
+        state: { models: [], sessions: [], workspaces: [] },
+        follow: { resume() {} },
+        freshSentText: new Set<string>(),
+      },
+    };
+    mountCodingComposer(page as never, "s1");
+    assert.equal(mounted.length, 1);
+    const mountedOptions = mounted[0]!;
+    const duplicateInput = [
+      { kind: "mention" as const, ref: fileRef, title: "src/a.ts" },
+      { kind: "mention" as const, ref: fileRef, title: "src/a.ts" },
+      { kind: "material" as const, ref: fileRef, title: "src/a.ts", source: { capability_id: "materials.pick", provider_id: "p" } },
+      { kind: "mention" as const, ref: otherRef, title: "src/b.ts" },
+    ];
+    // Confirm the server rejects the un-deduped list before our client fix.
+    assert.throws(() => materialSelection(duplicateInput.map(m => ({ ref: m.ref, title: m.title }))), { text_key: "coding.error.material-duplicate" });
+
+    let acknowledged = false;
+    const outcome = await mountedOptions.submit(
+      { text: "看 src/a.ts 和 src/a.ts 与 src/b.ts", materials: duplicateInput, delivery: "next-boundary", controls: {}, request_id: "req-1" },
+      new AbortController().signal,
+      () => { acknowledged = true; },
+    );
+    assert.equal(outcome.state, "sent");
+    assert.equal(acknowledged, true);
+    assert.equal(steered.length, 1);
+    assert.deepEqual(steered[0], [
+      { ref: fileRef, title: "src/a.ts", changed: "read-latest" },
+      { ref: otherRef, title: "src/b.ts", changed: "read-latest" },
+    ]);
+    assert.equal(materialSelection(steered[0]).length, 2, "deduplicated steer picks pass server materialSelection");
+  } finally {
+    if (previousNavigator) Object.defineProperty(globalThis, "navigator", previousNavigator);
+    Object.assign(globalThis, { window: previousWindow, molisWorkRequest: previousRequest });
+  }
 });

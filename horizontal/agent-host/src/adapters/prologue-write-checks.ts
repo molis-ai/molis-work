@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
-import type { ResolveCheck, Runtime, WriteCheckContext } from "@prologue/sdk";
+import { hitsHardSensitive, type ResolveCheck, type Runtime, type WriteCheckContext } from "@prologue/sdk";
 import type { AgentWriteCheckNote, AgentWriteCheckerStore, AgentWriteChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SelectPrompt } from "../model-dispatch.js";
 import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
@@ -31,16 +31,35 @@ export function keepWriteCheck(store: Map<string, AgentWriteChecks>, key: string
   for (const old of store.keys()) { if (store.size <= KEPT) break; store.delete(old); }
 }
 
-/** Whether the file (or, for a new one, the nearest folder that exists above it) really is inside the directory, links resolved. */
-async function insideDirectory(root: string, target: string): Promise<boolean> {
+function isProtectedWorkspacePath(relativePath: string): boolean {
+  const normalized = relativePath.replaceAll("\\", "/").replace(/^(?:\.\/)+/u, "");
+  if (!normalized) return false;
+  if (hitsHardSensitive(normalized)) return true;
+  return normalized.split("/").some(part => {
+    const lower = part.toLowerCase();
+    return lower === ".git" || lower === "node_modules";
+  });
+}
+
+/** Whether the file (or, for a new one, the nearest folder that exists above it) is inside the directory and not protected (links resolved). */
+async function resolveInspectableTarget(root: string, file: string): Promise<string | undefined> {
+  if (isProtectedWorkspacePath(file)) return undefined;
   const base = await realpath(root).catch(() => null);
-  if (!base) return false;
-  let at = target;
+  if (!base) return undefined;
+  let at = path.resolve(root, file);
+  const missing: string[] = [];
   for (;;) {
     const real = await realpath(at).catch(() => null);
-    if (real) return real === base || real.startsWith(base + path.sep);
+    if (real) {
+      const resolved = missing.length ? path.join(real, ...missing.reverse()) : real;
+      if (!(resolved === base || resolved.startsWith(base + path.sep))) return undefined;
+      const resolvedRel = path.relative(base, resolved);
+      if (isProtectedWorkspacePath(resolvedRel)) return undefined;
+      return resolved;
+    }
     const parent = path.dirname(at);
-    if (parent === at) return false;
+    if (parent === at) return undefined;
+    missing.push(path.basename(at));
     at = parent;
   }
 }
@@ -55,9 +74,10 @@ export function registerWriteChecks(runtime: Runtime, store: Map<string, AgentWr
     const args = context.input as { path?: unknown; text?: unknown; find?: unknown; replace?: unknown } | undefined;
     if (typeof args?.path !== "string") return { kind: "allow" as const };
     const file = args.path;
-    // Outside the round's directory, through `..` or a link, is not this hook's to read: the write goes on to the runtime's own boundary.
-    if (!await insideDirectory(input.rootPath, path.resolve(input.rootPath, file))) return { kind: "allow" as const };
-    const before = await readFile(path.resolve(input.rootPath, file), "utf8").catch(() => undefined);
+    // Outside the round's directory or protected (`.env`, `.ssh`, `.git`, `node_modules`), through `..` or a link: never read or send to LSP (P0-08).
+    const inspectable = await resolveInspectableTarget(input.rootPath, file);
+    if (!inspectable) return { kind: "allow" as const };
+    const before = await readFile(inspectable, "utf8").catch(() => undefined);
     const after = proposedText(context.toolName, args, before);
     if (after === undefined) return { kind: "allow" as const };
     let checked: Awaited<ReturnType<CodeIntelligence["checkWrite"]>>;

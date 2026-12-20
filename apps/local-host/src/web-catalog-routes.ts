@@ -125,7 +125,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
     response.end();
     return true;
   } },
-  { id: "model-settings", handle: ({ request, response, url, serverOptions, composition }) => handleModelSettingsHttp(request, response, url, composition.withCatalog, serverOptions.homeDirectory) },
+  { id: "model-settings", handle: ({ request, response, url, serverOptions, localHost, composition }) => handleModelSettingsHttp(request, response, url, composition.withCatalog, serverOptions.homeDirectory, { assertAccountCurrent: serverOptions.assertAccountCurrent, host: localHost }) },
   { id: "settings-page", handle: handleSettingsPage },
   { id: "plugin-settings-page", handle: handlePluginSettingsPage },
   { id: "connector-connections", handle: async ({ request, response, url, serverOptions, localHost, composition }) =>
@@ -138,11 +138,11 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "connectors-settings", handle: ({ request, response, url, serverOptions }) => handleLocalConnectorsSettingsHttp(request, response, url, serverOptions.homeDirectory) },
   { id: "mcp-action-settings", handle: ({ request, response, url, serverOptions, localHost, composition }) => handleMcpActionSettingsHttp(request, response, url, serverOptions.homeDirectory, localHost, composition.withCatalog, serverOptions.assertAccountCurrent) },
   { id: "mcp-personal-access", handle: ({ request, response, url, serverOptions, localHost }) => handlePersonalAccessHttp(request, response, url, serverOptions.homeDirectory, localHost, serverOptions.assertAccountCurrent) },
-  { id: "runtime-settings", handle: ({ request, response, url, runtimeIntegrations, webService, serverOptions }) => handleLocalRuntimeSettingsHttp(request, response, url, runtimeIntegrations, webService, serverOptions.assertAccountCurrent) },
+  { id: "runtime-settings", handle: ({ request, response, url, runtimeIntegrations, webService, serverOptions, localHost }) => handleLocalRuntimeSettingsHttp(request, response, url, runtimeIntegrations, webService, serverOptions.assertAccountCurrent, localHost) },
   { id: "storage-use", handle: ({ request, response, url, serverOptions, localHost, composition }) => handleStorageUseHttp(request, response, url, serverOptions.homeDirectory, composition.withCatalog, localHost, serverOptions.assertAccountCurrent) },
   { id: "project-settings", handle: context => {
-    const { request, response, url, serverOptions, projectCount, deletionPorts, composition } = context;
-    return composition.projectSettings.handle(request, response, url, serverOptions.homeDirectory, projectCount, deletionPorts, projectPluginSetter(context), serverOptions.assertAccountCurrent);
+    const { request, response, url, serverOptions, projectCount, deletionPorts, composition, localHost } = context;
+    return composition.projectSettings.handle(request, response, url, serverOptions.homeDirectory, projectCount, deletionPorts, projectPluginSetter(context), serverOptions.assertAccountCurrent, localHost);
   } },
   { id: "pty-client", handle: ({ request, response, url, composition }) => {
     if (!(request.method === "GET" && url.pathname === "/desktop/pty-client.js")) return false;

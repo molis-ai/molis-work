@@ -58,7 +58,7 @@ export function draftData(target: DraftTarget, fields: Readonly<Record<string, u
     for (const note of result.notes) notes.add(note);
     return result.text;
   };
-  const clean = (text: string, max: number): string => screened(cutHead(text, max));
+  const clean = (text: string, max: number): string => cutHead(screened(text), max);
   const source = material.source;
   const where = source ? {
     kind: source.kind,

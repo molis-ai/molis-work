@@ -289,3 +289,43 @@ test("UPP-30 the runtime panel applies project readability to cached scheduled r
   const afterRemoval = await inFlight;
   assert.ok(!afterRemoval.includes(a.project_id) && afterRemoval.includes(b.project_id), "B2R-02: removal while the Home run source waits applies to this response");
 });
+
+test("PR-08 / P0-14: decideRuntimeRun enforces readableProjects before waking a project, and HTTP write routes check session/account authority", async t => {
+  const woken: Array<string | null> = [];
+  const { ports } = harness([], { "p1:feed.runs.decide": () => ({ state: "started" }) });
+  const guarded = {
+    readableProjects: (ids: readonly string[]) => ids.filter(id => id !== "p1"),
+    within: async <T>(projectId: string | null, work: (client: RunsClient) => Promise<T>) => {
+      woken.push(projectId);
+      return ports.within(projectId, work);
+    },
+  };
+  const refused = await decideRuntimeRun(guarded, runtimeRunDecisionRequest({ scope_project_id: "p1", provider_id: FEED_PLUGIN_ID, run_id: "pull:1", decision: "run_now" }));
+  assert.deepEqual(refused, { state: "gone" });
+  assert.deepEqual(woken, [], "unreadable project must never be woken");
+
+  const { handleRuntimeOverviewHttp } = await import("../apps/local-host/dist/runtime-overview-http.js");
+  const { Readable } = await import("node:stream");
+  const { IncomingMessage, ServerResponse } = await import("node:http");
+  const home = mkdtempSync(join(tmpdir(), "molis-rt-p0-14-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const makePost = (urlPath: string, body: unknown) => {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
+      method: "POST",
+      url: urlPath,
+      headers: { "content-type": "application/json" },
+      aborted: false,
+    }) as unknown as InstanceType<typeof IncomingMessage>;
+    const res = new ServerResponse(req);
+    return { req, res };
+  };
+  const host = { lifecycle: () => "running", overviewReadable: () => [] } as unknown as Parameters<typeof handleRuntimeOverviewHttp>[3];
+  const deny = () => { throw new ActionError("space.changed", "ACCOUNT_CHANGED", { kind: "forbidden", text_key: "common.error.forbidden" }); };
+  const decideCall = makePost("/api/runtime/runs/decide", { scope_project_id: "p1", provider_id: FEED_PLUGIN_ID, run_id: "pull:1", decision: "run_now" });
+  assert.equal(await handleRuntimeOverviewHttp(decideCall.req, decideCall.res, new URL("http://127.0.0.1/api/runtime/runs/decide"), host, home, deny), true);
+  assert.equal(decideCall.res.statusCode, 403);
+  const seenCall = makePost("/api/runtime/expired/seen", { through: NOW });
+  assert.equal(await handleRuntimeOverviewHttp(seenCall.req, seenCall.res, new URL("http://127.0.0.1/api/runtime/expired/seen"), host, home, deny), true);
+  assert.equal(seenCall.res.statusCode, 403);
+  assert.equal(existsSync(join(home, "run", "expired-seen.json")), false);
+});

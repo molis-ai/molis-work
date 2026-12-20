@@ -1,6 +1,6 @@
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { hitsHardSensitive } from "@prologue/sdk";
 
 /**
@@ -11,18 +11,44 @@ import { hitsHardSensitive } from "@prologue/sdk";
  * sandbox (pnpm's global bin lives in its home, so only its store is a cache).
  */
 export function commandCaches(input: { readonly path: string | undefined; readonly storageRoot: string; readonly home?: string; readonly platform?: NodeJS.Platform }) {
-  const real = (path: string) => { try { return statSync(path).isDirectory() ? realpathSync(path) : undefined; } catch { return undefined; } };
-  const within = (path: string, root: string) => path === root || path.startsWith(root + "/");
-  const home = real(input.home ?? homedir());
-  const store = real(input.storageRoot) ?? input.storageRoot;
-  const onPath = (input.path ?? "").split(":").filter(entry => isAbsolute(entry)).flatMap(entry => real(entry) ?? []);
-  const writable = (path: string | undefined): path is string => path !== undefined && home !== undefined && !within(home, path)
-    && !within(path, store) && !within(store, path) && !hitsHardSensitive(path)
-    && !segments(path).some(part => part === ".git" || part === "node_modules")
-    && !onPath.some(dir => within(dir, path) || within(path, dir));
+  const realpathNative = realpathSync.native ?? realpathSync;
+  const platform = input.platform ?? process.platform;
+  const fold = (p: string) => {
+    const slash = platform === "win32" ? p.replaceAll("\\", "/") : p;
+    return platform === "darwin" || platform === "win32" ? slash.toLowerCase() : slash;
+  };
+  const realDir = (target: string) => { try { return statSync(target).isDirectory() ? realpathNative(target) : undefined; } catch { return undefined; } };
+  const canonicalPath = (target: string): string | undefined => {
+    let current = resolve(target);
+    const missing: string[] = [];
+    for (;;) {
+      try {
+        const resolved = realpathNative(current);
+        return missing.length ? join(resolved, ...missing.reverse()) : resolved;
+      } catch {
+        const parent = dirname(current);
+        if (parent === current) return undefined;
+        missing.push(current.slice(parent.length + (parent.endsWith("/") || parent.endsWith("\\") ? 0 : 1)));
+        current = parent;
+      }
+    }
+  };
+  const within = (candidate: string, root: string) => {
+    const a = fold(candidate), b = fold(root);
+    return a === b || a.startsWith(b.endsWith("/") ? b : `${b}/`);
+  };
+  const home = realDir(input.home ?? homedir());
+  const store = canonicalPath(input.storageRoot) ?? input.storageRoot;
+  const pathEntries = (input.path ?? "").split(platform === "win32" ? ";" : ":")
+    .filter(entry => isAbsolute(entry))
+    .flatMap(entry => canonicalPath(entry) ?? entry);
+  const writable = (candidate: string | undefined): candidate is string => candidate !== undefined && home !== undefined && !within(home, candidate)
+    && !within(candidate, store) && !within(store, candidate) && !hitsHardSensitive(candidate)
+    && !segments(candidate).some(part => part === ".git" || part === "node_modules")
+    && !pathEntries.some(dir => within(dir, candidate) || within(candidate, dir));
   const caches: string[] = [];
-  if (home) for (const relative of PACKAGE_CACHES[input.platform ?? process.platform] ?? PACKAGE_CACHES.linux!) {
-    const cache = real(join(home, relative));
+  if (home) for (const relative of PACKAGE_CACHES[platform] ?? PACKAGE_CACHES.linux!) {
+    const cache = realDir(join(home, relative));
     if (writable(cache) && !caches.includes(cache)) caches.push(cache);
   }
   return { commandCaches: caches };

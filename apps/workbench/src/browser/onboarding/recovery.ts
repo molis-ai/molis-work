@@ -169,12 +169,6 @@ export function createRecovery(selection: Selection, page: Page, { ready, docSta
                   label: globalThis.t.text("workbench.context-onboarding.secret-exclude"),
                   attrs: { "data-secret-key": h.key, "data-secret-decision": "exclude" },
                 },
-                {
-                  variant: "ghost",
-                  size: "sm",
-                  label: globalThis.t.text("workbench.context-onboarding.secret-raw"),
-                  attrs: { "data-secret-key": h.key, "data-secret-decision": "raw" },
-                },
               ],
             }),
         );

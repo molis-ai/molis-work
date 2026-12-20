@@ -135,6 +135,72 @@ test("S-model-key-follows switching to another account's key is still refused at
     { results: Array<{ capability_id: string; switched: string[]; refused: Array<{ usage_id: string; code: string }> }> };
   const switched = report.results.find(result => result.capability_id === modelProviderSwitch.capability_id)!;
   assert.deepEqual(switched.switched, []);
+  assert.equal(switched.refused.length, 1);
   assert.deepEqual(switched.refused, [{ usage_id: "p", code: "model_provider.origin_mismatch" }]);
   assert.equal(other.pin(), oldSite.origin, "the other account's key stays where it was saved for");
+});
+
+test("3C #3 store.retarget and commitModelProvider enforce expected_updated_at CAS against stale and concurrent connection edits", { timeout: 60_000 }, async t => {
+  const h = await followHome(t);
+  const [oldSite, newSite] = [await h.site(), await h.site()];
+  const p = await savedProvider(h, "p", oldSite);
+  const before = h.store(s => s.require(p.connection_id, "model-api"));
+
+  // Direct store.retarget with a stale revision throws and leaves pin/updated_at untouched.
+  assert.throws(
+    () => h.store(s => s.retarget(p.connection_id, "model-api", newSite.baseUrl, "1970-01-01T00:00:00.000Z")),
+    code("connector.connection.invalid"),
+  );
+  assert.equal(p.pin(), oldSite.origin);
+  assert.equal(h.store(s => s.require(p.connection_id, "model-api").updated_at), before.updated_at);
+
+  // HTTP save with a stale expected_connection_updated_at is refused with 400 and leaves pin untouched.
+  await assert.rejects(
+    h.save("p", form(newSite.baseUrl, {
+      display_name: "p",
+      connection_id: p.connection_id,
+      check_connection: false,
+      expected_connection_updated_at: "1970-01-01T00:00:00.000Z",
+    })),
+    (error: unknown) => isLocalHostHttpError(error) && error.status === 400 && error.code === "connector.connection.invalid",
+  );
+  assert.equal(p.pin(), oldSite.origin);
+
+  // HTTP save with a stale provider expected_updated_at is refused with 400 and leaves pin untouched.
+  await assert.rejects(
+    h.save("p", form(newSite.baseUrl, {
+      display_name: "p",
+      connection_id: p.connection_id,
+      check_connection: false,
+      expected_updated_at: "1970-01-01T00:00:00.000Z",
+    })),
+    (error: unknown) => isLocalHostHttpError(error) && error.status === 400 && error.code === "model_provider.setup_invalid",
+  );
+  assert.equal(p.pin(), oldSite.origin);
+
+  // Concurrent connection rename during verifyModelConnection aborts retarget via captured expected_connection_updated_at.
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const slowSite = await startModelStandIn(goodKey, "MOLIS_OK", {
+    beforeReply: async () => {
+      entered.resolve();
+      await release.promise;
+    },
+  });
+  t.after(() => slowSite.close());
+  const pendingSave = h.save("p", form(slowSite.baseUrl, { display_name: "p", connection_id: p.connection_id, check_connection: true }));
+  await entered.promise;
+  h.store(s => s.rename(p.connection_id, "并发改名"));
+  release.resolve();
+  await assert.rejects(
+    pendingSave,
+    (error: unknown) => isLocalHostHttpError(error) && error.status === 400 && error.code === "connector.connection.invalid",
+  );
+  assert.equal(p.pin(), oldSite.origin, "concurrent connection change prevents retargeting the pin");
+
+  // Passing the current revision succeeds and updates both the pin and updated_at.
+  const current = h.store(s => s.require(p.connection_id, "model-api"));
+  assert.equal(h.store(s => s.retarget(p.connection_id, "model-api", newSite.baseUrl, current.updated_at)), newSite.origin);
+  assert.equal(p.pin(), newSite.origin);
+  assert.notEqual(h.store(s => s.require(p.connection_id, "model-api").updated_at), current.updated_at);
 });

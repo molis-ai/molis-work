@@ -1,11 +1,12 @@
 import { SQLITE_BUSY_TIMEOUT_MS } from "./sqlite-defaults.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
-import { chmodSync, closeSync, constants, lstatSync, mkdirSync, openSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, pluginLibraryPath } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { isPathInsideRoot } from "./path-containment.js";
+import { canonicalHomePath, isPathInsideRoot } from "./path-containment.js";
+import { assertSafeSqlitePath, narrowSqliteSidecarsOwnerOnly, prepareOwnerOnlySqliteFile } from "./safe-sqlite.js";
 import { bindDatabaseSpace, ensureStorageSpace } from "./space.js";
 
 
@@ -47,47 +48,6 @@ function assertInsidePartition(partitionRoot: string, target: string): void {
 }
 
 /**
- * A library file and its `-wal` and `-shm` are never links: a dangling one would pass the containment check and still lead SQLite to create
- * or write a file elsewhere (C-03).
- */
-function assertNotLink(file: string): void {
-  let isLink: boolean;
-  try {
-    isLink = lstatSync(file).isSymbolicLink();
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-    throw error;
-  }
-  if (isLink) throw new ActionError("actions.forbidden", "Plugin library file is a link", { kind: "forbidden", text_key: "workbench.storage.error.linked-file" });
-}
-
-/**
- * Narrows a file to its owner without opening or closing a file descriptor: on POSIX, closing any descriptor for an
- * open SQLite `.db` or `-shm` inode drops every `fcntl` advisory lock held by this process on that inode (including
- * SQLite's WAL DMS and write locks). `lstatSync` refuses symlinks without following them.
- */
-function ownerOnly(path: string): void {
-  let stat;
-  try { stat = lstatSync(path); }
-  catch { return; /* Absent: nothing of the partition's to narrow. */ }
-  if (!stat.isFile() || (stat.mode & 0o077) === 0) return;
-  try { chmodSync(path, 0o600); }
-  catch { /* Mode is best-effort on this volume. */ }
-}
-
-/** Pre-creates a missing library file at `0600` without following links, before SQLite opens it, so SQLite creates `-wal`/`-shm` at `0600` too. */
-function precreateOwnerOnly(file: string): void {
-  try {
-    const fd = openSync(file, constants.O_CREAT | constants.O_EXCL | constants.O_RDWR | constants.O_NOFOLLOW, 0o600);
-    closeSync(fd);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "EEXIST") return;
-    throw error;
-  }
-}
-
-/**
  * Opens one partition library: a WAL writer (`synchronous=NORMAL`, defensive when the runtime has it) and a read-only reader, bound to the
  * Home's storage space. The path is checked inside the partition root before the directory is made and again after, so a link swapped in
  * under the partition cannot lead the library elsewhere.
@@ -105,13 +65,9 @@ export function openPartitionLibrary(input: PartitionLibraryOpenInput): Partitio
  * file are checked inside `root` before and after the directory is made, and neither the file nor its `-wal`/`-shm` may be a link (C-03).
  */
 export function openLibraryFile(homeDirectory: string | null, root: string, file: string, initialize?: (db: DatabaseSync) => void): PartitionLibrary {
-  const directory = dirname(file);
-  assertInsidePartition(root, directory);
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  assertInsidePartition(root, file);
-  for (const suffix of ["", "-wal", "-shm"]) assertNotLink(file + suffix);
+  assertSafeSqlitePath(root, file, { createDirectory: true });
   const space = homeDirectory !== null ? ensureStorageSpace(homeDirectory) : null;
-  precreateOwnerOnly(file);
+  prepareOwnerOnlySqliteFile(file);
   const writer = new DatabaseSync(file);
   let reader: DatabaseSync | undefined;
   try {
@@ -130,7 +86,7 @@ export function openLibraryFile(homeDirectory: string | null, root: string, file
     writer.close();
     throw error;
   } finally {
-    for (const suffix of ["", "-wal", "-shm"]) ownerOnly(file + suffix);
+    narrowSqliteSidecarsOwnerOnly(file);
   }
   const opened = reader;
   let closed = false;
@@ -186,12 +142,7 @@ const homePools = new Map<string, Set<{ closeAll(): void }>>();
 
 /** The path through any existing ancestor link, so aliases of one Home and a Home not made yet name the same key. */
 export function canonicalHome(target: string): string {
-  const resolved = resolve(target);
-  try { return realpathSync.native(resolved); }
-  catch {
-    const parent = dirname(resolved);
-    return parent === resolved ? resolved : join(canonicalHome(parent), basename(resolved));
-  }
+  return canonicalHomePath(target);
 }
 
 /** Closes every pooled connection of the Home now; each pool reopens on its next acquire. Called by `releaseHeldHomeSqlite`. */

@@ -180,6 +180,7 @@
 | <a id="decision-104"></a>104 · 12-16 | **目录只列眼前页面所属插件的内容，底栏与正文之间只留一条渐隐边，待处理和通知收进两个圆（细化[决定 101](#decision-101) ②④⑥，用于 [`91B-1`](batches/91b.md#batch-91b-item-1)）**（用户 2026-12-16 开工时定）：① 目录一般只展示打开着的页面所属插件的内容，分屏时几个插件统一列在同一份里，不再把所有插件全部展开；原来目录为空的插件补上声明。声明是一个只读动作，返回分组和条目，由平台统一画，替掉原来「插件自己画 HTML」的 `workbench.directory` 槽位；② 正文那张纸挨着底部栏的一边没有硬边，底色同一套，只在底栏上方很窄的一条里淡掉，不占正文高度；上下分屏时上面那张仍是完整的一张；③ 原来右下角的「等你」卡片和输入框里的三个计数，收进输入框最左边的状态圆，有事等本人时变橙，点开是那张卡或清单；通知收进「你」的圆，有新通知时带蓝点。 | [91B](batches/91b.md)、[整体设计](../../../docs/design/whole-product/README.md)、[体验规格 §2.3](../../product-experience-polish/spec.md#workbench-directory)、[插件开发手册](../../../docs/platform/PLUGIN-DEVELOPMENT.md#workbench-directory) |
 | <a id="decision-105"></a>105 · 12-17 | **在目录里挑，在输入框那一行发（改[体验规格 §2.3](../../product-experience-polish/spec.md#workbench-directory)里「右栏发布、引用」和「目录只负责导航」，用于 [`111-3a`](batches/111.md#batch-111-item-3a)）**（用户 2026-12-17 看可点原型后分两次提出，同日确认原型）：① 个人空间的目录里每一行、正文页头都能把东西放进「待发布」，像购物车；② 放进了东西，输入框那一行左边才多出一个「待发布」圆圈，带份数，没选不出现；③ 点圆圈弹出窗口，选项目、发布、看结果都在里面完成，一次发的几份统一发给同一批项目，要分开就分两次发；④ 放进去的是原件，点发布时才固定版本；没发的一直留着，发出去的移走，没送到的只补那一件、那一版；⑤ 项目里的引用是目录里单独一组「来自个人空间」，正文只读，换版和另存在正文那一页；⑥ 右边那一列和右下角六格不放发布与引用。⑦ 发过的和撤回从原件页头点开。随原型一起确认的还有：随手记是一行输入、后面选存到哪，插件市场八类叫写作、计划、数据、图片、知识、开发、资讯、自动化。 | [111](batches/111.md#batch-111-item-3a)、[整体设计](../../../docs/design/whole-product/README.md#space-publish)、[体验规格 §2.3](../../product-experience-polish/spec.md#workbench-directory)、[发布与引用](../../unified-partition-plugins/publish-and-reference.md) |
 | <a id="decision-106"></a>106 · 12-17 | **`62-2` 后置到服务端批，编为 `SRV-9`；`62-3` 留在原位；Coding 断网开关由 `115-2` 自己做（改 `62`、`115-2`，以及 `98` ⑤、`99` ⑤ 里归 `62-2/3` 的两项）**（用户 2026-12-17 对话定：「62-2后置，后续和服务器批次一起做」，看过对后续批次的影响后答「按方案改」）：① 原 `62-2` 整项移到 [`SRV-9`](batches/srv-9.md#srv-9-item-1)，排在 `1.0.0` 之后：按项目限定模型与外网、放行本人自配的局域网 Ollama／MCP／OAuth、外部内容进来后只收紧不可逆外发，以及模型设置里的 OpenAI Responses 协议和原生结构化输出标记。它不需要服务端，`REL-5` 后由用户发令即可独立开工。② 原来和它写在同一条交付项里的 `62-3`（智能组合统一候选目录）留在第 62 批照常做，[`121-3`](batches/121.md#batch-121-item-3) 只等它。两项必须拆开：`121-3` → `76` → `1.0.0` 不能再等一件 `1.0.0` 之后才做的事。③ [`115-2`](batches/115.md#command-policy) 不等 `SRV-9`，自己做项目级和单次任务级的断网开关，只管开和关；限定能连哪些网站、能用哪些模型留给 `SRV-9`，届时叠在同一个开关上。④ [`115`](batches/115.md)、[`124`](batches/124.md) 的共同前置去掉 `62-2/3`，它们的内容用不到。⑤ `1.0.0` 因此不带：项目级的模型与网站限定、局域网里另一台机器上的模型与 MCP 服务（本机回环的照常可用）、外部内容进来后收紧不可逆外发的那层保护、上面两项模型设置。 | [SRV-9](batches/srv-9.md)、[62](batches/62.md#batch-62-item-2)、[115-2](batches/115.md#command-policy)、[依赖图 12-17](dependencies.md#deps-2026-12-17-62-2-srv-9) |
+| <a id="decision-107"></a>107 · 12-19 | **严格模式 A 全仓总审 57 项待拍板取舍全部定案（含 6 项【非默认项】红线）**（用户 2026-12-19 逐项弹窗确认）：锁定全仓总审处置口径，包括 **6 项【非默认项】**——① 状态环 12 族维持 60fps 全开现状（`#11`）；② 在[决定 70](#decision-70)正式登记 `evaluation.db` 为 Home 第 5 库显式豁免并删 `batches/63.md:129` 暂挂建议（`#21`）；③ Coding 删除 MCP 服务器一律弹二次确认框（`#30`）；④ 不拦截只读 `git show/diff/cat-file` 历史路径参数（`#6`）；⑤ 保留 `services.evidence.hold()` 在 `scope === undefined` 下放行并修正注释（`#7`）；⑥ 宿主 3 项边缘细节维持现状（`#9`）。其余 51 项按推荐口径拍板（删助理回复单项 `… → 存成一道题` 改评测页反向拉取、`P0-31` 双保险、`P0-32` 宿主注入 `projectId`、包体瘦身+无特权共享 Markdown、`D-59` 业务硬顶与墙钟松绑、18 服务 Token 只读解锁、测试门禁与规格归档收口等）。[详情](#decision-107-detail) | [63](batches/63.md#batch-63-item-2)、[决定 70](#decision-70)、[local-host README](../../../apps/local-host/README.md) |
 
 ---
 
@@ -567,7 +568,7 @@ Memory P2 部分排批（11-14 拟定；**2026-11-18 用户确认**，落点按[
   - 全部业务能力、自动刷新策略（`manual|event|interval|push`）与业务大小/条数/长度/载荷/速率限额主权 100% 归插件通过严格 Opt-In Manifest 自主声明与控制（清零 `RF-01..RF-57`/`GAP-1..GAP-8` 刷新轮询耦合、**241 项**平台越权业务限额 `L1..L4` 及 **`C1..C11`** 平台硬编码插件名/11 个 1-of-20 编译期私有注册钩子/SSR 静态白名单/51 EN + 28 ZH 语言包点名插件），严禁平台代码再硬编码具体插件名、私有接线钩子、固定轮询或静默业务截断，插件开发规范与 Plugin Studio `Advanced Settings` 同步适配。
 - ③ **插件彻底大一统（1 套逻辑、0 特殊分叉、仅展示层可选 `official` 标签）＋ Plugin Studio 重塑为特化 Coding Agent**（覆写 12-18：`official` 标签已删，AI 与界面不再区分官方插件，见 [129.md「用户已定」](batches/129.md#batch-129-design)）：
   - 100% 删除运行期/安装期签名、Ed25519、发布者公钥、信任分级与吊销体系（签名属未来插件市场独立服务，删 16 整文件 + 47 文件剥离 + 2 表 + 10 错误码 + 5 动作 + 4 CLI + 99 三语词条 + 11 `S-*.md` + 24 专测）；
-  - **撤销原 `D-65` 并入 `molis-work.db`**，改为全员有状态插件统一独立分库 `<partition>/libraries/<plugin_uuid>.db` + `WAL + NORMAL` + 懒打开连接池，将最后 6 个遗留插件（`goals`/`feed`/`coding`/`schedule`/`risk`/`inbox`）迁出 `molis-work.db`，彻底删除 `databases.project`/`databases.home` 与双套宿主，仅留唯一 `PartitionPluginHost`；
+  - **撤销原 `D-65` 并入 `molis-work.db`**，改为全员有状态插件统一独立分库 `<partition>/libraries/<plugin_uuid>.db` + `WAL + NORMAL` + 懒打开连接池，将最后 6 个遗留插件（`goals`/`feed`/`coding`/`schedule`/`risk`/`inbox`）迁出 `molis-work.db`，彻底删除 `databases.project`/`databases.home` 与双套宿主，仅留唯一 `PartitionPluginHost`（2026-12-19 [决定 107](#decision-107) 正式登记 `evaluation.db` 为 Home 第 5 库显式豁免，不再受「Home 至多四库」限制）；
   - **统一单扩展进程（A1，VS Code `ExtensionHost` 模式）**，废止双轨执行与原 `D-67` 内置同进程特例，整删 `packages/plugin-sandbox` macOS-only Seatbelt 与 4,232L 重复 `installed-*` 宿主；
   - **统一按需懒加载 `srcdoc` iframe（A2，废止原 `D-66` 双轨）**，将 `goals` 迁入 `clientFactory`，无限分屏仅挂可见 N 格，创作台/外部插件共享同一前端渲染能力；
   - **彻底拆除 129 文件 14,496L + 4.14MB 刚性 Studio 审讯机/11 组件 JSON 树/380 份锁死回放引擎（`STUDIO-01..STUDIO-24`）**，重塑 Plugin Studio 为三大支柱（~1.5–2K LOC）：复用 Prologue 循环直写标准 `PluginDefinition` TS/HTML/CSS 的特化 Coding Agent ＋ 透明可开关/可编辑的 **`PluginStudioAdvancedSettings`**（含 `platformIntegration` 引导 `S01..S22` Manifest/刷新/分页流式适配）注入 Builder System Prompt（纯软指引绝不硬拒）＋ 临时分库/`ExtensionHost`/实时 `srcdoc` 预览的 **Isolated Test Sandbox**（一键安装始终可用）。
@@ -1092,3 +1093,62 @@ Memory P2 部分排批（11-14 拟定；**2026-11-18 用户确认**，落点按[
 - **绝对类型与语法树检查准入**：决定 70 撤掉的规则可以换成类型或语法树检查回来，前提是绝对（零基线、零计数、零逐文件豁免），且合乎「三不写」（读语法树、类型或 Manifest，不对源码或文档做正则计数）。
 - **`pnpm lint:ci` 与 `pnpm t1`**：`pnpm lint:ci`（`tooling/gates/lint/ci/biome.jsonc`）挡 CI，只装本方案新加的绝对 Grit 规则，每条先清零存量再开启（首批 `no-window-dialog` 与 `no-compat-name`）；根 `biome.jsonc` 的旧规则仍只作编辑器与 `pnpm lint` 提醒；新增 `pnpm t1` 串起 T1 五步加 `lint:ci`。
 - **红线与归档边界**：红线文字留在 `AGENTS.md`，Claude Code 钩子只作补充；归档目录（`docs/archive/`、`specs/archive/`）不动。
+
+### <a id="decision-107-detail"></a>决定 107 · 12-19
+
+> 对应总表：[决定 107](#decision-107) · 来源：2026-12-19 严格模式 A 全仓端到端总审（基线 `350be47f7`）57 / 57 待拍板项用户本人逐项弹窗裁定。其中标 **【非默认项】** 的 6 项为用户明确否决保守默认项后的最终裁定，后续实现与评审必须严守、不得私自回改。
+
+- **产品动线与视觉**：
+  - `#10` 删除每条助理回复下的单选项 `…` 菜单（日常仅留「复制」）；改为在 `/settings/evaluation`「我的题」新增「从历史对话导入」反向拉取。
+  - `#11` **【非默认项】** 维持现状：状态环 12 族全开 60fps 动画不变。
+  - `#12` / `#32` 视觉全面收敛极简无色基调：项目首字母图标统一主题色（删已失效 10 色哈希），并随决定 102 退场插件清单 `hue` 字段。
+  - `#22` 角色对话派出的后台子任务统一归项目/分区工作线，仅将发起 `Character` 记作来源标签。
+  - `#25` / `#47` 新手方案统称「随装起步方案（Starter Blueprints）」（零 `official`）；外部服务插件与内容技能的**自身词典**允许自然提兄弟插件名（平台层仍严格零硬编码）。
+  - `#30` **【非默认项】** Coding 删除 MCP 服务器不论是否绑密钥，一律弹出二次确认框。
+  - `#42` 灵光（Lingguang）顶栏 4 个固定转换按钮迁移至平台通用 `placement` 目标发现入口。
+  - `#48` `planning-methods` 仅保留 7 个通用工作法（及高频通用域）为 `auto`，将暂停中 `130-1` 的 8 行业 + 6 叠加方法改为 `manual` 降噪。
+- **安全红线与权限边界**：
+  - `#20` `[P0-31]` 直接按 P0 双保险修：`cognia`/`dataset`/`todo` 三插件补齐 `validateResult()`，且平台写事务底层同步加自动复核。
+  - `#23` `S-onboarding-secret-hold` 彻底删除 `raw` 原样外发选项，仅留 `strip` 与 `exclude`（100% 统一 `C-03`/`D5`）。
+  - `#3` `commitModelProvider` / `store.retarget` 补齐 `expected_updated_at` CAS，与外部连接器改密钥网址保持同一标准。
+  - `#6` **【非默认项】** 保持现状：不拦截只读 `git show/diff/cat-file` 历史参数（仅守死磁盘工作区与暂存区）。
+  - `#7` **【非默认项】** 保留 `services.evidence.hold()` 在 `scope === undefined` 下的现行放行行为，修正代码注释使其与行为一致。
+  - `#26` 注册期硬拒 `kind: "command"` + `effect: "read"` 矛盾组合，真只读动作一律改声明为 `query`。
+  - `#27` 抽无状态纯 HTML sanitizer 至中立公共基础包，供工作台 Artifact 预览与插件共同复用（`BL-381`）。
+  - `#36` 立刻补 1 条隔离自动化测试验证宿主全局搜索对 `U-01` 私密账号 Feed 的过滤（已过则留门禁，漏滤则按 P0 修）。
+  - `#54` Shelf `admitFolder` 遇含 `../` 越界路径直接 fail-closed 拒收，并同步修正 `shelf-settings.test.ts:150-155`。
+- **过度防御松绑与 AI / 数据契约**：
+  - `#1` / `#15` Account 客户端与云端团队 DTO 统一改为「宽容忽略普通新字段 + 显式黑名单死拦敏感凭据键（`accessToken`/`apiKey` 等）」。
+  - `#5` `team-memory` 本地与云端同步彻底删掉 15 词前缀、JSON 拒收与正则，改靠禁挂个人记忆引用 + 本人确认发布守边界。
+  - `#21` **【非默认项】** 在[决定 70](#decision-70)正式为 `evaluation.db` 登记第 5 库显式豁免，删除 `batches/63.md:129`「不加第五库」暂挂建议。
+  - `#31` / `#44` 彻底松绑：去掉 RSS 60 秒墙钟强杀（改靠 `AbortSignal`）；Coding/Pages/Feed 11 处非 L5 业务硬顶全部改分页/分批/按需挂载。
+  - `#33` 区分对待：`outputs.select` 改 LWW 放开；`agent.saveMcp` 因涉外部连接端点保留 `expected_version` CAS。
+  - `#41` 去掉日程 `operations.ts:250` 2000 字结果硬截断与待办 AI 输出硬切（完整保留或引用展开），其余合理单批参数补 `// R8` 注释。
+  - `#43` 粘贴 Token `unknownScopes` 放行规则同步扩到只读动作，并统一给 7 个倒挂服务补 `"token"` 读权限（解锁 18 服务死锁）。
+  - `#53` Shelf `catalog.json` 坏记录单条隔离跳过不拖垮设置页；`project-arrival` 取消 240 字静默截断并更新测试。
+  - `#56` Form AI 草稿取消单选项单选题静默降级，原样保留选项文本交用户决定。
+- **跨端同步、接口与包体**：
+  - `#2` / `#16` 趁 1.0 前一刀切：删除 0 调用且恒返空的 `services.installations.projects()`；统一 MCP `context_bind`/`context_unbind` `binding_scope` 枚举命名。
+  - `#4` 保留 `catalog.db` 防旧版本程序误写新库的版本号底线，修正 `apps/local-host/README.md:98` 表述。
+  - `#9` **【非默认项】** 三项宿主边缘细节维持现状不动（`space-sync-http` 409、带图回退未标 `vision`、`sqlite-version-notice` 中文）。
+  - `#17` 工作台三项收口：直指 `/settings/runtimes` 删旧内置表；安装卡支持按需展开 AI 提示词全文；去掉 `750ms` 轮询全走 SSE（缺键回退 `common.error.unavailable`）。
+  - `#34` 包体瘦身双管齐下：先挤内部水分（Pages 13 语言高亮按需加载、Goals 补去重/清测试包、Feed 删禁用脚注、主包合并重复 IIFE），并把 Markdown 渲染下沉成预装/外装同等可用的无特权共享能力。
+  - `#35` 核查并清掉残留探测点后，趁 1.0 前彻底删除永远返回 `gone` 的空壳动作 `feed.runs.decide`。
+  - `#37` 修复 `[P0-32]` 采用平台根治方案：由宿主 `scopeRuntimeReplica.locate` 统一从外层分区作用域注入 `projectId`。
+  - `#38` `definePublishedKind` 复用同 `request_id` 传异版本统一改为报 409 冲突（对齐 `dataset`/`form`）。
+  - `#39` 1.0 前单开小专项把 7 个原生插件（`s4-3b`）一次性接入跨端前向兼容 `readReceived`。
+  - `#50` 趁 1.0 前把 `diff.changeset.v1` / `coding.changeset.v1` 改为中性协议名（如 `workspace.changeset.v1`），彻底清零代码侧 `platform-plugin-names.json` 白名单。
+- **多语言、连接指引与插件 DX**：
+  - `#13` `manifest.ui.help` 解析器改为宽容忽略未知扩展键（与同目录 `file-reader.ts` 对齐）。
+  - `#14` `packages/plugin-sdk` 声明/解析器校验提示升级为英文开发 `message` + 标准错误码三语词典渲染。
+  - `#40` 清理或英文化 `todo/src/action-schema.ts` JSON Schema 中文 `title` 字段。
+  - `#45` 将 `github`/`gmail`/`notion`/`feishu` 4 组有用提醒并入 `oauth.note`/`cli.note`，彻底删掉冗余 `guide.{oauth,cli}-note` 通道及 24 组（72 条）过期死词条。
+  - `#46` 接通透传 `gmail.mail.no-body` 原因键至界面，向用户明示纯附件/无正文邮件导入原因。
+- **测试、AI 门槛、门禁与归档**：
+  - `#19` 系统性 `F-TEST-03` 弱拒绝原因码（~200 处）维持 1 条系统性 P1（先修静态守卫再分批补齐精确错误码，不阻塞 35 项 P0 止血）。
+  - `#24` 将 `SKL-17`（0/10）与 `91-3`（37%）失败样本冻进 `horizontal/evaluation` 题库，设为 `115`/`117` 开工前硬门槛并先拿 `HEAD` 真模型重跑摸底。
+  - `#49` `createIsolatedPluginHarness` 一步到位默认开启权限/受众/参数严格校验，并同步补修 36 个测试。
+  - `#51` 先扫全仓现有 `en-US` 调用修复界面误写，再收严 `no-hardcoded-locale-format` 连带拦截 `en-US`（放行 `en-CA`，极少数机器日志加豁免注释）。
+  - `#52` / `#55` 清零测试类型报错后将 `pnpm typecheck:tests` 接进每次 PR 的 `ci.yml` 与 `t1:steps`；`openGoalBrowser` 在 `CI=true` 及安全 E2E 下缺 Chrome 强制失败。
+  - `#57` 先清 11 条 `stale-reference` + 28 条 `duplicate-id`，再对其开启 `check-spec-coverage.mjs` 分级 CI 阻断；576 条 `uncovered` 保持增量报告。
+  - `#8` / `#18` / `#28` / `#29` 归档退役 `scripts/memory-evaluation/` 旧脚手架；立刻修正 `design-system/README.md` 至 `<20 KB`（旧业务类名随 `91B-3` 退场）；温和清理 `docs/design/kit/`（删 683 KB 废 `settings.css` + 给 `build.mjs` 加 `--check`，归档 `runtime-and-recovery/`，`batch-review-105-1b/` 待核收后归档）；`UIV-20` 与零散尾项转正入账（`120`/`91B-3`/`REL-1`/`BACKLOG`）后立刻归档 3+ 旧目录。

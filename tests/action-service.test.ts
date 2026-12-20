@@ -1468,3 +1468,71 @@ test("P1-25 C-02: ActionService failure settlement redacts secrets BEFORE 200-ch
     }
   }
 });
+
+test("P0-04: ActionService.scenePermitted checks pluginPermits for delegated/enclosing calls and fails closed without it", () => {
+  const scene = {
+    scene_id: "fixture.scene",
+    version: 1,
+    title: "Fixture scene",
+    description: "Checks delegated scene permission",
+    trigger: "manual" as const,
+    scope: "project" as const,
+    subject_kinds: [],
+    input_schema: { type: "object" },
+    result_schema: { type: "boolean" },
+    event_schema: { type: "object" },
+    permissions: ["fixture:write"],
+    configuration_permissions: ["fixture:write"],
+  };
+  const register = (service: ActionService) => service.registerProvider({
+    provider: { provider_id: "scene-owner", kind: "system", title: "Scene owner" },
+    definitions: [],
+    handlers: [],
+    scenes: [scene],
+    scene_handlers: [{
+      ...scene,
+      bindings: () => [],
+      targets: () => [],
+      prepare: () => ({ input: {} }),
+      availability: () => ({ available: true }),
+      configuration_availability: () => ({ available: true }),
+      bind: () => undefined,
+      consume: () => undefined,
+    }],
+  });
+
+  // 1. User audience carrying delegated_by + enclosing_plugins MUST consult pluginPermits.
+  let permitsCalled = 0;
+  let allow = false;
+  const withPort = new ActionService(undefined, {
+    pluginPermits: () => { permitsCalled += 1; return allow; },
+  });
+  register(withPort);
+  const delegatedCaller: ActionCallContext = {
+    actor_id: "web-user",
+    project_id: "p1",
+    audience: "user",
+    principal: { kind: "human", entry: "workbench" },
+    delegated_by: "some.plugin",
+    enclosing_plugins: ["00000000-0000-4000-8000-000000000099"],
+    permissions: ["fixture:write"],
+  };
+  assert.equal(withPort.discoverScenes(delegatedCaller).length, 0);
+  assert.ok(permitsCalled > 0, "delegated/enclosing caller must consult pluginPermits");
+
+  allow = true;
+  assert.equal(withPort.discoverScenes(delegatedCaller).length, 1);
+
+  // 2. Missing pluginPermits fails closed for both plugin principal and delegated callers.
+  const withoutPort = new ActionService();
+  register(withoutPort);
+  const pluginCaller: ActionCallContext = {
+    actor_id: "plugin",
+    project_id: "p1",
+    audience: "plugin",
+    principal: { kind: "plugin", plugin_uuid: "00000000-0000-4000-8000-000000000099" },
+    permissions: ["fixture:write"],
+  };
+  assert.equal(withoutPort.discoverScenes(pluginCaller).length, 0);
+  assert.equal(withoutPort.discoverScenes(delegatedCaller).length, 0);
+});

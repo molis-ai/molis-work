@@ -4,6 +4,7 @@ import { workPartition } from "./assistant-service-shared.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { randomUUID } from "node:crypto";
 import { ActionError, requireSynchronous, type RetainedActionAuthority, type ActionClient, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantThreadContext } from "@molis-ai/molis-work-contracts/services/assistant";
 import { isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -292,7 +293,7 @@ export class AssistantThreads {
     return current;
   }
   private assertPerson(caller: ActionExecutionContext): void {
-    if (caller.actor_id !== this.ports.actorId || caller.audience !== "user" || !caller.project_id) throw new ActionError("actions.forbidden", "Thread invocation requires a person", { text_key: "workbench.assistant.error.invoke-comment" });
+    if (!isDirectPerson(caller) || caller.actor_id !== this.ports.actorId || !caller.project_id) throw new ActionError("actions.forbidden", "Thread invocation requires a person", { text_key: "workbench.assistant.error.invoke-comment" });
   }
   private context(value: unknown): AssistantThreadContext {
     const context = value as Partial<AssistantThreadContext> | null;

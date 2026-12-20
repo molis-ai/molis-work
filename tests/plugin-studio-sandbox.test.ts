@@ -387,3 +387,53 @@ test("SLIM-17 closing the Host after its Home folder was deleted closes cleanly"
   await closePluginStudioSandbox(join(gone, "never-made"));
   assert.equal(existsSync(gone), false);
 });
+
+test("PR-10 / P0-19: drafts.delete and drafts.create enforce C-09 cancel/revocation across awaits", async () => {
+  const partition = () => join(home, "projects", "personal");
+  const drafts = new StudioDrafts(home, partition);
+  const existing = await drafts.create("Keep me");
+  const existingRoot = drafts.folders(existing.build_uuid).draft;
+  const resetEntered = Promise.withResolvers<void>();
+  const resetRelease = Promise.withResolvers<void>();
+  const service = new ActionService();
+  service.registerProvider(pluginStudioActionProvider(home, partition, {
+    sandbox: () => ({
+      start: async () => { throw new Error("unused"); },
+      invoke: async () => { throw new Error("unused"); },
+      preview: async () => { throw new Error("unused"); },
+      reset: async () => { resetEntered.resolve(); await resetRelease.promise; },
+    }),
+  }));
+
+  // 1. Abort + revoke while sandbox.reset is pending during drafts.delete -> DB row & folder survive.
+  const deleteAbort = new AbortController();
+  let deleteAllowed = true;
+  const deleting = service.invoke({
+    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user",
+    principal: simulatedPrincipal("user"), permissions: [],
+    signal: deleteAbort.signal,
+    assert_authority_current: () => { if (!deleteAllowed) throw new Error("DELETE_REVOKED"); },
+  }, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.delete" }, { build_uuid: existing.build_uuid });
+  await resetEntered.promise;
+  deleteAllowed = false;
+  deleteAbort.abort();
+  resetRelease.resolve();
+  await assert.rejects(deleting, (error: unknown) =>
+    error instanceof Error && (error.name === "AbortError" || /DELETE_REVOKED|cancelled/i.test(error.message)));
+  assert.equal(drafts.get(existing.build_uuid).build_uuid, existing.build_uuid, "draft row must remain in home.db");
+  assert.equal(existsSync(existingRoot), true, "draft folder must remain on disk");
+
+  // 2. Abort + revoke in beforeEffect during drafts.create -> zero DB rows added, zero leftover folder.
+  const beforeCount = drafts.list().length;
+  const createAbort = new AbortController();
+  let createAllowed = true;
+  await assert.rejects(
+    drafts.create("Should not exist", {
+      signal: createAbort.signal,
+      assertCurrent: () => { if (!createAllowed) throw new Error("CREATE_REVOKED"); },
+      beforeEffect: async () => { createAllowed = false; createAbort.abort(); },
+    }),
+    (error: unknown) => error instanceof Error && (error.name === "AbortError" || /CREATE_REVOKED/.test(error.message)),
+  );
+  assert.equal(drafts.list().length, beforeCount, "aborted create must insert zero draft rows");
+});

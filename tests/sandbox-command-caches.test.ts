@@ -22,5 +22,13 @@ test("sandboxed commands may write the existing package caches, never home, the 
     assert.ok(commandCaches({ path: "/usr/bin", storageRoot: store, home, platform: "linux" }).commandCaches.includes(pnpmStore));
     const onPath = commandCaches({ path: [pnpmHome, pnpmStore, join(home, ".npm", "bin")].join(":"), storageRoot: store, home, platform: "linux" });
     assert.ok(![pnpmHome, pnpmStore, join(home, ".npm")].some(dir => onPath.commandCaches.includes(dir)));
+    // P1-01: uncreated PATH entries below a cache and case-folded macOS PATH entries still block the cache.
+    const darwinCache = join(home, "Library", "Caches", "pnpm");
+    mkdirSync(darwinCache, { recursive: true });
+    const missingBin = join(home, ".npm", "future-bin");
+    const loweredDarwin = join(home, "library", "caches", "pnpm");
+    const blocked = commandCaches({ path: [missingBin, loweredDarwin].join(":"), storageRoot: store, home, platform: "darwin" });
+    assert.ok(!blocked.commandCaches.includes(join(home, ".npm")), "non-existent PATH child still blocks ~/.npm");
+    assert.ok(!blocked.commandCaches.includes(darwinCache), "case-folded macOS PATH entry still blocks Library/Caches/pnpm");
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 });

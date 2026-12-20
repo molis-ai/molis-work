@@ -375,17 +375,41 @@ enum Observe {
                 "nodes": nodes, "truncated": nodes.count >= maxNodes, "secure_rects": secureRects, "menus": menus]
     }
 
-    /// Password-like fields anywhere in the app's windows, for covering them in a screenshot.
-    static func secureRects(pid: pid_t) -> [CGRect] {
-        guard AXIsProcessTrusted() else { return [] }
+    /// Password-like fields anywhere in the target window (or all app windows), failing closed if unreadable or truncated.
+    static func secureRects(pid: pid_t, windowId targetWindowId: Int? = nil) throws -> [CGRect] {
+        guard AXIsProcessTrusted() else { throw HelperError("permission.accessibility", "没有辅助功能权限") }
         let app = AX.app(pid)
+        // Electron and Chromium expose their AX subtree only once an assistive client requests it.
+        AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        let allWindows = AX.elements(app, kAXWindowsAttribute)
+        var stack = allWindows
+        if let targetWindowId {
+            let cgWindows = onScreenWindows().filter { ($0["pid"] as? Int) == Int(pid) }
+            let matched = allWindows.filter { window in
+                guard let frame = AX.frame(window) else { return false }
+                return windowId(frame: frame, among: cgWindows) == targetWindowId
+            }
+            if !matched.isEmpty { stack = matched }
+        }
         var out: [CGRect] = []
-        var stack = AX.elements(app, kAXWindowsAttribute)
         var visited = 0
         while let element = stack.popLast(), visited < 4_000 {
             visited += 1
-            if AX.secure(element), let frame = AX.frame(element) { out.append(frame); continue }
-            stack.append(contentsOf: AX.elements(element, kAXChildrenAttribute).prefix(400))
+            if AX.secure(element) {
+                guard let frame = AX.frame(element) else {
+                    throw HelperError("capture.password", "截图会带出没有涂黑的密码框")
+                }
+                out.append(frame)
+                continue
+            }
+            let children = AX.elements(element, kAXChildrenAttribute)
+            if children.count > 400 {
+                throw HelperError("capture.password", "窗口元素过多，无法确认不含密码框")
+            }
+            stack.append(contentsOf: children)
+        }
+        if !stack.isEmpty {
+            throw HelperError("capture.password", "窗口元素过多，无法确认不含密码框")
         }
         return out
     }
@@ -395,7 +419,7 @@ enum Observe {
     static func screenshot(pid: pid_t, rect: CGRect, scale: Double, expected: WindowTarget? = nil) throws -> [String: Any] {
         guard CGPreflightScreenCaptureAccess() else { throw HelperError("permission.screen_recording", "没有屏幕录制权限") }
         guard rect.width >= 1, rect.height >= 1, scale > 0, scale <= 2 else { throw HelperError("helper.bad_params", "截图范围不对") }
-        if secureRects(pid: pid).contains(where: { $0.intersects(rect) }) {
+        if try secureRects(pid: pid, windowId: expected?.windowId).contains(where: { $0.intersects(rect) }) {
             throw HelperError("capture.password", "截图会带出没有涂黑的密码框")
         }
         let content: SCShareableContent = try waitFor { try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) }
@@ -427,7 +451,7 @@ enum Observe {
             return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
         }
         let captured = local.offsetBy(dx: display.frame.minX, dy: display.frame.minY)
-        let masks = secureRects(pid: pid).filter { $0.intersects(captured) }
+        let masks = try secureRects(pid: pid, windowId: expected?.windowId).filter { $0.intersects(captured) }
         if !masks.isEmpty { throw HelperError("capture.password", "截图会带出没有涂黑的密码框") }
         let width = image.width, height = image.height
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,

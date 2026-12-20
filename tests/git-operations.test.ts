@@ -7,7 +7,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { constants, promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { readGitSummary as summaryOf, prepareGitOperation as prepareOf, readPullRequestSupport as prSupportOf, readConflictFile as conflictOf } from "@molis-ai/molis-work-plugin-git";
+import { readGitSummary as summaryOf, prepareGitOperation as prepareOf, readPullRequestSupport as prSupportOf, readConflictFile as conflictOf, readStatusOrDiff } from "@molis-ai/molis-work-plugin-git";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { gatedWriter, workspaceContext } from "./fixtures/test-vcs.js";
@@ -527,4 +527,16 @@ test("F-hc2-21: post-dispatch failures in commit and pr-create surface EFFECT_RE
   } finally {
     process.env.PATH = originalPath;
   }
+});
+
+test("PR-09 / P0-09: readStatusOrDiff refuses credential files on both index and worktree sides", async t => {
+  const f = await isolatedRepository(t);
+  await writeFile(path.join(f.root, ".env"), "SECRET=1\n");
+  await writeFile(path.join(f.root, "id_rsa"), "PRIVATE\n");
+  await f.git("add", ".env");
+  const ctx = workspaceContext(f.workspace);
+  const indexDiff = await readStatusOrDiff(ctx, { kind: "diff", workspace_id: f.workspace.workspace_id, path: [".env"], side: "index" });
+  assert.equal(indexDiff.outcome, "denied");
+  const worktreeDiff = await readStatusOrDiff(ctx, { kind: "diff", workspace_id: f.workspace.workspace_id, path: ["id_rsa"], side: "worktree" });
+  assert.equal(worktreeDiff.outcome, "denied");
 });

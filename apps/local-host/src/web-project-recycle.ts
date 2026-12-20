@@ -1,19 +1,22 @@
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import {ActionError,LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
 import {ensureStorageSpace} from '@molis-ai/molis-work-storage';
-import {decodeLocalWebPathPart,readLocalWebBody,requestAbortSignal,sendLocalWebJson,sendLocalWebRefusal} from './web-http.js';
+import { webEffectControl } from './authorization-settings-control.js';
+import type { MolisWorkLocalHost } from './project-host.js';
+import {decodeLocalWebPathPart,readLocalWebBody,sendLocalWebJson,sendLocalWebRefusal} from './web-http.js';
 import {ProjectDeletionService,type ProjectDeletionPorts} from './project-deletion-service.js';
 import {readUnpublishedCopyProjectIds} from './project-copy-journal.js';
 import type {LocalWebCatalogRunner} from './web-project-settings.js';
 import {readCatalogAccess} from './team-catalog-access.js';
 /** Mounted behind the existing settings Origin/control/mutation gate. Actor and Home come from that boundary. */
-export async function handleProjectRecycleHttp(request:IncomingMessage,response:ServerResponse,url:URL,home:string,withCatalog:LocalWebCatalogRunner,ports:ProjectDeletionPorts):Promise<boolean>{
+export async function handleProjectRecycleHttp(request:IncomingMessage,response:ServerResponse,url:URL,home:string,withCatalog:LocalWebCatalogRunner,ports:ProjectDeletionPorts,assertAccountCurrent?:()=>void,host?:Pick<MolisWorkLocalHost,'lifecycle'>):Promise<boolean>{
  const match=url.pathname.match(/^\/api\/settings\/projects(?:\/([^/]+))?\/recycle$/);if(!match)return false;
- const disconnected=requestAbortSignal(request,response,new ActionError('actions.forbidden','Project recycle request disconnected', { text_key: 'workbench.web.error.recycle-expired' }));
+ const control=webEffectControl(request,response,host,assertAccountCurrent);
  const check=()=>{
-  if(disconnected.signal.aborted||request.aborted||response.destroyed){
+  if(control.signal.aborted||request.aborted||response.destroyed){
    throw new ActionError('actions.forbidden','Project recycle request disconnected', { text_key: 'workbench.web.error.recycle-expired' });
   }
+  control.assertCurrent();
  };
  try{
   check();const space=ensureStorageSpace(home);if(request.headers['x-molis-sync-space']&&request.headers['x-molis-sync-space']!==space.spaceId)throw new ActionError('actions.forbidden','Personal space changed', { text_key: 'common.error.account-changed' });if(space.kind==='local')throw new ActionError('actions.forbidden','Recycling requires cloud space', { text_key: 'workbench.web.error.cloud-recycle' });
@@ -48,6 +51,6 @@ export async function handleProjectRecycleHttp(request:IncomingMessage,response:
   const result=await new ProjectDeletionService(withCatalog,ports).changeRecycled(home,{project_id:targetId,actor_id:LOCAL_PERSON_ACTOR_ID,recycled:body.recycled as boolean,operation_id:body.operation_id as string},check);
   const {database_path:_path,...item}=result;sendLocalWebJson(response,200,item);
  }catch(error){sendLocalWebRefusal(response,error);}
- finally{disconnected.dispose();}
+ finally{control.dispose();}
  return true;
 }

@@ -1,7 +1,7 @@
 import { liveObservation } from "./observation-live.js";
 import { randomUUID } from "node:crypto";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext,
+import { ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext,
   type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions as actions, type AutomationAdoptInput, type AutomationAdoptResult,
   type AutomationUndoResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
@@ -28,6 +28,7 @@ export interface AutomationAdoptionPorts {
   incarnation(caller: ActionCallContext): Promise<string>;
 }
 
+import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 const skillsRef = { capability_id: skillCatalogActions.list.capability_id, provider_id: SKILLS_PROVIDER_ID };
 const setStateRef = { capability_id: skillCatalogActions.setState.capability_id, provider_id: SKILLS_PROVIDER_ID };
 const setupRef = { capability_id: connectorSetupAction.capability_id, provider_id: CONNECTOR_PROVIDER_ID };
@@ -35,7 +36,7 @@ const cancelSetupRef = { capability_id: connectorManagementActions.cancel.capabi
 
 /** Only the person, acting for themselves in a project: never a delegated call, a plugin's or one without a project. */
 function person(caller: ActionCallContext): string {
-  if (caller.audience !== "user" || caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.host_plugin || caller.delegated_by || !caller.project_id) {
+  if (!isDirectLocalPerson(caller) || !caller.project_id) {
     throw new ActionError("actions.forbidden", "Personal project confirmation required", { text_key: "workbench.automation-adoption.error.personal" });
   }
   return caller.project_id;

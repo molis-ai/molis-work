@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LOCAL_PERSON_ACTOR_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -32,7 +33,7 @@ function validateSessionSelector(input: {
   caller: ActionCallContext; kind: string; id: string; pluginId?: string; providerId?: string; projectRef?: LocalHostProjectReference;
 }): { kind: MemorySessionTarget["kind"]; project_id: string } {
   const { caller } = input;
-  if (caller.audience !== "user" || caller.principal.kind !== "human" || caller.actor_id !== LOCAL_PERSON_ACTOR_ID)
+  if (!isDirectLocalPerson(caller))
     throw memoryErrors.forbidden("Session memory requires a direct human caller", { key: "workbench.memory.error.session-only" });
   if (!isMemorySessionScene(input.kind) || !validSelectorId(input.id))
     throw memoryErrors.invalid("Session memory requires a business session", { key: "common.error.invalid" });

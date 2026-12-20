@@ -10324,7 +10324,6 @@
     "workbench.context-onboarding.mr-secret-why": "シークレット情報（{vars}）が検出されたため、扱いを選ぶまでモデルには送信されません。",
     "workbench.context-onboarding.secret-strip": "シークレット値を伏せて送信",
     "workbench.context-onboarding.secret-exclude": "このファイルを含めない",
-    "workbench.context-onboarding.secret-raw": "確認のうえそのまま送信",
     "workbench.context-onboarding.mr-by-content": "本文から判定",
     "workbench.context-onboarding.mr-secret-stripped": "マスク済み",
     "workbench.context-onboarding.mr-duplicate-of": "{path}と同一内容",

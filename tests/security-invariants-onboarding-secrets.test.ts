@@ -22,6 +22,7 @@ import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js
 import { SECRET_TOKEN_SAMPLES } from "./fixtures/secret-token-samples.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { withContextJourneys } from "../apps/local-host/dist/context-onboarding-store.js";
+import { decideContextSecret } from "../apps/local-host/dist/context-onboarding-service.js";
 
 const SECRET_TOKEN_A = ["sk", "live", "secret9876543210abcdef123456"].join("-");
 const SECRET_TOKEN_B = ["ghp", "99887766554433221100aabbccddeeff"].join("_");
@@ -210,7 +211,7 @@ test("S-onboarding-secret-hold strip redacts secret values while keeping variabl
   assert.equal(serialized.includes("OPENAI_API_KEY=<REDACTED>"), true, "Stripped variable name with REDACTED marker is stored");
 });
 
-test("S-onboarding-secret-hold exclude drops the held secret file and byte edits invalidate prior raw approval", async t => {
+test("S-onboarding-secret-hold exclude drops the held secret file, raw is refused, and byte edits invalidate prior strip approval", async t => {
   // C2, S-onboarding-secret-hold
   const { dir, model, served, seenWireBodies, stageFile } = await setupOnboardingHarness(t);
   const id = randomUUID();
@@ -242,12 +243,35 @@ test("S-onboarding-secret-hold exclude drops the held secret file and byte edits
   const afterExclude = await served.web.get<JourneyView>(`/api/onboarding/context/${id}`);
   assert.equal(afterExclude.sources.find(s => s.kind === "files")!.held_secrets!.some(h => h.path === "config/creds.json"), false);
 
-  await served.web.post(`/api/onboarding/context/${id}/secret`, { key: heldEnv.key, decision: "raw" });
-  await waitContextJourney(dir, id);
-  const afterRaw = await served.web.get<JourneyView>(`/api/onboarding/context/${id}`);
-  assert.equal(afterRaw.sources.find(s => s.kind === "files")!.references!.some(r => r.path === ".env.local" && r.secret_mode === "raw"), true);
+  // 3C #23: "raw" is completely removed and refused fail-closed over both HTTP and the direct service entrypoint.
+  await assert.rejects(
+    served.web.post(`/api/onboarding/context/${id}/secret`, { key: heldEnv.key, decision: "raw" }),
+    (error: unknown) => {
+      const err = error as { status?: number; code?: string };
+      return err.status === 400 && (err.code === "actions.input_invalid" || err.code === "onboarding.context.invalid");
+    },
+    "HTTP must refuse raw secret send decision",
+  );
+  await assert.rejects(
+    decideContextSecret(dir, id, { key: heldEnv.key, decision: "raw" as never }, { withCatalog: async (_o, use) => use({} as never) }, {
+      beforeEffect: async () => {},
+      assertCurrent: () => {},
+    }),
+    { code: "onboarding.context.invalid" },
+    "direct decideContextSecret must refuse raw secret send decision",
+  );
+  const afterRawRefusal = await served.web.get<JourneyView>(`/api/onboarding/context/${id}`);
+  assert.equal(afterRawRefusal.sources.find(s => s.kind === "files")!.held_secrets!.some(h => h.path === ".env.local"), true);
+  for (const wireBody of seenWireBodies()) {
+    assert.equal(wireBody.includes(SECRET_TOKEN_A), false, "refused raw secret must never reach the model wire");
+  }
 
-  // Reopen and modify the bytes of .env.local: the old sha256-scoped raw approval must NOT carry over to new secret bytes!
+  await served.web.post(`/api/onboarding/context/${id}/secret`, { key: heldEnv.key, decision: "strip" });
+  await waitContextJourney(dir, id);
+  const afterStrip = await served.web.get<JourneyView>(`/api/onboarding/context/${id}`);
+  assert.equal(afterStrip.sources.find(s => s.kind === "files")!.references!.some(r => r.path === ".env.local" && r.secret_mode === "strip"), true);
+
+  // Reopen and modify the bytes of .env.local: the old sha256-scoped strip approval must NOT carry over to new secret bytes!
   const newToken = ["sk", "live", "brandnewtoken9999999999999999"].join("-");
   const reopened = await served.web.post<JourneyView>(`/api/onboarding/context/${id}/reopen`, {});
   assert.equal(reopened.phase, "selecting");
@@ -269,7 +293,7 @@ test("S-onboarding-secret-hold exclude drops the held secret file and byte edits
   const srcAfterEdit = afterEdit.sources.find(s => s.kind === "files")!;
   assert.equal(srcAfterEdit.held_secrets?.some(h => h.path === ".env.local"), true, "edited secret file is held again until re-confirmed");
   for (const wireBody of seenWireBodies()) {
-    assert.equal(wireBody.includes(newToken), false, "edited secret token must never leak via stale raw approval");
+    assert.equal(wireBody.includes(newToken), false, "edited secret token must never leak via stale strip approval");
   }
   for (const secretPath of [
     "config/client_secret_web.json",
@@ -365,7 +389,7 @@ test("S-onboarding-secret-hold rejected beforeEffect leaves zero staged text fil
 
   revokeAtBeforeEffect = true;
   try {
-    for (const decision of ["raw", "strip"] as const) {
+    for (const decision of ["strip"] as const) {
       revokedInBeforeEffect = false;
       const res: Response = await fetch(`${served.origin}/api/onboarding/context/${encodeURIComponent(id)}/secret`, {
         method: "POST",
@@ -482,7 +506,7 @@ test("S-onboarding-secret-hold C-09 a decision whose call ends while its text is
         } }, ref, input);
     } };
   };
-  for (const decision of ["strip", "raw", "exclude"] as const) {
+  for (const decision of ["strip", "exclude"] as const) {
     for (change of ["cancelled", "withdrawn", "withdrawn and granted again"] as const) {
       endedByHook = false;
       const expectedStatus = change === "cancelled" ? 499 : 403;

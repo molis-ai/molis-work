@@ -233,6 +233,13 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
         /** One execution of the approved review: the writing executor bound to it, refused once `close` ran (S-git-plugin-command-scope ⑩). */
         const openExecution = (now: Awaited<ReturnType<typeof place>>, assertCurrent?: () => void) => {
           const controller = new AbortController();
+          const activationSignal = pluginCallSignal(context, undefined);
+          const stop = () => controller.abort();
+          if (activationSignal?.aborted || authority.signal?.aborted) controller.abort();
+          else {
+            activationSignal?.addEventListener("abort", stop, { once: true });
+            authority.signal?.addEventListener("abort", stop, { once: true });
+          }
           const stillCurrent = () => {
             controller.signal.throwIfAborted();
             assertCurrent?.();
@@ -252,6 +259,8 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
           const vcs = options.vcsWriteClientFor?.(execution);
           const given: PluginReviewExecution = vcs ? { vcs } : {};
           return { given, async close() {
+            activationSignal?.removeEventListener("abort", stop);
+            authority.signal?.removeEventListener("abort", stop);
             controller.abort();
             await vcs?.close();
           } };

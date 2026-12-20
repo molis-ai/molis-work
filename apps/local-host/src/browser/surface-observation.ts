@@ -13,8 +13,30 @@ const VIEWPORT_TEXT_PREVIEW_UNITS = 6_000;
 const ELEMENT_PREVIEW_LIMIT = 300;
 const encoder = new TextEncoder();
 
+type FrameTreeNode = { frame?: { id?: string }; childFrames?: FrameTreeNode[] };
+
+function collectFrameIds(node: FrameTreeNode | undefined, out: string[] = []): string[] {
+  if (typeof node?.frame?.id === "string" && node.frame.id) out.push(node.frame.id);
+  for (const child of node?.childFrames ?? []) collectFrameIds(child, out);
+  return out;
+}
+
+async function isolatedContext(session: BrowserSurfaceSession, frameId: string, worldName: string): Promise<number> {
+  const world = await session.send("Page.createIsolatedWorld", { frameId, worldName });
+  session.assertCurrent();
+  if (!Number.isInteger(world.executionContextId)) {
+    throw browserErrors.load_failed("Missing execution context for browser check", { key: "common.error.invalid" });
+  }
+  return world.executionContextId as number;
+}
+
 export async function surfaceValue(session: BrowserSurfaceSession, expression: string): Promise<unknown> {
-  const result = await session.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+  const tree = await session.send("Page.getFrameTree") as { frameTree?: FrameTreeNode };
+  session.assertCurrent();
+  const frameId = tree.frameTree?.frame?.id;
+  if (!frameId) throw browserErrors.load_failed("Missing frame ID for browser evaluation", { key: "common.error.invalid" });
+  const contextId = await isolatedContext(session, frameId, "molis-surface-eval");
+  const result = await session.send("Runtime.evaluate", { contextId, expression, returnByValue: true, awaitPromise: true });
   session.assertCurrent();
   if (result.exceptionDetails || typeof result.result !== "object" || result.result === null || !("value" in result.result)) throw browserErrors.load_failed("Page evaluation returned no value", { key: "workbench.material.error.unreadable-page" });
   return result.result.value;
@@ -43,12 +65,11 @@ export async function withSurfaceField<T>(session: BrowserSurfaceSession, use: (
  * (the body included), a non-field that says it is a text box, and any element marked as a password, card or one-time code.
  */
 export async function withSurfaceFocus<T>(session: BrowserSurfaceSession, use: (field: SurfaceField | null) => T | Promise<T>): Promise<T> {
-  const frame = await session.send("Page.getFrameTree") as { frameTree?: { frame?: { id?: string } } }; session.assertCurrent();
+  const frame = await session.send("Page.getFrameTree") as { frameTree?: FrameTreeNode }; session.assertCurrent();
   const frameId = frame.frameTree?.frame?.id;
   if (!frameId) throw browserErrors.load_failed("Missing frame ID for focus check", { key: "common.error.invalid" });
-  const world = await session.send("Page.createIsolatedWorld", { frameId, worldName: "molis-surface-focus" }); session.assertCurrent();
-  if (!Number.isInteger(world.executionContextId)) throw browserErrors.load_failed("Missing execution context for focus check", { key: "common.error.invalid" });
-  const focus = await session.send("Runtime.evaluate", { contextId: world.executionContextId,
+  const contextId = await isolatedContext(session, frameId, "molis-surface-focus");
+  const focus = await session.send("Runtime.evaluate", { contextId,
     serializationOptions: { serialization: "deep", maxDepth: 2, additionalParameters: { maxNodeDepth: 0, includeShadowTree: "all" } },
     expression: `(() => { let el = document.activeElement; while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
       if (!el) return [null, '', false, false];
@@ -86,14 +107,83 @@ export async function withSurfaceFocus<T>(session: BrowserSurfaceSession, use: (
   }
 }
 
+const MASK_CSS = 'input[type="password" i],input[autocomplete*="cc-" i],input[autocomplete="one-time-code" i]{color:transparent!important;text-shadow:none!important;background:#1d1d1f!important;caret-color:transparent!important}';
+
 async function screenshot(round: BrowserSurfaceRound, session: BrowserSurfaceSession): Promise<Uint8Array> {
   const maskId = `__molis_side_mask_${randomUUID().replaceAll("-", "")}`;
+  const maskedContexts: number[] = [];
+  const injectExpression = (coverForeignFrames: boolean) => `(() => {
+    const css = ${JSON.stringify(MASK_CSS)};
+    const id = ${JSON.stringify(maskId)};
+    const apply = (root) => {
+      if (!root) return;
+      const target = root === document ? (document.head || document.documentElement) : root;
+      if (target && !root.getElementById?.(id) && !target.querySelector?.('#' + id)) {
+        const s = document.createElement('style');
+        s.id = id;
+        s.textContent = css;
+        target.append(s);
+      }
+      const all = root.querySelectorAll ? root.querySelectorAll('*') : [];
+      for (const el of all) {
+        if (el.shadowRoot) apply(el.shadowRoot);
+      }
+    };
+    apply(document);
+    if (${JSON.stringify(coverForeignFrames)}) {
+      const docEl = document.documentElement;
+      if (docEl) {
+        const frames = document.querySelectorAll('iframe,frame');
+        let idx = 0;
+        for (const f of frames) {
+          let readable = false;
+          try { readable = Boolean(f.contentDocument); } catch { readable = false; }
+          if (readable) continue;
+          const r = f.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) continue;
+          const ov = document.createElement('div');
+          ov.id = id + '_ov_' + (idx++);
+          ov.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;background:#1d1d1f;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;';
+          docEl.append(ov);
+        }
+      }
+    }
+  })()`;
+  const cleanupExpression = `(() => {
+    const id = ${JSON.stringify(maskId)};
+    const clear = (root) => {
+      if (!root || !root.querySelectorAll) return;
+      for (const node of root.querySelectorAll('[id^="' + id + '"]')) node.remove();
+      for (const el of root.querySelectorAll('*')) {
+        if (el.shadowRoot) clear(el.shadowRoot);
+      }
+    };
+    clear(document);
+  })()`;
   try {
-    const mask = await session.send("Runtime.evaluate", { expression: `(() => { const s = document.createElement('style'); s.id = '${maskId}';
-      s.textContent = 'input[type=password],input[autocomplete*="cc-"],input[autocomplete="one-time-code"]{color:transparent!important;text-shadow:none!important;background:#1d1d1f!important;caret-color:transparent!important}';
-      (document.head || document.documentElement).append(s); })()` });
+    const tree = await session.send("Page.getFrameTree") as { frameTree?: FrameTreeNode };
     session.assertCurrent();
-    if (mask.exceptionDetails) throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
+    const frameIds = collectFrameIds(tree.frameTree);
+    const mainFrameId = frameIds[0];
+    if (!mainFrameId) throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
+    let childMaskFailed = false;
+    for (const frameId of frameIds.slice(1)) {
+      try {
+        const contextId = await isolatedContext(session, frameId, "molis-surface-mask");
+        const masked = await session.send("Runtime.evaluate", { contextId, expression: injectExpression(false) });
+        session.assertCurrent();
+        if (masked.exceptionDetails) { childMaskFailed = true; continue; }
+        maskedContexts.push(contextId);
+      } catch {
+        session.assertCurrent();
+        childMaskFailed = true;
+      }
+    }
+    const mainContextId = await isolatedContext(session, mainFrameId, "molis-surface-mask");
+    const mainMask = await session.send("Runtime.evaluate", { contextId: mainContextId, expression: injectExpression(childMaskFailed) });
+    session.assertCurrent();
+    if (mainMask.exceptionDetails) throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
+    maskedContexts.push(mainContextId);
     const { width, height } = round.page.snapshot().viewport;
     const shot = await session.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false,
       clip: { x: 0, y: 0, width, height, scale: 1 / round.page.pixelRatio } });
@@ -101,8 +191,10 @@ async function screenshot(round: BrowserSurfaceRound, session: BrowserSurfaceSes
     if (typeof shot.data !== "string") throw browserErrors.load_failed("Browser returned no screenshot data", { key: "common.error.invalid" });
     const bytes = new Uint8Array(Buffer.from(shot.data, "base64")); round.rememberScreen(bytes); return bytes;
   } finally {
-    // Only remove this observation's mask, on the same CDP session even after its round has ended.
-    await session.cleanup("Runtime.evaluate", { expression: `document.getElementById('${maskId}')?.remove()` }).catch(() => undefined);
+    // Only remove this observation's masks, on the same CDP session even after its round has ended.
+    for (const contextId of maskedContexts) {
+      await session.cleanup("Runtime.evaluate", { contextId, expression: cleanupExpression }).catch(() => undefined);
+    }
   }
 }
 

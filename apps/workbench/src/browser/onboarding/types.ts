@@ -25,7 +25,7 @@ export interface Reference {
   used_in_summary?: boolean;
   adopted?: boolean;
   duplicate_of?: string;
-  secret_mode?: "strip" | "raw";
+  secret_mode?: "strip";
 }
 export interface SourceFile {
   path: string;

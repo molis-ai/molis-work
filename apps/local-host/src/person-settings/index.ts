@@ -1,4 +1,5 @@
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectLocalPerson, type LocalPersonCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { type PersonSettingDeclaration, type PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PersonSettingRecord } from "@molis-ai/molis-work-contracts/services/person-settings";
 import { readFields } from "@molis-ai/molis-work-plugin-sdk";
@@ -48,7 +49,11 @@ export function openPersonSettings(home: string, options: { now?: () => Date } =
 }
 
 /** The caller fields checked before reading or writing an installation's person settings. */
-export type PersonSettingsCaller = Pick<ActionCallContext, "actor_id" | "audience" | "principal" | "delegated_by" | "host_plugin" | "plugin_install_id" | "calling_plugin_uuid">;
+export type PersonSettingsCaller = LocalPersonCaller & {
+  readonly query_only?: boolean;
+  readonly signal?: AbortSignal;
+  readonly assert_authority_current?: () => void;
+};
 
 /**
  * Whether this call may reach an installation's person settings: the person on this machine (a page or a management command, not a
@@ -56,12 +61,16 @@ export type PersonSettingsCaller = Pick<ActionCallContext, "actor_id" | "audienc
  * call with `host_plugin`, and never a call made for anyone but the plugin itself). Agents, MCP clients, workflows, other plugins and other members are refused, whatever
  * they were granted (S-person-settings-private).
  */
-export function assertPersonSettingsCaller(caller: PersonSettingsCaller, installId: string): void {
-  const person = caller.actor_id === LOCAL_PERSON_ACTOR_ID && caller.audience === "user" && caller.principal.kind === "human"
-    && caller.delegated_by === undefined && !caller.host_plugin && !caller.calling_plugin_uuid;
+export function assertPersonSettingsCaller(caller: PersonSettingsCaller, installId: string, mode: "read" | "write" = "read"): void {
+  const person = isDirectLocalPerson(caller);
   const ownBackground = caller.actor_id === LOCAL_PERSON_ACTOR_ID && caller.audience === "plugin" && caller.principal.kind === "plugin"
     && caller.plugin_install_id === installId && caller.delegated_by === undefined && !caller.host_plugin && !caller.calling_plugin_uuid;
   if (!person && !ownBackground) throw new ActionError("actions.forbidden", "Personal settings require the owner or the plugin's own background task", { text_key: "common.error.forbidden" });
+  if (caller.signal?.aborted) throw new ActionError("actions.cancelled", "Personal settings call was cancelled", { text_key: "common.error.cancelled" });
+  caller.assert_authority_current?.();
+  if (mode === "write" && caller.query_only === true) {
+    throw new ActionError("actions.forbidden", "Read-only call cannot write personal settings", { text_key: "common.error.forbidden" });
+  }
 }
 
 /** Whose settings: the installation and its plugin, both the Host's stamp from the trusted context. */
@@ -96,7 +105,7 @@ export class PersonSettingsStore {
 
   setMany(caller: PersonSettingsCaller, owner: PersonSettingsOwner, declarations: PluginPersonSettingsDeclaration | undefined,
     changes: readonly { key: string; value: unknown; expected_revision?: number | null }[]): PersonSettingRecord[] {
-    assertPersonSettingsCaller(caller, owner.install_id);
+    assertPersonSettingsCaller(caller, owner.install_id, "write");
     if (new Set(changes.map(item => item.key)).size !== changes.length) throw new ActionError("actions.input_invalid", "Duplicate personal setting key", { text_key: "common.error.invalid" });
     return this.write(() => changes.map(({ key, value, expected_revision }) => this.setOne(caller, owner, declarations, key, value, expected_revision)));
   }
@@ -104,7 +113,7 @@ export class PersonSettingsStore {
   private setOne(caller: PersonSettingsCaller, owner: PersonSettingsOwner, declarations: PluginPersonSettingsDeclaration | undefined, key: string,
     value: unknown, _expectedRevision?: number | null): PersonSettingRecord {
     const installId = owner.install_id;
-    assertPersonSettingsCaller(caller, installId);
+    assertPersonSettingsCaller(caller, installId, "write");
     const declaration = declared(declarations, key);
     if (declaration.portable && declaration.kind !== "preference") {
       throw new ActionError("actions.input_invalid", "Only preferences may be portable", { text_key: "common.error.invalid" });
@@ -121,7 +130,7 @@ export class PersonSettingsStore {
   }
 
   remove(caller: PersonSettingsCaller, installId: string, declarations: PluginPersonSettingsDeclaration | undefined, key: string): boolean {
-    assertPersonSettingsCaller(caller, installId);
+    assertPersonSettingsCaller(caller, installId, "write");
     declared(declarations, key);
     return Number(this.db.prepare("DELETE FROM person_settings WHERE install_id = ? AND key = ?").run(installId, key).changes) > 0;
   }

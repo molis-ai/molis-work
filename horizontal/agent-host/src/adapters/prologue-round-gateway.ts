@@ -31,16 +31,34 @@ export function roundGateway(
 ) {
   const { state, runtime } = deps;
   const feedback = feedbackFor(input.selectPrompt);
+  const actionController = new AbortController();
+  const assertCanPersistRefusal = (runId: string): void => {
+    if (stopping()) throw new Error("The original round is stopping.");
+    actionController.signal.throwIfAborted();
+    const active = state.activeRuns.get(runId);
+    if (!active) throw new Error("The original round ended.");
+    active.assertAuthority();
+    requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
+  };
   // A Host refusal is stored by call id when it happens (its label and its code), so the step never reads it back from its words.
+  // C-09 (P0-12): never write a refusal record after revocation, disablement, or stop.
   const recordRefusal = async (origin: EffectOrigin | undefined, refusal: ToolFailureRecords[string]) => {
-    if (origin?.session !== input.session_id || !origin.run || !origin.toolCall || !await deps.index.read(input.session_id)) return;
-    await deps.index.update(input.session_id, saved => {
-      const attempt = saved.attempts.find(item => item.run_id === origin.run);
-      if (!attempt) return;
-      const id = origin.toolCall!;
-      const previous = attempt.tool_refusals && Object.hasOwn(attempt.tool_refusals, id) ? attempt.tool_refusals[id] : undefined;
-      attempt.tool_refusals = { ...attempt.tool_refusals, [id]: { ...previous, ...refusal } };
-    });
+    if (origin?.session !== input.session_id || !origin.run || !origin.toolCall) return;
+    const runId = origin.run;
+    try { assertCanPersistRefusal(runId); } catch { return; }
+    if (!await deps.index.read(input.session_id)) return;
+    try {
+      await deps.index.update(input.session_id, saved => {
+        assertCanPersistRefusal(runId);
+        const attempt = saved.attempts.find(item => item.run_id === runId);
+        if (!attempt) return;
+        const id = origin.toolCall!;
+        const previous = attempt.tool_refusals && Object.hasOwn(attempt.tool_refusals, id) ? attempt.tool_refusals[id] : undefined;
+        attempt.tool_refusals = { ...attempt.tool_refusals, [id]: { ...previous, ...refusal } };
+      });
+    } catch {
+      // Skip persisting refusals when authority is gone or the round is stopping (C-09).
+    }
   };
   // The run each gateway call came from, as its hook saw it, so a refusal the tool itself raises later is stored on the same attempt.
   const callOrigins = new Map<string, EffectOrigin>();
@@ -48,7 +66,6 @@ export function roundGateway(
     const origin = callId ? callOrigins.get(callId) : undefined;
     if (origin) await recordRefusal(origin, refusal);
   };
-  const actionController = new AbortController();
   const reviews = new PrologueActionReviews(input.session_id, () => {
     if (stopping()) throw new Error("The original round is stopping.");
     actionController.signal.throwIfAborted(); requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");

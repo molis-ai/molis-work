@@ -11,7 +11,7 @@ import { homeIntegrationRegistry } from "./integration-registry.js";
 const CONTEXT_DIRECTORY_KINDS = ["downloads", "documents", "desktop", "custom"] as const;
 const KINDS: ContextSourceKind[] = ["files", "directory", ...CONTEXT_DIRECTORY_KINDS, "browser", "mail", "chat", "sessions"];
 const isContextDirectory = (kind: ContextSourceKind) => CONTEXT_DIRECTORY_KINDS.some(id => id === kind);
-/** A file onboarding takes in: the page's own rule (`contextFileSkip`), checked again here; explicit file picks may stage secret-like files so `prepareContextDocument` can hold them for the person's 3-way choice (`C2`, `S-onboarding-secret-hold`). */
+/** A file onboarding takes in: the page's own rule (`contextFileSkip`), checked again here; explicit file picks may stage secret-like files so `prepareContextDocument` can hold them for the person's 2-way choice (strip or exclude, `C2`, `S-onboarding-secret-hold`). */
 const supportedContextFile = (path: string, allowSecretName = false) => {
   const skip = contextFileSkip(path);
   return skip === null || (allowSecretName && skip === "secret");

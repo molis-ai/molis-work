@@ -77,17 +77,31 @@ export class StudioDrafts {
     return folders;
   }
 
-  async create(title: string): Promise<StudioDraft> {
+  async create(title: string, call?: Pick<StudioBuildInput, "signal" | "beforeEffect"> & { assertCurrent?: () => void }): Promise<StudioDraft> {
+    call?.signal?.throwIfAborted();
+    call?.assertCurrent?.();
+    await call?.beforeEffect?.();
+    call?.signal?.throwIfAborted();
+    call?.assertCurrent?.();
     const at = this.now().toISOString();
     const draft: StudioDraft = { build_uuid: randomUUID(), plugin_uuid: randomUUID(), title, created_at: at, updated_at: at };
     const { draft: root } = this.folders(draft.build_uuid);
     try {
       for (const [path, content] of Object.entries(skeleton(draft.plugin_uuid, title))) {
+        call?.signal?.throwIfAborted();
+        call?.assertCurrent?.();
         await mkdir(dirname(join(root, path)), { recursive: true, mode: 0o700 });
         await writeFile(join(root, path), content, { mode: 0o600, flag: "wx" });
       }
-      withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare(`INSERT INTO plugin_studio_drafts (${COLUMNS}) VALUES (?, ?, ?, ?, ?)`)
-        .run(draft.build_uuid, draft.plugin_uuid, draft.title, draft.created_at, draft.updated_at));
+      call?.signal?.throwIfAborted();
+      call?.assertCurrent?.();
+      await call?.beforeEffect?.();
+      withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => {
+        call?.signal?.throwIfAborted();
+        call?.assertCurrent?.();
+        db.writer.prepare(`INSERT INTO plugin_studio_drafts (${COLUMNS}) VALUES (?, ?, ?, ?, ?)`)
+          .run(draft.build_uuid, draft.plugin_uuid, draft.title, draft.created_at, draft.updated_at);
+      });
     } catch (error) {
       await rm(root, { recursive: true, force: true }).catch(() => undefined);
       throw error;
@@ -196,10 +210,19 @@ export class StudioDrafts {
   }
 
   /** Removes the draft, its files, its build and its conversation record; one already gone is not an error (the person's intent is met). */
-  async remove(buildUuid: string): Promise<{ removed: boolean }> {
-    withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare("DELETE FROM plugin_studio_sessions WHERE build_uuid = ?").run(buildUuid));
-    const result = withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare("DELETE FROM plugin_studio_drafts WHERE build_uuid = ?").run(buildUuid));
+  async remove(buildUuid: string, call?: Pick<StudioBuildInput, "signal" | "beforeEffect"> & { assertCurrent?: () => void }): Promise<{ removed: boolean }> {
+    call?.signal?.throwIfAborted();
+    call?.assertCurrent?.();
+    await call?.beforeEffect?.();
+    const result = withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => {
+      call?.signal?.throwIfAborted();
+      call?.assertCurrent?.();
+      db.writer.prepare("DELETE FROM plugin_studio_sessions WHERE build_uuid = ?").run(buildUuid);
+      return db.writer.prepare("DELETE FROM plugin_studio_drafts WHERE build_uuid = ?").run(buildUuid);
+    });
     if (isUuid(buildUuid)) {
+      call?.signal?.throwIfAborted();
+      call?.assertCurrent?.();
       const folders = this.folders(buildUuid);
       await rm(folders.draft, { recursive: true, force: true });
       await rm(folders.build, { recursive: true, force: true });

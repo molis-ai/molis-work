@@ -24,6 +24,7 @@ import { withFileLock } from './file-lock.js';
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { atomicWriteFileSync } from "./atomic-write.js";
+import { assertNotSymbolicLink, assertPathInsideRoot, readRegularFileNoFollow } from "../safe-sqlite.js";
 import { assertVersionedFileWritable, type VersionedFile } from "../versioned-file.js";
 import { readProductEnv, resolveHomeSecurityDirectory, resolveMolisWorkHome, runWithMolisWorkHome } from "./local-security-paths.js";
 
@@ -210,8 +211,9 @@ function writeKeychain(keyB64: string): boolean {
 }
 
 function readInstallKeyFile(p: string): Buffer | null {
-  if (!fs.existsSync(p)) return null;
-  const raw = fs.readFileSync(p, "utf8").trim();
+  const bytes = readRegularFileNoFollow(p, p === installKeyPath() ? resolveHomeSecurityDirectory() : undefined);
+  if (bytes === null) return null;
+  const raw = bytes.toString("utf8").trim();
   if (!raw) return null;
   const fromB64 = Buffer.from(raw, "base64");
   if (fromB64.length === 32) return fromB64;
@@ -222,7 +224,9 @@ function readInstallKeyFile(p: string): Buffer | null {
 
 function loadOrCreateInstallKeyFile(): Buffer {
   const p = installKeyPath();
-  if (fs.existsSync(p)) {
+  assertPathInsideRoot(resolveHomeSecurityDirectory(), p);
+  assertNotSymbolicLink(p);
+  if (fs.lstatSync(p, { throwIfNoEntry: false })) {
     const existing = readInstallKeyFile(p);
     if (existing) return existing;
     throw new Error("install key file exists but is not a valid 32-byte key");
@@ -346,10 +350,11 @@ function openEnvelope(sealed: string, key: Buffer): string {
 
 function loadFile(): SecretsFile {
   const p = secretsPath();
-  if (!fs.existsSync(p)) {
+  const bytes = readRegularFileNoFollow(p, resolveHomeSecurityDirectory());
+  if (bytes === null) {
     return { version: FORMAT_VERSION, backend: "aes-gcm-file", entries: {} };
   }
-  return parseSecretsFile(fs.readFileSync(p, "utf8"));
+  return parseSecretsFile(bytes.toString("utf8"));
 }
 
 function parseSecretsFile(contents: string): SecretsFile {

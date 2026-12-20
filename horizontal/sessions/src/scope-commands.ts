@@ -1,4 +1,4 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { ConnectorUsage, ConnectorUsagesInput } from "@molis-ai/molis-work-contracts/services/connector-host";
 import {
@@ -285,6 +285,11 @@ function validateScopeSetWrites(
   return { seenTargetKeys, preparedWrites };
 }
 
+function assertCallerCurrent(caller: SessionsCaller): void {
+  caller.signal?.throwIfAborted();
+  requireSynchronous(caller.assert_authority_current?.());
+}
+
 export async function runScopeSet(
   input: ExternalSessionScopeSetInput,
   caller: SessionsCaller,
@@ -294,8 +299,12 @@ export async function runScopeSet(
   onOwnScopeWrite?: (work: () => void) => void,
 ): Promise<ExternalSessionScopeView> {
   assertPersonalCaller(caller);
+  assertCallerCurrent(caller);
+  await caller.beforeEffect?.();
+  assertCallerCurrent(caller);
 
   const outcome = await ports.projects.read(snapshot => {
+    assertCallerCurrent(caller);
     const { seenTargetKeys, preparedWrites } = validateScopeSetWrites(input.sources, ports);
     const previousScopes = new Map(store.decisions.readScopes().map(s => [`${s.entry_id}\0${s.location_key}`, s]));
     const now = nowIso(ports);
@@ -330,6 +339,7 @@ export async function runScopeSet(
     }
 
     // Commit UPS grant batch first (separate connection on `home.db`), then bump `scope_revision` in `session_meta` (zero lock contention).
+    assertCallerCurrent(caller);
     const writeScopes = () => { store.decisions.upsertReadScopes(writes, caller); };
     if (onOwnScopeWrite) onOwnScopeWrite(writeScopes);
     else writeScopes();
@@ -339,9 +349,11 @@ export async function runScopeSet(
     return { view, narrowed, widened };
   });
 
-  for (const item of outcome.narrowed) discovery.cancelSource(item.entry_id, item.location_key);
-  ports.searchChanged();
-  for (const item of outcome.widened) discovery.enqueue(item.entry_id, item.location_key, true);
+  if (!caller.signal?.aborted) {
+    for (const item of outcome.narrowed) discovery.cancelSource(item.entry_id, item.location_key);
+    ports.searchChanged();
+    for (const item of outcome.widened) discovery.enqueue(item.entry_id, item.location_key, true);
+  }
   return outcome.view;
 }
 
@@ -354,11 +366,16 @@ export async function runProjectAiReadSet(
   assertPersonalCaller(caller);
   const projectId = caller.project_id;
   if (!projectId) throw errors.project_required("Missing project for AI read permission change", { key: "workbench.sessions.error.permission-project-required" });
+  assertCallerCurrent(caller);
+  await caller.beforeEffect?.();
+  assertCallerCurrent(caller);
 
   return ports.projects.read(snapshot => {
+    assertCallerCurrent(caller);
     const project = snapshot.projects.find(item => item.project_id === projectId);
     if (!project) throw errors.project_unavailable("Target project not found", { key: "workbench.index.project-not-found" });
     const { workspaces } = resolveDerivedSnapshot(snapshot, store, ports);
+    assertCallerCurrent(caller);
     const updated = store.decisions.setProjectAiRead(projectId, input.allowed, caller.actor_id, nowIso(ports), caller);
     const directories = workspaces.filter(ws => ws.person_project_ids.includes(projectId)).map(ws => ws.canonical_path);
     return {
@@ -410,7 +427,11 @@ export async function runAttributionSet(
   ports: SessionsPorts,
 ): Promise<ExternalSessionRow> {
   assertPersonalCaller(caller);
+  assertCallerCurrent(caller);
+  await caller.beforeEffect?.();
+  assertCallerCurrent(caller);
   const row = await ports.projects.read(snapshot => {
+    assertCallerCurrent(caller);
     const session = store.getSession(input.session_key);
     if (!session) throw errors.not_found("External session is missing or outside the read scope", { key: "workbench.sessions.error.outside-scope" });
     const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(snapshot, store, ports);
@@ -435,6 +456,7 @@ export async function runAttributionSet(
       basis = input.decision.suggestion_accepted === true ? "suggestion_accepted" : "user_chose";
     }
 
+    assertCallerCurrent(caller);
     store.inTransaction(() => {
       store.decisions.setAttributionDecision({
         session_key: session.session_key, decision: input.decision.kind === "undo" ? prior!.decision : input.decision.kind,
@@ -450,12 +472,13 @@ export async function runAttributionSet(
       store.decisions.allSuggestions(), snapshot.bindings, projectMap, store.duplicateLocalNativeKeys(),
     );
     if (materialized.resolved.reported_project_id !== session.reported_project_id) {
+      assertCallerCurrent(caller);
       store.updateReportedProjectId(session.session_key, materialized.resolved.reported_project_id);
     }
     return materialized.row;
   });
 
-  ports.searchChanged();
+  if (!caller.signal?.aborted) ports.searchChanged();
   return row;
 }
 

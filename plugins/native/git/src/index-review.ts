@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import type { PluginVcsClient, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { PluginFileChangesReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { currentBranch, readRepository } from "./repository.js";
@@ -89,6 +90,7 @@ export async function inspectGitIndex(context: GitReadContext, workspaceId: stri
   const files: Array<{ path: string; text: string | null; mode: GitFileMode | null }> = [];
   for (const file of document.files) {
     const name = parseFilePath(file.path.split("/")).join("/");
+    if (isCredentialPath(name)) throw gitRefusal("Credential file cannot be read", { key: "common.error.forbidden" });
     files.push({ path: name, ...await textEntry(vcs, workspaceId, name, false) });
   }
   const after = await readRepository(context, { kind: "status", workspace_id: workspaceId });
@@ -108,6 +110,9 @@ export async function prepareGitIndex(context: GitReadContext, intent: GitIndexI
     currentBranch(vcs, intent.workspace_id),
   ]);
   const side = intent.action === "stage" ? "worktree" : "index";
+  if (isCredentialPath(parseFilePath(intent.path).join("/"))) {
+    throw gitRefusal("Credential file cannot be read", { key: "common.error.forbidden" });
+  }
   const read = await readRepository(context, { ...intent, kind: "diff", side });
   if (read.outcome !== "diff") throw "text_key" in read
     ? gitErrors.read_failed("Cannot read diff for index review", { key: read.text_key, args: read.text_args }, { outcome: read.outcome })

@@ -11142,7 +11142,6 @@
     "workbench.context-onboarding.mr-secret-why": "Detected secret values ({vars}); held locally until you choose how to handle this file.",
     "workbench.context-onboarding.secret-strip": "Strip secret values",
     "workbench.context-onboarding.secret-exclude": "Leave out",
-    "workbench.context-onboarding.secret-raw": "Send as is",
     "workbench.context-onboarding.mr-by-content": "By content",
     "workbench.context-onboarding.mr-secret-stripped": "Redacted",
     "workbench.context-onboarding.mr-duplicate-of": "Same content as {path}",

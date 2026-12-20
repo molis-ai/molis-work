@@ -132,3 +132,55 @@ test("模型设置经正式 HTTP 保存、验证、重开与隔离，凭据不�
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("PR-08 / P0-14: model settings write routes refuse revoked account authority via webEffectControl", async t => {
+  const { handleModelSettingsHttp } = await import("../apps/local-host/dist/web-model-settings.js");
+  const { ActionError } = await import("@molis-ai/molis-work-contracts/platform/actions");
+  const { Readable } = await import("node:stream");
+  const { ServerResponse } = await import("node:http");
+  const { IncomingMessage } = await import("node:http");
+  let revoked = false;
+  let wrote = 0;
+  const withCatalog = async <T>(_opts: unknown, fn: (catalog: never) => T | Promise<T>) => {
+    wrote += 1;
+    return fn({} as never);
+  };
+  const makeReq = (method: string, urlPath: string, body: unknown) => {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
+      method,
+      url: urlPath,
+      headers: { "content-type": "application/json" },
+      aborted: false,
+    }) as unknown as InstanceType<typeof IncomingMessage>;
+    const res = new ServerResponse(req);
+    const chunks: Buffer[] = [];
+    const origWrite = res.write.bind(res);
+    res.write = ((chunk: unknown, ...rest: unknown[]) => {
+      chunks.push(Buffer.from(chunk as string | Buffer));
+      return (origWrite as (...args: unknown[]) => boolean)(chunk, ...rest);
+    }) as typeof res.write;
+    const origEnd = res.end.bind(res);
+    res.end = ((chunk?: unknown, ...rest: unknown[]) => {
+      if (chunk) chunks.push(Buffer.from(chunk as string | Buffer));
+      return (origEnd as (...args: unknown[]) => ServerResponse)(chunk, ...rest);
+    }) as typeof res.end;
+    return { req, res, bodyText: () => Buffer.concat(chunks).toString("utf8") };
+  };
+  revoked = true;
+  for (const [method, urlPath, body] of [
+    ["DELETE", "/api/settings/models/minimax", { expected_updated_at: "x" }],
+    ["POST", "/api/settings/models/minimax", { display_name: "x", base_url: "https://example.com", api_format: "openai-chat", enabled: true, models: [] }],
+    ["POST", "/api/settings/models/minimax/test", { model_id: "m" }],
+    ["POST", "/api/settings/models/minimax/price", { model_id: "m", protocol: "openai-chat", updated_at: "u", price: { currency: "USD", input: 1, output: 1 } }],
+  ] as const) {
+    const { req, res } = makeReq(method, urlPath, body);
+    const handled = await handleModelSettingsHttp(req, res, new URL(`http://127.0.0.1${urlPath}`), withCatalog, undefined, {
+      assertAccountCurrent: () => {
+        if (revoked) throw new ActionError("space.changed", "ACCOUNT_CHANGED", { kind: "forbidden", text_key: "common.error.forbidden" });
+      },
+    });
+    assert.equal(handled, true);
+    assert.equal(res.statusCode, 403, `${method} ${urlPath} should refuse revoked account`);
+  }
+  assert.equal(wrote, 0, "revoked account must never touch catalog");
+});

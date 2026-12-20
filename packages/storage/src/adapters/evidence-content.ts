@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assertNotSymbolicLink, assertPathInsideRoot, readRegularFileNoFollow } from "../safe-sqlite.js";
 import { atomicWriteFileSync } from "./atomic-write.js";
 import { resolveHomeSecurityDirectory } from "./local-security-paths.js";
 import { createFileSecretStore, type SecretStore } from "./file-secret-store.js";
@@ -118,8 +119,9 @@ export function createEvidenceContentStore(options: {
     const key = readKey();
     if (!key) throw keyMissing();
     const target = blobPath(root, contentRef);
-    if (!fs.existsSync(target)) throw new Error("feed evidence content unavailable");
-    const opened = openSealed(fs.readFileSync(target), contentRef, key);
+    const bytes = readRegularFileNoFollow(target, root);
+    if (bytes === null) throw new Error("feed evidence content unavailable");
+    const opened = openSealed(bytes, contentRef, key);
     if (opened == null) throw new Error("feed evidence content failed integrity validation");
     return opened;
   };
@@ -149,7 +151,7 @@ export function createEvidenceContentStore(options: {
       }
       const contentRef = evidenceContentRef(markdown);
       const destination = blobPath(root, contentRef);
-      if (fs.existsSync(destination)) {
+      if (fs.lstatSync(destination, { throwIfNoEntry: false })) {
         const existing = read(contentRef);
         if (existing !== markdown) throw new Error("feed evidence content hash collision");
         return { contentRef };
@@ -206,11 +208,15 @@ function relativeBlobPath(contentRef: string): string {
 }
 
 function blobPath(root: string, contentRef: string): string {
-  const resolvedRoot = path.resolve(root);
-  const target = path.resolve(resolvedRoot, relativeBlobPath(contentRef));
-  if (!target.startsWith(`${resolvedRoot}${path.sep}`)) {
-    throw new Error("feed evidence content path rejected");
-  }
+  const target = path.resolve(root, relativeBlobPath(contentRef));
+  const shardDir = path.dirname(target);
+  const blobsDir = path.dirname(shardDir);
+  assertNotSymbolicLink(blobsDir);
+  assertNotSymbolicLink(shardDir);
+  assertNotSymbolicLink(target);
+  assertPathInsideRoot(root, blobsDir);
+  assertPathInsideRoot(root, shardDir);
+  assertPathInsideRoot(root, target);
   return target;
 }
 

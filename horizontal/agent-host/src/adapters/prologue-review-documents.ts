@@ -100,7 +100,11 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
  * A project instruction file the runtime reads into later rounds (`AGENTS.md` and the like): the names are the runtime's own
  * (`config.context.instructionNames`, which Work leaves at their defaults), matched as it matches them, by path suffix on a segment boundary.
  */
-const instructionFile = (path: string) => DEFAULT_MODULE_CONFIG.context.instructionNames.some(name => path === name || path.endsWith(`/${name}`));
+const INSTRUCTION_NAMES_LOWER = DEFAULT_MODULE_CONFIG.context.instructionNames.map(name => name.replaceAll("\\", "/").toLowerCase());
+const instructionFile = (filePath: string) => {
+  const normalized = filePath.replaceAll("\\", "/").replace(/^(?:\.\/)+/u, "").toLowerCase();
+  return INSTRUCTION_NAMES_LOWER.some(name => normalized === name || normalized.endsWith(`/${name}`));
+};
 
 /** A command or a file change in the round's own workspace: read from the exact review resource the runtime published. */
 async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"resource">, hold?: (scope: ExactPermission) => void,

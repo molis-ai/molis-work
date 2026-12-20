@@ -1,6 +1,6 @@
 import type { AccountEnvironmentConfig } from "@molis-ai/molis-work-contracts/services/account";
 import { isLoopbackHttpOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { validateNamed } from "./upstream/validate.js";
+import { validateNamed } from "./tolerant-validate.js";
 import { accountErrors } from "./errors.js";
 
 /** Parse only trusted startup configuration. No defaults silently enroll a client or enable mock. */

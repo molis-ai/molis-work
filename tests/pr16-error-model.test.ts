@@ -57,7 +57,7 @@ test("P1-20 S2C-03: a reason that names denied, not found, conflict or unavailab
     [projectGuidanceErrors.proposal_not_found("Proposal not found", words), 404],
     [projectCatalogErrors.plugin_not_found("Plugin not found", words), 404],
     [projectCatalogErrors.workspace_membership_not_found("Membership not found", words), 404],
-    [connectorErrors["connector.connection.not_found"]("Connection not found", words), 404],
+    [connectorErrors["connector.connection.not_found"]("Connection not found", words), 400],
     [schedulerErrors.job_not_found("Job not found", words), 404],
     [materialSourceErrors.unavailable("Source unavailable", words), 503],
     [materialSourceErrors.dns_unavailable("DNS unavailable", words), 503],

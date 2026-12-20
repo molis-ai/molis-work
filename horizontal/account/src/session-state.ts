@@ -1,7 +1,7 @@
 import type { AccountCallControl, AccountEnvironmentConfig, SessionView, UserView } from "@molis-ai/molis-work-contracts/services/account";
 import { accountErrors } from "./errors.js";
 import { isRecord } from "./operations.js";
-import { validateNamed } from "./upstream/validate.js";
+import { validateNamed } from "./tolerant-validate.js";
 import type { AccountSessionStorage, SavedAccount, SavedContents, SessionTokens } from "./session-types.js";
 
 const exact = (value: Record<string, unknown>, fields: string[]) => Object.keys(value).every(key => fields.includes(key));

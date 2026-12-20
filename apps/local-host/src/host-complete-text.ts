@@ -558,7 +558,7 @@ function modelContextOverflow(error: unknown): boolean {
 }
 
 function executionProtocol(execution: PrologueExecutionReceipt, fallbackProtocol: string): { protocol: string; prompt_includes_cache: boolean } {
-  const protocol = execution.attempts.at(-1)?.protocol ?? fallbackProtocol;
+  const protocol = execution.attempts?.at(-1)?.protocol ?? fallbackProtocol;
   return { protocol, prompt_includes_cache: promptIncludesCache(protocol) };
 }
 

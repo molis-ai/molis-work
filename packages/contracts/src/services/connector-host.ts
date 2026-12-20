@@ -273,7 +273,7 @@ export type ConnectorConnectionView = Pick<ConnectorConnectionRecord,
 const connectionFailures = defineErrorCodes("connector.connection", {
   disconnected: "invalid",
   invalid: "invalid",
-  not_found: "not_found",
+  not_found: "invalid",
   service_mismatch: "invalid",
 });
 const mcpFailures = defineErrorCodes("connector.mcp", {

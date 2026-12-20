@@ -54,7 +54,9 @@ async fn changes(db: &D1Database, space: &str, url: &Url) -> ApiResult<Value> {
 // or payloads over the physical L5 byte cap. No 15-word prefix, path regex, or JSON heuristics (3C #5).
 fn publication_text(input: &Value) -> ApiResult<&str> {
     // R8: L5 physical per-publication payload cap (16 KB UTF-8; HTTP envelope cap is 128 KiB).
-    let text = input["text"].as_str().ok_or(Failure(400, "INVALID_FIELD"))?;
+    let text = input["text"]
+        .as_str()
+        .ok_or(Failure(400, "INVALID_FIELD"))?;
     require(
         !text.trim().is_empty() && text.len() <= 16_000,
         400,

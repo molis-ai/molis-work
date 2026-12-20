@@ -274,7 +274,7 @@ test("P1-33 localhost-07 S-inflight-dedupe: cancelling caller A during shared co
   const resA = await reqA as { result?: { isError?: boolean; content?: Array<{ text?: string }> } };
   assert.equal(resA?.result?.isError, true, "caller A returns an error result immediately when cancelled");
   assert.match(resA?.result?.content?.[0]?.text ?? "", /actions\.cancelled/);
-  assert.match(resA?.result?.content?.[0]?.text ?? "", /caller A cancelled/);
+  assert.doesNotMatch(resA?.result?.content?.[0]?.text ?? "", /caller A cancelled/, "Decision 97: developer message is never sent to MCP clients");
   assert.equal(connectAborted, false, "cancelling caller A must not abort shared account.connect while caller B waits");
 
   releaseConnect();
@@ -299,7 +299,7 @@ test("P1-33 localhost-07 S-inflight-dedupe: cancelling caller A during shared co
   const resSolo = await reqSolo as { result?: { isError?: boolean; content?: Array<{ text?: string }> } };
   assert.equal(resSolo?.result?.isError, true, "solo caller returns an error result when cancelled");
   assert.match(resSolo?.result?.content?.[0]?.text ?? "", /actions\.cancelled/);
-  assert.match(resSolo?.result?.content?.[0]?.text ?? "", /solo cancelled/);
+  assert.doesNotMatch(resSolo?.result?.content?.[0]?.text ?? "", /solo cancelled/, "Decision 97: developer message is never sent to MCP clients");
   // Wait briefly for the aborted socket close event to reach the test listener.
   for (let i = 0; i < 40 && !connectAborted; i++) await delay(10);
   assert.equal(connectAborted, true, "cancelling the last waiter aborts the underlying in-flight account.connect");

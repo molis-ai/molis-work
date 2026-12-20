@@ -7,7 +7,7 @@ import { IDEMPOTENCY_KEY_PATTERN, centralAccountOperationForProduct, isRecord } 
 import { AccountSessionState, checkAccountControl, sessionTokens, validSession } from "./session-state.js";
 import { identifyAccountTokens, latestAccountSession, privateAccountRequest, sameLogin } from "./session-protocol.js";
 import { AccountRefreshJob } from "./session-refresh.js";
-import { validateNamed } from "./upstream/validate.js";
+import { validateNamed } from "./tolerant-validate.js";
 import type { AccountLoginAttempt, AccountLogoutResult, AccountLogoutScope, AccountSessionManager, AccountSessionManagerPorts, ActiveAccount, LogoutReceipt, SessionTokens } from "./session-types.js";
 
 interface PendingLogin { readonly attempt: AccountLoginAttempt; readonly controller: AbortController; readonly epoch: number; used: boolean }

@@ -5,7 +5,7 @@ import { createAccountService } from "./client.js";
 import { accountProviderStartUrl } from "./provider.js";
 import { accountErrors } from "./errors.js";
 import { isRecord } from "./operations.js";
-import { validateNamed } from "./upstream/validate.js";
+import { validateNamed } from "./tolerant-validate.js";
 export interface AuthenticationTransaction {
   handle: string; id: string; purpose: string; method: string; state: string; proof: string; verifier: string;
   expiresAt: string; status: string; nextStep: string; busy: boolean; finished?: boolean; address?: string;

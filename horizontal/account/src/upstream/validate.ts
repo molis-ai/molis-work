@@ -160,100 +160,25 @@ function validFormat(format: string, value: string): boolean {
   return false
 }
 
-const SENSITIVE_KEY_EXACT = new Set([
-  'accesstoken',
-  'refreshtoken',
-  'idtoken',
-  'sessiontoken',
-  'authtoken',
-  'apikey',
-  'clientsecret',
-  'secretkey',
-  'privatekey',
-  'password',
-  'passwd',
-  'token',
-  'secret',
-  'authorization',
-  'authheader',
-  'cookie',
-  'setcookie',
-  'bearer',
-  'credential',
-  'credentials',
-  'secretref',
-  'operationproof',
-  'resetproof',
-  'newidentityproof',
-  'verificationproof',
-  'initiatorproof',
-  'refreshproof',
-  'codeverifier',
-  'passcode',
-  'otp',
-  'xauthtoken',
-  'xapikey',
-])
-const SENSITIVE_KEY_SUBSTRINGS = [
-  'accesstoken',
-  'refreshtoken',
-  'idtoken',
-  'apikey',
-  'clientsecret',
-  'secretkey',
-  'privatekey',
-  'password',
-  'authorization',
-]
-const SENSITIVE_KEY_TOKENS = new Set([
-  'token',
-  'secret',
-  'password',
-  'passwd',
-  'authorization',
-  'privatekey',
-  'clientsecret',
-  'apikey',
-  'credential',
-  'credentials',
-  'cookie',
-  'bearer',
-  'passcode',
-  'otp',
-])
-
-/** Normalized case-insensitive detector for credential/proof keys that must never ride in unknown fields (3C #1). */
-export function isSensitiveAccountKey(key: string): boolean {
-  const compact = key.toLowerCase().replace(/[^a-z0-9]/gu, '')
-  if (SENSITIVE_KEY_EXACT.has(compact) || compact.endsWith('proof')) return true
-  if (SENSITIVE_KEY_SUBSTRINGS.some((needle) => compact.includes(needle))) return true
-  const tokens = key
-    .replace(/([a-z0-9])([A-Z])/gu, '$1 $2')
-    .replace(/([A-Z]+)([A-Z][a-z])/gu, '$1 $2')
-    .toLowerCase()
-    .split(/[^a-z0-9]+/gu)
-  return tokens.some((token) => SENSITIVE_KEY_TOKENS.has(token))
-}
-
-function containsSensitiveAccountKey(value: unknown, seen = new Set<object>()): boolean {
-  if (value === null || typeof value !== 'object') return false
-  if (seen.has(value)) return true
-  seen.add(value)
-  if (Array.isArray(value)) return value.some((item) => containsSensitiveAccountKey(item, seen))
-  return Object.keys(value).some(
-    (key) => isSensitiveAccountKey(key) || containsSensitiveAccountKey((value as Record<string, unknown>)[key], seen),
-  )
-}
-
-type SanitizedMatch = { ok: true; value: unknown } | { ok: false }
-
-function checkScalarsAndBounds(schema: Schema, value: unknown): boolean {
+function matches(document: SchemaDocument, schema: Schema, value: unknown): boolean {
+  if (schema.$ref && !matches(document, document.$defs[String(schema.$ref).slice(8)], value))
+    return false
   if ('const' in schema && canonical(schema.const) !== canonical(value)) return false
   if (
     schema.enum &&
     !(schema.enum as unknown[]).some((item) => canonical(item) === canonical(value))
   )
     return false
+  if (
+    schema.oneOf &&
+    (schema.oneOf as Schema[]).filter((s) => matches(document, s, value)).length !== 1
+  )
+    return false
+  if (schema.anyOf && !(schema.anyOf as Schema[]).some((s) => matches(document, s, value)))
+    return false
+  if (schema.allOf && !(schema.allOf as Schema[]).every((s) => matches(document, s, value)))
+    return false
+  if (schema.not && matches(document, schema.not as Schema, value)) return false
   if (schema.type) {
     const checks: Record<string, boolean> = {
       object: isObject(value),
@@ -285,103 +210,33 @@ function checkScalarsAndBounds(schema: Schema, value: unknown): boolean {
     )
       return false
     if (schema.uniqueItems && new Set(value.map(canonical)).size !== value.length) return false
-  }
-  return true
-}
-
-function matchValue(
-  document: SchemaDocument,
-  schema: Schema,
-  value: unknown,
-  tolerantUnknown: boolean,
-): SanitizedMatch {
-  if (schema.$ref) {
-    const refResult = matchValue(
-      document,
-      document.$defs[String(schema.$ref).slice(8)],
-      value,
-      tolerantUnknown,
-    )
-    if (!refResult.ok) return { ok: false }
-    value = refResult.value
-  }
-  if (schema.oneOf) {
-    const matched = (schema.oneOf as Schema[])
-      .map((s) => matchValue(document, s, value, tolerantUnknown))
-      .filter((r): r is { ok: true; value: unknown } => r.ok)
-    if (matched.length !== 1) return { ok: false }
-    value = matched[0].value
-  }
-  if (schema.anyOf) {
-    let first: { ok: true; value: unknown } | undefined
-    for (const s of schema.anyOf as Schema[]) {
-      const candidate = matchValue(document, s, value, tolerantUnknown)
-      if (candidate.ok) {
-        first = candidate
-        break
-      }
-    }
-    if (!first) return { ok: false }
-    value = first.value
-  }
-  if (schema.allOf) {
-    const merged: Record<string, unknown> = {}
-    let sawObject = false
-    for (const s of schema.allOf as Schema[]) {
-      const candidate = matchValue(document, s, value, tolerantUnknown)
-      if (!candidate.ok) return { ok: false }
-      if (isObject(candidate.value)) {
-        sawObject = true
-        Object.assign(merged, candidate.value)
-      }
-    }
-    if (sawObject) value = merged
-  }
-  if (schema.not && matchValue(document, schema.not as Schema, value, tolerantUnknown).ok)
-    return { ok: false }
-  if (!checkScalarsAndBounds(schema, value)) return { ok: false }
-  if (Array.isArray(value) && schema.items) {
-    const items: unknown[] = []
-    for (const item of value) {
-      const result = matchValue(document, schema.items as Schema, item, tolerantUnknown)
-      if (!result.ok) return { ok: false }
-      items.push(result.value)
-    }
-    return { ok: true, value: items }
+    if (schema.items && !value.every((item) => matches(document, schema.items as Schema, item)))
+      return false
   }
   if (isObject(value)) {
     const keys = Object.keys(value)
-    if (keys.length < Number(schema.minProperties ?? 0)) return { ok: false }
-    if (!tolerantUnknown && keys.length > Number(schema.maxProperties ?? Infinity))
-      return { ok: false }
+    if (
+      keys.length < Number(schema.minProperties ?? 0) ||
+      keys.length > Number(schema.maxProperties ?? Infinity)
+    )
+      return false
     if (schema.required && !(schema.required as string[]).every((key) => Object.hasOwn(value, key)))
-      return { ok: false }
+      return false
     const properties = (schema.properties ?? {}) as Record<string, Schema>
-    const out: Record<string, unknown> = {}
     for (const key of keys) {
-      if (schema.propertyNames && !matchValue(document, schema.propertyNames as Schema, key, false).ok)
-        return { ok: false }
+      if (schema.propertyNames && !matches(document, schema.propertyNames as Schema, key))
+        return false
       if (Object.hasOwn(properties, key)) {
-        const result = matchValue(document, properties[key], value[key], tolerantUnknown)
-        if (!result.ok) return { ok: false }
-        out[key] = result.value
-      } else if (schema.additionalProperties === false) {
-        if (!tolerantUnknown) return { ok: false }
-        // Response forward-compatibility (3C #1): block sensitive credential/proof keys, drop ordinary unknown keys.
-        if (isSensitiveAccountKey(key) || containsSensitiveAccountKey(value[key])) return { ok: false }
-      } else if (isObject(schema.additionalProperties)) {
-        const result = matchValue(document, schema.additionalProperties, value[key], tolerantUnknown)
-        if (!result.ok) return { ok: false }
-        out[key] = result.value
-      } else {
-        out[key] = value[key]
-      }
+        if (!matches(document, properties[key], value[key])) return false
+      } else if (schema.additionalProperties === false) return false
+      else if (
+        isObject(schema.additionalProperties) &&
+        !matches(document, schema.additionalProperties, value[key])
+      )
+        return false
     }
-    if (tolerantUnknown && Object.keys(out).length > Number(schema.maxProperties ?? Infinity))
-      return { ok: false }
-    return { ok: true, value: out }
   }
-  return { ok: true, value }
+  return true
 }
 
 export function validateWithDocument(
@@ -391,7 +246,7 @@ export function validateWithDocument(
 ): boolean {
   compileDocument(document)
   if (!Object.hasOwn(document.$defs, name)) throw new Error(`contract: unknown schema ${name}`)
-  return matchValue(document, document.$defs[name], value, false).ok
+  return matches(document, document.$defs[name], value)
 }
 
 const document: SchemaDocument = schemaDocument
@@ -399,11 +254,5 @@ compileDocument(document)
 /** Shape validation only: no authentication, persistence, freshness, or authority is inferred. */
 export function validateNamed(name: string, value: unknown): boolean {
   if (!Object.hasOwn(document.$defs, name)) throw new Error(`contract: unknown schema ${name}`)
-  return matchValue(document, document.$defs[name], value, false).ok
-}
-
-/** Response validation that ignores and strips ordinary unknown fields while blocking sensitive keys (3C #1). */
-export function parseResponseNamed(name: string, value: unknown): { ok: true; value: unknown } | { ok: false } {
-  if (!Object.hasOwn(document.$defs, name)) throw new Error(`contract: unknown schema ${name}`)
-  return matchValue(document, document.$defs[name], value, true)
+  return matches(document, document.$defs[name], value)
 }

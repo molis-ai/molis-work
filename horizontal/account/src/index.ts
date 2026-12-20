@@ -2,7 +2,7 @@ export { createAccountService, type AccountServicePorts } from "./client.js";
 export { parseAccountEnvironment } from "./config.js";
 export { accountErrors } from "./errors.js";
 export { centralAccountOperationForProduct } from "./operations.js";
-export { validateNamed as validateAccountContract } from "./upstream/validate.js";
+export { validateNamed as validateAccountContract } from "./tolerant-validate.js";
 export { createAccountSessionManager } from "./session-manager.js";
 export type { AccountLoginAttempt, AccountLogoutResult, AccountLogoutScope, AccountSessionManager, AccountSessionManagerPorts, AccountSessionStorage } from "./session-types.js";
 export { createAccountAuthentication, type AccountAuthenticationOptions } from "./authentication.js";

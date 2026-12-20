@@ -3,7 +3,7 @@ import { parseAccountEnvironment } from "./config.js";
 import { accountErrors } from "./errors.js";
 import { accountOperation, isRecord, prepareOperation } from "./operations.js";
 import { sendOperation } from "./transport.js";
-import { validateNamed } from "./upstream/validate.js";
+import { validateNamed } from "./tolerant-validate.js";
 
 export interface AccountServicePorts {
   readonly currentCredential: () => AccountCredentialReference | null | Promise<AccountCredentialReference | null>;

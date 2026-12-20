@@ -87,10 +87,12 @@ test("APR-19 platform sync merges the original decisions and rule revisions, kee
   assert.equal(approvalRequiresPerson(projectApprovalRules(to, "p1").read()), true);
   await rules.change({ kind: "withdraw", id: saved.rules[0]!.id, reason: "ended" }, person.actor_id, at, current);
   const second = sender.next()!;
+  const cursor = receiver.cursor();
   revoke = true;
+  assert.throws(() => receiver.cursor(), { code: "actions.forbidden" });
   assert.throws(() => receiver.receive({ ...second, revision: 2 }), { code: "actions.forbidden" });
-  assert.equal(receiver.cursor(), 1);
   revoke = false;
+  assert.equal(receiver.cursor(), cursor);
   receiver.receive({ ...second, revision: 2 });
   assert.equal(approvalRequiresPerson(projectApprovalRules(to, "p1").read()), false);
   assert.equal(projectApprovalRules(to, "p1").read().rules[0]?.change_reason, "ended");

@@ -1,6 +1,6 @@
 import openapi from "./upstream/openapi.json" with { type: "json" };
 import schemas from "./upstream/schemas.json" with { type: "json" };
-import { parseResponseNamed, validateNamed, validateWithDocument, type Schema } from "./upstream/validate.js";
+import { parseResponseNamed, validateNamed, validateWithDocument, type Schema } from "./tolerant-validate.js";
 import { accountErrors } from "./errors.js";
 import type { AccountEnvironmentConfig, AccountOperationInput } from "@molis-ai/molis-work-contracts/services/account";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";

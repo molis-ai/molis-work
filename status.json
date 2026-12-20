@@ -1,6 +1,6 @@
 {
   "revision": "88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1",
-  "generatedAt": "2026-12-20T22:02:37Z",
+  "generatedAt": "2026-12-20T23:09:42Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10114,6 +10114,10 @@
     {
       "number": 3581,
       "title": "62-4B-2c · 插件能读到你正在做什么，默认全开、设置可关；一次调用的信息去向只有一张表"
+    },
+    {
+      "number": 3602,
+      "title": "fix(tests): align form-fillpage VM globals (#3593) and QEA-119 install lock ordering (#3588)"
     }
   ]
 }

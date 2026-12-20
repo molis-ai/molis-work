@@ -114,14 +114,29 @@ test('T5 BYOK uses the initiating account’s configured key and records usage o
     return ref;
   });
   const actorRef = await configure(actorHome, 'alice');
+  const setActorModelEnabled = (enabled: boolean) => withMolisWorkProjectCatalog({ homeDirectory: actorHome }, catalog => {
+    const provider = catalog.models.get('alice')!;
+    catalog.models.upsert({ ...provider, enabled });
+  });
   const peerRef = await configure(peerHome, 'bob');
   await configure(teamHome, 'team');
   const observation = createHostObservation(teamHome);
   closeObservation = () => observation.close();
+  const teamAiUsage = (requestId: string) => {
+    observation.layer.flush();
+    return (observed(observation.layer, db => readRecords(db, { fact: 'agent.usage' }))?.value ?? [])
+      .filter(row => row.work.call_id === requestId && row.detail.prompt_id === 'team-ai.reply');
+  };
+  const teamAiInference = (requestId: string) => {
+    observation.layer.flush();
+    return (observed(observation.layer, db => readRecords(db, { fact: 'agent.inference' }))?.value ?? [])
+      .filter(row => row.work.run_id === requestId);
+  };
 
   let access: 'ok' | 'denied' | 'wrong-user' = 'denied';
   let accessChecks = 0, releaseAt = -1;
   let afterReplyCheck: (() => void) | undefined;
+  let onAccessCheck: ((count: number) => void | Promise<void>) | undefined;
   const pagesDeltas: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
     assert.equal(url.href, 'https://sync.invalid/v1/team/ai/access');
@@ -131,6 +146,7 @@ test('T5 BYOK uses the initiating account’s configured key and records usage o
     assert.deepEqual(JSON.parse(String(init.body)), {});
     accessChecks++;
     if (accessChecks === releaseAt) afterAccessCheck(authority, afterReplyCheck!);
+    await onAccessCheck?.(accessChecks);
     if (access === 'denied') return Response.json({ error: 'TEAM_AI_DENIED' }, { status: 403 });
     return Response.json({ userId: access === 'wrong-user' ? 'bob' : 'alice', teamId: 'team', displayName: 'Alice' });
   });
@@ -138,6 +154,7 @@ test('T5 BYOK uses the initiating account’s configured key and records usage o
   const original = "Keep these instructions on every retry. ".repeat(100).trim();
   let calls = 0;
   let providerFailure: 'retain' | 'revoke' | undefined;
+  let onModelReturn: (() => void | Promise<void>) | undefined;
   const waiting = Promise.withResolvers<AbortSignal>();
   const pagesWaiting = Promise.withResolvers<AbortSignal>();
   const unexpectedInference = async () => { throw new Error('unexpected inference path'); };
@@ -198,9 +215,11 @@ test('T5 BYOK uses the initiating account’s configured key and records usage o
         input.onProgress?.({ type: 'text-delta', text: 'unconfirmed' });
         input.onReceipt?.(failed);
         if (providerFailure === 'revoke') access = 'denied';
+        await onModelReturn?.();
         throw new PrologueInferenceError('MODEL_HTTP_ERROR', 'Provider unavailable', 503, failed);
       }
       input.onReceipt?.(receipt);
+      await onModelReturn?.();
       return receipt;
     },
   });
@@ -232,6 +251,12 @@ test('T5 BYOK uses the initiating account’s configured key and records usage o
   assert.equal(records[0]?.work.run_id, 'completed');
   assert.equal(records[0]?.actor.actor_id, 'alice');
   assert.deepEqual(records[0]?.detail, { initiator: 'alice', label: result.label, track: 'byok' });
+  const completedUsage = teamAiUsage('completed');
+  assert.equal(completedUsage.length, 1, 'successful BYOK team AI records usage exactly once');
+  assert.equal(completedUsage[0]?.actor.actor_id, 'alice');
+  assert.equal(completedUsage[0]?.outcome, 'succeeded');
+  assert.equal(completedUsage[0]?.detail.call_id, 'fake-call-1');
+  assert.deepEqual(teamAiUsage('cancelled'), [], 'cancelled BYOK team AI records no late usage');
 
   // Pages' declared prompt uses the same Host model port the Runtime supplies to enabled plugins.
   const pages = createPagesPlugin();
@@ -311,6 +336,11 @@ test('T5 BYOK uses the initiating account’s configured key and records usage o
       ], 'no use before the answer has a recipient, including the first inline send');
       assert.deepEqual(keys.map(name => register.uses(name).length), before.map(n => n + Number(!loseSeat)));
       if (!loseSeat) assert.equal(new Set(keys.map(name => register.uses(name)[0]!.call_id)).size, 1);
+      if (key !== pagesKey) {
+        const usageRows = teamAiUsage(loseSeat ? 'retry-denied' : 'retry-success');
+        assert.equal(usageRows.length, loseSeat ? 0 : 1);
+        if (!loseSeat) assert.equal(usageRows[0]?.outcome, 'succeeded');
+      }
     });
   }
   overflow = undefined;
@@ -326,6 +356,42 @@ test('T5 BYOK uses the initiating account’s configured key and records usage o
     assert.deepEqual(failed.map(row => row.detail.call_id).sort(), membership === 'retain' ? [0,1,2].map(i => `failure-${calls}-${i}`) : []);
     assert.ok(failed.every(row => row.outcome === 'failed'));
   }
+  for (const membership of ['retain', 'revoke'] as const) await t.test(`BYOK provider failure records attempt usage only when membership=${membership}`, async () => {
+    access = 'ok';
+    providerFailure = membership;
+    const requestId = `byok-failed-${membership}`;
+    const beforeUses = register.uses('system:team-ai/team-ai.reply').length;
+    try {
+      if (membership === 'retain') {
+        await assert.rejects(ask(requestId), error => error instanceof PrologueInferenceError && error.sdk_code === 'MODEL_HTTP_ERROR' && error.status === 503);
+      } else {
+        await assert.rejects(ask(requestId), { code: 'actions.forbidden' });
+      }
+      assert.equal(register.uses('system:team-ai/team-ai.reply').length, beforeUses);
+      assert.deepEqual(teamAiInference(requestId), []);
+      const failed = teamAiUsage(requestId);
+      assert.deepEqual(failed.map(row => row.detail.call_id).sort(), membership === 'retain' ? [0, 1, 2].map(i => `failure-${calls}-${i}`) : []);
+      assert.ok(failed.every(row => row.actor.actor_id === 'alice' && row.outcome === 'failed' && row.work.run_id === `fake-provider-run-${calls}`));
+    } finally { providerFailure = undefined; }
+  });
+  await t.test('BYOK provider failure closing connection during membership recheck writes no team usage', async () => {
+    access = 'ok';
+    providerFailure = 'retain';
+    const closing = new AbortController();
+    const requestId = 'byok-failed-closed';
+    const beforeUses = register.uses('system:team-ai/team-ai.reply').length;
+    onModelReturn = () => {
+      releaseAt = accessChecks + 1;
+      afterReplyCheck = () => closing.abort();
+    };
+    try {
+      await assert.rejects(ask(requestId, closing.signal), { name: 'AbortError' });
+      assert.ok(closing.signal.aborted);
+      assert.equal(register.uses('system:team-ai/team-ai.reply').length, beforeUses);
+      assert.deepEqual(teamAiInference(requestId), []);
+      assert.deepEqual(teamAiUsage(requestId), []);
+    } finally { providerFailure = undefined; onModelReturn = undefined; releaseAt = -1; }
+  });
   access = 'ok';
   providerFailure = undefined;
   register.reset('system:team-ai/team-ai.reply', allowedEditor('alice'));
@@ -344,7 +410,56 @@ test('T5 BYOK uses the initiating account’s configured key and records usage o
       observation.layer.flush();
       const results = observed(observation.layer, db => readRecords(db, { fact: 'agent.inference' }))?.value;
       assert.ok(!results?.some(row => row.work.run_id === requestId));
+      assert.deepEqual(teamAiUsage(requestId), []);
     } finally { authority.assertCurrent = current; releaseAt = -1; }
+  });
+  await t.test('BYOK records usage when local model changes during generation or before validateResult', async () => {
+    access = 'ok';
+    try {
+      const duringId = 'byok-config-during-model';
+      const beforeDuring = register.uses('system:team-ai/team-ai.reply').length;
+      onModelReturn = () => setActorModelEnabled(false);
+      await assert.rejects(ask(duringId), { code: 'actions.configuration_changed' });
+      onModelReturn = undefined;
+      assert.equal(register.uses('system:team-ai/team-ai.reply').length, beforeDuring);
+      assert.deepEqual(teamAiInference(duringId), []);
+      const duringUsage = teamAiUsage(duringId);
+      assert.equal(duringUsage.length, 1);
+      assert.equal(duringUsage[0]?.actor.actor_id, 'alice');
+      assert.equal(duringUsage[0]?.outcome, 'succeeded');
+      assert.equal(duringUsage[0]?.detail.call_id, `fake-call-${calls}`);
+
+      await setActorModelEnabled(true);
+      const validateId = 'byok-config-before-validate';
+      const beforeValidate = register.uses('system:team-ai/team-ai.reply').length;
+      const targetCheck = accessChecks + grantedChecks;
+      onAccessCheck = async count => { if (count === targetCheck) await setActorModelEnabled(false); };
+      await assert.rejects(ask(validateId), { code: 'actions.configuration_changed' });
+      onAccessCheck = undefined;
+      assert.equal(register.uses('system:team-ai/team-ai.reply').length, beforeValidate);
+      assert.deepEqual(teamAiInference(validateId), []);
+      const validateUsage = teamAiUsage(validateId);
+      assert.equal(validateUsage.length, 1);
+      assert.equal(validateUsage[0]?.actor.actor_id, 'alice');
+      assert.equal(validateUsage[0]?.outcome, 'succeeded');
+      assert.equal(validateUsage[0]?.detail.call_id, `fake-call-${calls}`);
+    } finally {
+      onModelReturn = undefined;
+      onAccessCheck = undefined;
+      await setActorModelEnabled(true);
+    }
+  });
+  await t.test('BYOK records usage when prompt accept throws without recording inference', async st => {
+    access = 'ok';
+    const requestId = 'byok-accept-failed';
+    st.mock.method(register, 'recordUse', () => { throw new Error('prompt use failed'); });
+    await assert.rejects(ask(requestId), { message: 'prompt use failed' });
+    assert.deepEqual(teamAiInference(requestId), []);
+    const usageRows = teamAiUsage(requestId);
+    assert.equal(usageRows.length, 1);
+    assert.equal(usageRows[0]?.actor.actor_id, 'alice');
+    assert.equal(usageRows[0]?.outcome, 'succeeded');
+    assert.equal(usageRows[0]?.detail.call_id, `fake-call-${calls}`);
   });
 });
 

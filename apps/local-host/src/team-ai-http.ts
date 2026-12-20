@@ -1,9 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PrologueInferenceError } from "@molis-ai/molis-work-service-agent-host";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { TEAM_AI_REPLY } from "./agent-definitions/system-prompts.js";
 import { configuredModelChoices } from "./configured-models.js";
-import { hostTextGeneration, textModelRequired, type HostTextReceipt } from "./host-complete-text.js";
+import { hostTextGeneration, isModelCallFailureCode, textModelRequired, type HostTextReceipt } from "./host-complete-text.js";
+import { hostLog } from "./host-log.js";
 import { hostTextOrigin, observeHostTextUsage } from "./host-text-observation.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { invokeManaged, managedTeamReceipt, memberModelHome, readTeamAiAccess, recordTeamInference, type TeamAiAuthority } from "./team-ai.js";
@@ -64,18 +66,47 @@ export async function runTeamAi(input: Record<string, unknown>, authority: TeamA
   const sent = preparePrompt(teamHome, { ...TEAM_AI_REPLY, data: prompt });
   const accept = sent.holdForRecipient();
   const receipts: HostTextReceipt[] = [];
-  const answer = await generate(sent.user, promptRequest(sent, { signal,
-    beforeDispatch: async () => { await check(); }, timeoutMs: "until-cancelled",
-    onReceipt: receipt => { receipts.push(receipt); } }));
+  let recorded = false;
+  let settled = false;
+  const recordTeamUsage = () => {
+    assertRecipient(authority, signal);
+    if (recorded || !receipts.length) return;
+    recorded = true;
+    try {
+      const observe = observeHostTextUsage(teamHome, hostTextOrigin({ actor_id: authority.lease.userId, project_id: null, call_id: requestId }), TEAM_AI_REPLY.prompt_id);
+      for (const receipt of receipts) observe?.(receipt);
+    } catch {
+      hostLog.warn("observation", "host_text_receipt_unrecorded");
+    }
+  };
+  let answer;
+  try {
+    answer = await generate(sent.user, promptRequest(sent, { signal,
+      beforeDispatch: async () => { await check(); }, timeoutMs: "until-cancelled",
+      onReceipt: receipt => { if (!settled) receipts.push(receipt); } }));
+  } catch (error) {
+    settled = true;
+    // A failed provider call or post-dispatch model config change still incurred billable usage.
+    // Recheck team membership and recipient authority before writing usage to the team Home (104-1a, C-09).
+    if (receipts.length && (error instanceof PrologueInferenceError || (error instanceof ActionError && (
+      isModelCallFailureCode(error.code) || error.code === "actions.configuration_changed"
+      || error.code === "actions.service_unavailable" || error.code === "actions.timeout"
+    )))) {
+      signal.throwIfAborted();
+      await check();
+      recordTeamUsage();
+    }
+    throw error;
+  } finally {
+    settled = true;
+  }
   await check();
-  assertRecipient(authority, signal);
+  recordTeamUsage();
   answer.validateResult();
   const actor = typeof identity.displayName === "string" && identity.displayName ? identity.displayName : authority.lease.userId;
   const label = readWorkbenchText("workbench.team-ai.initiator-label", undefined, textArgs({ actor }));
   // Team use waits until the member still has access to the answer.
   accept();
   recordTeamInference(teamHome, authority.lease.userId, label, requestId, track);
-  const observe = observeHostTextUsage(teamHome, hostTextOrigin({ actor_id: authority.lease.userId, project_id: null, call_id: requestId }), TEAM_AI_REPLY.prompt_id);
-  for (const receipt of receipts) observe?.(receipt);
   return {requestId, text:answer.value, actorUserId: authority.lease.userId, teamId: authority.teamId, label};
 }

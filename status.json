@@ -1,6 +1,6 @@
 {
   "revision": "1e3301461a059397d82914a20252613324d8333f",
-  "generatedAt": "2026-12-20T13:21:11Z",
+  "generatedAt": "2026-12-20T13:24:14Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -9978,6 +9978,10 @@
     {
       "number": 3557,
       "title": "fix(assistant): enforce C-03 sensitive path floor on assistant @ material reads"
+    },
+    {
+      "number": 3558,
+      "title": "fix(agent-host,workbench): clarify step-continuation batch approval copy & deduplicate concurrent cards"
     }
   ]
 }

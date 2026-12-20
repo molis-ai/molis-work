@@ -1,6 +1,6 @@
 {
   "revision": "262c9539d6c9fa80775059bc73e87022c735f10d",
-  "generatedAt": "2026-12-20T18:37:34Z",
+  "generatedAt": "2026-12-20T18:39:22Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10130,6 +10130,10 @@
     {
       "number": 3583,
       "title": "fix(agent-host): pin DNS in fetchModelList and enforce C-03 isCredentialPath"
+    },
+    {
+      "number": 3584,
+      "title": "fix(pages): toggle batch move menu closed and clean up mount listeners"
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
   "revision": "463bb43272ecf241feecc40f28a0e9d9223b90d3",
-  "generatedAt": "2026-12-20T08:24:57Z",
+  "generatedAt": "2026-12-20T08:28:43Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -9988,6 +9988,10 @@
     {
       "number": 3536,
       "title": "fix(agent-host,local-host): preserve /btw truncation state and project/plugin usage attribution"
+    },
+    {
+      "number": 3537,
+      "title": "test(local-host): align team-cloud-request credential_ref assertion with #3520"
     }
   ]
 }

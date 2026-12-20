@@ -76,6 +76,10 @@ export function replaceInboxStage(root: HTMLElement, html: string): void {
     else { const rule = nextMore.querySelector("[data-inbox-rule]"); if (rule) more.querySelector("[data-inbox-rule]")?.replaceWith(rule); }
   } else if (nextMore) root.querySelector(".inbox-compose-trigger")?.after(nextMore);
   else more?.remove();
+  // Only a full read covers all sources. Keep an unchanged status in place across repeated reads.
+  const partial = root.querySelector(".inbox-partial"), nextPartial = next.querySelector(".inbox-partial");
+  if (!nextPartial) partial?.remove();
+  else if (!partial) root.querySelector("[data-inbox-empty]")?.before(nextPartial);
   refreshRows(list, nextList);
   for (const detail of [...workspace.querySelectorAll("[data-inbox-detail]")]) detail.remove();
   for (const detail of [...nextWorkspace.querySelectorAll("[data-inbox-detail]")]) workspace.append(detail);

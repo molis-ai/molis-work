@@ -17,6 +17,9 @@ export const sensitive = (name: string) => isCredentialPath(name)
   || /\.(?:key|sqlite|sqlite3|db|log)$/i.test(name);
 /** The same for one entry of a scanned folder: a credential entry of several segments (`.config/gcloud`) shows only together with its folder. */
 export const sensitiveEntry = (folder: string, name: string) => sensitive(name) || (!isCredentialPath(folder) && isCredentialPath(join(folder, name)));
+/** The same for where a link leads: a harmless name does not make `.env` one. `root`, the folder the person chose or the Skill's own, is not judged. */
+export const sensitiveTarget = (root: string, target: string) => relative(root, target).split(sep).some(sensitive)
+  || (!isCredentialPath(root) && isCredentialPath(target));
 export const directory = (path: string) => { try { return statSync(path).isDirectory(); } catch { return false; } };
 export function confirmedDirectory(path: string, field: "home" | "config" | "project"): string {
   if (typeof path !== "string" || !isAbsolute(path) || /[\0\r\n]/.test(path) || !directory(path)) throw characterErrors.invalid("Expected an existing absolute directory", {

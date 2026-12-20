@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import type { PluginVcsClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { parsePorcelainStatus } from "./porcelain.js";
 import type { GitFileMode, WorkspaceGitQuery, WorkspaceGitResult } from "./types.js";
@@ -43,6 +42,10 @@ export function statusWithoutHelpers(vcs: PluginVcsClient, workspaceId: string, 
 }
 const statusText = (vcs: PluginVcsClient, workspaceId: string) => statusWithoutHelpers(vcs, workspaceId, ["--porcelain=v1", "-z", "--branch", "--untracked-files=all"]);
 interface Entry { mode: string; oid: string }
+/** The index records of exactly this path: once a folder took a file's place, Git also answers every file below it, which nobody asked for or checked. */
+export async function indexRecords(vcs: PluginVcsClient, workspaceId: string, name: string): Promise<string[]> {
+  return (await runGit(vcs, folder(workspaceId), ["ls-files", "--stage", "-z", "--", name])).split("\0").filter(record => record.slice(record.indexOf("\t") + 1) === name);
+}
 interface IndexEntry { raw: string; entry: Entry | null; conflicted: boolean }
 /** Paths per run: they go after `--`, and a command line has a length. */
 const PATHS_PER_RUN = 200;
@@ -169,15 +172,15 @@ export async function readDiffs(context: GitReadContext, id: string, side: "inde
     const status = parsePorcelainStatus({ stdout: porcelain });
     const byName = (changes: typeof status.staged) => new Map(changes.map(change => [change.path.join("/"), change]));
     const conflicted = byName(status.conflicted), changed = byName(worktree ? [...status.unstaged, ...status.untracked] : status.staged);
-    for (const file of files) await own(file, () => {
+    await eachFile(files, file => own(file, async () => {
       if (conflicted.has(file.name)) failure("conflict", "Diff path has unresolved conflicts", { key: "git.error.diff.conflicted" });
       const selected = changed.get(file.name);
       if (!selected) failure("missing", "Selected change no longer appears in Git status", { key: "git.error.diff.selection-gone" });
       if (!worktree && selected.orig_path) file.previous = selected.orig_path;
-      if (isCredentialPath(file.name) || (file.previous && isCredentialPath(file.previous.join("/")))) {
+      for (const path of file.previous ? [file.name, file.previous.join("/")] : [file.name]) if (await vcs.isCredentialFile({ directory: folder(id), path })) {
         failure("denied", "Credential file cannot be read", { key: "common.error.forbidden" });
       }
-    });
+    }));
     const names = files.filter(file => !file.failed).map(file => file.name);
     const [indexed, committed] = await Promise.all([
       indexEntries(vcs, id, names),

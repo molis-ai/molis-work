@@ -1,11 +1,10 @@
 import { createHash } from "node:crypto";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import type { PluginVcsClient, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { PluginFileChangesReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { parsePorcelainStatus } from "./porcelain.js";
-import { currentBranch, readDiffs, readRepository, type GitDiffRead, type GitReadFailure } from "./repository.js";
+import { currentBranch, indexRecords, readDiffs, readRepository, type GitDiffRead, type GitReadFailure } from "./repository.js";
 import { gitChanged, gitErrors, gitRefusal } from "./errors.js";
 import { gitText } from "./review-text.js";
 import type { GitIndexInput } from "./action-schema.js";
@@ -49,7 +48,7 @@ async function textEntry(vcs: PluginVcsClient, workspaceId: string, name: string
   if (fromHead) {
     if (await optionalGit(vcs, where, ["rev-parse", "--verify", "-q", "--end-of-options", "HEAD"], 1) === null) return { text: null, mode: null };
     raw = await runGit(vcs, where, ["ls-tree", "-z", "--end-of-options", "HEAD", "--", name]);
-  } else raw = await runGit(vcs, where, ["ls-files", "--stage", "-z", "--", name]);
+  } else raw = (await indexRecords(vcs, workspaceId, name)).join("\0");
   if (!raw) return { text: null, mode: null };
   const match = (fromHead ? /^(100644|100755) blob ([a-f0-9]+)\t/ : /^(100644|100755) ([a-f0-9]+) 0\t/).exec(raw);
   if (!match || raw.split("\0").filter(Boolean).length !== 1) throw gitRefusal("Index review requires a single regular file without conflicts", { key: "git.error.index.not-text" });
@@ -119,7 +118,7 @@ export async function inspectGitIndex(context: GitReadContext, workspaceId: stri
   const files: Array<{ path: string; text: string | null; mode: GitFileMode | null }> = [];
   for (const file of document.files) {
     const name = parseFilePath(file.path.split("/")).join("/");
-    if (isCredentialPath(name)) throw gitRefusal("Credential file cannot be read", { key: "common.error.forbidden" });
+    if (await vcs.isCredentialFile({ directory: folder(workspaceId), path: name })) throw gitRefusal("Credential file cannot be read", { key: "common.error.forbidden" });
     files.push({ path: name, ...await textEntry(vcs, workspaceId, name, false) });
   }
   const after = await readRepository(context, { kind: "status", workspace_id: workspaceId });

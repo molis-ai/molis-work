@@ -444,11 +444,12 @@
 
 ## 后续独立批次
 
-以下批次保留需求，本期不排入开发，也不计入第 90 批对账。见[暂缓事项](reference/deferred.md#later-industry-planning)。
+独立批次按各项前置安排，不计入本期第 90 批对账。[130-1 暂缓](reference/deferred.md#later-industry-planning)。131-1 单独排期，不等 130。
 
 | 批次 | 独立交付项 |
 | --- | --- |
 | [130](reference/batches/130.md) | [`130-1` · 行业规划技能、工具使用指引与现有插件协作](reference/batches/130.md#batch-130-item-1)（原 `70-10`，含增量评测与三语验收） |
+| [131](reference/batches/131.md) | [`131-1` · 外部会话页面改版与工作台内整理](reference/batches/131.md#batch-131-item-1)（[高保真已定](../../docs/design/external-sessions/README.md)，控制与交接留在 [115-6](reference/batches/115.md#batch-115-item-6)） |
 
 <a id="server-batch"></a>
 

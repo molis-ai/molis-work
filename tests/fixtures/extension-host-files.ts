@@ -42,6 +42,8 @@ export async function extensionHostFileFixture(t: TestContext) {
     ssh: join(project, "keys", "id_rsa"),
     netrc: join(project, "config", ".netrc"),
     env: join(project, "ca.pem", ".env.production"),
+    cargo: join(project, ".cargo", "credentials.toml"),
+    gitStore: join(project, "dotfiles", ".Config", "git", "credentials"),
     paddedKey: join(project, "keys", "signing.key "),
     paddedPem: join(project, "keys", "signing.pem "),
   };
@@ -51,6 +53,8 @@ export async function extensionHostFileFixture(t: TestContext) {
     cert: join(project, "tls", "cert.pem"),
     pemPublic: join(project, "tls", "server-pub.pem"),
     paddedTemplate: join(project, ".env.example "),
+    cargoConfig: join(project, ".cargo", "config.toml"),
+    gcloudNotes: join(project, ".config", "gcloud-notes.md"),
     note: join(project, "README.md"),
   };
   for (const path of [...Object.values(data), ...Object.values(denied), ...Object.values(allowed)]) {

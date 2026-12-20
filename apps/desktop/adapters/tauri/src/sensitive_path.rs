@@ -6,7 +6,8 @@
 use std::path::Path;
 
 /// Mirrors `CREDENTIAL_PATH_NAMES` in `packages/contracts/src/platform/credential-paths.ts`.
-pub(crate) const CREDENTIAL_PATH_NAMES: [&str; 17] = [
+/// An entry with `/` is a run of whole, adjacent segments.
+pub(crate) const CREDENTIAL_PATH_NAMES: [&str; 24] = [
     ".env",
     ".npmrc",
     ".netrc",
@@ -24,6 +25,13 @@ pub(crate) const CREDENTIAL_PATH_NAMES: [&str; 17] = [
     ".ssh",
     ".key",
     ".gnupg",
+    ".azure",
+    ".vault-token",
+    ".terraform.d",
+    ".config/gcloud",
+    ".config/git/credentials",
+    ".cargo/credentials",
+    ".cargo/credentials.toml",
 ];
 
 const ENV_TEMPLATE_SUFFIXES: [&str; 3] = [".example", ".sample", ".template"];
@@ -44,11 +52,16 @@ pub(crate) fn is_credential_path(path: &str) -> bool {
     if let Some(rest) = normalized.strip_prefix("./") {
         normalized = rest.to_string();
     }
-    normalized
+    let parts: Vec<String> = normalized
         .split('/')
         .filter(|part| !part.is_empty() && *part != ".")
-        .any(|raw_part| {
-            let part = raw_part.to_lowercase();
+        .map(str::to_lowercase)
+        .collect();
+    let joined = format!("/{}/", parts.join("/"));
+    CREDENTIAL_PATH_NAMES
+        .iter()
+        .any(|entry| entry.contains('/') && joined.contains(&format!("/{entry}/")))
+        || parts.iter().any(|part| {
             if part.starts_with(".env.") {
                 return !ENV_TEMPLATE_SUFFIXES
                     .iter()

@@ -164,7 +164,8 @@ export class ShelfAdmissions {
         });
       }
       const folderHash = shelfFolderDigest(digests);
-      const sensitive = input.sensitive === true || isCredentialPath(folderName) || entries.some((entry) => isCredentialPath(entry.relative));
+      const sensitive = input.sensitive === true || isCredentialPath(folderName) || entries.some((entry) =>
+        isCredentialPath(entry.relative) || isCredentialPath(`${folderName}/${entry.relative}`));
       const item: StoredItem = {
         item_id: itemId,
         group: "material",

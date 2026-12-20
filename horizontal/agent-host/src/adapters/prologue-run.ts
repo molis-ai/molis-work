@@ -48,6 +48,8 @@ import type { RunDeps, Session, ChildRole, ChildMaterials, ChildDispatches, Star
 import { roundCharacter, roundChecks, hostSystemTools, roundMaterials, roundSurface, roundBinding, roundFocus, systemTools, stageMaterials } from "./prologue-round-setup.js";
 import { watchChild } from "./prologue-round-children.js";
 import { watchRoundLifecycle, roundReminders, attachStartedRound, roundHandle } from "./prologue-round-lifecycle.js";
+import { RUN_MATERIAL_BYTES, addMaterialBytes } from "./prologue-frozen.js";
+import { markDispatchRefusal } from "../inference.js";
 
 /**
  * Starting one round on the Prologue runtime (W4-06 moved `startAgentRun` here from the Node composition, in stages):
@@ -295,6 +297,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
   let gatewayHookId: string | undefined;
   let extensions: PreparedRoundExtension | undefined;
   let surface: SurfaceAttachment | undefined;
+  let stagedTextResources: Array<{ ref: ExactRef<"resource">; as: "original" }> | undefined;
   let unsubMcp: (() => void) | undefined;
   const onAborted = () => { aborted = true; };
   const onRevocation = () => {
@@ -394,6 +397,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     // and is told once how the board is used.
     const onBoard = Boolean(plan) || childRoles.size > 0 || worksOnBoard([...input.character.tools, ...(actionTools?.names ?? [])]);
     const materials = await roundMaterials(deps, input, index, session, onBoard, plan);
+    stagedTextResources = materials.textResources;
     surface = await roundSurface(deps, input, index, session, surfaceControl);
     const readObservationText = surface.readObservationText;
     const pastTasks = new Map<string, { text: string; header: number; spans: PrologueStartInput["provenance"]["task_spans"] }>();
@@ -448,7 +452,19 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const binding = await roundBinding(deps, index, session, onBoard);
     // Read once and staged with the round's opening materials, so every model call of the round, a role retry included, reads the same bytes.
     const focus = binding ? await roundFocus(deps, input, session, binding, systemTools(input, toolOverrides, excludedHostTools)) : undefined;
-    if (focus) materials.textResources.splice(materials.boardAt, 0, ...await stageMaterials(runtime, [{ text: focus, label: "agent-board-focus" }]));
+    if (focus) {
+      const bytes = materials.textResources.reduce(
+        (total, item) => total + Math.max(runtime.resources.inspect(item.ref)?.byteLength ?? 0, RUN_MATERIAL_BYTES.minimumPerResource),
+        0,
+      );
+      try { addMaterialBytes(bytes, focus); }
+      catch (error) {
+        const code = (error as { code?: string })?.code;
+        if (error instanceof Error && (code === "agent.material_too_large" || code === "agent.material_batch_too_large")) throw markDispatchRefusal(error);
+        throw error;
+      }
+      materials.textResources.splice(materials.boardAt, 0, ...await stageMaterials(runtime, [{ text: focus, label: "agent-board-focus" }]));
+    }
     const roleParts = { hasTextReader: !!reader, rewinds: materials.rewinds, methods, childInstructions, childNeedsReader: childMaterials.size > 0, childRoles, surface, stepBoard: materials.stepBoard, onBoard, actionTools, toolOverrides, excludedHostTools };
     // Packing against the real conversation can displace additional documents. The retry for the same
     // frozen role walks the same largest-first order, so keep each previous resource and receipt once.
@@ -481,7 +497,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const credentialRef = await deps.credentials.modelRefFor(input.model.credential_ref);
     // A reminder an earlier round never got the answer to may wait in the session's queue: it is not carried into this round. Taken
     // out under the start's own check, before its intent is recorded, so a failure here leaves no attempt behind.
-    if (input.queued) { await surfaceControl.beforeEffect(); await withoutQueuedReminders(index, session); }
+    if (input.queued || Object.values(index.supplements ?? {}).some(item => item.reminder)) {
+      await surfaceControl.beforeEffect();
+      await withoutQueuedReminders(index, session);
+    }
     const { attemptIndex, abandon, recordMaterials } = await recordAttempt(deps, input, { ...input.provenance, task: input.task, ...(root ? { root_ref: root.ref } : {}),
       ...(input.model_selection ? { model_selection: structuredClone(input.model_selection) } : {}),
       frozen_model: structuredClone(input.model),
@@ -621,6 +640,9 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     if (!accepted || lifecycleDisposed) unsubMcp?.();
     const lifecycleOwnsCleanup = lifecycleDisposed || (lifecycle !== undefined && (cancelFailed || lifecycle.isSettled()));
     if (!lifecycleOwnsCleanup) {
+      if (!accepted && !deps.effects.accepted() && stagedTextResources?.length) {
+        await deps.effects.detach(() => Promise.allSettled(stagedTextResources!.map(item => runtime.resources.revoke(item.ref))));
+      }
       if (actionReviews && state.actionReviews.get(input.session_id) === actionReviews) state.actionReviews.delete(input.session_id);
       if (!accepted && gatewayHookId) {
         runtime.hooks.unregister(gatewayHookId);

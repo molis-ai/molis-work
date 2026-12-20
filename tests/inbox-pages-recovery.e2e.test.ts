@@ -8,7 +8,7 @@ import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { recordingTextModel, wireSystem, wireText } from "./fixtures/recording-text-model.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { observePageRefresh, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { seedBoard } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -176,6 +176,43 @@ test("Inbox opens the directory's attention entry in the page and keeps its deta
   await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
   await inbox.waitFor("document.querySelector('[data-inbox-detail]:not([hidden])')?.checkVisibility()");
   assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-detail]:not([hidden])').dataset.inboxDetail"), key);
+});
+
+test("Inbox follows partial source reads through recovery without losing the open entry or draft", async t => {
+  const { b, inbox, open, later } = await prepareInbox(t);
+  // Keep the real stage read and its entries. Only the availability of another source changes.
+  b.observePageClient(builtinPluginUuid("inbox"), `${observePageRefresh}
+    const read = host.view.readData;
+    host.view.readData = async query => {
+      const page = await read(query);
+      return window.sourceDown ? { ...page, data: { ...page.data, partial: true } } : page;
+    };`);
+  const refresh = (down: boolean) => inbox.evaluate(`window.sourceDown = ${down}; window.notifyPageRefresh()`);
+  const notices = () => inbox.evaluate(`[...document.querySelectorAll('[data-inbox-list] [role=status]')].map(el => el.textContent)`);
+  const current = () => inbox.evaluate("document.querySelector('[data-inbox-detail]:not([hidden])')?.dataset.inboxDetail");
+  await open("zh", 1024);
+  const key = await current();
+  assert.ok(key);
+  assert.deepEqual(await notices(), []);
+  await inbox.click('[data-inbox-compose-mode="compose"]');
+  await inbox.waitFor(field);
+  await inbox.evaluate(`${field}.focus(); ${field}.select()`, undefined, "person");
+  const draft = "保留原文，补上统计口径";
+  await b.command("Input.insertText", { text: draft }, b.sessionId);
+  assert.equal(await inbox.evaluate(field + ".value"), draft);
+  await refresh(true);
+  assert.deepEqual(await notices(), [zh("inbox.ui.partial-load")]);
+  assert.equal(await current(), key);
+  assert.equal(await inbox.evaluate(field + ".value"), draft);
+  assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-compose] input[name=entry_key]:checked')?.value"), key);
+  await later();
+  await inbox.click("[data-inbox-collapse]");
+  await inbox.waitFor("document.querySelector('[data-inbox-list]')?.checkVisibility()");
+  await refresh(true);
+  assert.deepEqual(await notices(), [zh("inbox.ui.partial-load")]);
+  assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-list] [role=status]').checkVisibility()"), true);
+  await refresh(false);
+  assert.deepEqual(await notices(), []);
 });
 
 test("Inbox restores an unedited preset in the current language and retries the same Pages request", { timeout: 140_000 }, async t => {

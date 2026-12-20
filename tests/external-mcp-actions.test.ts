@@ -6,9 +6,11 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionError, PERSONAL_SPACE_PROJECT_ID, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID, bindActionClient, presentActionResult, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { actionCardView, draftActionCard, runActionCard, type ActionCard, type ActionCardPorts } from "@molis-ai/molis-work-plugin-sdk";
+import { assistantCardHtml, readText, runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { pluginInteraction } from "../apps/local-host/dist/plugin-interaction.js";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { prologueActionGateway } from "@molis-ai/molis-work-service-agent-host/testing";
 import { WORKFLOWS_ACTION_PERMISSIONS, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
@@ -437,26 +439,95 @@ test("Decision 74 / 97 / KV-Cache: MCP action.description stays stable English w
   const user: ActionCallContext = { actor_id: "web-user", project_id: place.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [EXTERNAL_MCP_PERMISSION] };
   const client = host.actionClient(place, false);
 
-  // External MCP tool registered under zh/en/ja keeps identical stable English action.description and localized dictionary result_view.summary.
-  const summaries: Record<string, string | undefined> = {};
-  const descriptions: Record<string, string> = {};
+  // Register the external MCP tool ONCE outside any locale scope, then re-sync under zh/en/ja on the same directory:
+  // action.description stays stable English, result_view carries locale-independent summary_text, and presentation renders
+  // in the viewer's current locale without re-registering or freezing the startup locale.
+  const shared = createExternalMcpDirectory({ localHost: host, homeDirectory: home });
+  t.after(() => shared.close());
+  await host.withProject(place, runtime => shared.sync(runtime, "prologue", library, owner));
+  const initialView = (await client.discover(user)).find(row => row.provider.kind === "mcp" && row.action.title === "ping")!;
+  const expectedModelDesc = mcpModelToolDescription("Notes", "Ping the server");
+  assert.equal(initialView.action.description, expectedModelDesc);
+  assert.ok(expectedModelDesc.startsWith("External tool from Notes."));
+  assert.deepEqual(initialView.action.result_view, {
+    summary: "Completed",
+    summary_text: { owner: "workbench", key: "common.presentation.done" },
+    text_pointer: "/text",
+  });
+
+  // Re-syncing under different locales preserves the identical registration and presentation resolves per viewer locale.
   for (const locale of ["zh", "en", "ja"] as const) {
     await runWithLocale(locale, async () => {
-      const fresh = createExternalMcpDirectory({ localHost: host, homeDirectory: home });
-      try {
-        await host.withProject(place, runtime => fresh.sync(runtime, "prologue", library, owner));
-        const view = (await client.discover(user)).find(row => row.provider.kind === "mcp" && row.action.title === "ping")!;
-        descriptions[locale] = view.action.description;
-        summaries[locale] = view.action.result_view?.summary;
-      } finally { fresh.close(); }
+      await host.withProject(place, runtime => shared.sync(runtime, "prologue", library, owner));
+      const view = (await client.discover(user)).find(row => row.provider.kind === "mcp" && row.action.title === "ping")!;
+      assert.equal(view.action.description, expectedModelDesc);
+      assert.deepEqual(view.action.result_view, initialView.action.result_view);
     });
   }
-  const expectedModelDesc = mcpModelToolDescription("Notes", "Ping the server");
-  assert.deepEqual([descriptions.zh, descriptions.en, descriptions.ja], [expectedModelDesc, expectedModelDesc, expectedModelDesc]);
-  assert.ok(expectedModelDesc.startsWith("External tool from Notes."));
-  assert.equal(summaries.en, "Completed");
-  assert.equal(summaries.zh, "已完成");
-  assert.equal(summaries.ja, "完了");
+
+  // Executing the registered MCP tool via an action card preserves summary_text on both outcome and presentation,
+  // so Assistant/Coding cards render in zh/en/ja regardless of the locale active at registration time.
+  const presentation = presentActionResult(initialView.action.result_view, { text: "pong", truncated: false }, place.project_id);
+  assert.deepEqual(presentation, {
+    summary: "Completed",
+    summary_text: { owner: "workbench", key: "common.presentation.done" },
+    text: "pong",
+  });
+  const storedCards = new Map<string, ActionCard>();
+  const cardPorts: ActionCardPorts = {
+    store: {
+      update: (card, expected, patch) => {
+        const held = storedCards.get(card.card_id) ?? card;
+        if (held.revision !== expected) throw new Error("conflict");
+        const next = { ...held, ...patch, revision: held.revision + 1 };
+        storedCards.set(card.card_id, next);
+        return next;
+      },
+    },
+    authority: async () => ({
+      discover: async () => [initialView],
+      discoverOne: async () => initialView,
+      check: () => ({}),
+      invoke: async () => ({ text: "pong", truncated: false }),
+    }),
+    readSubject: async () => null,
+    now: () => new Date("2026-12-18T00:00:00Z"),
+    timeZone: "UTC",
+    refuse: (_reason, message) => new Error(message),
+  };
+  const drafted = await draftActionCard(
+    "card-mcp-1",
+    {
+      title: "ping",
+      summary: "Run ping",
+      reference: { capability_id: initialView.capability_id, provider_id: initialView.provider.provider_id },
+      input: {},
+      editable: [],
+    },
+    [initialView],
+    { ...cardPorts, check: () => ({}) },
+  );
+  storedCards.set(drafted.card_id, drafted);
+  const completedCard = await runActionCard(drafted, { revision: 1, values: {} }, { ...cardPorts, projectId: place.project_id });
+  assert.deepEqual(completedCard.outcome, { owner: "workbench", key: "common.presentation.done" });
+  assert.deepEqual(completedCard.presentation, presentation);
+
+  const cardForView = { ...actionCardView(completedCard), run_id: null };
+  for (const [locale, expectedWord] of [["zh", "已完成"], ["en", "Completed"], ["ja", "完了"]] as const) {
+    const html = runWithLocale(locale, () => assistantCardHtml(cardForView, readText));
+    assert.ok(html.includes(expectedWord), `assistantCardHtml (${locale}) should show "${expectedWord}"`);
+    const interactionView = await runWithLocale(locale, () => pluginInteraction.card(cardForView));
+    assert.equal(interactionView.result?.title, expectedWord, `pluginInteraction.card (${locale}) result title`);
+    assert.equal(interactionView.result?.body, "pong");
+  }
+  await assert.rejects(
+    pluginInteraction.card({
+      ...cardForView,
+      presentation: { summary: "Completed", summary_text: { owner: "workbench", key: "workbench.settings.title" } as never },
+    }),
+    { code: "host.plugin_interaction_invalid" },
+    "pluginInteraction.card must reject forged presentation.summary_text keys",
+  );
 
   // Connector MCP tool keeps stable English action.description; resources.read uses English description & resolved permissions + beforeEffect.
   const connectionId = "11111111-1111-4111-8111-111111111111";

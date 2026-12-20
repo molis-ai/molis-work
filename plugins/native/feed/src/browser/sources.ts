@@ -268,9 +268,10 @@ export function feedSources(page: FeedPage) {
   page.listen("submit", event => {
     const form = event.target instanceof HTMLFormElement ? event.target : null; if (!form?.matches("[data-feed-add-account],[data-feed-add-form]")) return;
     event.preventDefault(); const button = form.querySelector<HTMLButtonElement>('button[type="submit"],[data-feed-source-register]') || q<HTMLButtonElement>(REGISTER);
-    if (!button) return;
+    if (!button || button.disabled || form.closest("[data-feed-sources-dialog]")?.hasAttribute("aria-busy")) return;
+    // Validate synchronously before beginSourceOperation marks the form inert, or Chromium suppresses the native bubble and focus.
+    if (!form.reportValidity()) return;
     void run(button, async () => {
-      if (!form.reportValidity()) return;
       const check = page.guard();
       const option = form.querySelector<HTMLSelectElement>("[data-feed-account-service]")?.selectedOptions[0];
       const account = form.dataset.feedAddAccount || option?.dataset.serviceId, kind = button.dataset.feedSourceRegister || "";
@@ -301,12 +302,16 @@ export function feedSources(page: FeedPage) {
    * 「保存来源设置」: the details and the pull schedule are two calls, so only a part that changed is sent, the details first. A part
    * that did not save says which one it is, and what is still changed stays on the page to try again (DESIGN「Copy」).
    */
+  const validateSettings = (button: HTMLButtonElement): boolean => {
+    const area = button.closest<HTMLElement>("[data-source-settings]");
+    if (!area || !settingsEdits(area).details) return true;
+    return !all<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(DETAIL_FIELDS, area).some(control => !control.reportValidity());
+  };
   const saveSettings = async (button: HTMLButtonElement) => {
     const area = button.closest<HTMLElement>("[data-source-settings]"), id = button.dataset.sourceId!;
     if (!area) return;
     const edits = settingsEdits(area);
     if (edits.details) {
-      if (all<HTMLInputElement>("input" + DETAIL_FIELDS, area).some(input => !input.reportValidity())) return;
       const read = (name: string) => field(area, '[data-source-config-field="' + name + '"]');
       const name = q<HTMLInputElement>('[data-source-config-field="name"]', area);
       try {
@@ -344,7 +349,13 @@ export function feedSources(page: FeedPage) {
     const runPager = target.closest<HTMLButtonElement>("[data-feed-run-page]");
     if (runPager) { await run(runPager, () => moreRuns(runPager)); return true; }
     const configSave = target.closest<HTMLButtonElement>("[data-source-config-save]");
-    if (configSave) { await run(configSave, () => saveSettings(configSave)); return true; }
+    if (configSave) {
+      if (configSave.disabled || configSave.closest("[data-feed-sources-dialog]")?.hasAttribute("aria-busy")) return true;
+      // Validate synchronously before beginSourceOperation locks the settings panel inert.
+      if (!validateSettings(configSave)) return true;
+      await run(configSave, () => saveSettings(configSave));
+      return true;
+    }
     const runtime = target.closest<HTMLButtonElement>("[data-source-runtime-action],[data-feed-source-sync]");
     if (runtime) {
       await run(runtime, async () => {

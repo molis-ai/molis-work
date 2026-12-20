@@ -6,8 +6,10 @@ import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { hostJudgment, hostTextGeneration } from "@molis-ai/molis-work-app-local-host";
+import { setLiveObservation } from "../apps/local-host/dist/observation-live.js";
 import { JUDGMENT_ANSWER, type PrologueTextInput, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
+import { observationHome } from "./fixtures/observation-home.js";
 
 const ENV = { MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: "https://model.example", MOLIS_WORK_TEXT_MODEL: "judge" };
 const QUESTIONS = {
@@ -85,4 +87,80 @@ test("C-09: the caller's cancel and refusal end the judgment with no answer; wit
   const homeDirectory = await realpath(await mkdtemp(join(tmpdir(), "host-judgment-none-")));
   t.after(() => rm(homeDirectory, { recursive: true, force: true }));
   await assert.rejects(hostJudgment(homeDirectory, () => undefined)({ questions: QUESTIONS, material: MATERIAL }), { code: "actions.model_required" });
+});
+
+test("63-1: hostJudgment records agent.usage once whether or not the caller supplies a custom onReceipt callback", async t => {
+  const home = observationHome(t);
+  const unmount = setLiveObservation(home.home, { layer: home.layer, sink: (name: Parameters<typeof home.layer.sink>[0]) => home.layer.sink(name) } as never);
+  t.after(unmount);
+
+  const knownUsage = {
+    input: { source: "reported" as const, tokens: 18 },
+    output: { source: "reported" as const, tokens: 6 },
+    cacheRead: { source: "unknown" as const, tokens: undefined },
+    cacheWrite: { source: "unknown" as const, tokens: undefined },
+    cost: { source: "unknown" as const, amount: undefined, currency: undefined },
+  };
+  let callIndex = 0;
+  const judge = hostJudgment(home.home, () => hostTextGeneration({
+    homeDirectory: home.home,
+    env: ENV,
+    resolveInference: async () => ({
+      async completeTextResult(input: PrologueTextInput) {
+        callIndex += 1;
+        await input.beforeDispatch?.();
+        const run_ref = { kind: "run" as const, id: `judgment-obs-${callIndex}`, revision: 1 };
+        const execution = {
+          run_ref,
+          state: "completed" as const,
+          configuredModel: input.model,
+          reportedModels: [input.model],
+          usage: [knownUsage],
+          attempts: [{
+            run_ref,
+            callId: `call-judge-${callIndex}`,
+            sequence: 1,
+            kind: "first" as const,
+            protocol: input.protocol,
+            model: input.model,
+            outcome: "completed" as const,
+            target: "primary" as const,
+            usage: knownUsage,
+          }],
+        };
+        input.onReceipt?.(execution);
+        return { ...execution, value: '{"keep":"yes","urgency":"1"}', structured: { keep: "yes", urgency: "1" } };
+      },
+      completeText: async () => assert.fail("unexpected"),
+      generateImages: async () => assert.fail("unexpected"),
+      evaluateTypeSafe: async () => assert.fail("unexpected"),
+      probeModel: async () => assert.fail("unexpected"),
+    }) as never,
+  }));
+
+  // 1. Caller supplies a custom onReceipt: both caller onReceipt AND observation recording must fire (no autoObserve bypass).
+  const callerReceipts: string[] = [];
+  const withCallback = await judge({
+    questions: QUESTIONS,
+    material: MATERIAL,
+    onReceipt: receipt => { callerReceipts.push(receipt.run_ref.id); },
+  });
+  assert.deepEqual(withCallback, { answers: { keep: "yes", urgency: "1" } });
+  assert.deepEqual(callerReceipts, ["judgment-obs-1"]);
+
+  const afterFirst = await home.records({ fact: "agent.usage", all_projects: true });
+  assert.equal(afterFirst.length, 1, "caller onReceipt must not silence hostJudgment observation");
+  assert.equal(afterFirst[0]!.work.run_id, "judgment-obs-1");
+  assert.equal(afterFirst[0]!.detail?.prompt_id, JUDGMENT_ANSWER.prompt_id);
+
+  // 2. Caller omits onReceipt: observation records once (must not double-count with hostTextGeneration autoObserve).
+  const withoutCallback = await judge({ questions: QUESTIONS, material: MATERIAL });
+  assert.deepEqual(withoutCallback, { answers: { keep: "yes", urgency: "1" } });
+
+  const afterSecond = await home.records({ fact: "agent.usage", all_projects: true });
+  assert.equal(afterSecond.length, 2, "omitting onReceipt must record once without double-counting");
+  assert.deepEqual(afterSecond.map(row => row.work.run_id).sort(), ["judgment-obs-1", "judgment-obs-2"]);
+
+  const { totals } = await home.summary({ all_projects: true, group_by: "model" });
+  assert.equal(totals.model.requests, 2);
 });

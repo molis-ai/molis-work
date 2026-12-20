@@ -9,6 +9,7 @@ import { writerDirectories } from "../writers.js";
 import { renderArtifacts } from "./artifacts.js";
 import { noteChangeTally } from "./change-tally.js";
 import { refreshState, rememberConfiguration } from "./configuration.js";
+import { sessionSending } from "./composer-state.js";
 import { controls } from "./controls.js";
 import { returnFromChange } from "./goals.js";
 import { showReviews } from "./helpers.js";
@@ -77,7 +78,7 @@ function mountWriterDirectories(page: Page) {
 /** Starts a round that carries out a revision of the session's plan. */
 async function executePlan(page: Page, revision: number, versionUuid: string) {
   const { readText, refs, s } = page;
-  if (s.sending || s.recovery || s.checkpointBusy || !s.current) throw new Error(readText("coding.error.busy"));
+  if (!s.current || sessionSending(page, s.current) || s.recovery || s.checkpointBusy) throw new Error(readText("coding.error.busy"));
   const id = s.current, [provider_id, model_id] = JSON.parse(refs.composerModels.value() || "[]") as [string, string];
   const intent = s.intent === "parallel" ? "parallel" : "execute";
   const request = {
@@ -88,7 +89,7 @@ async function executePlan(page: Page, revision: number, versionUuid: string) {
     character_skill_ids: s.characterSkills.get(id), action_tools: structuredClone(s.actionSelections.get(id) || []), mcp_tools: structuredClone(s.mcpSelections.get(id) || []),
     mcp_sources: structuredClone(s.mcpSourceSelections.get(id) || []),
   };
-  s.sending = true;
+  (s.sendingSessions ??= new Set()).add(id);
   controls(page);
   try {
     await refs.draft.flush();
@@ -96,7 +97,7 @@ async function executePlan(page: Page, revision: number, versionUuid: string) {
     await refreshState(page);
     if (id === s.current) await readCurrent(page);
   } finally {
-    s.sending = false;
+    s.sendingSessions?.delete(id);
     controls(page);
   }
 }

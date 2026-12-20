@@ -16,7 +16,7 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
     const mac = isMacPlatform();
     const mod = mac ? (key.metaKey && !key.ctrlKey) : (key.ctrlKey !== key.metaKey);
     const inTerminal = key.target instanceof Element && Boolean(key.target.closest(".xterm"));
-    if (!inTerminal && !document.querySelector("dialog[open],:popover-open") && mod && !key.shiftKey && !key.altKey && key.key === ".") {
+    if (!inTerminal && !document.querySelector("dialog[open],:popover-open:not(.mw-transfer-stage)") && mod && !key.shiftKey && !key.altKey && key.key === ".") {
       returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       key.preventDefault(); send({ type: "context-key" });
     }

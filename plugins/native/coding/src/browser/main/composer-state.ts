@@ -31,6 +31,10 @@ export function unread(page: Page): boolean {
   return page.s.creating || !page.refs.draft.owns(page.s.current);
 }
 
+export function sessionSending(page: Page, id = page.s.current): boolean {
+  return page.s.sending || Boolean(id && page.s.sendingSessions?.has(id));
+}
+
 export function shut(page: Page): boolean {
-  return page.s.sending || unread(page);
+  return sessionSending(page) || unread(page);
 }

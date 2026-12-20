@@ -1,6 +1,20 @@
+/**
+ * Shared platform presentation keys an action result view may name for its summary (Decision 97):
+ * resolved in the viewer's language when the result is shown, instead of freezing registration locale.
+ */
+export const ACTION_RESULT_SUMMARY_KEYS = ["common.presentation.done"] as const;
+export type ActionResultSummaryKey = (typeof ACTION_RESULT_SUMMARY_KEYS)[number];
+export interface ActionResultSummaryRef {
+  readonly owner: "workbench";
+  readonly key: ActionResultSummaryKey;
+}
+const RESULT_SUMMARY_KEYS: ReadonlySet<string> = new Set(ACTION_RESULT_SUMMARY_KEYS);
+
 /** Provider-owned presentation of a successful return, separate from the business output contract. */
 export interface ActionResultView {
   readonly summary: string;
+  /** Optional shared platform presentation key resolved in the viewer's current locale at display time. */
+  readonly summary_text?: ActionResultSummaryRef;
   /** JSON Pointers into the original output. Only scalar values become visible text. */
   readonly title_pointer?: string;
   readonly text_pointer?: string;
@@ -30,6 +44,7 @@ export interface ActionResultView {
 /** The provider-selected snapshot saved with the original execution, never regenerated from a newer provider. */
 export interface ActionResultPresentation {
   readonly summary: string;
+  readonly summary_text?: ActionResultSummaryRef;
   readonly title?: string;
   readonly text?: string;
   /** Only `true` at `truncated_pointer` sets it. */
@@ -45,6 +60,13 @@ const pointer = (value: unknown): value is string => typeof value === "string" &
 const internal = (value: string): boolean => /^\/(?!\/)/u.test(value) && !/[\\\u0000-\u0020\u007f]/u.test(value);
 const TOKEN = /\{([^{}]+)\}/gu;
 
+/** Accepts only an exact platform-owned shared summary key from `ACTION_RESULT_SUMMARY_KEYS`. */
+export function validActionResultSummaryRef(value: unknown): value is ActionResultSummaryRef {
+  if (!object(value)) return false;
+  const keys = Object.keys(value);
+  return keys.length === 2 && value.owner === "workbench" && typeof value.key === "string" && RESULT_SUMMARY_KEYS.has(value.key);
+}
+
 function validTemplate(value: unknown, allowProject: boolean): boolean {
   if (!nonemptyText(value) || !internal(value)) return false;
   return [...value.matchAll(TOKEN)].every(([, token]) => (allowProject && token === "project_id") || pointer(token))
@@ -53,6 +75,7 @@ function validTemplate(value: unknown, allowProject: boolean): boolean {
 
 export function validActionResultView(value: unknown): value is ActionResultView {
   if (!object(value) || !nonemptyText(value.summary)
+    || (value.summary_text !== undefined && !validActionResultSummaryRef(value.summary_text))
     || (value.title_pointer !== undefined && !pointer(value.title_pointer))
     || (value.text_pointer !== undefined && !pointer(value.text_pointer))
     || (value.truncated_pointer !== undefined && !pointer(value.truncated_pointer))
@@ -96,7 +119,8 @@ export function presentActionResult(view: ActionResultView | undefined, result: 
   const title = view.title_pointer === undefined ? undefined : scalarAt(result, view.title_pointer);
   const text = view.text_pointer === undefined ? undefined : scalarAt(result, view.text_pointer);
   const link = view.link && presentLink(view.link, result, projectId);
-  return { summary: view.summary, ...(title ? { title } : {}),
+  return { summary: view.summary, ...(validActionResultSummaryRef(view.summary_text) ? { summary_text: view.summary_text } : {}),
+    ...(title ? { title } : {}),
     ...(text ? { text } : {}), ...(view.truncated_pointer !== undefined && valueAt(result, view.truncated_pointer) === true ? { truncated: true as const } : {}),
     ...(link ? { link } : {}),
     ...pendingConnection(view, result) };

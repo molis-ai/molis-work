@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Command as CommandItem } from "../commands.js";
 import { stopRound } from "./composer-mount.js";
-import { roundActive, shut } from "./composer-state.js";
+import { roundActive, sessionSending, shut } from "./composer-state.js";
 import { chooseIntent } from "./configuration.js";
 import { counts, openMaterials } from "./controls.js";
 import { openMcp } from "./click-round.js";
@@ -78,7 +78,7 @@ function builtInCommands(page: Page, init: CommandItem): CommandItem[] {
     { slash: "model", label: readText("coding.palette.model"), hint: readText("coding.palette.model-hint"), keywords: ["model"], enabled: open, run: () => openRoundSettings(page, "model") },
     { slash: "workspace", label: readText("coding.workspace.title"), hint: readText("coding.palette.workspace-hint"), keywords: ["目录", "folder"], enabled: open, run: () => q<HTMLDialogElement>("[data-coding-workspace-dialog]").showModal() },
     { slash: "new", label: readText("coding.palette.new"), keys: "Mod+Alt+N", keywords: ["new", "会话"], run: () => q("[data-coding-new]").click() },
-    { slash: "stop", label: readText("coding.run.stop-title"), hint: readText("coding.palette.stop-hint"), keywords: ["stop", "停止"], enabled: roundActive(page) && !s.sending, run: () => stopRound(page) },
+    { slash: "stop", label: readText("coding.run.stop-title"), hint: readText("coding.palette.stop-hint"), keywords: ["stop", "停止"], enabled: roundActive(page) && !sessionSending(page), run: () => stopRound(page) },
     { slash: "results", label: readText("coding.results.title"), keys: "Mod+Alt+R", keywords: ["review", "审查", "结果"], run: () => q("[data-coding-results-open]").click() },
     { slash: "palette", label: readText("coding.palette.label"), keys: "Mod+Shift+P", keywords: ["command", "命令"], run: () => commandsUi.openPalette() },
   ];

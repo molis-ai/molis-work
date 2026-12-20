@@ -613,6 +613,165 @@ test("P1-59: 只读团队文档收到外部刷新后保持锁定与只读状态�
   }
 });
 
+test("Pages 卸载时断开 ResizeObserver 并停止捕获 document scroll 回调", async () => {
+  const documents = [
+    { id: "A", title: "A", body: "A stored", goal_id: "", fixed_ordinal: 0, version: 1, updated_at: "2026-12-20T00:00:00Z" },
+    { id: "B", title: "B", body: "B stored", goal_id: "", fixed_ordinal: 0, version: 1, updated_at: "2026-12-20T00:00:00Z" },
+  ];
+  const workbench = element();
+  const rows = element();
+  const listNote = element();
+  const selectionBar = element();
+  let barTop = 100;
+  Object.assign(selectionBar, {
+    getBoundingClientRect: () => ({ left: 0, right: 200, top: barTop, bottom: barTop + 40, width: 200, height: 40 }),
+  });
+  const focusEvents: unknown[] = [];
+  Object.assign(workbench, {
+    dispatchEvent(event: Event) {
+      if (event.type === "molis:surface-focus") focusEvents.push((event as CustomEvent).detail);
+      return true;
+    },
+  });
+  const parts = new Map<string, FakeNode>([
+    ["[data-pages=directory]", element()],
+    ["[data-pages-rows]", rows],
+    ["[data-pages-list-note]", listNote],
+    ["[data-pages-selection]", selectionBar],
+    ["[data-pages-empty]", element()],
+    ["[data-pages-search-empty]", element()],
+    ["[data-pages-search]", element()],
+    ["[data-pages-stage-workspace]", element()],
+    ["[data-pages-editor-title]", element()],
+    ["[data-pages-editor-status]", element()],
+    ["[data-pages-title]", element()],
+    ["[data-pages-goal]", element()],
+    ["[data-pages-star-editor]", element()],
+    ["[data-pages-editor]", element()],
+    ["[data-pages-note]", element()],
+    ["[data-pages-confirm]", element()],
+    ["[data-pages-name]", element()],
+    ["[data-pages-template-dialog]", element()],
+    ["[data-pages-more-menu]", element()],
+    ["[data-pages-more]", element()],
+    ["[data-pages-create-menu]", element()],
+    ["[data-pages-create-more]", element()],
+    ["[data-pages-move-menu]", element()],
+  ]);
+  workbench.querySelector = ((selector: string) => {
+    const found = parts.get(selector);
+    if (found) return found;
+    const created = element();
+    parts.set(selector, created);
+    return created;
+  }) as unknown as FakeNode["querySelector"];
+  workbench.querySelectorAll = (() => []) as FakeNode["querySelectorAll"];
+
+  const docEvents = new EventTarget();
+  const scrollRegistrations: Array<{ capture?: boolean; signal?: AbortSignal }> = [];
+  const documentStub = {
+    querySelector: (selector: string) => selector === "[data-pages=workbench]" ? workbench : null,
+    createElement: () => element(),
+    addEventListener(type: string, fn: EventListenerOrEventListenerObject, opts?: AddEventListenerOptions | boolean) {
+      if (type === "scroll" && opts && typeof opts === "object") scrollRegistrations.push(opts);
+      docEvents.addEventListener(type, fn, opts);
+    },
+    dispatchEvent: (event: Event) => docEvents.dispatchEvent(event),
+    activeElement: null,
+    body: { dataset: { routePrefix: "" } },
+  };
+  const observed: unknown[] = [];
+  const resizeCallbacks: Array<() => void> = [];
+  let disconnectCount = 0;
+  class FakeResizeObserver {
+    constructor(cb: () => void) { resizeCallbacks.push(cb); }
+    observe(target: unknown) { observed.push(target); }
+    disconnect() { disconnectCount += 1; }
+  }
+  const controller = new AbortController();
+  const owned: Array<() => void> = [];
+  const dispose = () => {
+    controller.abort();
+    for (const cleanup of owned.splice(0)) cleanup();
+  };
+
+  const previousFetch = globalThis.fetch;
+  const previousDocument = globalThis.document;
+  const previousWindow = globalThis.window;
+  const previousResizeObserver = globalThis.ResizeObserver;
+  Object.assign(globalThis, {
+    document: documentStub,
+    ResizeObserver: FakeResizeObserver,
+    window: {
+      innerHeight: 900,
+      addEventListener: EventTarget.prototype.addEventListener.bind(new EventTarget()),
+      editor: {
+        bindComments: () => async () => {},
+        mountPagesLanding: () => ({ report() {} }),
+        emptyDoc: () => "empty",
+        canShow: () => true,
+        mount: () => ({ id: "editor", view: { setProps() {} } }),
+        endPagesTransients() {},
+        setDoc() {},
+        getDoc: () => "",
+        editedBlocks: () => [],
+      },
+    },
+  });
+  globalThis.fetch = (async (url: string) => {
+    const parsed = new URL(url, "http://pages.test");
+    if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages") {
+      return json({ items: documents, next_cursor: null });
+    }
+    if (parsed.pathname.endsWith("/pages/folders")) return json({ items: [], next_cursor: null });
+    if (parsed.pathname === "/api/board") return json({ goals: [] });
+    return json({ document: documents[0] });
+  }) as typeof fetch;
+  const restoreText = installPageClientText("zh", chinesePagePacks("pages"));
+  try {
+    const host = pagesHost(fakeLifetime(), {
+      root: workbench,
+      mountPluginClient: () => ({
+        signal: controller.signal,
+        own(cleanup: () => void) { owned.push(cleanup); return cleanup; },
+      }),
+    });
+    mountPagesClient(host);
+    await flush();
+
+    assert.equal(scrollRegistrations.length, 1);
+    assert.equal(scrollRegistrations[0]?.capture, true);
+    assert.equal(scrollRegistrations[0]?.signal, controller.signal);
+    assert.deepEqual(observed, [rows, listNote]);
+    assert.equal(disconnectCount, 0);
+
+    await workbench.listeners.click({ ...click("button[data-page-id]", { pageId: "A" }), metaKey: true });
+    await workbench.listeners.click({ ...click("button[data-page-id]", { pageId: "B" }), metaKey: true });
+    const countAfterPick = focusEvents.length;
+    assert.ok(countAfterPick > 0);
+
+    barTop = 140;
+    documentStub.dispatchEvent(new Event("scroll"));
+    assert.equal(focusEvents.length, countAfterPick + 1, "scroll updates focus while mounted");
+
+    barTop = 180;
+    assert.equal(resizeCallbacks.length, 1);
+    resizeCallbacks[0]!();
+    assert.equal(focusEvents.length, countAfterPick + 2, "ResizeObserver updates focus while mounted");
+
+    dispose();
+    assert.equal(disconnectCount, 1, "unmount disconnects ResizeObserver");
+
+    barTop = 220;
+    documentStub.dispatchEvent(new Event("scroll"));
+    assert.equal(focusEvents.length, countAfterPick + 2, "aborting lifetime stops document scroll callback");
+  } finally {
+    restoreText();
+    globalThis.fetch = previousFetch;
+    Object.assign(globalThis, { document: previousDocument, window: previousWindow, ResizeObserver: previousResizeObserver });
+  }
+});
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }

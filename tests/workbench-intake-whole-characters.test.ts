@@ -37,9 +37,9 @@ function frameBridge() {
   class FakeEvent { constructor(readonly type: string, readonly init: { detail: Detail }) {} }
   const context = vm.createContext({ CustomEvent: FakeEvent, document: { activeElement: frame }, navigator: { userActivation: { isActive: true } } });
   vm.runInContext(FRAME, context);
-  const pageIntake = vm.runInContext("Intake.pageIntake", context) as (scope: unknown, frame: unknown, root: unknown) => (message: unknown) => void;
+  const pageIntake = vm.runInContext("Intake.pageIntake", context) as (scope: unknown, frame: unknown, root: unknown, consumeGesture?: () => boolean) => (message: unknown) => void;
   const root = { dispatchEvent: (event: FakeEvent) => { asked.push(JSON.parse(JSON.stringify(event.init.detail)) as Detail); return true; } };
-  return { asked, post: pageIntake({ visible: true }, frame, root) };
+  return { asked, post: pageIntake({ visible: true }, frame, root, () => true) };
 }
 
 // The page's context bus on a small port: what the shipped factory asks the Host (copied out of the vm as JSON), and the listeners it set

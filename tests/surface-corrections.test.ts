@@ -43,11 +43,15 @@ test("SCS-10 persists separate form, pin and remove choices, with one revision p
     const sceneBound = createSurfaceCorrections(first.db, { ...user, scene_binding: { scene_id: "scene-1", binding_id: "b-1" } });
     const pluginPage = createSurfaceCorrections(first.db, { ...user, principal: { kind: "plugin", plugin_uuid: "00000000-0000-4000-8000-000000000001" } });
     const withCallingPlugin = createSurfaceCorrections(first.db, { ...user, calling_plugin_uuid: "00000000-0000-4000-8000-000000000001" });
-    for (const isolated of [otherActor, otherProject, plugin, delegated, sceneBound, pluginPage, withCallingPlugin]) {
+    const withPluginInstall = createSurfaceCorrections(first.db, { ...user, plugin_install_id: "install-1" });
+    const withCallingInstall = createSurfaceCorrections(first.db, { ...user, calling_install_id: "install-2" });
+    const withHostPlugin = createSurfaceCorrections(first.db, { ...user, host_plugin: { plugin_id: "p1", install_id: "i1", actor_id: "a1", project_id: null, declaration: { manifest: {} as never }, assertActive: () => {} } });
+    const withDelegatedAction = createSurfaceCorrections(first.db, { ...user, delegated_action: { capability_id: "notes.read", provider_id: "notes" } });
+    for (const isolated of [otherActor, otherProject, plugin, delegated, sceneBound, pluginPage, withCallingPlugin, withPluginInstall, withCallingInstall, withHostPlugin, withDelegatedAction]) {
       assert.deepEqual(isolated.read(slot), empty);
     }
     assert.deepEqual(store.read(otherSlot), empty);
-    for (const forbidden of [plugin, delegated, sceneBound, pluginPage, withCallingPlugin]) {
+    for (const forbidden of [plugin, delegated, sceneBound, pluginPage, withCallingPlugin, withPluginInstall, withCallingInstall, withHostPlugin, withDelegatedAction]) {
       await assert.rejects(forbidden.correct(choose(slot), active, now), { code: "actions.forbidden" });
     }
     assert.deepEqual(await otherActor.correct(choose(slot), active, now), { corrections_revision: "1" });

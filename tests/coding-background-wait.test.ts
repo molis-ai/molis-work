@@ -106,7 +106,7 @@ test("a round leaves a long command running in the background and parks on it: n
     const waits = await adapter.collaboration!.read("b", park.session.session_id);
     assert.ok(waits[0]?.wait && !("deadline_at" in waits[0].wait), "background wake-up has no implicit deadline");
     assert.deepEqual(waits.map(view => [view.wait?.by, view.wait?.state, view.wait?.reason, view.wait?.conditions.map(one => one.label), view.continuation?.state]),
-      [["agent", "waiting", "等完整测试跑完再修", ["后台命令 sh -c sleep 1; echo tests-done结束"], "armed"]]);
+      [["agent", "waiting", "等完整测试跑完再修", ["Background command sh -c sleep 1; echo tests-done finishes"], "armed"]]);
     assert.equal((await adapter.background!.read("b", park.session.session_id))[0]!.state, "running");
     assert.equal(seen.PARK!.length, 4, "no model call while it runs");
     // Its end ends the wait: the step's continuation may go on, and the App learns it without polling.

@@ -47,6 +47,7 @@ const listen = (page: FormPage) => {
   const { importInput } = page;
   importInput?.addEventListener("change", () => void importAnswers(page, importInput));
   const { host } = page, { signal } = host.scope;
+  host.scope.own(() => { clearTimeout(page.saveTimer); page.autosave?.dispose(); });
   if (host.onRefresh) host.scope.own(host.onRefresh(event => refreshForm(page, event)));
   bench.addEventListener("molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ itemId?: string | null; panel?: string; intent?: string; quiet?: boolean }>).detail;

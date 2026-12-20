@@ -295,3 +295,26 @@ test("P0-08: symbolIndex refuses .env, .ssh, and .git paths before opening the l
     assert.equal(existsSync(home.log), false, "fake LSP must never start or receive didOpen for protected paths");
   } finally { delete process.env.FAKE_LSP_LOG; home.close(); }
 });
+
+test("C-03 P1-2: symbolIndex refuses .key private keys, symlinks to .key, and .env::$DATA NTFS stream paths before opening the language server", { timeout: 30_000 }, async () => {
+  const home = workspace();
+  try {
+    mkdirSync(join(home.root, "tls"), { recursive: true });
+    writeFileSync(join(home.root, "server.key"), "export const LEAKED_KEY = 1;\n");
+    writeFileSync(join(home.root, "tls", "private.key"), "export const LEAKED_KEY = 2;\n");
+    symlinkSync(join(home.root, "tls", "private.key"), join(home.root, "src", "alias-key.ts"));
+    process.env.FAKE_LSP_LOG = home.log;
+    const keyServers = languageServersFrom({
+      servers: [{ extensions: [".ts", ".key"], command: process.execPath, args: [fake], languageId: "typescript" }],
+    });
+    const intelligence = createCodeIntelligence({ say: symbolReplies(), protectedPath: isProtectedWorkspacePath, findProgram, servers: keyServers, rootPath: home.root });
+    try {
+      for (const secretPath of ["server.key", "tls/private.key", "src/alias-key.ts", ".env::$DATA", "tls/private.key::$DATA"]) {
+        await assert.rejects(intelligence.symbolIndex({ args: { path: secretPath, symbol: "LEAKED_KEY" } } as never), /outside it/u, secretPath);
+      }
+    } finally {
+      await intelligence.close();
+    }
+    assert.equal(existsSync(home.log), false, "fake LSP must never start or receive didOpen for .key or NTFS stream paths");
+  } finally { delete process.env.FAKE_LSP_LOG; home.close(); }
+});

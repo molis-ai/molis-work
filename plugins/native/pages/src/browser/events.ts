@@ -101,7 +101,7 @@ function bindMenus(page: PagesPage) {
     const { moreMenu, moreButton, createMenu, createMore, moveMenu } = page;
     if (moreMenu && !moreMenu.hidden && !moreMenu.contains(target) && !moreButton?.contains(target)) closeMore(page);
     if (createMenu && !createMenu.hidden && !createMenu.contains(target) && !createMore?.contains(target)) closeCreate(page);
-    if (moveMenu && !moveMenu.hidden && !moveMenu.contains(target) && !target.closest("[data-pages-move]")) closeMove(page);
+    if (moveMenu && !moveMenu.hidden && !moveMenu.contains(target) && !target.closest("[data-pages-move], [data-pages-move-picked]")) closeMove(page);
   }, opts);
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;

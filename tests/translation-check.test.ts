@@ -77,7 +77,15 @@ test("104-2 a raise site's message written in a person's words blocks the reposi
     'export const a = () => URIError("不正なURL");',
     'const msg = "読み取り失敗"; export const a = () => new Error(msg);',
     'const msg = "タイムアウト"; export const a = () => alphaErrors.gone(msg);',
+    // P2-6: same const name in a later function must not overwrite an earlier function's lexical const.
+    'export function a() { const msg = "读取失败"; return new Error(msg); }\nexport function b() { const msg = "ok"; return new Error(msg); }',
+    'const msg = "ok";\nexport function a() { const msg = "读取失败"; return new Error(msg); }\nexport function b() { return new Error(msg); }',
+    'const msg = "读取失败";\nexport function a() { const msg = "ok"; return new Error(msg); }\nexport function b() { return new Error(msg); }',
+    'const part = "失败";\nexport const a = () => new Error(part + ": " + part);',
   ]) assert.equal(raised(code).length, 1, code);
+  // Shadowing by a parameter or cyclic const references do not produce false positives or crash.
+  assert.deepEqual(raised('const msg = "读取失败";\nexport const a = (msg: string) => new Error(msg);'), []);
+  assert.deepEqual(raised('const a: string = b; const b: string = a;\nexport const f = () => new Error(a);'), []);
   // Renamed import and typed defineErrorCodes declaration are detected via AST.
   const typedAndRenamed = read({
     ...clean,

@@ -15,6 +15,10 @@ export interface ListboxSelectionOptions {
   action?: string;
   /** Selector of an optional checkbox that mirrors the row's selection. */
   checkbox?: string;
+  /** Optional selection bar. Escape inside it clears the selection and returns focus to the list. */
+  bar?: HTMLElement | null;
+  /** Selector of the bar's clear button (defaults to `[data-selection-clear]`). Clicking it clears and returns focus. */
+  clearSelector?: string;
 }
 
 /**
@@ -22,7 +26,7 @@ export interface ListboxSelectionOptions {
  * The frame already handles Tab, arrows, Home and End. Keep the range anchor by key, never by DOM node or position.
  */
 export function bindListboxSelection(list: HTMLElement, options: ListboxSelectionOptions): () => void {
-  const { signal, selected, keyOf, onChange, open, action, checkbox } = options;
+  const { signal, selected, keyOf, onChange, open, action, checkbox, bar, clearSelector = "[data-selection-clear]" } = options;
   let anchor: string | undefined;
   const belongs = (row: HTMLElement) => row.closest('[role="listbox"]') === list;
   const available = (row: HTMLElement) => !row.matches(":disabled, [aria-disabled=true]")
@@ -131,5 +135,34 @@ export function bindListboxSelection(list: HTMLElement, options: ListboxSelectio
       }
     }
   }, { signal });
+  if (bar) {
+    const clearFromBar = () => {
+      const visible = shown();
+      const first = visible.find(row => selected.has(keyOf(row))) ?? visible[0];
+      const firstKey = first ? keyOf(first) : undefined;
+      selected.clear();
+      refresh();
+      const next = first && first.isConnected && available(first)
+        ? first
+        : (firstKey !== undefined ? shown().find(row => keyOf(row) === firstKey) : undefined) ?? shown()[0];
+      next?.focus();
+    };
+    bar.addEventListener("keydown", event => {
+      if (event.defaultPrevented || composing(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key !== "Escape" || !selected.size) return;
+      event.preventDefault();
+      clearFromBar();
+    }, { signal });
+    if (clearSelector) {
+      bar.addEventListener("click", event => {
+        const target = event.target;
+        if (event.defaultPrevented || event.button !== 0 || !(target instanceof Element)) return;
+        const button = target.closest(clearSelector);
+        if (!button || !bar.contains(button) || button.matches(":disabled, [aria-disabled=true]")) return;
+        event.preventDefault();
+        clearFromBar();
+      }, { signal });
+    }
+  }
   return refresh;
 }

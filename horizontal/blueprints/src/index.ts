@@ -1,5 +1,5 @@
-import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { BLUEPRINTS_PROVIDER_ID, blueprintActions, blueprintsErrors, type BlueprintAdoptionTarget } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { AdoptionExecution, assertCurrent, type AdoptionProgress } from "./adopt.js";
 import { previewForReader, previewSettings, type SettingsAccess } from "./preview.js";
@@ -21,7 +21,7 @@ export interface BlueprintHostPorts {
 }
 
 function assertAdopter(caller: ActionExecutionContext) {
-  if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.audience !== "user" || !isDirectHuman(caller) || caller.host_plugin || caller.calling_plugin_uuid)
+  if (!isDirectLocalPerson(caller))
     throw new ActionError("actions.forbidden", "Blueprint adoption requires the direct user", { text_key: "workbench.blueprints.error.person-only" });
   assertCurrent(caller);
 }

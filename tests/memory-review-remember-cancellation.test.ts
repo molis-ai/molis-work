@@ -113,7 +113,14 @@ for (const { boundary, action } of scenarios) {
         });
       }
       const controlled = await home.web.post<AssistantWorkView>(`/api/assistant/works/${sent.work.work_id}/control`, { kind: action });
-      assert.equal(controlled.work.state, action === "stop" ? "stopped" : "paused");
+      if (action === "pause") {
+        assert.equal(controlled.rounds.find(row => row.run_id === sent.run_id)?.phase, "running");
+        assert.equal(controlled.work.state, "running", "the memory tool has not returned yet");
+        assert.equal(controlled.work.pending_control, "pausing");
+      } else {
+        assert.equal(controlled.work.state, "stopped");
+        assert.equal(controlled.work.pending_control, undefined);
+      }
       assert.equal(current.store.get(LOCAL_PERSON_ACTOR_ID, sent.work.work_id).continuation_hold, action === "stop" ? "stopped" : "paused");
       if (action === "stop") {
         assert.equal((await current.service.list()).find(work => work.work_id === sent.work.work_id)?.state, "stopped",
@@ -129,6 +136,7 @@ for (const { boundary, action } of scenarios) {
         try {
           const checking = await home.web.get<AssistantWorkView>(`/api/assistant/works/${sent.work.work_id}`);
           assert.equal(checking.work.state, "needs-check", "a missing stop receipt proves no final outcome");
+          assert.equal(checking.archived_permission_ended, undefined);
           const original = checking.rounds.find(row => row.run_id === sent.run_id);
           assert.equal(original?.phase, "reconcile-required");
           assert.equal(original.text, text, "history remains readable while the owner receipt is missing");
@@ -156,7 +164,14 @@ for (const { boundary, action } of scenarios) {
     }
     gate.resolve();
     const writeResult = await completedWrite.promise;
-    if (action === "pause") await home.web.post(`/api/assistant/works/${sent.work.work_id}/control`, { kind: "stop" });
+    if (action === "pause") {
+      await untilSetup(async () => (await adapter.read({ session_id: sent.work.session_id!, run_id: sent.run_id! })).phase === "paused" || undefined,
+        "the original run paused after the memory tool returned");
+      const paused = await home.web.get<AssistantWorkView>(`/api/assistant/works/${sent.work.work_id}`);
+      assert.equal(paused.work.state, "paused");
+      assert.equal(paused.work.pending_control, undefined);
+      await home.web.post(`/api/assistant/works/${sent.work.work_id}/control`, { kind: "stop" });
+    }
     const ended = await untilSetup(async () => {
       const run = await adapter.read({ session_id: sent.work.session_id!, run_id: sent.run_id! });
       const settled = action === "stop" ? run.phase === "reconcile-required" && run.ended_at !== null

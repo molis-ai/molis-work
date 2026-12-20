@@ -53,14 +53,14 @@ test("C7 Goals' resume summary keeps the recovery order and leaves completed Goa
   ]);
   const summary = goalsResumeSummary(directory, none);
   assert.equal(summary.focus?.subject.id, "attention");
-  assert.equal(summary.focus?.status_label, "进行中");
+  assert.equal(summary.focus?.status_label, "In progress");
   assert.equal(summary.next.some(item => item.subject.id === "done"), false);
   assert.ok(summary.next.length <= 5);
   assert.equal(summary.progress?.total, directory.length);
   assert.equal(summary.progress?.done, 1);
   assert.ok(summary.progress?.items.some(item => item.id === "done" && item.status === "completed"));
   assert.deepEqual(goalsResumeSummary([], none), {
-    title: "目标", focus: null, next: [], progress: { total: 0, done: 0, items: [], next_cursor: null },
+    title: "Goals", focus: null, next: [], progress: { total: 0, done: 0, items: [], next_cursor: null },
   });
 });
 

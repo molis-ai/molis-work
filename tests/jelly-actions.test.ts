@@ -1400,3 +1400,155 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   noteArea.dispatch("input");
   assert.equal(noteArea.hasAttribute("data-draft-kept"), true);
 });
+
+test("P2-10 Jelly concurrent toggleDone guards per-entry inFlight and defers refresh inside work.inTurn until all queued toggles settle", async () => {
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const serverItems = [
+    { id: "t1", series_id: null, original_date: null, title: "Task A", kind: "task", category_id: "uncategorized", start_date: today, end_date: today, start_time: null, end_time: null, notes: "", completed_at: null as string | null, revision: 1 },
+    { id: "t2", series_id: null, original_date: null, title: "Task B", kind: "task", category_id: "uncategorized", start_date: today, end_date: today, start_time: null, end_time: null, notes: "", completed_at: null as string | null, revision: 1 },
+  ];
+  const updateCalls: Array<{ id: string; completed: boolean; gate: PromiseWithResolvers<void> }> = [];
+  let calendarListCalls = 0;
+  const drawn = new Map<string, string>();
+  const dayStates: Array<{ t1: boolean; t2: boolean }> = [];
+  const checkState = (markup: string, id: string) => {
+    const tag = new RegExp(`<button[^>]*\\bdata-jelly-toggle="${id}"[^>]*>`).exec(markup)?.[0];
+    assert.ok(tag, `toggle button for ${id} should be rendered`);
+    const checked = /\baria-checked="(true|false)"/.exec(tag)?.[1];
+    assert.ok(checked === "true" || checked === "false", `aria-checked should be present on ${id}`);
+    return checked === "true";
+  };
+  const listeners = new Map<string, Array<(event: unknown) => void>>();
+  const parts = fakeParts((name, markup) => {
+    drawn.set(name, markup);
+    if (name === "day" && markup.includes('data-jelly-toggle="t1"') && markup.includes('data-jelly-toggle="t2"')) {
+      dayStates.push({ t1: checkState(markup, "t1"), t2: checkState(markup, "t2") });
+    }
+  });
+  const view = {
+    innerHTML: "",
+    addEventListener(type: string, fn: (event: unknown) => void) { (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn); },
+    contains: () => false,
+    querySelector: parts,
+    querySelectorAll: () => [],
+  };
+  const failures = fakeFailureView();
+  const root = {
+    dataset: {} as Record<string, string>,
+    append() {},
+    attributes: new Map<string, string>(),
+    querySelector: (selector: string) => selector === "[data-jelly-page]" ? view : null,
+    getAttribute(name: string) { return this.attributes.get(name) ?? null; },
+    setAttribute(name: string, value: string) { this.attributes.set(name, value); },
+    removeAttribute(name: string) { this.attributes.delete(name); },
+    addEventListener() {},
+    dispatchEvent() { return true; },
+  };
+  const host = {
+    root,
+    scope: { signal: new AbortController().signal, own() {} },
+    invokeAction: async (ref: { capability_id: string }, input: Record<string, unknown>) => {
+      if (ref.capability_id === "jelly.calendar.list") {
+        calendarListCalls += 1;
+        return {
+          categories: [{ id: "uncategorized", name: "Uncategorized", color: "#888888", revision: 0 }],
+          items: structuredClone(serverItems),
+          next_cursor: null,
+        };
+      }
+      if (ref.capability_id === "jelly.note.days" || ref.capability_id === "jelly.note.list") return { items: [], next_cursor: null };
+      if (ref.capability_id === "jelly.item.update") {
+        const id = String(input.id);
+        const completed = Boolean((input.patch as { completed?: boolean }).completed);
+        const gate = Promise.withResolvers<void>();
+        updateCalls.push({ id, completed, gate });
+        await gate.promise;
+        const item = serverItems.find(entry => entry.id === id);
+        if (item) item.completed_at = completed ? `${today}T12:00:00.000Z` : null;
+        return { item: structuredClone(item) };
+      }
+      return {};
+    },
+    onRefresh: () => () => {},
+    showToast: () => {},
+    readRefusal: () => null,
+  };
+  class FakeElement {}
+  class FakeInput extends FakeElement {}
+  class FakeTextarea extends FakeElement {}
+  const ctx = vm.createContext({
+    document: { documentElement: { lang: "en" }, activeElement: null, createElement: failures.element, addEventListener() {} },
+    molisWorkRequest: failures.view,
+    window: new EventTarget(),
+    HTMLElement: FakeElement, HTMLInputElement: FakeInput, HTMLTextAreaElement: FakeTextarea,
+    CustomEvent, Event, AbortController, Intl, Date, setTimeout, clearTimeout, console,
+  });
+  vm.runInContext(pageTextScript("en", "jelly"), ctx);
+  (vm.runInContext(pageClientScript("jelly"), ctx) as (h: typeof host) => void)(host);
+  const tick = async () => { for (let i = 0; i < 6; i++) await new Promise<void>(resolve => setImmediate(resolve)); };
+  await tick();
+
+  assert.equal(calendarListCalls, 1);
+  const clickToggle = (id: string) => {
+    const button = {
+      dataset: { jellyToggle: id },
+      closest(selector: string) { return selector === "[data-jelly-toggle]" ? button : null; },
+    };
+    for (const fn of listeners.get("click") ?? []) fn({ target: button });
+  };
+
+  // 1. Toggle A, duplicate-click A while in flight, then toggle B while A is still in flight.
+  dayStates.length = 0;
+  clickToggle("t1");
+  await tick();
+  assert.equal(updateCalls.length, 1);
+  assert.deepEqual({ id: updateCalls[0]!.id, completed: updateCalls[0]!.completed }, { id: "t1", completed: true });
+
+  // Duplicate click on A while A is in flight must be ignored (no second update, no revert).
+  clickToggle("t1");
+  // Concurrent click on B while A is in flight marks B done immediately and queues behind A.
+  clickToggle("t2");
+  await tick();
+  assert.equal(updateCalls.length, 1, "B waits in work.inTurn behind A and duplicate A click is dropped");
+  assert.deepEqual(dayStates.at(-1), { t1: true, t2: true });
+
+  // Finish A: must NOT refresh before B settles, so B never flickers back to unchecked.
+  dayStates.length = 0;
+  updateCalls[0]!.gate.resolve();
+  await tick();
+  assert.equal(calendarListCalls, 1, "no premature calendar refresh while B is still pending");
+  assert.equal(updateCalls.length, 2);
+  assert.deepEqual({ id: updateCalls[1]!.id, completed: updateCalls[1]!.completed }, { id: "t2", completed: true });
+  assert.equal(dayStates.some(s => !s.t2), false, "task B must never flicker back to unchecked");
+
+  // Finish B: single refresh runs once final queued toggle settles, keeping both checked.
+  updateCalls[1]!.gate.resolve();
+  await tick();
+  assert.equal(calendarListCalls, 2);
+  assert.equal(dayStates.some(s => !s.t1 || !s.t2), false, "neither task ever flickered unchecked during final refresh");
+  const currentDay = () => ({ t1: checkState(drawn.get("day") ?? "", "t1"), t2: checkState(drawn.get("day") ?? "", "t2") });
+  assert.deepEqual(currentDay(), { t1: true, t2: true });
+
+  // 2. Concurrent toggle where first write fails and second succeeds: first reverts without flickering the second.
+  updateCalls.length = 0;
+  dayStates.length = 0;
+  clickToggle("t1");
+  await tick();
+  clickToggle("t2");
+  await tick();
+  assert.deepEqual(currentDay(), { t1: false, t2: false });
+
+  dayStates.length = 0;
+  updateCalls[0]!.gate.reject(Object.assign(new Error("storage offline"), { code: "jelly.unavailable", status: 503 }));
+  await tick();
+  assert.equal(calendarListCalls, 2, "failed first toggle must not trigger refresh while second toggle is queued");
+  assert.equal(updateCalls.length, 2);
+  assert.deepEqual(currentDay(), { t1: true, t2: false }, "t1 reverts on failure while t2 keeps its optimistic state");
+
+  updateCalls[1]!.gate.resolve();
+  await tick();
+  assert.equal(calendarListCalls, 3);
+  assert.equal(dayStates.some(s => s.t2), false, "t2 must never flicker back to checked during refresh");
+  assert.deepEqual(currentDay(), { t1: true, t2: false });
+});

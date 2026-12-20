@@ -500,3 +500,255 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   assert.equal(timers.size, 0, "scope.own cleanup must clear active noteTimer, toastTimer and searchTimer");
   assert.equal(loads, loadsBefore);
 });
+
+test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForMotion/load and selection bar clears with focus return", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const script = buildSync({
+    stdin: {
+      contents: 'export { installComplete } from "./complete.ts"; export { installSelect } from "./select.ts";',
+      resolveDir: join(process.cwd(), "plugins/native/todo/src/browser"),
+    },
+    bundle: true,
+    platform: "browser",
+    format: "iife",
+    globalName: "todoComplete",
+    write: false,
+  }).outputFiles[0]!.text;
+  const word = pageText("zh", "todo");
+
+  class MiniEl extends EventTarget {
+    hidden = false;
+    disabled = false;
+    isConnected = true;
+    innerHTML = "";
+    textContent = "";
+    focused = 0;
+    dataset: Record<string, string> = {};
+    attrs = new Map<string, string>();
+    classes = new Set<string>();
+    children: MiniEl[] = [];
+    parent: MiniEl | null = null;
+    animations: Array<{ finished: Promise<void> }> = [];
+    classList = {
+      add: (...names: string[]) => { for (const n of names) this.classes.add(n); },
+      remove: (...names: string[]) => { for (const n of names) this.classes.delete(n); },
+      toggle: (name: string, force?: boolean) => { const on = force ?? !this.classes.has(name); if (on) this.classes.add(name); else this.classes.delete(name); return on; },
+      contains: (name: string) => this.classes.has(name),
+    };
+    constructor(readonly role?: string) {
+      super();
+      if (role) this.attrs.set("role", role);
+    }
+    appendChild(child: MiniEl) { child.parent = this; this.children.push(child); return child; }
+    remove() {
+      this.isConnected = false;
+      if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this);
+      this.parent = null;
+    }
+    getAttribute(name: string) { return this.attrs.get(name) ?? null; }
+    setAttribute(name: string, value: string) { this.attrs.set(name, value); }
+    removeAttribute(name: string) { this.attrs.delete(name); }
+    hasAttribute(name: string) { return this.attrs.has(name); }
+    focus() { this.focused += 1; }
+    getAnimations() { return this.animations; }
+    contains(other: unknown): boolean {
+      let cur = other as MiniEl | null;
+      while (cur) { if (cur === this) return true; cur = cur.parent; }
+      return false;
+    }
+    matches(selector: string): boolean {
+      return selector.split(",").map(s => s.trim()).some(part => {
+        if (part === ":disabled") return this.disabled;
+        if (part === "[aria-disabled=true]") return this.attrs.get("aria-disabled") === "true";
+        if (part === "[hidden]") return this.hidden;
+        if (part === "[inert]") return this.attrs.has("inert");
+        if (part === '[role="listbox"]') return this.attrs.get("role") === "listbox";
+        if (part === '[role="option"]') return this.attrs.get("role") === "option";
+        if (part === "[data-todo-row]") return "todoRow" in this.dataset;
+        if (part === "[data-todo-done]") return "todoDone" in this.dataset;
+        if (part === '[data-todo-batch-action="clear"]') return this.dataset.todoBatchAction === "clear";
+        const rowMatch = /^\[data-todo-row="([^"]+)"\]$/u.exec(part);
+        if (rowMatch) return this.dataset.todoRow === rowMatch[1];
+        return false;
+      });
+    }
+    closest(selector: string): MiniEl | null {
+      let cur: MiniEl | null = this;
+      while (cur) { if (cur.matches(selector)) return cur; cur = cur.parent; }
+      return null;
+    }
+    querySelector(selector: string): MiniEl | null { return this.querySelectorAll(selector)[0] ?? null; }
+    querySelectorAll(selector: string): MiniEl[] {
+      const out: MiniEl[] = [];
+      const walk = (node: MiniEl) => {
+        for (const child of node.children) {
+          if (child.matches(selector)) out.push(child);
+          walk(child);
+        }
+      };
+      walk(this);
+      return out;
+    }
+  }
+
+  const setup = (opts: { still?: boolean; onLoad?: () => Promise<void> } = {}) => {
+    let alive = true;
+    const controller = new AbortController();
+    const rowsEl = new MiniEl("listbox");
+    const row1 = new MiniEl("option");
+    row1.dataset = { todoRow: "t1", todoStatus: "open" };
+    const done1 = new MiniEl();
+    done1.dataset = { todoDone: "t1" };
+    row1.appendChild(done1);
+    const row2 = new MiniEl("option");
+    row2.dataset = { todoRow: "t2", todoStatus: "open" };
+    const done2 = new MiniEl();
+    done2.dataset = { todoDone: "t2" };
+    row2.appendChild(done2);
+    rowsEl.appendChild(row1);
+    rowsEl.appendChild(row2);
+
+    const batchBar = new MiniEl();
+    batchBar.hidden = true;
+    const clearBtn = new MiniEl();
+    clearBtn.dataset = { todoBatchAction: "clear" };
+    batchBar.appendChild(clearBtn);
+    const bench = new MiniEl();
+    bench.appendChild(rowsEl);
+    bench.appendChild(batchBar);
+
+    const reflowCalls: unknown[] = [];
+    const notes: string[] = [];
+    const failures: unknown[] = [];
+    let loads = 0;
+    let detailOpens = 0;
+
+    const page: Record<string, unknown> = {
+      host: { scope: { get alive() { return alive; }, signal: controller.signal } },
+      el: { bench, rowsEl, batchBar },
+      state: {
+        view: "today",
+        query: "",
+        items: [
+          { id: "t1", title: "Task 1", status: "open", archived_at: null },
+          { id: "t2", title: "Task 2", status: "open", archived_at: null },
+        ],
+        counts: { today: 2 },
+        listTotal: 2,
+        picked: new Set<string>(),
+        selected: { id: "t1" },
+      },
+      request: async () => ({ item: { id: "t1", title: "Task 1", status: "done" }, change_id: "c1" }),
+      load: async () => { loads += 1; if (opts.onLoad) await opts.onLoad(); },
+      openDetail: async () => { detailOpens += 1; },
+      showNote: (text: string) => { notes.push(text); },
+      showFailure: (err: unknown) => { failures.push(err); },
+      paintListChrome: () => {},
+      paintPicks: () => {},
+      renderBatch: () => { batchBar.hidden = (page.state as { picked: Set<string> }).picked.size === 0; },
+      flush: async () => {},
+      closePop: () => {},
+    };
+
+    const mod = runInNewContext(script + "\ntodoComplete", {
+      t: { text: word },
+      Element: MiniEl,
+      HTMLElement: MiniEl,
+      HTMLButtonElement: MiniEl,
+      window: {
+        molisReflow: (box: unknown, change: () => void) => { reflowCalls.push(box); change(); },
+      },
+      document: {
+        documentElement: { hasAttribute: (name: string) => name === "data-craft-still" && Boolean(opts.still) },
+        activeElement: null,
+      },
+      matchMedia: () => ({ matches: false }),
+      getComputedStyle: () => ({ getPropertyValue: () => "320ms" }),
+      CSS: { escape: (v: string) => v },
+      setTimeout,
+      clearTimeout,
+    });
+    mod.installComplete(page);
+    mod.installSelect(page);
+
+    return {
+      page, rowsEl, row1, row2, batchBar, clearBtn, reflowCalls, notes, failures,
+      loads: () => loads,
+      detailOpens: () => detailOpens,
+      unmount() { alive = false; controller.abort(); },
+    };
+  };
+
+  const drain = async () => { for (let i = 0; i < 8; i += 1) await new Promise<void>(resolve => setImmediate(resolve)); };
+
+  // 1. Aborting during stepOut's 320ms pause causes zero reflow, zero load, zero openDetail, and zero toast/note.
+  {
+    const s = setup({ still: false });
+    const run = (s.page.completeRow as (id: string) => Promise<void>)("t1");
+    await drain();
+    assert.equal(s.reflowCalls.length, 0);
+    s.unmount();
+    t.mock.timers.tick(320);
+    await run;
+    assert.equal(s.reflowCalls.length, 0, "aborted during pause must not reflow");
+    assert.equal(s.loads(), 0, "aborted during pause must not call page.load");
+    assert.equal(s.detailOpens(), 0, "aborted during pause must not call page.openDetail");
+    assert.equal(s.notes.length, 0, "aborted during pause must not show completion note");
+  }
+
+  // 2. Aborting during waitForMotion stops before page.load / openDetail / showNote.
+  {
+    const motion = Promise.withResolvers<void>();
+    const s = setup({ still: false });
+    s.rowsEl.animations = [{ finished: motion.promise }];
+    const run = (s.page.completeRow as (id: string) => Promise<void>)("t1");
+    await drain();
+    t.mock.timers.tick(320);
+    await drain();
+    assert.equal(s.reflowCalls.length, 1);
+    s.unmount();
+    motion.resolve();
+    await run;
+    assert.equal(s.loads(), 0, "aborted during waitForMotion must not call page.load");
+    assert.equal(s.detailOpens(), 0, "aborted during waitForMotion must not call page.openDetail");
+    assert.equal(s.notes.length, 0, "aborted during waitForMotion must not show completion note");
+  }
+
+  // 3. Aborting during page.load stops before openDetail / showNote.
+  {
+    const loadGate = Promise.withResolvers<void>();
+    const s = setup({ still: true, onLoad: () => loadGate.promise });
+    const run = (s.page.completeRow as (id: string) => Promise<void>)("t1");
+    await drain();
+    assert.equal(s.loads(), 1);
+    s.unmount();
+    loadGate.resolve();
+    await run;
+    assert.equal(s.detailOpens(), 0, "aborted during load must not openDetail");
+    assert.equal(s.notes.length, 0, "aborted during load must not show completion note");
+  }
+
+  // 4. Selection bar Escape and clear button click clear picks and restore focus to first picked row.
+  {
+    const s = setup({ still: true });
+    const picked = (s.page.state as { picked: Set<string> }).picked;
+    picked.add("t2");
+    (s.page.paintPicks as () => void)();
+    assert.equal(s.batchBar.hidden, false);
+    const esc = Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape", isComposing: false, keyCode: 0, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false });
+    Object.defineProperty(esc, "target", { value: s.clearBtn });
+    s.batchBar.dispatchEvent(esc);
+    assert.equal(picked.size, 0);
+    assert.equal(s.batchBar.hidden, true);
+    assert.equal(s.row2.focused, 1, "Escape on Todo batch bar restores focus to first picked row");
+
+    picked.add("t1");
+    (s.page.paintPicks as () => void)();
+    const click = Object.assign(new Event("click", { cancelable: true }), { button: 0 });
+    Object.defineProperty(click, "target", { value: s.clearBtn });
+    s.batchBar.dispatchEvent(click);
+    assert.equal(picked.size, 0);
+    assert.equal(s.batchBar.hidden, true);
+    assert.equal(s.row1.focused, 1, "Clear button click on Todo batch bar restores focus to first picked row");
+  }
+});

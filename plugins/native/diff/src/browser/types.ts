@@ -1,7 +1,7 @@
 import type { UiClientScope, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /** The mounted root's lifetime (packages/ui-host client-lifecycle): what the page uses of it. */
-export interface Lifetime extends Pick<UiClientScope, "alive" | "visible" | "own" | "whenVisible" | "assertCurrent"> {
+export interface Lifetime extends Pick<UiClientScope, "alive" | "visible" | "signal" | "own" | "whenVisible" | "assertCurrent"> {
   listen(target: EventTarget, name: string, callback: (event: Event) => void): void;
 }
 

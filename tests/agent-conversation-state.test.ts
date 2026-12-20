@@ -397,7 +397,7 @@ test("P1-3: continue, handoff, and non-queued start strip unread platform execut
   }
 });
 
-test("2A-2: conversation end cancels S1..Sk waits synchronously and remove purges the S1..Sk session chain and indexes", { timeout: 90_000 }, async t => {
+test("2A-2: conversation end cancels S1..Sk waits synchronously and remove keeps sessions until removeProject purges them", { timeout: 90_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-conv-end-remove-")), home = await mkdtemp(join(tmpdir(), "molis-conv-end-remove-home-"));
   const appId = "0f5d2b0e-6f0c-4c53-9c0b-7d2f5c0a4a12", storageRoot = join(root, "runtime");
   const script: Turn[] = [() => openTask("hold", "还在办"), () => "还在办。"];
@@ -458,23 +458,37 @@ test("2A-2: conversation end cancels S1..Sk waits synchronously and remove purge
   assert.equal(raw.waits.get(queued.wait_id!)?.state, "cancelled", "S2 board-step wait is persisted as cancelled");
   await raw.shutdown();
 
-  // Removing head S2 must purge BOTH S2 and superseded ancestor S1 (and their SessionIndex records), leaving `other` intact.
+  // Per #2573 / Ruling A1, removing head S2 takes it off its board without purging S1, S2, or their SessionIndex records.
   adapter = await open(); host = new AgentHost({ prompts, permissions: testPermissionService() }); host.register(adapter);
   await adapter.sessionLifecycle!.remove(s2);
-  await assert.rejects(adapter.conversation!.read(s2), { code: "agent.session_unknown" });
-  await assert.rejects(adapter.conversation!.read(s1), { code: "agent.session_unknown" });
+  assert.equal((await adapter.conversation!.read(s2)).session.session_id, s2.session_id);
+  assert.equal((await adapter.conversation!.read(s1)).session.session_id, s1.session_id);
   assert.equal((await adapter.conversation!.read(other)).session.session_id, other.session_id);
 
   const indexKind = `molis-agent-index-${createHash("sha256").update(appId).digest("hex").slice(0, 24)}`;
-  const liveIndexes = (await createNodeHost({ storageRoot }).storage.list({ kind: indexKind })).records
-    .filter((record: { tombstoned?: boolean }) => !record.tombstoned).map((record: { id: string }) => record.id);
-  assert.deepEqual(liveIndexes, [other.session_id], "S1 and S2 indexes are both removed, leaving only unrelated sessions");
+  const liveIndexesAfterRemove = (await createNodeHost({ storageRoot }).storage.list({ kind: indexKind })).records
+    .filter((record: { tombstoned?: boolean }) => !record.tombstoned).map((record: { id: string }) => record.id).sort();
+  assert.deepEqual(liveIndexesAfterRemove, [s1.session_id, s2.session_id, other.session_id].sort(),
+    "remove() keeps S1, S2, and unrelated indexes until the project is deleted");
 
   await adapter.close();
   raw = await createRuntime({ app: { appId, appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }) });
-  assert.equal(await raw.sessions.open({ kind: "session", id: s1.session_id, revision: 1 }), undefined, "S1 is purged in SDK storage");
-  assert.equal(await raw.sessions.open({ kind: "session", id: s2.session_id, revision: 1 }), undefined, "S2 is purged in SDK storage");
+  assert.equal((await raw.sessions.open({ kind: "session", id: s1.session_id, revision: 1 }))?.state, "archived", "S1 stays in SDK storage until removeProject");
+  assert.equal((await raw.sessions.open({ kind: "session", id: s2.session_id, revision: 1 }))?.state, "active", "S2 stays in SDK storage until removeProject");
   assert.equal((await raw.sessions.open({ kind: "session", id: other.session_id, revision: 1 }))?.state, "active");
+  await raw.shutdown();
+
+  // Deleting the project purges S1, S2, and other along with their SessionIndex records.
+  adapter = await open(); host = new AgentHost({ prompts, permissions: testPermissionService() }); host.register(adapter);
+  await adapter.sessionLifecycle!.removeProject("project");
+  const liveIndexesAfterProjectDelete = (await createNodeHost({ storageRoot }).storage.list({ kind: indexKind })).records
+    .filter((record: { tombstoned?: boolean }) => !record.tombstoned).map((record: { id: string }) => record.id);
+  assert.deepEqual(liveIndexesAfterProjectDelete, [], "removeProject() removes S1, S2, and other indexes");
+  await adapter.close();
+  raw = await createRuntime({ app: { appId, appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }) });
+  assert.equal(await raw.sessions.open({ kind: "session", id: s1.session_id, revision: 1 }), undefined, "S1 is purged by removeProject");
+  assert.equal(await raw.sessions.open({ kind: "session", id: s2.session_id, revision: 1 }), undefined, "S2 is purged by removeProject");
+  assert.equal(await raw.sessions.open({ kind: "session", id: other.session_id, revision: 1 }), undefined, "other is purged by removeProject");
   await raw.shutdown();
   adapter = await open();
 });

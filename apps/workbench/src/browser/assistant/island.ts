@@ -75,6 +75,7 @@ export function createAssistant(host: Host) {
   const keyless = window.matchMedia ? window.matchMedia("(hover: none), (max-width: 600px)") : null;
 
   const STATE_LABELS: Record<string, string> = { idle: "workbench.assistant-island.not-started", running: "workbench.assistant-island.progress", "waiting-input": "workbench.assistant-island.needs-answer", "waiting-review": "workbench.assistant-island.needs-approval", paused: "workbench.assistant-island.paused",
+    pausing: "workbench.assistant-island.pausing", stopping: "workbench.assistant-island.stopping",
     // Only this turn ended. Tasks can still be running or waiting for a decision.
     completed: "workbench.subtask-conversation.phase.completed", failed: "workbench.assistant-island.not-finished", stopped: "workbench.assistant-island.stopped", "needs-check": "workbench.assistant-island.needs-checking",
     unreadable: "workbench.assistant-island.unreadable" };
@@ -118,6 +119,7 @@ export function createAssistant(host: Host) {
   });
   const confirmMemoryRemoval = (title: string, body: string, confirmLabel: string) => globalThis.molisWorkPageConfirm({ title, body, confirmLabel, tone: "danger" });
   const stateLabel = (state: string) => STATE_LABELS[state] ? readText(STATE_LABELS[state]) : state || ""; const ringState = (state: string) => ({ "waiting-input": "answer", "waiting-review": "approval", "needs-check": "verify", unreadable: "unavailable", completed: "round-ended" } as Record<string, string>)[state] || state;
+  const workLabel = (work: AssistantWork) => stateLabel(work.pending_control ?? work.state);
   const SUB_RING: Record<string, string> = { completed: "round-ended", "reconcile-required": "verify", cancelled: "stopped", "awaiting-input": "answer", "awaiting-review": "approval", compacting: "running", pausing: "paused" }; // a sub-agent's states the ring has no name for, as the ring's (one that waits for the person, in amber)
   const scopeLabel = (scope: AssistantWork["scope"], title?: string) => !scope ? "" : scope.project_id === personalSpaceId ? readText("workbench.assistant-island.personal")
     : title || (session.project && scope.project_id === session.project.id ? (session.project.title || readText("workbench.assistant-island.project")) : readText("workbench.assistant-island.another-project"));
@@ -255,12 +257,34 @@ export function createAssistant(host: Host) {
     materials.forgetRelated();
     if (!lifetime.signal.aborted) repaintMaterials();
   };
-  const removed = (id: string) => {
+  let handingOff: string | null = null, deferredRemoval: string | null = null;
+  const removeNow = (id: string) => {
     if (id !== session.curId || lifetime.signal.aborted) return;
     session.works = session.works.filter(work => work.work_id !== id);
     void showWork(null);
     release(id);
     showError(new Error(readText("workbench.assistant-stream.closed")));
+  };
+  const removed = (id: string) => {
+    if (id !== session.curId || lifetime.signal.aborted) return;
+    if (handingOff === id) { deferredRemoval = id; return; }
+    removeNow(id);
+  };
+  const handoffFlight = {
+    begin(source: string) { handingOff = source; deferredRemoval = null; },
+    end(source: string, succeeded: boolean) {
+      if (handingOff !== source) return false;
+      handingOff = null;
+      if (deferredRemoval !== source) return false;
+      deferredRemoval = null;
+      if (succeeded || source !== session.curId) {
+        session.works = session.works.filter(work => work.work_id !== source);
+        release(source);
+        return false;
+      }
+      removeNow(source);
+      return true;
+    },
   };
   const snapshot = (reopened = false) => {
     if (transientProblem && (
@@ -360,7 +384,7 @@ export function createAssistant(host: Host) {
     base() { const work = getWork(); return work ? inPartition(work.scope.project_id, "/api/assistant") : host.route("/api/assistant"); } });
   const stripPanel = createStrip({
     handback, kit, readText, when, conversation, thread, island, getWork, display, session, isLive, panel, layout,
-    WAITING, stateLabel, ringState,
+    WAITING, workLabel, ringState,
   });
   const records = taskRecords({
     island, panel, thread, say: readText, signal: lifetime.signal, session, host, workKind: WORK_KIND, subtasks: children, jump: stripPanel.jumpTo,
@@ -380,7 +404,7 @@ export function createAssistant(host: Host) {
   const info = createInfo({
     eventOf: (...args) => heading.eventOf(...args), host,
     stripPending: (...args) => composer.stripPending(...args), layout, setPanel, getWork, titleEl,
-    permissions, stateLabel, ringState, stateEl, nowEl, island, stripPanel, scopeLabel, isLive, api, adoptView,
+    permissions, workLabel, ringState, stateEl, nowEl, island, stripPanel, scopeLabel, isLive, api, adoptView,
     input, showWorkError,
     executorSession: (...args) => materials.executorSession(...args), kit, readText, targeting, choices, paintAim,
     metaEl, WAITING, session, sideDot,
@@ -388,7 +412,7 @@ export function createAssistant(host: Host) {
   const heading = createHead({
     WAITING, ringState, display, side, conversation,
     startersFor: (...args) => starters.startersFor(...args),
-    useStarter: (...args) => starters.useStarter(...args), stateLabel, readText,
+    useStarter: (...args) => starters.useStarter(...args), workLabel, readText,
     leaveDiscussion: (...args) => composer.leaveDiscussion(...args),
     askAssistant: (...args) => composer.askAssistant(...args), setPanel, MAX_EVENTS, showWork, island, choices,
     targeting, switchTo, paintAim, info, input, thread, host,
@@ -400,7 +424,7 @@ export function createAssistant(host: Host) {
   };
   const directory = conversationDirectory({
     session, api, host, store, scoped, glyph: kit.glyph, say: readText, mark: heading.markOf, select,
-    describe: work => stateLabel(work.state) + " · " + scopeLabel(work.scope, work.scope_title),
+    describe: work => workLabel(work) + " · " + scopeLabel(work.scope, work.scope_title),
     start() { display.presentation?.closeDrawer(); heading.startNew(); typeableOrCap(input, session.signal); },
     problem: () => listing.problem(), refresh: () => listing.loadWorks(true),
     draft: id => composer.hasPending(id),
@@ -409,13 +433,13 @@ export function createAssistant(host: Host) {
   });
   const { paintList: paintFloating, setWorks, restore: restoreList } = createWorkList({
     directory: () => display.presentation?.on ? display.presentation : undefined,
-    nav: workNav!, toggle: worksToggle, island, field: input, session, store, scoped, heading, stateLabel, scopeLabel, ringState, readText,
+    nav: workNav!, toggle: worksToggle, island, field: input, session, store, scoped, heading, workLabel, scopeLabel, ringState, readText,
     spacious: layout.canRestoreList, problem: () => listing.problem(), refresh: () => listing.loadWorks(),
     select: id => { composer.askAssistant(); void switchTo(id); typeableOrCap(input, session.signal); },
   });
   const paintList = () => { paintFloating(); directory.paint(); };
   const renderer = createRender({
-    handoff: createHandoff(api, readText, side, panel, switchTo, reload, showError, lifetime.signal),
+    handoff: createHandoff(api, readText, side, panel, switchTo, reload, showError, lifetime.signal, handoffFlight),
     panel, host, island, pathPanel,
     surroundings: { paint: work => materials.surroundings.paint(work) },
     sideContext: { paint: () => materials.sideContext.paint() }, results,
@@ -633,7 +657,7 @@ export function createAssistant(host: Host) {
     subtasks: () => {
       const sdk = session.view && session.view.work.work_id === session.curId && session.view.sdk_subtasks && session.view.sdk_subtasks.children || [];
       return [...session.works.filter((work) => work.delegated_by && !work.delegated_by.taken_back_at && !work.archived).map((work) => ({ parent: { kind: WORK_KIND, id: work.delegated_by!.work_id }, subject: { kind: WORK_KIND, id: work.work_id },
-        key: JSON.stringify([work.work_id]), title: work.title, ring: ringState(work.state), step: stateLabel(work.state) }))
+        key: JSON.stringify([work.work_id]), title: work.title, ring: ringState(work.state), step: workLabel(work) }))
         , ...sdk.map((child) => ({ parent: { kind: WORK_KIND, id: session.curId }, key: JSON.stringify([session.curId, child.parent_run.run_id, child.subagent_id]), title: child.role_name || child.role_id,
           ring: SUB_RING[child.state] || child.state,
           step: subtaskPhaseLabel(child.state) }))];

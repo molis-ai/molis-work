@@ -705,6 +705,12 @@ test("91B-3 Pages: several documents are picked and handled together, a failed s
   await waitFor(`document.querySelectorAll('[data-folder-id="starred"] [data-page-id] strong').length === 2 && !${seen("[data-pages-list-note]")}`);
   await click("[data-pages-move-picked]");
   await waitFor(seen("[data-pages-move-menu]"));
+  await click("[data-pages-move-picked]");
+  await waitFor(`!${seen("[data-pages-move-menu]")}`);
+  assert.equal(await evaluate("document.querySelector('[data-pages-move-picked]').getAttribute('aria-expanded')"), "false");
+  assert.equal(await evaluate(seen(bar)), true);
+  await click("[data-pages-move-picked]");
+  await waitFor(seen("[data-pages-move-menu]"));
   await press("Escape", 27);
   await waitFor(`!${seen("[data-pages-move-menu]")}`);
   assert.equal(await evaluate(seen(bar)), true);

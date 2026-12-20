@@ -251,7 +251,18 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
         }
         if (target.kind === "candidate" && declaration.additional_scopes && reply.status >= 200 && reply.status < 300) {
           const listed = reply.headers["x-oauth-scopes"]?.split(/[,\s]+/u);
-          if (listed) target.scopes = declaration.additional_scopes.filter(scope => listed.includes(scope));
+          if (listed) {
+            // Check both upgrade scopes (`additional_scopes`) and base OAuth method scopes so token-mode checks retain scopes
+            // that initial OAuth already grants (e.g. Slack `channels:read`, `groups:read`) without inflating `missing_scopes`.
+            const known = [...new Set([
+              ...declaration.additional_scopes,
+              ...declaration.auth.methods.flatMap(method =>
+                method.kind === "oauth"
+                  ? method.scopes.flatMap(entry => entry.split(/[,\s]+/u).filter(scope => scope && !/^\{.*\}$/u.test(scope)))
+                  : []),
+            ])];
+            target.scopes = known.filter(scope => listed.includes(scope));
+          }
         }
         return reply;
       };

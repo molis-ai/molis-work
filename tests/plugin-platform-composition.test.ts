@@ -166,11 +166,18 @@ function project(directory: string) {
 test('stopped activation event clients remain revoked after restart and bus close releases a waiting subscriber', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'plugin-event-lifetime-')), { store, platform } = project(directory);
   const clients: PluginEventsClient[] = [], recorder: Recorder = { received: [], delivered: [] };
-  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>(); let writes = 0;
+  const entered = Promise.withResolvers<void>(), aborted = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>(); let writes = 0;
   const producer = definitionFor(manifestFor({ id: PRODUCER, publishes: true }), recorder, services => clients.push((services as { events: PluginEventsClient }).events));
   const base = definitionFor(manifestFor({ id: CONSUMER, subscribes: true }), recorder);
   const consumer: PluginDefinition = { ...base, async start(context) { return { ...await base.start(context),
-    onEvent: async (_event, delivery) => { entered.resolve(); await finish.promise; delivery.beforeEffect(); writes++; } }; } };
+    onEvent: async (_event, delivery) => {
+      delivery.signal.addEventListener("abort", () => aborted.resolve(), { once: true });
+      if (delivery.signal.aborted) aborted.resolve();
+      entered.resolve();
+      await finish.promise;
+      delivery.beforeEffect();
+      writes++;
+    } }; } };
   try {
     await platform.start([{ definition: producer }, { definition: consumer }]);
     await platform.supervisor.restart(PRODUCER);
@@ -178,9 +185,11 @@ test('stopped activation event clients remain revoked after restart and bus clos
     // BL-411: the stopped activation's client is refused and, outside every call, throws nothing: no publish result comes back.
     assert.equal(clients[0]!.publish(input), undefined);
     clients.at(-1)!.publish(input); await entered.promise;
-    await platform.events.close();
+    const closing = platform.events.close();
+    await aborted.promise;
     assert.throws(() => clients.at(-1)!.publish(input), { code: 'plugin.event_identity_invalid' });
-    finish.resolve(); await new Promise(resolve => setImmediate(resolve));
+    finish.resolve();
+    await closing;
     assert.equal(writes, 0);
     assert.equal(platform.events.cursors(DEMO_PROJECT_ID, CONSUMER)[0]!.state, 'quarantined');
     assert.equal(platform.events.cursors(DEMO_PROJECT_ID, CONSUMER)[0]!.delivered_sequence, 0);

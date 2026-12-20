@@ -3,7 +3,7 @@ import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissio
 import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./non-blocking.js";
 import type { PluginContribution, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginActionAvailability, pluginActionAvailabilityAsync, pluginReadOnlyCallback } from "./action-availability.js";
-import { currentPluginInvocation, pluginActionBeforeEffect, pluginCallCaller, reservePluginInvocationPlace, runInPluginAction, type PluginInstance } from "./action-scope.js";
+import { currentPluginInvocation, currentReadCheckGeneration, pluginActionBeforeEffect, pluginCallCaller, reservePluginInvocationPlace, runInPluginAction, type PluginInstance } from "./action-scope.js";
 import { pluginSceneHandler } from "./scene-provider.js";
 import { pluginRefusalDoor } from "./plugin-refusal-door.js";
 import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
@@ -25,6 +25,18 @@ const OWNER_MISMATCH: ActionAvailability = {
   text_key: "common.error.owner-only",
 };
 
+// Shared with `@molis-ai/molis-work-kernel/src/directory-pass.ts` without adding a package edge (same slot pattern as `non-blocking.ts`).
+const DIRECTORY_PASS_SLOT = Symbol.for("molis.work.directory-pass.v1");
+type DirectoryPassStore = WeakMap<object, Map<unknown, unknown>>;
+type DirectoryPassSlot = { getStore(): DirectoryPassStore | undefined };
+interface ProviderPassCache {
+  generation: number;
+  hasRecord: boolean;
+  record: PluginInstanceRecord | null;
+  grants: Set<string>;
+}
+const PROVIDER_PASS_KEY = "plugin-action-provider-state";
+
 /**
  * What a running Plugin offers the action service: the actions and scenes its Manifest declares, each available only while
  * the install runs and holds the grants that action needs. `state` reads the install as it is at the moment of each call.
@@ -41,11 +53,40 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
   const nameText = bound && ("literal" in bound ? bound : { ...bound, fallback: bound.fallback ?? manifest.name });
   // What it refuses with may name only its own words and the shared refusal words (`pluginRefusalDoor`).
   const refusals = pluginRefusalDoor(words.prefix, instance);
+  // Reuse record and allowed grant checks only within one active listing pass (never outside a pass or across revocations/saves).
+  const passScope = {};
+  const passCache = (): ProviderPassCache | undefined => {
+    const pass = (Reflect.get(globalThis, DIRECTORY_PASS_SLOT) as DirectoryPassSlot | undefined)?.getStore();
+    if (!pass) return undefined;
+    const generation = currentReadCheckGeneration();
+    const answers = pass.get(passScope) ?? pass.set(passScope, new Map()).get(passScope)!;
+    const existing = answers.get(PROVIDER_PASS_KEY) as ProviderPassCache | undefined;
+    if (existing && existing.generation === generation) return existing;
+    const fresh: ProviderPassCache = { generation, hasRecord: false, record: null, grants: new Set() };
+    answers.set(PROVIDER_PASS_KEY, fresh);
+    return fresh;
+  };
+  const readRecord = (): PluginInstanceRecord | null => {
+    const entry = passCache();
+    if (!entry) return state.record();
+    if (entry.hasRecord) return entry.record;
+    const value = state.record();
+    entry.hasRecord = true;
+    entry.record = value;
+    return value;
+  };
+  const checkGrant = (permission: string): void => {
+    const entry = passCache();
+    if (!entry) { state.checkGrant(permission); return; }
+    if (entry.grants.has(permission)) return;
+    state.checkGrant(permission);
+    entry.grants.add(permission);
+  };
   const grantAvailability = (permissions: readonly string[], own?: (context: ActionCallContext) => ActionAvailability, ownerOnly?: true) => {
     const ownerMismatch = (context: ActionCallContext): ActionAvailability | null =>
       ownerOnly && (!state.ownerActorId || context.actor_id !== state.ownerActorId) ? OWNER_MISMATCH : null;
     const sync = (context: ActionCallContext): ActionAvailability => {
-      try { for (const permission of permissions) state.checkGrant(permission); }
+      try { for (const permission of permissions) checkGrant(permission); }
       catch { return platformActionUnavailable("actions.plugin_permission", "Missing required plugin grant"); }
       const mismatch = ownerMismatch(context);
       if (mismatch) return mismatch;
@@ -53,7 +94,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
     };
     if (!own || !hasNonBlockingCall(own)) return sync;
     return attachNonBlockingCall(sync, async ([context], options) => {
-      try { for (const permission of permissions) state.checkGrant(permission); }
+      try { for (const permission of permissions) checkGrant(permission); }
       catch { return platformActionUnavailable("actions.plugin_permission", "Missing required plugin grant"); }
       const mismatch = ownerMismatch(context);
       if (mismatch) return mismatch;
@@ -111,7 +152,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
       return pluginSceneHandler(declaration, h, instance, grantAvailability, refusals);
     }),
     availability: () => {
-      const current = state.record();
+      const current = readRecord();
       if (!current || current.state !== "running" || !state.live()) {
         return { available: false, code: "actions.plugin_unavailable", reason: "Plugin is stopped or disabled", text_key: "common.error.plugin-unavailable" };
       }

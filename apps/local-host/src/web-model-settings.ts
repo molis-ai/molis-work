@@ -11,6 +11,13 @@ import { fetchModelsForSettings, modelListKey, readModelListBody } from "./model
 import { modelPriceChoices } from "./model-price.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { modelCheckReason, modelCheckTarget, rememberModelCheck, withModelChecks } from "./model-provider-checks.js";
+import { withConnectorConnections } from "./connectors/store.js";
+
+function connectionUpdatedAtByRef(homeDirectory: string | undefined): Map<string, string> {
+  if (!homeDirectory) return new Map();
+  return withConnectorConnections(homeDirectory, (store) =>
+    new Map(store.list("model-api").filter((row) => row.credential_ref).map((row) => [row.credential_ref!, row.updated_at])), true) ?? new Map();
+}
 
 /** What the settings page itself gets wrong: each refusal carries its code and its words, in the page's language. */
 const modelSettingsErrors = defineErrorCodes("model_provider", {
@@ -58,8 +65,13 @@ export async function handleModelSettingsHttp(
       const read = await withCatalog({ homeDirectory }, (catalog) => ({
         providers: catalog.models.list(), health: catalog.models.health(),
       }));
+      const connectionRevisions = connectionUpdatedAtByRef(homeDirectory);
+      const providers = read.providers.map((provider) => {
+        const updatedAt = provider.credential_ref ? connectionRevisions.get(provider.credential_ref) : undefined;
+        return updatedAt ? { ...provider, connection_updated_at: updatedAt } : provider;
+      });
       // Each provider's last real check comes with it, so the page can tell "never verified" from "verified" (PF-A04).
-      const listed = { ...read, health: withModelChecks(homeDirectory, read.providers, read.health) };
+      const listed = { providers, health: withModelChecks(homeDirectory, read.providers, read.health) };
       if (url.searchParams.get("setup") !== "1") sendLocalWebJson(response, 200, listed);
       else {
         const offer = modelSetupOffer(url.searchParams.get("template"));
@@ -179,7 +191,9 @@ export async function handleModelSettingsHttp(
       control.assertCurrent();
       if (selection && homeDirectory) rememberModelCheck(homeDirectory, result.provider, modelCheckTarget(homeDirectory, result.provider), "connected");
       const [health] = result.health ? withModelChecks(homeDirectory, [result.provider], [result.health]) : [];
-      sendLocalWebJson(response, 200, { ...result, ...(health ? { health } : {}), checked: selection !== null });
+      const connectionUpdatedAt = result.provider.credential_ref ? connectionUpdatedAtByRef(homeDirectory).get(result.provider.credential_ref) : undefined;
+      const provider = connectionUpdatedAt ? { ...result.provider, connection_updated_at: connectionUpdatedAt } : result.provider;
+      sendLocalWebJson(response, 200, { ...result, provider, ...(health ? { health } : {}), checked: selection !== null });
     } else if (request.method === "DELETE" && providerId && !match[2]) {
       control.assertCurrent();
       const { expected_updated_at } = await readLocalWebBody(request);

@@ -315,6 +315,8 @@ export interface AssistantWork {
   /** Where the person started it. */
   origin: AssistantSurfaceRef | null;
   state: AssistantWorkState;
+  /** Requested while the round is still active. Only the runtime can confirm paused or stopped. */
+  pending_control?: "pausing" | "stopping";
   /** The Prologue session carrying this work; null until its first round. */
   session_id: string | null;
   /** Unsent text for this work. Never sent, never read by a model. */

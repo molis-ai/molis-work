@@ -528,11 +528,29 @@
     "todo.chrome.search-clear": "Clear search",
     "todo.error.complete": "“{title}” isn’t marked done yet. It’s still on your list, so you can check it again.",
     "todo.error.reopen": "“{title}” isn’t open again yet. Please try again.",
-    "todo.batch.default-title": "Organize {count} materials",
+    "todo.batch.default-title": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Organize {count} material",
+        "other": "Organize {count} materials"
+      }
+    },
     "todo.batch.material-fallback": "Material {n}",
     "todo.batch.note.ignored-again": "{count} previously ignored items were omitted",
-    "todo.batch.note.handled-again": "{count} items already in your to-dos were omitted",
-    "todo.batch.note.unread-replies": "{count} replies could not be structured into items and are kept below",
+    "todo.batch.note.handled-again": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} item already in your to-dos was omitted",
+        "other": "{count} items already in your to-dos were omitted"
+      }
+    },
+    "todo.batch.note.unread-replies": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} reply could not be structured into items and is kept below",
+        "other": "{count} replies could not be structured into items and are kept below"
+      }
+    },
     "todo.batch.note.material-failed": "Could not read “{title}”",
     "todo.batch.note.material-failed-note": "Could not read “{title}”: {note}",
     "todo.batch.note.material-truncated": "Only read part of “{title}”",

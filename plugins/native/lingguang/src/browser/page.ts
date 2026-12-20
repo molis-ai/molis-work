@@ -66,15 +66,20 @@ export function createPage(host: LingguangHost, life: Scope, workbench: HTMLElem
       el.workbench.querySelector<HTMLElement>("[data-lingguang-ask-toggle]")?.setAttribute("aria-expanded", String(open));
     },
     ask: (message: string, okLabel: string) => new Promise<boolean>((resolve) => {
+      if (!life.alive) { resolve(false); return; }
       const dialog = el.confirmDialog;
       required(dialog, "[data-confirm-text]").textContent = message;
       required(dialog, "[data-confirm-ok]").textContent = okLabel;
       dialog.returnValue = "cancel";
-      const onClose = () => {
+      const finish = (accepted: boolean) => {
         dialog.removeEventListener("close", onClose);
-        resolve(dialog.returnValue === "ok");
+        life.signal?.removeEventListener("abort", onAbort);
+        resolve(accepted);
       };
+      const onClose = () => finish(dialog.returnValue === "ok");
+      const onAbort = () => { if (dialog.open) dialog.close(); finish(false); };
       dialog.addEventListener("close", onClose);
+      life.signal?.addEventListener("abort", onAbort, { once: true });
       dialog.showModal();
     }),
     placed(detail: { verb: string; title: string; object: { kind: string; id: string } }) {

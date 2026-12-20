@@ -199,7 +199,7 @@ test("P1-40 S3-2-P1-03: automation button hides in personal space and empty canv
         conversation: {} as never,
         startersFor: () => [],
         useStarter: () => false,
-        stateLabel: (s) => s,
+        workLabel: (work) => work.pending_control ?? work.state,
         readText: (key) => key,
         leaveDiscussion: () => {},
         askAssistant: () => {},

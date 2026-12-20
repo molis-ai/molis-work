@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
@@ -469,4 +469,12 @@ test("3C #57 --strict-refs blocks stale-reference and duplicate-id while allowin
   assert.equal(check(duplicate, "--strict-refs").code, 1);
   const live = spawnSync(process.execPath, [script, "--strict-refs"], { encoding: "utf8" });
   assert.equal(live.status, 0, `${live.stdout}${live.stderr}`);
+
+  // Regression guard: keep --strict-refs wired into both CI checks job and local t1:steps.
+  const repoRoot = path.resolve(path.dirname(script), "..");
+  const ciYml = readFileSync(path.join(repoRoot, ".github/workflows/ci.yml"), "utf8");
+  const checksJob = /^  checks:\n([\s\S]*?)(?=^  [a-z][a-z0-9-]*:\n|$(?![\s\S]))/mu.exec(ciYml)?.[1] ?? "";
+  assert.match(checksJob, /^\s+run:\s+node scripts\/check-spec-coverage\.mjs --strict-refs$/mu, "ci.yml checks job must run check-spec-coverage.mjs --strict-refs");
+  const pkg = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8")) as { scripts?: Record<string, string> };
+  assert.match(pkg.scripts?.["t1:steps"] ?? "", /\bnode scripts\/check-spec-coverage\.mjs --strict-refs\b/u, "package.json t1:steps must run check-spec-coverage.mjs --strict-refs");
 });

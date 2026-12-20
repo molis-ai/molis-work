@@ -18,7 +18,7 @@ const SETTINGS = `${STAGE} .settings-stage>.settings-content`;
 const READING = `${STAGE} :is(.plugin-market-body,.materials-stage-head,.materials-stage>.side-materials-tools,.materials-stage-body,.immersive-artifact-surface[data-expanded="false"]>.plugin-stage-list):not(.tab-workspace[data-split] .tab-workspace-panes:not([data-focused-only]) *)`;
 const PANE = `${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane`;
 // When a split collapses, the one visible pane touches all three titlebar edges, whatever its saved position.
-const EXPANDED = 'html[data-native-desktop="true"] .tab-workspace-panes[data-focused-only]>.is-focused';
+const EXPANDED = ".tab-workspace-panes[data-focused-only]>.is-focused";
 /** What carries a page: a pane's body, or the cover over the panes. */
 const SHEET_BODY = ":is(.tab-pane-body,.tab-workspace-exclusive)";
 const FOOT = ":is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)";
@@ -331,7 +331,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 @media ${PHONE}{
   ${TOP}{padding:0 8px 0 var(--desktop-window-safe-inline-start,8px)}
   ${TOP} :is(.workspace-history,.titlebar-layout){display:none}
-  ${NATIVE_PAGE} .tab-workspace[data-split]{--stage-start:8px;--strip-keys:31px;--strip-layout:0px}
+  ${PAGE} .tab-workspace[data-split]{--stage-start:8px;--strip-safe:var(--desktop-window-safe-inline-start,8px);--strip-keys:31px;--strip-layout:0px}
   ${TOP}>.tab-strip{flex:1 1 0}
   ${TOP} .tab-scroll>:not([data-ear],:has([data-ear])),${TOP} .tab-group .tab-item:not([data-ear]){display:none}
   ${PAGE}{--phone-sheet-inset:8px;--phone-input-inset:11px}
@@ -364,7 +364,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${PAGE} .tab-strip :is(.tab-item .tab-item-close,.tab-view-chip .tab-view-chip-close)::after{content:"";position:absolute;inset:-10px}
   ${PAGE}{--strip-keys:144px}
 }
-@media ${PHONE} and (pointer:coarse){${NATIVE_PAGE} .tab-workspace[data-split]{--strip-keys:44px}}
+@media ${PHONE} and (pointer:coarse){${PAGE} .tab-workspace[data-split]{--strip-keys:44px}}
 @media (prefers-reduced-motion:reduce){
   :is(.bar-panel,.work-pop),${PAGE} .workbench-directory *{animation:none!important}
   ${STAGE},:is(${TOP},${PAGE} .workbench-directory,${PAGE} .mw-side-column .mw-side-block){transition:none}

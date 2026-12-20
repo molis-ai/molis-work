@@ -154,111 +154,143 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   assert.deepEqual(bytes, Buffer.from(PNG, "base64"));
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   await screenshot("result");
-  if (locale === "zh" && width === 1440) {
-    assert.ok(browser.localHost && projectId);
-    const ref = molisWorkHostProjectReference({ projectId, databasePath: browser.databasePath });
-    const actions = browser.localHost.actionClient(ref);
-    const caller = await browser.localHost.localPersonContext(ref);
-    const { items: [job] } = await api("GET", "/jobs");
-    assert.ok(job);
-    await click("[data-images-back]");
-    assert.equal(await evaluate("document.activeElement.matches('[data-images-new]')"), true, "generating a result keeps New as the return target");
-    await click('[data-images-job="' + job.id + '"]');
-    await waitFor("document.querySelector('[data-images-result]')?.checkVisibility()");
-    for (const [kind, subject_id, label] of [
-      ["image_job", job.id, "修改后的提示词"], ["generated_image", job.id + "/" + job.images[0]!.id, "图册封面"],
-    ] as const) {
-      const declaration = imagesManifest.push!.kinds.find(item => item.kind === kind)!;
-      const { artifact: { version_uuid } } = await actions.invoke(caller, { capability_id: declaration.pin_action }, { subject_id }) as ArtifactPinResult;
-      const type = imagesManifest.artifacts!.produces.find(item => item.pin?.capability_id === declaration.pin_action)!;
-      const { open } = await actions.invoke(caller, { capability_id: declaration.continue_action }, {
-        artifact: { version_uuid, artifact_type_id: type.artifact_type_id, availability: "available", content_kind: "reference", content_ref: version_uuid },
-      }) as ArtifactContinueResult;
-      await click("[data-images-workspace] [data-images-refresh]");
-      const row = '[data-images-job="' + open.id + '"]';
+});
+
+test("RAC-58 Images zh 1440px: pinned recipes edit and refresh locally without regenerating", { timeout: 90_000 }, async t => {
+  const previous = process.env.MOLIS_WORK_SECRET_BACKEND;
+  process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
+  t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });
+  let calls = 0;
+  const provider = await httpsImageProvider(t, async (req, res) => { for await (const _ of req) {} calls++; res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data: [{ b64_json: PNG }] })); });
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
+  const { homeDirectory, origin, projectId, command, sessionId, navigate } = browser;
+  const { evaluate, waitFor, click, clientReady } = await pluginFrameBrowser(t, browser, builtinPluginUuid("images"));
+  browser.observePageClient(imagesManifest.plugin_uuid, "window.imageDrafts = host.drafts;");
+  const baseUrl = `${provider.origin}/v1`;
+  const auth = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "model-api", displayName: "图像测试账号", token: "fixture-only-image-key" }));
+  const input = async (selector: string, value: string) => evaluate(`(() => { const node=document.querySelector(${JSON.stringify(selector)}); node.value=${JSON.stringify(value)}; node.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+  const api = async (method: string, path: string, body?: unknown) => evaluate<any>(`(async () => { const r=await fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94${path}`)}, {method:${JSON.stringify(method)},headers:molisWorkControlHeaders(),${body === undefined ? "" : `body:JSON.stringify(${JSON.stringify(body)}),`}}); const body=await r.json(); if(!r.ok)throw new Error(JSON.stringify(body)); return body; })()`);
+  await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${builtinPluginUuid("images")}`)}` }, sessionId));
+  await browser.waitFor(`document.querySelector('[data-work-surface-open="${builtinPluginUuid("images")}"]')`);
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== builtinPluginUuid("images")) {
+    await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("images")}"]`);
+  }
+  await browser.waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("images")}'`);
+  await clientReady();
+  await waitFor("document.querySelector('[data-images-history-empty] strong') && typeof molisWorkControlHeaders === 'function'");
+  const { connection: chosen } = await api("POST", "/connections", { name: "当前生图服务", api_format: "openai-images", base_url: baseUrl, model: "fixture" });
+  pinImageAccountByCard(homeDirectory, chosen, auth.connection_id);
+  await click("[data-images-refresh]"); await click("[data-images-new]");
+  await input("[data-images-prompt]", "雨后树叶上的水珠");
+  await waitFor("!document.querySelector('[data-images-generate]').disabled");
+  await click("[data-images-generate]");
+  await waitFor("document.querySelector('[data-images-result] img')?.naturalWidth > 0", 12_000);
+  assert.equal(calls, 1);
+  assert.ok(browser.localHost && projectId);
+  const ref = molisWorkHostProjectReference({ projectId, databasePath: browser.databasePath });
+  const actions = browser.localHost.actionClient(ref);
+  const caller = await browser.localHost.localPersonContext(ref);
+  const { items: [job] } = await api("GET", "/jobs");
+  assert.ok(job);
+  await click("[data-images-back]");
+  assert.equal(await evaluate("document.activeElement.matches('[data-images-new]')"), true, "generating a result keeps New as the return target");
+  await click('[data-images-job="' + job.id + '"]');
+  await waitFor("document.querySelector('[data-images-result]')?.checkVisibility()");
+  for (const [kind, subject_id, label] of [
+    ["image_job", job.id, "修改后的提示词"], ["generated_image", job.id + "/" + job.images[0]!.id, "图册封面"],
+  ] as const) {
+    const declaration = imagesManifest.push!.kinds.find(item => item.kind === kind)!;
+    const { artifact: { version_uuid } } = await actions.invoke(caller, { capability_id: declaration.pin_action }, { subject_id }) as ArtifactPinResult;
+    const type = imagesManifest.artifacts!.produces.find(item => item.pin?.capability_id === declaration.pin_action)!;
+    const { open } = await actions.invoke(caller, { capability_id: declaration.continue_action }, {
+      artifact: { version_uuid, artifact_type_id: type.artifact_type_id, availability: "available", content_kind: "reference", content_ref: version_uuid },
+    }) as ArtifactContinueResult;
+    await click("[data-images-workspace] [data-images-refresh]");
+    const row = '[data-images-job="' + open.id + '"]';
+    await waitFor("document.querySelector(" + JSON.stringify(row) + ")");
+    await click(row);
+    await waitFor("document.querySelector('[data-images-copy-text]')");
+    if (kind === "generated_image") await waitFor("document.querySelector('[data-images-result] img')?.naturalWidth > 0");
+    const reopen = async (expected: string) => {
+      await click('[data-images-job="' + job.id + '"]');
+      await waitFor("!document.querySelector('[data-images-copy-text]')");
+      await click(row);
+      await waitFor("document.querySelector('[data-images-copy-text]')?.value === " + JSON.stringify(expected));
+    };
+    if (kind === "image_job") {
+      await input("[data-images-copy-text]", "");
+      await click("[data-images-save-copy]");
+      await waitFor("!document.querySelector('[data-images-note]').hidden && document.querySelector('[data-images-note]').classList.contains('is-error')");
+      await reopen("");
+    }
+    await input("[data-images-copy-text]", label);
+    await reopen(label);
+    assert.notEqual((await api("GET", "/jobs/" + open.id)).job.prompt, label);
+    if (kind === "image_job") {
+      await navigate(() => command("Page.reload", {}, sessionId));
+      await clientReady();
       await waitFor("document.querySelector(" + JSON.stringify(row) + ")");
       await click(row);
-      await waitFor("document.querySelector('[data-images-copy-text]')");
-      if (kind === "generated_image") await waitFor("document.querySelector('[data-images-result] img')?.naturalWidth > 0");
-      const reopen = async (expected: string) => {
-        await click('[data-images-job="' + job.id + '"]');
-        await waitFor("!document.querySelector('[data-images-copy-text]')");
-        await click(row);
-        await waitFor("document.querySelector('[data-images-copy-text]')?.value === " + JSON.stringify(expected));
-      };
-      if (kind === "image_job") {
-        await input("[data-images-copy-text]", "");
-        await click("[data-images-save-copy]");
-        await waitFor("!document.querySelector('[data-images-note]').hidden && document.querySelector('[data-images-note]').classList.contains('is-error')");
-        await reopen("");
-      }
-      await input("[data-images-copy-text]", label);
-      await reopen(label);
-      assert.notEqual((await api("GET", "/jobs/" + open.id)).job.prompt, label);
-      if (kind === "image_job") {
-        await navigate(() => command("Page.reload", {}, sessionId));
-        await clientReady();
-        await waitFor("document.querySelector(" + JSON.stringify(row) + ")");
-        await click(row);
-        await waitFor("document.querySelector('[data-images-copy-text]')?.value === " + JSON.stringify(label));
-      }
-      // Deliver the real edit response after a list refresh, optionally before the redrawn editor reads its draft.
-      const saveAfterRefresh = async (title: string, lateDraft: boolean) => {
-        await evaluate(`(() => {
-          const request = molisWorkRequest, save = window.imageSave = { button: document.querySelector('[data-images-save-copy]') };
-          window.molisWorkRequest = Object.assign(async (...args) => {
-            const result = await request(...args);
-            if (args[1]?.method === "POST") {
-              window.molisWorkRequest = request;
-              await new Promise(resolve => save.finish = resolve);
-            }
-            return result;
-          }, request);
-          if (${lateDraft}) {
-            const read = window.imageDrafts.read;
-            window.imageDrafts.read = async key => {
-              window.imageDrafts.read = read;
-              save.key = key;
-              const value = await read(key);
-              await new Promise(resolve => save.read = resolve);
-              return value;
-            };
-          }
-        })()`);
-        await click("[data-images-save-copy]");
-        await waitFor("!!window.imageSave.finish");
-        await click("[data-images-workspace] [data-images-refresh]");
-        await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === " + JSON.stringify(title));
-        if (!lateDraft && kind === "generated_image") await input("[data-images-copy-text]", next);
-        if (lateDraft) await waitFor("!!window.imageSave.read");
-        await evaluate("window.imageSave.finish()");
-        // Leave and reopen the recipe while the previous editor is still awaiting its read.
-        if (lateDraft && kind === "image_job") await reopen(title);
-        if (lateDraft) await evaluate("window.imageSave.read()");
-        await waitFor("!window.imageSave.button.disabled && !document.querySelector('[data-images-note]').hidden && !document.querySelector('[data-images-note]').classList.contains('is-error')");
-      };
-      const next = label + " 2";
-      await saveAfterRefresh(label, false);
-      if (kind === "image_job") await input("[data-images-copy-text]", next);
-      await reopen(next);
-      assert.equal((await api("GET", "/jobs/" + open.id)).job.prompt, label);
-      await saveAfterRefresh(next, true);
-      assert.equal(await evaluate("window.imageDrafts.read(window.imageSave.key)"), null, "a late draft read does not resurrect submitted text");
-      if (kind === "image_job") {
-        const continued = label + " 3";
-        await input("[data-images-copy-text]", continued);
-        await reopen(continued);
-        await saveAfterRefresh(continued, false);
-      }
-      await api("POST", "/jobs/" + open.id + "/edit", { prompt: "另一处保存的描述" });
-      await click("[data-images-workspace] [data-images-refresh]");
-      await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === '另一处保存的描述'");
-      await click("[data-images-back]");
-      assert.equal(await evaluate("document.activeElement.dataset.imagesJob"), open.id, "return to the refreshed row that opened this copy");
-      await reopen("另一处保存的描述");
+      await waitFor("document.querySelector('[data-images-copy-text]')?.value === " + JSON.stringify(label));
     }
-    assert.equal(calls, 1, "saving or editing a local copy never generates again");
+    // Deliver the real edit response after a list refresh, optionally before the redrawn editor reads its draft.
+    const saveAfterRefresh = async (title: string, lateDraft: boolean) => {
+      await evaluate(`(() => {
+        const request = molisWorkRequest, save = window.imageSave = { button: document.querySelector('[data-images-save-copy]') };
+        window.molisWorkRequest = Object.assign(async (...args) => {
+          const result = await request(...args);
+          if (args[1]?.method === "POST") {
+            window.molisWorkRequest = request;
+            await new Promise(resolve => save.finish = resolve);
+          }
+          return result;
+        }, request);
+        if (${lateDraft}) {
+          const read = window.imageDrafts.read;
+          window.imageDrafts.read = async key => {
+            window.imageDrafts.read = read;
+            save.key = key;
+            const value = await read(key);
+            await new Promise(resolve => save.read = resolve);
+            return value;
+          };
+        }
+      })()`);
+      await click("[data-images-save-copy]");
+      await waitFor("!!window.imageSave.finish");
+      await click("[data-images-workspace] [data-images-refresh]");
+      await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === " + JSON.stringify(title));
+      if (!lateDraft && kind === "generated_image") await input("[data-images-copy-text]", next);
+      if (lateDraft) await waitFor("!!window.imageSave.read");
+      await evaluate("window.imageSave.finish()");
+      // Leave and reopen the recipe while the previous editor is still awaiting its read.
+      if (lateDraft && kind === "image_job") await reopen(title);
+      if (lateDraft) await evaluate("window.imageSave.read()");
+      await waitFor("!window.imageSave.button.disabled && !document.querySelector('[data-images-note]').hidden && !document.querySelector('[data-images-note]').classList.contains('is-error')");
+    };
+    const next = label + " 2";
+    await saveAfterRefresh(label, false);
+    if (kind === "image_job") await input("[data-images-copy-text]", next);
+    await reopen(next);
+    assert.equal((await api("GET", "/jobs/" + open.id)).job.prompt, label);
+    await saveAfterRefresh(next, true);
+    assert.equal(await evaluate("window.imageDrafts.read(window.imageSave.key)"), null, "a late draft read does not resurrect submitted text");
+    if (kind === "image_job") {
+      const continued = label + " 3";
+      await input("[data-images-copy-text]", continued);
+      await reopen(continued);
+      await saveAfterRefresh(continued, false);
+    }
+    await api("POST", "/jobs/" + open.id + "/edit", { prompt: "另一处保存的描述" });
+    await click("[data-images-workspace] [data-images-refresh]");
+    await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === '另一处保存的描述'");
+    await click("[data-images-back]");
+    assert.equal(await evaluate("document.activeElement.dataset.imagesJob"), open.id, "return to the refreshed row that opened this copy");
+    await reopen("另一处保存的描述");
   }
+  assert.equal(calls, 1, "saving or editing a local copy never generates again");
 });
 
 test("the image service picker fills its form from model-provider templates in Japanese", async t => {

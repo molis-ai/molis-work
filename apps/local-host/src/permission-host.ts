@@ -708,7 +708,8 @@ export function recordBuildMemberPermissions(service: LocalPermissionService, pr
   const ops = pluginIds.flatMap(pluginId => {
     const member = directory.get(pluginId);
     if (!member?.record || !isPreinstalledRecord(member.record) || !member.confirmedGrants) return [];
-    return confirmedConsent({ plugin_uuid: member.plugin_id }, member.confirmedGrants, scope, scope, () => reachable(pluginId));
+    const memberScope: PermissionScope = member.manifest?.runtime?.scope === "home" ? { kind: "home" } : scope;
+    return confirmedConsent({ plugin_uuid: member.plugin_id }, member.confirmedGrants, memberScope, memberScope, () => reachable(pluginId));
   });
   service.applySync({ principal: { kind: "human", entry: "workbench" }, project_id: projectId }, ops);
 }

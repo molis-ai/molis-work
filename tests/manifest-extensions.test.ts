@@ -868,12 +868,18 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
       if (url.includes("/api/knowledge/card")) return { card: null };
       if (url.includes("/api/assistant/related")) return { works: [] };
       if (url.includes("/api/plugins/runtime/updates")) return { updates: [] };
+      if (url.includes("/artifacts/versions/") && url.endsWith("/file")) {
+        return (sandbox.fetch as (targetUrl: string) => Promise<unknown>)(url);
+      }
       if (url.includes("/artifacts/versions/52cfa146-b9c5-49d7-b2f4-771327f218b7")) {
         return `<div data-artifact-directory></div><div data-artifact-detail data-artifact-fragment-language="en">${artifactDetailHtml}</div>`;
       }
       return {};
     },
-    { show: () => {} },
+    {
+      show: () => {},
+      text: (error: unknown, fallback?: string) => (error instanceof Error ? error.message : fallback ?? "Request failed"),
+    },
   );
 
   const fetchedUrls: string[] = [];
@@ -1360,7 +1366,7 @@ test("S11 toolbar_actions: validates string & TextRef labels, icons, action_id/e
         }],
       },
     })),
-    /重复/,
+    /Duplicate .*toolbar_actions\[\d+\]\.id/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({
@@ -1369,7 +1375,7 @@ test("S11 toolbar_actions: validates string & TextRef labels, icons, action_id/e
         views: [{ view_id: "main", slot: "stage", title: "Sheet", toolbar_actions: [{ id: "noop", label_text: "Noop" }] }],
       },
     })),
-    /action_id 或 event/,
+    /must declare action_id or event/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({
@@ -1378,7 +1384,7 @@ test("S11 toolbar_actions: validates string & TextRef labels, icons, action_id/e
         views: [{ view_id: "main", slot: "stage", title: "Sheet", toolbar_actions: [{ id: "bad", label_text: "Bad", action_id: "undeclared.action" }] }],
       },
     })),
-    /未在 actions 中声明/,
+    /references undeclared action/,
   );
 });
 

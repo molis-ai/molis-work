@@ -1,5 +1,5 @@
 import { escapeHtml as esc, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, reflow } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { required } from "./dom.js";
 import { installPreview } from "./preview.js";
 import type { IssueImage, IssuesPage } from "./types.js";
@@ -119,7 +119,7 @@ export function installImages(page: IssuesPage): void {
     const next = (figure.nextElementSibling ?? figure.previousElementSibling)?.querySelector<HTMLElement>("[data-remove]");
     const hadFocus = figure.contains(document.activeElement);
     const change = () => { figure.remove(); drawn.set(box, rest); };
-    if (window.molisReflow) window.molisReflow(box, change); else change();
+    reflow(box, change);
     if (form) counted(form, rest);
     if (hadFocus) (next ?? form?.querySelector<HTMLElement>("[data-issue-pick]"))?.focus();
   };

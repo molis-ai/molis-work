@@ -1,5 +1,5 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { FormQuestionType } from "../contract.js";
 import type { Reflow } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { renderPreview } from "./fields.js";
@@ -33,6 +33,7 @@ const land = (node: Element | null) => { if (node) window.molisCraft?.land(node)
 interface Command {
   readonly when?: "here" | "beside";
   readonly anywhere?: true;
+  readonly unchoose?: true;
   find(page: FormPage, target: Element, button: HTMLButtonElement): HTMLElement | null;
   run(page: FormPage, found: HTMLElement, target: Element): Promise<void> | void;
 }
@@ -47,7 +48,11 @@ const leaveEditing = async (page: FormPage) => {
   let saveFailed = Boolean(page.saveError);
   if (!saveFailed) {
     try { await save(page); }
-    catch { saveFailed = true; }
+    catch (error) {
+      if (isAbort(error)) return false;
+      showSaveFailure(page, error);
+      saveFailed = true;
+    }
   }
   if (saveFailed) {
     return ask(page, uiText.text("form.dialog.discard-confirm"), uiText.text("form.dialog.discard"));
@@ -62,8 +67,10 @@ const reload: Command = {
 
 const create: Command = {
   anywhere: true,
+  unchoose: true,
   find: on("[data-form-new]", false),
   async run(page) {
+    page.work.unchoose();
     if (!await leaveEditing(page)) return;
     const left = page.editRev;
     const payload = await page.request<FormAnswer>("POST", "", {});
@@ -118,16 +125,12 @@ export const selectForm = async (page: FormPage, id: string, panel = "editor", s
   if (panel === "results") await loadResults(page, false, signal);
 };
 
-const pick: Command = {
-  anywhere: true,
-  find: on("[data-form-id]", false),
-  run: (page, found) => selectForm(page, found.dataset.formId!),
-};
-
 const back: Command = {
   anywhere: true,
+  unchoose: true,
   find: on("[data-form-back]", false),
   async run(page) {
+    page.work.unchoose();
     if (!await leaveEditing(page)) return;
     closeEditor(page);
     await loadList(page);
@@ -334,7 +337,7 @@ const remove: Command = {
   },
 };
 
-const COMMANDS: readonly Command[] = [reload, create, version, pick, back,
+const COMMANDS: readonly Command[] = [reload, create, version, back,
   { anywhere: true, find: on("[data-form-more]", false), run: page => loadList(page, true) },
   { find: on("[data-form-results-more]"), run: page => loadResults(page, true) }, switchTab, addQuestion, addOption, removeOption, moveQuestion,
   removeQuestion, draftWithModel, generate, publish, stopCollecting, fill, exportFill, exportCsv, importFiles, toDataset, remove];
@@ -344,19 +347,25 @@ export const onClick = async (page: FormPage, event: MouseEvent) => {
   const target = event.target as Element;
   const button = target.closest("button");
   if (!button || button.type === "submit" || button.closest("dialog") || button.matches("[data-molis-failure-step], [data-molis-call-id]") || button.disabled) return;
-  const command = COMMANDS.find(one => one.find(page, target, button));
-  if (!command) return;
+  const row = target.closest<HTMLElement>("[data-form-id]");
+  const command = row ? null : COMMANDS.find(one => one.find(page, target, button));
+  if (!row && !command) return;
   // A pressed menu item has been answered: its menu closes and the focus goes back to the menu's own button.
   const menu = button.closest<HTMLDetailsElement>(".plugin-stage-more");
   if (menu?.open) { menu.open = false; menu.querySelector("summary")?.focus(); }
-  // Asked again when its turn comes: by then the form can have been closed, or another opened.
-  const pressedOn = page.sel?.id;
-  const run = async () => {
-    const found = command.anywhere || page.sel?.id === pressedOn ? command.find(page, target, button) : null;
-    if (found) await command.run(page, found, target);
-  };
   try {
-    await (command.when === "here" ? run() : page.work.press(button, () => command.when === "beside" ? page.work.track(run) : page.work.inTurn(run)));
+    if (row) {
+      await page.work.choose(current => selectForm(page, row.dataset.formId!, "editor", AbortSignal.any([page.host.scope.signal, current])));
+      return;
+    }
+    if (command!.unchoose) page.work.unchoose();
+    // Asked again when its turn comes: by then the form can have been closed, or another opened.
+    const pressedOn = page.sel?.id;
+    const run = async () => {
+      const found = command!.anywhere || page.sel?.id === pressedOn ? command!.find(page, target, button) : null;
+      if (found) await command!.run(page, found, target);
+    };
+    await (command!.when === "here" ? run() : page.work.press(button, () => command!.when === "beside" ? page.work.track(run) : page.work.inTurn(run)));
   } catch (error) {
     const failure = error as FormFailure;
     if (failure.code === "form.conflict") page.saveError = failure;

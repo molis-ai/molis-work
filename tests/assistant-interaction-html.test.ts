@@ -204,16 +204,21 @@ test("the closed Assistant side pane leaves the single-choice waiting question v
   const steps = assistantStepRow(shown, say);
   assert.ok(steps.next_html);
   assert.equal(steps.has_waiting_step, false, "single choices are answer buttons without an individual waiting flag");
-  const stage = { dataset: {} }, now = { textContent: "" };
+  const stage = { dataset: {}, textContent: "" }, now = { textContent: "" };
   const strip = { hidden: true, dataset: {}, querySelector: (selector: string) => selector === "[data-assistant-strip-state]" ? stage : now };
-  assistantModule("strip").createStrip({
+  const { paintStrip } = assistantModule("strip").createStrip({
     island: { querySelector: () => strip }, panel: { hidden: false }, layout: { sideOpen: () => false },
     session: { curId: work.work_id, view: { ...shown, ...steps, work } }, WAITING: new Set([work.state]),
     display: {}, handback: { browserHeld: new Set() },
-    stateLabel: (state: string) => state, ringState: (state: string) => state,
-  }).paintStrip();
+    workLabel: (item: AssistantWorkView["work"]) => item.pending_control ?? item.state, ringState: (state: string) => state,
+  });
+  paintStrip();
   assert.equal(strip.hidden, false);
   assert.equal(now.textContent, prompt);
+  work.pending_control = "stopping";
+  paintStrip();
+  assert.equal(stage.textContent, "stopping");
+  assert.equal(now.textContent, "", "the old question is not a next step while stopping");
 });
 
 test("FSS-36: Assistant next steps carry fixed words separately from original titles and options", () => {

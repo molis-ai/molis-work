@@ -29,7 +29,8 @@ test('T6 team-memory requires an explicit publication, revalidates moderation, a
   await refusal(call('bob','/publish',{...publish,teamId:'other'}),409,'TEAM_SPACE_CHANGED');
   for (const key of ['appearance','prompt_overrides','blueprints','judgment_rules','person_settings','Shelf',
     'personalMemory','personal_memory','localDirectoryGrant','personalKey','externalSession','attachments',
-    'accessToken','apiKey','userId']) {
+    'accessToken','apiKey','userId','secrets','tokens','cookies','authTokens','userSecrets','passcodes',
+    'proofs','jwt','sshKey','signingKey']) {
     await refusal(call('bob','/publish',{...publish,[key]:{value:'private'}}),400,'INVALID_FIELDS');
   }
   await refusal(call('bob','/publish',{...publish,extra:{client_secret:'nope'}}),400,'INVALID_FIELDS');

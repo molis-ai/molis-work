@@ -122,8 +122,8 @@ test("RAC-487 a malformed default rule is refused with the scene, and nothing is
   const labelled: ActionSceneDefinition = { ...scene("example.labelled", rule("example_labelled")), result_type: "molis.behavior-recommendation.v1",
     recommendation_labels: { "fixture.first": "第一个" }, result_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] },
       suggested_behavior_ids: { type: "array", items: { enum: ["fixture.first"] } } }, required: ["status", "suggested_behavior_ids"] } };
-  assert.match(inspectActionDeclarations([], [labelled]).join("\n"), /默认规则选项必须是它的推荐名称/, "an option the scene cannot recommend");
-  assert.match(inspectActionDeclarations([], [scene("example.a", rule("example_twice")), scene("example.b", rule("example_twice"))]).join("\n"), /默认规则重复/);
+  assert.match(inspectActionDeclarations([], [labelled]).join("\n"), /default_rule options must be keys in recommendation_labels/, "an option the scene cannot recommend");
+  assert.match(inspectActionDeclarations([], [scene("example.a", rule("example_twice")), scene("example.b", rule("example_twice"))]).join("\n"), /Duplicate default_rule/);
   assert.deepEqual(inspectActionDeclarations([], [scene("example.ok", rule("example_fine"))]), []);
 
   const home = await openTestHome(t, { host: { functions: OPTIONS } });

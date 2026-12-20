@@ -94,15 +94,15 @@ export function mountPagesWorkbench(root: HTMLElement): void {
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-pages="directory">
       <header class="plugin-stage-chrome pages-stage-chrome">
         <div class="pages-create">
-          <button class="mw-btn mw-btn--ghost tree-create" type="button" data-pages-new>${icon("plus")}<span>${uiText("pages.action.new-doc")}</span></button>
-          <button class="mw-btn mw-btn--ghost pages-create-more" type="button" data-pages-create-more aria-expanded="false" aria-haspopup="true" aria-label="${uiText("pages.action.more-new")}" title="${uiText("pages.action.more-new")}">${icon("chevron-down")}</button>
+          <button class="mw-btn mw-btn--ghost tree-create" type="button" data-pages-new data-craft-tip aria-label="${uiText("pages.action.new-doc")}">${icon("plus")}<span>${uiText("pages.action.new-doc")}</span></button>
+          <button class="mw-btn mw-btn--ghost pages-create-more" type="button" data-pages-create-more data-craft-tip aria-expanded="false" aria-haspopup="true" aria-label="${uiText("pages.action.more-new")}">${icon("chevron-down")}</button>
           <div class="mw-menu pages-create-menu" data-pages-create-menu hidden>
             <button class="mw-menu__item" type="button" data-pages-templates>${icon("library")}${uiText("pages.action.from-template")}</button>
             <button class="mw-menu__item" type="button" data-pages-team-control data-pages-join hidden>${icon("link")}${uiText("pages.realtime.join")}</button>
             <button class="mw-menu__item" type="button" data-pages-new-folder>${icon("folder")}${uiText("pages.folder.new")}</button>
           </div>
         </div>
-        <button class="mw-btn mw-btn--ghost pages-import-trigger" type="button" data-pages-import>${icon("upload")}<span>${uiText("pages.import.open")}</span></button>
+        <button class="mw-btn mw-btn--ghost pages-import-trigger" type="button" data-pages-import data-craft-tip aria-label="${uiText("pages.import.open")}">${icon("upload")}<span>${uiText("pages.import.open")}</span></button>
       </header>
       <label class="pages-search mw-input-group">
         ${icon("search")}
@@ -131,18 +131,18 @@ export function mountPagesWorkbench(root: HTMLElement): void {
     </div>
     <div class="plugin-stage-workspace" data-pages-stage-workspace data-floating-stage hidden>
       <div class="plugin-stage-detail-bar">
-        <button class="plugin-stage-back" type="button" data-pages-back aria-label="${uiText("pages.doc.back")}" title="${uiText("pages.doc.back")}">${icon("chevron-right")}</button>
+        <button class="plugin-stage-back" type="button" data-pages-back data-craft-tip aria-label="${uiText("pages.doc.back")}">${icon("chevron-right")}</button>
         <div class="plugin-stage-about">
           <h1 data-pages-editor-title>${uiText("pages.doc.name")}</h1>
           <span data-pages-editor-status role="status" aria-live="polite"></span>
           <span data-placement-slot data-placement-saved="off"></span>
         </div>
         <div class="pages-editor-tools">
-          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-comments-open aria-label="${uiText("pages.comments.label")}" title="${uiText("pages.comments.label")}">${icon(PAGES_COMMENT_ICON)}</button>
-          <button class="mw-btn mw-btn--ghost" type="button" data-pages-promote data-pages-artifact-bar title="${uiText("pages.version.save-hint")}">${uiText("pages.version.save")}</button>
-          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-compare-versions hidden aria-label="${uiText("pages.version.compare")}" title="${uiText("pages.version.compare")}">${icon("git-compare")}</button>
-          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-star-editor aria-label="${uiText("pages.star.add")}" title="${uiText("pages.star.add")}">${icon("star")}</button>
-          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-more aria-expanded="false" aria-haspopup="true" aria-label="${uiText("pages.action.more")}" title="${uiText("pages.action.more")}">${icon("more")}</button>
+          <button class="mw-btn mw-btn--ghost" type="button" data-pages-promote data-pages-artifact-bar data-craft-tip="${uiText("pages.version.save-hint")}">${uiText("pages.version.save")}</button>
+          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-compare-versions hidden data-craft-tip aria-label="${uiText("pages.version.compare")}">${icon("git-compare")}</button>
+          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-comments-open data-craft-tip aria-label="${uiText("pages.comments.label")}">${icon(PAGES_COMMENT_ICON)}</button>
+          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-star-editor data-craft-tip aria-label="${uiText("pages.star.add")}">${icon("star")}</button>
+          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-more data-craft-tip aria-expanded="false" aria-haspopup="true" aria-label="${uiText("pages.action.more")}">${icon("more")}</button>
           <div class="mw-menu pages-more-menu" data-pages-more-menu hidden>
             <label class="pages-more-field" data-pages-team-control hidden>${uiText("pages.realtime.id")}
               <input class="mw-input" data-pages-share-id readonly>

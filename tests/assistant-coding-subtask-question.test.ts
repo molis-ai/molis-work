@@ -13,7 +13,11 @@ async function until<T>(read: () => Promise<T | undefined>, label: string): Prom
   throw new Error(`Not reached: ${label}`);
 }
 
-for (const scenario of ["live", "parked", "stop parent", "refused take-back"] as const) test(`SAI-02/06/08/10/15: a delegated Work carried by Coding follows its original executor through HTTP (${scenario})`, { timeout: 90_000 }, async t => {
+// `parked` runs everything in `live` (64.8–70.6s on CI 50660512046) plus two full Host restarts, a lost-receipt answer,
+// `/subtask/requests/` verification, unrelated queue injection, competing concurrent `/resume-answer` calls, and duplicate resume
+// (local profile: coding send 19.8s, post-restart read 12.2s, invalid answer 13.4s, lost-receipt answer 16.7s, restarts 0.4s+6.6s,
+// dup answer 16.7s, competing resume-answer 40.0s; 149.6s total under load). Match assistant-connector-business's 180s budget.
+for (const scenario of ["live", "parked", "stop parent", "refused take-back"] as const) test(`SAI-02/06/08/10/15: a delegated Work carried by Coding follows its original executor through HTTP (${scenario})`, { timeout: scenario === "parked" ? 180_000 : 90_000 }, async t => {
   const parked = scenario === "parked";
   let delegated = false, coding = false, asked = false, resumed = false;
   const codingBodies: string[] = [], systems: string[] = [];

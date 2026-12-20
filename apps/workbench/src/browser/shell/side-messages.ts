@@ -61,6 +61,24 @@ export function bindSideMessages(side: {
   const sideFrames = new Map<HTMLIFrameElement, Map<number, SideTransferEntry>>();
   const pending = new Map<number, { frame: HTMLIFrameElement; sourceWindow: Window; resolve: (value: unknown) => void; timer: ReturnType<typeof setTimeout> }>();
   let nextRequestId = 0;
+  let recentFocus: { frame: HTMLIFrameElement; at: number } | null = null;
+  const now = () => (typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now());
+  const noteFocused = (candidate: unknown) => {
+    if (candidate && sideFrames.has(candidate as HTMLIFrameElement)) {
+      recentFocus = { frame: candidate as HTMLIFrameElement, at: now() };
+    }
+  };
+  addEventListener("blur", () => {
+    if (typeof document !== "undefined") noteFocused(document.activeElement);
+  });
+  addEventListener("focus", () => { recentFocus = null; });
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("pointerdown", () => { recentFocus = null; }, true);
+    document.addEventListener("focusin", (event) => {
+      if (event.target && sideFrames.has(event.target as HTMLIFrameElement)) noteFocused(event.target);
+      else recentFocus = null;
+    }, true);
+  }
 
   const askChild = (frame: HTMLIFrameElement, sourceWindow: Window, message: Record<string, unknown>) => {
     if (pending.size >= MAX_PENDING || !sideVisible(frame) || frame.contentWindow !== sourceWindow) return Promise.resolve(null);
@@ -96,7 +114,10 @@ export function bindSideMessages(side: {
     entry.cancelTouch = null;
     entry.release?.();
     map!.delete(frameId);
-    if (!map!.size) sideFrames.delete(frame);
+    if (!map!.size) {
+      sideFrames.delete(frame);
+      if (recentFocus?.frame === frame) recentFocus = null;
+    }
     if (![...(sideFrames.get(frame)?.values() ?? [])].some((other) => other.sourceWindow === entry.sourceWindow)) {
       dropPendingFor(frame, entry.sourceWindow);
     }
@@ -185,9 +206,12 @@ export function bindSideMessages(side: {
       const shell = globalThis.molisSpatialTransfer;
       const entry = frame ? entryFor(frame, event.source as Window, data.frameId) : null;
       if (!frame || !entry || !shell || !sideVisible(frame) || occludedByDialog(frame)) return;
-      if (document.activeElement === frame) {
+      // Allow a two-hop MessageChannel -> postMessage touch arriving just after blur while this frame was the focused active side panel (S-30).
+      const recentlyFocused = recentFocus !== null && recentFocus.frame === frame && now() - recentFocus.at <= TOUCH_WAIT_MS;
+      if (document.activeElement === frame || recentlyFocused) {
         entry.cancelTouch?.();
         entry.cancelTouch = null;
+        if (recentlyFocused && recentFocus?.frame === frame) recentFocus = null;
         shell.touched(entry.proxy);
         return;
       }

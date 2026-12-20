@@ -52,6 +52,7 @@ bindActionHandler(updateItem, async (input, caller) => { await caller.beforeEffe
 
 The list below is guidance, except where it says what the platform checks.
 
+- **Read-only actions are queries (contract).** Read-only actions (`effect: "read"`) must declare `operation: "query"` (`kind: "query"` or `"navigation"`); declaring `operation: "command"` with `effect: "read"` is rejected at manifest validation and registration.
 - **Keep the input minimal.** Put in the schema only what the action needs to run. Never ask the model to fill form-like metadata that nothing reads (reasons, confidence, categories, progress notes, status labels). Facts the Host can observe (which files changed, commands run, exit codes, the source message) are attached by the Host, not reported by the model. Write the action `description` and the parameter descriptions in English, for the model, and keep them stable across UI languages; people read the localized `title_text` and `description_text`.
 - Do not write a second type for the same input, neither `input as X` in the handler nor an interface beside the store. A record the store owns is a different fact and keeps its own type. (To check store/handler coupling beyond lint, rename a schema field and confirm TypeScript flags every consumer.)
 - Keep the literals: `as const` on every shared fragment, `maxItems` on a tuple, `nullableSchema` for a value that may be null, no conditional spread among the properties. A fragment without `as const` reads as `unknown`, or turns an `enum` into any string.

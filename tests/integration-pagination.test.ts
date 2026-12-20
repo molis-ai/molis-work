@@ -140,15 +140,23 @@ test("initial Gmail snapshot fetches every listed detail before committing the p
 const notifications = Array.from({ length: 51 }, (_, index) => ({ id: `n-${index + 1}`, repository: { full_name: "fixture/repo", html_url: "https://github.com/fixture/repo" },
   subject: { title: `Literal ${index + 1}`, type: "Issue", url: `https://api.github.com/repos/fixture/repo/issues/${index + 1}` }, reason: "mention", unread: true, updated_at: AT }));
 
-test("W2-18-GITHUB-PAGES-01: the 20-page work bound rejects an unfinished response instead of issuing a complete cursor", async () => {
+test("W2-18-GITHUB-PAGES-01: the 20-page batch checkpoints at next_page 21 and keeps last_modified unchanged", async () => {
   let pages = 0;
+  const previousLastModified = "Sat, 29 Aug 2026 10:00:00 GMT";
+  const batchLastModified = "Sun, 30 Aug 2026 10:00:00 GMT";
   const port = createGithubProvider({ token: "dummy-fixture-token", fetchImpl: async url => {
     if (url.endsWith("/user")) return json({ login: "fixture" }, { headers: { "x-oauth-scopes": "notifications" } });
     const page = Number(new URL(url).searchParams.get("page") ?? 1); pages++;
-    return json([], { headers: { link: `<https://api.github.com/notifications?page=${page + 1}&per_page=50>; rel="next"` } });
+    return json([], { headers: { "last-modified": batchLastModified, link: `<https://api.github.com/notifications?page=${page + 1}&per_page=50>; rel="next"` } });
   } });
-  const result = await port.sync({ cursor: {} }, connectorControl());
-  assert.equal(pages, 20); assert.equal(result.ok, false); assert.equal("cursor" in result, false);
+  const result = await port.sync({ cursor: { v: 1, provider: "github", mode: "live", next_poll_at: AT, last_modified: previousLastModified } }, connectorControl());
+  assert.equal(pages, 20);
+  assert.equal(result.ok, true);
+  if (!result.ok) assert.fail("expected checkpointed success");
+  const cursor = result.cursor as { next_page?: number; pending_last_modified?: string; last_modified?: string };
+  assert.equal(cursor.next_page, 21);
+  assert.equal(cursor.pending_last_modified, batchLastModified);
+  assert.equal(cursor.last_modified, previousLastModified);
 });
 
 test("W2-18-GITHUB-PAGES-01: all pages reach Signals and Feed; a later page failure leaves the old cursor and recovers once", async () => {

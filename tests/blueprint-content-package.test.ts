@@ -86,13 +86,14 @@ test("SPC-C04: content Manifest limits Blueprint locales to non-default declared
     ["blueprint.locales", { blueprint: { locales: ["zh"] } }],
     ["blueprint.locales", { blueprint: { locales: ["de"] } }],
     ["blueprint.locales", { blueprint: { locales: ["en", "en"] } }],
-    ["blueprint", { blueprint: { locales: [], file: "blueprint.json" } as PluginManifest["blueprint"] }],
     ["blueprint", { ui: { contributions: [] } }],
     ["blueprint", { entrypoints: [{ deployment: "local", entrypoint: "app.js" }] }],
   ];
   for (const [prefix, change] of variants) {
     assert.ok(readProblems(() => parsePluginManifest({ ...manifest, ...change })).some(problem => problem.path?.startsWith(prefix)), prefix);
   }
+  // D-59 / A3: unknown fields in blueprint declarations are ignored rather than rejected.
+  assert.doesNotThrow(() => parsePluginManifest({ ...manifest, blueprint: { locales: [], file: "blueprint.json" } as PluginManifest["blueprint"] }));
   for (const field of ["agent", "actions", "settings_entries", "databases"]) {
     assert.match(readProblems(() => parsePluginManifest({ ...manifest, [field]: [] }))[0]!.reason, new RegExp(field));
   }

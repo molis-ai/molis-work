@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commandCaches } from "@molis-ai/molis-work-service-agent-host/testing";
@@ -30,5 +30,17 @@ test("sandboxed commands may write the existing package caches, never home, the 
     const blocked = commandCaches({ path: [missingBin, loweredDarwin].join(":"), storageRoot: store, home, platform: "darwin" });
     assert.ok(!blocked.commandCaches.includes(join(home, ".npm")), "non-existent PATH child still blocks ~/.npm");
     assert.ok(!blocked.commandCaches.includes(darwinCache), "case-folded macOS PATH entry still blocks Library/Caches/pnpm");
+    // C-03 P1-2: cache symlinks resolving into Work C-03 `.key` directories or NTFS stream paths are never writable.
+    const keyHome = join(scratch, "key-home");
+    const keyDir = join(scratch, "tls.key");
+    const adsDir = join(scratch, ".env::$DATA");
+    mkdirSync(keyHome, { recursive: true });
+    mkdirSync(keyDir, { recursive: true });
+    mkdirSync(adsDir, { recursive: true });
+    symlinkSync(keyDir, join(keyHome, ".npm"));
+    symlinkSync(adsDir, join(keyHome, ".cargo"));
+    mkdirSync(join(adsDir, "registry"), { recursive: true });
+    const refusedCaches = commandCaches({ path: "/usr/bin:/bin", storageRoot: store, home: keyHome, platform: "linux" });
+    assert.deepEqual(refusedCaches.commandCaches, [], "symlinks to .key and .env::$DATA directories must be excluded from writable caches");
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 });

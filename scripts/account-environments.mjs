@@ -1,8 +1,10 @@
+import { isIP } from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { id, loadProperties, oneOf } from './environment-properties.mjs';
 import { isMainScript } from './script-paths.mjs';
-import { DEFAULT_HOST_PORT, isLocalServiceOrigin, isLoopbackHostname, loopbackOrigin } from '@molis-ai/molis-work-contracts/platform/loopback';
+import { DEFAULT_HOST_PORT, isLocalOnlyHostname, isLocalServiceOrigin, loopbackOrigin } from '@molis-ai/molis-work-contracts/platform/loopback';
+import { isPublicAddress } from '@molis-ai/molis-work-contracts/platform/public-address';
 
 const root = new URL('../', import.meta.url);
 export const port = 4207;
@@ -11,20 +13,6 @@ const authOrigins = {
   test: 'https://auth.test.molis.ai',
   prod: 'https://molis-auth-production.sparkling-silence-0a49.workers.dev',
 };
-
-function isNonPublicIpLiteral(hostname) {
-  const host = hostname.replace(/^\[|\]$/gu, '').toLowerCase();
-  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u.exec(host);
-  if (ipv4) {
-    const [a, b] = ipv4.slice(1).map(Number);
-    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127)
-      || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
-  }
-  if (!host.includes(':')) return false;
-  if (host === '::' || host === '::1' || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe8') || host.startsWith('fe9') || host.startsWith('fea') || host.startsWith('feb')) return true;
-  const mapped = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/u.exec(host);
-  return mapped ? isNonPublicIpLiteral(mapped[1]) : false;
-}
 
 export function workSettings(name, configRoot = root, { publicOnly = false, installed = name === 'prod' } = {}) {
   const { config } = loadProperties(configRoot, name, {
@@ -35,10 +23,12 @@ export function workSettings(name, configRoot = root, { publicOnly = false, inst
       if (value === '') return true;
       try {
         const url = new URL(value);
+        const bareHost = url.hostname.replace(/^\[|\]$/gu, '').replace(/\.+$/u, '');
+        const nonPublicIp = isIP(bareHost) !== 0 && !isPublicAddress(bareHost);
         const testDomain = url.hostname === 'test.molis.ai' || url.hostname.endsWith('.test.molis.ai');
         return url.origin === value && url.protocol === 'https:' &&
           !Object.values(authOrigins).includes(url.origin) && testDomain === (name === 'test') &&
-          !isLoopbackHostname(url.hostname) && !url.hostname.endsWith('.localhost') && !isNonPublicIpLiteral(url.hostname);
+          !isLocalOnlyHostname(url.hostname) && !nonPublicIp;
       } catch { return false; }
     },
   }, publicOnly ? null : {});

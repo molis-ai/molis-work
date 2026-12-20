@@ -34,7 +34,7 @@ const ANSWER_MS = 250;
 const letGo = (value: unknown) => { const picture = (value as { thumbnail?: unknown } | null)?.thumbnail; if (typeof ImageBitmap === "function" && picture instanceof ImageBitmap) picture.close(); };
 const isInert = (frame: HTMLElement) =>
   Boolean((frame as { inert?: boolean }).inert) || (typeof frame.closest === "function" && Boolean(frame.closest("[inert]")));
-/** True while an unrelated top-level `<dialog open>` sits above `frame` (S-30). */
+/** True while an unrelated top-level open dialog sits above `frame` (S-30). */
 const occludedByDialog = (frame: Element) => {
   if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return false;
   for (const dialog of document.querySelectorAll("dialog[open]")) {

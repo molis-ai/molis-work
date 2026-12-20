@@ -1,7 +1,8 @@
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { hitsHardSensitive } from "@prologue/sdk";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
+import { stripNtfsPathDecorations } from "./prologue-protected-paths.js";
 
 /**
  * The package managers' caches every sandboxed command may write (decision 99): sandboxed commands read and run the whole disk and
@@ -43,7 +44,8 @@ export function commandCaches(input: { readonly path: string | undefined; readon
     .filter(entry => isAbsolute(entry))
     .flatMap(entry => canonicalPath(entry) ?? entry);
   const writable = (candidate: string | undefined): candidate is string => candidate !== undefined && home !== undefined && !within(home, candidate)
-    && !within(candidate, store) && !within(store, candidate) && !hitsHardSensitive(candidate)
+    && !within(candidate, store) && !within(store, candidate)
+    && !isCredentialPath(candidate) && !isCredentialPath(stripNtfsPathDecorations(candidate.replaceAll("\\", "/")))
     && !segments(candidate).some(part => part === ".git" || part === "node_modules")
     && !pathEntries.some(dir => within(dir, candidate) || within(candidate, dir));
   const caches: string[] = [];
@@ -54,7 +56,7 @@ export function commandCaches(input: { readonly path: string | undefined; readon
   return { commandCaches: caches };
 }
 
-const segments = (path: string) => path.toLowerCase().split("/");
+const segments = (path: string) => stripNtfsPathDecorations(path.replaceAll("\\", "/")).toLowerCase().split("/");
 /** The package managers' caches under the home directory, as each platform keeps them. */
 const PACKAGE_CACHES: Readonly<Partial<Record<NodeJS.Platform, readonly string[]>>> = {
   darwin: [".npm", "Library/pnpm/store", "Library/Caches/pnpm", "Library/Caches/pip", "Library/Caches/Yarn", ".cargo/registry", ".cargo/git",

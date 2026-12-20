@@ -296,7 +296,7 @@ test("MEM-31 MEM-FORM pending review context cannot expose another scene, privat
   const backend = observeMemoryBackend(env.raw(person), bound => ({ ...bound, candidates: { ...bound.candidates, async form(input) {
     seen = input.context?.pending.map(row => row.candidate_id) ?? []; return bound.candidates.form(input);
   } } }));
-  const service = new MemoryService({ backend, ledger: env.ledger() }), text = "以后发布前核对负责人";
+  const service = new MemoryService({ backend, ledger: env.ledger(), now: () => now }), text = "以后发布前核对负责人";
   extraction.set([proposal(text, { basis: "inferred" })]);
   const result = await service.learnFromWork(caller("pending-context"), { said: [text], sources: [originals.add("pending-context-source", text)] });
   assert.equal(result.formation.outcome, "completed");

@@ -39,7 +39,7 @@ export { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE };
 type HandoffCheck = { effect_id: string; title: string };
 
 /** A work as stored: the public record plus the project reference its actions and sessions are bound to. */
-export interface StoredWork extends Omit<AssistantWork, "state" | "delegated_by" | "character_selection_required"> {
+export interface StoredWork extends Omit<AssistantWork, "state" | "pending_control" | "delegated_by" | "character_selection_required"> {
   handoff?: { source: string; session_id: string; key: string; facts: AssistantHandoffFact[]; checks: HandoffCheck[] };
   /** Preserve the original positions of optional facts and the titles of operations until Work records the SDK handoff. */
   handoff_preview?: { preview: AssistantHandoffPreview; checks: HandoffCheck[] };

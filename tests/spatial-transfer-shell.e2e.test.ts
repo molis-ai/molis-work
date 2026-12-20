@@ -333,7 +333,14 @@ test("spatial transfer in the Workbench: places fall back by what is on screen, 
   await evaluate("window.__land()");
 
   // Pressing a card inside the side-panel plugin records it as pressedSource() for platform-confirmed moves (T-04/T-09).
+  await evaluate(`window.__sideTouched = false; window.addEventListener("message", function onSideTouch(event) {
+    if (event.origin === location.origin && event.data?.type === "molis:side-transfer-touched") {
+      window.__sideTouched = true;
+      window.removeEventListener("message", onSideTouch);
+    }
+  });`);
   await shelfFrame.click("#shelf-probe-card");
+  await waitFor("window.__sideTouched === true");
   const settledShelfBox = await readShelfBox();
   await evaluate(`document.dispatchEvent(new CustomEvent("molis-work:transfer-animate", { detail: { to: { kind: "assistant-composer" } } }))`);
   await waitFor("window.__flights.length === 1");

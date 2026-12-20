@@ -21,18 +21,19 @@ interface Options {
   panel: HTMLElement;
   layout: ReturnType<typeof createLayout>;
   WAITING: Set<string>;
-  stateLabel: (state: string) => string;
+  workLabel: (work: AssistantWork) => string;
   ringState: (state: string) => string;
 }
 
 export function createStrip({
   handback, kit, readText, when, conversation, thread, island, getWork, display, session, isLive, panel, layout,
-  WAITING, stateLabel, ringState,
+  WAITING, workLabel, ringState,
 }: Options) {
   /* 概况: the work's state and what it is doing now, where it belongs, who carries it, and what can be done to it now. */
   const nowLine = (work: AssistantWork | null) => {
     if (!work) return readText("workbench.assistant-strip.starts-first-message-choose-who-does-where-lives");
     if (handback.browserHeld.has(work.work_id)) return readText("workbench.assistant-strip.have-browser-hand-back-side-panel-assistant-will");
+    if (work.pending_control) return "";
     const rounds = session.view && session.view.work.work_id === work.work_id ? session.view.rounds : [];
     const last = rounds[rounds.length - 1];
     const reviews = session.view && session.view.work.work_id === work.work_id ? session.view.reviews : [];
@@ -74,7 +75,7 @@ export function createStrip({
     display.stepRow?.paint();
     const state = work ? work.state : "idle", next = waitsOn(work);
     const liveChildren = work && session.view && session.view.delegated ? session.view.delegated.filter((child) => isLive(child.state)).length : 0;
-    strip.hidden = !work || panel.hidden || layout.sideOpen() || !(next || state === "paused"
+    strip.hidden = !work || panel.hidden || layout.sideOpen() || !(next || work.pending_control || state === "paused"
       || handback.browserHeld.has(work.work_id) || (liveChildren && !isLive(state)));
     const stateNode = strip.querySelector<HTMLElement>("[data-assistant-strip-state]")!, nowNode = strip.querySelector<HTMLElement>("[data-assistant-strip-now]")!;
     if (strip.hidden) {
@@ -82,7 +83,7 @@ export function createStrip({
       return;
     }
     strip.dataset.tone = WAITING.has(state) ? "waiting" : state === "running" ? "running" : "";
-    stateNode.textContent = stateLabel(state); stateNode.dataset.state = state; stateNode.dataset.mwState = ringState(state);
+    stateNode.textContent = workLabel(work!); stateNode.dataset.state = state; stateNode.dataset.mwState = ringState(state);
     nowNode.textContent = nowLine(work); nowNode.title = nowNode.textContent;
   }
 

@@ -198,7 +198,7 @@ test("QEA-32: cloud scope A to B to save and off sends one account and reuses ow
   }; })()`);
   for (const [account, allowed] of [["account-a", true], ["account-b", true], ["account-b", true], ["account-b", false]] as const) {
     await evaluate(`document.querySelector('[data-work-surface="sessions"] [data-sessions-open-scope="tools"]').click()`);
-    await waitFor(`Boolean(document.querySelector('[data-sessions-scope-sheet][open] [data-scope-conn="copilot-coding-agent"]'))`);
+    await waitFor(`Boolean(document.querySelector('[data-sessions-scope-sheet][open]:not([aria-busy="true"]) [data-scope-conn="copilot-coding-agent"]'))`);
     await evaluate(`(() => {
       document.querySelector('[data-scope-conn="copilot-coding-agent"]').value = ${JSON.stringify(account)};
       const check = document.querySelector('[data-scope-allow="copilot-coding-agent"]');
@@ -249,7 +249,7 @@ for (const change of ["scope", "query"] as const) {
     await waitFor("window.__droidReceived === true");
     if (change === "scope") {
       await evaluate(`document.querySelector('[data-work-surface="sessions"] [data-sessions-open-scope="tools"]').click()`);
-      await waitFor(`Boolean(document.querySelector('[data-sessions-scope-sheet][open] [data-scope-allow="droid"]'))`);
+      await waitFor(`Boolean(document.querySelector('[data-sessions-scope-sheet][open]:not([aria-busy="true"]) [data-scope-allow="droid"]'))`);
       await evaluate(`(() => { document.querySelector('[data-scope-allow="droid"]').click(); document.querySelector('[data-sessions-scope-save]').click(); })()`);
       await waitFor("!document.querySelector('[data-sessions-scope-sheet]').open");
     } else {
@@ -321,7 +321,7 @@ for (const stage of ["displayed", "late-response"] as const) {
     await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 900, "en");
     const setAllowed = async (allowed: boolean) => {
       await evaluate(`document.querySelector('[data-work-surface="sessions"] [data-sessions-open-scope="tools"]').click()`);
-      await waitFor(`Boolean(document.querySelector('[data-sessions-scope-sheet][open] [data-scope-allow="claude-code"]'))`);
+      await waitFor(`Boolean(document.querySelector('[data-sessions-scope-sheet][open]:not([aria-busy="true"]) [data-scope-allow="claude-code"]'))`);
       await evaluate(`(() => {
         const box = document.querySelector('[data-scope-allow="claude-code"]');
         if (box.checked !== ${allowed}) box.click();
@@ -463,7 +463,7 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
   assert.deepEqual(await evaluate(sessionPrograms), ["/assets/platform/sessions.js"]);
   // Open Read Scope Sheet, inspect 3 groups (10 / 2 / 38), enable claude-code & droid across all directories, save.
   await evaluate("document.querySelector('[data-work-surface=\"sessions\"] [data-sessions-open-scope=\"tools\"]').click()");
-  await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open] [data-scope-allow=\"claude-code\"]'))");
+  await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open]:not([aria-busy=\"true\"]) [data-scope-allow=\"claude-code\"]'))");
   const groups = await evaluate<{ connected: number; text: string }>(`(() => {
     const panel = document.querySelector('[data-sessions-scope-panel="tools"]');
     return { connected: panel.querySelectorAll('[data-scope-tool]').length, text: panel.textContent || '' };
@@ -539,7 +539,7 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
   await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 900, "en");
   await waitFor("document.querySelectorAll('[data-sessions-body] [data-session-key]').length === 1");
   await evaluate("document.querySelector('[data-work-surface=\"sessions\"] [data-sessions-open-scope=\"tools\"]').click()");
-  await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open] [data-scope-tool]'))");
+  await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open]:not([aria-busy=\"true\"]) [data-scope-tool]'))");
   assert.equal(await evaluate("document.querySelector('.sessions-row-title').textContent"), "Fix contrast token in dark mode 预算复核");
   assert.equal(await evaluate("document.querySelector('.sessions-head [data-sessions-open-scope=tools]').textContent.trim()"), "Read scope");
   assert.equal(await evaluate("document.querySelector('#sessions-scope-title').textContent.trim()"), "Read scope");
@@ -585,7 +585,7 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
 
   // 2. Overlay `molisOpenSessionsScope("project_ai_read", { overlay: true })`: toggle on reveals `回到对话`, toggle off shows irrevocable note.
   await evaluate("globalThis.molisOpenSessionsScope('project_ai_read', { overlay: true })");
-  await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open] [data-permit-project].is-current'))");
+  await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open]:not([aria-busy=\"true\"]) [data-permit-project].is-current'))");
   const permitText = await evaluate<string>("document.querySelector('[data-permit-project].is-current .mw-permit__meta')?.textContent || ''");
   assert.match(permitText, /归到这里 \d+ 条/);
   assert.doesNotMatch(permitText, /\{|\}/);
@@ -635,7 +635,7 @@ test("SRB-06 SRB-12: cloud connection row and account_changed recovery (login_ex
   await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 900, "zh");
   await waitFor("Boolean(document.querySelector('[data-work-surface=\"sessions\"] .sessions-empty-card'))");
   await evaluate("document.querySelector('[data-work-surface=\"sessions\"] [data-sessions-open-scope=\"tools\"]').click()");
-  await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open] [data-scope-allow=\"copilot-coding-agent\"]'))");
+  await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open]:not([aria-busy=\"true\"]) [data-scope-allow=\"copilot-coding-agent\"]'))");
   await evaluate(`(() => {
     document.querySelector('input[name="sessions-dir-mode"][value="all"]').click();
     const box = document.querySelector('[data-scope-allow="copilot-coding-agent"]');

@@ -63,7 +63,12 @@ test("S-49 UPP-37 partition overviewRows writes are atomic with the transaction,
     for (const hook of ["beforeCommit", "afterCommit"]) assert.ok(!(hook in tx), `the plugin's handle has no ${hook}`);
   });
   await assert.rejects(library.transaction(async () => {}, tx => { tx.run("DELETE FROM molis_storage_space"); }),
-    (error: Error) => { assert.doesNotMatch(error.message, /no such table/u, "the table is there: the refusal is the boundary's"); return true; }, "the plugin's SQL cannot write the platform's tables");
+    (error: Error & { code?: string }) => {
+      assert.equal(error.code, "ERR_SQLITE_ERROR");
+      assert.match(error.message, /not authorized|is prohibited/u);
+      assert.doesNotMatch(error.message, /no such table/u, "the table is there: the refusal is the boundary's");
+      return true;
+    }, "the plugin's SQL cannot write the platform's tables");
 
   // Invalid kinds or row shapes are rejected by the SDK check before writing.
   await assert.rejects(write(rows => rows.upsert("made-up" as never, ROW as never)), { code: "actions.input_invalid" });

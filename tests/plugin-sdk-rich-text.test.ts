@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { NON_TEXT_TAGS } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { renderRichText, richPlainText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
+import { parseMarkdown, renderRichText, richPlainText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { renderRichText as renderBrowserRichText } from "../packages/plugin-sdk/dist/browser/rich-text.js";
 
 // specs/visual-ui-experience/work-items/batch27-code-source (B27SRC): through the public /rich-text entry, a fenced block's code reaches
@@ -222,6 +222,12 @@ function withInertTemplateDom<T>(run: () => T): T {
   };
 
   const savedDocument = (globalThis as { document?: unknown }).document;
+  const savedMarkdown = (globalThis as { molisFrameMarkdown?: unknown }).molisFrameMarkdown;
+  Object.defineProperty(globalThis, "molisFrameMarkdown", {
+    configurable: true,
+    writable: true,
+    value: parseMarkdown,
+  });
   Object.defineProperty(globalThis, "document", {
     configurable: true,
     writable: true,
@@ -242,6 +248,8 @@ function withInertTemplateDom<T>(run: () => T): T {
   } finally {
     if (savedDocument === undefined) delete (globalThis as { document?: unknown }).document;
     else Object.defineProperty(globalThis, "document", { configurable: true, writable: true, value: savedDocument });
+    if (savedMarkdown === undefined) delete (globalThis as { molisFrameMarkdown?: unknown }).molisFrameMarkdown;
+    else Object.defineProperty(globalThis, "molisFrameMarkdown", { configurable: true, writable: true, value: savedMarkdown });
   }
 }
 

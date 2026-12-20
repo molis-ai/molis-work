@@ -271,15 +271,22 @@ function requirement(c: Composer) {
       const current = c.options.required?.();
       if (current && typeof current !== "string") current.run();
     };
-    const context = c.shell.querySelector(".mw-composer__context");
-    if (context) context.append(row);
-    else (c.shell.closest(".mw-capsule") ?? c.shell).before(row);
     c.field.setAttribute("aria-describedby", [c.field.getAttribute("aria-describedby"), row.id].filter(Boolean).join(" "));
   }
-  const reason = c.requirement.querySelector<HTMLElement>("[role=status]")!, label = c.requirement.querySelector("[data-slot=button-label]")!;
+  const row = c.requirement;
+  const focused = row.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+  const context = c.shell.querySelector<HTMLElement>(":scope > .mw-composer__context");
+  const host = c.shell.closest(".mw-capsule") ?? c.shell;
+  if (context) {
+    if (row.parentElement !== context || row.nextElementSibling !== null) context.append(row);
+  } else if (host.parentElement && (row.parentElement !== host.parentElement || row.nextElementSibling !== host)) {
+    host.before(row);
+  }
+  if (focused && document.activeElement !== focused) focused.focus({ preventScroll: true });
+  const reason = row.querySelector<HTMLElement>("[role=status]")!, label = row.querySelector("[data-slot=button-label]")!;
   if (reason.textContent !== now.text) {
     reason.textContent = reason.title = now.text;
-    c.requirement.querySelector("button")!.title = now.text;
+    row.querySelector("button")!.title = now.text;
   }
   if (label.textContent !== now.label) label.textContent = now.label;
 }

@@ -147,7 +147,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     const id = created.body.session.session_id, sessionPath = `/sessions/${id}`;
     const start = () => request(`${sessionPath}/runs`, "POST", { task: "只读已关联目标", intent: "discuss", workspace_id: workspaceId, provider_id: "p", model_id: "m", goal_id: "foreign", text_materials: [{ text: "伪造目标与已验收" }] });
     const pick = (value: any) => request(`${sessionPath}/goal`, "PUT", { goal_id: value.snapshot.goal.goal_id, expected_digest: value.digest, text: "伪造正文" });
-    assert.equal((await request("/goals/foreign")).status, 400);
+    assert.equal((await request("/goals/foreign")).status, 404);
     await assert.rejects(goalActions.invoke(goalPluginActions.contract, { goal_id: "foreign", project_id: "other" } as never), { code: "goals.not_found" });
     // Inline capacity does not restrict preview or the immutable snapshot.
     const oversized = await request("/goals/oversized");

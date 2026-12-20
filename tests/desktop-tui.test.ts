@@ -825,7 +825,7 @@ test("Goals plugin starts on the board instead of opening a Goal", () => {
   const { documents, calls } = desktopState();
   documents.openDefaultView();
   assert.deepEqual(calls, [
-    ["mode", "graph", false],
+    ["mode", "focus", false],
     ["directory", "projects", false, false],
     ["surface", "goals", false, false],
   ]);

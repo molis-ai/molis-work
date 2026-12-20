@@ -13,6 +13,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
 import { clientGrants } from "./fixtures/mcp-client-grants.js";
+import { pageText } from "./fixtures/page-text.js";
 
 const artifacts = `${REVIEW_EVIDENCE}/action-service/mcp-access`;
 const row = (id: string) => `[data-grant-row*=${JSON.stringify(id)}]`;
@@ -126,7 +127,8 @@ test("MCP access UI turns a client on per space and single actions off and on, d
   await search(id); assert.equal(await status(id), "public");
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(row(id))}).querySelector('script')`), null);
   online = false; await search(id); assert.equal(await status(id), "unavailable");
-  assert.match(await evaluate<string>(`document.querySelector(${JSON.stringify(row(id))}).innerText`), /服务未连接/);
+  assert.ok((await evaluate<string>(`document.querySelector(${JSON.stringify(row(id))}).innerText`)).includes(pageText("zh")("common.error.unavailable")),
+    "a refusal that names no words reads as the shared sentence, never the owner's developer reason");
   online = true; await grant(id, false); assert.equal(await status(id), "disabled");
   await grant(id, true); assert.equal(await status(id), "enabled");
   await click(`${row(id)} summary`);

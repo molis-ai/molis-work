@@ -52,5 +52,3 @@ export const isActive = (status: string | undefined) => status === "open" || sta
 export const inView = (status: string | undefined, view: InboxView) => view === "all" || (view === "open" ? isActive(status) : status === view);
 export const keyOf = (row: HTMLElement) => row.dataset.inboxEntryKey ?? "";
 export const titleOf = (row: HTMLElement | null | undefined) => row?.dataset.frameAssetTitle ?? "";
-/** Motion is held still by the person's setting, or by the workbench (tests, a page in the background). */
-export const still = () => document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches;

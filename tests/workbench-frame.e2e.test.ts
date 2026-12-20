@@ -624,6 +624,43 @@ test("the focused split pane clears the native controls when it fills a narrow w
   }
 });
 
+test("the focused split pane clears the directory switch in browser mode when it fills a narrow window", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  assert.equal(await b.evaluate("document.documentElement.hasAttribute('data-native-desktop')"), false, "running in browser mode");
+  await b.plugin(TODO);
+  await b.plugin(PAGES);
+  await b.click("[data-layout-open]");
+  await b.click('[data-layout-split="right"]');
+  for (const side of ["right", "bottom"]) {
+    if (side === "bottom") {
+      await b.click("[data-layout-open]");
+      await b.click('[data-layout-action="turn"]');
+    }
+    const pane = side === "right" ? "[data-tab-pane]:not([data-at-start])" : "[data-tab-pane]:not([data-at-top])";
+    await b.waitFor(`document.querySelectorAll('[data-tab-pane]').length === 2 && document.querySelectorAll('${pane}').length === 1`);
+    await b.click(pane + " .tab-item-trigger");
+    await b.waitFor(`document.querySelector('${pane}.is-focused')`);
+    await b.setViewport(460, 800);
+    await b.settle();
+    const toggle = await b.box("[data-directory-toggle]"), tab = await b.box(pane + " .tab-item");
+    assert.ok(toggle.left < 20, `${side} pane stays in browser layout`);
+    assert.ok(tab.width > 0 && tab.left >= toggle.right, `${side} pane overlaps the directory switch (${tab.left} < ${toggle.right})`);
+    assert.ok(tab.left - toggle.right <= 8, `${side} pane aligns with browser phone padding (${tab.left} vs ${toggle.right})`);
+    assert.ok(Math.abs((toggle.top + toggle.bottom - tab.top - tab.bottom) / 2) <= 1, `${side} pane has a different center line`);
+    assert.equal(
+      await b.evaluate(`(() => { const r = document.querySelector('[data-directory-toggle]').getBoundingClientRect(); return Boolean(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('[data-directory-toggle]')); })()`),
+      true,
+      `${side} pane must not intercept clicks on the directory switch`,
+    );
+    await b.click("[data-directory-toggle]");
+    assert.equal(await b.evaluate("document.querySelector('[data-workspace]').dataset.directory"), "over");
+    await b.key("Escape");
+    await b.setViewport(1440, 900);
+    await b.settle();
+  }
+});
+
 test("zoom across the compact breakpoint remeasures the buttons after the header changes height", sandboxTimeout, async t => {
   const b = await open(t, 896, 660);
   if (!b) return;

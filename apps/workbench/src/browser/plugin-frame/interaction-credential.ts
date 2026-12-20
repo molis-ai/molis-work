@@ -190,6 +190,11 @@ export function createFrameInteractionGate(options: {
               expiresAt: bound.expiresAt,
               claimId: bound.claimId,
             } satisfies FrameDown);
+          } else {
+            // An earlier bound claim was never consumed by a parent gate (e.g. a non-privileged link click,
+            // or a `pointerdown` followed by `click` before the async reply arrived): supersede it with this
+            // new authenticated claim so only one single-use credential remains active.
+            mint(claimId);
           }
         }
         return;

@@ -66,13 +66,13 @@ async function twoRounds(t: TestContext, summary: Summary) {
 
 function assertCarried(request: CodingProviderRequest, steers: AgentRunView["turns"]) {
   const sent = textOf(request);
-  assert.match(sent, /用户在执行中补充过、仍然有效的话（原话，按发送顺序；后面说的与前面冲突时以后说的为准）/);
+  assert.match(sent, /Standing supplements from the person \(verbatim, in send order; later supplements supersede earlier conflicts\):/);
   for (const turn of steers) {
-    const quoted = `用户在第 1 轮补充（输入 ${turn.steer!.id}）：“${turn.text}”`;
+    const quoted = JSON.stringify(`Round 1 supplement (input ${turn.steer!.id}): "${turn.text}"`).slice(1, -1);
     assert.ok(sent.includes(quoted), `the next request carries ${JSON.stringify(quoted)}`);
   }
   let at = -1;
-  for (const text of SUPPLEMENTS) { const found = sent.indexOf(`：“${text}”`); assert.ok(found > at, "in the order sent"); at = found; }
+  for (const text of SUPPLEMENTS) { const found = sent.indexOf(JSON.stringify(`: "${text}"`).slice(1, -1)); assert.ok(found > at, "in the order sent"); at = found; }
 }
 
 test("RCPT-101 a model summary that keeps one supplement still sends all six, quoted with their source, in the next actual request", { timeout: 60_000 }, async t => {
@@ -81,7 +81,7 @@ test("RCPT-101 a model summary that keeps one supplement still sends all six, qu
   for (const text of SUPPLEMENTS) assert.ok(textOf(summaries[0]!).includes(text), `the summary material has ${text}`);
   assert.ok(roundTwo.length >= 1);
   const sent = textOf(roundTwo[0]!);
-  assert.match(sent, /的摘要由模型根据执行记录整理/, "the round started from the model's summary");
+  assert.match(sent, /Model-written summary of the first 1 rounds in this session/, "the round started from the model's summary");
   assertCarried(roundTwo[0]!, steers);
 });
 
@@ -90,7 +90,7 @@ for (const summary of ["error", "empty"] as const) {
     const { steers, later, summaries, roundTwo } = await twoRounds(t, summary);
     assert.equal(summaries.length, 1, "exactly one summary attempt, no second one");
     assert.equal(later.length, 2, "one summary attempt plus the round's own call, nothing more");
-    if (summary === "error") assert.match(textOf(roundTwo[0]!), /的记录由宿主根据执行记录整理/, "the record-based digest stood in");
+    if (summary === "error") assert.match(textOf(roundTwo[0]!), /Host record-based account of the first 1 rounds in this session/, "the record-based digest stood in");
     assertCarried(roundTwo[0]!, steers);
   });
 }

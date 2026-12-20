@@ -1,5 +1,5 @@
 import { actionErrorFromAvailability, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import type { SettingsDeclaration, SettingEntryDeclaration, SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -54,7 +54,7 @@ export function bindShelfPreferences(context: PluginStartContext, store: () => S
     },
   });
   function availability(caller: ActionCallContext) {
-    if (caller.audience !== "user" || !isDirectHuman(caller) || caller.plugin_install_id || caller.host_plugin || caller.calling_plugin_uuid || caller.delegated_action)
+    if (!isDirectPerson(caller))
       return { available: false, code: "actions.forbidden", kind: "forbidden", reason: "Shelf preferences require the local user",
         text_key: "common.error.forbidden" } as const;
     return { available: true } as const;

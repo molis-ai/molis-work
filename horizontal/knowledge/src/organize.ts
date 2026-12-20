@@ -144,6 +144,7 @@ export const ORGANIZE_TEXT_CHARS = 12_000;
 /** Text shorter than this gets a card but no outline. */
 export const OUTLINE_MIN_CHARS = 2_000;
 const MAX_NOTES = 60;
+const MAX_SOURCE_CHANGED_RETRIES = 2;
 
 const keyOf = (subject: ActionSubject) => `${subject.kind}\u0000${subject.id}`;
 /** What a model wrote for a card, folded onto one line. */
@@ -250,13 +251,20 @@ export class KnowledgeOrganizer {
     const controller = new AbortController();
     this.controllers.set(projectId, controller);
     const pass = (async () => {
+      let retries = 0;
       do {
         this.again.delete(projectId);
         try {
           const initialCatalog = await this.reconcilePass(projectId);
           if (!controller.signal.aborted) await this.organizePending(projectId, controller.signal, initialCatalog ?? undefined);
+          retries = 0;
         } catch (error) {
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted || this.closed || this.removed.has(projectId)) return;
+          if (error instanceof ActionError && error.code === "knowledge.source_changed" && retries < MAX_SOURCE_CHANGED_RETRIES) {
+            retries += 1;
+            this.again.add(projectId);
+            continue;
+          }
           this.options.onError?.(error, "knowledge.organize");
         }
       } while (this.again.has(projectId) && !controller.signal.aborted);

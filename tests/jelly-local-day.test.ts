@@ -26,7 +26,15 @@ async function startJelly(t: test.TestContext, nowIso: string) {
     transaction: async (check: () => unknown, run: (transaction: unknown) => unknown) => { await check(); return run({ all: () => [], get: () => undefined, run: () => undefined }); },
   };
   const due = { list: () => ({ items: [], next_cursor: null }), register: (entry: { entry_key: string; due_at: string }) => { armed.push(entry); }, cancel: () => undefined };
-  const context = { services: { database, due, ui: { invalidate: () => undefined } }, requireGrant: () => undefined };
+  const fixedVersions = {
+    get: () => null,
+    list: () => [],
+    fix: async () => { throw new Error("unexpected fix"); },
+    open: () => { throw new Error("unexpected open"); },
+    readJson: async () => { throw new Error("unexpected readJson"); },
+    matchesJson: () => false,
+  };
+  const context = { services: { database, due, fixedVersions, ui: { invalidate: () => undefined } }, requireGrant: () => undefined };
   await createJellyPlugin().start!(context as never);
   return { askedDays, armed };
 }

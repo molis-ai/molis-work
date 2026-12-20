@@ -221,11 +221,11 @@ test("W4-6-01 receive has a flat input and a required request id; an old-shape r
     definitions: [definition], handlers: [{ ...definition, handle: () => ({ subject: { kind: "unknown_draft", id: "1" }, title: "x" }) }] });
   const oldShape: ActionDefinition = { ...stations.receive, action: { ...stations.receive.action, input_type: "molis.workflow.content.receive.input.v1",
     input_schema: { type: "object", properties: { payload: WORKFLOW_CONTENT_SCHEMAS.read.output, context: { type: "object" } }, required: ["payload", "context"] } } };
-  assert.throws(register(oldShape), refusedDeclaration(/没有兑现工作流内容协议 receive v1 的输入合同/));
+  assert.throws(register(oldShape), refusedDeclaration(/does not satisfy workflow content protocol receive v1 input contract/));
   // A flat input without the request id is the old shape too: the schema must be the protocol's own.
   const withoutRequestId: ActionDefinition = { ...stations.receive, action: { ...stations.receive.action,
     input_schema: { ...schema, properties: { ...schema.properties, request_id: undefined }, required: ["title", "body"] } as never } };
-  assert.throws(register(withoutRequestId), refusedDeclaration(/没有兑现工作流内容协议 receive v1 的输入合同/));
+  assert.throws(register(withoutRequestId), refusedDeclaration(/does not satisfy workflow content protocol receive v1 input contract/));
   assert.doesNotThrow(register(stations.receive as ActionDefinition));
 });
 
@@ -233,7 +233,7 @@ test("content protocol rejects lying schemas and preserves provider identity at 
   const service = new ActionService();
   const definition: ActionDefinition = { ...declarations.read, action: { ...declarations.read.action, output_schema: { type: "string" } } };
   assert.throws(() => service.registerProvider({ provider: { provider_id: "wrong", title: "wrong", kind: "plugin" },
-    definitions: [definition], handlers: [{ ...definition, handle: () => "not content" }] }), refusedDeclaration(/没有兑现工作流内容协议/));
+    definitions: [definition], handlers: [{ ...definition, handle: () => "not content" }] }), refusedDeclaration(/does not satisfy workflow content protocol/));
   let writes = 0;
   const dispose = service.registerProvider({ provider: { provider_id: "original", title: "original", kind: "plugin" },
     definitions: [declarations.receive], handlers: [{ ...declarations.receive, handle: () => { writes++; return { subject: { kind: "unknown_draft", id: "1" }, title: "x" }; } }] });
@@ -295,7 +295,7 @@ test("a workflow action below its role's current input contract is refused when 
     assert.equal(read.action.input_type, `molis.workflow.content.read.input.v${previous + 1}`);
     assert.deepEqual(inspectActionDeclarations([read], undefined), [], "at the role's current input contract it is the protocol's");
     const lower = inspectActionDeclarations([{ ...read, action: { ...read.action, input_type: `molis.workflow.content.read.input.v${previous}` } }], undefined);
-    assert.ok(lower.some(problem => problem.includes(`没有兑现工作流内容协议 read v${previous + 1} 的输入合同`)), JSON.stringify(lower));
+    assert.ok(lower.some(problem => problem.includes(`does not satisfy workflow content protocol read v${previous + 1} input contract`)), JSON.stringify(lower));
   } finally { Object.assign(WORKFLOW_CONTENT_VERSIONS, { read: previous }); }
 });
 
@@ -310,7 +310,7 @@ test("N34-VS-02 a newer workflow role retains the independently declared output 
     assert.equal(read.action.output_type, "molis.workflow.content.read.output.v1");
     assert.deepEqual(inspectActionDeclarations([read], undefined), []);
     assert.ok(inspectActionDeclarations([{ ...read, action: { ...read.action, output_type: "molis.workflow.content.read.output.v2" } }], undefined)
-      .some(problem => problem.includes("没有兑现工作流内容协议")));
+      .some(problem => problem.includes("does not satisfy workflow content protocol")));
   } finally { Object.assign(WORKFLOW_CONTENT_VERSIONS, { read: previous }); }
 });
 

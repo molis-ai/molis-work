@@ -70,19 +70,53 @@ export function bindImagePublications(service: ImagesService, projectId: string,
     // The extension process receives binary values as typed arrays, including Buffers sent by the Host.
     return checkedImage(Buffer.from(value.bytes.buffer, value.bytes.byteOffset, value.bytes.byteLength), value.mime);
   };
+  // Shared across both `images.recipe.continue` and `images.picture.continue` so reusing `(projectId, requestId)`
+  // for a different version UUID (within or across kinds) fails with 409 instead of returning another artifact's job.
+  const requests = new Map<string, { readonly versionUuid: string; active: number; settled: boolean }>();
+  const runClaimed = async <T>(versionUuid: string, requestId: string | undefined, run: () => Promise<T>): Promise<T> => {
+    if (!requestId) return run();
+    const key = JSON.stringify([projectId, requestId]);
+    let claim = requests.get(key);
+    if (claim) {
+      if (claim.versionUuid !== versionUuid) {
+        throw new ActionError("actions.conflict", "The copy request was already used for a different version", { text_key: "common.error.conflict" });
+      }
+      claim.active += 1;
+    } else {
+      claim = { versionUuid, active: 1, settled: false };
+      requests.set(key, claim);
+    }
+    try {
+      const result = await run();
+      claim.settled = true;
+      return result;
+    } finally {
+      claim.active -= 1;
+      if (!claim.settled && claim.active === 0 && requests.get(key) === claim) requests.delete(key);
+    }
+  };
+  const recipeResume = defineArtifactContinueAction(recipe.push.continue_action, recipe.produces.title, [...read, ...write],
+    { item_kind: recipe.push.kind, artifact_types: [{ artifact_type_id: recipe.produces.artifact_type_id, schema_version: recipe.produces.schema_version }] });
+  const recipeBindings = recipe.bind(fixed, {
+    snapshot(id) {
+      const job = service.getJob(projectId, id);
+      if (job.status === "saved" && job.images.length) throw imagesErrors.not_found("A saved picture has no generation recipe", { key: "images.error.picture-without-recipe" });
+      return { title: recipe.produces.title, prompt: job.prompt, size: job.size, aspect_ratio: job.aspect_ratio };
+    },
+    preview(value) {
+      const { prompt, size, aspect_ratio } = checkedRecipe(value);
+      return { media_type: "text/plain", text: [prompt, size, aspect_ratio].filter(Boolean).join("\n\n") };
+    },
+    save: async (value, caller, id) => open(await service.saveRecipe(id, checkedRecipe(value), caller)),
+  }).filter(binding => binding.capability_id !== recipe.push.continue_action);
   return [
-    ...recipe.bind(fixed, {
-      snapshot(id) {
-        const job = service.getJob(projectId, id);
-        if (job.status === "saved" && job.images.length) throw imagesErrors.not_found("A saved picture has no generation recipe", { key: "images.error.picture-without-recipe" });
-        return { title: recipe.produces.title, prompt: job.prompt, size: job.size, aspect_ratio: job.aspect_ratio };
-      },
-      preview(value) {
-        const { prompt, size, aspect_ratio } = checkedRecipe(value);
-        return { media_type: "text/plain", text: [prompt, size, aspect_ratio].filter(Boolean).join("\n\n") };
-      },
-      save: async (value, caller, id) => open(await service.saveRecipe(id, checkedRecipe(value), caller)),
-    }),
+    ...recipeBindings,
+    bindArtifactContinue(recipeResume, [recipe.produces.artifact_type_id], async (artifact, caller, value, requestId) => {
+      if (!isFixedArtifact(artifact))
+        throw new ActionError("actions.input_invalid", "Expected a fixed version", { text_key: "common.error.invalid" });
+      const id = publishedCopyId(caller.project_id, artifact.version_uuid, requestId);
+      return runClaimed(artifact.version_uuid, requestId, async () => open(await service.saveRecipe(id, checkedRecipe(value as Recipe), caller)));
+    }, uuid => fixed.readJson(uuid, recipe.produces.artifact_type_id)),
     bindActionHandler(pin, async ({ subject_id }) => {
       const { bytes, mime } = service.picture(projectId, subject_id);
       const kept = await fixed.fix({ ...schema, object_kind: kind, object_id: subject_id,
@@ -99,7 +133,7 @@ export function bindImagePublications(service: ImagesService, projectId: string,
       if (!isFixedArtifact(artifact))
         throw new ActionError("actions.input_invalid", "Continuing an image requires a fixed version", { text_key: "images.error.fixed-version-required" });
       const id = publishedCopyId(projectId, artifact.version_uuid, requestId);
-      return open(await service.savePicture(id, picture(value), caller));
+      return runClaimed(artifact.version_uuid, requestId, async () => open(await service.savePicture(id, picture(value), caller)));
     }, readPicture),
   ];
 }

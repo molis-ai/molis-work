@@ -124,7 +124,6 @@ const batchControls: Command = async (page, button) => {
   const data = button.dataset;
   if (button.matches("[data-todo-batch-action]")) {
     const action = data.todoBatchAction;
-    if (action === "clear") { state.picked.clear(); page.renderList(); return true; }
     if (action === "done") await page.runBatch({ status: "done" }, (count) => uiText.text("todo.note.batch-done", { count }));
     if (action === "shift") await page.runBatch({ shift_days: 1 }, (count) => uiText.text("todo.note.batch-shift", { count }));
     if (action === "today") await page.runBatch({ planned_date: state.today }, (count) => uiText.text("todo.note.batch-today", { count }));

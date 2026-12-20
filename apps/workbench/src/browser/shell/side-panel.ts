@@ -302,6 +302,7 @@ export const createSidePane = ({
   const request = ({ tab, view, target, focus, close: shut }: SideRequest) => {
     const key = tab === "plugin" && view ? "plugin:" + view : tab;
     if (shut) return close(key!);
+    if (key && views.tool(key)?.hasAttribute("data-side-context-owner")) context.sync();
     if (key) return open(key, target, focus);
     if (!side().blocks.length) return false;
     if (!side().open) toggleAll();
@@ -318,7 +319,7 @@ export const createSidePane = ({
 
   tools.addEventListener("click", (event) => {
     const tool = (event.target as Element).closest<HTMLElement>("[data-side-tool]");
-    if (tool) press(tool.dataset.sideTool!, event.detail === 0);
+    if (tool) press(tool.dataset.sideTool!, event.detail > 0);
   });
   panel.addEventListener("click", (event) => {
     const target = event.target as Element,

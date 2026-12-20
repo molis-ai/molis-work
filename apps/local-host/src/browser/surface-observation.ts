@@ -13,11 +13,26 @@ const VIEWPORT_TEXT_PREVIEW_UNITS = 6_000;
 const ELEMENT_PREVIEW_LIMIT = 300;
 const encoder = new TextEncoder();
 
-type FrameTreeNode = { frame?: { id?: string }; childFrames?: FrameTreeNode[] };
+type FrameTreeNode = { frame?: { id?: string; securityOrigin?: string }; childFrames?: FrameTreeNode[] };
 
-function collectFrameIds(node: FrameTreeNode | undefined, out: string[] = []): string[] {
-  if (typeof node?.frame?.id === "string" && node.frame.id) out.push(node.frame.id);
-  for (const child of node?.childFrames ?? []) collectFrameIds(child, out);
+interface CollectedFrame {
+  readonly id: string;
+  readonly parentId?: string;
+  readonly foreignToParent: boolean;
+}
+
+function isOpaqueOrigin(origin: string | undefined): boolean {
+  return !origin || origin === "null" || origin === "://";
+}
+
+function collectFrames(node: FrameTreeNode | undefined, parentId?: string, parentOrigin?: string, out: CollectedFrame[] = []): CollectedFrame[] {
+  const id = typeof node?.frame?.id === "string" && node.frame.id ? node.frame.id : undefined;
+  const origin = typeof node?.frame?.securityOrigin === "string" ? node.frame.securityOrigin : undefined;
+  if (id) {
+    const foreignToParent = parentId !== undefined && (isOpaqueOrigin(origin) || isOpaqueOrigin(parentOrigin) || origin !== parentOrigin);
+    out.push({ id, ...(parentId !== undefined ? { parentId } : {}), foreignToParent });
+  }
+  for (const child of node?.childFrames ?? []) collectFrames(child, id ?? parentId, id ? origin : parentOrigin, out);
   return out;
 }
 
@@ -112,9 +127,10 @@ const MASK_CSS = 'input[type="password" i],input[autocomplete*="cc-" i],input[au
 async function screenshot(round: BrowserSurfaceRound, session: BrowserSurfaceSession): Promise<Uint8Array> {
   const maskId = `__molis_side_mask_${randomUUID().replaceAll("-", "")}`;
   const maskedContexts: number[] = [];
-  const injectExpression = (coverForeignFrames: boolean) => `(() => {
+  const injectStyleExpression = `(() => {
     const css = ${JSON.stringify(MASK_CSS)};
     const id = ${JSON.stringify(maskId)};
+    let unreadable = 0;
     const apply = (root) => {
       if (!root) return;
       const target = root === document ? (document.head || document.documentElement) : root;
@@ -126,28 +142,40 @@ async function screenshot(round: BrowserSurfaceRound, session: BrowserSurfaceSes
       }
       const all = root.querySelectorAll ? root.querySelectorAll('*') : [];
       for (const el of all) {
+        if (el.localName === 'iframe' || el.localName === 'frame') {
+          let readable = false;
+          try { readable = Boolean(el.contentDocument); } catch { readable = false; }
+          if (!readable) unreadable += 1;
+        }
         if (el.shadowRoot) apply(el.shadowRoot);
       }
     };
     apply(document);
-    if (${JSON.stringify(coverForeignFrames)}) {
-      const docEl = document.documentElement;
-      if (docEl) {
-        const frames = document.querySelectorAll('iframe,frame');
-        let idx = 0;
-        for (const f of frames) {
-          let readable = false;
-          try { readable = Boolean(f.contentDocument); } catch { readable = false; }
-          if (readable) continue;
-          const r = f.getBoundingClientRect();
-          if (r.width <= 0 || r.height <= 0) continue;
-          const ov = document.createElement('div');
-          ov.id = id + '_ov_' + (idx++);
-          ov.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;background:#1d1d1f;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;';
-          docEl.append(ov);
-        }
+    return unreadable;
+  })()`;
+  const coverForeignFramesExpression = `(() => {
+    const id = ${JSON.stringify(maskId)};
+    const docEl = document.documentElement;
+    if (!docEl) return;
+    let idx = 0;
+    const cover = (root) => {
+      if (!root || !root.querySelectorAll) return;
+      for (const f of root.querySelectorAll('iframe,frame')) {
+        let readable = false;
+        try { readable = Boolean(f.contentDocument); } catch { readable = false; }
+        if (readable) continue;
+        const r = f.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        const ov = document.createElement('div');
+        ov.id = id + '_ov_' + (idx++);
+        ov.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;background:#1d1d1f;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;';
+        docEl.append(ov);
       }
-    }
+      for (const el of root.querySelectorAll('*')) {
+        if (el.shadowRoot) cover(el.shadowRoot);
+      }
+    };
+    cover(document);
   })()`;
   const cleanupExpression = `(() => {
     const id = ${JSON.stringify(maskId)};
@@ -163,27 +191,62 @@ async function screenshot(round: BrowserSurfaceRound, session: BrowserSurfaceSes
   try {
     const tree = await session.send("Page.getFrameTree") as { frameTree?: FrameTreeNode };
     session.assertCurrent();
-    const frameIds = collectFrameIds(tree.frameTree);
-    const mainFrameId = frameIds[0];
-    if (!mainFrameId) throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
+    const frames = collectFrames(tree.frameTree);
+    const mainFrame = frames[0];
+    if (!mainFrame) throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
     let childMaskFailed = false;
-    for (const frameId of frameIds.slice(1)) {
+    const maskedForeignChildren = new Map<string, number>();
+    const unreadableByFrame = new Map<string, number>();
+    for (const frame of frames.slice(1)) {
       try {
-        const contextId = await isolatedContext(session, frameId, "molis-surface-mask");
-        const masked = await session.send("Runtime.evaluate", { contextId, expression: injectExpression(false) });
+        const contextId = await isolatedContext(session, frame.id, "molis-surface-mask");
+        const masked = await session.send("Runtime.evaluate", { contextId, expression: injectStyleExpression, returnByValue: true });
         session.assertCurrent();
         if (masked.exceptionDetails) { childMaskFailed = true; continue; }
         maskedContexts.push(contextId);
+        const unreadable = (masked.result as { value?: unknown } | undefined)?.value;
+        if (typeof unreadable === "number") unreadableByFrame.set(frame.id, unreadable);
+        else childMaskFailed = true;
+        if (frame.foreignToParent && frame.parentId) {
+          maskedForeignChildren.set(frame.parentId, (maskedForeignChildren.get(frame.parentId) ?? 0) + 1);
+        }
       } catch {
         session.assertCurrent();
         childMaskFailed = true;
       }
     }
-    const mainContextId = await isolatedContext(session, mainFrameId, "molis-surface-mask");
-    const mainMask = await session.send("Runtime.evaluate", { contextId: mainContextId, expression: injectExpression(childMaskFailed) });
+    const mainContextId = await isolatedContext(session, mainFrame.id, "molis-surface-mask");
+    maskedContexts.push(mainContextId);
+    const mainMask = await session.send("Runtime.evaluate", { contextId: mainContextId, expression: injectStyleExpression, returnByValue: true });
     session.assertCurrent();
     if (mainMask.exceptionDetails) throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
-    maskedContexts.push(mainContextId);
+    const mainUnreadable = (mainMask.result as { value?: unknown } | undefined)?.value;
+    if (typeof mainUnreadable === "number") unreadableByFrame.set(mainFrame.id, mainUnreadable);
+    else childMaskFailed = true;
+    // Cross-site OOPIFs may be omitted from `Page.getFrameTree` altogether; cover unreadable frames whenever any child mask
+    // failed or any accessible frame sees more unreadable child frames than were masked under it.
+    let needsForeignOverlay = childMaskFailed;
+    if (!needsForeignOverlay) {
+      for (const [frameId, unreadable] of unreadableByFrame) {
+        if (unreadable > (maskedForeignChildren.get(frameId) ?? 0)) {
+          needsForeignOverlay = true;
+          break;
+        }
+      }
+    }
+    if (needsForeignOverlay) {
+      for (const contextId of maskedContexts) {
+        let overlay: Record<string, unknown>;
+        try {
+          overlay = await session.send("Runtime.evaluate", { contextId, expression: coverForeignFramesExpression });
+        } catch {
+          session.assertCurrent();
+          throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
+        }
+        session.assertCurrent();
+        if (overlay.exceptionDetails) throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
+      }
+    }
     const { width, height } = round.page.snapshot().viewport;
     const shot = await session.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false,
       clip: { x: 0, y: 0, width, height, scale: 1 / round.page.pixelRatio } });

@@ -1,3 +1,4 @@
+import { PAGES_BAR_STYLES } from "./bar-styles.js";
 import { PAGES_TONES } from "./tone.js";
 
 const CALLOUT_TONE_RULES = PAGES_TONES.map((tone) => `
@@ -15,14 +16,13 @@ export const PAGES_STYLES = `
   .pages-peer-selection { background: var(--hue-cyan-soft); }
   .pages-peer-caret { position: relative; display: inline-block; width: 0; height: 1em; border-inline-start: 2px solid var(--hue-cyan); vertical-align: baseline; pointer-events: none; }
   .pages-peer-caret::before { content: attr(aria-label); position: absolute; inset-block-end: 100%; inset-inline-start: -2px; white-space: nowrap; background: var(--hue-cyan-soft); color: var(--ink); font-size: 11px; padding-inline: .3em; }
-  .pages-stage-chrome { gap: 8px; }
+  ${PAGES_BAR_STYLES}
   [data-pages="workbench"] { --plugin-tint: var(--ink-soft); }
   [data-pages="workbench"] .pages-slash,
   [data-pages="workbench"] .pages-pop,
   [data-pages="workbench"] .pages-block-handle,
   [data-pages="workbench"] .pages-block-menu,
   [data-pages="workbench"] .pages-block-ghost { position: fixed; }
-  .pages-stage-chrome { pointer-events: auto; }
   .pages-workspace {
     /* The room beside the text for a block's handle. It follows the pane, not the window. */
     --pages-gutter: clamp(24px, 6cqi, 64px);
@@ -37,21 +37,6 @@ export const PAGES_STYLES = `
   body.immersive-workbench [data-pages="directory"] .mw-stage-entry { grid-template-columns: minmax(0, 1fr) max-content minmax(5rem, max-content); column-gap: 16px; }
   [data-pages="directory"] .mw-entry-status { grid-column: 2; }
   body.immersive-workbench [data-pages="directory"] .mw-stage-entry .plugin-stage-meta { display: block; grid-column: 3; text-align: end; font-variant-numeric: tabular-nums; color: var(--muted); }
-  .pages-create {
-    display: inline-flex; align-items: stretch; position: relative;
-    border-radius: 8px;
-  }
-  .pages-create .tree-create { border-radius: 8px 0 0 8px; padding-right: 8px; }
-  .pages-create-more {
-    width: 26px; min-width: 26px; height: auto; padding: 0;
-    border-radius: 0 8px 8px 0; color: var(--muted);
-  }
-  .pages-create-more svg { width: 14px; height: 14px; }
-  .pages-create-more:hover, .pages-create-more[aria-expanded="true"] { color: var(--ink); background: var(--nav-hover); }
-  .pages-create-menu {
-    position: absolute; left: 0; top: calc(100% + 6px); z-index: 30;
-    min-width: 196px;
-  }
   .pages-title {
     flex: none; display: block; box-sizing: border-box; width: min(46rem, calc(100% - 48px)); margin: 48px auto 4px;
     padding: 0 24px 0 var(--pages-gutter); border: 0; border-radius: 0; background: transparent;
@@ -292,23 +277,6 @@ export const PAGES_STYLES = `
   /* A document asked for that cannot be read (gone, not allowed): its place says so, with only the way back to the list. */
   [data-pages-stage-workspace][data-missing] :is([data-pages-pane="editor"], .pages-editor-tools, [data-pages-editor-status]) { display: none; }
   [data-pages-stage-workspace][data-missing] .pages-note { margin-block-start: 48px; font-size: 13px; }
-  [data-pages-stage-workspace] .plugin-stage-detail-bar { background: transparent; }
-  [data-pages-stage-workspace] .plugin-stage-about > h1 { flex: 0 1 auto; color: var(--muted); }
-  .pages-editor-tools {
-    display: flex; align-items: center; gap: 4px; margin-left: auto; position: relative; flex: none;
-  }
-  .pages-more-menu {
-    position: absolute; right: 0; top: calc(100% + 6px); z-index: 30;
-    display: flex; flex-direction: column; gap: 4px;
-    width: 228px; padding: 8px;
-  }
-  .pages-more-field {
-    display: flex; flex-direction: column; gap: 4px;
-    padding: 8px 12px 12px; font-size: 11px; color: var(--muted);
-  }
-  .pages-more-menu .mw-select, .pages-more-menu .mw-select-picker, .pages-more-menu .pages-folder-select {
-    width: 100%; max-width: none; min-width: 0; flex: none;
-  }
   /* A star is a mark, not a warning: filled in the ink of the page. */
   :is([data-pages-star-editor], .pages-star).is-on { color: var(--ink); svg { fill: currentColor; } }
   .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }
@@ -362,6 +330,7 @@ export const PAGES_STYLES = `
       background-color var(--dur-hover, 130ms) var(--ease-quint);
   }
   .pages-row-act svg { width: 14px; height: 14px; display: block; margin: 0 auto; }
+  @media (pointer: coarse) { .pages-row-act { width: 44px; height: 44px; } }
   .pages-doc-row:hover .pages-row-act, .pages-doc-row:focus-within .pages-row-act,
   .pages-row-act.is-on, .pages-row-act:focus-visible,
   .pages-row-act[aria-expanded="true"] { opacity: 1; } @media (hover: none) { .pages-row-act { opacity: 1; } }
@@ -381,6 +350,12 @@ export const PAGES_STYLES = `
     body.immersive-workbench [data-pages="directory"] .mw-stage-entry .plugin-stage-meta { grid-column: 1; margin-inline-start: 26px; }
     [data-pages="directory"] .mw-entry-status { grid-column: 2; grid-row: 2; justify-self: start; }
     [data-pages-selection] .mw-btn [data-slot="button-label"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  }
+  @container plugin-stage (max-width: 340px) {
+    body.immersive-workbench [data-pages="directory"] .mw-stage-entry { grid-template-columns: minmax(0, 1fr); }
+    [data-pages="directory"] .mw-entry-status {
+      grid-column: 1; grid-row: auto; margin-inline-start: 26px; white-space: normal; overflow-wrap: anywhere; line-height: 1.4;
+    }
   }
   @container plugin-stage (min-width: 761px) {
     .pages-folder-group { margin-block-end: 16px; }
@@ -786,6 +761,10 @@ export const PAGES_STYLES = `
   @container plugin-stage (max-width: 560px) {
     .pages-title, .pages-editor-host { width: calc(100% - 16px); }
     .pages-block-handle { width: 22px; [data-pages-plus] { display: none; } }
+  }
+  @media (max-height: 280px) {
+    .pages-title { margin-top: 8px; font-size: 24px; }
+    [data-pages-stage-workspace] .plugin-stage-detail-bar { padding-block: 4px; }
   }
   @media (prefers-reduced-motion: reduce) {
     [data-pages="workbench"] *,

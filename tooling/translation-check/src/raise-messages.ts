@@ -48,44 +48,95 @@ export function collectRaiserNames(source: ts.SourceFile): Set<string> {
   return raisers;
 }
 
-/** Const string literals declared in a file (lexical map for simple local-const message propagation). */
-function constStrings(source: ts.SourceFile): Map<string, string> {
-  const map = new Map<string, string>();
-  const extract = (node: ts.Expression | undefined): string | null => {
-    const expr = unwrap(node);
-    if (!expr) return null;
-    if (ts.isStringLiteralLike(expr)) return expr.text;
-    if (ts.isTemplateExpression(expr)) return expr.head.text + expr.templateSpans.map(span => span.literal.text).join("");
-    if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
-      const left = extract(expr.left), right = extract(expr.right);
-      return left !== null && right !== null ? left + right : null;
-    }
-    if (ts.isIdentifier(expr)) return map.get(expr.text) ?? null;
-    return null;
-  };
-  const visit = (node: ts.Node) => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && (node.parent.flags & ts.NodeFlags.Const) && node.initializer) {
-      const value = extract(node.initializer);
-      if (value !== null) map.set(node.name.text, value);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-  return map;
+type LexicalScope = Map<string, ts.Expression | null>;
+
+function collectBoundNames(name: ts.BindingName, out: string[]): void {
+  if (ts.isIdentifier(name)) {
+    out.push(name.text);
+    return;
+  }
+  for (const element of name.elements) {
+    if (ts.isBindingElement(element)) collectBoundNames(element.name, out);
+  }
 }
 
-/** The text written into a message: a literal, a template's fixed parts, a concatenation, conditional, or local const; null when none is written. */
-function writtenText(node: ts.Expression | undefined, consts: ReadonlyMap<string, string>, seen = new Set<string>()): string | null {
+function collectDeclarationList(list: ts.VariableDeclarationList, scope: LexicalScope): void {
+  const isConst = (list.flags & ts.NodeFlags.Const) !== 0;
+  for (const decl of list.declarations) {
+    if (isConst && ts.isIdentifier(decl.name) && decl.initializer) {
+      scope.set(decl.name.text, decl.initializer);
+    } else {
+      const names: string[] = [];
+      collectBoundNames(decl.name, names);
+      for (const name of names) scope.set(name, null);
+    }
+  }
+}
+
+function isScopeBoundary(node: ts.Node): boolean {
+  return ts.isSourceFile(node)
+    || ts.isBlock(node)
+    || ts.isModuleBlock(node)
+    || ts.isFunctionLike(node)
+    || ts.isForStatement(node)
+    || ts.isForInStatement(node)
+    || ts.isForOfStatement(node)
+    || ts.isCatchClause(node)
+    || ts.isCaseClause(node)
+    || ts.isDefaultClause(node);
+}
+
+/** Collect direct lexical bindings introduced by `scopeNode` so inner scopes shadow outer consts cleanly. */
+function constStringsInScope(scopeNode: ts.Node): LexicalScope {
+  const scope: LexicalScope = new Map();
+  if (ts.isFunctionLike(scopeNode)) {
+    for (const param of scopeNode.parameters) {
+      const names: string[] = [];
+      collectBoundNames(param.name, names);
+      for (const name of names) scope.set(name, null);
+    }
+  }
+  if (ts.isCatchClause(scopeNode) && scopeNode.variableDeclaration) {
+    const names: string[] = [];
+    collectBoundNames(scopeNode.variableDeclaration.name, names);
+    for (const name of names) scope.set(name, null);
+  }
+  if ((ts.isForStatement(scopeNode) || ts.isForInStatement(scopeNode) || ts.isForOfStatement(scopeNode))
+    && scopeNode.initializer && ts.isVariableDeclarationList(scopeNode.initializer)) {
+    collectDeclarationList(scopeNode.initializer, scope);
+  }
+  if (ts.isSourceFile(scopeNode) || ts.isBlock(scopeNode) || ts.isModuleBlock(scopeNode) || ts.isCaseClause(scopeNode) || ts.isDefaultClause(scopeNode)) {
+    for (const stmt of scopeNode.statements) {
+      if (ts.isVariableStatement(stmt)) collectDeclarationList(stmt.declarationList, scope);
+    }
+  }
+  return scope;
+}
+
+/** The text written into a message: a literal, a template's fixed parts, a concatenation, conditional, or lexically visible local const; null when none is written. */
+function writtenText(node: ts.Expression | undefined, scopes: readonly LexicalScope[], seen = new Set<string>()): string | null {
   const expr = unwrap(node);
   if (!expr) return null;
   if (ts.isIdentifier(expr)) {
-    if (seen.has(expr.text)) return null;
-    return consts.get(expr.text) ?? null;
+    for (let i = scopes.length - 1; i >= 0; i--) {
+      if (!scopes[i]!.has(expr.text)) continue;
+      const init = scopes[i]!.get(expr.text);
+      if (!init) return null;
+      const key = `${i}:${expr.text}`;
+      if (seen.has(key)) return null;
+      seen.add(key);
+      try {
+        return writtenText(init, scopes.slice(0, i + 1), seen);
+      } finally {
+        seen.delete(key);
+      }
+    }
+    return null;
   }
   if (ts.isStringLiteralLike(expr)) return expr.text;
   if (ts.isTemplateExpression(expr)) return expr.head.text + expr.templateSpans.map(span => span.literal.text).join("");
-  if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) return (writtenText(expr.left, consts, seen) ?? "") + (writtenText(expr.right, consts, seen) ?? "");
-  if (ts.isConditionalExpression(expr)) return (writtenText(expr.whenTrue, consts, seen) ?? "") + (writtenText(expr.whenFalse, consts, seen) ?? "");
+  if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) return (writtenText(expr.left, scopes, seen) ?? "") + (writtenText(expr.right, scopes, seen) ?? "");
+  if (ts.isConditionalExpression(expr)) return (writtenText(expr.whenTrue, scopes, seen) ?? "") + (writtenText(expr.whenFalse, scopes, seen) ?? "");
   return null;
 }
 
@@ -111,21 +162,27 @@ export function raiseMessagesInWords(snapshot: TranslationSnapshot, isSource: (f
   for (const source of sources) for (const name of collectRaiserNames(source)) raisers.add(name);
   const found: RaisedInWords[] = [];
   for (const source of sources) {
-    const consts = constStrings(source);
+    const scopes: LexicalScope[] = [];
     const at = (node: ts.Node, callee: string, message: ts.Expression | undefined) => {
-      const text = writtenText(message, consts);
+      const text = writtenText(message, scopes);
       if (text !== null && PERSON_WORDS.test(text)) found.push({ file: source.fileName, line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1, callee });
     };
     const visit = (node: ts.Node) => {
-      if ((ts.isNewExpression(node) || ts.isCallExpression(node)) && ts.isIdentifier(node.expression)) {
-        const name = node.expression.text;
-        if (name === "ActionError") at(node, name, node.arguments?.[1]);
-        else if (ERROR_CLASSES.has(name)) at(node, name, node.arguments?.[0]);
-      } else if (ts.isCallExpression(node) && (ts.isPropertyAccessExpression(node.expression) || ts.isElementAccessExpression(node.expression))
-        && ts.isIdentifier(node.expression.expression) && raisers.has(node.expression.expression.text)) {
-        at(node, node.expression.getText(source), node.arguments[0]);
+      const pushed = isScopeBoundary(node);
+      if (pushed) scopes.push(constStringsInScope(node));
+      try {
+        if ((ts.isNewExpression(node) || ts.isCallExpression(node)) && ts.isIdentifier(node.expression)) {
+          const name = node.expression.text;
+          if (name === "ActionError") at(node, name, node.arguments?.[1]);
+          else if (ERROR_CLASSES.has(name)) at(node, name, node.arguments?.[0]);
+        } else if (ts.isCallExpression(node) && (ts.isPropertyAccessExpression(node.expression) || ts.isElementAccessExpression(node.expression))
+          && ts.isIdentifier(node.expression.expression) && raisers.has(node.expression.expression.text)) {
+          at(node, node.expression.getText(source), node.arguments[0]);
+        }
+        ts.forEachChild(node, visit);
+      } finally {
+        if (pushed) scopes.pop();
       }
-      ts.forEachChild(node, visit);
     };
     visit(source);
   }

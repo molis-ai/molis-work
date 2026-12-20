@@ -181,6 +181,7 @@ test("PR-49 S4-2-P1-01: Goals dialogs and lifecycle close modals, unlock buttons
     const refreshed: Array<boolean | undefined> = [];
     const restored: string[] = [];
     const navigated: string[] = [];
+    const selected: string[] = [];
 
     const dialogs = dialogsClient({
       dialog: createDialog as unknown as HTMLDialogElement,
@@ -191,18 +192,20 @@ test("PR-49 S4-2-P1-01: Goals dialogs and lifecycle close modals, unlock buttons
       clearCollectionUiState() {},
       clearCurrentGoalUiState() {},
       navigate: url => { navigated.push(url); },
+      selectGoal: id => { selected.push(id); },
       showToast() {},
       showError() {},
       restored: id => { restored.push(id); },
     });
 
-    // 1. Create goal closes dialog, resets form, re-enables submit, and refreshes in place.
+    // 1. Create goal closes dialog, resets form, re-enables submit, refreshes in place, and selects the created Goal.
     dialogs.bindGoalCreateEvents();
     await createSubmitHandler?.({ preventDefault() {} });
     assert.equal(createDialogOpen, false);
     assert.equal(createSubmit.disabled, false);
     assert.equal(createFormReset, true);
     assert.deepEqual(refreshed, [true]);
+    assert.deepEqual(selected, ["G-new"]);
     assert.deepEqual(navigated, []);
 
     // 2. Trash goal closes dialog, clears pending/disabled buttons, notifies restored, and refreshes in place.

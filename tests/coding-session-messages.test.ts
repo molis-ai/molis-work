@@ -136,7 +136,7 @@ test("sessions of one project write to each other: a request reaches a running r
     // the wait, and B's next round may go on with it.
     const parked = await adapter.collaboration!.read("b", sessionB.session_id);
     assert.deepEqual(parked.map(view => [view.wait?.by, view.wait?.state, view.wait?.conditions.map(one => [one.kind, one.ref, one.label, one.last.status]), view.continuation?.state]),
-      [["agent", "satisfied", [["envelope", asked, "会话「改接口」的答复", "satisfied"]], "eligible"]]);
+      [["agent", "satisfied", [["envelope", asked, 'Reply from session "改接口"', "satisfied"]], "eligible"]]);
     // Only this project's messages are listed; one session's view has what it sent and received.
     assert.equal((await adapter.messages!.read("another")).length, 0);
     assert.equal((await adapter.messages!.read("b", sessionB.session_id)).length, 2);

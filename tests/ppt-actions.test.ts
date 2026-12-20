@@ -1279,3 +1279,81 @@ test("P1-72: molis-work:model-ready localizes availability via text_key and fall
     });
   }
 });
+
+test("P2-10 PPT: leaveDeck surfaces save failure note when user cancels discard and ignores AbortError", async t => {
+  const { FakeEl, doc, docRoot, root } = createPptDom();
+  const win = new EventTarget();
+  const stop = new AbortController();
+  t.after(() => stop.abort());
+  const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+  const deckA = {
+    id: "deck-leave", project_id: "p", title: "季度汇报", description: "",
+    color_primary: "#2a6f97", color_background: "#fcfcfb", color_text: "#292a2e",
+    slides: [{ id: "s1", title: "封面", bullets: ["要点"], notes: "", order: 1 }],
+    version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z",
+  };
+  let saveFailure: Error | null = null;
+  let confirmCalls = 0;
+  const timers = new Map<number, () => void>();
+  let nextTimer = 1;
+  const molisWorkRequest = async (url: string, init?: { method?: string }) => {
+    const pathname = new URL(url, "http://local").pathname;
+    if (pathname === `/ppt/${deckA.id}` && init?.method === "POST") {
+      if (saveFailure) throw saveFailure;
+      return { presentation: deckA };
+    }
+    if (pathname === `/ppt/${deckA.id}`) return { presentation: deckA };
+    return { items: [deckA], next_cursor: null, ai_available: true };
+  };
+  const ctx = vm.createContext({
+    document: doc, window: win, Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
+    HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event, DOMException,
+    AbortController, AbortSignal, URL, crypto, Error,
+    CSS: { escape: (v: string) => v.replace(/["\\]/gu, "\\$&") },
+    setTimeout: (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; },
+    clearTimeout: (id: number) => { timers.delete(id); },
+    molisWorkRequest: Object.assign(molisWorkRequest, FAILURE_VIEW), console,
+  });
+  vm.runInContext(pageTextScript("zh", "ppt"), ctx);
+  const host = {
+    root,
+    pluginId: PPT_PLUGIN_ID, projectId: () => "p", pluginRoute: (path: string) => path,
+    scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
+    onRefresh: () => () => {},
+    actionAvailability: async () => ({ available: true }),
+    download: async () => {},
+    confirmBox: async () => { confirmCalls += 1; return false; },
+  };
+  (vm.runInContext(pageClientScript("ppt"), ctx) as (h: typeof host) => void)(host);
+  await settle();
+
+  docRoot.querySelector(`[data-ppt-id="${deckA.id}"]`)!.dispatchEvent(new Event("click", { bubbles: true }));
+  await settle();
+
+  // 1. Save fails when clicking Back without prior autosave failure -> cancelling discard leaves error note visible.
+  const titleInput = docRoot.querySelector("[data-ppt-title]")!;
+  const note = docRoot.querySelector("[data-ppt-note]")!;
+  note.hidden = true;
+  note.textContent = "";
+  saveFailure = Object.assign(new Error("演示文稿保存受限"), { status: 413, code: "http.too_large" });
+  titleInput.value = "未保存的标题";
+  titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+  docRoot.querySelector("[data-ppt-back]")!.dispatchEvent(new Event("click", { bubbles: true }));
+  await settle();
+  assert.equal(confirmCalls, 1, "asked before discarding failed save");
+  assert.equal(docRoot.querySelector("[data-ppt-stage-workspace]")!.hidden, false, "cancelling discard keeps deck open");
+  assert.equal(note.hidden, false, "save failure note stays visible after user stays on deck");
+  assert.equal(note.textContent, "演示文稿保存受限");
+
+  // 2. AbortError during leaveDeck does not show a save failure note or open discard confirmation.
+  note.hidden = true;
+  note.textContent = "";
+  saveFailure = Object.assign(new Error("Aborted"), { name: "AbortError" });
+  titleInput.value = "再次编辑触发中止";
+  titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+  docRoot.querySelector("[data-ppt-back]")!.dispatchEvent(new Event("click", { bubbles: true }));
+  await settle();
+  assert.equal(confirmCalls, 1, "AbortError does not prompt discard confirmation");
+  assert.equal(note.hidden, true, "AbortError does not surface a save failure note");
+  assert.equal(note.textContent, "");
+});

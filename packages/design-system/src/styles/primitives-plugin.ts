@@ -454,27 +454,7 @@ export const PRIMITIVE_PLUGIN_LAYOUT_SHELL_FRAME = `
   :where(.mw-layout-primitives) {
     .mw-sidebar, .mw-frame { display: flex; flex-direction: column; min-width: 0; height: 100%; }
     .mw-sidebar { overflow: hidden; color: var(--ink); }
-    .mw-sidebar--rail, .mw-sidebar--directory {
-      background: var(--nav-bg);
-      .mw-sidebar__body { display: flex; flex-direction: column; overflow: hidden; }
-    }
-    .mw-sidebar--rail {
-      width: 48px; padding: 8px 0 12px;
-      .mw-sidebar__body { align-items: center; gap: 4px; padding: 0 8px; }
-      .mw-btn {
-        width: 36px; min-width: 36px; height: 32px; min-height: 32px; padding: 0;
-        border: 0; border-radius: 8px; background: transparent; color: var(--faint); box-shadow: none;
-        svg { width: 20px; height: 20px; color: inherit; stroke-width: 1.6; }
-        &:hover:not(:disabled) { background: var(--nav-hover); color: var(--ink-soft); }
-        &[aria-current="page"] { background: var(--nav-active); color: var(--plugin-tint, var(--ink)); }
-      }
-    }
-    .mw-sidebar--directory {
-      width: 240px;
-      .mw-sidebar__body { padding: 0; }
-      .mw-dir { flex: 1; min-height: 0; overflow: auto; }
-    }
-    .mw-sidebar__footer, .mw-sidebar--directory .mw-dir { padding: 8px 8px 12px; }
+    .mw-sidebar__footer { padding: 8px 8px 12px; }
     .mw-sidebar__header, .mw-frame__heading h2 { font-weight: var(--weight-title); }
     .mw-sidebar__header { min-height: 36px; padding: 12px 12px 8px; font-size: 13px; }
     .mw-sidebar__body { flex: 1; }

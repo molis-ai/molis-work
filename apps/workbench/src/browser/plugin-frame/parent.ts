@@ -149,7 +149,7 @@ function readShellPluginTitles(): Readonly<Record<string, string>> {
  * explicitly declared in this plugin's own `ui.page_routes`. Otherwise an object link opens in the workbench and a settings
  * address opens its settings (returns.ts); any other address changes nothing.
  */
-function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>, prefix: string, openSettings: (url: URL) => void, notice: (text: string) => void, consumeGesture: FrameGestureCheck, pageRoutes?: readonly string[]): void {
+export function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>, prefix: string, openSettings: (url: URL) => void, notice: (text: string) => void, consumeGesture: FrameGestureCheck, pageRoutes?: readonly string[]): void {
   let url: URL;
   try { url = new URL(message.url); } catch { return; }
   const objectLink = url.pathname === prefix + "/" && WORK_SURFACE.test(url.searchParams.get("openPlugin") ?? "")
@@ -167,6 +167,7 @@ function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>
   }
   const project = objectLink ? null : otherProjectHome(url, prefix);
   if (project) {
+    if (!consumeGesture(message.credential)) return;
     openProjectHome(project, () => notice(uiText.text("workbench.plugin-frame.project-jump-held")));
     return;
   }

@@ -1,3 +1,4 @@
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { followSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { LingguangPage, Spark } from "./types.js";
@@ -49,6 +50,12 @@ export function installEditor(page: LingguangPage): void {
   };
   /** The save line follows this write; `null` is a write that turned out to have nothing to send. */
   const follow = (write: Promise<unknown> | null) => { s.writing = write; void s.autosave?.flush(); };
+  /** Returns the save line to quiet/idle without flashing "Saved" when edits were reverted back to the saved copy. */
+  const resetSaveLine = () => {
+    delete el.saveStatus.dataset.mwState;
+    el.saveStatus.replaceChildren();
+    watchSave();
+  };
 
   // "转为待办" puts the spark into the creation entry named todo from what the button carries, so it always carries what is on screen.
   page.syncTodo = () => {
@@ -138,7 +145,7 @@ export function installEditor(page: LingguangPage): void {
     revealEditor(el);
     page.showChat(false);
     el.titleEl.textContent = record.title || uiText.text("lingguang.untitled");
-    watchSave();
+    resetSaveLine();
     page.setSave("saved");
     el.titleInput.value = record.title;
     el.bodyInput.value = record.body || "";
@@ -155,6 +162,9 @@ export function installEditor(page: LingguangPage): void {
     s.conversation = null;
     s.autosave?.dispose();
     s.autosave = null;
+    s.saveState = "saved";
+    delete el.saveStatus.dataset.mwState;
+    el.saveStatus.replaceChildren();
     s.picks.clear();
     el.workbench.setAttribute("data-expanded", "false");
     el.workspace.hidden = true;
@@ -180,7 +190,7 @@ export function installEditor(page: LingguangPage): void {
       };
       if (!Object.keys(changed).length) {
         if (s.editorBase === base && el.titleInput.value === title && el.bodyInput.value === body) {
-          if (s.saveState !== "saved") follow(null);
+          if (s.saveState !== "saved") resetSaveLine();
           page.setSave("saved");
         }
         return current;
@@ -207,6 +217,22 @@ export function installEditor(page: LingguangPage): void {
     if (s.saveState !== "saved") s.writing = pending;
     s.saveQueue = pending.catch(() => {}).finally(() => { if (base.submitted === submitted) delete base.submitted; });
     return pending;
+  };
+
+  page.leaveEditing = async () => {
+    if (!s.selected || s.conversation) return true;
+    clearTimeout(s.saveTimer);
+    if (s.saveState === "failed") {
+      return page.ask(uiText.text("lingguang.dialog.discard-confirm"), uiText.text("lingguang.dialog.discard"));
+    }
+    try {
+      await page.save();
+      return true;
+    } catch (error) {
+      if (isAbort(error)) return false;
+      page.showFailure(error, uiText.text("lingguang.save.failed"));
+      return page.ask(uiText.text("lingguang.dialog.discard-confirm"), uiText.text("lingguang.dialog.discard"));
+    }
   };
 
   page.queueSave = () => {

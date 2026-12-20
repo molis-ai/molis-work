@@ -19,7 +19,7 @@ function teamCatalog(t:TestContext,member:string,spaceId='team-space'){
   let active=true;
   const authorize=()=>{if(!active)throw new Error('TEAM_SCOPE_REVOKED');};
   const owner=projectReplicationOwner(db,{spaceId,team:true,excludedProjectIds:['personal'],authorize});
-  return {db,owner,replica:createSqliteReplica(db,owner),projects,closeScope:()=>{active=false;}};
+  return {db,owner,replica:createSqliteReplica(db,owner),projects,closeScope:()=>{active=false;},openScope:()=>{active=true;}};
 }
 
 test('T2-01 the team catalog carries V4 membership, preserves a local pause, and never installs an unavailable package',t=>{
@@ -69,8 +69,11 @@ test('C-09 C-11 a foreign or withdrawn team cannot update V4 membership',t=>{
     value:{...current,spaceId:'other-team',plugins:[PAGES_PLUGIN_ID]}}),{code:'catalog.sync_project_invalid'});
   assert.deepEqual(member.replica.conflicts(),[]);
   assert.deepEqual(member.projects.query.listProjectPlugins('shared'),[]);
+  const before=member.replica.cursor();
   member.closeScope();
   assert.throws(()=>member.replica.receive({key:'shared',operationId:'owner:1',base:0,revision:1,value:{...current,plugins:[PAGES_PLUGIN_ID]}}),/TEAM_SCOPE_REVOKED/);
   assert.deepEqual(member.projects.query.listProjectPlugins('shared'),[]);
-  assert.equal(member.replica.cursor(),0);
+  assert.throws(()=>member.replica.cursor(),/TEAM_SCOPE_REVOKED/);
+  member.openScope();
+  assert.equal(member.replica.cursor(),before);
 });

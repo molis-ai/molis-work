@@ -56,7 +56,7 @@
 
 - [team-collaboration](team-collaboration/spec.md)：团队协作按项目明确共享，首版需要多人实时共同编辑，整体参考 Codex Projects；2026-10-28 已定成员只访问获准项目内容，个人空间、其他项目与个人外部 AI 会话不自动公开；工作记录、简报与 AI 输出遵守相同边界。首版查看／编辑／管理三档、后续插件／资产粒度，以及成员发布／管理员管理团队记忆已定；团队记忆已另立需求，本需求保留身份与访问衔接；实时编辑、人与 AI 共同工作及恢复已纳入目标，协作协议、覆盖清单与细粒度规则待细化，尚未实现或验收。需求维护 Codex，实现待分配；阶段 1 与个人同步共同设计，阶段 2 验关键并发与恢复，阶段 3 收拢方案、阶段 4 完整实施。
 
-- [sessions-rebuild](sessions-rebuild/spec.md)：Sessions 按平台能力重做，覆盖国内外主流 AI 开发工具的冷启动导入、持续跟进与直接控制。第 34 批已随 #2097 合入 `4a08c41ca7`，交付服务、来源适配、发现、历史、归属建议、搜索和工作台。持续跟进、恢复、发送和交接仍在原路线，[本人验收](backlog/BL-b34-sessions-acceptance.md)待做。需求维护 Codex，第 34 批实现 Antigravity。
+- [sessions-rebuild](sessions-rebuild/spec.md) 覆盖外部 AI 工具历史、整理、持续跟进与控制。第 34 批历史和第 35 批引导整理已合入。[131-1](post-anticorruption-roadmap/reference/batches/131.md#batch-131-item-1) 按[已定高保真](../docs/design/external-sessions/README.md)一并改版页面、接通工作台内整理，待实现。控制与交接归 [115-6](post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6)，持续跟进归 [115-12](post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-12)。[34](backlog/BL-b34-sessions-acceptance.md)、[35](backlog/BL-b35-acceptance.md) 本人验收另记。
 
 - [product-flow-governance](product-flow-governance/spec.md)：全平台产品与架构系统性审查和优化——覆盖全部功能、入口、设置、交互与公共机制，核功能完整性、流程依赖、AI 效果和检查审查；Onboarding 与服务连接为已暴露案例，全平台覆盖与优化验证后才算专项完成。2026-10-27 首轮静态盘点已完成，具体发现与五批优化顺序见[核查记录](product-flow-governance/audit-2026-10-27.md)；真实路径实操与整改未完成。需求维护/本轮核查 Codex，后续整改统筹待分配。
 

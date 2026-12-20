@@ -21,6 +21,7 @@ import { AssistantThreads } from "./assistant-threads.js";
 import { assistantThreadActions, assistantThreadRegistration } from "./assistant-thread-actions.js";
 import { ASSISTANT_AGENT, ASSISTANT_PROMPTS, ASSISTANT_ROLE_ID } from "./assistant-agent.js";
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { agentSubagentCommandSchema, type AgentSubagentCommand } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -32,12 +33,15 @@ import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/s
 import { readText, pageLocale, type WebLocale } from "../web-locale.js";
 import { lastUsedLocale, rememberUiLocale, runBackgroundWorkIn } from "../ui-locale-memory.js";
 import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
-import { bindLocalWebActions, localPersonCaller, localWebActionContext } from "../local-web-actions.js";
+import { bindLocalWebActions, bindLocalWebProjectAiActions, localPersonCaller, localWebActionContext } from "../local-web-actions.js";
 import { currentProjectPluginState } from "../project-plugin-state.js";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
-import { MATERIALS_PROVIDER_ID, materialsActions as materialsContract } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions as projectDirectoryContract } from "@molis-ai/molis-work-contracts/modules/projects";
+import { parseWorkspaceFileSubjectId, resolveWorkspaceFileSubject } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
+import { MATERIALS_PROVIDER_ID, materialsActions as materialsContract, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { MolisWorkLocalHost } from "../project-host.js";
-import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, bindActionClient, pinProvider, requireSynchronous, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema, type EffectClass, type InferActionInput, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, bindActionClient, pinProvider, requireSynchronous, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema, type BoundActionClient, type EffectClass, type InferActionInput, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PROVIDER_ID, MEMORY_WRITE_PERMISSION, memoryActions as memoryContract } from "@molis-ai/molis-work-contracts/services/memory";
 import { responseAbortSignal, webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
 import { assistantCandidate } from "./assistant-memory-tools.js";
@@ -89,9 +93,11 @@ import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
 import { TEAM_PAGE_DRAFT_BODY_BYTES, teamPageDraft } from "../team-page-drafts.js";
 import { markSyncUnchanged } from "../web-http.js";
+import { assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden } from "./assistant-composer-materials.js";
 
 // The panel's calls to platform services name their owners (batch 113 W1-f): a same-named plugin action neither takes them nor makes them ambiguous.
 const materialsActions = pinProvider(materialsContract, MATERIALS_PROVIDER_ID);
+const projectDirectoryActions = pinProvider(projectDirectoryContract, PROJECT_WORKSPACE_PROVIDER_ID);
 const memoryActions = pinProvider(memoryContract, MEMORY_PROVIDER_ID);
 const skillCatalogActions = pinProvider(skillsContract, SKILLS_PROVIDER_ID);
 
@@ -313,10 +319,41 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   return entry;
 }
 
-/** A material the person handed in, read through the platform's materials service as them, with the folder read their page has. */
+/**
+ * For pinned (`snapshot` / `fixed`) workspace materials served from SQLite without touching disk, also check the linked
+ * folder's canonical path when still present in this project so a credential directory linked as a workspace root cannot
+ * bypass `C-03` via a human-captured snapshot.
+ */
+async function assertPinnedWorkspacePathAllowed(actions: BoundActionClient, ref: MaterialRef): Promise<void> {
+  const parsed = parseWorkspaceFileSubjectId(ref.subject.id);
+  if (!parsed) return;
+  const directories = await actions.invoke(projectDirectoryActions.get, {});
+  const resolved = resolveWorkspaceFileSubject(ref.subject, directories);
+  if (!resolved) return;
+  const folder = directories.directories.find(item => item.workspace_id === resolved.workspace_id);
+  if (folder && isCredentialPath(path.join(folder.canonical_path, ...resolved.path))) {
+    throw c03WorkspaceMaterialForbidden();
+  }
+}
+
+/**
+ * A material the person handed in, read through the platform's materials service as the project's Assistant AI
+ * (`audience: "agent"`, `principal: { kind: "assistant" }`) so live workspace reads enforce UPS `C-03` while direct
+ * human previews in `materials-http.ts` stay untouched. Pinned (`snapshot` / `fixed`) reads also enforce `C-03`.
+ */
 function personMaterialReader(host: MolisWorkLocalHost): NonNullable<AssistantServicePorts["readMaterial"]> {
-  return async (project, ref, signal) => bindLocalWebActions(host, project, [...LOCAL_OWNER_PERMISSIONS, ...MATERIALS_OWNER_PERMISSIONS], { signal })
-    .invoke(materialsActions.read, { ref, mode: "text" });
+  return async (project, ref, signal) => {
+    assertPinnedMaterialNotCredential(ref);
+    const actions = bindLocalWebProjectAiActions(host, project, [...LOCAL_OWNER_PERMISSIONS, ...MATERIALS_OWNER_PERMISSIONS], { signal });
+    if (ref.pin.mode === "snapshot" || ref.pin.mode === "fixed") {
+      await assertPinnedWorkspacePathAllowed(actions, ref);
+    }
+    const result = await actions.invoke(materialsActions.read, { ref, mode: "text" });
+    if ((ref.pin.mode === "snapshot" || ref.pin.mode === "fixed") && isCredentialPath(result.title)) {
+      throw c03WorkspaceMaterialForbidden();
+    }
+    return result;
+  };
 }
 
 /** Resolve the person's originals and members of this work's partition, then check them again at dispatch. */

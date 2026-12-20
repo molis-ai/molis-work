@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import nodeTest from "node:test";
 import { ensureSystemAgentService, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { BackgroundTaskCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
@@ -451,4 +452,54 @@ test("105-1b: one submission sends only the answered cards, a lasting allow alon
   assert.deepEqual(apart.items, []);
   assert.deepEqual(apart.singles.map(item => [item.review_id, item.decision]), [["a", "approve"], ["b", "approve"], ["c", "reject"], ["d", "reject"], ["e", "reject"]]);
   assert.doesNotThrow(() => new Function(`return ${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT}`), "the page program, planner included, parses");
+});
+
+test("R-2B: step-continuation cards explain batch continuation in zh/en/ja without altering ASSISTANT_NEXT_STEP_REVIEW", () => {
+  const stepDoc = {
+    kind: "step-continuation" as const,
+    finished: { cell_id: "step-1", title: "写提醒" },
+    next: { cell_id: "step-2", title: "发出去" },
+  };
+  const pendingStep = row({ request: { ...row().request, kind: "step-continuation", document: stepDoc } });
+  const settledStep = row({ request: pendingStep.request, receipt: receipt({ effect_settled: true }) });
+  const assistantStep = projectAssistantReview(pendingStep.request, () => null, pendingStep.decisions);
+  const assistantGate: AssistantPendingReview = {
+    review_id: "gate-1",
+    version: "k1",
+    decisions: { approve: { available: true }, reject: { available: true } },
+    kind: ASSISTANT_NEXT_STEP_REVIEW,
+    run_id: "run-1",
+    summary: "Go on to the next step?",
+    fields: [{ label: "Why", value: "Sub-tasks returned." }],
+    requested_at: "2026-12-20T00:00:00.000Z",
+  };
+
+  for (const locale of ["zh", "en", "ja"] as const) {
+    runWithLocale(locale, () => {
+      const sayLocale = pageText(locale);
+      const continueHint = sayLocale("workbench.agent-review.step-continue-hint");
+      const gateHint = sayLocale("workbench.assistant-step-gate.hint");
+      const approveOnce = sayLocale("workbench.agent-review.deck-approve-once");
+      assert.ok(continueHint.length > 0 && continueHint !== "workbench.agent-review.step-continue-hint", locale);
+      assert.notEqual(continueHint, gateHint, locale);
+
+      const pendingHtml = renderAgentReviewSurface({ rows: [pendingStep], primitives: p });
+      assert.ok(pendingHtml.includes(`<small>${p.escape(continueHint)}</small>`), `${locale}: deck approve option uses batch-continuation hint`);
+      assert.ok(!pendingHtml.includes(`<small>${p.escape(approveOnce)}</small>`), `${locale}: deck approve option must not say single-step/this-time-only`);
+      assert.ok(pendingHtml.includes(`<p class="agent-review-meta">${p.escape(continueHint)}</p>`), `${locale}: step-continuation document renders batch-continuation hint`);
+
+      const settledHtml = renderAgentReviewSurface({ rows: [settledStep], primitives: p });
+      assert.ok(settledHtml.includes(`<p class="agent-review-meta">${p.escape(continueHint)}</p>`), `${locale}: settled step-continuation row keeps hint`);
+
+      const assistantStepHtml = assistantReviewHtml(assistantStep, sayLocale, assistantReviewDisplay(assistantStep));
+      assert.ok(assistantStepHtml.includes("workbench.agent-review.step-continue-hint"), `${locale}: assistant step-continuation card references step-continue-hint key`);
+      assert.ok(assistantStepHtml.includes(p.escape(continueHint)), `${locale}: assistant step-continuation card shows localized batch-continuation hint`);
+      assert.ok(!assistantStepHtml.includes("workbench.assistant-step-gate.hint"), `${locale}: assistant step-continuation card does not use assistant-step-gate.hint`);
+
+      const assistantGateHtml = assistantReviewHtml(assistantGate, sayLocale);
+      assert.ok(assistantGateHtml.includes("workbench.assistant-step-gate.hint"), `${locale}: ASSISTANT_NEXT_STEP_REVIEW keeps assistant-step-gate.hint`);
+      assert.ok(assistantGateHtml.includes(p.escape(gateHint)), `${locale}: ASSISTANT_NEXT_STEP_REVIEW renders localized gate hint`);
+      assert.ok(!assistantGateHtml.includes("workbench.agent-review.step-continue-hint"), `${locale}: ASSISTANT_NEXT_STEP_REVIEW does not use step-continue-hint`);
+    });
+  }
 });

@@ -297,8 +297,8 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   if (own.deny || held.deny) return deny("explicit_deny", "explicit");
   // A Home-only outside MCP client (project_id: null) has no partition switch; an explicit lasting Home allow enables that action only (`C-09`).
   const homeClientExplicit = request.subject.kind === "mcp_client" && request.scope.kind === "home" && !request.caller.project_id && Boolean(own.allow && !own.deny);
-  // A connector grant lives in Home. Its calling plugin must still be enabled in the project that started the round.
-  const enabledScope = scopeKey === HOME_SCOPE_KEY && capability.startsWith("mcp-tool:") && request.caller.project_id
+  // A connector or Home-scoped service grant lives in Home. Its calling plugin must still be enabled in the project that started the round (`C-09`).
+  const enabledScope = scopeKey === HOME_SCOPE_KEY && (capability.startsWith("mcp-tool:") || capability.startsWith(SERVICE_PREFIX)) && request.caller.project_id
     && request.subject.kind === "plugin" && request.caller.principal.kind === "plugin"
     && request.caller.principal.plugin_uuid === request.subject.pluginUuid
     ? { kind: "partition", partitionId: request.caller.project_id } as const : request.scope;

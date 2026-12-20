@@ -7,7 +7,7 @@ import { directoryWordResolver, manifestWordResolver } from './ui-text-provider.
 import { activeLocale } from './web-locale.js';
 /** A preview binds the package bytes to the person, project and installation they reviewed. */
 import { randomUUID } from 'node:crypto';
-import { ActionError, requireSynchronous, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
+import { ActionError, asActionError, requireSynchronous, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
 import { declaresOnly, pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { hostLog } from "./host-log.js";
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
@@ -453,16 +453,49 @@ export class PluginInstallService {
         throw error;
       }
       const obsolete = prior?.package_digest ?? stored?.package_digest;
-      if (obsolete && obsolete !== release.digest) this.ports.packages.discard(id, obsolete);
       // Record the person's confirmed install consent (and optional intersected predecessor grants, S14) ONLY after the installation
       // commits, so a failed, refused (S-80/S-82), or cancelled (C-09) install writes zero grants. Predecessor inheritance runs before
-      // `recordInstallConsent` so carried-over denies are never overwritten by new allows (C-09/C-11).
+      // `recordInstallConsent` so carried-over denies are never overwritten by new allows (C-09/C-11), and before discarding `obsolete`
+      // so a throwing inheritance or pre-consent cancellation rolls back cleanly without leaving a half-committed installation.
       if (caller) {
-        if (inheritPredecessorGrants && held.pkg.manifest.supersedes && this.ports.inheritPredecessorGrants) {
+        try {
+          if (inheritPredecessorGrants && held.pkg.manifest.supersedes && this.ports.inheritPredecessorGrants) {
+            assertCurrent();
+            await this.ports.inheritPredecessorGrants(held.pkg.manifest, held.project_id, caller);
+          }
           assertCurrent();
-          await this.ports.inheritPredecessorGrants(held.pkg.manifest, held.project_id, caller);
+        } catch (error) {
+          let rollbackFailure: unknown;
+          const active = this.ports.packages.record(id);
+          if (active && active.state !== 'uninstalled' && active.package_digest === release.digest) {
+            try {
+              if (prior?.package_digest) {
+                await this.ports.installInProject(held.project_id, this.ports.packages.installed(prior));
+              } else {
+                await this.ports.control(held.project_id, {
+                  action: 'uninstall',
+                  plugin_id: id,
+                  keep_data: stored?.state === 'uninstalled' ? stored.retain_private_data : false,
+                });
+              }
+            } catch (failure) {
+              rollbackFailure = failure;
+            }
+          }
+          const activeAfter = this.ports.packages.record(id);
+          if (activeAfter?.package_digest !== release.digest || activeAfter.state === 'uninstalled') {
+            if (prior?.package_digest !== release.digest && stored?.package_digest !== release.digest) {
+              this.ports.packages.discard(id, release.digest);
+            }
+          }
+          if (rollbackFailure) {
+            throw asActionError(Object.assign(
+              new AggregateError([error, rollbackFailure], "Plugin install rollback after grant inheritance failed", { cause: error }),
+              { code: "actions.execution_failed", text_key: "workbench.installed.error.rollback-incomplete", recovery: "check_result" as const },
+            ));
+          }
+          throw error;
         }
-        assertCurrent();
         try { await this.ports.recordInstallConsent(held.pkg.manifest, runtime_scope === 'home' ? null : held.project_id, caller); }
         catch (error) { hostLog.warn("plugins", "install_consent_unrecorded", error, { plugin_id: held.pkg.manifest.plugin_uuid }); }
         if ((held.pkg.manifest.supersedes || held.pkg.manifest.local_access?.files || held.pkg.manifest.local_access?.network) && this.ports.reloadInstalled) {
@@ -471,6 +504,7 @@ export class PluginInstallService {
           catch (error) { hostLog.warn("plugins", "install_consent_reload_failed", error, { plugin_id: held.pkg.manifest.plugin_uuid }); }
         }
       }
+      if (obsolete && obsolete !== release.digest) this.ports.packages.discard(id, obsolete);
       return result;
     };
     return catalog ? withSurfacePresentationCheck(held.pkg.manifest, catalog, keep) : keep();
@@ -504,12 +538,14 @@ export class PluginInstallService {
 
   /** Switches a package installation of the project off or on, or takes it off (BL-623); a plugin that did not come from a package is not touched here. */
   async control(input: ProjectPackageControl, who: { project_id: string }, caller?: InstallAuthority): Promise<PackageControlOutcome> {
-    return this.ports.control(who.project_id, input.action === 'enable' ? input : { ...input, assertCurrent: () => assertInstallAuthority(caller) });
+    return this.ports.packages.withInstallation(input.plugin_id, () =>
+      this.ports.control(who.project_id, input.action === 'enable' ? input : { ...input, assertCurrent: () => assertInstallAuthority(caller) }));
   }
 
   async repair(input: InstalledPackageRepair, caller: ActionExecutionContext): Promise<{ plugin_id: string }> {
-    if (!this.ports.repair) throw pluginErrors.state_invalid("Plugin package repair is not configured", { key: "common.error.invalid" });
-    return this.ports.repair(input, caller);
+    const repairPort = this.ports.repair;
+    if (!repairPort) throw pluginErrors.state_invalid("Plugin package repair is not configured", { key: "common.error.invalid" });
+    return this.ports.packages.withInstallation(input.plugin_id, () => repairPort(input, caller));
   }
 
   /**

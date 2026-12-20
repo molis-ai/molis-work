@@ -133,7 +133,7 @@ test("SYS-15 S-47 a page link never navigates the owner document: a settings add
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"));
   const { command, sessionId, evaluate, navigate, waitFor } = browser;
   await navigate(() => command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("cognia")}` }, sessionId));
-  await browser.surfaceReady(builtinPluginUuid("cognia")); await child.waitFor("!document.querySelector('[data-cognia-rows]').textContent.includes('正在读取')");
+  await browser.surfaceReady(builtinPluginUuid("cognia")); await child.waitFor("document.querySelector('[data-cognia=directory]') && !document.querySelector('[data-cognia=directory] .cognia-loading')");
   const opened = "Boolean(document.querySelector('[data-work-surface=settings] [data-model-settings]') || document.querySelector('[data-directory-panel=settings] [data-settings-section=models][aria-current]'))";
   const owner = "({href:location.href,marker:window.__ownerMarker,frames:document.querySelectorAll('iframe[data-plugin-frame]').length,token:Boolean(document.querySelector('meta[name=molis-work-page-session]'))})";
   const page = await child.evaluate<string>("location.href");
@@ -167,7 +167,7 @@ test("WBR-24 S-47 a page link opens another project's home and nothing else of i
   const other = (await createProject(browser.web, "另一个项目")).project_id, projectId = browser.projectId;
   assert.ok(projectId);
   await navigate(() => command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("cognia")}` }, sessionId));
-  await browser.surfaceReady(builtinPluginUuid("cognia")); await child.waitFor("!document.querySelector('[data-cognia-rows]').textContent.includes('正在读取')");
+  await browser.surfaceReady(builtinPluginUuid("cognia")); await child.waitFor("document.querySelector('[data-cognia=directory]') && !document.querySelector('[data-cognia=directory] .cognia-loading')");
   await evaluate("window.__ownerMarker='owner-page'");
   const follow = (href: string) => child.evaluate(`(() => { const link = document.createElement("a"); link.setAttribute("href", ${JSON.stringify(href)}); document.body.append(link); link.click(); link.remove(); })()`);
   const before = await evaluate<string>("location.href");

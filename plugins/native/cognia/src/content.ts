@@ -41,6 +41,30 @@ export function metadata(body: string, path: string): Metadata {
   }
   return { title: data.title?.[0] || body.slice(frontmatter.length).match(/^#\s+(.+)$/mu)?.[1]?.trim() || posix.basename(path).replace(/\.[^.]+$/u, ""), tags: data.tags ?? [], aliases: data.aliases ?? [], frontmatter };
 }
+/** One line of a material as it reads: without Markdown marks and link brackets. */
+const readable = (line: string): string => line
+  .replace(/!?\[\[(?:[^\]|\n]*\|)?([^\]\n]+)\]\]/gu, "$1").replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/gu, "$1")
+  .replace(/^\s*(?:#{1,6}|>|[-*+]|\d+\.|`{3,}\S*|~{3,}\S*)(?:\s+|$)/u, "").replace(/\*\*|`/gu, "").replace(/\s+/gu, " ").trim();
+const SENTENCE_END = /[。！？!?；;](?=.)|\.(?= )/gu;
+/**
+ * What a search found in a material: the sentence the first word stands in and a little after it, on one line. A heading answers only
+ * when no text has the word, and never when it repeats the title. Empty when only the title, path or tags have it. A word far into a long sentence is joined just before it.
+ */
+export function excerptOf(material: Pick<Material, "title" | "body" | "frontmatter">, query: string): string {
+  const term = query.trim().split(/\s+/u)[0]?.toLocaleLowerCase();
+  if (!term) return "";
+  const lines = material.body.slice(material.frontmatter.length).split(/\r?\n/u), texts = lines.map(readable);
+  const has = (index: number) => texts[index]!.toLocaleLowerCase().includes(term);
+  const found = lines.findIndex((line, index) => !/^\s*#/u.test(line) && has(index)), first = found < 0 ? lines.findIndex((_, index) => has(index) && texts[index] !== material.title) : found;
+  if (first < 0) return "";
+  const line = texts[first]!, at = line.toLocaleLowerCase().indexOf(term);
+  let start = 0;
+  for (const end of line.slice(0, at).matchAll(SENTENCE_END)) start = end.index + 1;
+  const far = at - start > 60, from = far ? at - 30 : start;
+  let text = line.slice(from).trim();
+  for (let next = first + 1; next < lines.length && text.length < 120; next++) if (texts[next]) text += " " + texts[next]!;
+  return (far ? "…" : "") + text.slice(0, at - from + term.length + 120).trim();
+}
 export function materialRole(path: string, text: boolean, kind: string): Material["role"] {
   if (!text) return "attachment";
   if (kind === "llm-wiki") { const filename = posix.basename(path).toLowerCase(); if (filename === "index.md") return "index"; if (filename === "log.md") return "log"; if (path.split("/").includes("wiki")) return "wiki"; } return "material";

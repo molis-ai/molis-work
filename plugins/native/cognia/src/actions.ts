@@ -9,8 +9,9 @@ import { actionAvailabilityForCaller, actionAvailabilityReason, bindActionHandle
 import type { ActionCallContext, ActionExecutionContext, ActionDefinition, ActionHandlerBinding, ActionSchema, BoundActionClient, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { COGNIA_MODEL_REQUIRED, generateCogniaDraft, type CogniaAiPorts, type CogniaDraftResult } from "./ai.js";
 import type { CogniaStore, CogniaStores } from "./store.js";
-import { COGNIA_LIMITS, COGNIA_PLUGIN_ID, cogniaErrors, requireCognia, type Domain, type Draft, type ImportFile, type Material, type Preview, type Receipt, type Source } from "./types.js";
+import { COGNIA_LIMITS, COGNIA_PLUGIN_ID, cogniaErrors, requireCognia, type Domain, type Draft, type DraftSummary, type ImportFile, type Material, type Preview, type Receipt, type Source } from "./types.js";
 import * as s from "./action-schema.js";
+import { excerptOf } from "./content.js";
 import { cogniaSearchActions, createCogniaSearchHandlers } from "./search.js";
 
 const read = ["cognia:read"], write = [...read, "cognia:write"];
@@ -30,7 +31,7 @@ type Summary = Omit<Material, "body" | "frontmatter"> & { excerpt: string };
 
 type Scan = { locator: string; name: string; files: ImportFile[] };
 const draftOutcome = objectSchema({ draft: s.draft, raw_text: s.text, ...s.answerFlags }, ["draft"]);
-type Workspace = Page<Summary> & { context_complete: boolean; domains: readonly Domain[]; sources: readonly Source[]; drafts: readonly Omit<Draft, "body" | "references">[]; ai_available: boolean; ai_runtime: string | null; ai_unavailable_reason: string | null; limits: typeof COGNIA_LIMITS };
+type Workspace = Page<Summary> & { context_complete: boolean; domains: readonly Domain[]; sources: readonly Source[]; drafts: readonly DraftSummary[]; ai_available: boolean; ai_runtime: string | null; ai_unavailable_reason: string | null; limits: typeof COGNIA_LIMITS };
 export const cogniaActions = {
   workspace: define<Workspace>()("workspace.get", "读取 Cognia 知识库", "Page through material summaries, domains, sources and review drafts. Keyword, domain and source filters apply to materials.", "query", s.workspaceInput, objectSchema({ items: arraySchema(s.summary), next_cursor: s.pageFields.cursor, context_complete: { type: "boolean" }, domains: arraySchema(s.domain), sources: arraySchema(s.source), drafts: arraySchema(s.draftSummary), ai_available: { type: "boolean" }, ai_runtime: nullableSchema(s.text), ai_unavailable_reason: nullableSchema(s.text), limits: objectSchema(Object.fromEntries(Object.keys(COGNIA_LIMITS).map(key => [key, s.integer]))) })),
   search: define<Page<Summary>>()("material.search", "搜索 Cognia 资料", "Search library materials by keyword, domain and source. Return a page of matching revisions and the first 600 characters of each body. No filesystem access.", "query", s.searchInput, objectSchema({ items: arraySchema(s.summary), next_cursor: s.pageFields.cursor })),
@@ -76,7 +77,7 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
     } catch { return COGNIA_MODEL_REQUIRED; }
   };
   const available = (caller: ActionCallContext) => actionAvailabilityForCaller(caller, model());
-  const summarize = (material: Material, query?: string): Summary => { const { body, frontmatter: _, ...rest } = material; const term = query?.trim().split(/\s+/u)[0], index = term ? body.toLocaleLowerCase().indexOf(term.toLocaleLowerCase()) : -1; return { ...rest, excerpt: query === undefined ? body.slice(0, 600) : index < 0 ? "" : body.slice(Math.max(0, index - 60), index + 120) }; };
+  const summarize = (material: Material, query?: string): Summary => { const { body, frontmatter: _, ...rest } = material; return { ...rest, excerpt: query === undefined ? body.slice(0, 600) : excerptOf(material, query) }; };
   return [
     ...publicationHandlers(ports.fixedVersions, ports),
     bindActionHandler(cogniaActions.workspace, (input, caller) => ports.read(store => {
@@ -115,7 +116,7 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
     bindActionHandler(cogniaActions.draft, input => ports.read(store => {
       const draft = store.drafts().find(d => d.id === input.id);
       requireCognia(draft, "Active draft not found", { key: "cognia.error.draft-not-found" }, cogniaErrors.not_found);
-      return { draft };
+      return { draft: { ...draft, references: store.citedNow(draft.references) } };
     })),
     bindActionHandler(cogniaActions.saveDraft, (input, caller) => ports.write(caller, store => ({ material: store.saveDraft(input.id) }))),
     bindActionHandler(cogniaActions.archiveDraft, (input, caller) => ports.write(caller, store => { store.archiveDraft(input.id); return { deleted: true }; })),

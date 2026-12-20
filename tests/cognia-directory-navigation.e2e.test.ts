@@ -13,7 +13,7 @@ const current = `JSON.parse(document.querySelector('[data-assistant-context]')?.
 const visible = (selector: string) => `document.querySelector('${selector}')?.checkVisibility()`;
 const back = "[data-cognia-action=back]";
 const edit = "[data-cognia-action=edit-material]";
-const body = "[data-cognia-dialog] textarea[name=body]";
+const body = "[data-cognia-editor] textarea[name=body]";
 const reading = "document.querySelector('[data-cognia-reading]').innerText";
 const shown = (item: Material) => `${visible(back)} && ${current}?.id === "${item.id}" && ${current}?.version === ${item.revision}`;
 
@@ -75,6 +75,8 @@ test("Cognia opens a directory material beyond the loaded page or outside the fi
   const list = `[document.querySelector('[data-cognia-search]').value, document.querySelector('${selected}').checked,
     ...Array.from(document.querySelectorAll('[data-cognia-id]'), row => row.dataset.cogniaId)]`;
   assert.deepEqual(await frame.evaluate(list), [inside.title, true, inside.id]);
+  const bar = "document.querySelector('[data-selection-bar]').checkVisibility()";
+  assert.equal(await frame.evaluate(bar), true);
 
   // Deliver the real response after the next choice, even if the client has cancelled the request.
   const deliverAfter = async (item: Material, choose: () => Promise<void>) => {
@@ -103,6 +105,13 @@ test("Cognia opens a directory material beyond the loaded page or outside the fi
   await deliverAfter(outside, close);
   assert.equal(await frame.evaluate(`!${current} && !${visible(back)}`), true);
   assert.deepEqual(await frame.evaluate(list), [inside.title, true, inside.id]);
+
+  // A filter that hides a chosen row lets it go at once, before its answer comes, and it stays gone after.
+  await frame.evaluate(`{ const domain = document.querySelector('[data-cognia-domain]'); domain.value = 'unclassified'; domain.dispatchEvent(new Event('change', { bubbles: true })); }`);
+  assert.equal(await frame.evaluate(bar), false);
+  await frame.waitFor(visible(row(inside)));
+  assert.deepEqual(await frame.evaluate(list), [inside.title, false, inside.id]);
+  assert.equal(await frame.evaluate(bar), false);
 });
 
 test("Cognia opens the editable current version from the directory while reading a fixed citation of the same material", { timeout: 90_000 }, async t => {
@@ -122,7 +131,7 @@ test("Cognia opens the editable current version from the directory while reading
   const frame = await enter();
   await frame.waitFor(visible(row(report)));
   await frame.click(row(report));
-  const citation = `[data-cognia-reading] section [data-cognia-action=reference][data-id="${original.id}"][data-revision="${original.revision}"]`;
+  const citation = `[data-cognia-reading] aside [data-cognia-action=reference][data-id="${original.id}"][data-revision="${original.revision}"]`;
   await frame.waitFor(visible(citation));
   await frame.click(citation);
   await frame.waitFor(shown(original));
@@ -181,19 +190,19 @@ test("Cognia finishes a real save without overriding a newer directory choice or
     await frame.click(body);
     await frame.evaluate(`document.querySelector('${body}').select()`);
     await frame.frameCommand("Input.insertText", { text });
-    // Hold only the response to the first library GET after the dialog closes. The write reaches the real store.
+    // Hold only the response to the first library GET after the editor closes. The write reaches the real store.
     await frame.evaluate(`{
       const request = window.molisWorkRequest;
       window.releaseList = undefined;
       window.molisWorkRequest = Object.assign(async (url, init) => {
-        if (!String(url).includes('/library?') || document.querySelector('[data-cognia-dialog]').open) return request(url, init);
+        if (!String(url).includes('/library?') || !document.querySelector('[data-cognia-editor]').hidden) return request(url, init);
         window.molisWorkRequest = request;
         const result = await request(url, init);
         await new Promise(resolve => window.releaseList = resolve);
         return result;
       }, request);
     }`);
-    await frame.click("[data-cognia-submit]");
+    await frame.click("[data-cognia-save]");
     await frame.waitFor("typeof window.releaseList === 'function'");
     try {
       const { material } = await browser.web.get<{ material: Material }>(`${library}/materials/${item.id}`);
@@ -201,7 +210,7 @@ test("Cognia finishes a real save without overriding a newer directory choice or
       assert.equal(material.body, text);
       await choose();
     } finally { await frame.evaluate("window.releaseList()"); }
-    await frame.waitFor("document.querySelector('[data-cognia-form]').getAttribute('aria-busy') === 'false'");
+    await frame.waitFor("document.querySelector('[data-cognia=workbench]').getAttribute('aria-busy') === 'false'");
   };
   await saveWhile(first, "Meadow survey", async () => {
     await browser.click(entry(other));
@@ -222,7 +231,55 @@ test("Cognia finishes a real save without overriding a newer directory choice or
     await frame.waitFor(visible(body));
     assert.equal(await frame.evaluate(`document.querySelector('${body}').value`), latest);
   });
-  await frame.click("[data-cognia-action=close]");
+  await frame.click("[data-cognia-bar=editor] [data-cognia-action=back]");
   await frame.waitFor(`!${visible(body)} && ${shown({ ...meadow, revision: meadow.revision + 1 })}`);
   assert.ok((await frame.evaluate<string>(reading)).includes(latest));
+});
+
+test("words not saved yet survive leaving by the directory and a reload, and go only when the person says so", { timeout: 90_000 }, async t => {
+  const { browser, library, create, enter } = await libraryPage(t);
+  const first = await create("Meadow"), other = await create("Forest");
+  let frame = await enter();
+  await frame.waitFor(visible(row(first)));
+  await browser.click("[data-directory-toggle]");
+  await browser.waitFor(visible(entry(first)));
+  await frame.click(row(first));
+  await frame.waitFor(shown(first));
+  const value = `document.querySelector('${body}')?.value`;
+  const write = async (text: string) => {
+    await frame.click(edit);
+    await frame.waitFor(visible(body));
+    await frame.evaluate(`document.querySelector('${body}').select()`);
+    await frame.frameCommand("Input.insertText", { text });
+  };
+  await write("Half a thought");
+  assert.equal(await frame.evaluate("JSON.parse(document.querySelector('[data-assistant-context]').dataset.assistantContext).unsaved"), true, "the Assistant is told the page holds more than the library");
+  await browser.click(entry(other));
+  await frame.waitFor(shown(other));
+  await browser.click(entry(first));
+  await frame.waitFor(shown(first));
+  assert.ok((await frame.evaluate<string>(reading)).includes(first.body), "the library still has the saved version");
+  await frame.click(edit);
+  await frame.waitFor(`${value} === "Half a thought" && ${visible("[data-cognia-kept]")}`);
+
+  frame = await enter();
+  await frame.waitFor(`${visible(row(first))} || ${visible(edit)}`);
+  if (!await frame.evaluate(visible(edit))) await frame.click(row(first));
+  await frame.waitFor(shown(first));
+  await frame.click(edit);
+  await frame.waitFor(`${value} === "Half a thought"`);
+  const answer = async (label: string) => {
+    await frame.click("[data-cognia-bar=editor] [data-cognia-action=back]");
+    const button = `[...document.querySelectorAll('dialog[open] button')].find(item => item.textContent.trim() === ${JSON.stringify(label)})`;
+    await frame.waitFor(`Boolean(${button})`);
+    await frame.evaluate(`${button}.click()`);
+  };
+  await answer("继续写");
+  assert.equal(await frame.evaluate(value), "Half a thought");
+  await answer("放弃修改");
+  await frame.waitFor(`!${visible(body)} && ${shown(first)}`);
+  await frame.click(edit);
+  await frame.waitFor(visible(body));
+  assert.equal(await frame.evaluate(value), first.body);
+  assert.equal((await browser.web.get<{ material: Material }>(`${library}/materials/${first.id}`)).material.revision, first.revision);
 });

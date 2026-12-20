@@ -1,146 +1,144 @@
-import { goForModel, installReturns } from "./returns.js";
-import { closeDialog, showAdd, showAi, showDomain, showDraft, showDrafts, showEdit, showImport } from "./dialog.js";
-import { OWN_SOURCES } from "./labels.js";
-import { countSelected, load, reload } from "./list.js";
-import { failure, notice, noticeFailure, q, type CogniaPage } from "./page.js";
-import { fold, openMaterial } from "./reading.js";
-import type { Draft } from "./types.js";
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { askQuestion, closeSynthesis, goForModel, openSynthesis } from "./asks.js";
+import { leaveEditor, openEditor, unsaved } from "./editor.js";
+import { chooseFolder, commitImport, importAgain, importAs, openImport, seeSource, showOnly } from "./importing.js";
+import { clearFilters, load, reload, renderAskLine, renderDrafts } from "./list.js";
+import { deleteDomain, deleteSource, openManage } from "./manage.js";
+import { domainName, noticeFailure, q, type CogniaPage } from "./page.js";
+import { fold, openDraft, openMaterial, placeNow, stepBack, toggleRaw } from "./reading.js";
 
 const uiText = globalThis.t;
+const SEARCH_DELAY_MS = 220;
 
-const MAX_SELECTED = 5;
-
-type Handler = (page: CogniaPage, element: HTMLElement) => Promise<void>;
+type Handler = (page: CogniaPage, element: HTMLElement) => unknown;
 const idOf = (element: HTMLElement): string => element.dataset.id ?? "";
-const filter = (page: CogniaPage, name: "domain" | "source") => q<HTMLSelectElement>(page, `[data-cognia-${name}]`);
 
-async function removeMaterial(page: CogniaPage): Promise<void> {
-  const material = page.cur;
-  if (!material || !await page.host.confirm({ title: uiText.text("cognia.confirm.remove-material"), confirmLabel: uiText.text("cognia.action.remove"), tone: "danger" })) return;
-  await page.api(`/materials/${encodeURIComponent(material.id)}/delete`, {});
-  page.selected.delete(material.id);
-  if (page.cur?.id === material.id) fold(page);
-  await load(page);
+/** Takes materials out of the library, after the person said so. The versions answers cite stay readable. */
+async function remove(page: CogniaPage, ids: readonly string[]): Promise<void> {
+  if (!ids.length || !await page.host.confirm({ title: uiText.text("cognia.confirm.remove-materials", { count: ids.length }), body: uiText.text("cognia.confirm.remove-note"), confirmLabel: uiText.text("cognia.confirm.remove-action", { count: ids.length }), tone: "danger" })) return;
+  try {
+    for (const id of ids) {
+      await page.api(`/materials/${encodeURIComponent(id)}/delete`, {});
+      page.picks.delete(id);
+      if (page.cur?.material.id === id) fold(page);
+    }
+  } finally { await reload(page); }
 }
 
-async function removeDraft(page: CogniaPage, element: HTMLElement): Promise<void> {
-  if (!await page.host.confirm({ title: uiText.text("cognia.confirm.remove-draft"), confirmLabel: uiText.text("cognia.action.remove") })) return;
-  await page.api(`/drafts/${encodeURIComponent(idOf(element))}/delete`, {});
-  page.draft = null;
-  page.dialog.close();
-  await load(page);
+async function discardDraft(page: CogniaPage): Promise<void> {
+  const { draft } = page;
+  if (!draft || !await page.host.confirm({ title: uiText.text("cognia.confirm.remove-draft"), body: uiText.text("cognia.confirm.remove-draft-note"), confirmLabel: uiText.text("cognia.confirm.remove-draft-action"), tone: "danger" })) return;
+  await page.api(`/drafts/${encodeURIComponent(draft.id)}/delete`, {});
+  if (page.draft?.id === draft.id) fold(page);
+  await reload(page);
 }
 
-async function changeDomain(page: CogniaPage, rename: boolean): Promise<void> {
-  const id = filter(page, "domain").value, item = page.state.domains.find((d) => d.id === id);
-  if (!item) throw new Error(uiText.text("cognia.error.choose-domain"));
-  if (rename) {
-    const name = await page.host.prompt(uiText.text("cognia.domain.name"), item.name);
-    if (name === null) return;
-    await page.api(`/domains/${encodeURIComponent(id)}/update`, { name });
-  } else {
-    if (!await page.host.confirm({ title: uiText.text("cognia.confirm.delete-domain"), confirmLabel: uiText.text("cognia.confirm.delete-domain-action"), tone: "danger" })) return;
-    await page.api(`/domains/${encodeURIComponent(id)}/delete`, {});
-    filter(page, "domain").value = "";
-    page.selected.clear();
-    countSelected(page);
-  }
-  await load(page);
+/** The draft joins the library, and the sheet goes on showing it as the material it became. */
+async function saveDraft(page: CogniaPage): Promise<void> {
+  const { draft } = page;
+  if (!draft) return;
+  const { material } = await page.api<{ material: { id: string } }>(`/drafts/${encodeURIComponent(draft.id)}/save`, {});
+  const domain = domainName(page, draft.domain_id);
+  page.host.showToast(domain ? uiText.text("cognia.draft.saved-to", { name: domain }) : uiText.text("cognia.draft.saved-unfiled"), { tone: "success" });
+  if (page.draft?.id === draft.id) await openMaterial(page, material.id);
+  await reload(page);
 }
 
-async function changeSource(page: CogniaPage, rename: boolean): Promise<void> {
-  const id = filter(page, "source").value, item = page.state.sources.find((s) => s.id === id);
-  if (!item || OWN_SOURCES.includes(id)) throw new Error(uiText.text("cognia.error.choose-source"));
-  if (rename) {
-    const name = await page.host.prompt(uiText.text("cognia.source.name"), item.name);
-    if (name === null) return;
-    await page.api(`/sources/${encodeURIComponent(id)}/update`, { name });
-  } else {
-    if (!await page.host.confirm({ title: uiText.text("cognia.confirm.delete-source"), confirmLabel: uiText.text("cognia.confirm.delete-source-action"), tone: "danger" })) return;
-    await page.api(`/sources/${encodeURIComponent(id)}/delete`, {});
-    filter(page, "source").value = "";
-    page.selected.clear();
-    if (page.cur?.source_id === id) fold(page);
-  }
-  await load(page);
-}
-
-/** Asks the model about the chosen materials' fixed versions, or (query) about the current domain. */
-function askModel(page: CogniaPage, action: "synthesize" | "synthesize-current" | "query"): void {
-  const current = action === "synthesize-current" ? page.cur : null;
-  const ids = current ? [current.id] : [...page.selected];
-  if (action !== "query" && (!ids.length || ids.length > MAX_SELECTED)) throw new Error(uiText.text("cognia.ai.select-between"));
-  const refs = ids.map((id) => ({ id, revision: (current?.id === id ? current : page.state.materials.find((m) => m.id === id))?.revision }));
-  showAi(page, action, refs);
-}
-
-const HANDLERS: Record<string, Handler> = {
-  "clear-filters": async (page) => {
-    for (const name of ["search", "domain", "source"] as const) q<HTMLInputElement>(page, `[data-cognia-${name}]`).value = "";
-    page.selected.clear();
-    countSelected(page);
-    await load(page);
+const HANDLERS: Readonly<Record<string, Handler>> = {
+  import: page => openImport(page),
+  "choose-folder": page => chooseFolder(page),
+  "import-as": (page, element) => importAs(page, element.dataset.update === "true"),
+  "import-only": (page, element) => showOnly(page, element.dataset.status ?? ""),
+  "import-again": page => importAgain(page),
+  "import-commit": (page, element) => commitImport(page, element as HTMLButtonElement),
+  "see-source": (page, element) => seeSource(page, idOf(element)),
+  manage: page => openManage(page),
+  "delete-domain": (page, element) => deleteDomain(page, idOf(element)),
+  "delete-source": (page, element) => deleteSource(page, idOf(element)),
+  close: page => page.dialog.close(),
+  add: page => openEditor(page, null),
+  "edit-material": page => page.cur && openEditor(page, page.cur.material),
+  "delete-material": page => page.cur && remove(page, [page.cur.material.id]),
+  "remove-picked": page => remove(page, [...page.picks]),
+  raw: page => toggleRaw(page),
+  back: page => page.editing ? leaveEditor(page) : stepBack(page),
+  more: page => load(page, undefined, true),
+  "clear-filters": page => clearFilters(page),
+  link: (page, element) => openMaterial(page, idOf(element), undefined, { from: placeNow(page) }),
+  reference: (page, element) => openMaterial(page, idOf(element), Number(element.dataset.revision) || undefined, { from: placeNow(page) }),
+  current: async (page, element) => {
+    // The present version takes the place of the cited one: Back still leads to where the citation was.
+    const trail = page.trail;
+    await openMaterial(page, idOf(element));
+    if (page.cur?.material.id === idOf(element)) page.trail = trail;
   },
-  import: async (page) => showImport(page),
-  add: async (page) => showAdd(page),
-  domain: async (page) => showDomain(page),
-  "edit-material": async (page) => showEdit(page),
-  "delete-material": (page) => removeMaterial(page),
-  "delete-draft": removeDraft,
-  "rename-domain": (page) => changeDomain(page, true),
-  "delete-domain": (page) => changeDomain(page, false),
-  "rename-source": (page) => changeSource(page, true),
-  "delete-source": (page) => changeSource(page, false),
-  close: (page) => closeDialog(page),
-  back: async (page) => fold(page),
-  reload: (page) => reload(page),
-  more: (page) => load(page, undefined, true),
-  link: async (page, element) => { if (page.dialog.open) page.dialog.close(); await openMaterial(page, idOf(element), element.dataset.revision); },
-  reference: async (page, element) => { if (page.dialog.open) page.dialog.close(); await openMaterial(page, idOf(element), element.dataset.revision); },
-  draft: async (page, element) => showDraft(page, (await page.api<{ draft: Draft }>(`/drafts/${idOf(element)}`)).draft),
-  drafts: async (page) => showDrafts(page),
-  synthesize: async (page) => askModel(page, "synthesize"),
-  "synthesize-current": async (page) => askModel(page, "synthesize-current"),
-  query: async (page) => askModel(page, "query"),
-  "model-settings": (page) => goForModel(page, () => askModel(page, "query")),
+  draft: (page, element) => openDraft(page, idOf(element)),
+  "save-draft": page => saveDraft(page),
+  "delete-draft": page => discardDraft(page),
+  query: page => askQuestion(page),
+  synthesize: (page, element) => openSynthesis(page, element.closest<HTMLElement>("[data-selection-bar]")!, false),
+  "synthesize-current": page => openSynthesis(page, q(page, ".plugin-stage-detail-bar"), true),
+  "model-settings": page => goForModel(page),
 };
 
-/** The asks a model was missing for, offered again once the settings have one (browser/returns.ts). */
-export const installAskReturns = (page: CogniaPage): void => installReturns(page, () => askModel(page, "query"));
-
-async function click(page: CogniaPage, event: MouseEvent): Promise<void> {
-  const target = event.target instanceof Element ? event.target : null;
-  const actionElement = target?.closest<HTMLElement>("[data-cognia-action]") ?? null;
-  const entry = target?.closest<HTMLElement>("[data-cognia-id]") ?? null;
-  try {
-    if (entry?.dataset.cogniaId) { page.returnFocus = entry; await openMaterial(page, entry.dataset.cogniaId); return; }
-    if (page.busy && page.dialog.open) return;
-    const action = actionElement?.dataset.cogniaAction;
-    const handler = action && Object.hasOwn(HANDLERS, action) ? HANDLERS[action] : undefined;
-    if (handler && actionElement) await handler(page, actionElement);
-  } catch (error) {
-    // A write whose outcome is not known is checked by reading the library again.
-    const steps = { check_result: () => void reload(page) };
-    if (page.dialog.open) failure(page, error, undefined, steps); else noticeFailure(page, error, steps);
-  }
-}
-
-function select(page: CogniaPage, box: HTMLInputElement): void {
-  const id = box.dataset.cogniaSelect ?? "";
-  if (box.checked && page.selected.size >= MAX_SELECTED) { box.checked = false; notice(page, uiText.text("cognia.ai.max")); return; }
-  if (box.checked) page.selected.add(id); else page.selected.delete(id);
-  countSelected(page);
+async function press(page: CogniaPage, element: HTMLElement): Promise<void> {
+  const action = element.dataset.cogniaAction ?? "", handler = Object.hasOwn(HANDLERS, action) ? HANDLERS[action] : undefined;
+  if (!handler) return;
+  // A pressed menu item has been answered: its menu closes.
+  const menu = element.closest(".plugin-stage-more-actions")?.parentElement as HTMLDetailsElement | null | undefined;
+  if (menu) menu.open = false;
+  // A wait shows on the button that saves; a row, a link or a window has no waiting look.
+  const waits = element.matches("[data-cognia-action=save-draft], [data-cognia-action=more]") && element instanceof HTMLButtonElement ? element : null;
+  try { await page.work.press(waits, async () => { await handler(page, element); }); }
+  // A write whose outcome is not known is checked by reading the library again.
+  catch (error) { noticeFailure(page, error, { retry: () => void press(page, element), check_result: () => void reload(page) }); }
 }
 
 export function installActions(page: CogniaPage): void {
-  page.root.addEventListener("click", (event) => { void click(page, event); });
-  page.root.addEventListener("change", (event) => {
-    const target = event.target instanceof HTMLElement ? event.target : null;
-    if (target instanceof HTMLInputElement && target.matches("[data-cognia-select]")) select(page, target);
-    if (target?.matches("[data-cognia-domain],[data-cognia-source]")) {
-      page.selected.clear();
-      countSelected(page);
-      void load(page).catch((error: unknown) => noticeFailure(page, error));
+  const { root } = page, { signal } = page.host.scope, search = q<HTMLTextAreaElement>(page, "[data-cognia-search]");
+  root.addEventListener("click", event => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest("[data-selection-clear]")) { page.picks.clear(); page.paintPicks(); return; }
+    const element = target?.closest<HTMLElement>("[data-cognia-action]");
+    if (!target?.closest("[data-cognia-synthesis]") && !element?.matches("[data-cognia-action^=synthesize]")) closeSynthesis(page);
+    if (element) void press(page, element);
+  });
+  root.addEventListener("change", event => {
+    if (!(event.target instanceof HTMLElement) || !event.target.matches("[data-cognia-domain], [data-cognia-source]")) return;
+    page.picks.clear();
+    page.paintPicks();
+    renderAskLine(page);
+    void reload(page);
+  });
+  search.addEventListener("input", () => {
+    page.modelReady = false;
+    renderAskLine(page);
+    renderDrafts(page);
+    clearTimeout(page.timer);
+    page.timer = window.setTimeout(() => void reload(page), SEARCH_DELAY_MS);
+  });
+  search.addEventListener("keydown", event => {
+    if (composing(event)) return;
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      if (event.metaKey || event.ctrlKey) askQuestion(page);
+      else q(page, "[data-cognia-rows]").querySelector<HTMLElement>("[role=option]")?.focus();
+    } else if (event.key === "Escape" && search.value) {
+      event.preventDefault();
+      search.value = "";
+      search.dispatchEvent(new Event("input", { bubbles: true }));
     }
   });
+  root.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented || composing(event) || page.dialog.open) return;
+    if (closeSynthesis(page)) { event.preventDefault(); event.stopPropagation(); return; }
+    // Escape goes back from reading. From a sheet with words not saved yet only Cancel does.
+    if (root.dataset.expanded === "true" && !unsaved(page)) { event.preventDefault(); void press(page, q(page, "[data-cognia-action=back]")); }
+  });
+  // Pointing at a number, or at its source beside the text, shows the two belong together.
+  const lit = (event: Event, on: boolean) => {
+    const cite = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-cite]")?.dataset.cite : undefined;
+    if (cite) root.querySelectorAll(`[data-cite="${CSS.escape(cite)}"]`).forEach(element => element.toggleAttribute("data-lit", on));
+  };
+  for (const [name, on] of [["pointerover", true], ["pointerout", false], ["focusin", true], ["focusout", false]] as const) root.addEventListener(name, event => lit(event, on), { signal });
 }

@@ -1,6 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { EditorView } from "prosemirror-view";
 import type { UiSideContext, UiPageMessages } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { CommentCommandResult } from "./comment-browser-types.js";
 import { PAGES_PLUGIN_ID } from "./contract.js";
 import { focusComment, commentBlock } from "./editor-comments.js";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -18,7 +19,7 @@ interface CommentCommand {
 interface CommentAnswer {
   type: "molis:side-context-result"; object_id: string; request_id: string; text?: string; version?: number; found?: boolean; opened?: boolean; saved?: boolean; error?: string;
   callId?: string; recovery?: string | null;
-  notes?: Array<{index: number; text: string; note: string}>;
+  notes?: CommentCommandResult["notes"];
 }
 /** The editor owns notes and anchors. The side view only requests operations on the currently bound document. */
 export function bindComments(state: CommentEditorState): (markId: string|null) => Promise<void> {
@@ -47,7 +48,9 @@ export function bindComments(state: CommentEditorState): (markId: string|null) =
       } else if (command.kind === 'notes') {
         const notes: NonNullable<CommentAnswer["notes"]> = [];
         state.editor.view.state.doc.forEach((node, _pos, index) => {
-          if (String(node.attrs.note || '').trim()) notes.push({ index, text: firstCharacters(node.textContent, 100), note: String(node.attrs.note) });
+          if (String(node.attrs.note || '').trim()) notes.push({
+            blockId: node.attrs.id, index, text: firstCharacters(node.textContent, 100), note: String(node.attrs.note),
+          });
         });
         answer.notes = notes; answer.version = state.selected.version;
       } else if (command.kind === 'focus-mark') {

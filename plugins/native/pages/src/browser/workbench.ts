@@ -1,21 +1,62 @@
 import { documentExtensions } from "@molis-ai/molis-work-contracts/services/material-formats";
 import { escapeHtml, icon, mountPluginStage, renderButton, renderSelectionBar } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { PAGES_COMMENT_ICON } from "../ui.js";
 import { TEMPLATE_CARDS } from "../template-cards.js";
 
 const uiText = globalThis.t;
 
 export function renderPagesComments(): string {
   return `<section class="pages-comments" data-pages-comments aria-label="${uiText("pages.comments.label")}">
-    <header><small>${uiText("pages.comments.viewing")}</small><h2 data-comment-title>${uiText("pages.comments.pick-doc")}</h2>
-      <div class="pages-comment-modes"><button type="button" data-comment-mode="comments" aria-pressed="true">${uiText("pages.comments.comments")}</button><button type="button" data-comment-mode="notes" aria-pressed="false">${uiText("pages.comments.notes")}</button></div>
+    <header>
+      <div class="pages-comment-document">${icon("note")}<h2 data-comment-title>${uiText("pages.comments.pick-doc")}</h2></div>
+      <div class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("pages.directory.view-comments")}">
+        <button type="button" data-comment-mode="comments" aria-pressed="true" aria-controls="pages-discussion">${uiText("pages.comments.comments")}</button>
+        <button type="button" data-comment-mode="notes" aria-pressed="false" aria-controls="pages-notes">${uiText("pages.comments.notes")}</button>
+      </div>
     </header>
-    <div data-comment-discussion><nav data-comment-threads aria-label="${uiText("pages.comments.threads")}"></nav><button class="mw-btn mw-btn--ghost" type="button" data-comment-new>${uiText("pages.comments.new-whole")}</button>
-      <blockquote data-comment-quote hidden></blockquote><button type="button" class="mw-btn mw-btn--ghost" data-comment-locate hidden>${uiText("pages.comments.locate")}</button><div class="pages-comment-messages" data-comment-messages aria-live="polite"></div>
+    <div id="pages-discussion" data-comment-discussion>
+      <div data-comment-start hidden>
+        <div class="pages-comment-empty">
+          ${icon(PAGES_COMMENT_ICON)}<strong>${uiText("pages.comments.empty")}</strong>
+          <p>${uiText("pages.comments.hint")}</p>
+        </div>
+        <details data-comment-picker hidden>
+          <summary>${uiText("pages.comments.threads")} <span class="mw-num" data-comment-count></span>${icon("chevron-down")}</summary>
+          <nav data-comment-threads aria-label="${uiText("pages.comments.threads")}"></nav>
+        </details>
+        ${renderButton({ label: uiText.text("pages.comments.new-whole"), variant: "link", icon: "plus", attrs: { "data-comment-new": "" } })}
+      </div>
+      <figure data-comment-anchor hidden>
+        <blockquote data-comment-quote></blockquote>
+        <figcaption><span data-comment-detached hidden>${uiText("pages.comments.detached")}</span>
+          ${renderButton({ label: uiText.text("pages.comments.locate"), variant: "link", icon: "target", attrs: { "data-comment-locate": "", hidden: true } })}
+        </figcaption>
+      </figure>
+      <div class="pages-comment-messages" data-comment-messages aria-live="polite"></div>
       <p data-comment-run role="status"></p>
-    </div><div data-comment-notes hidden></div>
-    <form data-comment-form><p data-comment-scope hidden>${uiText("pages.comments.scope-note")}</p><label data-comment-unsaved hidden><input type="checkbox" data-comment-include-draft>${uiText("pages.comments.include-draft")}</label><button type="button" class="mw-btn mw-btn--ghost" data-comment-reply hidden></button><textarea class="mw-input" data-comment-draft rows="3" aria-label="${uiText("pages.comments.write")}" placeholder="${uiText("pages.comments.write-placeholder")}"></textarea>
-      <footer><button class="mw-btn mw-btn--ghost" type="button" data-comment-ai aria-pressed="false">@${uiText("pages.comments.assistant")}</button><span>${uiText("pages.comments.send-hint")}</span><button class="mw-btn mw-btn--primary" data-comment-send>${uiText("pages.comments.send")}</button></footer>
-    </form><p class="pages-comment-error" data-comment-error role="alert" hidden></p><button type="button" class="mw-btn mw-btn--ghost" data-comment-reload hidden>${uiText("pages.comments.reload")}</button>
+    </div>
+    <div id="pages-notes" data-comment-notes hidden></div>
+    <div class="pages-comment-failure" hidden data-comment-failure>
+      <div data-comment-error role="alert"></div>
+      <button type="button" class="mw-btn mw-btn--link" data-comment-reload hidden>${uiText("pages.comments.reload")}</button>
+    </div>
+    <form data-comment-form hidden>
+      <p data-comment-scope hidden>${uiText("pages.comments.scope-note")}</p>
+      <label data-comment-unsaved hidden><input type="checkbox" data-comment-include-draft>${uiText("pages.comments.include-draft")}</label>
+      <div class="pages-comment-composer">
+        <div data-comment-replying hidden><strong>${uiText("pages.comments.reply")}</strong><span data-comment-preview></span>
+          ${renderButton({ label: uiText.text("pages.comments.reply-cancel"), icon: "x", iconOnly: true, variant: "ghost",
+            attrs: { "data-comment-reply": "", title: uiText.text("pages.comments.reply-cancel") } })}
+        </div>
+        <textarea data-plain-field data-fit data-comment-draft rows="2" aria-label="${uiText("pages.comments.write")}" placeholder="${uiText("pages.comments.write-placeholder")}"></textarea>
+        <footer>
+          <button class="mw-btn mw-btn--link" type="button" data-comment-ai aria-pressed="false">@${uiText("pages.comments.assistant")}</button>
+          <span data-comment-shortcut>${uiText("pages.comments.send-hint")}</span>
+          <button class="mw-btn mw-btn--primary mw-btn--icon-only" type="submit" data-comment-send disabled
+            aria-keyshortcuts="Meta+Enter Control+Enter" aria-label="${uiText("pages.comments.send")}">${icon("send")}</button>
+        </footer>
+      </div>
+    </form>
   </section>`;
 }
 
@@ -97,7 +138,7 @@ export function mountPagesWorkbench(root: HTMLElement): void {
           <span data-placement-slot data-placement-saved="off"></span>
         </div>
         <div class="pages-editor-tools">
-          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-comments-open aria-label="${uiText("pages.comments.label")}" title="${uiText("pages.comments.label")}">${icon("message")}</button>
+          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-comments-open aria-label="${uiText("pages.comments.label")}" title="${uiText("pages.comments.label")}">${icon(PAGES_COMMENT_ICON)}</button>
           <button class="mw-btn mw-btn--ghost" type="button" data-pages-promote data-pages-artifact-bar title="${uiText("pages.version.save-hint")}">${uiText("pages.version.save")}</button>
           <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-compare-versions hidden aria-label="${uiText("pages.version.compare")}" title="${uiText("pages.version.compare")}">${icon("git-compare")}</button>
           <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-pages-star-editor aria-label="${uiText("pages.star.add")}" title="${uiText("pages.star.add")}">${icon("star")}</button>

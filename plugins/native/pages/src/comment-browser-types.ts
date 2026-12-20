@@ -15,7 +15,7 @@ export interface CommentDraft {
 }
 export interface CommentOpening { open_id: string; page_id: string; mark_id: string | null; excerpt?: string }
 export interface CommentCommandResult {
-  text?: string; version: number; notes: Array<{ index: number; text: string; note: string }>;
+  text?: string; version: number; notes: Array<{ blockId: string; index: number; text: string; note: string }>;
 }
 export interface PendingCommentCommand {
   resolve(value: CommentCommandResult): void; reject(reason: Error): void; timeout: number; page: string;
@@ -27,5 +27,7 @@ export interface CommentElements {
   ai: HTMLButtonElement; send: HTMLButtonElement;
   reload: HTMLButtonElement; new: HTMLButtonElement; reply: HTMLButtonElement; locate: HTMLButtonElement;
   error: HTMLElement; title: HTMLElement; threads: HTMLElement; quote: HTMLElement; messages: HTMLElement;
+  start: HTMLElement; picker: HTMLDetailsElement; count: HTMLElement; anchor: HTMLElement; detached: HTMLElement;
+  replying: HTMLElement; preview: HTMLElement; shortcut: HTMLElement; failure: HTMLElement;
   run: HTMLElement; notes: HTMLElement; discussion: HTMLElement; scope: HTMLElement; unsaved: HTMLElement;
 }

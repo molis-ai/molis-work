@@ -2030,6 +2030,55 @@ function hasArgTuple(args: readonly string[], tuple: readonly string[]): boolean
   return false;
 }
 
+/**
+ * A user home whose credential entries are links the Host cannot follow to the end: `.npmrc` to nothing, `.netrc` into a locked folder,
+ * `.config` to a locked folder itself, `.aws` in a circle.
+ */
+async function unfollowableHome(t: TestContext) {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "extension-host-links-")));
+  const user = join(base, "user"), code = join(base, "code"), locked = join(base, "locked"), config = join(base, "config");
+  t.after(async () => {
+    for (const dir of [locked, config]) await chmod(dir, 0o700).catch(() => undefined);
+    await rm(base, { recursive: true, force: true });
+  });
+  for (const dir of [user, code, locked, join(config, "gcloud"), join(user, "real"), join(user, "outer")]) await mkdir(dir, { recursive: true });
+  await writeFile(join(locked, "netrc"), "SECRET"); await writeFile(join(config, "gcloud", "token"), "SECRET"); await writeFile(join(user, "real", "key"), "SECRET");
+  await symlink("../missing/npmrc", join(user, ".npmrc"));
+  await symlink("../locked/netrc", join(user, ".netrc"));
+  await symlink(config, join(user, ".config"));
+  await symlink(".aws", join(user, ".aws"));
+  // A link whose own folder is reached through another link still resolves to the real place.
+  await symlink("../real/key", join(user, "outer", "id_rsa")); await symlink("outer/id_rsa", join(user, ".pgpass"));
+  for (const dir of [locked, config]) await chmod(dir, 0o000);
+  return { base, user, code, locked, config, protectedPaths: protectedLocalRoots(undefined, user) };
+}
+const notRoot = { skip: process.getuid?.() === 0 && "root enters every folder" };
+
+test("SEC: C-03 linuxIsolatedLaunch never mounts over a credential link: what it leads to is masked, or the folder the Host may not enter", notRoot, async t => {
+  const f = await unfollowableHome(t);
+  const { args } = linuxIsolatedLaunch("/usr/bin/node", [], f.code, { tool: "bwrap", command: "/usr/bin/bwrap" }, { files: true }, { roots: [f.code], protectedPaths: f.protectedPaths });
+  for (const dir of [f.locked, f.config]) assert.ok(hasArgTuple(args, ["--tmpfs", dir]), dir);
+  assert.ok(hasArgTuple(args, ["--ro-bind", "/dev/null", join(f.user, "real", "key")]));
+  for (const link of [".npmrc", ".netrc", ".config", ".aws", ".pgpass"]) assert.equal(args.includes(join(f.user, link)), false, `${link} is a link, not a mount point`);
+});
+
+test("SEC: C-03 Linux bwrap starts with credential links that lead nowhere or into a locked folder, and hides what is there", { skip: linuxOnly.skip || notRoot.skip }, async t => {
+  const command = ["/usr/bin/bwrap", "/bin/bwrap"].find(candidate => existsSync(candidate));
+  assert.ok(command, "Linux CI must provide bubblewrap (bwrap)");
+  const f = await unfollowableHome(t);
+  // The plugin runs as the person, so it opens the folders again before it reads.
+  const script = `const fs = require("node:fs");
+    const read = path => { try { return fs.readFileSync(path, "utf8"); } catch (error) { return error.code; } };
+    for (const dir of ${JSON.stringify([f.locked, f.config])}) try { fs.chmodSync(dir, 0o700); } catch {}
+    console.log(JSON.stringify(${JSON.stringify([join(f.user, ".npmrc"), join(f.user, ".netrc"), join(f.locked, "netrc"), join(f.user, ".config", "gcloud", "token"),
+      join(f.config, "gcloud", "token"), join(f.user, ".pgpass")])}.map(read)));`;
+  const launch = linuxIsolatedLaunch(await realpath(process.execPath), ["-e", script], f.code, { tool: "bwrap", command }, { files: true }, { roots: [f.code], protectedPaths: f.protectedPaths });
+  const { stdout } = await execFileAsync(launch.command, [...launch.args], { cwd: launch.cwd, env: {} });
+  const seen = JSON.parse(stdout.trim()) as string[];
+  assert.deepEqual(seen.slice(0, 5), Array(5).fill("ENOENT"));
+  assert.ok(["EACCES", "EPERM", ""].includes(seen[5]!), `a credential file reached through links returned ${seen[5]}`);
+});
+
 test("SEC: C-03 assertCodeRoots rejects sibling ..cache paths and linuxIsolatedLaunch masks protected directories", async t => {
   const base = await realpath(await mkdtemp(join(tmpdir(), "molis-exthost-launch-")));
   t.after(() => rm(base, { recursive: true, force: true }));

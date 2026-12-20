@@ -1,12 +1,12 @@
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { nativeSkill } from "./skill-portability.js";
 import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readSync, readdirSync, realpathSync } from "node:fs";
-import { join, relative, sep, basename, extname } from "node:path";
+import { join, relative, sep, basename, dirname, extname } from "node:path";
 import { resolveActionErrorText, readWorkbenchText } from "./ui-error-words.js";
 import { characterErrors, CHARACTER_IMPORT_LIMITS as LIMITS, type CharacterImportFile, type CharacterImportRule, type CharacterImportRuntimeId, type CharacterImportSkill } from "@molis-ai/molis-work-contracts/modules/characters";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { SKILL_RESOURCE_FOLDERS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { directory, inside, sensitive, sensitiveEntry } from "./character-import-paths.js";
+import { directory, inside, sensitive, sensitiveEntry, sensitiveTarget } from "./character-import-paths.js";
 
 /** Parse the scalar metadata used by Skills without interpreting arbitrary YAML tags or objects. */
 function skillFrontmatterScalar(frontmatter: string, key: string): string | undefined {
@@ -154,6 +154,7 @@ export class CharacterScan {
         let actualFile: string;
         try { actualFile = this.safeReal(child); } catch (error) { this.warnRead(child, error); continue; }
         if (!inside(target, actualFile)) { this.warn(`${child}：技能附件符号链接越界，未导入`); continue; }
+        if (sensitiveTarget(target, actualFile)) continue;
         if (directory(child)) { walk(child, depth + 1); continue; }
         const bytes = this.read(child); if (bytes === null) continue;
         let encoding: "utf8" | "base64" = "utf8", content: string;
@@ -190,6 +191,8 @@ export class CharacterScan {
         if (!linked.split(sep).some(sensitive) && !isCredentialPath(linked) && existsSync(body) && lstatSync(body).isFile()) this.allowed.add(linked);
       }
       target = this.safeReal(path);
+      // Inside the selected source too, a link is judged by what it leads to.
+      if (isCredentialPath(target) && !isCredentialPath(realpathSync(dirname(path)))) return;
     } catch (error) { this.warnRead(path, error); return; }
     if (seen.has(target) || depth > 4) { this.warn(`${path}：技能目录循环或过深，未继续扫描`); return; }
     seen.add(target);

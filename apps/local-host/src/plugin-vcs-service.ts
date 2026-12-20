@@ -6,7 +6,6 @@ import { constants, type BigIntStats } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { pluginErrors, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -28,7 +27,7 @@ import {
 } from "./plugin-vcs-arguments.js";
 import { vcsErrors } from "./plugin-vcs-errors.js";
 import {
-  allocateDerived, assertNoPopulatedSubmodules, derivedDirectory, derivedNamespace, indexBytes, indexLocked, readPlaceFile, replaceIndex, repositoryOf, sameRealDirectory, vcsFingerprint,
+  allocateDerived, assertNoPopulatedSubmodules, derivedDirectory, derivedNamespace, indexBytes, indexLocked, isCredentialPlaceFile, readPlaceFile, replaceIndex, repositoryOf, sameRealDirectory, vcsFingerprint,
   writeReviewedFiles as writeFiles, type VcsPlace,
 } from "./plugin-vcs-files.js";
 
@@ -899,7 +898,7 @@ class VcsExecutor {
     if (place.kind === "workspace") throw vcsErrors.directory_denied("Workspace files must go through projects.workspace.files.read", { key: "common.error.forbidden" });
     const file = input.path;
     if (typeof file !== "string" || !validRepoPath(file)) throw vcsErrors.path_invalid("Invalid repository-relative path", { key: "workbench.plugin-vcs.error.repository-path" });
-    if (isCredentialPath(file)) {
+    if (isCredentialPlaceFile(place, file)) {
       throw new ActionError("actions.forbidden", "Credential file cannot be read", {
         kind: "forbidden",
         text_key: "workbench.agent-host.error.folder-unauthorized",
@@ -926,6 +925,13 @@ class VcsExecutor {
     }
     await this.gate(call);
     return Object.freeze(await readPlaceFile(place.root, file, maxBytes));
+  }
+
+  async isCredentialFile(call: VcsCall, input: unknown): Promise<boolean> {
+    this.alive(call);
+    if (!plain(input) || !exactKeys(input, ["directory", "path"])) throw vcsErrors.value_invalid("Invalid isCredentialFile request", { key: "common.error.invalid" });
+    if (!validRepoPath(input.path)) throw vcsErrors.path_invalid("Invalid repository-relative path", { key: "workbench.plugin-vcs.error.repository-path" });
+    return isCredentialPlaceFile(await this.place(call, input.directory, false), input.path);
   }
 
   async indexState(call: VcsCall, input: unknown): Promise<{ readonly checksum: string | null; readonly locked: boolean }> {
@@ -1156,6 +1162,7 @@ export function createVcsReadClient(install: VcsInstall, bind: () => VcsReadCall
     run: input => executor.run(call(), input),
     scratch: () => executor.scratch(call()),
     readFile: input => executor.readFile(call(), input),
+    isCredentialFile: input => executor.isCredentialFile(call(), input),
     indexState: input => executor.indexState(call(), input),
   });
 }
@@ -1207,6 +1214,7 @@ export function createVcsWriteClient(input: VcsWriteClientInput): PluginVcsWrite
     run: (run: PluginVcsRunInput) => executor.run(call, run),
     scratch: () => executor.scratch(call),
     readFile: (read: Parameters<PluginVcsClient["readFile"]>[0]) => executor.readFile(call, read),
+    isCredentialFile: (file: Parameters<PluginVcsClient["isCredentialFile"]>[0]) => executor.isCredentialFile(call, file),
     indexState: (state: { readonly directory: PluginVcsDirectory }) => executor.indexState(call, state),
     publishIndex: (publish: Parameters<PluginVcsWriteClient["publishIndex"]>[0]) => executor.publishIndex(call, publish),
     writeReviewedFiles: (write: Parameters<PluginVcsWriteClient["writeReviewedFiles"]>[0]) => executor.writeReviewedFiles(call, write),

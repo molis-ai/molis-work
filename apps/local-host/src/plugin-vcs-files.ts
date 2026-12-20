@@ -3,7 +3,6 @@ import { constants as bufferConstants } from "node:buffer";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promises";
 import path from "node:path";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { validRepoPath } from "./plugin-vcs-arguments.js";
 import { vcsErrors } from "./plugin-vcs-errors.js";
@@ -61,6 +60,13 @@ export interface VcsPlace {
   readonly workspace_id: string | null;
   readonly derived: string | null;
 }
+
+/**
+ * Whether a file of this place is on the credential list (C-03). Judged by the linked folder's own path: a derived work tree lies beside that
+ * folder under a hashed name, so neither its path nor the repository-relative one says that the repository is `~/.ssh` or `~/.config`.
+ */
+export const isCredentialPlaceFile = (place: Pick<VcsPlace, "root" | "output">, file: string): boolean =>
+  isCredentialPath(path.join(place.output ?? place.root, file));
 
 /**
  * The `.git` of a directory, read as files: a directory for the folder itself; for a derived work tree, a `gitdir:` file naming
@@ -182,16 +188,9 @@ export async function assertNoPopulatedSubmodules(root: string, gitdir: string, 
   }
 }
 
-/** A regular UTF-8 file of a derived directory or a run's frozen place, decoded in bounded reads within the caller's byte budget. */
+/** A regular UTF-8 file (the caller has judged it: `isCredentialPlaceFile`) of a derived directory or a run's frozen place, decoded in bounded reads within the caller's byte budget. */
 export async function readPlaceFile(root: string, file: string, maxBytes: number): Promise<{ text: string; fingerprint: string; mode: "100644" | "100755" }> {
   if (!validRepoPath(file)) throw vcsErrors.path_invalid("Invalid repository-relative path", { key: "workbench.plugin-vcs.error.repository-path" });
-  if (isCredentialPath(file)) {
-    throw new ActionError("actions.forbidden", "Credential file cannot be read", {
-      kind: "forbidden",
-      text_key: "workbench.agent-host.error.folder-unauthorized",
-      details: { floor: "C-03" },
-    });
-  }
   const { target, entry } = await walk(root, file.split("/"), false);
   if (!entry) throw vcsErrors.file_invalid("Requested file does not exist", { key: "workbench.agent-review.file-missing" });
   if (!entry.isFile()) throw vcsErrors.file_invalid("Read target is not a regular file", { key: "workbench.project.error.text-only" });

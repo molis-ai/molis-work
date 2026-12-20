@@ -14,9 +14,9 @@
  * or sits inside a place the Home keeps data or secrets in.
  */
 import { execFile } from "node:child_process";
-import { existsSync, lstatSync, promises as fs, readdirSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, promises as fs, readdirSync, readlinkSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, extname, isAbsolute, join, normalize, relative, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, normalize, parse, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -115,15 +115,39 @@ export function protectedLocalRoots(installationRoot?: string, userHome = homedi
 }
 
 /**
- * A protected path as it stands on disk. Below a folder this Host may not enter (a `~/.config` left to root), nothing can be seen, so that
+ * What a protected path leads to on disk, at its real path, with every link on the way followed here: bwrap cannot mount over a link, and
+ * would refuse to start. Nothing when the path leads nowhere (no such file, a link to one, a circle): there is nothing to hide, like a
+ * credential file made after the launch. Below a folder this Host may not enter (a `~/.config` left to root), nothing can be seen, so that
  * folder answers for it and is masked whole, as `linuxProtectedPaths` does: the person's own folder could be opened again by the plugin.
  */
-function reachableProtected(path: string): { path: string; stat: ReturnType<typeof lstatSync> | undefined } {
-  try { return { path, stat: lstatSync(path, { throwIfNoEntry: false }) }; } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if ((code !== "EACCES" && code !== "EPERM") || dirname(path) === path) throw error;
-    return reachableProtected(dirname(path));
+function reachableProtected(path: string): { path: string; directory: boolean } | undefined {
+  const root = parse(path).root;
+  const names = (value: string) => value.split(sep).filter(name => name !== "" && name !== ".");
+  const pending = names(path);
+  let at = root, directory = true, links = 0;
+  for (let name = pending.shift(); name !== undefined; name = pending.shift()) {
+    if (!directory) return undefined;
+    if (name === "..") { at = dirname(at); continue; }
+    const next = join(at, name);
+    let stat: ReturnType<typeof lstatSync>;
+    try { stat = lstatSync(next, { throwIfNoEntry: false }); } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "EACCES" && code !== "EPERM") throw error;
+      return { path: at, directory: true };
+    }
+    if (!stat) return undefined;
+    if (stat.isSymbolicLink()) {
+      // The number of links Linux itself follows in one path.
+      if (++links > 40) return undefined;
+      const target = readlinkSync(next);
+      if (isAbsolute(target)) at = root;
+      pending.unshift(...names(target));
+      continue;
+    }
+    at = next;
+    directory = stat.isDirectory();
   }
+  return { path: at, directory };
 }
 
 /** Snapshot existing credential names in linked projects and in the code roots re-exposed by bwrap. Do not follow directory links. */
@@ -353,14 +377,13 @@ export function linuxIsolatedLaunch(
   const maskArgs: string[] = [];
   if (needFsMask) {
     const rawProtected = options?.protectedPaths?.length ? options.protectedPaths : protectedLocalRoots();
-    const protectedCanonical = [...new Set(rawProtected.map(canonicalRoot))];
-    const maskedDirs: string[] = [];
-    const maskedFiles: string[] = [];
-    for (const protectedPath of protectedCanonical) {
-      const { path, stat } = reachableProtected(protectedPath);
-      if (stat?.isDirectory()) { if (!maskedDirs.includes(path)) maskedDirs.push(path); }
-      else if (stat) maskedFiles.push(path);
+    const masked = new Map<string, boolean>();
+    for (const protectedPath of rawProtected) {
+      const found = reachableProtected(protectedPath);
+      if (found) masked.set(found.path, found.directory);
     }
+    const maskedDirs = [...masked].filter(([, isDir]) => isDir).map(([path]) => path);
+    const maskedFiles = [...masked].filter(([, isDir]) => !isDir).map(([path]) => path);
     const exposedRoots = [...new Set((options?.roots ?? []).map(canonicalRoot))].filter(existsSync);
     const inCode = (path: string) => exposedRoots.some(root => within(path, root));
     for (const dir of maskedDirs.filter(dir => !inCode(dir))) maskArgs.push("--tmpfs", dir);

@@ -267,11 +267,13 @@ test("S-observation-records 9: disabled or disallowed observation uses immediate
 
   await assert.rejects(service.invoke(agentInA, observationActions.recordsQuery, { use: "lookback" }), refused("observation.forbidden"), "non-person lookback");
   await assert.rejects(service.invoke(agentInA, observationActions.coverageGet, { use: "lookback" }), refused("observation.forbidden"), "non-person lookback coverage");
-  for (const disabledUse of ["upload", "export"] as const) {
-    await assert.rejects(service.invoke(person({ project_id: "proj-a" }), observationActions.recordsQuery, { use: disabledUse }), refused("observation.use_disabled"), `person ${disabledUse}`);
-    await assert.rejects(service.invoke(agentInA, observationActions.recordsQuery, { use: disabledUse }), refused("observation.use_disabled"), `agent ${disabledUse}`);
-    await assert.rejects(service.invoke(agentInA, observationActions.coverageGet, { use: disabledUse }), refused("observation.use_disabled"), `agent ${disabledUse} coverage`);
-  }
+  await assert.rejects(service.invoke(person({ project_id: "proj-a" }), observationActions.recordsQuery, { use: "export" }), refused("observation.use_disabled"), "person export");
+  await assert.rejects(service.invoke(agentInA, observationActions.recordsQuery, { use: "export" }), refused("observation.use_disabled"), "agent export");
+  await assert.rejects(service.invoke(agentInA, observationActions.coverageGet, { use: "export" }), refused("observation.use_disabled"), "agent export coverage");
+  // The removed "upload" use is rejected at schema validation for every caller.
+  await assert.rejects(service.invoke(person({ project_id: "proj-a" }), observationActions.recordsQuery, { use: "upload" as never }), refused("actions.input_invalid"), "person upload");
+  await assert.rejects(service.invoke(agentInA, observationActions.recordsQuery, { use: "upload" as never }), refused("actions.input_invalid"), "agent upload");
+  await assert.rejects(service.invoke(agentInA, observationActions.coverageGet, { use: "upload" as never }), refused("actions.input_invalid"), "agent upload coverage");
 
   const assistantList = await service.invoke(agentInA, observationActions.recordsQuery, { use: "assistant" });
   assert.ok(assistantList.records.every(record => record.source_class === "real"), "assistant sees real records only");

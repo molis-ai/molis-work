@@ -100,6 +100,12 @@ export interface PluginVcsClient {
   scratch(): Promise<PluginVcsScratch>;
   readFile(input: { readonly directory: PluginVcsDirectory; readonly path: string; readonly max_bytes?: number }): Promise<PluginVcsFile>;
   /**
+   * Whether `path` is a credential file (C-03), judged by the linked folder's real path with `path` under it: a repository at `~/.ssh`, or
+   * `gcloud/x` in one at `~/.config`, shows only there, and a derived directory or a run's place counts as the folder it came from. Ask
+   * before reading a file's content through `run`; `readFile` refuses such a file itself.
+   */
+  isCredentialFile(input: { readonly directory: PluginVcsDirectory; readonly path: string }): Promise<boolean>;
+  /**
    * The live index's checksum, to keep with a review document and hand back to `publishIndex`, and whether another Git writer holds its
    * lock (`index.lock`) now: an index being written is no evidence of what it holds.
    */

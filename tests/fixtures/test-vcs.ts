@@ -150,6 +150,7 @@ export function testVcs(options: TestVcsOptions): TestVcs {
     run: input => { runs.push(input); return read.run(input); },
     scratch: () => read.scratch(),
     readFile: input => read.readFile(input),
+    isCredentialFile: input => read.isCredentialFile(input),
     indexState: input => read.indexState(input),
     writer(review = {}, writerOptions = {}) {
       const writing = createVcsWriteClient({ install, signal: writerOptions.signal ?? new AbortController().signal, beforeEffect: async () => {}, calling,

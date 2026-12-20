@@ -10,7 +10,8 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
-import { testWorktreePort as createGitWorktreePort } from "./fixtures/test-vcs.js";
+import { inspectGitIndex, prepareGitIndex, readStatusOrDiff, readWriterIntegration } from "@molis-ai/molis-work-plugin-git";
+import { testReadContext, testVcs, testWorktreePort as createGitWorktreePort } from "./fixtures/test-vcs.js";
 
 const exec = promisify(execFile);
 
@@ -116,4 +117,80 @@ test("S-53 a writer's work tree holding an initialized submodule is not removed,
   assert.equal(await readFile(path.join(inner, "inner.txt"), "utf8"), "INNER\n", "the submodule's uncommitted change is still there");
   assert.equal((await port.list()).length, 1);
   assert.deepEqual(await readdir(f.ran), [], "the submodule's filter did not run");
+});
+
+/** A repository at `<home>/<folder>` with each file committed, then staged with a second text. */
+async function linkedRepository(t: import("node:test").TestContext, folder: string, files: readonly string[]) {
+  const home = await realpath(await mkdtemp(path.join(tmpdir(), "c03-git-"))), root = path.join(home, folder);
+  t.after(() => rm(home, { recursive: true, force: true }));
+  await mkdir(root, { recursive: true });
+  const git = (...args: string[]) => exec("git", args, { cwd: root });
+  const put = async (text: string) => { for (const file of files) {
+    await mkdir(path.dirname(path.join(root, file)), { recursive: true });
+    await writeFile(path.join(root, file), text);
+  } };
+  await git("init", "-q", "-b", "main"); await git("config", "user.name", "Fixture"); await git("config", "user.email", "fixture@example.invalid");
+  await put("HEAD-TEXT\n"); await git("add", "."); await git("commit", "-qm", "base");
+  await put("INDEX-TEXT\n"); await git("add", ".");
+  const folders = { w: root }, vcs = testVcs({ folders, source_runs: { "s/r/": { workspace_id: "w", derived: "run" } } });
+  t.after(() => vcs.close());
+  return { root, git, vcs, context: testReadContext(vcs, folders) };
+}
+const forbidden = (error: unknown) => (error as { text_key?: string }).text_key === "common.error.forbidden";
+
+for (const [folder, secret, open] of [[".config", "gcloud/tokens.txt", "app/settings.txt"], [".ssh", "notes.txt", null], [".ssh/team/repo", "notes.txt", null]] as const) {
+  test(`S-workspace-credential-read C-03 a repository at ~/${folder} is judged by its own path: the index and HEAD of a credential file are never read`, async t => {
+    const f = await linkedRepository(t, folder, open ? [secret, open] : [secret]);
+    const query = (file: string) => ({ kind: "diff", workspace_id: "w", path: file.split("/"), side: "index" }) as const;
+    const refused = await readStatusOrDiff(f.context, query(secret));
+    assert.equal(refused.outcome, "denied");
+    assert.doesNotMatch(JSON.stringify(refused), /HEAD-TEXT|INDEX-TEXT/u);
+    await assert.rejects(prepareGitIndex(f.context, { workspace_id: "w", path: secret.split("/"), action: "unstage", revision: "0".repeat(64) }), forbidden);
+    const file = { path: secret, before_text: null, after_text: null, before_mode: null, after_mode: null };
+    await assert.rejects(inspectGitIndex(f.context, "w", { files: [file] }), forbidden);
+    assert.equal(f.vcs.runs.some(run => run.args[0] === "cat-file"), false, "no content of a credential file was asked for");
+    // Which files changed stays visible, so the person still sees the state of their own folder.
+    assert.equal((await readStatusOrDiff(f.context, { kind: "status", workspace_id: "w" })).outcome, "status");
+    if (!open) return;
+    const read = await readStatusOrDiff(f.context, query(open));
+    assert.equal(read.outcome, "diff");
+    if (read.outcome === "diff") assert.deepEqual([read.before, read.after], ["HEAD-TEXT\n", "INDEX-TEXT\n"]);
+    // Renaming a credential file does not show what it held.
+    await f.git("reset", "-q", "--hard"); await f.git("mv", secret, "moved.txt");
+    assert.equal((await readStatusOrDiff(f.context, query("moved.txt"))).outcome, "denied");
+  });
+}
+
+test("S-workspace-credential-read C-03 a file replaced by a folder does not show a credential file below it", async t => {
+  const f = await linkedRepository(t, "repo", ["app"]);
+  await f.git("rm", "-qf", "app"); await mkdir(path.join(f.root, "app")); await writeFile(path.join(f.root, "app/.env"), "SECRET\n"); await f.git("add", "-f", "app/.env");
+  const read = await readStatusOrDiff(f.context, { kind: "diff", workspace_id: "w", path: ["app"], side: "index" });
+  assert.equal(read.outcome, "diff");
+  if (read.outcome === "diff") assert.deepEqual([read.before, read.after, read.after_exists], ["HEAD-TEXT\n", "", false]);
+  const file = { path: "app", before_text: null, after_text: null, before_mode: null, after_mode: null };
+  assert.deepEqual((await inspectGitIndex(f.context, "w", { files: [file] })).files, [{ path: "app", text: null, mode: null }]);
+});
+
+test("S-workspace-credential-read C-03 a derived work tree is judged by the folder it came from, for files read from it and for bringing a result back", async t => {
+  const f = await linkedRepository(t, ".config", ["gcloud/tokens.txt", "app/settings.txt"]);
+  await f.git("reset", "-q", "--hard");
+  const directory = f.vcs.derivedPath("w", "run");
+  await mkdir(path.dirname(directory), { recursive: true });
+  await f.git("worktree", "add", "-q", "-b", "molis-work/writer/run", directory);
+  const base = (await f.git("rev-parse", "HEAD")).stdout.trim();
+  await f.git("config", "branch.molis-work/writer/run.molisWorkOrigin", JSON.stringify({ version: 1, owner: f.root, base }));
+  for (const file of ["gcloud/tokens.txt", "app/settings.txt"]) await writeFile(path.join(directory, file), "RUN-TEXT\n");
+  const run = { session_id: "s", run_id: "r" };
+  for (const place of [{ workspace_id: "w", derived: "run" }, { source_run: run }]) {
+    await assert.rejects(f.vcs.readFile({ directory: place, path: "gcloud/tokens.txt" }), (error: { code?: string; details?: { floor?: string } }) =>
+      error.code === "actions.forbidden" && error.details?.floor === "C-03");
+    assert.equal((await f.vcs.readFile({ directory: place, path: "app/settings.txt" })).text, "RUN-TEXT\n");
+  }
+  for (const deleted of [false, true]) {
+    if (deleted) await rm(path.join(directory, "gcloud/tokens.txt"));
+    const view = await readWriterIntegration(f.context, { workspace_id: "w", source_run: run });
+    const [secret, open] = ["gcloud/tokens.txt", "app/settings.txt"].map(name => view.files.find(file => file.path.join("/") === name)!);
+    assert.deepEqual([secret!.selectable, secret!.before_text, secret!.after_text], [false, undefined, undefined]);
+    assert.deepEqual([open!.selectable, open!.before_text, open!.after_text], [true, "HEAD-TEXT\n", "RUN-TEXT\n"]);
+  }
 });

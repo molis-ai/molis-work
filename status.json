@@ -1,6 +1,6 @@
 {
   "revision": "a73ee39a784250d9a40fcf00a284f126821b34fb",
-  "generatedAt": "2026-12-20T07:34:17Z",
+  "generatedAt": "2026-12-20T07:51:35Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -9988,6 +9988,10 @@
     {
       "number": 3530,
       "title": "fix(artifacts,local-host): skip unavailable:// placeholders in personal sync & record unavailable_reason"
+    },
+    {
+      "number": 3531,
+      "title": "fix(goals): clear header action menu when switching from active goal to trashed goal"
     }
   ]
 }

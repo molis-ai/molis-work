@@ -1,6 +1,6 @@
 {
   "revision": "47f2bc2bc2b8eb609bb0876000ca32b0eb07f39a",
-  "generatedAt": "2026-12-20T03:45:02Z",
+  "generatedAt": "2026-12-20T03:50:06Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -9972,6 +9972,10 @@
     {
       "number": 3524,
       "title": "fix(i18n,cleanup): audit batch B8 — PR-20..22, PR-38, PR-59, PR-60"
+    },
+    {
+      "number": 3525,
+      "title": "docs,chore(gates): audit batch B9 — PR-23, PR-24, PR-63..65"
     }
   ]
 }

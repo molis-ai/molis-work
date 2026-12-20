@@ -1,4 +1,4 @@
-import { readPickedMaterials, type AgentMaterialReaders, type AgentPickText } from "@molis-ai/molis-work-service-agent-host";
+import { readPickedMaterials, type AgentMaterialReaders, type AgentPickFailure, type AgentPickText } from "@molis-ai/molis-work-service-agent-host";
 import { assistantFailure } from "./assistant-error.js";
 import type { ReadMaterial } from "./assistant-external-sessions.js";
 import { localizeActionErrorResponse } from "../ui-error-words.js";
@@ -20,14 +20,29 @@ export async function readComposerMaterials(materials: AssistantMaterial[], scop
   const { reads, failed } = await readPickedMaterials(picked.map(({ item, ref }) => ({ ref, title: item.title })), personReaders(picked.map(({ item }) => item), scope, ports),
     { changed: "read-latest", with_text: picked.length });
   if (failed.length) {
-    const unreadable = failed.map(({ index, cause }) => {
-      const { code, error: reason } = localizeActionErrorResponse(assistantFailure(cause)).body;
-      return { material_id: picked[index]!.item.material_id, code, reason };
+    const unreadable = failed.map(failure => {
+      const { code, error: reason } = localizeActionErrorResponse(composerPickFailure(failure)).body;
+      return { material_id: picked[failure.index]!.item.material_id, code, reason };
     });
     throw assistantErrors.invalid("Cannot read selected materials", { key: "workbench.assistant.error.materials-unreadable" }, { unreadable });
   }
   const resolved = new Map(picked.map(({ item }, index) => [item, reads[index]!]));
   return materials.map(item => { const read = resolved.get(item); return read ? resolvedPick(item, read) : item; });
+}
+
+/** Maps a pick read failure to an ActionError: preserves a reader's own refusal, or maps structured `failure_kind` when no cause was thrown. */
+export function composerPickFailure(failure: Pick<AgentPickFailure, "failure_kind" | "title" | "cause">) {
+  if (failure.cause !== undefined) return assistantFailure(failure.cause);
+  switch (failure.failure_kind) {
+    case "not_found":
+      return assistantErrors.not_found("Selected material is missing", { key: "workbench.assistant-reference.missing", args: { title: failure.title } });
+    case "forbidden":
+      return assistantErrors.scope("Selected material is outside access scope", { key: "workbench.assistant.error.material-scope" });
+    case "changed":
+      return assistantErrors.stale("Selected material has changed", { key: "workbench.assistant-source.changed" });
+    case "unavailable":
+      return assistantErrors.invalid("Selected material cannot be read", { key: "workbench.assistant-reference.unreadable", args: { title: failure.title } });
+  }
 }
 
 /**

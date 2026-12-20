@@ -112,7 +112,7 @@ test("export has a version and no secrets or absolute paths; importing twice add
   assert.deepEqual(await memory.importScope(person(), "project", pack), { written: 3, skipped: 0, refused: 0 });
   assert.deepEqual(await memory.importScope(person(), "project", pack), { written: 0, skipped: 3, refused: 0 });
   const imported = (await memory.list(person(), { scope: "project" })).items;
-  assert.ok(imported.every(item => item.source === "imported" && /导入/.test(item.origin)));
+  assert.ok(imported.every(item => item.source === "imported" && /Imported/.test(item.origin)));
   // A damaged or unknown package: refused whole, nothing written.
   const before = (await memory.list(person(), { scope: "project" })).items.length;
   await assert.rejects(memory.importScope(person(), "project", { ...pack, version: 2 }), { code: "memory.invalid", text_key: "workbench.memory.error.import-version", text_args: { version: "2" } });
@@ -776,7 +776,7 @@ test("MEM-10 MEM-19 automatic changes record structured policy version and trigg
   const promoted = await env.automatic(memory, "auto-gate-ev", "project", "接口错误码统一用小写下划线", "convention");
   const gateChange = (await memory.changes(person())).find(item => item.memory_id === promoted.memory_id && item.kind === "auto_kept")!;
   assert.deepEqual(gateChange.policy, { policy: "memory.write-gate", version: 1 });
-  assert.equal(gateChange.rule, "自动记住 · 规则 v1");
+  assert.equal(gateChange.rule, "Auto-remember · Rule v1");
   assert.ok(gateChange.trigger_evidence && gateChange.trigger_evidence.length >= 2);
   assert.ok(gateChange.trigger_evidence!.every(ev => ev.kind === "said" && typeof ev.ref === "object" && ev.ref?.kind === "memory-source"));
   const undoneGate = await memory.undo({ ...person(), operation_id: "undo-auto-gate-ev" }, gateChange.change_id);
@@ -831,7 +831,7 @@ test("MEM-10 MEM-19 automatic changes record structured policy version and trigg
   const unusedChange = changes.find(item => item.memory_id === keepDup.memory_id && item.kind === "auto_disabled")!;
 
   for (const auto of [pausedChange, resumedChange, expiredChange, mergedChange, unusedChange]) {
-    assert.equal(auto.rule, "整理 · 规则 v1");
+    assert.equal(auto.rule, "Upkeep · Rule v1");
     assert.deepEqual(auto.policy, { policy: "memory.upkeep", version: 1 });
     assert.ok(auto.trigger_evidence && auto.trigger_evidence.length >= 1, `missing trigger_evidence on ${auto.kind}`);
   }

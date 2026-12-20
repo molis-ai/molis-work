@@ -13,7 +13,8 @@ import { ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-
 import type { AgentRunView, AgentMemoryUseReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentHost, PrologueAgentAdapter, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { PrologueAgentAdapter, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";

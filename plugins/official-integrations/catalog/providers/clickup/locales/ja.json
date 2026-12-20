@@ -13,7 +13,6 @@
     "clickup.connection.token-label": "ClickUp API Token",
     "clickup.guide.mcp-connected-note": "ClickUp 公式 MCP はパブリックベータ版です。",
     "clickup.guide.mcp-link": "ClickUp 公式 MCP を見る",
-    "clickup.guide.mcp-note": "ClickUp 公式 MCP はパブリックベータ版です。Molis Work ではまだ接続していません。",
     "clickup.guide.oauth-link": "ClickUp OAuth を見る",
     "clickup.setup.open-clickup-apps-settings": "ClickUp Apps 設定を開く",
     "clickup.permission.network.reason": "許可した ClickUp ワークスペースでタスクを閲覧、作成、更新し、コメントします",

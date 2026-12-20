@@ -638,7 +638,7 @@ test("文件夹删了之后文档回到未分类，收藏和模板会落库", as
     });
     assert.equal(created.folder_id, folder.id);
     assert.equal(created.starred, true);
-    assert.equal(created.title, "会议纪要");
+    assert.equal(created.title, "Meeting notes");
     assert.equal((created.body.content?.[0] as { type?: string } | undefined)?.type, "toc");
     store.deleteFolder(folder.id);
     const after = store.get(created.id);
@@ -3051,7 +3051,7 @@ test("剪贴板图片能嵌进文档，脚本和超大图不会", () => {
   const placed = empty.apply(insertImage(empty, png)!);
   assert.equal(placed.doc.child(0).type.name, "image");
   assert.equal(placed.doc.child(0).attrs.src, png);
-  assert.equal(placed.doc.child(0).attrs.alt, "图片");
+  assert.equal(placed.doc.child(0).attrs.alt, "Image");
   assert.ok(placed.selection instanceof NodeSelection);
 
   const prose = pagesSchema.node("doc", null, [
@@ -3087,7 +3087,7 @@ test("剪贴板图片能嵌进文档，脚本和超大图不会", () => {
   const gapped = EditorState.create({ schema: pagesSchema, doc: pair });
   const fromGap = gapped.apply(commitGap(gapped, 0, png)!);
   assert.equal(fromGap.doc.child(1).type.name, "image");
-  assert.equal(fromGap.doc.child(1).attrs.alt, "图片");
+  assert.equal(fromGap.doc.child(1).attrs.alt, "Image");
   assert.equal(fromGap.doc.child(2).textContent, "丙");
 
   assert.equal(insertImage(empty, "javascript:alert(1)"), null);
@@ -5033,7 +5033,7 @@ test("动作能从模板新建、改收藏，搜和文件夹入口挂在工作�
     assert.deepEqual([...first.items, ...remaining.items].map(template => template.id), PAGES_TEMPLATES.map(template => template.id).sort());
     assert.equal(remaining.next_cursor, null);
     const { document } = await actions.invoke(pagesActions.create, { template_id: "weekly-report" });
-    assert.equal(document.title, "周报");
+    assert.equal(document.title, "Weekly report");
     const { document: starred } = await actions.invoke(pagesActions.update, { id: document.id, starred: true });
     assert.equal(starred.starred, true);
     const { folder } = await actions.invoke(pagesActions.createFolder, { title: "产品" });

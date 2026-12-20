@@ -186,6 +186,32 @@ test("the work-line gallery keeps examples in place and exposes the full convers
   assert.equal(await evaluate(chips), 3);
   const active = get("[data-wl-specimen=wl-line] [data-wl-example]:not([hidden]) .mw-composer__input");
   assert.ok(await evaluate(`${active}.clientWidth > 100`), "the line must leave space to type");
+  await press('[aria-controls="wl-line-3"]');
+  const page = get("#wl-line-3");
+  const aligned = `(() => {
+    const root = ${page}, rect = sel => root.querySelector(sel)?.getBoundingClientRect();
+    const to = rect("[data-composer-receiver]"), hint = rect(".mw-composer-requirement"), box = rect(".mw-composer__box");
+    const mode = rect(".mw-select-picker__trigger"), clock = rect("[data-work-state]");
+    if (!to?.width || !hint?.width || !mode?.width || !clock?.width) return false;
+    const chip = root.querySelector("[data-composer-receiver]").parentElement.getBoundingClientRect();
+    return Math.abs(chip.top - hint.top) < 1 && Math.abs(chip.bottom - hint.bottom) < 1
+      && chip.right < hint.left && hint.bottom < box.top && Math.abs(chip.left - box.left) < 1 && Math.abs(hint.right - box.right) < 1
+      && Math.abs(mode.width - mode.height) < 1 && Math.abs(mode.height - clock.height) < 1
+      && Math.abs(mode.top - clock.top) < 1 && clock.right < mode.left;
+  })()`;
+  await waitFor(aligned);
+  const field = get("#wl-line-3 textarea");
+  const described = `(${field}.getAttribute("aria-describedby") || "").split(" ").map(id => ${doc}.getElementById(id)?.textContent).join(" ")`;
+  assert.match(await evaluate<string>(described), /这一次不改文件/u);
+  assert.match(await evaluate<string>(described), /请先选择可用的模型/u);
+  assert.equal(await evaluate(`${get("#wl-line-3 .mw-composer__choice > svg use")}.getAttribute("href")`), "#icon-message");
+  await press("#wl-line-3 .mw-select-picker__trigger");
+  const change = ".mw-select-picker__menu:popover-open [data-value=change]";
+  await waitFor(visible(change));
+  await press(change);
+  await waitFor(`${get("#wl-line-3 .mw-composer__choice > svg use")}?.getAttribute("href") === "#icon-edit"`);
+  assert.doesNotMatch(await evaluate<string>(described), /这一次不改文件/u);
+  assert.match(await evaluate<string>(described), /请先选择可用的模型/u);
   await press('[data-wl-specimen=wl-dialog] [data-wl-choice="1"]');
   await waitFor(visible("#wl-dialog-1 [data-info-tab=done]"));
   await press("#wl-dialog-1 [data-info-tab=done]");
@@ -200,6 +226,12 @@ test("the work-line gallery keeps examples in place and exposes the full convers
   assert.equal(await evaluate(visible("#wl-dialog-1 [data-work-lists]")), false);
 
   await b.setViewport(320, 640, true);
+  await waitFor(`${page}.clientWidth < 320 && ${aligned}`);
+  await press("#wl-line-3 .mw-composer-requirement button");
+  await waitFor(`!${get("#wl-line-3 .mw-composer-requirement")} && ${doc}.activeElement === ${field}`);
+  assert.doesNotMatch(await evaluate<string>(described), /请先选择可用的模型/u);
+  await press("#wl-line-3 [data-composer-receiver]");
+  await waitFor(visible("#wl-dialog-3 .assistant-page-takes button"));
   await press('[data-wl-specimen=wl-dialog] [data-wl-choice="4"]');
   const dialog = get("#wl-dialog-4 .assistant-panel");
   const last = get("#wl-dialog-4 [data-task-open=t-notes]");

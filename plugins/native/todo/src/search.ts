@@ -1,4 +1,4 @@
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { COMPOSER_PICK_INPUT_SCHEMA, COMPOSER_PICK_INPUT_TYPE, COMPOSER_PICK_OUTPUT_SCHEMA, COMPOSER_PICK_OUTPUT_TYPE, type ComposerPickInput, type ComposerPickItem, type ComposerPickOutput } from "@molis-ai/molis-work-contracts/platform/composer";
@@ -11,12 +11,12 @@ const subjectReader = defineSubjectContextAction("todo.item.subject.read", TODO_
 // `todo.item.subject.read` when the target takes it. Only reads, and only what the caller's search would find.
 const composerPick: ActionDefinition<InferActionInput<typeof COMPOSER_PICK_INPUT_SCHEMA>, ComposerPickOutput> = {
   capability_id: "todo.composer.pick", operation: "query",
-  action: { title: "选待办", description: "Searches open to-dos by title to attach as context in the composer.", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: ["todo:read"],
+  action: { title: "Pick to-dos", description: "Searches open to-dos by title to attach as context in the composer.", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: ["todo:read"],
     subject_kinds: [TODO_SUBJECT_KIND], input_type: COMPOSER_PICK_INPUT_TYPE, output_type: COMPOSER_PICK_OUTPUT_TYPE,
-    input_schema: COMPOSER_PICK_INPUT_SCHEMA, output_schema: COMPOSER_PICK_OUTPUT_SCHEMA, composer_source: { title: "待办", title_text: { key: "todo.directory.name" }, layers: ["ai", "plain"] } },
+    input_schema: COMPOSER_PICK_INPUT_SCHEMA, output_schema: COMPOSER_PICK_OUTPUT_SCHEMA, composer_source: { title: "To-dos", title_text: { key: "todo.directory.name" }, layers: ["ai", "plain"] } },
 };
 
-const searchEntries = defineSearchEntriesAction("todo.search.entries", [{ kind: TODO_SUBJECT_KIND, title: "待办", surface: TODO_PLUGIN_ID, glyph: "check" }], "tasks", ["todo:read"]);
+const searchEntries = defineSearchEntriesAction("todo.search.entries", [{ kind: TODO_SUBJECT_KIND, title: "To-do", surface: TODO_PLUGIN_ID, glyph: "check" }], "tasks", ["todo:read"]);
 /** The source and its refresh policy are declared on the listing action (`search_source`). */
 const todoSearchSource = { kinds: searchEntries.action.search_source!.kinds, refresh: { revalidate_on_visible: true } };
 
@@ -28,29 +28,62 @@ export const todoSearchActions = {
   pick: composerPick,
 };
 
-const STATUS: Record<TodoItem["status"], string> = { open: "待处理", doing: "进行中", waiting: "等待他人", done: "已完成", cancelled: "已取消" };
-// The fields the person changed, named as the todo page names them; readers never see the stored field names.
-const FIELD: Record<TodoEditableField, string> = { title: "要做什么", notes: "说明", due_date: "截止日期", due_time: "截止时间", planned_date: "计划处理日期",
-  remind_at: "提醒时间", important: "重要", waiting: "在等谁" };
+const STATUS_KEYS: Record<TodoItem["status"], string> = {
+  open: "todo.status.open", doing: "todo.status.doing", waiting: "todo.status.waiting", done: "todo.status.done", cancelled: "todo.status.cancelled",
+};
+const STATUS_FALLBACK: Record<TodoItem["status"], string> = {
+  open: "Open", doing: "In progress", waiting: "Waiting", done: "Done", cancelled: "Cancelled",
+};
+const FIELD_KEYS: Record<TodoEditableField, string> = {
+  title: "todo.field.what", notes: "todo.field.notes", due_date: "todo.field.due-date", due_time: "todo.field.due-time",
+  planned_date: "todo.field.planned-date-long", remind_at: "todo.quick.remind", important: "todo.field.important", waiting: "todo.field.waiting-who",
+};
+const FIELD_FALLBACK: Record<TodoEditableField, string> = {
+  title: "Title", notes: "Notes", due_date: "Due date", due_time: "Due time",
+  planned_date: "Planned date", remind_at: "Reminder", important: "Important", waiting: "Waiting on",
+};
 
 /** The facts a reader (search, the Assistant) needs, in plain words; the owner's revision says when it changed. */
 export function todoText(item: TodoItem): string {
+  const status = tryUiText(STATUS_KEYS[item.status]) ?? STATUS_FALLBACK[item.status];
+  const waitingParts = item.waiting ? [item.waiting.who, item.waiting.what].filter(Boolean) : [];
   const lines = [
-    `状态：${STATUS[item.status]}${item.archived_at ? "（已归档）" : ""}`,
-    item.due_date ? `截止：${item.due_date}${item.due_time ? " " + item.due_time : ""}` : "",
-    item.planned_date ? `计划处理：${item.planned_date}` : "",
-    item.remind_at ? `提醒：${item.remind_at}` : "",
-    item.important ? "重要：是（本人标记）" : "",
-    item.status === "waiting" && item.waiting ? `在等：${[item.waiting.who, item.waiting.what].filter(Boolean).join("，")}${item.waiting.follow_up_on ? `；${item.waiting.follow_up_on} 跟进` : ""}` : "",
-    item.notes ? `说明：\n${item.notes}` : "",
+    item.archived_at
+      ? (tryUiText("todo.context.status-archived", { status }) ?? `Status: ${status} (archived)`)
+      : (tryUiText("todo.context.status-line", { status }) ?? `Status: ${status}`),
+    item.due_date ? (tryUiText("todo.context.due-line", { date: `${item.due_date}${item.due_time ? " " + item.due_time : ""}` }) ?? `Due: ${item.due_date}${item.due_time ? " " + item.due_time : ""}`) : "",
+    item.planned_date ? (tryUiText("todo.context.planned-line", { date: item.planned_date }) ?? `Planned: ${item.planned_date}`) : "",
+    item.remind_at ? (tryUiText("todo.context.remind-line", { at: item.remind_at }) ?? `Reminder: ${item.remind_at}`) : "",
+    item.important ? (tryUiText("todo.context.important-line") ?? "Important: Yes (marked by you)") : "",
+    item.status === "waiting" && item.waiting
+      ? (item.waiting.follow_up_on
+        ? (tryUiText("todo.context.waiting-followup-line", { details: listArg(waitingParts), date: item.waiting.follow_up_on }) ?? `Waiting on: ${waitingParts.join(", ")}; follow up on ${item.waiting.follow_up_on}`)
+        : (tryUiText("todo.context.waiting-line", { details: listArg(waitingParts) }) ?? `Waiting on: ${waitingParts.join(", ")}`))
+      : "",
+    item.notes ? (tryUiText("todo.context.notes-line", { notes: item.notes }) ?? `Notes:\n${item.notes}`) : "",
     ...item.sources.map(source => {
-      const reason = source.reason ? tryUiText("todo.source.reason", { reason: source.reason }) ?? `（${source.reason}）` : "";
-      const evidence = source.excerpt ? tryUiText("todo.source.evidence", { text: source.excerpt }) ?? `依据：${source.excerpt}` : "";
-      const title = tryUiText("todo.source.title-line", { title: source.title }) ?? `来源：${source.title}`;
+      const sourceTitle = source.title || (source.plugin_id === TODO_PLUGIN_ID && "key" in source.label_ref
+        ? source.label_ref.key === "todo.source.assistant" ? (tryUiText("todo.source.created-by-assistant") ?? "Created by assistant")
+          : source.label_ref.key === "todo.source.manual" ? (tryUiText("todo.source.created-manually") ?? "You added this manually")
+          : source.label_ref.key
+        : "");
+      const reason = source.reason ? tryUiText("todo.source.reason", { reason: source.reason }) ?? ` (${source.reason})` : "";
+      const evidence = source.excerpt ? tryUiText("todo.source.evidence", { text: source.excerpt }) ?? `Evidence: ${source.excerpt}` : "";
+      const title = tryUiText("todo.source.title-line", { title: sourceTitle }) ?? `Source: ${sourceTitle}`;
       return title + reason + (evidence ? "\n  " + evidence : "");
     }),
-    ...item.links.map(link => `关联：${link.title}${link.relation ? `（${link.relation}）` : link.outcome === "draft" ? "（草稿）" : link.outcome === "done" ? "（已完成的动作）" : ""}`),
-    item.edited_fields.length ? `你手动改过：${item.edited_fields.map(field => FIELD[field] ?? field).join("、")}` : "",
+    ...item.links.map(link => link.relation
+      ? (tryUiText("todo.context.link-relation-line", { title: link.title, relation: link.relation }) ?? `Link: ${link.title} (${link.relation})`)
+      : link.outcome === "draft"
+        ? (tryUiText("todo.context.link-draft-line", { title: link.title }) ?? `Link: ${link.title} (draft)`)
+        : link.outcome === "done"
+          ? (tryUiText("todo.context.link-done-line", { title: link.title }) ?? `Link: ${link.title} (completed action)`)
+          : (tryUiText("todo.context.link-line", { title: link.title }) ?? `Link: ${link.title}`)),
+    item.edited_fields.length
+      ? (tryUiText("todo.context.edited-fields-line", {
+        fields: listArg(item.edited_fields.map(field => tryUiText(FIELD_KEYS[field]) ?? FIELD_FALLBACK[field] ?? field)),
+      }) ?? `Edited by you: ${item.edited_fields.map(field => FIELD_FALLBACK[field] ?? field).join(", ")}`)
+      : "",
   ];
   return lines.filter(Boolean).join("\n");
 }

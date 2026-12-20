@@ -49,7 +49,7 @@ export function mergedSkills(delegated: readonly SkillSelection[], saved: readon
   return merged;
 }
 export function mcpSelection(value: unknown): AgentMcpToolRef[] {
-  if (!Array.isArray(value) || value.length > 100) throw codingErrors.invalid("Invalid MCP tool list", { key: "common.error.invalid" });
+  if (!Array.isArray(value)) throw codingErrors.invalid("Invalid MCP tool list", { key: "common.error.invalid" });
   const refs = value.map(item => {
     if (!item || typeof item !== "object") throw codingErrors.invalid("Invalid MCP tool reference", { key: "common.error.invalid" });
     const entry = item as Record<string, unknown>;
@@ -60,7 +60,7 @@ export function mcpSelection(value: unknown): AgentMcpToolRef[] {
   return refs;
 }
 export function mcpSources(value: unknown): AgentMcpSourceRef[] {
-  if(!Array.isArray(value) || value.length>100) throw codingErrors.invalid("Invalid MCP source list", { key: "common.error.invalid" });
+  if(!Array.isArray(value)) throw codingErrors.invalid("Invalid MCP source list", { key: "common.error.invalid" });
   const refs=value.map(item=>{
     if(!item || typeof item!=="object" || !Number.isInteger(item.configuration_version) || item.configuration_version<1) throw codingErrors.invalid("Invalid MCP source version", { key: "common.error.invalid" });
     return {server:text(item.server,"coding.field.mcp-source"),configuration_version:item.configuration_version as number};

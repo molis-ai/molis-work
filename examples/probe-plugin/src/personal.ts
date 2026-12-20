@@ -1,6 +1,5 @@
 // Compiled as the probe package's plugin.ts, only in the test's copy of the build.
-import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { bindActionHandler, createActionDefinition, objectSchema, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
+import { bindActionHandler, createActionDefinition, objectSchema, type InferActionInput, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { probeManifest } from "./manifest.js";
 import { service, serviceCalls } from "./service.js";
 

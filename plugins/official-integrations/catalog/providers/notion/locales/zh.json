@@ -9,12 +9,9 @@
     "notion.connection.token-label": "Notion Internal Integration Token",
     "notion.connection.token-placeholder": "ntn_… 或 secret_…",
     "notion.guide.cli-link": "查看 Notion 官方 CLI",
-    "notion.guide.cli-note": "Notion CLI 可通过浏览器登录并调用 API；Molis Work 暂未读取其本机授权。",
     "notion.guide.mcp-connected-note": "需另行授权；不会继承当前 Notion API OAuth 已选择的页面。",
     "notion.guide.mcp-link": "查看 Notion 官方 MCP",
-    "notion.guide.mcp-note": "需另行授权；不会继承当前 Notion API OAuth 已选择的页面。Molis Work 暂未接入。",
     "notion.guide.oauth-link": "查看 Notion OAuth 配置",
-    "notion.guide.oauth-note": "应用内支持 Notion API OAuth；需创建 Public connection 并配置本机回调。",
     "notion.guide.token-note": "支持官方 PAT 或 Internal Integration Token；可读内容以用户权限或已共享给集成的页面为准。",
     "notion.setup.create-notion-integration": "创建 Notion Integration",
     "notion.setup.notion-oauth-setup-guide": "Notion OAuth 配置说明",
@@ -34,6 +31,19 @@
     "notion.page.comment": "评论 Notion 页面",
     "notion.page.comment.help": "在指定的 Notion 页面上发表文字评论。",
     "notion.data-source.query": "查询 Notion 数据源",
-    "notion.data-source.query.help": "读取数据源中的记录及属性，可指定筛选条件和排序方式。"
+    "notion.data-source.query.help": "读取数据源中的记录及属性，可指定筛选条件和排序方式。",
+    "notion.oauth.note": "应用内支持 Notion API OAuth；需创建 Public connection 并配置本机回调。",
+    "notion.import.enter-document-s-https-url": "请输入文档的 HTTPS 链接。",
+    "notion.import.error.unsafe-link": "请使用文档的 HTTPS 链接，链接里不要包含账号、密码或自定义端口。",
+    "notion.import.error.source-mismatch": "所选来源无法导入这个链接。请核对来源，直接粘贴文档链接。",
+    "notion.import.error.read-permission": "这次没能读取文档。请检查应用的读取权限，并确认文档已共享给它。",
+    "notion.import.error.not-found": "找不到这份文档，或当前账号无权读取。请核对链接和共享设置。",
+    "notion.import.document-tool-not-connected-yet-connect-capabilities-connections": "还没连接这个文档工具。先到「设置 › 外部连接」完成连接，再回来导入。",
+    "notion.import.error.app-credentials": "应用连接失败。请在外部连接里核对所选服务和应用凭据，再重新连接。",
+    "notion.import.error.too-large": "文档超过了 {limit} MB 的导入上限。请拆分后分别导入。",
+    "notion.import.error.network": "没能连上文档服务，请检查网络后重试。",
+    "notion.import.error.empty": "没有读到可导入的正文，请检查文档内容和读取权限。",
+    "notion.import.error.page-missing": "找不到这个页面，请检查链接或回收站。",
+    "notion.import.error.incomplete": "只读到了部分正文。请检查子页面的共享权限，或拆分文档后重试。"
   }
 }

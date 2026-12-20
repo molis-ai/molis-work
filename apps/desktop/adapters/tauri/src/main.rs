@@ -121,7 +121,10 @@ fn current_tray_locale(state: &TrayState) -> Result<NativeLanguage, String> {
         .locale
         .lock()
         .map(|locale| locale.displayed.clone())
-        .map_err(|error| error.to_string())
+        .map_err(|error| {
+            eprintln!("main::current_tray_locale lock error: {error}");
+            text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string()
+        })
 }
 
 fn update_tray_menu(
@@ -129,7 +132,10 @@ fn update_tray_menu(
     state: &TrayState,
     locale: &NativeLanguage,
 ) -> Result<(), String> {
-    let items = state.menu_items.lock().map_err(|error| error.to_string())?;
+    let items = state.menu_items.lock().map_err(|error| {
+        eprintln!("main::update_tray_menu lock error: {error}");
+        text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string()
+    })?;
     let Some(items) = items.as_ref() else {
         return Ok(());
     };
@@ -138,29 +144,42 @@ fn update_tray_menu(
     items
         .open_molis_work
         .set_text(open_current)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| {
+            eprintln!("main::update_tray_menu open_molis_work error: {error}");
+            text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string()
+        })?;
     items
         .restore_appearance
         .set_text(locale.restore_appearance_label())
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| {
+            eprintln!("main::update_tray_menu restore_appearance error: {error}");
+            text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string()
+        })?;
     items
         .open_logs
         .set_text(locale.open_logs_label())
-        .map_err(|error| error.to_string())?;
-    items
-        .quit_molis_work
-        .set_text(quit)
-        .map_err(|error| error.to_string())
+        .map_err(|error| {
+            eprintln!("main::update_tray_menu open_logs error: {error}");
+            text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string()
+        })?;
+    items.quit_molis_work.set_text(quit).map_err(|error| {
+        eprintln!("main::update_tray_menu quit_molis_work error: {error}");
+        text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string()
+    })
 }
 
 fn set_tray_status(app: &tauri::AppHandle, title: &str, tooltip: &str) -> Result<(), String> {
     let tray = app
         .tray_by_id("molis-work-status")
         .ok_or_else(|| text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string())?;
-    tray.set_title(Some(title))
-        .map_err(|error| error.to_string())?;
-    tray.set_tooltip(Some(tooltip))
-        .map_err(|error| error.to_string())
+    tray.set_title(Some(title)).map_err(|error| {
+        eprintln!("main::set_tray_status title error: {error}");
+        text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string()
+    })?;
+    tray.set_tooltip(Some(tooltip)).map_err(|error| {
+        eprintln!("main::set_tray_status tooltip error: {error}");
+        text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string()
+    })
 }
 
 fn set_tray_status_kind(app: &tauri::AppHandle, kind: TrayStatusKind) {
@@ -882,7 +901,10 @@ fn native_set_locale(
     if !native_language_source(window.label(), window.url().ok().as_ref()) {
         return Err(text(words::APP_INVALID_INTERFACE_LANGUAGE_SOURCE).into());
     }
-    let mut language = state.locale.lock().map_err(|error| error.to_string())?;
+    let mut language = state.locale.lock().map_err(|error| {
+        eprintln!("main::native_set_locale lock error: {error}");
+        text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string()
+    })?;
     let status_kind = state.current_status();
     let revision = language.revision;
     let result = language.accept(document, sequence, projection, |locale| {

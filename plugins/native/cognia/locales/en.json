@@ -307,6 +307,7 @@
     "cognia.selection.clear": "Clear selection",
     "cognia.source.manual": "Added by hand",
     "cognia.source.knowledge": "Written by AI",
+    "cognia.source.local-folder": "Local folder",
     "cognia.ask.model-ready": "The model you set up is ready. Go ahead and ask"
   }
 }

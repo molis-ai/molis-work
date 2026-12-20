@@ -220,6 +220,9 @@
     "images.permission.images-read.reason": "現在のプロジェクトの画像生成タスク・履歴・生成済み画像を読み取ります",
     "images.permission.model-invoke.reason": "画像生成を明示的に実行したとき、選択した画像生成サービスを呼び出します",
     "images.permission.storage-private.reason": "画像生成サービスの設定・プロジェクトの生成履歴・画像ファイルをこのパソコンに保存します",
-    "images.service.delete-action": "サービスを削除"
+    "images.service.delete-action": "サービスを削除",
+    "images.connection.model-detail": "画像生成モデル：{model}",
+    "images.search.record-title": "生成記録",
+    "images.files.default-folder": "生成された画像"
   }
 }

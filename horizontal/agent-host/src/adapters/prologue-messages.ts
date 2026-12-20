@@ -86,7 +86,7 @@ function prepareSessionSend(runtime: Runtime, sessions: MessageSessions, hook: s
       if (named.length > MAX_BROADCAST) return deny(fillPrompt(toolReply(TOOL_PROMPTS.recipients, select), { limit: MAX_BROADCAST }));
       for (const one of named) await sessions.load(one);
       const { to: _to, ...rest } = input;
-      return input.to === "overlapping" ? { kind: "rewrite", input: { ...rest, recipients: named }, why: "范围重叠的会话" } : { kind: "allow" };
+      return input.to === "overlapping" ? { kind: "rewrite", input: { ...rest, recipients: named }, why: "Sessions with overlapping scope" } : { kind: "allow" };
     }
     if (input?.to === context.origin.session) return deny(toolReply(TOOL_PROMPTS.self, select));
     if (typeof input?.to === "string") await sessions.load(input.to);

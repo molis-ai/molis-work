@@ -141,7 +141,7 @@ export function entryDetail(kit: Kit, entry: KitEntry, pack: KitPack): string {
 function usesByEntry(entry: KitEntry): string {
   const uses = entry.kind === "skill" ? entry.skill.recent_uses : undefined;
   const rows = uses ? Object.keys(uses).filter(caller => uses[caller]) : [];
-  return rows.length ? note(rows.map(caller => `${sceneWord(caller)} · ${readText("workbench.kit.recent-uses", { n: uses![caller]! })}`).join("　")) : "";
+  return rows.length ? note(globalThis.format.list.text(rows.map(caller => `${sceneWord(caller)} · ${readText("workbench.kit.recent-uses", { n: uses![caller]! })}`))) : "";
 }
 
 /** What the kit keeps of a Skill beside 08's block: its usage counted (and by which entry) and where it applies. */

@@ -10,7 +10,7 @@ const text = (maxLength: number) => ({ type: "string", minLength: 1, maxLength }
 export const relatedInput = { type: "object", properties: { kind: text(120), id: text(256) }, required: ["kind", "id"] } as const;
 export type RelatedInput = InferActionInput<typeof relatedInput>;
 
-export const roleInput = { type: "object", required: ["plugin_id", "role_id"], properties: { plugin_id: { type: "string", title: "Plugin", pattern: UUID_PATTERN }, role_id: { type: "string", title: "Role", minLength: 1, maxLength: 71 } } } as const;
+export const roleInput = { type: "object", required: ["plugin_id", "role_id"], properties: { plugin_id: { type: "string", title: "Plugin ID", pattern: UUID_PATTERN }, role_id: { type: "string", title: "Role ID", minLength: 1, maxLength: 71 } } } as const;
 export type RoleInput = InferActionInput<typeof roleInput>;
 
 /** Keep the option value literal for InferActionInput. Both title and $comment are standard JSON Schema annotations. */
@@ -21,9 +21,9 @@ export const addRuleInput = { type: "object", required: ["kind", "label"], prope
   kind: { type: "string", title: "Rule type", oneOf: [option("quiet", "Mute on selected pages"), option("pause", "Pause reminders until a time")], description: "quiet mutes selected pages. pause mutes until the specified time." },
   surfaces: { type: "array", title: "Pages", maxItems: 20, items: { type: "string", pattern: "^(?:[a-z0-9][a-z0-9-]{0,80}|system\\.[a-z][a-z0-9-]{0,73})$" },
     description: "Page IDs. Use home for project home and the sidebar surface ID for an installed plugin. Unknown pages are refused with the current list." },
-  except: { type: "array", title: "Exceptions", items: { type: "string", oneOf: KINDS.map(([id, name]) => option(id, name)) }, description: KINDS.map(([id, name]) => `${id}=${name}`).join(", ") },
+  except: { type: "array", title: "Still notify on", items: { type: "string", oneOf: KINDS.map(([id, name]) => option(id, name)) }, description: KINDS.map(([id, name]) => `${id}=${name}`).join(", ") },
   until: { type: "string", format: "date-time", title: "Until", description: "Must be in the future. Required for pause. Omit to keep a quiet rule indefinitely." },
-  label: { type: "string", title: "Rule wording", description: "Exact words, for example “Mute reminders while writing, except failures.”" },
+  label: { type: "string", title: "Rule label", description: "Exact words, for example “Mute reminders while writing, except failures.”" },
 }, anyOf: [{ properties: { kind: { const: "quiet" } } }, { required: ["until"] }] } as const;
 
 /**
@@ -37,10 +37,10 @@ export const saveRuleInput = { type: "object", required: ["rule"], properties: {
 } } as const;
 
 export const addFollowUpInput = { type: "object", required: ["text", "at", "label"], properties: {
-  text: { type: "string", title: "Task to run", pattern: "\\S" },
+  text: { type: "string", title: "Task instruction", pattern: "\\S" },
   at: { type: "string", format: "date-time", title: "First run time", description: `${OFFSET_TIMESTAMP_FORMAT} in the future, using the offset at the target time in this turn’s time zone.` },
   repeat: { type: "string", title: "Repeat", oneOf: [option("none", "Once"), option("daily", "Daily"), option("weekly", "Weekly")], description: "none runs once. daily and weekly repeat at the same time." },
-  label: { type: "string", title: "Schedule wording", pattern: "\\S" },
+  label: { type: "string", title: "Schedule label", pattern: "\\S" },
 } } as const;
 export type AddFollowUpInput = InferActionInput<typeof addFollowUpInput>;
 

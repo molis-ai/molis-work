@@ -3,6 +3,7 @@ import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-p
 import { PAGES_PLUGIN_ID, type PagesBody, type PagesGenerationRecord } from "./contract.js";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isActionError } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, objectLink, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PagesStores } from "./store.js";
@@ -129,10 +130,10 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Ge
     }
     await refusedEnds();
     // Prologue may reject blank text before complete() returns. Keep the same coded error, receipt and guard.
-    if (error instanceof ActionError && error.code === "plugin.model_failed" && error.details?.reason === "agent.inference.empty") {
+    if (isActionError(error, "plugin.model_failed") && error.details?.reason === "agent.inference.empty") {
       Object.assign(error, { message: EMPTY_DRAFT, text_key: generationWords.empty });
       failure = "empty";
-    } else if (error instanceof ActionError && error.code === "pages.body_too_large") failure = "too_large";
+    } else if (isActionError(error, "pages.body_too_large")) failure = "too_large";
     // Any other failure is kept as one Pages says in words; its message stays for developers only.
     else failure ??= "failed";
     const message = error instanceof Error ? error.message : "Document generation failed";

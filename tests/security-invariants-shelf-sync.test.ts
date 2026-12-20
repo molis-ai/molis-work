@@ -291,4 +291,30 @@ test('PR-26 / P0-25 C-03 remote Shelf sync apply forces sensitive=true and clear
  assert.equal(folderItem.sensitive,true);
  assert.equal(folderItem.preview_text,null);
  assert.equal(s.replica().next(),null,'forced-sensitive remote folder must not be re-observed for upload');
+
+ // An entry of several segments can start at the folder's own name.
+ const tokenBytes=Buffer.from('token'),tokenHash=hashBytes(tokenBytes),configId='item_remote_gcloud_1';
+ const configHash=createHash('sha256').update(`gcloud/access_tokens.db:${tokenHash}\n`).digest('hex');
+ s.replica().receive({
+  base:0,
+  key:JSON.stringify(['item',configId]),
+  operationId:'op-remote-gcloud',
+  revision:3,
+  value:{
+   format:1,
+   spaceId:f.options.spaceId,
+   jobs:[],
+   items:[{
+    record:{
+     item_id:configId,group:'material',kind:'folder',name:'.config',mime:'inode/directory',size_bytes:tokenBytes.byteLength,
+     origin_hash:configHash,copy_hash:configHash,hidden:false,created_at:'2026-12-10T00:00:00.000Z',
+     source_item_id:null,source_item_ids:[],job_id:null,preview_text:'leaked-preview',status:'done',
+     children:[{relative:'gcloud/access_tokens.db',name:'access_tokens.db',kind:'file',size_bytes:tokenBytes.byteLength}],
+    },
+    files:[{relative:'gcloud/access_tokens.db',digest:tokenHash,size:tokenBytes.byteLength,data:tokenBytes.toString('base64')}],
+   }],
+  },
+ });
+ assert.equal(s.findItem(configId)!.sensitive,true);
+ assert.equal(s.findItem(configId)!.preview_text,null);
 });

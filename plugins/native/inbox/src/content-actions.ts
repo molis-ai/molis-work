@@ -2,13 +2,13 @@ import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platfo
 import { INBOX_PLUGIN_ID } from "./identity.js";
 import type { ConnectionServiceCategory } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { bindSearchEntriesHandler, workflowStartPage, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
-import { bindActionHandler, defineSubjectContextAction, defineSearchEntriesAction, searchRevisionOf, type SearchEntry, type ActionSubject, type ActionSubjectContext, ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionCallContext,
+import { bindActionHandler, defineSubjectContextAction, defineSearchEntriesAction, searchRevisionOf, searchText, type SearchEntry, type ActionSubject, type ActionSubjectContext, ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionCallContext,
   type ActionExecutionContext, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { createInboxHomeEventsHandler } from "./work-events.js";
 import { inboxOrigin, isActiveInboxStatus } from "./projection.js";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { FEED_PLUGIN_ID } from "./identity.js";
 import { invalidateAfterCommit } from "./actions.js";
 
@@ -19,10 +19,16 @@ export const inboxContentActions = { ...workflowActions, receive: invalidateAfte
 export const inboxDirectoryListAction = defineDirectoryListAction("inbox.directory.list", ["inbox:read"]);
 export const inboxSubjectAction = defineSubjectContextAction("inbox.subject.read", "inbox_entry", "Inbox item", ["inbox:read"]);
 /** System search: open entries by title, reason and source. The related material's body stays with its owner (Feed keeps it encrypted). */
-const searchEntries = defineSearchEntriesAction("inbox.search.entries", [{ kind: "inbox_entry", title: "Inbox 事项", surface: INBOX_PLUGIN_ID, glyph: "inbox" }], "Inbox items", ["inbox:read"]);
+const searchEntries = defineSearchEntriesAction("inbox.search.entries", [{ kind: "inbox_entry", title: "Inbox item", surface: INBOX_PLUGIN_ID, glyph: "inbox" }], "Inbox items", ["inbox:read"]);
 /** The search source's refresh policy sits on the source action itself: re-list when the person comes back to the page. */
 export const inboxSearchEntriesAction = { ...searchEntries, action: { ...searchEntries.action, search_source: { ...searchEntries.action.search_source!, refresh: { revalidate_on_visible: true } } } };
-const REASON_TEXT: Readonly<Record<string, string>> = { manual: "手动加入", source_rule: "来源规则加入", goal_decision: "目标待决定", source_fault: "来源故障", artifact_out_failed: "成果发出失败" };
+const REASON_KEYS: Readonly<Record<string, string>> = {
+  manual: "inbox.presentation.manual",
+  source_rule: "inbox.presentation.source_rule",
+  goal_decision: "inbox.presentation.goal_decision",
+  source_fault: "inbox.presentation.source_fault",
+  artifact_out_failed: "inbox.presentation.artifact_out_failed",
+};
 
 type ContentEntry = Omit<AttentionEntryRecord, "project_id">;
 
@@ -62,7 +68,7 @@ export function createInboxContentHandlers(ports: InboxContentPorts) {
         if (entry.owner_plugin_uuid !== FEED_PLUGIN_ID) return [];
         if (entry.subject_type === "feed_item") {
           const item = items.get(entry.subject_id);
-          return item ? [{ item_id: attentionEntryKey(entry), title: item.title, caption: item.source_label || "Feed", at: entry.updated_at }] : [];
+          return item ? [{ item_id: attentionEntryKey(entry), title: item.title, caption: item.source_label || (tryUiText("inbox.ui.other-source") ?? "Other source"), at: entry.updated_at }] : [];
         }
         if (entry.subject_type === "source_fault") {
           const source = sources.get(entry.subject_id);
@@ -93,8 +99,9 @@ export function createInboxContentHandlers(ports: InboxContentPorts) {
     return entries.map((entry): SearchEntry => {
       const item = entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "feed_item" ? items.get(entry.subject_id) : undefined;
       const source = entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "source_fault" ? sources.get(entry.subject_id) : undefined;
-      const title = item?.title ?? (source ? uiText.text("inbox.ui.source-source-needs-attention", { source: source.name }) : typeof entry.detail?.title === "string" ? entry.detail.title : "Inbox 事项");
-      const summary = [REASON_TEXT[entry.reason] ?? entry.reason, item?.source_label, item?.summary, typeof entry.detail?.message === "string" ? entry.detail.message : ""].filter(Boolean).join(" · ").slice(0, 600);
+      const title = item?.title ?? (source ? uiText.text("inbox.ui.source-source-needs-attention", { source: source.name }) : typeof entry.detail?.title === "string" ? entry.detail.title : (tryUiText("inbox.search.item-title") ?? "Inbox item"));
+      const reasonLabel = REASON_KEYS[entry.reason] ? (tryUiText(REASON_KEYS[entry.reason]!) ?? entry.reason) : entry.reason;
+      const summary = searchText([reasonLabel, item?.source_label, item?.summary, typeof entry.detail?.message === "string" ? entry.detail.message : ""].filter(Boolean).join(" · "), 600);
       const key = attentionEntryKey(entry);
       return { subject: { kind: "inbox_entry", id: key }, revision: searchRevisionOf([String(entry.revision), entry.status, title, summary]), title, summary,
         updated_at: entry.updated_at, content: "summary", open: { surface: INBOX_PLUGIN_ID, id: key } };

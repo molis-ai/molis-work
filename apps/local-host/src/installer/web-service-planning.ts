@@ -49,22 +49,30 @@ export function serviceChanges(
 }
 
 export function confirmationFor(action: MolisWorkWebServiceAction, detection: MolisWorkWebServiceDetection): string {
-  if (action === "install") return detection.state === "needs_repair"
-    ? "确认更新旧配置并重新加载 macOS 用户级常驻 Web 服务"
-    : "确认安装并启动 macOS 用户级常驻 Web 服务";
-  if (action === "remove") return "确认停止并移除 Molis Work 创建的 LaunchAgent（项目数据和日志保留）";
-  return `确认${({ start: "启动", stop: "停止", restart: "重启" } as const)[action]} Molis Work Web 常驻服务`;
+  if (action === "install") return readWorkbenchText(detection.state === "needs_repair"
+    ? "workbench.installer.service.confirm-repair"
+    : "workbench.installer.service.confirm-install");
+  if (action === "remove") return readWorkbenchText("workbench.installer.service.confirm-remove");
+  return readWorkbenchText(action === "start" ? "workbench.installer.service.confirm-start"
+    : action === "stop" ? "workbench.installer.service.confirm-stop"
+      : "workbench.installer.service.confirm-restart");
 }
 
 export function planMessage(action: MolisWorkWebServiceAction, status: MolisWorkWebServicePlan["status"], detection: MolisWorkWebServiceDetection, words: ActionErrorText): string {
   if (status === "unsupported" || status === "conflict") return readWorkbenchText(words.key, undefined, words.args && textArgs(words.args));
-  if (status === "no_change") return `无需操作：${detection.message}`;
-  if (action === "install" && detection.state === "needs_repair") return "准备修复旧配置并重新加载 Molis Work Web 常驻服务";
-  return `准备${({ install: "安装并启动", start: "启动", stop: "停止", restart: "重启", remove: "移除" } as const)[action]} Molis Work Web 常驻服务`;
+  if (status === "no_change") return readWorkbenchText("workbench.installer.service.no-change", undefined, textArgs({ detail: detection.message }));
+  if (action === "install" && detection.state === "needs_repair") return readWorkbenchText("workbench.installer.service.plan-repair");
+  return readWorkbenchText(action === "install" ? "workbench.installer.service.plan-install"
+    : action === "start" ? "workbench.installer.service.plan-start"
+      : action === "stop" ? "workbench.installer.service.plan-stop"
+        : action === "restart" ? "workbench.installer.service.plan-restart"
+          : "workbench.installer.service.plan-remove");
 }
 
 export function resultMessage(action: MolisWorkWebServiceAction): string {
-  if (action === "install") return "Molis Work Web 已作为 macOS 用户级服务运行；关闭终端或 Runtime Session 不会使它退出";
-  if (action === "remove") return "Molis Work Web 常驻服务已移除；项目数据和日志仍保留";
-  return `Molis Work Web 常驻服务已${({ start: "启动", stop: "停止", restart: "重启" } as const)[action]}`;
+  if (action === "install") return readWorkbenchText("workbench.installer.service.result-installed");
+  if (action === "remove") return readWorkbenchText("workbench.installer.service.result-removed");
+  return readWorkbenchText(action === "start" ? "workbench.installer.service.result-started"
+    : action === "stop" ? "workbench.installer.service.result-stopped"
+      : "workbench.installer.service.result-restarted");
 }

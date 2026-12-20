@@ -7,6 +7,7 @@ import type { MemoryCaller } from "./service.js";
 import type { MemoryOperations } from "./operations.js";
 import type { MemoryForgetting } from "./forgetting.js";
 import { MemoryPreferences } from "./preferences.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { memoryErrors } from "./errors.js";
 import { resolveMemoryIntlLocale } from "./memory-locale.js";
 import { belongsToMemorySession } from "./classification.js";
@@ -275,7 +276,7 @@ export class MemoryScopeCommands {
       const child = { ...caller, operation_id: `${caller.operation_id}:import:${index}` };
       const stamp = this.ports.operations.begin(child, "import", { kind: "import", scope, owner: where.owner });
       const date = new Intl.DateTimeFormat(resolveMemoryIntlLocale(this.ports.locale), { timeZone: this.ports.timeZone, dateStyle: "medium" }).format(new Date(stamp.at));
-      const origin = `${date} · 导入 · 原出处：${item.origin}`;
+      const origin = tryUiText("workbench.memory.origin.imported-from", { date, origin: item.origin }) ?? `${date} · Imported · Source: ${item.origin}`;
       const result = await (async () => {
         const res = await this.ports.importEntry(child, scope, item, origin);
         if (res.outcome === "written" && res.memory && item.state?.disabled) {

@@ -1,3 +1,5 @@
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "./ui-error-words.js";
 import { ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codeRootFile, contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
 import { connectorAccountControl } from "./connectors/oauth.js";
@@ -138,7 +140,14 @@ export async function readContextSource(home: string, source: ContextSource, sig
   signal?.throwIfAborted();
   if (source.kind === "browser") {
     if (!source.text?.trim()) throw invalidInput("Missing pasted page text", { key: "workbench.context-onboarding.error.paste" });
-    return { name: "浏览器内容", locator: "upload", files: [{ path: "网页内容.md", bytes: Buffer.from(`# 网页内容\n\n${source.url ? `原网址：${source.url}\n\n` : ""}${source.text}`) }] };
+    return {
+      name: readWorkbenchText("workbench.context-onboarding.source.browser-name"),
+      locator: "upload",
+      files: [{
+        path: readWorkbenchText("workbench.context-onboarding.source.browser-file"),
+        bytes: Buffer.from(`# ${readWorkbenchText("workbench.context-onboarding.source.browser-heading")}\n\n${source.url ? `${readWorkbenchText("workbench.context-onboarding.source.browser-url", undefined, textArgs({ url: source.url }))}\n\n` : ""}${source.text}`),
+      }],
+    };
   }
   if (source.kind === "mail") return readOnboardingMail(home, source, signal);
   // Read through the round's project, as its AI: the service passes the reader its own client (context-onboarding-sessions.ts).
@@ -150,7 +159,7 @@ export async function readContextSource(home: string, source: ContextSource, sig
   if (!files?.length) throw invalidInput("No selected files to read", {
     key: isContextDirectory(source.kind) ? "workbench.context-onboarding.error.read-preview" : "workbench.context-onboarding.error.choose-files",
   });
-  return { name: source.kind === "chat" ? "聊天记录导出" : "本地文件", locator: "upload", files };
+  return { name: readWorkbenchText(source.kind === "chat" ? "workbench.context-onboarding.source.chat-name" : "workbench.context-onboarding.source.files-name"), locator: "upload", files };
 }
 
 /** A selected connection identifies its service. Without one, only a single connected account is unambiguous. */
@@ -194,7 +203,8 @@ export async function readOnboardingMail(home: string, source: ContextSource, ou
         const path = contextFilePath(file.path);
         if (typeof file.text === "string") return { path, bytes: Buffer.from(file.text) };
         if (typeof file.reason !== "string") throw invalidInput("Invalid staged file content", { key: "workbench.context-onboarding.error.select-again" });
-        return { path, failure: { code: "actions.source_unavailable", text_key: "workbench.context-onboarding.couldn-t-read-file" } };
+        const reason = file.reason.trim();
+        return { path, ...(reason ? { reason } : {}), failure: { code: "actions.source_unavailable", text_key: "workbench.context-onboarding.couldn-t-read-file" } };
       });
       current();
       return { name: `${box.title} · ${selected.account_label ?? selected.display_name}`, locator: "upload", files, current };

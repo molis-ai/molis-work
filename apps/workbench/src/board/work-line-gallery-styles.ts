@@ -50,7 +50,8 @@ body.immersive-workbench.mw-wls-page .mw-wls {
   & [data-wl-example] { min-width: 0; scroll-margin-top: 16px; }
   & [data-wl-example] > h3 { font-size: 13px; color: var(--wl-low); font-weight: 500; margin: 0 0 10px; grid-column: 1/-1; }
   &:not([data-notes]) .mw-wls__note, &:not([data-all]) [data-wl-example] > h3, &[data-all] .mw-wls__choices { display: none; }
-  & .mw-btn:not(.mw-btn--icon-only) {
+  /* Keep the mounted composer's own button insets and touch targets. */
+  & .mw-btn:not(.mw-btn--icon-only, [data-wl-page] *) {
     min-height: 32px; height: auto; padding: 6px 13px; gap: 6px; font-size: 13px; line-height: 1.4; font-weight: 500;
     border-radius: 8px; border: 0; box-shadow: none; color: var(--ink); background: var(--wl-fill);
   }
@@ -58,15 +59,15 @@ body.immersive-workbench.mw-wls-page .mw-wls {
     background: transparent; color: var(--wl-low); padding-inline: 7px;
   }
   & .mw-btn[data-place-change] { padding: 3px 7px; min-height: 24px; font-size: 12px; }
-  & .mw-btn:not(:disabled):hover { background: color-mix(in srgb, var(--ink) 9%, var(--paper)); color: var(--ink); }
-  & :is(.mw-btn--primary,.work-stack-body [data-decision-answer=approve],.work-reply-waiting .mw-btn):not(:disabled) {
+  & .mw-btn:not(:disabled, [data-wl-page] *):hover { background: color-mix(in srgb, var(--ink) 9%, var(--paper)); color: var(--ink); }
+  & :is(.mw-btn--primary,.work-stack-body [data-decision-answer=approve],.work-reply-waiting .mw-btn):not(:disabled, [data-wl-page] *) {
     background: var(--ink); color: var(--paper); box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), 0 1px 2px rgb(0 0 0 / 12%);
   }
-  & :is(.mw-btn--primary,.work-stack-body [data-decision-answer=approve],.work-reply-waiting .mw-btn):not(:disabled):hover {
+  & :is(.mw-btn--primary,.work-stack-body [data-decision-answer=approve],.work-reply-waiting .mw-btn):not(:disabled, [data-wl-page] *):hover {
     background: color-mix(in srgb, var(--ink) 85%, var(--paper));
   }
-  & .mw-btn--icon-only { width: 30px; min-width: 30px; height: 30px; min-height: 30px; background: none; color: var(--wl-low); border: 0; box-shadow: none; }
-  & .mw-btn--icon-only svg { width: 16px; height: 16px; }
+  & .mw-btn--icon-only:not(:where([data-wl-page] *)) { width: 30px; min-width: 30px; height: 30px; min-height: 30px; background: none; color: var(--wl-low); border: 0; box-shadow: none; }
+  & .mw-btn--icon-only:not(:where([data-wl-page] *)) svg { width: 16px; height: 16px; }
 
   /* Event rhythm and status marks. */
   & [data-wl-specimen=wl-event] [data-wl-example] { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px 12px; }

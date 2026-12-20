@@ -14,7 +14,7 @@ export function comparePageKeys([time, id]: readonly [string, string], [otherTim
 
 export function pageWindow(request: PageRequest, invalid: (message: string, text: ActionErrorText) => Error) {
   const size = request.page_size ?? DEFAULT_PAGE_SIZE;
-  if (!Number.isSafeInteger(size)) throw invalid("Page size is not a safe integer", { key: "common.error.invalid" });
+  if (!Number.isSafeInteger(size) || size < 1) throw invalid("Page size must be a positive safe integer", { key: "common.error.invalid" });
   let after: [string, string] | null = null;
   if (request.cursor != null) {
     let key: unknown;

@@ -29,8 +29,12 @@ function basisOf({ judgment, receipt: { fallback } }: ContextualJudgeResponse, s
     text: stage === "candidates" ? text("workbench.context-bar.rules-judging")
       : fallback === "timeout" ? text("workbench.context-bar.judgment-timed-out-rules")
       : fallback === "failed" ? text("workbench.context-bar.judgment-failed-rules")
-      : judgment?.basis === "jev" ? "Jev" : text("workbench.context-bar.rule"),
-    title: judgment ? (judgment.model || "Jev") + " · " + Math.round(judgment.latency_ms) + "ms"
+      : judgment?.basis === "jev" ? text("workbench.context-bar.model-basis") : text("workbench.context-bar.rule"),
+    title: judgment
+      ? text("workbench.context-bar.basis-timing", {
+          model: judgment.model || text("workbench.context-bar.model-basis"),
+          ms: globalThis.format.number(Math.round(judgment.latency_ms)),
+        })
       : fallback === "unconfigured" ? text("workbench.context-bar.no-judgment-model-ordered-shape-selection-only")
       : text("workbench.context-bar.rule-order-shape-selection-not-its-meaning"),
   };

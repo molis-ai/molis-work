@@ -1,6 +1,4 @@
-import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
-import { ActionError, attentionEntries, bindActionHandler, bindArtifactPreview, bindFileEntriesHandler, bindPluginActionRoute, bindSearchEntriesHandler } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, attentionEntries, bindActionHandler, bindArtifactPreview, bindFileEntriesHandler, bindPluginActionRoute, bindSearchEntriesHandler, isRecord, type PluginDefinition, type UiPageContribution } from "@molis-ai/molis-work-plugin-sdk";
 import { PROBE_KEEP_JOB, PROBE_PLUGIN_ID, PROBE_SUBJECT_KIND, probeActions, type ProbeNote } from "./actions.js";
 import { CREATED, NOTE_TYPE, PAGE, attention, probeManifest } from "./manifest.js";
 import { probeMethods, probePromptBodies } from "./methods.js";
@@ -44,7 +42,12 @@ export function createProbePlugin(): PluginDefinition {
         onDue() { return { reminder: null }; },
         routes: [
           bindPluginActionRoute(context, probeActions.list, () => ({})),
-          bindPluginActionRoute(context, probeActions.create, request => request.body as { title: string }),
+          bindPluginActionRoute(context, probeActions.create, request => {
+            if (!isRecord(request.body) || typeof request.body.title !== "string") {
+              throw new ActionError("actions.input_invalid", "Note creation requires a string title", { text_key: "common.error.invalid" });
+            }
+            return { title: request.body.title };
+          }),
         ],
         actions: [
           readNotes.handler,

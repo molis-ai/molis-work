@@ -1,5 +1,5 @@
 import type { FrameHost, FramePack } from "../plugin-frame/types.js";
-import { bindSideBridge, createSidePlace } from "./side-bridge.js";
+import { bindSideBridge, createSidePlace, installSideTransferBridge } from "./side-bridge.js";
 import type { MakeToolbar } from "../contextual/view.js";
 
 export function mountSideView(mountPluginClient: FrameHost["mountPluginClient"], toolbar: MakeToolbar) {
@@ -61,6 +61,7 @@ export function mountSideView(mountPluginClient: FrameHost["mountPluginClient"],
         sideRoot.append(failure);
       });
   };
+  installSideTransferBridge();
   mountSide();
   bindSideBridge(toolbar);
 }

@@ -8,7 +8,8 @@ import test from "node:test";
 import vm from "node:vm";
 import { LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
-import { pageRequest } from "./fixtures/page-request.js";
+import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
+import { createUiFailureView, createUiRequest } from "@molis-ai/molis-work-ui-host";
 import { GoalProjectApplication, boardSnapshot, goalApplicationFor } from "./fixtures/goal-application.js";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -169,6 +170,7 @@ test("listGoals continues from saved sort keys after the cursor goal changes", (
 // --- Non-Chrome harness for shipped Goals event-document-bundle.js (W2-18-GOAL-PIN-RETRY-01 & timeline pagination retry) ---
 
 const EVENT_DOC_BUNDLE = readFileSync(new URL("../plugins/native/goals/dist/event-document-bundle.js", import.meta.url), "utf8");
+const PROPOSAL_BUNDLE = readFileSync(new URL("../plugins/native/goals/dist/proposal-bundle.js", import.meta.url), "utf8");
 const GOAL_VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
 const goalKebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
 const goalDecode = (text: string) => text.replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&quot;/gu, '"').replace(/&#39;/gu, "'").replace(/&amp;/gu, "&");
@@ -435,25 +437,24 @@ function parseGoalHtml(html: string): GoalDomNode[] {
 }
 
 class FakeFormData {
-  private readonly entries = new Map<string, string>();
+  private readonly entries = new Map<string, string[]>();
   constructor(form: GoalDomNode) {
     for (const field of form.querySelectorAll("input, textarea, select")) {
       const name = field.name || field.getAttribute("name") || "";
       if (!name) continue;
       if ((field.type === "checkbox" || field.type === "radio") && !field.checked) continue;
-      this.entries.set(name, field.value);
+      this.entries.set(name, [...this.entries.get(name) ?? [], field.value]);
     }
   }
-  get(name: string) { return this.entries.get(name) ?? null; }
+  get(name: string) { const list = this.entries.get(name); return list?.length ? list.at(-1)! : null; }
+  getAll(name: string) { return [...this.entries.get(name) ?? []]; }
 }
 
-function mountEventDocumentClient(options: {
+function createGoalSandbox(options: {
   origin: string;
   controlToken: string;
-  routePrefix: string;
   paneHtml: string;
   fetchImpl: typeof fetch;
-  onReload?: () => Promise<boolean>;
 }) {
   const body = new GoalDomNode("body");
   const pane = new GoalDomNode("div");
@@ -461,8 +462,8 @@ function mountEventDocumentClient(options: {
   pane.append(...parseGoalHtml(options.paneHtml));
   body.append(pane);
 
-  const statuses: string[] = [], errors: string[] = [];
   const packs = chinesePagePacks("goals");
+  const readText = pageTextForPacks("zh", packs);
   const authedFetch: typeof fetch = (input, init) => {
     const headers = new Headers(init?.headers);
     headers.delete("x-molis-work-page-session");
@@ -470,13 +471,21 @@ function mountEventDocumentClient(options: {
     headers.set("x-molis-work-control-token", options.controlToken);
     return options.fetchImpl(input, { ...init, headers });
   };
-  const molisWorkRequest = pageRequest({
+  const call = createUiRequest({
     fetch: (url, init) => authedFetch(url, init as RequestInit),
     origin: options.origin,
     token: () => options.controlToken,
     newKey: () => `goal-key-${Date.now()}-${Math.random()}`,
-    readText: pageTextForPacks("zh", packs),
-  }, tag => createGoalNode(tag));
+    readText,
+  }, UI_HOST_CLIENT_CODES);
+  const view = createUiFailureView({
+    createElement: (tag: string) => createGoalNode(tag) as never,
+    copy: async () => {},
+    readText,
+    setTimeout: (run, ms) => setTimeout(run, ms),
+    clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>),
+  });
+  const molisWorkRequest = Object.assign(call, { text: view.text, show: view.show, toast: view.toast });
 
   const docListeners = new Map<string, Array<(e: Record<string, unknown>) => void>>();
   const winListeners = new Map<string, Array<(e: Record<string, unknown>) => void>>();
@@ -489,18 +498,20 @@ function mountEventDocumentClient(options: {
     removeEventListener(type: string, listener: (e: Record<string, unknown>) => void) {
       map.set(type, (map.get(type) ?? []).filter(l => l !== listener));
     },
-    dispatchEvent(event: { type: string; detail?: unknown }) {
+    dispatchEvent(event: { type: string; detail?: unknown; target?: unknown }) {
       for (const l of [...map.get(event.type) ?? []]) l(event);
       return true;
     },
   });
   const fakeDocument = {
-    body, documentElement: { lang: "zh" }, activeElement: null,
+    body, documentElement: { lang: "zh", dataset: {} as Record<string, string | undefined> }, activeElement: null, readyState: "complete",
     createElement: (tag: string) => createGoalNode(tag),
+    getElementById: (id: string) => body.querySelector(`[id="${id}"]`),
     querySelector: (sel: string) => body.querySelector(sel),
     querySelectorAll: (sel: string) => body.querySelectorAll(sel),
     ...makeTarget(docListeners),
   };
+  view.install(fakeDocument as never);
   const sandbox: Record<string, unknown> = {
     document: fakeDocument,
     ...makeTarget(winListeners),
@@ -529,6 +540,30 @@ function mountEventDocumentClient(options: {
   sandbox.globalThis = sandbox;
   const ctx = vm.createContext(sandbox);
   vm.runInContext(pageTextScriptForPacks("zh", packs), ctx);
+  const wait = async (predicate: () => boolean, what: string) => {
+    for (let i = 0; i < 400; i++) {
+      if (predicate()) return;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.ok(predicate(), `timed out waiting for ${what}`);
+  };
+  const clickCapture = (target: GoalDomNode) => {
+    fakeDocument.dispatchEvent({ type: "click", target });
+  };
+  return { pane, ctx, wait, clickCapture };
+}
+
+function mountEventDocumentClient(options: {
+  origin: string;
+  controlToken: string;
+  routePrefix: string;
+  paneHtml: string;
+  fetchImpl: typeof fetch;
+  projectReview?: unknown;
+  onReload?: () => Promise<boolean | null>;
+}) {
+  const { pane, ctx, wait, clickCapture } = createGoalSandbox(options);
+  const statuses: string[] = [], errors: string[] = [];
   const create = vm.runInContext(`(${EVENT_DOC_BUNDLE})`, ctx) as (host: unknown) => {
     dispose(): void;
     bindGoalEventDocument(): void;
@@ -539,17 +574,11 @@ function mountEventDocumentClient(options: {
     isAbortError: (err: { name?: string }) => err?.name === "AbortError",
     showStatus: (msg: string) => statuses.push(msg),
     showError: (msg: string) => errors.push(msg),
+    projectReview: options.projectReview,
     reloadDocument: async () => options.onReload ? options.onReload() : true,
   });
   client.bindGoalEventDocument();
-  const wait = async (predicate: () => boolean, what: string) => {
-    for (let i = 0; i < 400; i++) {
-      if (predicate()) return;
-      await new Promise(resolve => setTimeout(resolve, 10));
-    }
-    assert.ok(predicate(), `timed out waiting for ${what}`);
-  };
-  return { pane, statuses, errors, wait, dispose: () => client.dispose() };
+  return { pane, statuses, errors, wait, clickCapture, dispose: () => client.dispose() };
 }
 
 test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconciled before retry, while a new explicit intent pins the edited document", { timeout: 60_000 }, async t => {
@@ -756,4 +785,190 @@ test("timeline pagination retries in place and preserves dates, type markers and
   const historyBody = await home.web.get<Record<string, unknown>>(`${goalsApi}/history/${encodeURIComponent(older.dataset.timelineItem!)}`);
   assert.match(JSON.stringify(historyBody), /更早的说明修订/u);
   assert.deepEqual(boardSnapshot(store, project.project_id), before, "reading and retrying history must not write facts");
+});
+
+test("P1-55: all 10 Goals event forms and 409 conflict paths preserve call_id and recovery", async () => {
+  const origin = "http://127.0.0.1:4999";
+  const kinds = ["report", "note", "type", "type-edit", "progress", "concern", "decision", "closure", "resume", "agreement"] as const;
+  const formHtml = (kind: string) => {
+    if (kind === "type" || kind === "type-edit") {
+      return `<form data-event-form="${kind}"><div class="event-form-body">
+        <div class="type-field-row">
+          <input name="field_id" value="f1">
+          <input name="field_name" value="Field 1">
+          <input name="field_purpose" value="Purpose">
+        </div>
+        <p data-form-status hidden></p><button type="submit">保存</button>
+      </div></form>`;
+    }
+    if (kind === "decision") {
+      return `<form data-event-form="decision" data-review-version="rv-1"><div class="event-form-body">
+        <input name="conclusion" value="Approve">
+        <p data-form-status hidden></p><button type="submit">提交</button>
+      </div></form>`;
+    }
+    return `<form data-event-form="${kind}" data-type-id="t1" data-type-version="1"><div class="event-form-body">
+      <input name="note" value="Hello">
+      <input name="summary" value="Summary">
+      <input name="kind" value="complete">
+      <input name="expected_config_version" value="1">
+      <input name="expected_agreement_version" value="1">
+      <p data-form-status hidden></p><button type="submit">提交</button>
+    </div></form>`;
+  };
+  for (const kind of kinds) {
+    for (const scenario of [
+      { status: 400, callId: `call-400-${kind}`, recovery: "open_model_settings", error: "Bad input" },
+      { status: 503, callId: `call-503-${kind}`, recovery: "retry", error: "Temporarily unavailable" },
+    ] as const) {
+      let attempts = 0;
+      const keys: string[] = [];
+      const reply = () => ({
+        ok: false,
+        status: scenario.status,
+        text: "",
+        body: { code: `goals.err_${scenario.status}`, error: scenario.error, call_id: scenario.callId, recovery: scenario.recovery },
+      });
+      const mounted = mountEventDocumentClient({
+        origin,
+        controlToken: "tok",
+        routePrefix: "/projects/p1",
+        paneHtml: `<article data-goal-event-document data-goal-view="g1"><div data-event-conflict hidden></div>${formHtml(kind)}</article>`,
+        projectReview: {
+          async request(input: { draft: { idempotency_key: string } }) {
+            attempts += 1;
+            keys.push(input.draft.idempotency_key);
+            if (scenario.status === 503) return { ok: true, status: 200, text: "", body: { reference_token: "tok-ref" } };
+            return reply();
+          },
+          async decide() {
+            if (scenario.status === 503) attempts += 1;
+            return reply();
+          },
+        },
+        fetchImpl: async (_input, init) => {
+          attempts += 1;
+          keys.push(String(JSON.parse(String(init?.body ?? "{}")).idempotency_key ?? ""));
+          return new Response(JSON.stringify(reply().body), { status: scenario.status });
+        },
+      });
+      const form = mounted.pane.querySelector(`[data-event-form="${kind}"]`)!;
+      const status = form.querySelector("[data-form-status]")!;
+      form.dispatchEvent({ type: "submit" });
+      await mounted.wait(
+        () => !status.hidden && Boolean(status.querySelector("[data-molis-call-id]")) && form.getAttribute("aria-busy") === null,
+        `${kind} ${scenario.status} call_id`,
+      );
+      assert.equal(status.querySelector("[data-molis-call-id]")?.getAttribute("data-molis-call-id"), scenario.callId);
+      const step = status.querySelector("[data-molis-failure-step]");
+      assert.equal(step?.getAttribute("data-molis-failure-step"), scenario.recovery);
+      if (scenario.recovery === "retry" && step) {
+        const beforeRetry = attempts;
+        mounted.clickCapture(step);
+        await mounted.wait(() => attempts > beforeRetry && form.getAttribute("aria-busy") === null, `${kind} retry re-submits`);
+        assert.equal(keys.length >= 2 ? keys[0] === keys[1] : true, true, `${kind} retry keeps idempotency key`);
+      }
+      mounted.dispose();
+    }
+  }
+
+  // 409 version conflict on decision and 409 non-version conflict on note both preserve call_id and recovery.
+  const conflictMounted = mountEventDocumentClient({
+    origin,
+    controlToken: "tok",
+    routePrefix: "/projects/p1",
+    paneHtml: `<article data-goal-event-document data-goal-view="g1"><div data-event-conflict hidden></div>${formHtml("decision")}</article>`,
+    projectReview: {
+      async request() {
+        return {
+          ok: false,
+          status: 409,
+          text: "",
+          body: { code: "actions.conflict", error: "Version changed", call_id: "call-409-version", recovery: "reconnect" },
+        };
+      },
+      async decide() { throw new Error("unexpected decide"); },
+    },
+    fetchImpl: async () => new Response("{}", { status: 200 }),
+  });
+  conflictMounted.pane.querySelector('[data-event-form="decision"]')!.dispatchEvent({ type: "submit" });
+  const conflictBox = conflictMounted.pane.querySelector("[data-event-conflict]")!;
+  await conflictMounted.wait(() => !conflictBox.hidden && Boolean(conflictBox.querySelector("[data-molis-call-id]")), "409 version conflict call_id");
+  assert.equal(conflictBox.querySelector("[data-molis-call-id]")?.getAttribute("data-molis-call-id"), "call-409-version");
+  assert.equal(conflictBox.querySelector("[data-molis-failure-step]")?.getAttribute("data-molis-failure-step"), "reconnect");
+  conflictMounted.dispose();
+
+  let sawNonVersionConflict = false;
+  const nonVersionMounted = mountEventDocumentClient({
+    origin,
+    controlToken: "tok",
+    routePrefix: "/projects/p1",
+    paneHtml: `<article data-goal-event-document data-goal-view="g1"><div data-event-conflict hidden></div>${formHtml("note")}</article>`,
+    fetchImpl: async () => new Response(JSON.stringify({ code: "goals.conflict", error: "Already updated", call_id: "call-409-note", recovery: "open_model_settings" }), { status: 409 }),
+    onReload: async () => {
+      const status = nonVersionMounted.pane.querySelector("[data-form-status]")!;
+      assert.equal(status.querySelector("[data-molis-call-id]")?.getAttribute("data-molis-call-id"), "call-409-note");
+      assert.equal(status.querySelector("[data-molis-failure-step]")?.getAttribute("data-molis-failure-step"), "open_model_settings");
+      sawNonVersionConflict = true;
+      return null;
+    },
+  });
+  nonVersionMounted.pane.querySelector('[data-event-form="note"]')!.dispatchEvent({ type: "submit" });
+  await nonVersionMounted.wait(() => sawNonVersionConflict, "409 non-version conflict call_id");
+  nonVersionMounted.dispose();
+});
+
+test("P1-55: goal-tree proposal request and decide failures preserve call_id and recovery", async () => {
+  const origin = "http://127.0.0.1:4999";
+  for (const scenario of [
+    { phase: "request", status: 400, callId: "prop-400-req", recovery: "reconnect" },
+    { phase: "decide", status: 503, callId: "prop-503-dec", recovery: "retry" },
+  ] as const) {
+    let calls = 0;
+    const { pane, ctx, wait, clickCapture } = createGoalSandbox({
+      origin,
+      controlToken: "tok",
+      paneHtml: `<form data-goal-tree-decision-form data-goal-tree-proposal-id="prop-1" data-review-version="rv-1">
+        <input type="hidden" name="item_id" value="item-1">
+        <p data-decision-error hidden></p>
+        <button type="submit" value="confirm">确认</button>
+      </form>`,
+      fetchImpl: async () => new Response("{}", { status: 200 }),
+    });
+    const create = vm.runInContext(`(${PROPOSAL_BUNDLE})`, ctx) as (host: unknown) => {
+      handleGoalProposalSubmit(form: unknown, event: unknown): Promise<void> | null;
+    };
+    const client = create({
+      projectReview: {
+        async request() {
+          calls += 1;
+          if (scenario.phase === "request") {
+            return { ok: false, status: scenario.status, text: "", body: { code: "goals.bad", error: "Plan refused", call_id: scenario.callId, recovery: scenario.recovery } };
+          }
+          return { ok: true, status: 200, text: "", body: { reference_token: "ref-1" } };
+        },
+        async decide() {
+          calls += 1;
+          return { ok: false, status: scenario.status, text: "", body: { code: "goals.unavailable", error: "Plan unavailable", call_id: scenario.callId, recovery: scenario.recovery } };
+        },
+      },
+      getHash: () => "",
+      clearHash: () => {},
+      decisionReceiptContext: () => ({}),
+      refreshBoardWithDecisionReceipt: async () => {},
+    });
+    const form = pane.querySelector("[data-goal-tree-decision-form]")!;
+    const submitter = form.querySelector('button[type="submit"]')!;
+    const errorBox = form.querySelector("[data-decision-error]")!;
+    await client.handleGoalProposalSubmit(form, { preventDefault() {}, submitter });
+    assert.equal(errorBox.hidden, false);
+    assert.equal(errorBox.querySelector("[data-molis-call-id]")?.getAttribute("data-molis-call-id"), scenario.callId);
+    const step = errorBox.querySelector("[data-molis-failure-step]");
+    assert.equal(step?.getAttribute("data-molis-failure-step"), scenario.recovery);
+    if (scenario.recovery === "retry" && step) {
+      const beforeRetry = calls;
+      clickCapture(step);
+      await wait(() => calls > beforeRetry && form.getAttribute("aria-busy") === null, "proposal retry re-submits decide");
+    }
+  }
 });

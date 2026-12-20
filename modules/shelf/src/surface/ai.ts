@@ -5,6 +5,7 @@ import { promptCallData } from "@molis-ai/molis-work-contracts/platform/model-pr
 import type { PluginModelClient, PluginModelFailure, PluginModelImage, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ShelfAiPorts, ShelfAiStatus, ShelfExecutionControl, ShelfMaterialPorts, ShelfModelSelection } from "../contract.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isShelfFailure, SHELF_BUTTONS, shelfErrors, type ShelfFailure } from "../index.js";
 import { noAi } from "../job-steps.js";
 import { SHELF_PREAMBLE } from "./prompts.js";
@@ -17,7 +18,8 @@ function finalizeShelfRecipeResult(result: Pick<PluginModelResult, "value" | "js
   if (result.json_invalid) return result.text;
   if (result.value !== undefined) return JSON.stringify(result.value, null, 2);
   const text = result.text;
-  return coverage.length ? `${text}\n\n---\n材料覆盖说明：\n${coverage.map(note => `- ${note}`).join("\n")}\n` : text;
+  const heading = tryUiText("shelf.ai.material-coverage-heading") ?? "Material coverage:\n";
+  return coverage.length ? `${text}\n\n---\n${heading}${coverage.map(note => `- ${note}`).join("\n")}\n` : text;
 }
 
 /** Recipes run on the Host's model service; the frozen copies are read through Shelf's own files, never a real path. */
@@ -37,7 +39,14 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
     if (!availability.available) throw actionErrorFromAvailability(availability);
     const { text, images, coverage } = await prepareSources(input, materials, control, check);
     await check();
-    const notes = coverage.map(item => `${item.source}：${item.status}，${item.processed_pages}/${item.total_pages} 页；${item.issues.join("；")}`);
+    const separator = tryUiText("shelf.ai.issue-separator") ?? "; ";
+    const notes = coverage.map(item => tryUiText("shelf.ai.coverage-note", {
+      source: item.source,
+      status: item.status,
+      processed: item.processed_pages,
+      total: item.total_pages,
+      issues: item.issues.join(separator),
+    }) ?? `${item.source}: ${item.status}, ${item.processed_pages}/${item.total_pages} pages; ${item.issues.join(separator)}`);
     // Job planning resolves the chosen preset before staging the copies.
     const optionId = input.option_id ?? "";
     const prompt_id = input.recipe === "shortcut" ? "shelf.shortcut"
@@ -58,7 +67,9 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       execution = result.execution;
       // Shelf's own settings (model choice, shortcut, sources) changing while it ran do not discard the answer (SLIM-10).
       await check();
-      if (result.truncated || result.stop_reason === "max_tokens") notes.push("模型输出达到长度上限，末尾内容可能不完整，请按需分段或继续生成");
+      if (result.truncated || result.stop_reason === "max_tokens") {
+        notes.push(tryUiText("shelf.ai.output-truncated") ?? "Model output reached the length limit. The end may be incomplete; split the input or continue generating if needed.");
+      }
       return { text: finalizeShelfRecipeResult(result, notes), ...(execution ? { execution } : {}), coverage: notes };
     } catch (error) {
       // The Host withholds the answer when the model or its connection was switched off or changed during the call: a withdrawal, passed on as is.

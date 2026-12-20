@@ -2,7 +2,8 @@ import type { NewDocument, PagesCreateFolder, PagesImportDocuments, PagesUpdate,
 import type { PagesVersionChoice } from "./version-diff.js";
 import { PagesComments } from "./comments-store.js";
 import { extractFromPagesBody, unpublishedKnowledgePages } from "./extract.js";
-import { ActionError, sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isActionError, type ActionError } from "@molis-ai/molis-work-plugin-sdk";
+import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PagesBody, PagesCommentThread, PagesFolder, PagesRecord } from "./contract.js";
 import { EMPTY_PAGES_BODY, parsePagesBody } from "./document.js";
 import { mergeBody, parseBlockStamps, sameBody, stampBody, type StampedBody } from "./block-merge.js";
@@ -173,7 +174,7 @@ export class PagesStore extends PagesGenerationStore {
         const documents = ids.map((id) => {
           try { return this.get(id); }
           catch (error) {
-            if (error instanceof ActionError && error.code === "pages.not_found") {
+            if (isActionError(error, "pages.not_found")) {
               throw replay.removed();
             }
             throw error;
@@ -213,7 +214,7 @@ export class PagesStore extends PagesGenerationStore {
     };
     if (next.title === current.title && next.folder_id === current.folder_id && next.starred === current.starred
       && next.goal_id === current.goal_id
-      && (patch.body === undefined || sameBody(next.body, current.body))) return current;
+      && (patch.body === undefined || (next.body.room_checkpoint === current.body.room_checkpoint && sameBody(next.body, current.body)))) return current;
     const result = this.db.run(
       "UPDATE pages SET title = ?, body_json = ?, block_stamps_json = ?, folder_id = ?, starred = ?, goal_id = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?",
       [next.title, JSON.stringify(next.body), JSON.stringify(body.stamps), next.folder_id, next.starred ? 1 : 0,
@@ -292,6 +293,7 @@ export class PagesStore extends PagesGenerationStore {
   delete(id: string): void {
     this.atomically(() => {
       this.get(id);
+      this.db.run("DELETE FROM page_changes WHERE page_id = ?", [id]);
       this.db.run("DELETE FROM page_creations WHERE page_id = ?", [id]);
       this.db.run("DELETE FROM pages WHERE id = ?", [id]);
       this.changed?.("document", id);
@@ -356,6 +358,7 @@ export class PagesStore extends PagesGenerationStore {
       if (consumed.changes !== 1) {
         throw pagesErrors.not_found("Invalid or consumed creation token", { key: "pages.error.creation-expired" });
       }
+      this.db.run("DELETE FROM page_changes WHERE page_id = ?", [id]);
       const result = this.db.run("DELETE FROM pages WHERE id = ? AND version = ?", [id, createdVersion]);
       if (result.changes !== 1) throw pagesErrors.conflict("Document changed during discard", { key: "pages.error.discard-conflict" });
       this.changed?.("document", id);

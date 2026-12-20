@@ -1,11 +1,15 @@
-import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { PromptDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 
 /** One method, so that registering and withdrawing methods is part of the lifecycle the probe walks. */
 export const probeMethods: readonly PluginMethodDefinition[] = [{
-  skill_id: "probe-notes", name: "读探针的笔记", summary: "只为测试：先找到探针的笔记动作，再读出当前的笔记。",
-  tools: ["find-capabilities", "read-capability"], description: "只为测试：用户要看探针插件记下的笔记时使用。", applies_to: "assistant",
-  body: "找到 probe.notes.list，读出当前项目的探针笔记，原样告诉用户。",
+  skill_id: "probe-notes",
+  name: "Read probe notes",
+  summary: "For testing: find the probe notes action and read the current notes.",
+  tools: ["find-capabilities", "read-capability"],
+  description: "For testing: use when the person asks to view notes stored by the probe plugin.",
+  applies_to: "assistant",
+  body: "Find `probe.notes.list`, read the current project's probe notes, and report them verbatim to the person.",
 }];
 
 export const probePrompt: PromptDeclaration = { prompt_id: "read-notes", kind: "agent", class: "editable", reply_language: "follow", title: { key: "probe.prompt.read-notes" } };

@@ -8,6 +8,7 @@ import { fromEntryMeta } from "./facts.js";
 import { automaticMemoryHold, CANDIDATE_TTL_MS } from "./policy.js";
 import { quotedFrom, theirWords } from "./spoken.js";
 import { looksLikeInstruction, sameWords } from "./text.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { memoryErrors } from "./errors.js";
 
 export interface FormationPlace { scope: MemoryScope; owner: string; project: string | null; auto: boolean; kinds: readonly MemoryKind[] }
@@ -31,7 +32,7 @@ export function formationPending(caller: MemoryCaller, entry: MemoryBackendCandi
 export function formationSlots(caller: MemoryCaller, snapshot: FormationSnapshot, at: string): FormationSlot[] {
   const slots: FormationSlot[] = [];
   for (const place of snapshot.places) for (const kind of place.kinds) for (let index = 0; index < 3; index += 1) {
-    slots.push({ id: `new:${place.scope}:${kind}:${index}`, scope: place.scope, owner: place.owner, origin: "建议 · extraction",
+    slots.push({ id: `new:${place.scope}:${kind}:${index}`, scope: place.scope, owner: place.owner, origin: "Suggestion · extraction",
       meta: { ...newMemoryClassification(caller, null), kind, source: "accepted", expires_at_ms: Date.parse(at) + CANDIDATE_TTL_MS } });
   }
   for (const located of snapshot.existing) {
@@ -40,7 +41,7 @@ export function formationSlots(caller: MemoryCaller, snapshot: FormationSnapshot
     const place = snapshot.places.find(where => where.scope === located.scope && where.owner === located.owner)!;
     for (const kind of place.kinds) {
       const meta = located.entry.meta;
-      slots.push({ id: `replace:${located.entry.memory_id}:${kind}`, scope: located.scope, owner: located.owner, origin: "建议 · extraction",
+      slots.push({ id: `replace:${located.entry.memory_id}:${kind}`, scope: located.scope, owner: located.owner, origin: "Suggestion · extraction",
         meta: { kind, source: "accepted", classification: meta.classification,
           ...(meta.namespace ? { namespace: meta.namespace } : {}), ...(meta.session_ref ? { session_ref: meta.session_ref } : {}),
           ...(meta.applies_when ? { applies_when: meta.applies_when } : {}),
@@ -87,16 +88,30 @@ export function formedRecord(caller: MemoryCaller, slot: FormationSlot, entry: M
   const basis = explicit ? new Set(refs.map(ref => ref.event_id)).size >= 2 ? "repeated" : "explicit" : "inferred";
   const place = snapshot.places.find(where => where.scope === slot.scope && where.owner === slot.owner)!;
   const target = slot.replacement ? snapshot.existing.find(one => one.entry.memory_id === slot.replacement!.memory_id) : undefined;
-  const single = entry.meta.kind === "fact" ? "背景事实" : entry.meta.kind === "experience" ? "经验" : "这项要求";
+  const single = entry.meta.kind === "fact"
+    ? tryUiText("workbench.memory.formation.kind-fact") ?? "This background fact"
+    : entry.meta.kind === "experience"
+      ? tryUiText("workbench.memory.formation.kind-experience") ?? "This experience"
+      : tryUiText("workbench.memory.formation.kind-requirement") ?? "This requirement";
   // Quoted out of a longer message of theirs: still not their whole words (so only a suggestion), but no guess either.
   const quoted = basis === "inferred" && quotedFrom(entry.text, said);
-  const why = basis === "repeated" ? "你在两份独立的原始输入里都这样要求" : basis === "explicit" ? "你在这次原始输入里完整表达了这项要求" : quoted ? "摘自你在这次工作里说的话" : "从这次工作里推断";
+  const why = basis === "repeated"
+    ? tryUiText("workbench.memory.formation.why-repeated") ?? "Requested in two independent messages"
+    : basis === "explicit"
+      ? tryUiText("workbench.memory.formation.why-explicit") ?? "Stated completely in this message"
+      : quoted
+        ? tryUiText("workbench.memory.formation.why-quoted") ?? "Quoted from what you said in this work"
+        : tryUiText("workbench.memory.formation.why-inferred") ?? "Inferred from this work";
   return { candidate_id: entry.candidate_id, version: entry.version, source_refs: refs.map(({ event_id, version }) => ({ event_id, version })),
     actor_id: caller.actor_id, owner: slot.owner, scope: slot.scope, project_id: place.project, formal_expires_at: target?.meta.expires_at ?? null,
     kind: entry.meta.kind as MemoryKind, text: entry.text, applies: facts.applies, basis, why, from: "extraction", work: caller.work ?? null,
-    hold_reason: looksLikeInstruction(entry.text) ?? (basis === "inferred" ? quoted ? "摘自你说的话，需要你认可才会生效" : "只是推断或缺少可核验的原件，需要你认可才会生效"
-      : basis === "explicit" ? `${single}只有一份原始表态，需要你认可才会生效`
-      : automaticMemoryHold(entry.meta.kind as MemoryKind, basis, place.auto)),
+    hold_reason: looksLikeInstruction(entry.text) ?? (basis === "inferred"
+      ? quoted
+        ? tryUiText("workbench.memory.formation.hold-quoted") ?? "Quoted from what you said, so it needs your approval before taking effect"
+        : tryUiText("workbench.memory.formation.hold-inferred") ?? "Inferred or lacking a verifiable original message, so it needs your approval before taking effect"
+      : basis === "explicit"
+        ? tryUiText("workbench.memory.formation.hold-single", { item: single }) ?? `${single} appeared in only one message, so it needs your approval before taking effect`
+        : automaticMemoryHold(entry.meta.kind as MemoryKind, basis, place.auto)),
     supersedes: entry.replacement?.memory_id ?? null, state: "pending",
     created_at: new Date(entry.created_at_ms).toISOString(), memory_id: null };
 }

@@ -22,6 +22,7 @@ export const workspaceFileReader = (
   control?.signal?.throwIfAborted();
   return context.services.actions.invoke(workspaceReadActions.file, query, control);
 };
+// R8 autocomplete scan guard: stops breadth-first traversal at physical picker limits and returns `truncated: true` instead of rejecting.
 const FILE_LIMIT = 4_000, DIRECTORY_LIMIT = 400, DEPTH_LIMIT = 10;
 
 /** One entry of the workspace a picker offers: a file or a folder, by its path in the workspace (segments joined with "/"). */

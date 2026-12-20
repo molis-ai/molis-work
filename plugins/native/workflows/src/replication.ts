@@ -1,3 +1,4 @@
+import { splitFields } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { syncError } from './sync-errors.js';
 import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
@@ -47,6 +48,18 @@ export function workflowsCollection(partition: string): PluginSyncCollectionDefi
       const value = { format: 1, spaceId: context.spaceId, project: { id: projectId, title: project.title }, record };
       return value;
     },
+    readReceived(key, value) {
+      const { projectId, kind, id } = decode(key);
+      const { project, record, extras } = parseWire(value, kind, id, context.spaceId, projectId);
+      return withExtras({ format: 1, spaceId: context.spaceId, project, record }, extras);
+    },
+    extractExtras(key, value) {
+      const { projectId, kind, id } = decode(key);
+      return parseWire(value, kind, id, context.spaceId, projectId).extras as Record<string, unknown> | undefined;
+    },
+    mergeExtras(_key, value, extras) {
+      return withExtras(value as { format: number; spaceId: string; project: Record<string, unknown>; record: Record<string, unknown> }, extras as WorkflowExtras);
+    },
     apply(key, value) {
       const { projectId, kind, id } = decode(key);
       context.project(projectId);
@@ -60,14 +73,8 @@ export function workflowsCollection(partition: string): PluginSyncCollectionDefi
         db.prepare("DELETE FROM " + table + " WHERE " + identity + "=?").run(id);
         return;
       }
-      const envelope = recordOf(value, ["format", "spaceId", "project", "record"]);
-      const project = recordOf(envelope.project, ["id", "title"]);
-      if (envelope.format !== 1 || envelope.spaceId !== context.spaceId || project.id !== projectId ||
-        typeof project.title !== "string" || !project.title.trim()) invalid();
       const columns = kind === "workflow" ? workflowColumns : instanceColumns;
-      const record = recordOf(envelope.record, [...columns]);
-      if (record[identity] !== id) invalid();
-      validate(kind, record);
+      const { record } = parseWire(value, kind, id, context.spaceId, projectId);
       if (kind === "instance") {
         if (!db.prepare("SELECT 1 FROM workflows WHERE workflow_id=?").get(record.workflow_id as string)) throw syncError("dependencies", "workflows.error.sync_definition_pending");
         record.updated_at = new Date(Math.max(Date.now(), Date.parse(record.updated_at as string),
@@ -86,10 +93,68 @@ export function workflowsCollection(partition: string): PluginSyncCollectionDefi
  }};
 }
 
+type WorkflowExtras = {
+  envelope?: Record<string, unknown>;
+  project?: Record<string, unknown>;
+  record?: Record<string, unknown>;
+};
+function put(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+}
+function mergeOwn(extras: Record<string, unknown> | undefined, known: Record<string, unknown>): Record<string, unknown> {
+  if (!extras) return known;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(extras)) put(out, key, value);
+  for (const [key, value] of Object.entries(known)) put(out, key, value);
+  return out;
+}
+function withExtras(
+  value: { format: number; spaceId: string; project: Record<string, unknown>; record: Record<string, unknown> },
+  extras: WorkflowExtras | undefined,
+) {
+  if (!extras) return value;
+  return mergeOwn(extras.envelope, {
+    format: value.format,
+    spaceId: value.spaceId,
+    project: mergeOwn(extras.project, value.project),
+    record: mergeOwn(extras.record, value.record),
+  });
+}
+function requiredSplit<F extends string>(value: unknown, fields: readonly F[]): { fields: Record<F, unknown>; rest: Record<string, unknown> } {
+  const split = splitFields(value, fields, invalid);
+  for (const field of fields) if (!Object.hasOwn(split.fields, field)) invalid();
+  return split as { fields: Record<F, unknown>; rest: Record<string, unknown> };
+}
+function parseWire(value: unknown, kind: Kind, id: string, spaceId: string, projectId: string) {
+  const envelopeSplit = requiredSplit(value, ["format", "spaceId", "project", "record"]);
+  const envelope = envelopeSplit.fields;
+  const projectSplit = requiredSplit(envelope.project, ["id", "title"]);
+  const project = projectSplit.fields;
+  if (envelope.format !== 1 || envelope.spaceId !== spaceId || project.id !== projectId ||
+    typeof project.title !== "string" || !project.title.trim()) invalid();
+  const columns = kind === "workflow" ? workflowColumns : instanceColumns;
+  const identity = kind === "workflow" ? "workflow_id" : "instance_id";
+  const recordSplit = requiredSplit(envelope.record, columns);
+  const record = recordSplit.fields;
+  if (record[identity] !== id) invalid();
+  validate(kind, record);
+  const extras: WorkflowExtras = {};
+  if (Object.keys(envelopeSplit.rest).length) extras.envelope = envelopeSplit.rest;
+  if (Object.keys(projectSplit.rest).length) extras.project = projectSplit.rest;
+  if (Object.keys(recordSplit.rest).length) extras.record = recordSplit.rest;
+  return {
+    project: { id: project.id, title: project.title },
+    record,
+    extras: Object.keys(extras).length ? extras : undefined,
+  };
+}
 function validate(kind: Kind, raw: Record<string, unknown>): void {
   const columns = kind === "workflow" ? workflowColumns : instanceColumns;
-  if (Object.keys(raw).length !== columns.length || columns.some(column => !Object.hasOwn(raw, column)) ||
-    Object.values(raw).some(value => value !== null && typeof value !== "string" && (typeof value !== "number" || !Number.isFinite(value)))) invalid();
+  if (columns.some(column => !Object.hasOwn(raw, column)) ||
+    columns.some(column => {
+      const value = raw[column];
+      return value !== null && typeof value !== "string" && (typeof value !== "number" || !Number.isFinite(value));
+    })) invalid();
   if (typeof raw.title !== "string" || raw.title !== raw.title.trim() ||
     typeof raw.created_at !== "string" || !Number.isFinite(Date.parse(raw.created_at)) ||
     typeof raw.updated_at !== "string" || !Number.isFinite(Date.parse(raw.updated_at))) invalid();
@@ -113,12 +178,6 @@ function validate(kind: Kind, raw: Record<string, unknown>): void {
   }
 }
 
-function recordOf(value: unknown, fields: readonly string[]): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) invalid();
-  const row = value as Record<string, unknown>;
-  if (Object.keys(row).length !== fields.length || fields.some(field => !Object.hasOwn(row, field))) invalid();
-  return row;
-}
 function invalid(): never { throw syncError("invalid", "workflows.error.sync_record_invalid"); }
 
 export const workflowsSync: PluginSyncDeclaration = {

@@ -30,12 +30,20 @@ export function columnNodeView(node: Node, view: EditorView, getPos: () => numbe
     value(n, 0, 100, t(translate, "pages.editor-size-keys.column-n", { n }));
   };
   handle.addEventListener("mousedown", keepFocus);
+  let stopDrag: (() => void) | undefined;
   handle.addEventListener("pointerdown", (event) => {
     event.preventDefault();
     event.stopPropagation();
+    stopDrag?.();
     const startX = event.clientX;
     const next = dom.nextElementSibling;
     const pair = dom.getBoundingClientRect().width + (next instanceof HTMLElement ? next.getBoundingClientRect().width : 0);
+    const cleanup = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      if (stopDrag === cleanup) stopDrag = undefined;
+    };
     const move = (ev: PointerEvent) => {
       const list = dom.parentElement;
       if (!(list instanceof HTMLElement) || !(next instanceof HTMLElement) || pair <= 0) return;
@@ -51,9 +59,9 @@ export function columnNodeView(node: Node, view: EditorView, getPos: () => numbe
       });
       list.style.gridTemplateColumns = tracks.join(" ");
     };
+    const cancel = () => { cleanup(); paint(); };
     const up = (ev: PointerEvent) => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+      cleanup();
       const pos = getPos();
       if (pos == null || pair <= 0) return;
       const $pos = view.state.doc.resolve(pos);
@@ -64,8 +72,10 @@ export function columnNodeView(node: Node, view: EditorView, getPos: () => numbe
       const tr = nudgeColumnShare(view.state, $pos.before($pos.depth), $pos.index(), delta);
       if (tr) view.dispatch(tr);
     };
+    stopDrag = cleanup;
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
   });
   handle.setAttribute("aria-label", t(translate, "pages.editor.resize-column"));
   paint();
@@ -74,6 +84,7 @@ export function columnNodeView(node: Node, view: EditorView, getPos: () => numbe
     dom,
     contentDOM: content,
     ignoreMutation: (mutation: ViewMutationRecord) => mutation.target === handle || mutation.target === dom,
+    destroy() { stopDrag?.(); },
     update(next: Node) {
       if (next.type !== current.type) return false;
       current = next;
@@ -112,21 +123,29 @@ export function cellNodeView(node: Node, view: EditorView, getPos: () => number 
     read();
   };
   handle.addEventListener("mousedown", keepFocus);
+  let stopDrag: (() => void) | undefined;
   handle.addEventListener("pointerdown", (event) => {
     event.preventDefault();
     event.stopPropagation();
+    stopDrag?.();
     const startX = event.clientX;
     const startWidth = dom.getBoundingClientRect().width;
     const column = dom.cellIndex;
     const table = dom.closest("table");
     const cells = table ? [...table.rows].map((row) => row.cells[column]).filter((cell) => cell != null) : [dom];
+    const cleanup = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      if (stopDrag === cleanup) stopDrag = undefined;
+    };
     const move = (ev: PointerEvent) => {
       const next = safePagesColumnWidth(startWidth + ev.clientX - startX) + "px";
       cells.forEach((cell) => { cell.style.width = next; });
     };
+    const cancel = () => { cleanup(); paint(); };
     const up = (ev: PointerEvent) => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+      cleanup();
       const pos = getPos();
       if (pos == null) return;
       const $pos = view.state.doc.resolve(pos);
@@ -136,8 +155,10 @@ export function cellNodeView(node: Node, view: EditorView, getPos: () => number 
       const tr = setColumnWidth(view.state, tablePos, colIndex, startWidth + ev.clientX - startX);
       if (tr) view.dispatch(tr);
     };
+    stopDrag = cleanup;
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
   });
   paint();
   dom.append(content, handle);
@@ -145,6 +166,7 @@ export function cellNodeView(node: Node, view: EditorView, getPos: () => number 
     dom,
     contentDOM: content,
     ignoreMutation: (mutation: ViewMutationRecord) => mutation.target === handle || mutation.target === dom,
+    destroy() { stopDrag?.(); },
     update(next: Node) {
       if (next.type !== current.type) return false;
       current = next;

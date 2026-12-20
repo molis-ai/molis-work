@@ -83,6 +83,7 @@ export function createRuntimeConnectorSync(ports: RuntimeConnectorSyncPorts): Fe
       return {
         run: (operationId, mode, execution) => new ListenerHost(ports.sql, platformConnector(services, source, slot, integration_id, execution?.signal), ports.signals, {
           commit: checked ?? ports.commit,
+          ownsSourceLease: true,
           afterSignalAccepted: (event, receipt) => afterAccepted(providerItemOf(event.payload), receipt.signal, event.occurred_at),
         }).run({ ...execution, project_id: projectId, source_id: source.source_id, connection_id: `source:${source.source_id}`, operation_id: operationId,
           adapter: raw, intent: { sync_mode: mode } }),
@@ -100,6 +101,7 @@ const KINDS: ReadonlySet<unknown> = new Set(["message", "notification", "issue",
 const PRIORITIES: ReadonlySet<unknown> = new Set(["low", "medium", "high", "urgent"]);
 const text = (value: unknown): string | undefined => typeof value === "string" ? value : undefined;
 
+// R8 L5 structural DoS guardrails for attention detail JSON payloads.
 const ATTENTION_DETAIL_MAX_KEYS = 32;
 const ATTENTION_DETAIL_MAX_ARRAY = 32;
 const ATTENTION_DETAIL_MAX_STRING = 500;

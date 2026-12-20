@@ -301,6 +301,7 @@
     "cognia.selection.clear": "選択を解除",
     "cognia.source.manual": "手動で追加",
     "cognia.source.knowledge": "AI のまとめ",
+    "cognia.source.local-folder": "ローカルフォルダー",
     "cognia.ask.model-ready": "先ほど設定したモデルの準備ができました。続けて質問できます"
   }
 }

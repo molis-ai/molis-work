@@ -62,9 +62,9 @@ export function assetKind(target: string): MolisWorkUninstallChange["kind"] {
 }
 
 export function assetKindLabel(kind: MolisWorkUninstallChange["kind"]): string {
-  if (kind === "install_manifest") return "安装清单";
-  if (kind === "release") return "程序 release";
-  return "启动器";
+  if (kind === "install_manifest") return readWorkbenchText("workbench.installer.asset.install-manifest");
+  if (kind === "release") return readWorkbenchText("workbench.installer.asset.release");
+  return readWorkbenchText("workbench.installer.asset.launcher");
 }
 
 export async function pathFingerprint(target: string, omit?: (name: string, info: Stats) => boolean): Promise<string | null> {

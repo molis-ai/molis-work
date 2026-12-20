@@ -365,7 +365,9 @@ export async function runActionCard<Card extends ActionCard>(card: Card, input: 
       return ports.store.update(claimed, claimed.revision, settled(error, view));
     }
     const presentation = presentActionResult(view.action.result_view, result, ports.projectId);
-    const outcome = presentation?.summary ? ownWords(presentation.summary) : summarizeResult(result);
+    const outcome = presentation?.summary_text
+      ? presentation.summary_text
+      : presentation?.summary ? ownWords(presentation.summary) : summarizeResult(result);
     // Background work it started: the card shows it running, then how it ended.
     if (await ports.started?.(view, result, claimed).catch(() => false)) return ports.store.update(claimed, claimed.revision, { status: "running", started_work: true, outcome: said("common.action-card.started") });
     claimed = ports.store.update(claimed, claimed.revision, { status: "done", ...(outcome ? { outcome } : {}), ...(presentation ? { presentation } : {}) });

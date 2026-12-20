@@ -17,7 +17,6 @@
     "google-drive.connection.token-label": "Google 访问令牌（drive.readonly）",
     "google-drive.guide.mcp-connected-note": "需要 Google Workspace 开发者预览资格。",
     "google-drive.guide.mcp-link": "查看 Drive 官方 MCP（开发者预览）",
-    "google-drive.guide.mcp-note": "需要 Google Workspace 开发者预览资格；Molis Work 暂未接入。",
     "google-drive.guide.oauth-link": "创建 Google OAuth 客户端",
     "google-drive.guide.token-note": "在 OAuth Playground 获取 Drive 访问令牌后粘贴到这里；到期后需要更新。",
     "google-drive.setup.create-oauth-client": "创建 OAuth 客户端",
@@ -25,6 +24,18 @@
     "google-drive.setup.get-a-token-in-oauth-playground": "在 OAuth Playground 获取令牌",
     "google-drive.permission.network.reason": "读取 Google 云端硬盘 文件，经授权后上传和重命名文件",
     "google-drive.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
-    "google-drive.permission.secret.reason": "使用已安全保存的 Google Drive 连接凭据"
+    "google-drive.permission.secret.reason": "使用已安全保存的 Google Drive 连接凭据",
+    "google-drive.import.enter-document-s-https-url": "请输入文档的 HTTPS 链接。",
+    "google-drive.import.error.unsafe-link": "请使用文档的 HTTPS 链接，链接里不要包含账号、密码或自定义端口。",
+    "google-drive.import.error.source-mismatch": "所选来源无法导入这个链接。请核对来源，直接粘贴文档链接。",
+    "google-drive.import.error.read-permission": "这次没能读取文档。请检查应用的读取权限，并确认文档已共享给它。",
+    "google-drive.import.error.not-found": "找不到这份文档，或当前账号无权读取。请核对链接和共享设置。",
+    "google-drive.import.document-tool-not-connected-yet-connect-capabilities-connections": "还没连接这个文档工具。先到「设置 › 外部连接」完成连接，再回来导入。",
+    "google-drive.import.error.app-credentials": "应用连接失败。请在外部连接里核对所选服务和应用凭据，再重新连接。",
+    "google-drive.import.error.too-large": "文档超过了 {limit} MB 的导入上限。请拆分后分别导入。",
+    "google-drive.import.error.network": "没能连上文档服务，请检查网络后重试。",
+    "google-drive.import.error.empty": "没有读到可导入的正文，请检查文档内容和读取权限。",
+    "google-drive.import.error.unsupported": "暂时无法直接导入这类文档。请先导出为 Markdown、纯文本或 HTML 文件，再导入。",
+    "google-drive.import.error.download-disabled": "文档所有者关闭了下载权限，无法导入正文。"
   }
 }

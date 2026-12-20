@@ -146,7 +146,7 @@ function normalizeInstructions(value: string): string {
 }
 
 export function normalizeSampleLabel(value: string | undefined, index: number): string {
-  return (value ?? "").trim() || `样例 ${index + 1}`;
+  return (value ?? "").trim() || `Sample ${index + 1}`;
 }
 
 export function normalizeSampleInput(value: string): string {

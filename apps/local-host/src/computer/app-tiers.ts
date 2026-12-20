@@ -1,4 +1,6 @@
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { releaseApplication } from "../release-profile.js";
+import { readWorkbenchText } from "../ui-error-words.js";
 /**
  * Which apps the Assistant may look at and act in (specs/slimming-and-unified-permissions C-07):
  *
@@ -43,37 +45,37 @@ export function isMolisApp(app: AppIdentity): boolean {
 }
 
 const FORBIDDEN_IDS: Readonly<Record<string, string>> = {
-  "com.apple.systempreferences": "系统设置",
-  "com.apple.SystemSettings": "系统设置",
-  "com.apple.keychainaccess": "钥匙串访问",
-  "com.apple.Passwords": "密码",
-  "com.apple.SecurityAgent": "系统授权对话框",
-  "com.apple.loginwindow": "登录窗口",
-  "com.apple.notificationcenterui": "通知中心",
-  "com.1password.1password": "密码管理器",
-  "com.agilebits.onepassword7": "密码管理器",
-  "com.agilebits.onepassword-osx": "密码管理器",
-  "com.agilebits.onepassword4": "密码管理器",
-  "com.bitwarden.desktop": "密码管理器",
-  "com.8bit.bitwarden": "密码管理器",
-  "com.lastpass.LastPass": "密码管理器",
-  "com.dashlane.dashlanephonefinal": "密码管理器",
-  "org.keepassxc.keepassxc": "密码管理器",
-  "com.keepassium.ios": "密码管理器",
-  "in.sinew.Enpass-Desktop": "密码管理器",
-  "com.callpod.keepermac": "密码管理器",
-  "com.nordpass.macos.nordpass": "密码管理器",
-  "me.proton.pass.electron": "密码管理器",
-  "com.siber.roboform": "密码管理器",
-  "com.markmcguill.strongbox.mac": "密码管理器",
-  "com.alipay.iphoneclient": "支付应用",
-  "com.paypal.PPClient": "支付应用",
-  "com.cmbchina.MPBBank": "银行应用",
-  "com.icbc.iphoneclient": "银行应用",
-  "com.ccb.CCBMobileBank": "银行应用",
-  "com.abchina.ebank": "银行应用",
-  "com.boc.BOCMBCI": "银行应用",
-  "com.unionpay.chsp": "支付应用",
+  "com.apple.systempreferences": "workbench.computer.app-category.system-settings",
+  "com.apple.SystemSettings": "workbench.computer.app-category.system-settings",
+  "com.apple.keychainaccess": "workbench.computer.app-category.keychain",
+  "com.apple.Passwords": "workbench.computer.app-category.passwords",
+  "com.apple.SecurityAgent": "workbench.computer.app-category.security-dialog",
+  "com.apple.loginwindow": "workbench.computer.app-category.login-window",
+  "com.apple.notificationcenterui": "workbench.computer.app-category.notification-center",
+  "com.1password.1password": "workbench.computer.app-category.password-manager",
+  "com.agilebits.onepassword7": "workbench.computer.app-category.password-manager",
+  "com.agilebits.onepassword-osx": "workbench.computer.app-category.password-manager",
+  "com.agilebits.onepassword4": "workbench.computer.app-category.password-manager",
+  "com.bitwarden.desktop": "workbench.computer.app-category.password-manager",
+  "com.8bit.bitwarden": "workbench.computer.app-category.password-manager",
+  "com.lastpass.LastPass": "workbench.computer.app-category.password-manager",
+  "com.dashlane.dashlanephonefinal": "workbench.computer.app-category.password-manager",
+  "org.keepassxc.keepassxc": "workbench.computer.app-category.password-manager",
+  "com.keepassium.ios": "workbench.computer.app-category.password-manager",
+  "in.sinew.Enpass-Desktop": "workbench.computer.app-category.password-manager",
+  "com.callpod.keepermac": "workbench.computer.app-category.password-manager",
+  "com.nordpass.macos.nordpass": "workbench.computer.app-category.password-manager",
+  "me.proton.pass.electron": "workbench.computer.app-category.password-manager",
+  "com.siber.roboform": "workbench.computer.app-category.password-manager",
+  "com.markmcguill.strongbox.mac": "workbench.computer.app-category.password-manager",
+  "com.alipay.iphoneclient": "workbench.computer.app-category.payment-app",
+  "com.paypal.PPClient": "workbench.computer.app-category.payment-app",
+  "com.cmbchina.MPBBank": "workbench.computer.app-category.banking-app",
+  "com.icbc.iphoneclient": "workbench.computer.app-category.banking-app",
+  "com.ccb.CCBMobileBank": "workbench.computer.app-category.banking-app",
+  "com.abchina.ebank": "workbench.computer.app-category.banking-app",
+  "com.boc.BOCMBCI": "workbench.computer.app-category.banking-app",
+  "com.unionpay.chsp": "workbench.computer.app-category.payment-app",
 };
 
 // 词表：守 C-07（决定 90）；命中只会让助理不看不动，从不据此放行；含简体、繁体和日文写法；精确的应用 ID 见 FORBIDDEN_IDS。
@@ -86,13 +88,13 @@ const FORBIDDEN_ID = /bank|alipay|paypal|paypay|wallet|unionpay|securities|passw
 export function tierOf(app: AppIdentity, userForbidden: readonly string[] = []): AppTierVerdict {
   const id = app.bundle_id;
   if (isMolisApp(app)) {
-    return { tier: "forbidden", reason: "Molis Work 自己的窗口：助理不能操作自己的确认卡", built_in: true };
+    return { tier: "forbidden", reason: readWorkbenchText("workbench.computer.tier.self"), built_in: true };
   }
   const named = FORBIDDEN_IDS[id];
-  if (named) return { tier: "forbidden", reason: `${named}：助理连看都不看`, built_in: true };
+  if (named) return { tier: "forbidden", reason: readWorkbenchText("workbench.computer.tier.forbidden-named", undefined, textArgs({ category: readWorkbenchText(named) })), built_in: true };
   if (FORBIDDEN_ID.test(id) || FORBIDDEN_NAME.test(app.name)) {
-    return { tier: "forbidden", reason: "密码、支付或银行类应用：助理连看都不看", built_in: true };
+    return { tier: "forbidden", reason: readWorkbenchText("workbench.computer.tier.forbidden-sensitive"), built_in: true };
   }
-  if (userForbidden.includes(id)) return { tier: "forbidden", reason: "用户禁止助理查看或操作这个应用", built_in: false };
-  return { tier: "ask", reason: "每一步先问用户", built_in: true };
+  if (userForbidden.includes(id)) return { tier: "forbidden", reason: readWorkbenchText("workbench.computer.tier.forbidden-user"), built_in: false };
+  return { tier: "ask", reason: readWorkbenchText("workbench.computer.tier.ask"), built_in: true };
 }

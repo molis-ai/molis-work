@@ -1,7 +1,15 @@
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { randomUUID } from "node:crypto";
-import { attachStartedRound, createConversationBoards, createRoundState, createSessionMessages, watchReplyIds, watchRoundLifecycle } from "@molis-ai/molis-work-service-agent-host/testing";
+import {
+  attachStartedRound,
+  createConversationBoards,
+  createRoundState,
+  createSessionMessages,
+  watchReplyIds,
+  watchRoundLifecycle,
+} from "@molis-ai/molis-work-service-agent-host/testing";
+import { languageServersFrom } from "@molis-ai/molis-work-service-code-intelligence/testing";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,7 +17,7 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, languageServersFrom } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";

@@ -14,6 +14,8 @@ import { decideProjectReview, readProjectReview, type ProtectedReviewEntry, type
 import { hasProtectedWebAction } from "./plugin-consent-settings-entry.js";
 import { projectReviewPerson } from "./project-review-entry.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "./ui-error-words.js";
 import { withProjectAcceptance } from "./acceptance-library.js";
 
 export const ACCEPTANCE_DECIDE_ACTION = {
@@ -125,11 +127,15 @@ export function buildAcceptanceReviewOffer(
   }
 
   const open = view.requirements.filter(item => item.stands_on !== null && item.person === "pending" && item.recheck !== "returned");
-  const summary = `交付 ${view.version}（待认可 ${open.length}/${view.counts.needs_person}）`;
+  const summary = readWorkbenchText("workbench.acceptance.review.summary", undefined, textArgs({
+    version: String(view.version),
+    open: String(open.length),
+    total: String(view.counts.needs_person),
+  }));
   const choices: TrustedReviewOffer["request"]["choices"][number][] = [
     {
       id: "accept_all",
-      label: { literal: "认可全部待确认项" },
+      label: { key: "workbench.acceptance.review.accept-all" },
       accepts: open.map(item => item.id),
       returns: [],
       availability: open.length > 0
@@ -138,7 +144,7 @@ export function buildAcceptanceReviewOffer(
     },
     ...open.map(item => ({
       id: `accept:${item.id}`,
-      label: { literal: `认可「${item.part ?? item.statement}」` },
+      label: { key: "workbench.acceptance.review.accept-item", args: textArgs({ item: item.part ?? item.statement }) },
       accepts: [item.id],
       returns: [] as readonly string[],
       availability: { available: true as const },
@@ -195,15 +201,16 @@ function buildDraftAcceptanceOffer(
     if (current.version !== selected.version) throw acceptanceErrors.selection_changed("Requirement version changed", { key: "workbench.acceptance.error.requirement-changed" }, { requirement_id: selected.id });
   }
   const command: AcceptanceDecideRequest = { subject: view.subject, version, accepts, returns };
-  const label = returns.length ? (accepts.length ? "提交认可与退回" : "退回所选要求") : "认可所选要求";
+  const labelKey = returns.length ? (accepts.length ? "workbench.acceptance.review.apply-both" : "workbench.acceptance.review.apply-return") : "workbench.acceptance.review.apply-accept";
+  const label = readWorkbenchText(labelKey);
   return {
     target,
     round_id: digest([target.version, command, expiresAt]).slice(0, 32),
     request: {
-      summary: `交付 ${view.version} · ${label}`,
+      summary: readWorkbenchText("workbench.acceptance.review.draft-summary", undefined, textArgs({ version: String(view.version), action: label })),
       requirements,
       approver: { kind: "person" },
-      choices: [{ id: "apply", label: { literal: label }, availability: { available: true }, accepts: accepts.map(item => item.id), returns: returns.map(item => item.id) }],
+      choices: [{ id: "apply", label: { key: labelKey }, availability: { available: true }, accepts: accepts.map(item => item.id), returns: returns.map(item => item.id) }],
       expires_at: expiresAt,
     },
     commands: { apply: command },

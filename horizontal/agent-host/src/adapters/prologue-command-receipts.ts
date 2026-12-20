@@ -1,7 +1,7 @@
 import { WORKSPACE_COMMAND_RECEIPT_KIND, type ExactRef, type Runtime } from "@prologue/sdk";
 import type { AgentCommandOutput, AgentWriteCheckNote } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { readResource, sameRef, type CommandEvent } from "./prologue-node-kit.js";
-import type { RunDeps } from "./prologue-run.js";
+import type { RunDeps } from "./prologue-run-deps.js";
 import { readSdkRunEvents } from "./prologue-run-events.js";
 
 export interface CommandReceiptMatch { event: CommandEvent; root: ExactRef<"authorized-root">; check?: AgentWriteCheckNote }

@@ -481,6 +481,138 @@ test("Pages 保存失败时不发布、不关闭、不切走草稿", async () =>
   }
 });
 
+test("P1-59: 只读团队文档收到外部刷新后保持锁定与只读状态文案，不回落成假已保存", async () => {
+  let version = 1;
+  let editorBody = "v1 body";
+  let lastEditable: (() => boolean) | undefined;
+  let lock!: (locked: boolean) => void;
+  let refresh!: (event: { target?: { topics?: string[]; subjects?: Array<{ kind: string; id: string }> } }) => Promise<void>;
+  const documents = new Map([
+    ["RO", { id: "RO", title: "Shared", body: "v1 body", goal_id: "", fixed_ordinal: 0, starred: false, version: 1, updated_at: "2026-12-19T00:00:00.000Z" }],
+  ]);
+  const workbench = element();
+  const titleInput = element();
+  const goal = element();
+  const statusEl = element();
+  const parts = new Map<string, FakeNode>([
+    ["[data-pages=directory]", element()],
+    ["[data-pages-rows]", element()],
+    ["[data-pages-empty]", element()],
+    ["[data-pages-search-empty]", element()],
+    ["[data-pages-search]", element()],
+    ["[data-pages-stage-workspace]", element()],
+    ["[data-pages-editor-title]", element()],
+    ["[data-pages-editor-status]", statusEl],
+    ["[data-pages-title]", titleInput],
+    ["[data-pages-goal]", goal],
+    ["[data-pages-star-editor]", element()],
+    ["[data-pages-editor]", element()],
+    ["[data-pages-note]", element()],
+    ["[data-pages-confirm]", element()],
+    ["[data-pages-name]", element()],
+    ["[data-pages-template-dialog]", element()],
+    ["[data-pages-more-menu]", element()],
+    ["[data-pages-more]", element()],
+    ["[data-pages-create-menu]", element()],
+    ["[data-pages-create-more]", element()],
+    ["[data-pages-move-menu]", element()],
+  ]);
+  workbench.querySelector = ((selector: string) => {
+    const found = parts.get(selector);
+    if (found) return found;
+    const created = element();
+    parts.set(selector, created);
+    return created;
+  }) as unknown as FakeNode["querySelector"];
+  workbench.querySelectorAll = (() => []) as FakeNode["querySelectorAll"];
+  const previousFetch = globalThis.fetch;
+  const previousDocument = globalThis.document;
+  const previousWindow = globalThis.window;
+  Object.assign(globalThis, {
+    document: {
+      querySelector: (selector: string) => selector === "[data-pages=workbench]" ? workbench : null,
+      createElement: () => element(),
+      addEventListener() {},
+      activeElement: null,
+      body: { dataset: { routePrefix: "" } },
+    },
+    window: {
+      addEventListener: EventTarget.prototype.addEventListener.bind(new EventTarget()),
+      editor: {
+        bindComments: () => async () => {},
+        mountPagesLanding: () => ({ report() {} }),
+        emptyDoc: () => "empty",
+        canShow: () => true,
+        mount: (_host: unknown, options: { doc: string }) => {
+          editorBody = options.doc;
+          return {
+            id: "editor",
+            view: {
+              setProps(props: { editable?: () => boolean }) {
+                if (props.editable) lastEditable = props.editable;
+              },
+            },
+          };
+        },
+        absorb(_editor: unknown, _prior: unknown, next: string) { editorBody = next; },
+        endPagesTransients() {},
+        setDoc: (_editor: unknown, doc: string) => { editorBody = doc; },
+        getDoc: () => editorBody,
+        editedBlocks: () => [],
+        connectPageEditor(_view: unknown, _host: unknown, _id: string, setReadOnly: typeof lock) {
+          lock = setReadOnly;
+          lock(true);
+          return () => {};
+        },
+        confirmedForSave: async () => true,
+      },
+    },
+  });
+  globalThis.fetch = (async (url: string) => {
+    const parsed = new URL(url, "http://pages.test");
+    if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages") {
+      return json({ items: [...documents.values()], next_cursor: null });
+    }
+    if (parsed.pathname.endsWith("/pages/folders")) return json({ items: [], next_cursor: null });
+    if (parsed.pathname === "/api/board") return json({ goals: [] });
+    return json({ document: documents.get("RO") });
+  }) as typeof fetch;
+  const restoreText = installPageClientText("zh", chinesePagePacks("pages"));
+  try {
+    const host = pagesHost(fakeLifetime(), {
+      root: workbench,
+      mountPluginClient: undefined,
+      realtime: {},
+      onRefresh(fn: typeof refresh) { refresh = fn; return () => {}; },
+    });
+    mountPagesClient(host);
+    await flush();
+    await workbench.listeners.click(click("button[data-page-id]", { pageId: "RO" }));
+    await flush();
+    assert.equal(lastEditable?.(), false);
+    assert.equal(titleInput.disabled, true);
+    assert.equal(goal.disabled, true);
+    assert.equal(statusEl.textContent, "只读");
+    assert.equal(statusEl.dataset.mwState, undefined);
+
+    version = 2;
+    documents.set("RO", { ...documents.get("RO")!, version, body: "v2 remote body", title: "Shared v2" });
+    await refresh({ target: { topics: ["self"], subjects: [{ kind: "pages_document", id: "RO" }] } });
+    await flush();
+    assert.equal(editorBody, "v2 remote body");
+    assert.equal(titleInput.value, "Shared v2");
+    assert.equal(lastEditable?.(), false, "remember() keeps ProseMirror read-only");
+    assert.equal(titleInput.disabled, true, "remember() keeps title input disabled");
+    assert.equal(goal.disabled, true, "remember() keeps goal select disabled");
+    assert.equal(statusEl.textContent, "只读", "remember() preserves read-only status instead of fake Saved");
+    assert.equal(statusEl.dataset.mwState, undefined);
+  } finally {
+    restoreText();
+    globalThis.fetch = previousFetch;
+    Object.assign(globalThis, { document: previousDocument, window: previousWindow });
+  }
+});
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
+import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host/testing";
 import { roundSkillPicks } from "../apps/local-host/dist/assistant/assistant-work-reads.js";
 import { presentActivity } from "../apps/local-host/dist/assistant/assistant-present.js";
 

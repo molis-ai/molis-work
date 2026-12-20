@@ -6,7 +6,7 @@ import type { InboxBriefs, InboxContentPorts } from "./content-actions.js";
 import { inboxOrigin, inboxStatusLabel } from "./projection.js";
 import { FEED_PLUGIN_ID, GOALS_PLUGIN_ID, INBOX_PLUGIN_ID } from "./identity.js";
 
-export const inboxWorkEventsAction = defineWorkEventsAction("inbox.events", ["inbox_entry"], "Inbox 事件", ["inbox:read", "feed:read"], ["attention-created"]);
+export const inboxWorkEventsAction = defineWorkEventsAction("inbox.events", ["inbox_entry"], "Inbox events", ["inbox:read", "feed:read"], ["attention-created"]);
 export function createInboxHomeEventsHandler(ports: InboxContentPorts, briefsOf: (caller: ActionCallContext, entries: readonly ReturnType<InboxContentPorts["entries"]>[number][]) => Promise<InboxBriefs>) {
   return bindActionHandler(inboxWorkEventsAction, async (window, caller) => {
     assertWorkEventWindow(window);
@@ -32,7 +32,13 @@ export function createInboxHomeEventsHandler(ports: InboxContentPorts, briefsOf:
       const item = feed ? items.get(entry.subject_id) : undefined, source = sourceFault ? sources.get(entry.subject_id) : undefined;
       const title = source ? uiText.text("inbox.ui.source-source-needs-attention", { source: source.name })
         : related?.title || item?.title || uiText.text("inbox.work-event.untitled");
-      const sourceLabel = feed ? item?.source_label || "Feed" : sourceFault ? source?.name || uiText.text("inbox.work-event.source") : goal ? "Goals" : related?.open?.surface || "Molis Work";
+      const sourceLabel = feed
+        ? item?.source_label || uiText.text("inbox.work-event.source")
+        : sourceFault
+          ? source?.name || uiText.text("inbox.work-event.source")
+          : goal
+            ? uiText.text("inbox.work-event.source")
+            : related?.open?.surface || "Molis Work";
       const target = source ? { kind: "group" as const, surface: FEED_PLUGIN_ID, id: source.source_id, title: source.name, label: uiText.text("inbox.work-event.view-source") }
         : related?.open ? { kind: "item" as const, surface: related.open.surface, id: related.open.id, title: related.title, label: uiText.text("inbox.work-event.open-item") }
         : { kind: "item" as const, surface: INBOX_PLUGIN_ID, id: key, title, label: uiText.text("inbox.work-event.view-item") };

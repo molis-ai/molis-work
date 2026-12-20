@@ -136,7 +136,8 @@ test("AC-26, QA-002: after a refused follow-up, the retry's card takes focus and
 });
 
 test("AC-26, QA-002: an answer sent back field by field takes back the reason an earlier answer failed with, and marks the fields on the card", async () => {
-  const conflict = Object.assign(new Error("这份问卷刚被改过，请刷新后再试"), { code: "form.version_conflict" });
+  const conflictText = pageText("zh", "form")("form.error.conflict");
+  const conflict = Object.assign(new Error(conflictText), { code: "form.conflict" });
   const errors = { q0: "请选一项", q1: "题数要在 1 到 20 之间" };
   const fields = Object.assign(new Error("有两个问题没答好"), { code: "form.invalid", details: { errors } });
   const p = page([NEEDS_INPUT, () => Promise.reject(conflict), () => Promise.reject(fields)]);
@@ -147,7 +148,7 @@ test("AC-26, QA-002: an answer sent back field by field takes back the reason an
 
   card.submit();
   await settle();
-  assert.deepEqual(p.line, { text: conflict.message, error: true }, "an answer refused for no field's sake says why on the note line");
+  assert.deepEqual(p.line, { text: conflictText, error: true }, "an answer refused for no field's sake says why on the note line");
   assert.deepEqual(card.shown, [], "and marks no field");
 
   card.submit();
@@ -195,4 +196,17 @@ test("a refused binding leaves the answers visible and waits for an explicit new
     assert.equal(original.destroyed, true);
     assert.deepEqual(p.done, [FORM]);
   }
+});
+
+test("P1-91 a truncated needs_input reply shows the truncation note without hiding unreadable-card errors", async () => {
+  const truncatedNote = pageText("en", "form")("common.model.answer-truncated");
+  const p = page([async () => ({ status: "needs_input", truncated: true, interaction: { interaction_id: "draft-2", view: CARD } })], "en");
+  await p.draft.start();
+  assert.equal(p.ask.hidden, false);
+  assert.deepEqual(p.line, { text: truncatedNote, error: false });
+
+  const broken = page([async () => ({ status: "needs_input", truncated: true, interaction: { interaction_id: "draft-2" } })], "en");
+  await broken.draft.start();
+  assert.equal(broken.ask.hidden, true);
+  assert.deepEqual(broken.line, { text: pageText("en", "form")("form.ai.cannot-draw"), error: true });
 });

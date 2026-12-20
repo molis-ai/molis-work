@@ -74,7 +74,7 @@ function folderSkill(skill: CharacterImportSkill, suggested: SkillAppliesTo): He
   const files = new Map(skill.files.map((file): [string, Uint8Array] => [file.path, bytesOf(file)]));
   try {
     const read = skillFromFolder(files, { applies_to: suggested });
-    if (skill.compatibility === 'native-only') read.declaration.native_only_reason = skill.reason ?? '包含外部 AI 工具专用脚本或依赖。';
+    if (skill.compatibility === 'native-only') read.declaration.native_only_reason = skill.reason ?? readWorkbenchText("workbench.skill-import.native-only-default");
     return { read, files };
   }
   catch (error) {
@@ -121,7 +121,7 @@ export class SkillImportService {
     }
     const preview_id = randomUUID();
     if (this.held.size >= MAX_PREVIEWS) this.held.delete(this.held.keys().next().value!);
-    this.held.set(preview_id, { who, plugin_id, name: source.kind === "runtime" ? `从 ${sourceName} 导入的技能` : sourceName, skills });
+    this.held.set(preview_id, { who, plugin_id, name: source.kind === "runtime" ? readWorkbenchText("workbench.skill-import.imported-name", locale, [{ name: "source", kind: "text", text: sourceName }]) : sourceName, skills });
     const installed_skills = (installed?.manifest.methods ?? []).map(method => ({ skill_id: method.skill_id, name: method.name }));
     return { preview_id, package: { plugin_id, installed: installed !== undefined && installed !== null }, applies_to, candidates, installed_skills, scenes: skillSceneChoicesOf(active) };
   }

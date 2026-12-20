@@ -3,7 +3,7 @@ import type { KitToolOrigin } from "@molis-ai/molis-work-contracts/platform/kit-
 import type { AgentActivityKind } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "./gateway-prompts.js";
 import { STEP_PROGRESS_TOOL, STEP_TOOLS } from "./execution-plan.js";
-import { FIND_SYMBOL_TOOL, SYMBOL_TOOL_PREFIX } from "./code-intelligence/symbol-tools.js";
+import { FIND_SYMBOL_TOOL, SYMBOL_TOOL_PREFIX } from "./adapters/prologue-symbol-tools.js";
 
 // Every tool an Agent round can be given, in one place (specs/capability-pack/contract-design.md §5): the names roles' `host_tools`
 // use, where each comes from, and the runtime's own name for it. Groups already named elsewhere (the capability gateway, the step

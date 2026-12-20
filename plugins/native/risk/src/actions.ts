@@ -1,7 +1,7 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { arraySchema as array, bindDirectoryListHandler, createActionDefinition, pageCaller, nullableSchema, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, ACTION_SUBJECT_SCHEMA, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema,
+import { arraySchema as array, bindDirectoryListHandler, createActionDefinition, isActionError, pageCaller, nullableSchema, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { ACTION_SUBJECT_SCHEMA, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema,
   type ActionReference, type ActionSubject, type ActionSubjectContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
@@ -94,7 +94,7 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
   const checkSubject = async (linked: ActionSubject, caller: ActionCallContext): Promise<void> => {
     try { await ports.readSubject(linked, caller); }
     catch (error) {
-      if (error instanceof ActionError && (error.code === "actions.forbidden" || error.code === "actions.dependency_missing"
+      if (isActionError(error) && (error.code === "actions.forbidden" || error.code === "actions.dependency_missing"
         || error.code === "actions.missing" || error.code.endsWith(".not_found")))
         throw riskErrors.invalid("Linked subject is missing or unreadable", { key: "risk.error.link-unreadable" }, { subject: linked });
       throw error;

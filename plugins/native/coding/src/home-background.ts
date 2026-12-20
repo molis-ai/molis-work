@@ -67,7 +67,7 @@ function codingBackgroundTasksOf(sessions: readonly CodingBackgroundSession[], s
     return { subject, title, state: mine && shown !== "running" ? "answer" : CODING_RING[shown] ?? "round-ended", updated_at: session.updated_at,
       waiting: !beforeRestart && (WAITING.has(session.state) || mine > 0),
       step: { text: beforeRestart ? uiText.text("coding.home-background.this-did-not-finish-before-the-service") : codingStanding(session.state) ?? ended }, details: holders,
-      executor: { kind: "plugin", label: "Coding" }, serves: [subject], scope: "project",
+      executor: { kind: "plugin", label: uiText.text("coding.directory.name") }, serves: [subject], scope: "project",
       // Stopping one is the same reviewed stop the session's own panel offers, as Coding's own action.
       commands: (session.commands ?? []).map(command => ({ role: "stop", action: { capability_id: "coding.background.stop" },
         input: { session_id: session.session_id, task_id: command.task_id }, summary: command.summary })),
@@ -96,7 +96,7 @@ export function codingBackgroundTasksHandler(context: PluginStartContext, sessio
     const reviews = actions
       ? await pendingReviewsBySession(waiting, batch => actions.invoke(agentHostCapabilities.listPendingReviewIds, [batch]))
       : new Map<string, string[]>();
-    return { source: { surface: CODING_PLUGIN_ID, title: "Coding", icon: "code" },
+    return { source: { surface: CODING_PLUGIN_ID, title: uiText.text("coding.directory.name"), icon: "code" },
       tasks: codingBackgroundTasksOf(rows, startedAt, reviews) };
   });
 }

@@ -16,7 +16,7 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { projectActionLocaleReaders } from "./web-capabilities.js";
 import { resolveActionLibraryWords } from "./action-words.js";
-import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
 
 /** Live display projection of one work item; titles of source-backed items are read fresh from their owners (MLN-11, MLN-12). */
 export interface MainlineItemDisplay {
@@ -322,7 +322,7 @@ export async function handleMainlineViewHttp(
   const isContents = url.pathname === "/api/mainline/items/contents/view";
   if (!isItems && !isContents) return false;
   if (request.method !== "POST") {
-    sendLocalWebJson(response, 405, { error: "Method not allowed" });
+    sendMethodNotAllowed(response, ["POST"]);
     return true;
   }
   if (pluginPageRequest(request)) {

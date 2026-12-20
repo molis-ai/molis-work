@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, readdir, rm, stat, symlink, writeFile } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createPrologueImageIntake, takeImagesIn } from "@molis-ai/molis-work-service-agent-host";
+import { createPrologueImageIntake, takeImagesIn } from "@molis-ai/molis-work-service-agent-host/testing";
 
 const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=", "base64");
 /** The most one resource may hold in these runtimes: far above the one-pixel picture. */

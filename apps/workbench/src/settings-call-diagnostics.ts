@@ -1,4 +1,4 @@
-import { renderSettingRow, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, renderSettingRow, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderAgentDiagnostics, renderPromptRegistryDiagnostics } from "./settings-agent-diagnostics.js";
 import { renderCallRow, type CallRowView } from "./call-row.js";
 import type { SettingsRenderPrimitives } from "./settings-renderer.js";
@@ -47,7 +47,7 @@ function renderPeriodicTasks(tasks: readonly WebPeriodicTask[] | undefined, p: D
   const every = (ms: number) => ms === 3_600_000 ? uiText.text("workbench.settings-call-diagnostics.hourly") : ms % 3_600_000 === 0 ? uiText.text("workbench.settings-call-diagnostics.every-count-count", { count: ms / 3_600_000 })
     : ms === 60_000 ? uiText.text("workbench.settings-call-diagnostics.every-minute") : ms % 60_000 === 0 ? uiText.text("workbench.settings-call-diagnostics.every-count-count-2", { count: ms / 60_000 }) : uiText.text("workbench.settings-call-diagnostics.every-count-count-3", { count: Math.round(ms / 1000) });
   const rows = tasks.map(task => {
-    const last = task.running ? uiText.text("workbench.settings-call-diagnostics.running-now") : task.last_finished_at ? uiText.text("workbench.settings-call-diagnostics.last-time", { time: new Date(task.last_finished_at).toTimeString().slice(0, 5) }) : uiText.text("workbench.settings-call-diagnostics.not-run-yet");
+    const last = task.running ? uiText.text("workbench.settings-call-diagnostics.running-now") : task.last_finished_at ? uiText.text("workbench.settings-call-diagnostics.last-time", { time: format.date(new Date(task.last_finished_at).toISOString(), "time") }) : uiText.text("workbench.settings-call-diagnostics.not-run-yet");
     const state = task.last_error ? { tone: "danger", label: uiText.text("workbench.settings-call-diagnostics.last-run-failed") } : task.runs ? { tone: "success", label: uiText.text("workbench.settings-call-diagnostics.ok") } : { tone: "neutral", label: uiText.text("workbench.settings-call-diagnostics.waiting") };
     return renderSettingRow({ name: task.title, hint: [every(task.interval_ms), last, task.last_error].filter(Boolean).join(" · "),
       control: `<span class="settings-state settings-state--${state.tone}">${escapeHtml(state.label)}</span>` });

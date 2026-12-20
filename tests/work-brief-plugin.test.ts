@@ -21,7 +21,7 @@ import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { pageTextScript } from "./fixtures/page-text.js";
 import { settingsModule } from "./fixtures/workbench-browser-module.js";
-import { molisWorkHostProjectReference, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, pluginPagesFor, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host";
 import { openSqliteConnection, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE, overviewReadAction, type OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -268,6 +268,109 @@ test("AC-M1-02 a partition's brief restores its content and retains concurrent e
   assert.equal(count("SELECT COUNT(*) AS n FROM brief_versions WHERE brief_id=?", briefId), 0);
   assert.equal(count("SELECT COUNT(*) AS n FROM briefs"), 0);
   assert.equal(overview(), undefined, "a synced removal takes the overview row with it");
+});
+
+test("Decision 105: Work Brief keeps unknown extra fields on envelope, brief, children, rows and body_json across round-trip, conflicts and deletion", { timeout: 90_000 }, async t => {
+  const { owner, source, target } = await syncOwnerPair(t, ["risk", "work-brief"].map(builtinPluginUuid));
+  const projectId = source.project().project_id;
+  const caller = { ...person([...RISK_WRITE, ...WORK_BRIEF_WRITE], projectId), actor_id: owner };
+  const call = <T>(device: typeof source, definition: Parameters<typeof ref>[0], input: unknown) => device.actions().invoke(caller, ref(definition), input) as Promise<T>;
+  const a = await source.bind(WORK_BRIEF_PLUGIN_ID, "briefs"), b = await target.bind(WORK_BRIEF_PLUGIN_ID, "briefs");
+  const saved = await call<BriefSaved>(source, workBriefActions.save, { request_id: once(), draft: {
+    claims: [{ text: "Forward brief claim", supplied_by: "owner" }],
+    next: [{ text: "Follow up", why: "Check", act: { kind: "assistant" } }],
+  } });
+  const briefId = saved.brief.brief_id;
+  await call(source, workBriefActions.setNext, { brief_id: briefId, option_id: saved.version!.next[0]!.option_id, state: "later" });
+
+  const initial = a.withReplica(replica => replica.next());
+  assert.ok(initial);
+  type RuntimeEnvelope<T> = { sync_runtime: 1; spaceId: string; projectId: string; value: T };
+  type BriefWire = {
+    spaceId: string;
+    brief: Record<string, unknown>;
+    children: {
+      brief_versions: Record<string, unknown>[];
+      brief_edits: Record<string, unknown>[];
+      brief_proposals: Record<string, unknown>[];
+      brief_next_marks: Record<string, unknown>[];
+    } & Record<string, unknown>;
+  } & Record<string, unknown>;
+  const unwrap = (value: unknown) => JSON.parse(JSON.stringify(value)) as RuntimeEnvelope<BriefWire>;
+  const outer = unwrap(initial.value);
+  const base = outer.value;
+  const rawBrief = JSON.stringify(base.brief).slice(1);
+  const enriched = JSON.parse(JSON.stringify({
+    ...base,
+    envelope_tag: "wb-v2",
+    brief: "@",
+    children: {
+      ...base.children,
+      future_table: [{ id: "ft-1", note: "future" }],
+      brief_versions: base.children.brief_versions.map(row => {
+        const body = JSON.parse(String(row.body_json)) as Record<string, unknown>;
+        body.future_body_tag = "kept-body";
+        (body.claims as Record<string, unknown>[])[0]!.future_claim_tag = "kept-claim";
+        return { ...row, body_json: JSON.stringify(body), version_meta: "kept-version" };
+      }),
+      brief_next_marks: base.children.brief_next_marks.map(row => ({ ...row, mark_meta: "kept-mark" })),
+    },
+  }).replace('"brief":"@"', `"brief":{"future_brief_flag":true,"__proto__":{"polluted":true},${rawBrief}`)) as BriefWire;
+
+  const firstEvent = { ...initial, value: { ...outer, value: enriched }, revision: 1 };
+  a.withReplica(replica => replica.acknowledge(initial.key, initial.operationId, 1));
+  await b.prepare(firstEvent);
+  b.withReplica(replica => replica.receive(firstEvent));
+  assert.deepEqual(b.withReplica(replica => replica.conflicts()), []);
+  assert.equal(({} as Record<string, unknown>).polluted, undefined, "__proto__ stays data, never a prototype");
+
+  await call(target, workBriefActions.edit, { brief_id: briefId, claim_id: saved.version!.claims[0]!.claim_id, text: "Target edit" });
+  const up = b.withReplica(replica => replica.next());
+  assert.ok(up);
+  const upOuter = unwrap(up.value);
+  const sent = upOuter.value;
+  assert.equal(sent.envelope_tag, "wb-v2");
+  assert.equal(sent.brief.future_brief_flag, true);
+  assert.equal(Object.getOwnPropertyDescriptor(sent.brief, "__proto__"), undefined, "ExtensionHost marshal decode does not retain __proto__ as an own property");
+  assert.deepEqual(sent.children.future_table, [{ id: "ft-1", note: "future" }]);
+  const originalEditionId = base.children.brief_versions[0]!.edition_id;
+  const sentVersion = sent.children.brief_versions.find(row => row.edition_id === originalEditionId);
+  assert.ok(sentVersion);
+  assert.equal(sentVersion.version_meta, "kept-version");
+  const sentBody = JSON.parse(String(sentVersion.body_json)) as { future_body_tag: string; claims: Array<{ future_claim_tag: string; text: string }> };
+  assert.equal(sentBody.future_body_tag, "kept-body");
+  assert.equal(sentBody.claims[0]!.future_claim_tag, "kept-claim");
+  assert.equal(sent.children.brief_next_marks[0]!.mark_meta, "kept-mark");
+
+  // Acknowledge target's outbound edit before testing remote deletion on target.
+  b.withReplica(replica => replica.acknowledge(up.key, up.operationId, 2));
+
+  // Held conflict keeps unknown fields via readReceived and restores them when remote wins.
+  await call(source, workBriefActions.edit, { brief_id: briefId, claim_id: saved.version!.claims[0]!.claim_id, text: "Source conflict" });
+  const conflictVal = structuredClone(sent);
+  conflictVal.brief.future_brief_flag = "resolved-v2";
+  const conflictEvent = { ...up, operationId: "wb-conflict-extra", revision: 3, value: { ...upOuter, value: conflictVal } };
+  await a.prepare(conflictEvent);
+  a.withReplica(replica => replica.receive(conflictEvent));
+  const conflict = a.withReplica(replica => replica.inspectConflict!(initial.key));
+  assert.ok(conflict);
+  a.withReplica(replica => replica.resolve(initial.key, "remote", conflict.revision, conflict.state));
+  await call(source, workBriefActions.setNext, { brief_id: briefId, option_id: saved.version!.next[0]!.option_id, state: "handed" });
+  const after = unwrap(a.withReplica(replica => replica.next())!.value).value;
+  assert.equal(after.brief.future_brief_flag, "resolved-v2");
+  assert.equal(after.envelope_tag, "wb-v2");
+  assert.deepEqual(after.children.future_table, [{ id: "ft-1", note: "future" }]);
+
+  // Remote deletion clears kept extras cleanly.
+  const extrasTable = `${pluginSyncNamespace(createWorkBriefPlugin().manifest, "briefs")}_replica_extras`;
+  const db = openSqliteConnection(pluginLibraryFile(partitionRoot(target.home, projectId), WORK_BRIEF_PLUGIN_ID));
+  try {
+    assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM ${extrasTable}`).get() as { n: number }).n, 1);
+    const delEvent = { ...initial, operationId: "wb-delete-extra", revision: 4, value: null };
+    await b.prepare(delEvent);
+    b.withReplica(replica => replica.receive(delEvent));
+    assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM ${extrasTable}`).get() as { n: number }).n, 0);
+  } finally { db.close(); }
 });
 
 test("WBR-10 WBR-12 a refresh reads the sources without a model, saves a version only when something changed and reports only the change", { timeout: 90_000 }, async t => {

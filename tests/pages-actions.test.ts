@@ -282,6 +282,61 @@ test("rewriting a body from Markdown keeps the title the person gave; only a new
   });
 });
 
+test("P1-57: create/update({ markdown }) preserves HTTPS images, #anchor and /path links, and aligns the 1M-char limit with body_from_markdown", async () => {
+  await fixture(async ({ client, caller }) => {
+    const typed = typedActionClient(client);
+    const agent: ActionCallContext = { ...caller, audience: "agent" };
+    const markdown = [
+      "![arch](https://example.com/arch.png)",
+      "",
+      "See [jump](#sec) and [proj](/projects/p1) and [bad](javascript:alert(1)).",
+      "",
+      "| Col | Img |",
+      "| --- | --- |",
+      "| cell | ![thumb](https://example.com/thumb.png) |",
+    ].join("\n");
+    const { document } = await typed.invoke(agent, actions.create, { title: "Rich MD", markdown });
+    const blocks = document.body.content as Array<{ type: string; attrs?: Record<string, unknown> }>;
+    const image = blocks.find(block => block.type === "image");
+    assert.ok(image, "HTTPS image becomes a native image block");
+    assert.equal(image.attrs?.src, "https://example.com/arch.png");
+    assert.equal(image.attrs?.alt, "arch");
+    const serialized = JSON.stringify(document.body);
+    assert.match(serialized, /"href":"#sec"/u);
+    assert.match(serialized, /"href":"\/projects\/p1"/u);
+    assert.doesNotMatch(serialized, /（#sec）|（\/projects\/p1）|javascript:/u);
+    assert.match(serialized, /thumb\.png/u, "image inside a table cell is preserved as a safe link");
+
+    const updated = await typed.invoke(agent, actions.update, {
+      id: document.id,
+      read_version: document.version,
+      markdown: "![updated](https://example.com/v2.webp)\n\nRead [more](#top).",
+    });
+    const updatedBlocks = updated.document.body.content as Array<{ type: string; attrs?: Record<string, unknown> }>;
+    assert.equal(updatedBlocks[0]?.type, "image");
+    assert.equal(updatedBlocks[0]?.attrs?.src, "https://example.com/v2.webp");
+    assert.match(JSON.stringify(updated.document.body), /"href":"#top"/u);
+
+    // 350,000 CJK chars is 1,050,000 UTF-8 bytes (> 1 MB) but only 350,000 Unicode chars (<= 1,000,000).
+    const cjk = "汉".repeat(350_000);
+    const converted = await typed.invoke(caller, actions.bodyFromMarkdown, { markdown: cjk });
+    assert.equal(converted.body.type, "doc");
+    const largeDoc = await typed.invoke(agent, actions.create, { title: "Large CJK", markdown: cjk });
+    assert.equal(largeDoc.document.body.type, "doc");
+    const largeUpdated = await typed.invoke(agent, actions.update, {
+      id: largeDoc.document.id,
+      read_version: largeDoc.document.version,
+      markdown: cjk,
+    });
+    assert.equal(largeUpdated.document.body.type, "doc");
+
+    await assert.rejects(
+      typed.invoke(agent, actions.create, { title: "Too long", markdown: "a".repeat(1_000_001) }),
+      { code: "pages.body_too_large", text_key: "pages.error.markdown-too-large", text_args: { limit: 1_000_000 } },
+    );
+  });
+});
+
 test("Roadmap item 75 (保存合并): a body sent without block ids (Markdown, the assistant) meets the stored blocks in order, so a rewrite on an older read keeps the blocks another writer added or changed; a nested block holds no id", async () => {
   await fixture(async ({ bound }) => {
     type Block = { type: string; attrs?: { id?: string | null; copy_of?: string | null }; content?: Block[]; text?: string };

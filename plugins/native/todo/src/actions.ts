@@ -158,6 +158,7 @@ function prepareTodoFragmentOffers(input: FragmentOffersInput): FragmentActionOf
   const offerTitle = readText("todo.intake.todo.verb", {}, "记成待办");
   const selectedContent = readText("todo.offer.selected-content", {}, "选中的内容");
   const reason = readText("todo.offer.from-selection-reason", {}, "从选中的内容记成待办");
+  // R8 one-line offer preview snippet only; full `title`/`notes`/`excerpt` pass untouched in `input`.
   const snippet = previewSnippet(title, 80);
   const summary = object.title
     ? readText("todo.offer.summary-from-object", { title: snippet, source: object.title }, `记一条待办：「${snippet}」（记下它出自「${object.title}」）`)

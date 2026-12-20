@@ -48,7 +48,7 @@ export function shelfCatalogOwner(context:ShelfSyncOptions,assertIdle?: (catalog
           const relative=stageShelfPortableFiles(context.storage.files!,incoming,context.authorize),{artifact_source:source,...record}=incoming.record;
           const localSource=old?.artifact_source;
           const sensitive=isCredentialPath(record.name)
-            ||record.children.some(child=>isCredentialPath(child.relative))
+            ||record.children.some(child=>isCredentialPath(child.relative)||isCredentialPath(`${record.name}/${child.relative}`))
             ||incoming.files.some(file=>isCredentialPath(file.relative));
           const item:StoredItem={...record,...(sensitive?{sensitive:true,preview_text:null}:{}),relative_path:relative,failure_reason:record.status==='failed'?syncedFailure:null,
             ...(old?.retained_paths ? {retained_paths:old.retained_paths} : {}),origin_realpath:old?.origin_hash===incoming.record.origin_hash?old.origin_realpath:null,

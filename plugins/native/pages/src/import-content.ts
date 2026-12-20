@@ -1,13 +1,14 @@
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isActionError, type ActionError } from "@molis-ai/molis-work-plugin-sdk";
 import type { PagesBody } from "./contract.js";
 import { Parser } from "htmlparser2";
 import { marked } from "marked";
 import { safePagesLanguage } from "./code-language.js";
 import { parsePagesBody } from "./document.js";
 import { pagesErrors } from "./error.js";
-import { safePagesHref } from "./link.js";
+import { imageAlt, safePagesHref, safePagesImageSrc } from "./link.js";
 import { pagesNodeJSON, pagesSchema } from "./schema.js";
+import { readPagesText as localized } from "./ui-text-safe.js";
 
 type PagesImportFormat = "markdown" | "html" | "text" | "csv";
 interface ConvertedPagesImport {
@@ -29,11 +30,15 @@ type ImportMark = { type: string; attrs?: Record<string, string> };
 type ImportNode = { type: string; attrs?: Record<string, string | number | boolean>; text?: string; content?: ImportNode[]; marks?: ImportMark[] };
 type HtmlNode = { tag: string; attrs: Record<string, string>; children: HtmlNode[]; text?: string };
 
-export function convertImportContent(input: { name: string; format: PagesImportFormat; content: string }): ConvertedPagesImport {
+export type PagesImportMode = "import" | "document";
+
+export function convertImportContent(input: { name: string; format: PagesImportFormat; content: string }, options: { mode?: PagesImportMode } = {}): ConvertedPagesImport {
+  const mode = options.mode ?? "import";
   // File imports have a name. The Markdown action can also supply an untitled body.
   const name = input.name || "Markdown";
   if (typeof input.content !== "string" || !input.content.trim()) throw pagesErrors.invalid("Empty import body", { key: "pages.error.import-empty", args: { name } });
-  if (new TextEncoder().encode(input.content).length > MAX_IMPORT_CONTENT_BYTES) {
+  // Document mode relies on the action's Unicode character limit and `parsePagesBody`'s serialized body limit.
+  if (mode === "import" && new TextEncoder().encode(input.content).length > MAX_IMPORT_CONTENT_BYTES) {
     throw pagesErrors.invalid("Import body exceeds the byte limit", { key: "pages.error.import-too-large", args: { name, limit: MAX_IMPORT_CONTENT_BYTES / 1_000_000 } });
   }
   const warnings = new Set<string>();
@@ -51,7 +56,7 @@ export function convertImportContent(input: { name: string; format: PagesImportF
     const htmlTitle = find(root, (node) => node.tag === "title" && htmlText(node).trim().length > 0);
     // HTML whitespace as a reader sees it (one space per run), the same rule `inline` applies to the body's text.
     title = (heading ? htmlText(heading) : htmlTitle ? htmlText(htmlTitle) : title).replace(/\s+/gu, " ").trim();
-    blocks = new HtmlConverter(warnings, name).blocks(root.children);
+    blocks = new HtmlConverter(warnings, name, mode).blocks(root.children);
   } else {
     throw pagesErrors.invalid("Unsupported document format", { key: "pages.error.import-format", args: { name } });
   }
@@ -63,15 +68,15 @@ export function convertImportContent(input: { name: string; format: PagesImportF
     document.check();
     return { title, body: parsePagesBody(pagesNodeJSON(document)), warnings: [...warnings] };
   } catch (error) {
-    if (error instanceof ActionError) throw error;
+    if (isActionError(error)) throw error;
     throw pagesErrors.invalid("Cannot convert document to an editable body", { key: "pages.error.import-structure", args: { name } });
   }
 }
 
 class HtmlConverter {
-  constructor(private readonly warnings: Set<string>, private readonly name: string) {}
+  constructor(private readonly warnings: Set<string>, private readonly name: string, private readonly mode: PagesImportMode) {}
 
-  blocks(nodes: HtmlNode[], marks: ImportMark[] = []): ImportNode[] {
+  blocks(nodes: HtmlNode[], marks: ImportMark[] = [], allowImageBlocks = this.mode === "document"): ImportNode[] {
     const result: ImportNode[] = [];
     let pending: ImportNode[] = [];
     const flush = () => {
@@ -81,8 +86,16 @@ class HtmlConverter {
     };
     for (const node of nodes) {
       if (SKIPPED.has(node.tag)) {
-        if (node.tag === "script") this.warnings.add("脚本已忽略，导入时不会执行脚本或请求外部资源。");
+        if (node.tag === "script") this.warnings.add(localized("pages.import.warning.script-ignored", "Scripts were ignored; importing never runs scripts or fetches external resources."));
         continue;
+      }
+      if (allowImageBlocks && node.tag === "img") {
+        const src = safePagesImageSrc(node.attrs.src || "");
+        if (src) {
+          flush();
+          result.push({ type: "image", attrs: { src, alt: node.attrs.alt || node.attrs.title || imageAlt(src) } });
+          continue;
+        }
       }
       if (MEDIA.has(node.tag)) {
         pending.push(...this.media(node, marks));
@@ -96,31 +109,31 @@ class HtmlConverter {
       const inherited = this.elementMarks(node, marks);
       if (/^h[1-6]$/u.test(node.tag)) {
         const level = Number(node.tag[1]);
-        if (level > 3) this.warnings.add("四至六级标题已转换为三级标题。");
+        if (level > 3) this.warnings.add(localized("pages.import.warning.heading-downgraded", "Headings levels 4–6 were converted to level 3 headings."));
         result.push({ type: "heading", attrs: { level: Math.min(level, 3) }, content: trimInline(this.inlines(node.children, inherited)) });
       } else if (node.tag === "ul" || node.tag === "ol") {
-        result.push(...this.list(node));
+        result.push(...this.list(node, allowImageBlocks));
       } else if (node.tag === "pre") {
         const code = node.children.find((child) => child.tag === "code");
         const classLanguage = (code?.attrs.class || node.attrs.class || "").match(/(?:^|\s)(?:language|lang)-([^\s]+)/u)?.[1];
         const originalLanguage = node.attrs["data-language"] || classLanguage || "";
         const language = safePagesLanguage(originalLanguage);
-        if (originalLanguage && !language) this.warnings.add("部分代码语言不受编辑器支持，代码已保留为纯文本代码块。");
+        if (originalLanguage && !language) this.warnings.add(localized("pages.import.warning.unsupported-code-lang", "Some code languages are not supported by the editor; those blocks were kept as plain text."));
         const text = htmlText(node).replace(/\n$/u, "");
         result.push({ type: "code_block", attrs: { language }, ...(text ? { content: [{ type: "text", text }] } : {}) });
       } else if (node.tag === "blockquote") {
-        const content = this.blocks(node.children, inherited);
+        const content = this.blocks(node.children, inherited, allowImageBlocks);
         if (content.length) result.push({ type: "blockquote", content });
       } else if (node.tag === "hr") {
         result.push({ type: "horizontal_rule" });
       } else if (node.tag === "table") {
         result.push(...this.table(node));
       } else if (node.tag === "p" || node.tag === "summary" || node.tag === "dt" || node.tag === "dd") {
-        const content = this.blocks(node.children, inherited);
+        const content = this.blocks(node.children, inherited, allowImageBlocks);
         result.push(...(content.length ? content : [paragraph([])]));
       } else {
-        if (node.tag === "details") this.warnings.add("折叠内容已展开导入。");
-        const content = this.blocks(node.children, inherited);
+        if (node.tag === "details") this.warnings.add(localized("pages.import.warning.details-expanded", "Collapsed sections were expanded on import."));
+        const content = this.blocks(node.children, inherited, allowImageBlocks);
         if (node.tag === "a") {
           const note = this.unresolvedLink(node.attrs.href?.trim() || "");
           if (note.length) {
@@ -146,7 +159,7 @@ class HtmlConverter {
       return text ? [{ type: "text", text, ...(marks.length ? { marks } : {}) }] : [];
     }
     if (SKIPPED.has(node.tag) || isCheckbox(node)) {
-      if (node.tag === "script") this.warnings.add("脚本已忽略，导入时不会执行脚本或请求外部资源。");
+      if (node.tag === "script") this.warnings.add(localized("pages.import.warning.script-ignored", "Scripts were ignored; importing never runs scripts or fetches external resources."));
       return [];
     }
     if (node.tag === "br") return [{ type: "hard_break" }];
@@ -166,10 +179,10 @@ class HtmlConverter {
   private unresolvedLink(target: string): ImportNode[] {
     if (!target || this.safeLink(target)) return [];
     if (isRelative(target)) {
-      this.warnings.add("文档含相对链接或本地附件路径，原路径已保留；请导入后重新关联。");
-      return [{ type: "text", text: `（${displayPath(target)}）` }];
+      this.warnings.add(localized("pages.import.warning.relative-link", "This document contains relative links or local attachment paths. The original paths were kept; relink them after import."));
+      return [{ type: "text", text: localized("pages.import.relative-path", " ({path})", { path: displayPath(target) }) }];
     }
-    this.warnings.add("不安全或不支持的链接已移除，链接文字已保留。");
+    this.warnings.add(localized("pages.import.warning.unsafe-link", "Unsafe or unsupported links were removed; link text was kept."));
     return [];
   }
 
@@ -191,25 +204,28 @@ class HtmlConverter {
   }
 
   private safeLink(target: string): string {
+    if (this.mode === "document") return safePagesHref(target);
     // Export-relative targets must never become application routes or guessed domains.
     if (!/^(?:https?:|mailto:)/iu.test(target.trim()) || /[\u0000-\u001f\u007f]/u.test(target)) return "";
     return safePagesHref(target);
   }
 
   private media(node: HtmlNode, marks: ImportMark[]): ImportNode[] {
-    const label = node.tag === "img" ? `图片：${node.attrs.alt || node.attrs.title || "未命名图片"}` : `内嵌内容：${node.attrs.title || node.tag}`;
+    const label = node.tag === "img"
+      ? localized("pages.import.image-label", "Image: {label}", { label: node.attrs.alt || node.attrs.title || localized("pages.import.image-untitled", "Untitled image") })
+      : localized("pages.import.embed-label", "Embedded content: {label}", { label: node.attrs.title || node.tag });
     const target = node.attrs.src || node.attrs.data || node.children.find((child) => child.tag === "source")?.attrs.src || "";
     const href = this.safeLink(target);
-    this.warnings.add("图片、音视频与内嵌内容暂不支持直接显示，已转为原始链接或可见占位；附件文件未保存。");
+    this.warnings.add(localized("pages.import.warning.media-placeholder", "Images, audio, video, and embeds cannot be displayed directly yet; they were turned into links or visible placeholders, and attachment files were not saved."));
     if (href) return [{ type: "text", text: `[${label}]`, marks: [...marks.filter((mark) => mark.type !== "link"), { type: "link", attrs: { href } }] }];
     if (target && isRelative(target)) {
-      this.warnings.add("文档含相对链接或本地附件路径，原路径已保留；请导入后重新关联。");
-      return [{ type: "text", text: `[${label}（${displayPath(target)}，未导入）]` }];
+      this.warnings.add(localized("pages.import.warning.relative-link", "This document contains relative links or local attachment paths. The original paths were kept; relink them after import."));
+      return [{ type: "text", text: localized("pages.import.media-relative-unimported", "[{label} ({path}, not imported)]", { label, path: displayPath(target) }) }];
     }
-    return [{ type: "text", text: `[${label}，未导入]` }];
+    return [{ type: "text", text: localized("pages.import.media-unimported", "[{label}, not imported]", { label }) }];
   }
 
-  private list(node: HtmlNode): ImportNode[] {
+  private list(node: HtmlNode, allowImageBlocks: boolean): ImportNode[] {
     const results: ImportNode[] = [];
     const items = node.children.filter((child) => child.tag === "li");
     let position = Math.max(1, Number.parseInt(node.attrs.start || "1", 10) || 1);
@@ -217,7 +233,7 @@ class HtmlConverter {
       const checkbox = find(item, isCheckbox, new Set(["ul", "ol"]));
       const isTask = !!checkbox || item.attrs["data-pages-task"] !== undefined;
       const type = isTask ? "task_list" : node.tag === "ol" ? "ordered_list" : "bullet_list";
-      const content = this.blocks(item.children);
+      const content = this.blocks(item.children, [], allowImageBlocks);
       if (content[0]?.type !== "paragraph") content.unshift(paragraph([]));
       const checked = checkbox
         ? checkbox.attrs.checked !== undefined || /(?:^|\s)checkbox-on(?:\s|$)/u.test(checkbox.attrs.class || "")
@@ -247,10 +263,10 @@ class HtmlConverter {
       const cells = row.children.filter((child) => child.tag === "td" || child.tag === "th");
       return { type: "table_row", content: cells.map((cell) => {
         if (Number(cell.attrs.colspan || "1") > 1 || Number(cell.attrs.rowspan || "1") > 1) {
-          this.warnings.add("表格的合并单元格已拆为普通单元格，内容已保留，原布局需手动调整。");
+          this.warnings.add(localized("pages.import.warning.merged-cells", "Merged table cells were split into regular cells. Content was kept; adjust the layout manually."));
         }
-        const blocks = this.blocks(cell.children);
-        if (blocks.some((block) => block.type !== "paragraph")) this.warnings.add("表格单元格中的列表、标题或嵌套表格已转为段落，文字和链接已保留。");
+        const blocks = this.blocks(cell.children, [], false);
+        if (blocks.some((block) => block.type !== "paragraph")) this.warnings.add(localized("pages.import.warning.cell-blocks-flattened", "Lists, headings, or nested tables inside table cells were converted to paragraphs. Text and links were kept."));
         return { type: cell.tag === "th" ? "table_header" : "table_cell", content: blocks.length ? blocks.flatMap(flattenParagraphs) : [paragraph([])] };
       }) };
     }).filter((row) => row.content!.length > 0);
@@ -325,7 +341,7 @@ function csvTable(content: string, warnings: Set<string>, name: string): ImportN
   if (!rows.some((entry) => entry.some((cell) => cell.trim()))) throw pagesErrors.invalid("CSV has no nonempty cells", { key: "pages.error.import-no-content", args: { name } });
   const width = Math.max(...rows.map((entry) => entry.length));
   if (width * rows.length > MAX_TABLE_CELLS) throw tableTooLarge(name);
-  if (rows.some((entry) => entry.length !== width)) warnings.add("CSV 各行列数不一致，缺少的单元格已补空。");
+  if (rows.some((entry) => entry.length !== width)) warnings.add(localized("pages.import.warning.csv-uneven-rows", "CSV rows had different column counts; missing cells were padded as empty."));
   return { type: "table", content: rows.map((entry, index) => ({ type: "table_row", content: Array.from({ length: width }, (_, column) => ({
     type: index === 0 ? "table_header" : "table_cell", content: [paragraph(lines(entry[column] || ""))],
   })) })) };
@@ -379,4 +395,4 @@ function flattenParagraphs(node: ImportNode): ImportNode[] {
   if (node.type === "horizontal_rule") return [paragraph([{ type: "text", text: "——" }])];
   return node.content?.flatMap(flattenParagraphs) || [];
 }
-function hasContent(node: ImportNode): boolean { return !!node.text?.trim() || node.type === "horizontal_rule" || !!node.content?.some(hasContent); }
+function hasContent(node: ImportNode): boolean { return !!node.text?.trim() || node.type === "horizontal_rule" || node.type === "image" || !!node.content?.some(hasContent); }

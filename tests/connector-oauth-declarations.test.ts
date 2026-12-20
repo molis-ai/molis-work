@@ -539,3 +539,19 @@ test("RAC-2547 auth_kind accepts authentication mechanisms and rejects provider 
     assert.throws(() => parsePluginManifest(withMethods([method()], kind)), declarationRefusal(/auth_kind 不合法/u), kind);
   }
 });
+
+test("P1-78 every refreshable catalog OAuth service declares refresh: host including feishu and lark", () => {
+  const declarations = builtinIntegrationDeclarations();
+  const checked: string[] = [];
+  for (const service of declarations.connectionServices()) {
+    const hasOAuth = service.declaration.auth.methods.some(m => m.kind === "oauth");
+    const hasApiOrigin = Boolean(service.declaration.origins?.length || service.declaration.tenant);
+    if (hasOAuth && hasApiOrigin) {
+      assert.equal(service.declaration.refresh, "host", `${service.declaration.service_id} must declare refresh: "host"`);
+      checked.push(service.declaration.service_id);
+    }
+  }
+  assert.ok(checked.includes("feishu"), "feishu checked");
+  assert.ok(checked.includes("lark"), "lark checked");
+  assert.ok(checked.length >= 34, `expected at least 34 refreshable OAuth services, got ${checked.length}`);
+});

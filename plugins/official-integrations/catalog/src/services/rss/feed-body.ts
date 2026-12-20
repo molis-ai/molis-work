@@ -47,7 +47,7 @@ export function classifyFeedBody(
   if (/^<(?:rss|feed|rdf:rdf)(?:\s|>)/u.test(root) || (looksXml && !head.includes("<!doctype html") && !head.includes("<html"))) {
     return {
       class: "rss_xml",
-      reason: "正文看起来是 RSS/Atom XML。",
+      reason: "Feed response looks like RSS/Atom XML",
     };
   }
 
@@ -63,11 +63,7 @@ export function classifyFeedBody(
         body.slice(0, 20_000),
       ) ||
       /x-tt-system-error|proxy-status/iu.test(ct);
-    // Also scan common WAF markers in body (火山 appears in 36kr challenge page).
-    const bodyWaf = /火山|challenge|captcha|waf|security.?check/iu.test(
-      body.slice(0, 20_000),
-    );
-    if (waf || bodyWaf) {
+    if (waf) {
       return {
         class: "html_waf_challenge",
         errorCode: "feed_blocked_html",

@@ -284,7 +284,7 @@ test("Images publishes a prompt and its original picture separately, with indepe
   const blobs = openAssetBlobStore(home);
   assert.deepEqual(Buffer.from(blobs.bytesSync(picture.version_uuid)), Buffer.from(PNG, "base64"));
   assert.deepEqual(JSON.parse(new TextDecoder().decode(blobs.bytesSync(recipe.version_uuid))),
-    { title: "生图任务", prompt, size: "1024x1024", aspect_ratio: "" });
+    { title: "Image job", prompt, size: "1024x1024", aspect_ratio: "" });
   assert.deepEqual((await project.invoke(actions.list, {})).items, [], "opening a reference creates no local job");
   const opened = JSON.stringify(await me.invoke(publishingActions.open, picture.here));
   for (const name of [connection.id, original.id, source.id, source.filename, original.model, prompt])

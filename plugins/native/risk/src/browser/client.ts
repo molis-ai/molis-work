@@ -1,6 +1,6 @@
 import { RISK_PLUGIN_ID } from "../identity.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createImeGuard, isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { escapeHtml as esc, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { blankDraft, changes, draftOf, readDraft, renderDraftForm } from "./form.js";
@@ -524,13 +524,16 @@ export function mountRisk(host: RiskHost): void {
     // A click outside an open popover closes it.
     if (page.state.pop && !target.closest(".rk-anchor")) { page.state.pop = ""; page.render(); }
   });
+  const ime = createImeGuard();
+  ime.bind(body, scope.signal);
   scope.listen(body, "keydown", event => {
     const key = event as KeyboardEvent;
     const target = key.target as HTMLElement;
     if ((key.key === "Enter" || key.key === " ") && target.matches("[data-rk-open], li[data-rk-act]")) { key.preventDefault(); target.click(); return; }
     if (onCalendarKey(page, key)) return;
+    if (ime.isActive(key)) return;
     // Enter in the picker's fields submits the picked day and time: the form's default button is its first preset, which it is not.
-    if (key.key === "Enter" && !key.isComposing && target.matches("[data-rk-form=review] input")) {
+    if (key.key === "Enter" && target.matches("[data-rk-form=review] input")) {
       key.preventDefault();
       const form = target.closest<HTMLFormElement>("form");
       form?.requestSubmit(form.querySelector<HTMLButtonElement>("button[value=custom]"));

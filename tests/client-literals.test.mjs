@@ -5,6 +5,57 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { transformSync } from 'esbuild';
 import { compactClientFactory, poolClientLiterals } from '../scripts/client-literals.mjs';
+import { compactPluginModule } from '../scripts/compact-plugin-module.mjs';
+
+test('independent client modules preserve public methods, optional chains, writes and exact text', async () => {
+  const message = '  文件「原文」 / "改行"\nそのまま 🙂  ';
+  const literal = JSON.stringify(message);
+  const source = transformSync(`
+    "use strict";
+    function update(target, _molisKey0) {
+      const labels = { ${literal}: ${literal} };
+      const old = target?.readCurrentSelection?.(${literal});
+      if (target) {
+        target.currentSelectionTitle = _molisKey0;
+        target.readCurrentSelection(labels[${literal}]);
+        target.currentSelectionTitle += target.readCurrentSelection(${literal});
+      }
+      return [old, target?.readCurrentSelection(${literal}), target?.currentSelectionTitle, _molisKey0];
+    }
+    const api = { update, read: value => value?.readCurrentSelection?.(${literal}) };
+    export { api as default };
+  `, { format: 'esm', minifyWhitespace: true, charset: 'utf8' }).code;
+  const code = compactPluginModule(source);
+  const minified = transformSync(source, { format: 'esm', target: 'es2022', charset: 'utf8', minify: true }).code;
+  assert.ok(Buffer.byteLength(code) < Buffer.byteLength(minified));
+  const { default: client } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+  const seen = [];
+  const host = {
+    currentSelectionTitle: 'A',
+    readCurrentSelection(label) {
+      assert.equal(this, host);
+      seen.push(label);
+      return this.currentSelectionTitle;
+    },
+  };
+  assert.equal(client.read({}), undefined);
+  assert.deepEqual(client.update(null, 'B'), [undefined, undefined, undefined, 'B']);
+  assert.deepEqual(client.update(host, 'B'), ['A', 'BB', 'BB', 'B']);
+  assert.equal(client.read(host), 'BB');
+  assert.deepEqual(seen, Array(5).fill(message));
+  assert.equal(compactPluginModule('export default 42;'), 'export default 42;');
+  const withNamedExport = 'export const debug = true;' + source;
+  assert.equal(compactPluginModule(withNamedExport), withNamedExport);
+});
+
+test('an already minified client shares a public key while reading the getter once per access', async () => {
+  const source = 'export default e=>[e?.currentConversationTitle,e.currentConversationTitle,e.currentConversationTitle,e.currentConversationTitle,e.currentConversationTitle];';
+  const code = compactPluginModule(source);
+  assert.ok(code.length < source.length);
+  const client = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+  let reads = 0;
+  assert.deepEqual(client.default({ get currentConversationTitle() { return ++reads; } }), [1, 2, 3, 4, 5]);
+});
 
 test('PCSYNC-27 pooling preserves directives, literal values, object keys, defaults and nested closures',()=>{
   const literal='repeated selector with Unicode 🙂 and quotes "';

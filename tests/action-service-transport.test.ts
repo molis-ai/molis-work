@@ -13,7 +13,7 @@ import { resolveActionAccount } from "../apps/local-host/dist/connectors/action-
 import { materialOwner } from "../apps/local-host/dist/connectors/action-files.js";
 import { withConnectorProtocols } from "../apps/local-host/dist/connectors/store.js";
 import { attachConversationFile, readConversationAttachment } from "../apps/local-host/dist/material-attachments.js";
-import { actionToolReview } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
+import { actionToolReview } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { connectorControl } from "./fixtures/connector-control.js";
@@ -132,8 +132,10 @@ test("the saved identity reader can still query a shared GraphQL endpoint withou
 });
 
 test("workers read a fixed Linear query, preserve README text and close exactly the GitHub issue reviewed", async t => {
-  const { call, token, host, project, agent, view } = await setup(t);
-  token("linear"); token("huggingface"); token("github"); token("slack");
+  const { home, call, token, host, project, agent, view } = await setup(t);
+  token("linear"); token("huggingface"); token("github");
+  const slack = token("slack");
+  withConnectorProtocols(home, store => store.save({ connectionId: slack, protocol: "token", serviceId: "slack", grantedScopes: ["channels:read"] }));
   const issue = { id: "item", identifier: "DOC-4", title: "Review", url: "https://example.org/issue" };
   const readme = "# Hello\n\n  文本\n";
   let challenge: string | undefined;
@@ -554,7 +556,7 @@ test("Dropbox parameter headers on read and upload are exactly those approved, i
 test("S-69 Bitbucket uses only the declared origin and a comment needs its own approval", async t => {
   const { home, token, host, agent, project, view, call } = await setup(t);
   const account = token("bitbucket", "reader@example.org:fixture-secret");
-  withConnectorProtocols(home, store => store.save({ connectionId: account, protocol: "token", serviceId: "bitbucket", grantedScopes: ["pullrequest"] }));
+  withConnectorProtocols(home, store => store.save({ connectionId: account, protocol: "token", serviceId: "bitbucket", grantedScopes: ["pullrequest", "pullrequest:write"] }));
   const id = "bitbucket.pull.comment", input = { workspace: "team", repository: "repo", id: 3, content: { raw: "Reviewed" } };
   const url = "https://api.bitbucket.org/2.0/repositories/team/repo/pullrequests/3/comments";
   const sent = oauthNetwork(t, (_url, init) => {

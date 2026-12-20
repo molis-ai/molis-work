@@ -13,6 +13,7 @@ import { feedItemBody, type FeedHydrate } from "./item-hydration.js";
  * `services.actions`; the platform adds nothing for them.
  */
 const id = { type: "string", minLength: 1, maxLength: 200 } as const;
+// R8 single-batch lookup RPC parameter bound for Inbox brief hydration (matches security-invariants-plugin-projects.test.ts).
 const ids = { type: "array", items: id, maxItems: 200 } as const;
 /** Reads reach whoever Inbox's own actions reach (a plugin calling reaches an agent action); the admitting command is the person's own add-to-Inbox and the workflow's hand-in, as delegated: a plugin run for the person reaches only what the person's own catalog lists, so a workflow-only audience would never be reachable from Inbox. */
 const READERS: readonly ActionAudience[] = ["user", "agent", "workflow", "mcp"];

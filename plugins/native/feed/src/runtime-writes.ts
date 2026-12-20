@@ -2,6 +2,7 @@ import { ActionError, type ActionDefinition, type ActionExecutionContext, type A
 import type { PluginDatabase, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { FeedApplication } from "./application.js";
+import { runWithJudgmentCommitGate } from "./judgment-queue.js";
 import { captureFeedItem, feedCaptureFailure } from "./out-rules.js";
 import type { FeedRuntimePorts, PendingFeedCapture } from "./runtime-ports.js";
 import { FeedChanges } from "./refresh.js";
@@ -64,8 +65,20 @@ export function createFeedWriter(
   ): Promise<T> => {
     const changes = new FeedChanges();
     const captures: PendingFeedCapture[] = [];
-    const result = await database.transaction(() => guard.beforeEffect(), transaction => ports.within(transaction, actorId, () => body(), changes.add, captures));
-    await flushCaptures(guard, actorId, captures, changes);
+    let gate: { commit(): void; rollback(): void } | undefined;
+    let result: T;
+    try {
+      result = await database.transaction(() => guard.beforeEffect(), transaction =>
+        ports.within(transaction, actorId, () => runWithJudgmentCommitGate(nextGate => {
+          gate = nextGate;
+          return body();
+        }), changes.add, captures));
+      await flushCaptures(guard, actorId, captures, changes);
+    } catch (error) {
+      gate?.rollback();
+      throw error;
+    }
+    gate?.commit();
     afterCommit?.();
     const targets = changes.targets();
     if (targets.length && ui && !guard.signal?.aborted) {

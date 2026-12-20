@@ -85,6 +85,17 @@ export function isCodedFailure(error: unknown): boolean {
 }
 
 /**
+ * Cross-realm `ActionError` check by shape (never `instanceof`). Optionally asserts an exact `code`.
+ */
+export function isActionError(
+  error: unknown,
+  code?: string,
+): error is { code: string; message: string; kind?: ActionErrorKind; details?: Record<string, unknown>; text_key?: string; text_args?: TextArgs } {
+  const failure = codedFailure(error);
+  return failure !== undefined && (code === undefined || failure.code === code);
+}
+
+/**
  * What sort of failure this is: the failure's own kind, else what the platform table says its code is. A code of ours
  * (`<owner>.<reason>`) that nobody classified is a caller's mistake; anything else (no code, a system error code, a thrown string) is internal.
  * A failure of the second kind answers with the code `actions.execution_failed` and `common.error.internal`; its raw message, foreign code,

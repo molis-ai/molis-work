@@ -29,7 +29,7 @@ function choicesOf(rows: ActionRow[], refs: ActionRef[]): Choice[] {
   const found: Choice[] = rows.filter(row => row.action.audiences.includes("agent")).map(row => ({ ref: exact(row), title: row.action.title, source: row.provider.title,
     available: row.availability.available, description: row.availability.available ? row.action.description : row.availability.reason }));
   for (const ref of refs) {
-    if (!found.some(row => key(row.ref) === key(ref))) found.push({ ref, title: ref.capability_id, source: ref.provider_id, available: false, description: globalThis.t.text("workbench.characters.actions-kept-unavailable") });
+    if (!found.some(row => key(row.ref) === key(ref))) found.push({ ref, title: globalThis.t.text("workbench.characters.actions-kept-unavailable-short"), source: "", available: false, description: globalThis.t.text("workbench.characters.actions-kept-unavailable") });
   }
   return found;
 }
@@ -39,7 +39,7 @@ function describeRefs(rows: ActionRow[], value: ActionRef[] | null | undefined):
   if (!value.length) return globalThis.t.text("workbench.characters.actions-none");
   return globalThis.format.list.text(value.map(ref => {
     const row = rows.find(item => key(exact(item)) === key(ref));
-    return (row?.action.title || ref.capability_id) + " · " + (row?.provider.title || ref.provider_id);
+    return row ? row.action.title + " · " + row.provider.title : globalThis.t.text("workbench.characters.actions-kept-unavailable-short");
   }));
 }
 
@@ -68,7 +68,7 @@ export function characterActionClient(host: ActionHost): ActionClient {
     const label = document.createElement("label"), input = document.createElement("input"), copy = document.createElement("span");
     label.className = "mw-check-row"; input.type = "checkbox"; input.className = "mw-check";
     input.checked = refs.some(ref => key(ref) === key(row.ref)); input.dataset.available = String(row.available);
-    const identity = el("span", row.title + " · " + row.source); identity.translate = false;
+    const identity = el("span", row.source ? row.title + " · " + row.source : row.title); if (row.source) identity.translate = false;
     copy.append(identity, " — ", el("span", row.description));
     input.onchange = () => { refs = refs.filter(ref => key(ref) !== key(row.ref)); if (input.checked) refs.push(row.ref); changed(); };
     label.append(input, copy);

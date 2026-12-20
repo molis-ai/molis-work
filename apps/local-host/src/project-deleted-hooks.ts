@@ -1,6 +1,5 @@
-import { existsSync, realpathSync } from "node:fs";
+import { homeKey, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import path from "node:path";
 import type { ProjectDeletionRecord } from "@molis-ai/molis-work-contracts/modules/projects";
 import { pluginManifestRevision } from "./plugin-manifest-changes.js";
 import { declaredProjectOwners, staticHomeProjectOwners } from "./project-deleted-owners.js";
@@ -183,11 +182,6 @@ export class ProjectDeletedHooks implements ProjectDeletedPort {
 
 const registries = new Map<string, ProjectDeletedHooks>();
 
-function canonicalHome(homeDirectory: string): string {
-  const resolved = path.resolve(homeDirectory);
-  return existsSync(resolved) ? (() => { try { return realpathSync(resolved); } catch { return resolved; } })() : resolved;
-}
-
 /**
  * The owners of one Home in this process. It starts with every owner whose data is plain files in the Home, so any
  * catalog opened on the Home (the Web server's, an MCP call's, the CLI's) clears them; a running Host adds the owners
@@ -195,13 +189,15 @@ function canonicalHome(homeDirectory: string): string {
  * refresh on the next read after a plugin change. The registry outlives a Host and needs no per-Home listener.
  */
 export function projectDeletedHooksFor(homeDirectory: string): ProjectDeletedHooks {
-  const home = canonicalHome(homeDirectory);
-  let hooks = registries.get(home);
+  const key = homeKey(homeDirectory);
+  let hooks = registries.get(key);
   if (!hooks) {
+    // The owners look up live services by the Home's own path, not by this table's key.
+    const home = resolveHomeDirectory(homeDirectory);
     hooks = new ProjectDeletedHooks(() => declaredProjectOwners(home));
     hooks.owners();
     for (const owner of staticHomeProjectOwners(home)) hooks.register(owner);
-    registries.set(home, hooks);
+    registries.set(key, hooks);
   }
   return hooks;
 }

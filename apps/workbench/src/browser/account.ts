@@ -269,13 +269,13 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
       await perform(async()=>{try {
         transaction=await request('/auth/transactions',{purpose:'LOGIN',method:provider});if(own!==generation){cancel();return;}
         const result=await request('/auth/transactions/'+transaction!.handle+'/submit',{step:'START_PROVIDER'});
-        if(own!==generation){cancel();return;}if(!result.browserStartUrl)throw Error('Provider URL missing');
+        if(own!==generation){cancel();return;}if(!result.browserStartUrl)throw Object.assign(new Error('Provider URL missing'),{text_key:'workbench.account.error.provider-url-missing'});
         if(external)await external(result.browserStartUrl);else popup!.location.replace(result.browserStartUrl);
         mode='provider';draw();
         const poll=async()=>{if(own!==generation||!isOpen())return;try {
           const status=await request('/auth/transactions/'+transaction!.handle);
           if(own!==generation)return;
-          if(status.status==='CONSUMED'){const account=await request<AccountView>('/session');if(own!==generation)return;if(account.state!=='AUTHENTICATED'&&!(entry&&account.state==='OFFLINE_CACHED'))throw Error('Session missing');providerWindow?.close();providerWindow=null;await showAccount(account);return;}
+          if(status.status==='CONSUMED'){const account=await request<AccountView>('/session');if(own!==generation)return;if(account.state!=='AUTHENTICATED'&&!(entry&&account.state==='OFFLINE_CACHED'))throw Object.assign(new Error('Session missing'),{text_key:'workbench.account.session-expired-please-sign-again'});providerWindow?.close();providerWindow=null;await showAccount(account);return;}
           if(['CANCELLED','EXPIRED'].includes(status.status||'')||popup?.closed){cancel();mode=availableMode();draw();message.dataset.error='';message.textContent=readText("workbench.account.sign-was-not-completed-please-start-again");return;}
           providerTimer=setTimeout(()=>void poll(),1000);
         }catch(error){if(own===generation){cancel();mode=availableMode();draw();message.dataset.error='';fail(error);}}};

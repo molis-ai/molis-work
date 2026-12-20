@@ -1,5 +1,5 @@
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { noteName } from "./note-name.js";
 import { bindDirectoryListHandler, compareCodeUnits, pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText, type ActionHandlerBinding, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -11,8 +11,8 @@ export { JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND } from "./refresh.js";
 
 /** Jelly's part in the system search: calendar entries (and repeating series) and notes. */
 const kinds = [
-  { kind: JELLY_ITEM_SUBJECT_KIND, title: "日程", surface: JELLY_PLUGIN_ID },
-  { kind: JELLY_NOTE_SUBJECT_KIND, title: "随手记", surface: JELLY_PLUGIN_ID, glyph: "note" },
+  { kind: JELLY_ITEM_SUBJECT_KIND, title: "Schedule", surface: JELLY_PLUGIN_ID },
+  { kind: JELLY_NOTE_SUBJECT_KIND, title: "Note", surface: JELLY_PLUGIN_ID, glyph: "note" },
 ];
 const itemReader = defineSubjectContextAction("jelly.item.subject.read", JELLY_ITEM_SUBJECT_KIND, "Jelly calendar entry", ["jelly:read"]);
 const noteReader = defineSubjectContextAction("jelly.note.subject.read", JELLY_NOTE_SUBJECT_KIND, "Jelly note", ["jelly:read"]);
@@ -26,7 +26,7 @@ export const jellySearchActions = {
 
 const itemText = (item: JellyItem | JellySeries) => [item.notes, item.start_date === item.end_date ? item.start_date : `${item.start_date} — ${item.end_date}`].filter(Boolean).join("\n");
 // An untitled note is named by its whole first line, as written (decision 91); lists shorten it only in display.
-const noteTitle = (note: JellyNote) => note.title.trim() || note.body.trim().split("\n", 1)[0]!.trim() || "随手记";
+const noteTitle = (note: JellyNote) => note.title.trim() || note.body.trim().split("\n", 1)[0]!.trim() || (tryUiText("jelly.note.untitled") ?? "Note");
 const open = (id: string) => ({ surface: JELLY_PLUGIN_ID, id });
 
 export function createJellySearchHandlers(withStore: <T>(run: (store: JellyStore) => T) => T): ActionHandlerBinding[] {

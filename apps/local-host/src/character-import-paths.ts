@@ -1,5 +1,5 @@
 import { realpathSync, statSync } from "node:fs";
-import { isAbsolute, relative, sep } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { CHARACTER_IMPORT_RUNTIMES, characterErrors, type CharacterImportRuntimeId } from "@molis-ai/molis-work-contracts/modules/characters";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
@@ -15,6 +15,8 @@ export const inside = (root: string, value: string) => { const part = relative(r
 export const sensitive = (name: string) => isCredentialPath(name)
   || /^(?:\.git|node_modules|outputs?|\.cache|__pycache__|\.pytest_cache|\.DS_Store|\.gnupg|auth(?:\.(?!md$).*)?|credentials?(?:\.(?!md$).*)?|secrets?(?:\.(?!md$).*)?|tokens?(?:\.(?!md$).*)?|sessions?|history|logs?)$/i.test(name)
   || /\.(?:key|sqlite|sqlite3|db|log)$/i.test(name);
+/** The same for one entry of a scanned folder: a credential entry of several segments (`.config/gcloud`) shows only together with its folder. */
+export const sensitiveEntry = (folder: string, name: string) => sensitive(name) || (!isCredentialPath(folder) && isCredentialPath(join(folder, name)));
 export const directory = (path: string) => { try { return statSync(path).isDirectory(); } catch { return false; } };
 export function confirmedDirectory(path: string, field: "home" | "config" | "project"): string {
   if (typeof path !== "string" || !isAbsolute(path) || /[\0\r\n]/.test(path) || !directory(path)) throw characterErrors.invalid("Expected an existing absolute directory", {

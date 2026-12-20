@@ -5,6 +5,8 @@ import path from "node:path";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import type { HostSurfaceAction, HostSurfacePointerTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { resolveConfiguredHome } from "../product-home.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "../ui-error-words.js";
 import { canonicalizePathWithExistingAncestor } from "../directory-access.js";
 import { computerErrors, refused } from "./computer-errors.js";
 import type { DeskContext, Target } from "./computer-driver.js";
@@ -186,44 +188,48 @@ export async function injectDesktopAction(action: HostSurfaceAction, target: Tar
       if (assessed && (assessed.x !== action.x || assessed.y !== action.y || assessed.fingerprint !== fingerprint)) {
         throw refused("outside-target", "Click target changed", { key: "workbench.computer.error.control-changed" });
       }
-      const verb = action.button === "right" ? "右键点击" : action.clicks > 1 ? "双击" : "点击";
-      ctx.mark(`在「${target.name}」${verb}${label ? `「${label}」` : `（${action.x}, ${action.y}）`}`, { x: action.x, y: action.y });
+      const verb = readWorkbenchText(action.button === "right" ? "workbench.computer.inject.right-click" : action.clicks > 1 ? "workbench.computer.inject.double-click" : "workbench.computer.inject.click");
+      ctx.mark(label
+        ? readWorkbenchText("workbench.computer.inject.pointer-label", undefined, textArgs({ app: target.name, verb, label }))
+        : readWorkbenchText("workbench.computer.inject.pointer-point", undefined, textArgs({ app: target.name, verb, x: String(action.x), y: String(action.y) })), { x: action.x, y: action.y });
       return void await helper.call("input.pointer", { pid, point: at(action.x, action.y), button: action.button, clicks: action.clicks,
         ...selfPids, ...(assessed ? { expected_control: assessed.fingerprint } : {}) });
     }
     case "hover":
       await deps.settled();
       await deps.landsOnTarget(at(action.x, action.y));
-      ctx.mark(`在「${target.name}」把鼠标移到（${action.x}, ${action.y}）`, { x: action.x, y: action.y });
+      ctx.mark(readWorkbenchText("workbench.computer.inject.hover", undefined, textArgs({ app: target.name, x: String(action.x), y: String(action.y) })), { x: action.x, y: action.y });
       return void await helper.call("input.hover", { pid, point: at(action.x, action.y), ...selfPids });
     case "scroll":
       await deps.settled();
       await deps.landsOnTarget(at(action.x, action.y));
-      ctx.mark(`在「${target.name}」滚动`, { x: action.x, y: action.y });
+      ctx.mark(readWorkbenchText("workbench.computer.inject.scroll", undefined, textArgs({ app: target.name })), { x: action.x, y: action.y });
       return void await helper.call("input.scroll", { pid, point: at(action.x, action.y), dx: action.dx, dy: action.dy, ...selfPids });
     case "drag":
       await deps.settled();
       await deps.landsOnTarget(at(action.x, action.y));
       await deps.landsOnTarget(at(action.to_x, action.to_y));
-      ctx.mark(`在「${target.name}」从（${action.x}, ${action.y}）拖到（${action.to_x}, ${action.to_y}）`, { x: action.to_x, y: action.to_y });
+      ctx.mark(readWorkbenchText("workbench.computer.inject.drag", undefined, textArgs({ app: target.name, x: String(action.x), y: String(action.y), toX: String(action.to_x), toY: String(action.to_y) })), { x: action.to_x, y: action.to_y });
       return void await helper.call("input.drag", { pid, from: at(action.x, action.y), to: at(action.to_x, action.to_y), ...selfPids });
     case "key":
       await deps.settled();
-      ctx.mark(`在「${target.name}」按下 ${action.keys.join(" + ")}`, null);
+      ctx.mark(readWorkbenchText("workbench.computer.inject.key", undefined, textArgs({ app: target.name, keys: action.keys.join(" + ") })), null);
       return void await helper.call("input.key", { pid, keys: action.keys });
     case "text": {
       await deps.settled();
       const field = await deps.focusedField();
       if (field.sensitive) throw refused("outside-target", "Password field focused", { key: "workbench.computer.error.password" });
-      ctx.mark(`在「${target.name}」${field.label ? `的「${field.label}」里` : ""}输入 ${[...action.text].length} 个字`, null);
+      ctx.mark(field.label
+        ? readWorkbenchText("workbench.computer.inject.type-field", undefined, textArgs({ app: target.name, field: field.label, count: String([...action.text].length) }))
+        : readWorkbenchText("workbench.computer.inject.type", undefined, textArgs({ app: target.name, count: String([...action.text].length) })), null);
       return void await helper.call("input.text", { pid, text: action.text });
     }
     case "menu":
-      ctx.mark(`在「${target.name}」选择菜单 ${action.path.join(" › ")}`, null);
+      ctx.mark(readWorkbenchText("workbench.computer.inject.menu", undefined, textArgs({ app: target.name, path: action.path.join(" › ") })), null);
       return void await helper.call("input.menu", { pid, path: action.path });
     case "wait": {
       const ms = Math.max(0, Math.min(action.ms, 10_000));
-      ctx.mark(`等待「${target.name}」（${Math.round(ms / 100) / 10} 秒）`, null);
+      ctx.mark(readWorkbenchText("workbench.computer.inject.wait", undefined, textArgs({ app: target.name, seconds: String(Math.round(ms / 100) / 10) })), null);
       return void await new Promise(resolve => setTimeout(resolve, ms));
     }
     case "upload": {
@@ -231,7 +237,7 @@ export async function injectDesktopAction(action: HostSurfaceAction, target: Tar
       const candidate = path.resolve(path.sep, ...action.from);
       const verified = openVerifiedRegularFile(candidate);
       fs.closeSync(verified.fd);
-      ctx.mark(`把本机文件 ${path.basename(verified.realPath)} 交给「${target.name}」`, null);
+      ctx.mark(readWorkbenchText("workbench.computer.inject.upload", undefined, textArgs({ app: target.name, file: path.basename(verified.realPath) })), null);
       await helper.call("file.give", { pid, path: verified.realPath });
       return;
     }
@@ -244,7 +250,7 @@ export async function injectDesktopAction(action: HostSurfaceAction, target: Tar
       }
       const precheck = openVerifiedRegularFile(document.path);
       fs.closeSync(precheck.fd);
-      ctx.mark(`从「${target.name}」取出 ${path.basename(precheck.realPath)}，存到 ${destination}`, null);
+      ctx.mark(readWorkbenchText("workbench.computer.inject.download", undefined, textArgs({ app: target.name, file: path.basename(precheck.realPath), destination })), null);
       const current = await helper.call<{ path: string }>("document", { pid });
       if (current.path !== document.path) throw refused("outside-target", "Window document changed or unavailable", { key: "workbench.computer.error.file-changed" });
       deps.assertCurrent();

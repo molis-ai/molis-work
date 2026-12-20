@@ -71,8 +71,8 @@ test("action field labels, booleans and lists localize via readText while preser
   assert.deepEqual(actionFieldLabelSource("due_date", undefined, readEn), { label: "Due date", defaultKey: "due_date" });
   assert.deepEqual(actionFieldLabelSource("due_date", { title: "Custom title" }, readEn), { label: "Custom title" });
   assert.equal(actionFieldLabel("title", undefined, readJa), "タイトル");
-  assert.equal(actionFieldLabel("status", undefined, readJa), "状态");
-  assert.equal(actionFieldLabel("title"), "标题");
+  assert.equal(actionFieldLabel("status", undefined, readJa), "Status");
+  assert.equal(actionFieldLabel("title"), "Title");
 
   assert.equal(actionFieldValue("starred", true, undefined, readEn), "Yes");
   assert.equal(actionFieldValue("starred", false, undefined, readEn), "No");
@@ -106,7 +106,7 @@ test("action field labels, booleans and lists localize via readText while preser
   assert.deepEqual(explicit.fields.map(field => [field.key, field.label, field.value]), [
     ["title", "Title", "Ship release"],
     ["tags", "Tags", "a, b"],
-    ["starred", "加星标", "Yes"],
+    ["starred", "Starred", "Yes"],
   ]);
   const primitive = actionCardView({ ...baseCard, input: "Raw payload" }, readEn);
   assert.deepEqual(primitive.fields.map(field => [field.label, field.value]), [["Content", "Raw payload"]]);
@@ -120,13 +120,13 @@ test("action field labels, booleans and lists localize via readText while preser
     assert.deepEqual(fromContext.fields.map(field => [field.key, field.label, field.value]), [
       ["title", "Title", "Ship release"],
       ["tags", "Tags", "a, b"],
-      ["starred", "加星标", "Yes"],
+      ["starred", "Starred", "Yes"],
     ]);
   } finally {
     restore();
   }
-  // Outside any UI text context, actionCardView falls back cleanly to Chinese defaults.
-  assert.equal(actionCardView(baseCard).fields[0]?.label, "标题");
+  // Outside any UI text context, actionCardView falls back cleanly to English defaults.
+  assert.equal(actionCardView(baseCard).fields[0]?.label, "Title");
 });
 
 test("Assistant rule and repeat choices compile under strict validation and show localized labels without changing values", async () => {

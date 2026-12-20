@@ -77,10 +77,9 @@ const reply = serviceAction("gmail.message.reply", {
   account: writer, effect: "external_send",
   input: objectSchema({ ...mail, threadId: { ...str, pattern: "^[a-zA-Z0-9_-]+$" }, in_reply_to: { ...str, pattern: "^<[^<>\\s]+@[^<>\\s]+>$" } },
     ["to", "subject", "text", "threadId", "in_reply_to"]), output: ref,
-}, async ({ threadId }, { request, refuse }) => {
+}, async (_, { request }) => {
   const { data } = await request(deliver.path, { method: deliver.method, response: ref });
-  if (data.threadId !== threadId) return refuse();
-  return { id: data.id, threadId };
+  return { id: data.id, threadId: data.threadId };
 });
 
 export default { actions: [search, thread, draft, message, reply], additional_scopes: [...scopes, ...writer.scopes], scope_upgrade: "reconnect" } satisfies ServiceActions;

@@ -118,6 +118,13 @@ fn file_skip_reason(name: &str) -> Option<&'static str> {
 fn skipped_file(name: &str) -> bool {
     file_skip_reason(name).is_some()
 }
+/// Whether an open folder or file lies at a C-03 credential path. A name alone cannot tell for an entry of several segments, such as
+/// `credentials` in a granted `~/.config/git`.
+fn at_credential_path(folder: Option<&Path>, name: &str) -> bool {
+    folder.is_some_and(|folder| {
+        crate::sensitive_path::is_credential_path(&folder.join(name).to_string_lossy())
+    })
+}
 fn modified_ms(seconds: i64, nanos: i64) -> u64 {
     (i128::from(seconds) * 1000 + i128::from(nanos) / 1_000_000).max(0) as u64
 }
@@ -394,6 +401,7 @@ fn scan(directory: &File, prefix: &str, depth: usize, output: &mut Scan<'_>) -> 
         }
     }
     raw_entries.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+    let folder = fd_canonical_path(directory);
     for (raw_name, d_type) in raw_entries {
         if output.cancel.load(Ordering::Relaxed) {
             output.cancelled = true;
@@ -519,7 +527,9 @@ fn scan(directory: &File, prefix: &str, depth: usize, output: &mut Scan<'_>) -> 
             }
             libc::S_IFREG => {
                 if !skipping_prior {
-                    match file_skip_reason(name) {
+                    match file_skip_reason(name)
+                        .or_else(|| at_credential_path(folder.as_deref(), name).then_some("secret"))
+                    {
                         Some(reason) => output.record_skipped_file(name, reason),
                         None => {
                             let modified_ms = modified_ms(info.st_mtime, info.st_mtime_nsec);
@@ -702,7 +712,11 @@ fn open_checked_with_homes(
             return Err(text(words::FOLDER_FILES_HIDDEN_FOLDERS_ARENT_INCLUDED).into());
         }
     }
-    let file = open_child(&parent, components[components.len() - 1], false)?;
+    let name = components[components.len() - 1];
+    if at_credential_path(fd_canonical_path(&parent).as_deref(), name) {
+        return Err(text(words::FOLDER_FILES_SAFETY_APP_DATA_SENSITIVE_KEY).into());
+    }
+    let file = open_child(&parent, name, false)?;
     let before = file
         .metadata()
         .map_err(|_| text(words::FOLDER_FILES_COULDNT_CHECK_FILE_STATUS))?;
@@ -1312,6 +1326,43 @@ mod tests {
             &ok_dir.canonicalize().unwrap(),
             &home
         ));
+    }
+
+    #[test]
+    fn c03_granted_folder_leaves_out_credential_entries_of_several_segments() {
+        let fixture = Fixture::new();
+        // The grant is `.config/git` itself: not hidden by its own name, and the file inside is named only `credentials`.
+        let git = fixture.0.join(".config").join("git");
+        std::fs::create_dir_all(&git).unwrap();
+        std::fs::write(git.join("credentials"), "https://me:password@host").unwrap();
+        std::fs::write(git.join("attributes"), "*.md text").unwrap();
+        let root = open_root(&git).unwrap();
+        let listed = preview(&root, 0).unwrap();
+        let paths: Vec<&str> = listed.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["attributes"]);
+        assert_eq!(listed.skipped_reasons.unwrap().secret, 1);
+        // A preview made up for the file is refused too.
+        let info = std::fs::metadata(git.join("credentials")).unwrap();
+        let crafted = FilePreview {
+            path: "credentials".into(),
+            size: info.len(),
+            modified_ms: modified_ms(info.mtime(), info.mtime_nsec()),
+            identity: format!(
+                "{}:{}:{}:{}:{}:{}",
+                info.dev(),
+                info.ino(),
+                info.mtime(),
+                info.mtime_nsec(),
+                info.ctime(),
+                info.ctime_nsec()
+            ),
+        };
+        let mut sent = Vec::new();
+        assert!(matches!(
+            stream_one(&root, &crafted, &mut sent),
+            Err(StreamFailure::File(_))
+        ));
+        assert!(sent.is_empty());
     }
 
     #[test]

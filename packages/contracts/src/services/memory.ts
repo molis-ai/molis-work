@@ -701,18 +701,40 @@ export const memoryActions = {
     output_schema: { type: "object", properties: { written: { type: "integer" }, skipped: { type: "integer" }, refused: { type: "integer" } }, required: ["written", "skipped", "refused"] } } } as ActionDefinition<{ scope: MemoryScope; package: object }, MemoryImportResult>,
 };
 
+export type MemoryTextReader = (key: string, args?: Record<string, string>) => string | undefined;
+
 /** Plain words for where a memory applies, for replies and the settings page. */
-export function memoryAppliesText(scope: MemoryScope, applies: MemoryApplies, projectTitle?: string | null, characterTitle?: string | null): string {
-  const where = scope === "project" ? `只在项目「${projectTitle ?? "当前项目"}」里使用` : scope === "character" ? `只在角色「${characterTitle ?? "这个角色"}」承担的工作里使用`
-    : "在你以后的所有工作里使用（个人）";
+export function memoryAppliesText(scope: MemoryScope, applies: MemoryApplies, projectTitle?: string | null, characterTitle?: string | null, readText?: MemoryTextReader): string {
+  const where = scope === "project"
+    ? readText?.("workbench.memory.applies.project", { project: projectTitle ?? readText("workbench.memory.applies.current-project") ?? "this project" })
+      ?? `Only in project "${projectTitle ?? "this project"}"`
+    : scope === "character"
+      ? readText?.("workbench.memory.applies.character", { character: characterTitle ?? readText("workbench.memory.applies.this-character") ?? "this role" })
+        ?? `Only for work handled by role "${characterTitle ?? "this role"}"`
+      : readText?.("workbench.memory.applies.personal") ?? "Across all your work (personal)";
+  const itemSep = readText?.("workbench.memory.applies.item-separator") ?? ", ";
+  const limitSep = readText?.("workbench.memory.applies.limit-separator") ?? ", ";
   const limits = [
-    applies.plugin_ids?.length ? `插件 ${applies.plugin_ids.join("、")}` : "",
-    applies.object_kinds?.length ? `对象 ${applies.object_kinds.join("、")}` : "",
-    applies.objects?.length ? `关联对象 ${applies.objects.map(obj => `${obj.plugin_id}/${obj.kind}:${obj.id}`).join("、")}` : "",
-    applies.task ? `做「${applies.task}」时` : "",
-    applies.until ? `到 ${applies.until.slice(0, 10)} 为止` : "",
+    applies.plugin_ids?.length
+      ? readText?.("workbench.memory.applies.plugins", { plugins: applies.plugin_ids.join(itemSep) }) ?? `plugins ${applies.plugin_ids.join(", ")}`
+      : "",
+    applies.object_kinds?.length
+      ? readText?.("workbench.memory.applies.kinds", { kinds: applies.object_kinds.join(itemSep) }) ?? `types ${applies.object_kinds.join(", ")}`
+      : "",
+    applies.objects?.length
+      ? readText?.("workbench.memory.applies.objects", { objects: applies.objects.map(obj => `${obj.plugin_id}/${obj.kind}:${obj.id}`).join(itemSep) })
+        ?? `items ${applies.objects.map(obj => `${obj.plugin_id}/${obj.kind}:${obj.id}`).join(", ")}`
+      : "",
+    applies.task
+      ? readText?.("workbench.memory.applies.task", { task: applies.task }) ?? `when doing "${applies.task}"`
+      : "",
+    applies.until
+      ? readText?.("workbench.memory.applies.until", { date: applies.until.slice(0, 10) }) ?? `until ${applies.until.slice(0, 10)}`
+      : "",
   ].filter(Boolean);
-  return limits.length ? `${where}；限于${limits.join("，")}` : where;
+  return limits.length
+    ? readText?.("workbench.memory.applies.limited", { where, limits: limits.join(limitSep) }) ?? `${where}; limited to ${limits.join(", ")}`
+    : where;
 }
 
 /* ---- Technical ledger port: implemented by packages/storage, used only by horizontal/memory. No business meaning. ---- */

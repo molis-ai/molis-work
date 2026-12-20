@@ -137,7 +137,6 @@ export function createPluginOutputsClient(input: PluginWiringServicesInput, asse
       const current = graph.outputReference(pluginId, request.port);
       const reference = { version_uuid: artifact.version_uuid };
       if (current?.version_uuid === reference.version_uuid) return reference;
-      if (current ? current.version_uuid !== request.expected_reference?.version_uuid : request.expected_reference !== null) throw platformRefusal(pluginWiringErrors.port_binding_invalid("Output changed since selection", { key: "workbench.plugin-runtime.error.output-changed" }));
       assertPluginActionCurrent(input);
       graph.publish({ plugin_id: pluginId, port: request.port, reference, scope_key: input.scopeKey ?? null });
       graph.evaluateAll();

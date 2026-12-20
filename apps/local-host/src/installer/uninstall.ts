@@ -16,7 +16,7 @@ import { withUninstallOwner } from "./uninstall-owner.js";
 import { assertPurgeComplete, inspectPurgeInventory, purgePathFingerprint, purgeRegisteredPath } from "./uninstall-purge.js";
 import { UNINSTALL_OWNER, type MolisWorkUninstallServiceOptions, type MolisWorkUninstallPlan, type MolisWorkUninstallResult, type MolisWorkUninstallChange, type PreparedUninstallPlan, type UninstallReceipt } from "./uninstall-contract.js";
 import { inspectOwnedHomeAssets, existingPaths, assetKind, assetKindLabel, pathFingerprint, digest, removeEmptyDirectory } from "./uninstall-files.js";
-import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 export class MolisWorkUninstallService {
   readonly homeDirectory: string;
   readonly receiptPath: string;
@@ -61,23 +61,23 @@ export class MolisWorkUninstallService {
       [...purgeDataPaths, ...assets.ownedPaths, ...(webPlan.status === "ready" ? [this.webService.receiptPath] : [])], this.receiptPath));
     const changes: MolisWorkUninstallChange[] = [
       ...runtimePlans.flatMap((plan) => plan.status === "ready"
-        ? [{ kind: "runtime" as const, target: plan.display_name, description: `移除 Molis Work 创建的 ${plan.display_name} 接入` }]
+        ? [{ kind: "runtime" as const, target: plan.display_name, description: readWorkbenchText("workbench.installer.uninstall.change-runtime", undefined, textArgs({ tool: plan.display_name })) }]
         : []),
       ...(webPlan.status === "ready"
-        ? [{ kind: "web_service" as const, target: webPlan.detection.plist_path, description: "停止并移除 Molis Work 常驻 Web 服务" }]
+        ? [{ kind: "web_service" as const, target: webPlan.detection.plist_path, description: readWorkbenchText("workbench.installer.uninstall.change-web-service") }]
         : []),
       ...assets.ownedPaths.map((ownedPath) => ({
         kind: assetKind(ownedPath),
         target: ownedPath,
-        description: `移除 Molis Work 自有${assetKindLabel(assetKind(ownedPath))}`,
+        description: readWorkbenchText("workbench.installer.uninstall.change-asset", undefined, textArgs({ kind: assetKindLabel(assetKind(ownedPath)) })),
       })),
       ...purgeDataPaths.map((dataPath) => ({
         kind: "user_data" as const,
         target: dataPath,
         description: dataPath === path.join(this.homeDirectory, "projects")
-          ? `永久删除 ${userProjects.length} 个用户项目及 catalog`
-          : dataPath === agentRuntimeDirectory(this.homeDirectory) ? "清除 Agent 业务数据和密钥，保留原互斥锁骨架"
-          : `永久删除 Molis Work 生成的 ${path.basename(dataPath)}`,
+          ? readWorkbenchText("workbench.installer.uninstall.change-projects", undefined, textArgs({ count: String(userProjects.length) }))
+          : dataPath === agentRuntimeDirectory(this.homeDirectory) ? readWorkbenchText("workbench.installer.uninstall.change-agent-runtime")
+          : readWorkbenchText("workbench.installer.uninstall.change-data", undefined, textArgs({ name: path.basename(dataPath) })),
       })),
     ];
     const preservedPaths = purgeUserData
@@ -94,15 +94,15 @@ export class MolisWorkUninstallService {
       preserved_paths: preservedPaths,
       conflicts,
       confirmation: purgeUserData
-        ? `永久清除 ${this.homeDirectory} 中的 ${userProjects.length} 个用户项目与密钥，仅保留互斥锁骨架；必须再次提供完全相同的目录和项目数量`
-        : "卸载 Molis Work 程序和自有接入；保留用户项目、catalog、备份与日志",
+        ? readWorkbenchText("workbench.installer.uninstall.confirm-purge", undefined, textArgs({ path: this.homeDirectory, count: String(userProjects.length) }))
+        : readWorkbenchText("workbench.installer.uninstall.confirm-keep"),
       message: status === "conflict"
         ? readWorkbenchText("workbench.installer.error.uninstall-conflict")
         : status === "no_change"
-          ? "没有需要卸载的 Molis Work 程序或接入"
+          ? readWorkbenchText("workbench.installer.uninstall.no-change")
           : purgeUserData
-            ? "已生成永久清除预览；这与普通卸载是两次不同的确认"
-            : "已生成安全卸载预览；用户数据会保留",
+            ? readWorkbenchText("workbench.installer.uninstall.preview-purge")
+            : readWorkbenchText("workbench.installer.uninstall.preview-keep"),
     };
     const snapshotPaths = [...assets.snapshotPaths, path.join(this.homeDirectory, "projects", "catalog.db"), ...purgeDataPaths];
     this.plans.set(plan.plan_id, {
@@ -139,7 +139,7 @@ export class MolisWorkUninstallService {
     this.plans.delete(input.plan_id);
     const plan = prepared.publicPlan;
     if (input.decision === "declined") {
-      return { status: "declined", home_directory: this.homeDirectory, removed_paths: [], preserved_paths: plan.preserved_paths, receipt_path: null, message: "已取消，没有修改 Molis Work 安装或数据" };
+      return { status: "declined", home_directory: this.homeDirectory, removed_paths: [], preserved_paths: plan.preserved_paths, receipt_path: null, message: readWorkbenchText("workbench.installer.uninstall.declined") };
     }
     if (plan.status === "conflict") throw installerErrors["installer.uninstall.conflict"]("Uninstall plan has ownership conflicts", { key: "workbench.installer.error.uninstall-conflict" });
     if (await this.snapshotHash(prepared.snapshotPaths, prepared.purgeRegistry) !== prepared.snapshotHash) {
@@ -219,8 +219,8 @@ export class MolisWorkUninstallService {
         preserved_paths: plan.preserved_paths,
         receipt_path: plan.purge_user_data ? null : this.receiptPath,
         message: plan.purge_user_data
-          ? "Molis Work 程序、接入、业务数据和密钥已永久清除；Home 仅保留互斥锁骨架，文件夹未删除"
-          : "Molis Work 程序和自有接入已卸载；用户项目、catalog、备份与日志仍保留",
+          ? readWorkbenchText("workbench.installer.uninstall.purged")
+          : readWorkbenchText("workbench.installer.uninstall.uninstalled"),
       };
     } catch (error) {
       receipt.state = "failed";

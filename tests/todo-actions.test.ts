@@ -693,7 +693,7 @@ test("113-B2 every active todo keeps its own overview row when a new reminder is
 test("choices a card may show carry the names a person reads, and still validate by their values", async t => {
   const props = (definition: { action: { input_schema: unknown } }) => (definition.action.input_schema as { properties: Record<string, unknown> }).properties;
   assert.deepEqual(actionFieldOptions(props(actions.status).status), [
-    { value: "open", label: "待处理" }, { value: "doing", label: "进行中" }, { value: "waiting", label: "等待他人" }, { value: "done", label: "已完成" }, { value: "cancelled", label: "已取消" }]);
+    { value: "open", label: "Open" }, { value: "doing", label: "In progress" }, { value: "waiting", label: "Waiting" }, { value: "done", label: "Done" }, { value: "cancelled", label: "Cancelled" }]);
   assert.equal(props(actions.update).placement, undefined);
   assert.deepEqual(actionFieldOptions(props(actions.list).view)?.map(option => option.value), ["today", "waiting", "unscheduled", "upcoming", "all", "closed", "search"]);
   const f = fixture(t);
@@ -814,9 +814,9 @@ test("copying a todo carries all its sources, including those beyond the former 
   }
 });
 
-test("the active calendar sets week boundaries and the language of automatically created sources", async t => {
+test("the active calendar sets week boundaries and keeps automatically created sources locale-independent", async t => {
   const f = fixture(t);
-  for (const [locale, title, date] of [["ja", "手動で追加しました", "2026-10-09"], ["zh", "你手动记下", "2026-10-02"], ["en", "You added this manually", "2026-10-09"]] as const) {
+  for (const [locale, expectedText, date] of [["ja", "手動で追加しました", "2026-10-09"], ["zh", "你手动记下", "2026-10-02"], ["en", "You added this manually", "2026-10-09"]] as const) {
     removeDefaultText();
     const restore = installTextForTest({ locale, packs: [todoPack(locale)], owners: [pluginTextOwner(todoManifest)] });
     let id: string;
@@ -824,10 +824,14 @@ test("the active calendar sets week boundaries and the language of automatically
       const expression = todoDateExpression({ kind: "week", offset: 0, weekday: 5, time: null })!;
       assert.equal(resolveTodoDate(expression, new Date(2026, 9, 4, 12))?.date, date);
       id = (await f.me.invoke(actions.create, { title: "作業" })).item.id;
+      const subject = await f.agent.invoke(todoSearchActions.subject, { subject_id: id });
+      assert.ok(subject.content.includes(expectedText), `${locale} renders automatic source dynamically`);
     } finally {
       restore();
       removeDefaultText = installDefaultText();
     }
-    assert.equal((await f.me.invoke(actions.get, { id })).item.sources[0]!.title, title);
+    const source = (await f.me.invoke(actions.get, { id })).item.sources[0]!;
+    assert.equal(source.title, "", "creator locale is never frozen into stored source.title");
+    assert.deepEqual(source.label_ref, { owner: todoManifest.plugin_uuid, key: "todo.source.manual" });
   }
 });

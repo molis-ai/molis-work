@@ -65,7 +65,7 @@ export function createCatalog(editor: { sel: Scene | null; cat: Catalog }, destK
       subject_kinds: [],
       clickable: true,
     };
-  const optionTitle = (beh: Option) => (beh.source === "mcp" && beh.hint ? beh.hint.split(/[。\n]/)[0] : beh.title);
+  const optionTitle = (beh: Option) => (beh.source === "mcp" && beh.hint ? beh.hint.split(/[。.\n]/)[0] : beh.title);
   const outputLabel = (rec: Rule, key: string) => {
     const beh = editor.cat.options.find(
       (row) => row.option_id === key && (!row.destination_id || optionMatches(row, rec.scene_id, rec)),
@@ -97,7 +97,7 @@ export function createCatalog(editor: { sel: Scene | null; cat: Catalog }, destK
     return id === "home.dock"
       ? say("workbench.judgment-rules-client.home")
       : id === "agent.mcp"
-        ? "Agent"
+        ? say("workbench.judgment-rules-client.agent-mcp")
         : id || say("workbench.judgment-rules-client.none");
   };
   const optionIds = () =>

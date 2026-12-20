@@ -20,7 +20,7 @@ import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
-import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { homeKey, createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { agentMcpEndpoint } from "../agent-connector-ports.js";
 import { onHomePermissionRevoked } from "../permission-host.js";
 import { type AccountIdentity, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -36,7 +36,7 @@ import type { ConnectorSetupCheckScope } from "./directory.js";
 import { type StoredMcpConfiguration, closeProjectMcpSessions, inspectMcpConnection } from "./mcp-transport.js";
 import { ApiOAuthError, type OAuthNetwork, apiOAuthConnectionId, apiOAuthContext, connectorAccountControl, oauthRefreshGuard, readApiOAuthAccount, resolveApiOAuthToken } from "./oauth.js";
 import type { ConnectorMcpDirectory } from "./outbound-mcp.js";
-import { CUSTOM_MCP_SERVICE, type ConnectionUse, type ConnectorConnectionStore, REPLACED_OAUTH_NOTE, SEARCH_AUTH_REFUSED, clearRefreshRefused, connectorHomeKey, hasConnectorsStore, onConnectorResourcesClose, subscribeConnectorChanges, inRun, lastConnectorCheck, markRefreshRefused, pluginBindingScope, recordConnectionUse, refreshRefused, rememberConnectorCheck, replacedOAuthShape, shownState, useOfError, useOfStatus, withConnectorConnections, withConnectorObservations, withConnectorProtocols, withConnectorRequest } from "./store.js";
+import { CUSTOM_MCP_SERVICE, type ConnectionUse, type ConnectorConnectionStore, REPLACED_OAUTH_NOTE, SEARCH_AUTH_REFUSED, clearRefreshRefused, hasConnectorsStore, onConnectorResourcesClose, subscribeConnectorChanges, inRun, lastConnectorCheck, markRefreshRefused, pluginBindingScope, recordConnectionUse, refreshRefused, rememberConnectorCheck, replacedOAuthShape, shownState, useOfError, useOfStatus, withConnectorConnections, withConnectorObservations, withConnectorProtocols, withConnectorRequest } from "./store.js";
 import { connectionTenantOrigin, credentialHeader, gatewayUrl, serviceTenant, tokenParts } from "./oauth.js";
 
 // ---------------------------------------------------------------------------
@@ -70,6 +70,7 @@ export const connectorReadErrors = defineErrorCodes("connector.read", { refused:
 export function connectorReadFailure(result: { failure?: string; retryAfterAt?: string; http_status?: number; httpStatus?: number }): ActionError {
   const retry_at = boundedRetryAt(result.retryAfterAt);
   if (result.failure === "rate_limited") return connectorCheckErrors.rate_limited("Service rate-limited the connector read", { key: "common.service.rate-limited" }, retry_at ? { retry_at } : undefined);
+  if (result.failure === "configuration") return connectorErrors["connector.connection.invalid"]("Account read is not configured", { key: "workbench.connectors.error.configuration" });
   const status = result.http_status ?? result.httpStatus;
   const reason = status !== undefined && status >= 400
     ? status === 401 || status === 403 ? "refused" : status >= 500 ? "unreachable" : "answered"
@@ -305,7 +306,7 @@ async function exchangeCredential(home: string, connectionId: string | undefined
   username: string, secret: string, reader?: ReaderTarget["kind"]): Promise<PluginConnectionResponse | { token: string }> {
   const url = new URL(exchange.url);
   if (url.origin !== dispatch.url.origin) throw pluginRequestErrors.origin_refused("Credential exchange origin mismatch", { key: "workbench.connectors.error.site-mismatch" });
-  const name = connectorHomeKey(home);
+  const name = homeKey(home);
   const key = connectionId && JSON.stringify([name, connectionId]);
   const stored = key ? tenantTokens.get(key) : undefined;
   const start = Date.now();
@@ -1586,17 +1587,17 @@ export function connectorReadyChecker(read: ReadConnections): Checker {
       const row = connection(scope, result.connections, expected), source = { ref: `connector:${expected.connection_id}` };
       const pending = (note: string) => ({ status: "pending" as const, source, note });
       if (!row) return { status: "failed", source, note: readWorkbenchText("workbench.connectors.error.wait-removed") };
-      if (result.paused) return pending("工作已暂停，连接修复不会自动启动它");
+      if (result.paused) return pending(readWorkbenchText("workbench.connectors.ready.paused"));
       const status = row.status;
-      if (!row.enabled || status.configuration.state !== "complete" || status.connectivity.state !== "connected") return pending("所选连接仍需启用、修复或检查");
+      if (!row.enabled || status.configuration.state !== "complete" || status.connectivity.state !== "connected") return pending(readWorkbenchText("workbench.connectors.ready.needs-check"));
       const check = status.connectivity.last_check;
-      if (!status.connectivity.current || check?.outcome !== "connected") return pending("当前配置尚未通过连接检查");
+      if (!status.connectivity.current || check?.outcome !== "connected") return pending(readWorkbenchText("workbench.connectors.ready.check-pending"));
       if (expected.expected_account) {
         const account = check.account, wanted = expected.expected_account;
-        if (!account || (wanted.account_id ? account.account_id !== wanted.account_id : account.login !== wanted.login)) return pending("当前检查尚未确认所选账号，请核对账号后重试");
+        if (!account || (wanted.account_id ? account.account_id !== wanted.account_id : account.login !== wanted.login)) return pending(readWorkbenchText("workbench.connectors.ready.account-mismatch"));
       }
-      if (!expected.required_actions.every(ref => status.capabilities.entries.some(entry => entry.capability_id === ref.capability_id && entry.provider_id === ref.provider_id && entry.available))) return pending("原任务需要的能力或当前助理权限尚未全部满足");
-      return { status: "satisfied", source, note: "所选连接、账号要求和必要能力已通过当前检查；按最新任务继续，派出时仍复核授权" };
+      if (!expected.required_actions.every(ref => status.capabilities.entries.some(entry => entry.capability_id === ref.capability_id && entry.provider_id === ref.provider_id && entry.available))) return pending(readWorkbenchText("workbench.connectors.ready.capabilities-missing"));
+      return { status: "satisfied", source, note: readWorkbenchText("workbench.connectors.ready.satisfied") };
     } };
 }
 

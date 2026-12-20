@@ -14,11 +14,11 @@ import { readAllPages } from "./browser/read-pages.js";
 export function mountComments(host: CommentSideHost): void {
   const root=document.querySelector<HTMLElement>('[data-pages-comments]');if(!root)return;
   const q=<K extends keyof CommentElements>(name: K)=>root.querySelector('[data-comment-'+name+']') as CommentElements[K];
-  const project=typeof host.projectId==='function'?host.projectId():host.projectId;
-  const key='molis.pages.comments:'+project;
+  const projectId=()=>typeof host.projectId==='function'?host.projectId():host.projectId;
+  const keyFor=()=>'molis.pages.comments:'+projectId();
   const teamDrafts = host.drafts?.teamRecovery ? host.drafts : undefined;
   let saved: Record<string, unknown>={};
-  if (!teamDrafts) try{saved=JSON.parse(localStorage.getItem(key)||'{}');}catch{/* A broken local draft does not replace server comments. */}
+  if (!teamDrafts) try{saved=JSON.parse(localStorage.getItem(keyFor())||'{}');}catch{/* A broken local draft does not replace server comments. */}
   let context: UiSideContext|null=null, threads: readonly PagesCommentThread[]=[], handed=false, opening: CommentOpening|null=null;
   let epoch=0,active='',mode='comments',busy=false,loadSeq=0,notesSeq=0,lastOpening: string|null=null,loaded: string|null=null;
   const activePages=(saved.__active ||= {}) as Record<string,string>;
@@ -35,7 +35,7 @@ export function mountComments(host: CommentSideHost): void {
   const draftKey=()=>context?.object_ref.id+':'+active;
   const draft=(): CommentDraft=>savedDraft(draftKey()) ?? (saved[draftKey()]={body:'',ai:false,reply_to:null,request_id:crypto.randomUUID()});
   const persist=()=>{
-    if (!teamDrafts) try{localStorage.setItem(key,JSON.stringify(saved));}catch{draftFailed();}
+    if (!teamDrafts) try{localStorage.setItem(keyFor(),JSON.stringify(saved));}catch{draftFailed();}
   };
   const serialize = ({body, ...draft}: CommentDraft) => JSON.stringify({fields:{body}, original:{body:""}, draft});
   const persistComment = () => {
@@ -71,7 +71,7 @@ export function mountComments(host: CommentSideHost): void {
   const draftFailed = () => error(uiText.text('pages.comments.draft-unsaved'));
   if (teamDrafts) q('draft').name = 'body';
   const request=async<T>(address: string,body?: object,signal?: AbortSignal): Promise<T>=>{
-    const url=address+(address.includes('?')?'&':'?')+'project_id='+encodeURIComponent(project);
+    const url=address+(address.includes('?')?'&':'?')+'project_id='+encodeURIComponent(projectId());
     const key = body && 'request_id' in body && typeof body.request_id === 'string' ? body.request_id : undefined;
     return molisWorkRequest<T>(url,{...(body===undefined?{}:{body}),signal,key,fallback:uiText.text('pages.error.request')});
   };

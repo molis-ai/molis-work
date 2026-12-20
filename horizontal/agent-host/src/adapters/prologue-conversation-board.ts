@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import type { AgentProjectConversation, AgentProjectConversationOverlap } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { hostStarting } from "./prologue-collaboration.js";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
@@ -179,13 +180,16 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         for (let tries = 0; ; tries++) {
           try {
             await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [{ id: mine.id,
-              title: title || "对话", dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
+              title: title || (tryUiText("workbench.agent-host.board.conversation") ?? "Conversation"), dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
             return;
           } catch (error) { if (codeOf(error) !== "TASKBOARD_CONFLICT" || tries >= 2) throw error; }
         }
       }
       // A conversation ended with work in hand did not finish it: a round queued behind it is held for the person.
-      if (cell) await settleCell(ref, cell.id, closing.has(session) ? "cancelled" : "succeeded", closing.has(session) ? "这段对话已结束，没办完的事已取消" : "这段对话手上的事都办完了");
+      if (cell) await settleCell(ref, cell.id, closing.has(session) ? "cancelled" : "succeeded",
+        closing.has(session)
+          ? tryUiText("workbench.agent-host.board.closed-cancelled") ?? "This conversation ended and unfinished work was cancelled"
+          : tryUiText("workbench.agent-host.board.closed-done") ?? "All work in this conversation finished");
     },
     /**
      * The project's conversations, newest first: running while a main round runs, waiting for another conversation while
@@ -255,9 +259,9 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       if (!target || ENDED_CELL.includes(target.state)) throw agentErrors.collaboration_conflict("Wait target has no active work", { key: "workbench.agent-host.error.wait-finished" });
       const ref = await conversation(session), cell = `queue-${randomUUID().slice(0, 12)}`;
       await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [{ id: cell,
-        title: `等「${target.title}」办完后再开始`, dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
+        title: tryUiText("workbench.agent-host.board.wait-title", { title: target.title }) ?? `Wait for "${target.title}" to finish first`, dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
       await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: cell, by: undefined, human: { kind: "human", id: input.person }, override: true,
-        note: `你决定等「${target.title}」办完后再开始`, atMs: Date.now() });
+        note: tryUiText("workbench.agent-host.board.wait-note", { title: target.title }) ?? `You chose to wait for "${target.title}" to finish first`, atMs: Date.now() });
       await serial(projectId, async () => {
         const held = await scopesOf(projectId);
         held[session] = { task: input.task, directory: input.directory, paths: [...input.paths], touched: held[session]?.touched ?? [],
@@ -328,7 +332,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
           // without it; what the wait brought is already in the session.
           if (!asked && await runtime.findAgentStart(continuation!.requestKey).then(found => found !== undefined, () => true)) {
             await runtime.boards.handOver({ ref: board.ref, nodeId: node.id, from: node.assignee, to: node.assignee, scope: { node: node.id, generation: node.generation },
-              note: "接着做的那一轮没能开始；这一轮不带它接着做", atMs: Date.now() }).catch(() => undefined);
+              note: tryUiText("workbench.agent-host.board.continuation-skipped") ?? "The follow-up turn could not start; continuing without it", atMs: Date.now() }).catch(() => undefined);
             continue;
           }
           return { board: board.ref.id, node: node.id, requestKey: continuation!.requestKey };

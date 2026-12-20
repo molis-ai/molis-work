@@ -1,7 +1,6 @@
 import { listArg, escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ico } from "./dom.js";
 import type { WorkflowsPage } from "./page.js";
-import { tint } from "./chain.js";
 import { label } from "./state.js";
 
 const uiText = globalThis.t;
@@ -69,7 +68,7 @@ export function openGapPicker(page: WorkflowsPage, gap: number) {
   ui.openLink = null; ui.openGap = gap;
   pop.dataset.mode = "gap";
   pop.innerHTML = `<header class="wf-pop__head"><strong>${esc(heading)}</strong></header><div class="wf-pop__list" role="listbox" aria-label="${esc(heading)}">`
-    + ui.stations.filter(fits).map((info) => `<button type="button" class="wf-pop__item" role="option" data-wf-action="insert" data-plugin="${esc(info.plugin)}" data-gap="${gap}" style="--station-tint:${tint(info.plugin)}">`
+    + ui.stations.filter(fits).map((info) => `<button type="button" class="wf-pop__item" role="option" data-wf-action="insert" data-plugin="${esc(info.plugin)}" data-gap="${gap}">`
       + `<span class="wf-station__icon">${ico(info.icon)}</span><span>${esc(info.label)}</span></button>`).join("")
     + "</div>" + (firstOnly.length ? `<p class="wf-hint">${esc(uiText.text("workflows.gap.first-only", { plugins: listArg(firstOnly.map((info) => info.label)) }))}</p>` : "")
     + (others.length ? `<p class="wf-hint" title="${globalThis.format.list(others.map((info) => info.label))}">${esc(uiText.text("workflows.palette.others", { count: others.length }))}</p>` : "");

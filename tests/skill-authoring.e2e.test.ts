@@ -172,16 +172,27 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   // 只留最新版（决定 70）：详情里没有版本列表，也没有恢复旧版的入口；没有草稿。
   assert.equal(await page.evaluate("!!document.querySelector('[data-sk-versions], [data-kit-act^=sk-version], [data-kit-act=sk-open], [data-kit-act=sk-undiscard]')"), false);
 
-  // 离开就是不要这些改动：什么都不写。
+  // 有没保存的改动时，离开前先问一次：取消就留在原处、草稿还在，确认才丢掉；哪种都不写。
   await page.click(act("skill-edit"));
   await page.wait("!!document.querySelector('[data-sk-work]')");
   await page.fill("#au-body", "# 不要了的改动");
+  const asked = `[data-page-dialog="confirm"]`;
+  const answer = async (choice: "button" | "submit") => {
+    await page.wait(`!!document.querySelector('${asked}')`, { describe: state });
+    await page.click(`${asked} button[type="${choice}"]`);
+    await page.wait(`!document.querySelector('${asked}')`, { describe: state });
+  };
   await page.click(act("sk-close"));
+  await answer("button");
+  assert.equal(await page.evaluate("document.querySelector('#au-body').value"), "# 不要了的改动", "staying keeps the draft");
+  await page.click(act("sk-close"));
+  await answer("submit");
   await page.wait("!document.querySelector('[data-sk-work]') && !!document.querySelector('.mw-list-detail')", { describe: state });
   assert.equal(await bodyOf((await mine())[0]), "# 每周周报\n\n改过的做法。", "leaving the form writes nothing");
 
   // B42-F06 / B42-F07: the receipt of a deletion describes exactly what can be restored.
   await page.click(act("skill-delete"));
+  await answer("submit");
   await page.wait(noticeHas("已删除「每周周报」"), { describe: state });
   assert.deepEqual(await mine(), []);
   assert.match(await text("[data-kit-notice]"), /恢复后内容会回来.*已知答案和来源无法找回/);

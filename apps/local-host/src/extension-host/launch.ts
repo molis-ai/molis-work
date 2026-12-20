@@ -20,7 +20,7 @@ import { basename, dirname, extname, isAbsolute, join, normalize, relative, sep 
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
+import { CREDENTIAL_PATH_RULES, isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { installationDataRoot } from "../product-home.js";
 import { FORWARDER_SOCKET_ROOT_PREFIX, forwarderSocketRoot } from "./network-forwarder.js";
@@ -93,12 +93,18 @@ function canonicalRoot(target: string): string {
   try { return realpathSync(target); } catch { return normalize(target); }
 }
 
+/** Where each named entry of the C-03 list lives under the user's home, whether or not it exists yet. */
+function homeCredentialPaths(userHome: string): string[] {
+  return [...CREDENTIAL_PATH_RULES.exact, ...CREDENTIAL_PATH_RULES.nested].map(entry => join(userHome, entry));
+}
+
 /**
- * Directories and top-level credential files (including real `.env` files, excluding `.env.example`/`.sample`/`.template`
- * templates per C-03 `isCredentialPath`) that remain denied even when a plugin has approved `local:files` (C-03 hard floor).
+ * Every named credential path of the user's home and its other top-level credential files (including real `.env` files, excluding
+ * `.env.example`/`.sample`/`.template` templates per C-03 `isCredentialPath`) that remain denied even when a plugin has approved
+ * `local:files` (C-03 hard floor).
  */
 export function protectedLocalRoots(installationRoot?: string, userHome = homedir()): string[] {
-  const roots = [join(userHome, ".ssh"), join(userHome, ".aws"), join(userHome, ".gnupg")];
+  const roots = homeCredentialPaths(userHome);
   if (installationRoot) roots.push(installationRoot);
   try {
     for (const entry of readdirSync(userHome)) {
@@ -106,6 +112,18 @@ export function protectedLocalRoots(installationRoot?: string, userHome = homedi
     }
   } catch { /* unreadable userHome keeps static protected roots */ }
   return [...new Set(roots.map(canonicalRoot))];
+}
+
+/**
+ * A protected path as it stands on disk. Below a folder this Host may not enter (a `~/.config` left to root), nothing can be seen, so that
+ * folder answers for it and is masked whole, as `linuxProtectedPaths` does: the person's own folder could be opened again by the plugin.
+ */
+function reachableProtected(path: string): { path: string; stat: ReturnType<typeof lstatSync> | undefined } {
+  try { return { path, stat: lstatSync(path, { throwIfNoEntry: false }) }; } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if ((code !== "EACCES" && code !== "EPERM") || dirname(path) === path) throw error;
+    return reachableProtected(dirname(path));
+  }
 }
 
 /** Snapshot existing credential names in linked projects and in the code roots re-exposed by bwrap. Do not follow directory links. */
@@ -134,7 +152,8 @@ export async function linuxProtectedPaths(roots: readonly string[], protectedPat
 
 /**
  * Refuse code roots the plugin code must not read: one that is, or holds, or lies inside a place of secrets or data (the user's
- * `~/.ssh`, `~/.aws`, `~/.gnupg`, the Home itself and its stores), other than the plugin packages directory the Home gives for code;
+ * credential paths such as `~/.ssh` or `~/.config/gcloud`, the Home itself and its stores), other than the plugin packages directory the
+ * Home gives for code;
  * and one that is or holds a temporary directory, where every program leaves its scratch files. A root inside a temporary
  * directory stays allowed: that is where a Home made for a test or a preview keeps its plugin packages.
  *
@@ -148,7 +167,7 @@ export function assertCodeRoots(roots: readonly string[], forbidden: { readonly 
   const shipped = [EXTENSION_HOST_DIRECTORY, PREINSTALLED_PLUGINS_DIRECTORY].map(root => resolveHomeDirectory(root));
   const refused = () => new ActionError("extension_host.code_root_refused", "A code root reaches a place of data or secrets", { text_key: "common.error.forbidden", kind: "forbidden" });
   if (allowed.some(root => !packages || !within(root, packages) || resolveHomeDirectory(root) !== root)) throw refused();
-  const secrets = [join(homedir(), ".ssh"), join(homedir(), ".aws"), join(homedir(), ".gnupg")].map(canonicalRoot);
+  const secrets = homeCredentialPaths(homedir()).map(canonicalRoot);
   const temporary = [...new Set([tmpdir(), "/tmp"].map(canonicalRoot))];
   return roots.map(root => {
     if (!isAbsolute(root)) throw new ActionError("extension_host.code_root_refused", "A code root must be an absolute path", { text_key: "common.error.invalid", kind: "invalid" });
@@ -338,9 +357,9 @@ export function linuxIsolatedLaunch(
     const maskedDirs: string[] = [];
     const maskedFiles: string[] = [];
     for (const protectedPath of protectedCanonical) {
-      const stat = lstatSync(protectedPath, { throwIfNoEntry: false });
-      if (stat?.isDirectory()) maskedDirs.push(protectedPath);
-      else if (stat) maskedFiles.push(protectedPath);
+      const { path, stat } = reachableProtected(protectedPath);
+      if (stat?.isDirectory()) { if (!maskedDirs.includes(path)) maskedDirs.push(path); }
+      else if (stat) maskedFiles.push(path);
     }
     const exposedRoots = [...new Set((options?.roots ?? []).map(canonicalRoot))].filter(existsSync);
     const inCode = (path: string) => exposedRoots.some(root => within(path, root));

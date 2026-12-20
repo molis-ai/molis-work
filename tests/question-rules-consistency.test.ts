@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { AGENT_QUESTION_PROBLEM_REASONS, type AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { questionProblems, questionSetFlaw } from "@molis-ai/molis-work-plugin-sdk";
-import { answerProblems, projectQuestion } from "@molis-ai/molis-work-service-agent-host";
+import { answerProblems, projectQuestion } from "@molis-ai/molis-work-service-agent-host/testing";
 
 // specs/ai-interaction-experience S1: a plugin that asks without an Agent run checks answers with the plugin SDK's rules; an
 // Agent's answers are checked by Prologue (`validateQuestionnaireAnswer`, behind agent-host's `answerProblems`). The same

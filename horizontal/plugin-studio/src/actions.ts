@@ -253,7 +253,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
         }, { locale: caller.locale ?? null }),
       }));
       return { ...result, errors, warnings: result.warnings.map(item => {
-        if (!("message" in item)) return item;
+        if (!("message" in item) || !item.message) return item;
         try { return { ...item, text: say.text(item.message, { locale: caller.locale ?? null }) }; }
         catch { return item; } // Headless authors can resolve the same reference with their own language pack.
       }) };
@@ -338,7 +338,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     }),
   ];
   return {
-    provider: { provider_id: PLUGIN_STUDIO_PROVIDER_ID, title: "插件创作台", title_text: { owner: "workbench", key: "workbench.provider.plugin-studio" }, kind: "system" },
+    provider: { provider_id: PLUGIN_STUDIO_PROVIDER_ID, title: "Plugin Studio", title_text: { owner: "workbench", key: "workbench.provider.plugin-studio" }, kind: "system" },
     definitions: bound.map(item => item.definition as ActionDefinition),
     handlers: bound.map(item => item.handler),
   };

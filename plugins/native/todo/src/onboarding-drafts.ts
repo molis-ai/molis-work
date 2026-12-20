@@ -1,5 +1,4 @@
 import { createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { ActionDefinition, ActionSchema, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   ONBOARDING_DRAFT_GET_INPUT_SCHEMA, ONBOARDING_DRAFT_GET_RESULT_SCHEMA, ONBOARDING_DRAFT_INPUT_SCHEMA, ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA,
@@ -7,7 +6,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { TextArg, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { TodoBatch, TodoCandidate } from "./contract.js";
-import { todoReplyLabel } from "./reply-label.js";
+import { batchNoteRef, todoReplyLabel } from "./reply-label.js";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import { actionFor } from "./candidate-action.js";
 import type { TodoCandidateDecision } from "./organize.js";
@@ -46,14 +45,13 @@ const KIND_KEYS = {
 /** The ring a kind of draft shows in, as the onboarding page drew it. */
 const STATE: Record<TodoCandidate["kind"], OnboardingDraftCandidate["label"]["state"]> = { request: "answer", commitment: "running", waiting: "waiting", suggestion: "idle" };
 const text = (name: string, value: string): TextArg => ({ name, kind: "text", text: value });
-const ARG_TEXT = 2000;
 
 /** The short lines under a draft: when it is due (the date formatted when shown), who it waits on or that its owner is unclear, a related todo, and a passage not found in the material. */
 function meta(candidate: TodoCandidate): TextRef[] {
   const date: TextArg | null = candidate.due_date ? { name: "date", kind: "date", at: candidate.due_date, style: "month-day" } : null;
   return [
-    ...(date ? [candidate.due_phrase ? { key: "todo.onboarding.due-written", args: [date, text("phrase", cutHead(candidate.due_phrase, ARG_TEXT))] } : { key: "todo.onboarding.due", args: [date] }] : []),
-    ...(candidate.kind === "waiting" && candidate.waiting ? [{ key: "todo.onboarding.waiting-who", args: [text("who", cutHead(candidate.waiting.who, ARG_TEXT))] }]
+    ...(date ? [candidate.due_phrase ? { key: "todo.onboarding.due-written", args: [date, text("phrase", candidate.due_phrase)] } : { key: "todo.onboarding.due", args: [date] }] : []),
+    ...(candidate.kind === "waiting" && candidate.waiting ? [{ key: "todo.onboarding.waiting-who", args: [text("who", candidate.waiting.who)] }]
       : candidate.owner.stated ? [] : [{ key: "todo.onboarding.owner-unclear" }]),
     ...(candidate.existing ? [{ key: "todo.onboarding.related-existing" }] : []),
     ...(candidate.unverified ? [{ key: "todo.onboarding.unverified" }] : []),
@@ -65,15 +63,15 @@ function meta(candidate: TodoCandidate): TextRef[] {
  * a cut-short one is flagged on the batch, and the onboarding page says so in the platform's one sentence (104-1b).
  */
 export function onboardingDraftBatch(batch: TodoBatch): OnboardingDraftBatch {
-  const notes: TextRef[] = batch.notes.map(note => ({ literal: cutHead(note, ARG_TEXT) }));
+  const notes: TextRef[] = batch.note_entries ? batch.note_entries.map(entry => batchNoteRef(entry)) : batch.notes.map(note => ({ literal: note }));
   for (const reply of batch.raw_replies ?? []) {
     const { key, titles } = todoReplyLabel(batch, reply);
     notes.push({ key, args: [{ name: "materials", kind: "list", items: titles }] }, { literal: reply.text });
   }
   return { batch_id: batch.batch_id, revision: batch.revision, notes, reference_only: batch.reference_only.length, ...(batch.truncated ? { truncated: true as const } : {}),
-    candidates: batch.candidates.map(candidate => ({ candidate_id: candidate.candidate_id, title: cutHead(candidate.title, 500), selected: candidate.selected,
+    candidates: batch.candidates.map(candidate => ({ candidate_id: candidate.candidate_id, title: candidate.title, selected: candidate.selected,
       label: { text: { key: KIND_KEYS[candidate.kind] }, state: STATE[candidate.kind] }, meta: meta(candidate),
-      ...(candidate.evidence[0] ? { evidence: cutHead(candidate.evidence[0].excerpt, 500) } : {}),
+      ...(candidate.evidence[0] ? { evidence: candidate.evidence[0].excerpt } : {}),
       decision: candidate.decision ? { item_id: candidate.decision.item_id } : null })) };
 }
 

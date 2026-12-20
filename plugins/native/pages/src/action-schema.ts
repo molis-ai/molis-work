@@ -14,7 +14,7 @@ export const markdownInput = { type: "string", minLength: 1, description: "Markd
 const writeFields = { title: text,
   body: { ...body, description: "Native Pages document in ProseMirror JSON. Use Pages nodes such as paragraph, heading, bullet_list, ordered_list, list_item, table, table_row, table_header and table_cell. Prefer markdown for assistant and workflow input." },
   folder_id: text, starred: { type: "boolean" }, goal_id: goalId,
-  markdown: { ...markdownInput, description: `${markdownInput.description} Supports headings, lists, tables, quotes and code blocks. Provide either this field or body.` } } as const;
+  markdown: { ...markdownInput, description: `${markdownInput.description} Supports headings, lists, tables, quotes, links, HTTPS images and code blocks. Provide either this field or body.` } } as const;
 export const createInput = object({ ...writeFields, template_id: text, request_id: { type: "string", minLength: 1 } }, []);
 export type PagesCreate = InferActionInput<typeof createInput>;
 export type NewDocument = Omit<PagesCreate, "request_id" | "markdown" | "body"> & Partial<Pick<PagesRecord, "body">>;
@@ -43,7 +43,7 @@ export type PagesImportDocuments = InferActionInput<typeof importDocumentsInput>
 
 export const snapshot = object({ entry_plugin_uuid: { type: "string", pattern: UUID_PATTERN }, entry_id: id, item_id: id, revision: version, title: text, body: text, url: { type: ["string", "null"] }, source_label: text, captured_at: text, provenance: array({ type: "object" }) });
 export const generateInput = {
-  ...object({ ...requestIdentity, inputs: { ...array(snapshot), minItems: 1, maxItems: 20 }, title: text,
+  ...object({ ...requestIdentity, inputs: { ...array(snapshot), minItems: 1 }, title: text,
     instructions: text, mode: DOCUMENT_GENERATION_MODE }, ["request_id", "request_hash", "inputs", "title", "instructions"]),
   anyOf: DOCUMENT_GENERATION_REQUIREMENTS,
 } as const;

@@ -179,6 +179,7 @@ async function fetchProfileHighWaterMark(
   const boundaryFailure = await classifyGmailHttpBoundaryFailure(
     res,
     "profile",
+    ctx.nowMs,
   );
   if (boundaryFailure) return boundaryFailure;
   if (!res.ok) {
@@ -232,7 +233,7 @@ async function fetchMessagesList(
   } catch {
     return networkFailure("list");
   }
-  const boundaryFailure = await classifyGmailHttpBoundaryFailure(res, "list");
+  const boundaryFailure = await classifyGmailHttpBoundaryFailure(res, "list", ctx.nowMs);
   if (boundaryFailure) return boundaryFailure;
   if (!res.ok) {
     // 429 / 5xx / generic non-ok -> provider failure (no body content echoed).
@@ -292,6 +293,7 @@ export async function runIncremental(
     const boundaryFailure = await classifyGmailHttpBoundaryFailure(
       res,
       "history",
+      ctx.nowMs,
     );
     if (boundaryFailure) return boundaryFailure;
     if (res.status === 404) {
@@ -392,6 +394,7 @@ async function fetchDetails(opts: {
     const boundaryFailure = await classifyGmailHttpBoundaryFailure(
       det,
       "detail",
+      ctx.nowMs,
     );
     if (boundaryFailure) return boundaryFailure;
     if (!det.ok) {

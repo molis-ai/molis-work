@@ -3,8 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
-import { PrologueAgentAdapter, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
-import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { PrologueAgentAdapter, type PrologueRuntimePort, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { agentHostCapabilities, type AgentRunRef, type AgentRuntimeAdapter, type AgentSessionRef, type AgentStartExecution, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 

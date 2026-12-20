@@ -798,6 +798,67 @@ test("a malformed paid reply is editable, stays incomplete, and is not charged a
   assert.equal(calls, 1);
 });
 
+test("P1-91 a truncated handoff reply with valid closed JSON keeps its questions and reports truncated on first call and replay", async t => {
+  const home = await mkdtemp(join(tmpdir(), "form-handoff-trunc-"));
+  const store = openFormStore(home, "p");
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  let calls = 0;
+  const action = formContentActions.receive;
+  const handler = createFormContentHandlers(ownFormStores(run => run(store)), { async complete() {
+    calls++;
+    return { text: JSON.stringify({ description: "Survey desc", questions: ["Q1"] }), value: { description: "Survey desc", questions: ["Q1"] }, truncated: true, validateResult() {} };
+  } }).find(binding => binding.capability_id === action.capability_id)!;
+  const harness = createIsolatedPluginHarness({ plugins: [{ id: FORM_PLUGIN_ID,
+    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, project_id: "p" }, availability: { available: true } } as ActionView],
+    invoke: (_reference, input, caller) => handler.handle({ ...caller, async beforeEffect() {} }, input),
+  }] });
+  const input = { title: "Truncated handoff", body: "Original source text.", request_id: "workflow:truncated:1" };
+  const receive = () => typedActionClient(harness.actions).invoke({ actor_id: "owner", project_id: "p", audience: "workflow",
+    principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS }, action, input);
+  let draftId = "";
+  await assert.rejects(receive(), (error: { code?: string; text_key?: string; details?: { draft_id?: string; truncated?: boolean; json_invalid?: boolean } }) => {
+    draftId = error.details?.draft_id ?? "";
+    assert.equal(error.code, "form.invalid");
+    assert.equal(error.text_key, "common.error.model-output-truncated");
+    assert.deepEqual(error.details, { draft_id: draftId, truncated: true });
+    return true;
+  });
+  const saved = store.get(draftId);
+  assert.equal(saved.description, "Survey desc");
+  assert.equal(saved.source_text, input.body);
+  assert.deepEqual(saved.questions.map(q => q.title), ["Q1"]);
+  await assert.rejects(receive(), {
+    code: "form.invalid",
+    text_key: "common.error.model-output-truncated",
+    details: { draft_id: draftId, truncated: true },
+  });
+  assert.equal(store.list().length, 1);
+  assert.equal(calls, 1);
+});
+
+test("P1-91 a truncated empty handoff reply reports model-output-truncated with flags", async t => {
+  const home = await mkdtemp(join(tmpdir(), "form-handoff-empty-trunc-"));
+  const store = openFormStore(home, "p");
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const action = formContentActions.receive;
+  const handler = createFormContentHandlers(ownFormStores(run => run(store)), { async complete() {
+    return { text: "   ", json_invalid: true, truncated: true, validateResult() {} };
+  } }).find(binding => binding.capability_id === action.capability_id)!;
+  const harness = createIsolatedPluginHarness({ plugins: [{ id: FORM_PLUGIN_ID,
+    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, project_id: "p" }, availability: { available: true } } as ActionView],
+    invoke: (_reference, input, caller) => handler.handle({ ...caller, async beforeEffect() {} }, input),
+  }] });
+  const receive = () => typedActionClient(harness.actions).invoke({ actor_id: "owner", project_id: "p", audience: "workflow",
+    principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS }, action,
+  { title: "Empty handoff", body: "Source body.", request_id: "workflow:empty-trunc:1" });
+  await assert.rejects(receive(), {
+    code: "form.invalid",
+    text_key: "common.error.model-output-truncated",
+    details: { json_invalid: true, truncated: true },
+  });
+  assert.equal(store.list().length, 0);
+});
+
 test("statistics and CSV keep the text originally asked when an id is reused for a rating", async t => {
   const { bound } = await fixture(t);
   const { form: { id } } = await bound.invoke(actions.create, { title: "Survey" });

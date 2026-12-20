@@ -53,16 +53,26 @@ function tab(match: (ear: HTMLElement) => boolean) {
   return first(() => ears.reverse().find(shown), () => each("[data-tab-all]"), () => each("[data-tab-add]"));
 }
 
-/** A plugin's page on screen (a pane or a block of the right column), the newest first. */
-const surfaceOf = (plugin: string) => [...document.querySelectorAll<HTMLElement>(`[data-work-surface][data-plugin-owner=${quoted(plugin)}]`)].reverse().find(shown);
+/** A plugin's or pure-platform surface's page on screen (a pane or a block of the right column), the newest first. */
+const surfaceSelector = (plugin: string) =>
+  `[data-work-surface][data-plugin-owner=${quoted(plugin)}], [data-work-surface=${quoted(plugin)}]`;
+const surfaceOf = (plugin: string) => [...document.querySelectorAll<HTMLElement>(surfaceSelector(plugin))].reverse().find(shown);
 
 /** Whether a plugin has a page in front of the person, and failing that a tab of its own on a strip (for what nobody pressed: it never borrows the launcher). */
 export const inFront = (plugin: string) => Boolean(surfaceOf(plugin));
-export const hasPlace = (plugin: string) => inFront(plugin) || [...document.querySelectorAll<HTMLElement>(".tab-item[data-tab-id]")].some((ear) => ear.dataset.plugin === plugin && shown(ear));
+export const hasPlace = (plugin: string) => inFront(plugin) || [...document.querySelectorAll<HTMLElement>(".tab-item[data-tab-id]")].some((ear) => (ear.dataset.plugin === plugin || ear.dataset.tabOwner === plugin) && shown(ear));
 
 /** A plugin's name as its own page or tab says it here. */
-export const nameOf = (plugin: string) => surfaceOf(plugin)?.dataset.workSurfaceLabel
-  ?? document.querySelector<HTMLElement>(`[data-work-surface][data-plugin-owner=${quoted(plugin)}]`)?.dataset.workSurfaceLabel ?? "";
+export const nameOf = (plugin: string) => {
+  const fromSurface = surfaceOf(plugin)?.dataset.workSurfaceLabel
+    ?? document.querySelector<HTMLElement>(surfaceSelector(plugin))?.dataset.workSurfaceLabel;
+  if (fromSurface) return fromSurface;
+  const tabs = [...document.querySelectorAll<HTMLElement>(".tab-item[data-tab-id]")].filter(
+    (ear) => ear.dataset.plugin === plugin || ear.dataset.tabOwner === plugin,
+  );
+  const ear = tabs.find((one) => one.dataset.tabKind === "plugin") ?? tabs[0];
+  return ear?.querySelector<HTMLElement>(".tab-item-name")?.textContent?.trim() || ear?.getAttribute("title")?.trim() || "";
+};
 
 /**
  * Where `anchor` is on screen now (specs/spatial-transfer §5.2), falling back through what is visible: an open list, its folded

@@ -4,6 +4,15 @@ import { AGENT_MCP_DESTINATION_ID, JUDGMENT_RULE_AUTHORING_SUBJECTS,
 import { subjectOfferChoices } from "@molis-ai/molis-work-kernel";
 import type { ActionProvider, ActionView, ActionSceneView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readWorkbenchText } from "./ui-error-words.js";
+import { hasHostUiText } from "./ui-text-provider.js";
+import { say, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+
+const resolveSceneText = (owner: string, ref: TextRef | undefined, fallback: string): string => {
+  if (!ref || !hasHostUiText()) return fallback;
+  const text = say.text("literal" in ref ? ref : { ...ref, owner });
+  return text && text !== UI_TEXT_UNAVAILABLE ? text : fallback;
+};
 
 /** The authoring catalog names a plugin by its plugin id; `provider_id` is the registration (an installation id for a plugin that is not bundled). */
 const pluginIdOf = (provider: ActionProvider): string => provider.plugin_id ?? provider.provider_id;
@@ -39,12 +48,13 @@ export function liveHostJudgmentRuleAuthoringCatalog(directory: readonly ActionV
       source: "plugin", plugin_id: pluginIdOf(views.get(JSON.stringify([choice.source.provider_id, choice.source.capability_id]))!.provider), plugin_title: choice.provider_title,
       subject_kinds: choice.subject_kinds, clickable: true, availability: choice.availability });
     if (!offered.length && definition.recommendation_source !== "subject-offers") for (const key of ids) {
-      options.push({ option_id: key, title: definition.recommendation_labels?.[key] ?? key, destination_id: definition.scene_id, scene_version: definition.version, provider_id: provider.provider_id,
+      const title = resolveSceneText(pluginIdOf(provider), definition.recommendation_label_texts?.[key], definition.recommendation_labels?.[key] ?? key);
+      options.push({ option_id: key, title, destination_id: definition.scene_id, scene_version: definition.version, provider_id: provider.provider_id,
         hint: definition.description, effect: "read", source: provider.kind === "system" ? "system" : "plugin", plugin_id: pluginIdOf(provider),
         plugin_title: provider.title, subject_kinds: definition.subject_kinds, clickable: true, availability: available });
     }
     return { destination_id: definition.scene_id, scene_version: definition.version, provider_id: provider.provider_id, plugin_title: provider.title,
-      kind: "event" as const, title: definition.title, when: definition.trigger, effect: definition.description,
+      kind: "event" as const, title: resolveSceneText(pluginIdOf(provider), definition.title_text, definition.title), when: definition.trigger, effect: definition.description,
       configure_at: readWorkbenchText("workbench.client-render.results-suggest-page-actions-turn-on-in-project"), subject_kinds: definition.subject_kinds.length ? definition.subject_kinds : [...new Set(offered.flatMap(choice => choice.subject_kinds))],
       option_ids: ids, availability: available };
   });

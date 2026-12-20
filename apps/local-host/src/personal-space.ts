@@ -1,4 +1,5 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import { readWorkbenchText } from "./ui-error-words.js";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { canReachPersonalSpaceAsset, type PersonalSpaceAssetMode } from "@molis-ai/molis-work-service-permissions";
@@ -8,7 +9,8 @@ import { canReachPersonalSpaceAsset, type PersonalSpaceAssetMode } from "@molis-
  * project partition with a reserved identity, so every plugin works in it unchanged; it is never listed, renamed or
  * deleted as a project, and it is kept like user data.
  */
-export const PERSONAL_SPACE_TITLE = "个人空间";
+export const PERSONAL_SPACE_TITLE = "Personal space";
+export const personalSpaceTitle = (locale?: string | null) => readWorkbenchText("workbench.project-arrival-http.personal-space", locale);
 
 export function isPersonalSpace(project: { project_id: string }): boolean {
   return project.project_id === PERSONAL_SPACE_PROJECT_ID;

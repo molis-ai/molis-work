@@ -1,4 +1,5 @@
 import { MEMORY_CONSUMERS, MEMORY_KINDS, isMemoryClassRestrictions, type MemoryConsumer, type MemoryKind, type MemoryPrefs, type MemoryPrefsChange, type MemoryPreset, type MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { memoryErrors } from "./errors.js";
 
 /**
@@ -71,8 +72,19 @@ export function formationAllowed(personal: MemoryPrefs, own: MemoryPrefs): boole
 }
 
 export const CONSUMER_LABELS: Record<MemoryConsumer, string> = {
-  assistant: "助理", agent: "AI 任务执行", ui: "界面推荐", plugin: "插件", mcp: "外部 AI 客户端",
+  assistant: "Assistant", agent: "AI task execution", ui: "Interface suggestions", plugin: "Plugin", mcp: "External AI client",
 };
+
+const CONSUMER_LABEL_KEYS: Record<MemoryConsumer, string> = {
+  assistant: "workbench.memory.consumer.assistant",
+  agent: "workbench.memory.consumer.agent",
+  ui: "workbench.memory.consumer.ui",
+  plugin: "workbench.memory.consumer.plugin",
+  mcp: "workbench.memory.consumer.mcp",
+};
+
+export const consumerLabel = (consumer: MemoryConsumer): string =>
+  tryUiText(CONSUMER_LABEL_KEYS[consumer]) ?? CONSUMER_LABELS[consumer];
 
 /** A person's chosen recipe changes only its four controls, preserving finer permissions and learning choices. */
 export function presetPrefs(current: MemoryPrefs, preset: MemoryPreset): MemoryPrefs {

@@ -1,6 +1,7 @@
 import { defineErrorCodes, type ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialExtraction, MaterialFormat, MaterialLimits } from "@molis-ai/molis-work-contracts/services/materials";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { readWorkbenchText } from "./ui-error-words.js";
 
 /**
  * The text extractor's error codes, every one `material.<reason>`. The kind is the sort of failure; the Host's edges turn it into the status
@@ -115,9 +116,9 @@ export function extractMaterialText(bytes: Uint8Array, format: MaterialFormat["d
   const parsed = html ? extractMaterialHtml(source, markdown) : { text: source.trim(),
     title: format === "markdown" ? /^# ([^\r\n]+)/mu.exec(source)?.[1] : undefined };
   const text = boundedMaterialText(parsed.text, limits), truncated = text !== parsed.text;
-  const issues = truncated ? ["正文达到提取容量上限"] : [];
-  if (html) issues.push("仅提取 HTML 可见文字；未读取图片、样式、脚本或外部资源");
-  if (!text) issues.push("未提取到可读文字");
+  const issues = truncated ? [readWorkbenchText("workbench.material.issue.text-limit")] : [];
+  if (html) issues.push(readWorkbenchText("workbench.material.issue.html-visible-only"));
+  if (!text) issues.push(readWorkbenchText("workbench.material.issue.no-readable-text"));
   const extractor = html ? markdown ? "html-markdown" : "html-text" : "utf8-text";
   // Whole characters, not UTF-16 units: unit 500 can fall inside a two-unit character. The first slice bounds what is spread.
   return { text, ...(parsed.title ? { title: parsed.title } : {}), extractor,

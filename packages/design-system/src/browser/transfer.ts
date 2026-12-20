@@ -178,8 +178,12 @@ export function createTransfer(reduced: () => boolean, settle: (to: Element, ton
        it leaves with its last flight: an open popover is what the shell reads as a layer in use (plugin-frame/parent.ts and others). */
     const stage = document.querySelector<HTMLElement>("body > .mw-transfer-stage");
     if (stage?.hasAttribute("popover") && typeof stage.showPopover === "function" && (document.querySelector("dialog[open]") || element?.closest("dialog"))) {
-      if (stage.matches(":popover-open")) stage.hidePopover();
-      stage.showPopover();
+      try {
+        if (stage.matches(":popover-open")) stage.hidePopover();
+        stage.showPopover();
+      } catch {
+        /* ignore InvalidStateError if the stage is detached or transitioning */
+      }
     }
     (stage ?? document.body).append(ghost);
 
@@ -216,7 +220,9 @@ export function createTransfer(reduced: () => boolean, settle: (to: Element, ton
       clearTimeout(fallback);
       flying.forEach((animation) => animation.cancel());
       ghost.remove();
-      if (stage && !stage.childElementCount && stage.matches(":popover-open")) stage.hidePopover();
+      if (stage && !stage.childElementCount && stage.matches(":popover-open")) {
+        try { stage.hidePopover(); } catch { /* ignore InvalidStateError */ }
+      }
       active.delete(flight);
       if (flights.get(key) === flight) flights.delete(key);
     };

@@ -55,7 +55,7 @@ test("where a capability is used comes from each owner of saved references: work
     assert.equal(byReporter["工作流程"]?.title, `流程「完成事项」第 2 步`);
     // The step names each field it fills and the fixed value it passes (the words around them are the language pack's).
     for (const part of ["entry_key", "status", "done"]) assert.ok(byReporter["工作流程"]!.detail!.includes(part), byReporter["工作流程"]!.detail);
-    assert.equal(byReporter["Characters"]?.title, "角色「收尾员」");
+    assert.equal(byReporter["Characters"]?.title, 'Role "收尾员"');
     assert.equal(byReporter["Characters"]?.enabled, true);
     const grant = usages.find(usage => usage.title === "MCP 客户端「client-x」")!;
     assert.equal(grant.enabled, true);
@@ -73,7 +73,7 @@ test("where a capability is used comes from each owner of saved references: work
 
     // Deleting the workflow removes its usage; the others stay.
     await actions.invoke(w.delete, { id: workflow.workflow_id });
-    assert.deepEqual((await usagesOf()).usages.map(usage => usage.title).sort(), ["MCP 客户端「client-x」", "内置 AI（Prologue）", "角色「收尾员」"].sort());
+    assert.deepEqual((await usagesOf()).usages.map(usage => usage.title).sort(), ["MCP 客户端「client-x」", "内置 AI（Prologue）", 'Role "收尾员"'].sort());
   } finally {
     await served.close();
     await host.close();

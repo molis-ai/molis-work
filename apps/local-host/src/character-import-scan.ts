@@ -4,8 +4,9 @@ import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readS
 import { join, relative, sep, basename, extname } from "node:path";
 import { resolveActionErrorText, readWorkbenchText } from "./ui-error-words.js";
 import { characterErrors, CHARACTER_IMPORT_LIMITS as LIMITS, type CharacterImportFile, type CharacterImportRule, type CharacterImportRuntimeId, type CharacterImportSkill } from "@molis-ai/molis-work-contracts/modules/characters";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { SKILL_RESOURCE_FOLDERS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { directory, inside, sensitive } from "./character-import-paths.js";
+import { directory, inside, sensitive, sensitiveEntry } from "./character-import-paths.js";
 
 /** Parse the scalar metadata used by Skills without interpreting arbitrary YAML tags or objects. */
 function skillFrontmatterScalar(frontmatter: string, key: string): string | undefined {
@@ -101,7 +102,7 @@ export class CharacterScan {
   readonly text = (path: string) => {
     const bytes = this.read(path); if (!bytes) return null;
     try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
-    catch { this.warn(`${path}：不是有效 UTF-8 文本，未导入`); return null; }
+    catch { this.warn(readWorkbenchText("workbench.characters.import.scan.invalid-utf8", undefined, textArgs({ path }))); return null; }
   };
 
   readonly entries = (path: string): string[] => {
@@ -111,7 +112,7 @@ export class CharacterScan {
 
   addRule(path: string, scope: "global" | "project") {
     if (this.rulePaths.has(path) || !existsSync(path)) return;
-    if (lstatSync(path).isSymbolicLink()) { this.warn(`${path}：规则文件符号链接未导入，请选择实际配置目录`); return; }
+    if (lstatSync(path).isSymbolicLink()) { this.warn(readWorkbenchText("workbench.characters.import.scan.rule-symlink", undefined, textArgs({ path }))); return; }
     const content = this.text(path); if (content === null) return;
     const frontmatter = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1];
     const condition = frontmatter && /^(?:paths|globs|alwaysApply):/m.test(frontmatter) ? frontmatter : undefined;
@@ -121,13 +122,13 @@ export class CharacterScan {
 
   walkRules(path: string, scope: "global" | "project", extensions: string[], depth = 0, seen = new Set<string>()) {
     if (!existsSync(path)) return;
-    if (lstatSync(path).isSymbolicLink()) { this.warn(`${path}：规则目录符号链接未导入`); return; }
+    if (lstatSync(path).isSymbolicLink()) { this.warn(readWorkbenchText("workbench.characters.import.scan.rule-dir-symlink", undefined, textArgs({ path }))); return; }
     let target: string;
     try { target = this.safeReal(path); } catch (error) { this.warnRead(path, error); return; }
-    if (seen.has(target) || depth > 8) { this.warn(`${path}：规则目录循环或过深，未继续扫描`); return; }
+    if (seen.has(target) || depth > 8) { this.warn(readWorkbenchText("workbench.characters.import.scan.rule-dir-depth", undefined, textArgs({ path }))); return; }
     seen.add(target);
     for (const name of this.entries(path)) {
-      if (sensitive(name)) { this.warn(`${join(path, name)}：排除凭据、历史、依赖或生成目录`); continue; }
+      if (sensitiveEntry(path, name)) { this.warn(readWorkbenchText("workbench.characters.import.scan.rule-dir-excluded", undefined, textArgs({ path: join(path, name) }))); continue; }
       const child = join(path, name);
       if (directory(child)) this.walkRules(child, scope, extensions, depth + 1, seen);
       else if (extensions.includes(extname(name))) this.addRule(child, scope);
@@ -144,15 +145,15 @@ export class CharacterScan {
       let actual: string;
       try { actual = this.safeReal(dir); } catch (error) { this.warnRead(dir, error); return; }
       // Internal relative links are allowed. External resources cannot silently enter a Skill package.
-      if (!inside(target, actual) || seen.has(actual) || depth > 12) { this.warn(`${dir}：技能资源越界、循环或过深，未导入`); return; }
+      if (!inside(target, actual) || seen.has(actual) || depth > 12) { this.warn(readWorkbenchText("workbench.characters.import.scan.skill-resource-depth", undefined, textArgs({ path: dir }))); return; }
       seen.add(actual);
       for (const name of this.entries(dir)) {
         const child = join(dir, name);
         // Packaging exclusions are intentional; unreadable or escaping resources below still make the scan incomplete.
-        if (sensitive(name)) continue;
+        if (sensitiveEntry(dir, name)) continue;
         let actualFile: string;
         try { actualFile = this.safeReal(child); } catch (error) { this.warnRead(child, error); continue; }
-        if (!inside(target, actualFile)) { this.warn(`${child}：技能附件符号链接越界，未导入`); continue; }
+        if (!inside(target, actualFile)) { this.warn(readWorkbenchText("workbench.characters.import.scan.skill-symlink-outside", undefined, textArgs({ path: child }))); continue; }
         if (directory(child)) { walk(child, depth + 1); continue; }
         const bytes = this.read(child); if (bytes === null) continue;
         let encoding: "utf8" | "base64" = "utf8", content: string;
@@ -163,7 +164,7 @@ export class CharacterScan {
     };
     walk(path);
     const body = files.find(file => file.path === "SKILL.md" && file.encoding === "utf8")?.content;
-    if (!body) { this.warn(`${path}：缺少可读取的 SKILL.md，未导入技能`); return; }
+    if (!body) { this.warn(readWorkbenchText("workbench.characters.import.scan.skill-md-missing", undefined, textArgs({ path }))); return; }
     const frontmatter = body.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1] ?? "";
     const field = (key: string) => skillFrontmatterScalar(frontmatter, key);
     const nativeReason = field("native_only_reason");
@@ -175,7 +176,7 @@ export class CharacterScan {
     this.skills.push({ id: `${this.runtime}:${target}`, path, name: field("name") || basename(path),
       description: field("description") || "", files,
       compatibility: native || incomplete ? "native-only" : "portable", ...(incomplete ? { incomplete: true as const } : {}),
-      ...(native || incomplete ? { reason: incomplete ? "部分资源未读取，详见发现警告；使用前需在原生环境核对。" : nativeReason || "包含脚本、二进制资源或原生工具依赖，内置模式不能等价运行。" } : {}) });
+      ...(native || incomplete ? { reason: incomplete ? readWorkbenchText("workbench.characters.import.scan.reason-incomplete") : nativeReason || readWorkbenchText("workbench.characters.import.scan.reason-native") } : {}) });
   }
 
   scanSkills(path: string, depth = 0, seen = new Set<string>()) {
@@ -186,15 +187,15 @@ export class CharacterScan {
       // Admit that package root only; links from its resources still cannot escape it.
       if (lstatSync(path).isSymbolicLink() && this.options.followSkillRootLinks !== false) {
         const linked = realpathSync(path), body = join(linked, "SKILL.md");
-        if (!linked.split(sep).some(sensitive) && existsSync(body) && lstatSync(body).isFile()) this.allowed.add(linked);
+        if (!linked.split(sep).some(sensitive) && !isCredentialPath(linked) && existsSync(body) && lstatSync(body).isFile()) this.allowed.add(linked);
       }
       target = this.safeReal(path);
     } catch (error) { this.warnRead(path, error); return; }
-    if (seen.has(target) || depth > 4) { this.warn(`${path}：技能目录循环或过深，未继续扫描`); return; }
+    if (seen.has(target) || depth > 4) { this.warn(readWorkbenchText("workbench.characters.import.scan.skill-dir-depth", undefined, textArgs({ path }))); return; }
     seen.add(target);
     if (existsSync(join(path, "SKILL.md"))) { this.addSkill(path); return; }
     for (const name of this.entries(path)) {
-      if (sensitive(name)) continue;
+      if (sensitiveEntry(path, name)) continue;
       const child = join(path, name); if (directory(child)) this.scanSkills(child, depth + 1, seen);
     }
   }

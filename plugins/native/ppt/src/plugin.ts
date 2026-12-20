@@ -1,7 +1,7 @@
 import { pptAggregates } from "./replication.js";
 import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
 import { type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { readPages } from "@molis-ai/molis-work-plugin-sdk";
+import { isActionError, readPages } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionDefinition, type ActionView, type WorkflowPayload, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PPT_PLUGIN_ID, type OutlineDocument } from "./contract.js";
@@ -67,7 +67,7 @@ export function createPptPlugin(): PluginDefinition {
             const page = await directory.invoke<WorkflowPayload>(refOf(station.read), { item_id: pageId });
             return { title: page.title, body: page.body };
           } catch (error) {
-            if (error instanceof ActionError && error.code === "actions.dependency_missing") throw unavailable();
+            if (isActionError(error, "actions.dependency_missing")) throw unavailable();
             throw error;
           }
         },

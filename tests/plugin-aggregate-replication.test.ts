@@ -319,3 +319,55 @@ test('Form, Lingguang, Dataset and PPT sync validate limits by Unicode code poin
   assert.equal(pb.get(deck.id).slides[0]!.bullets[0],wide(120));
   assert.equal(pb.get(deck.id).slides[0]!.notes,wide(1500));
 });
+
+test('Decision 105: PPT slides_json and Lingguang envelope, record, children and source_json keep unknown extra fields across round-trip and held conflicts',t=>{
+  const f=fixture(t);
+  // PPT: unknown field inside slides_json survives replication and local title edit without rejection.
+  const pa=f.open(openPptStore,0),pb=f.open(openPptStore,1),pra=pa.replica(f.context),prb=pb.replica(f.context);
+  const deck=pa.create({title:'PPT v1'});
+  const pm=pra.next()!,pptWire=wire(pm.value);
+  const slides=JSON.parse(String(pptWire.record.slides_json)) as Record<string,unknown>[];
+  slides[0]!.future_layout='split';
+  pptWire.record.slides_json=JSON.stringify(slides);
+  const rev1=f.nextRevision();pra.receive({...pm,revision:rev1});prb.receive({...pm,revision:rev1,value:pptWire});
+  assert.deepEqual(prb.conflicts(),[]);
+  pb.update(deck.id,{title:'PPT B'});
+  const pptUp=wire(prb.next()!.value);
+  assert.equal((JSON.parse(String(pptUp.record.slides_json)) as Record<string,unknown>[])[0]!.future_layout,'split');
+
+  // Lingguang: unknown fields on envelope, project, record, child row, child table and source_json survive round-trip and held conflict.
+  const la=f.open(openLingguangStore,0),lb=f.open(openLingguangStore,1),lra=la.replica(f.context),lrb=lb.replica(f.context);
+  const spark=la.create({title:'Spark',body:'Body',request_id:'req-1',source:{kind:'page',id:'p-1',title:'Page'}});
+  const lm=lra.next()!,lgWire=wire(lm.value);
+  lgWire.envelope_tag='lg-v2';
+  (lgWire as unknown as {project:Record<string,unknown>}).project.project_tag='lg-proj';
+  lgWire.record.future_mood='bright';
+  const sourceJson=JSON.parse(String(lgWire.record.source_json)) as Record<string,unknown>;
+  sourceJson.future_origin='clipper';
+  lgWire.record.source_json=JSON.stringify(sourceJson);
+  lgWire.children.spark_requests![0]!.request_meta='kept';
+  lgWire.children.spark_annotations=[{id:'a1',spark_id:spark.id,note:'future'}];
+  const rev2=f.nextRevision();lra.receive({...lm,revision:rev2});lrb.receive({...lm,revision:rev2,value:lgWire});
+  assert.deepEqual(lrb.conflicts(),[]);
+  lb.update(spark.id,{body:'Body B'});
+  const lgUp=wire(lrb.next()!.value);
+  assert.equal(lgUp.envelope_tag,'lg-v2');
+  assert.equal((lgUp as unknown as {project:Record<string,unknown>}).project.project_tag,'lg-proj');
+  assert.equal(lgUp.record.future_mood,'bright');
+  assert.equal((JSON.parse(String(lgUp.record.source_json)) as Record<string,unknown>).future_origin,'clipper');
+  assert.equal(lgUp.children.spark_requests![0]!.request_meta,'kept');
+  assert.deepEqual(lgUp.children.spark_annotations,[{id:'a1',spark_id:spark.id,note:'future'}]);
+
+  la.update(spark.id,{body:'Body A conflict'});
+  const lgConflict=wire(lgUp);
+  lgConflict.record.body='Remote wins';
+  lgConflict.record.future_mood='resolved';
+  lra.receive({...lm,operationId:crypto.randomUUID(),revision:f.nextRevision(),value:lgConflict});
+  assert.equal(lra.counts().conflicts,1);
+  lra.resolve(lra.conflicts()[0]!.key,'remote');
+  la.update(spark.id,{body:'Body A again'});
+  const lgAfter=wire(lra.next()!.value);
+  assert.equal(lgAfter.record.future_mood,'resolved');
+  assert.equal(lgAfter.envelope_tag,'lg-v2');
+  assert.deepEqual(lgAfter.children.spark_annotations,[{id:'a1',spark_id:spark.id,note:'future'}]);
+});

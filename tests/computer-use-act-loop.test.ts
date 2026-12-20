@@ -5,7 +5,7 @@ import test from "node:test";
 import type { HostSurfaceActReceipt, HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { ComputerDriver, type DeskContext } from "@molis-ai/molis-work-app-local-host";
 
-import { deliverDesktopAct } from "@molis-ai/molis-work-service-agent-host";
+import { deliverDesktopAct } from "@molis-ai/molis-work-service-agent-host/testing";
 
 const TEST_CONTEXT = surfaceContext("s");
 

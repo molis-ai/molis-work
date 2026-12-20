@@ -36,6 +36,7 @@ export function feedPageInput(page: FeedPageRequest): FeedItemPage {
     || !["newest", "oldest", "title", "source"].includes(sort) || input.unread !== undefined && !["true", "false"].includes(input.unread)
     || input.since !== undefined && !Number.isFinite(Date.parse(input.since))) throw feedErrors.invalid_transition("Invalid Feed filter value", { key: "common.error.invalid" });
   return { limit: pageSize(page), offset: 0, cursor: page.cursor, source_id: input.source_id, item_id: input.item_id, search: input.search,
-    status: (status === "feed" ? "inbox" : status) as FeedItemPage["status"], sort: sort as FeedItemPage["sort"], unread: input.unread === "true",
+    status: (status === "feed" ? "inbox" : status) as FeedItemPage["status"], sort: sort as FeedItemPage["sort"],
+    unread: input.unread === undefined ? undefined : input.unread === "true",
     since: input.since, provider: input.provider, source_label: input.source_label };
 }

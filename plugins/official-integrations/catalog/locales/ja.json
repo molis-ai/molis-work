@@ -3,7 +3,12 @@
   "owner": "bbf17499-9103-410e-a91d-7f34b49bffb7",
   "locale": "ja",
   "messages": {
+    "catalog.account.readonly-scope": "{provider} · ソース同期は読み取り専用です",
+    "catalog.fallback.airtable-base": "Airtable ベース",
     "catalog.fallback.asana-task": "Asana タスク",
+    "catalog.fallback.cloudflare-zone": "Cloudflare ゾーン",
+    "catalog.fallback.sentry-issue": "Sentry エラー",
+    "catalog.fallback.slack-channel": "チャンネル",
     "catalog.error.reconnect": "外部接続でアカウントを接続し直してください。",
     "catalog.error.connect": "アカウントが未接続です。「設定 › 外部接続」から追加してください。",
     "catalog.error.no-feed": "{service} は購読に対応していません。アカウントの接続確認や連携済みのツールは引き続き利用できます。",

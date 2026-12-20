@@ -52,12 +52,12 @@ const FILE_TOOLS = ["ask-user", "read-file", "list", "search", "write", "edit-fi
 export const PLUGIN_STUDIO_AGENT: AgentManifest = {
   compaction: { prompt_id: "plugin-studio-compaction", above_tokens: 48_000, window_ratio: 0.75 },
   roles: [{
-    role_id: PLUGIN_STUDIO_ROLE_ID, name: "插件创作助理", execution: "operate",
+    role_id: PLUGIN_STUDIO_ROLE_ID, name: "Plugin Builder", execution: "operate",
     prompts: [PLUGIN_STUDIO_STANDARDS_PROMPT_ID, PLUGIN_STUDIO_ROLE_ID],
     host_tools: [...FILE_TOOLS, "context-remaining", "dispatch-subagent", "await-subagents", "steer-subagent"],
   }],
   subagents: { parent_role_ids: [PLUGIN_STUDIO_ROLE_ID], roles: [
-    { role_id: PLUGIN_STUDIO_REVIEWER_ROLE_ID, name: "插件评审", parent_role_ids: [PLUGIN_STUDIO_ROLE_ID], execution: "read-only",
+    { role_id: PLUGIN_STUDIO_REVIEWER_ROLE_ID, name: "Plugin Reviewer", parent_role_ids: [PLUGIN_STUDIO_ROLE_ID], execution: "read-only",
       host_tools: ["read-file", "list", "search"] },
   ] },
   characters: { selection: "optional-role", scope: "owner", role_ids: [PLUGIN_STUDIO_ROLE_ID] },

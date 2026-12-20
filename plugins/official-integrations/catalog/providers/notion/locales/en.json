@@ -9,12 +9,9 @@
     "notion.connection.token-label": "Notion Internal Integration Token",
     "notion.connection.token-placeholder": "ntn_… or secret_…",
     "notion.guide.cli-link": "View the official Notion CLI",
-    "notion.guide.cli-note": "Sign in to the Notion CLI through a browser to call the API. Molis Work doesn’t read its local authorization.",
     "notion.guide.mcp-connected-note": "Authorize this separately. It doesn’t inherit the pages selected in the current Notion API OAuth grant.",
     "notion.guide.mcp-link": "View the official Notion MCP",
-    "notion.guide.mcp-note": "Authorize this separately. It doesn’t inherit the pages selected in the current Notion API OAuth grant. Molis Work hasn’t integrated it yet.",
     "notion.guide.oauth-link": "View Notion OAuth setup",
-    "notion.guide.oauth-note": "The app supports Notion API OAuth. Create a public connection and set up the local callback.",
     "notion.guide.token-note": "Use an official PAT or Internal Integration Token. The readable content depends on user permissions or the pages shared with the integration.",
     "notion.setup.create-notion-integration": "Create Notion integration",
     "notion.setup.notion-oauth-setup-guide": "Notion OAuth setup guide",
@@ -34,6 +31,19 @@
     "notion.page.comment": "Comment on a Notion page",
     "notion.page.comment.help": "Post a text comment on the selected Notion page.",
     "notion.data-source.query": "Query a Notion data source",
-    "notion.data-source.query.help": "Read rows and their properties, optionally filtering and sorting them."
+    "notion.data-source.query.help": "Read rows and their properties, optionally filtering and sorting them.",
+    "notion.oauth.note": "The app supports Notion API OAuth. Create a public connection and set up the local callback.",
+    "notion.import.enter-document-s-https-url": "Enter the document’s HTTPS URL.",
+    "notion.import.error.unsafe-link": "Use an HTTPS document link without a username, password or custom port.",
+    "notion.import.error.source-mismatch": "This link doesn’t work with the selected source. Check the source and paste a direct link to the document.",
+    "notion.import.error.read-permission": "The document couldn’t be read. Check that the app has read access and the document is shared with it.",
+    "notion.import.error.not-found": "The document is missing or this account can’t read it. Check the link and sharing settings.",
+    "notion.import.document-tool-not-connected-yet-connect-capabilities-connections": "This document tool is not connected yet. Connect it in Settings › External connections, then return to import.",
+    "notion.import.error.app-credentials": "The app couldn’t connect. Check the service and app credentials in External connections, then reconnect.",
+    "notion.import.error.too-large": "This document exceeds the {limit} MB import limit. Split it into smaller documents and import them separately.",
+    "notion.import.error.network": "The document service couldn’t be reached. Check your connection and try again.",
+    "notion.import.error.empty": "No text was available to import. Check the document and your read access.",
+    "notion.import.error.page-missing": "The page couldn’t be found. Check the link or look in the trash.",
+    "notion.import.error.incomplete": "Only part of the document could be read. Check sharing for subpages or split the document and try again."
   }
 }

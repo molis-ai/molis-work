@@ -1,5 +1,23 @@
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
+function abortError(signal) {
+  return signal?.reason ?? Object.assign(new Error("The operation was aborted"), { name: "AbortError" });
+}
+
+// `UiPageActions.invokeAction` binds cancellation to `host.scope.signal`; racing with a per-refresh `signal` stops waiting immediately.
+function raceWithSignal(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(abortError(signal));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(abortError(signal));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      value => { signal.removeEventListener("abort", onAbort); resolve(value); },
+      error => { signal.removeEventListener("abort", onAbort); reject(error); },
+    );
+  });
+}
+
 export default function mount(host) {
   const page = host.root;
   page.style.overflow = "auto";
@@ -40,8 +58,8 @@ function mountList(host, page, checklist) {
     li.setAttribute("data-mw-transfer-source", "");
     input.value = note.id;
     if (checklist) {
-      // Processing is a local choice about the note, independent of the place that shows it.
-      const key = "processed:" + note.id;
+      // Processing is a local choice about the note, isolated by plugin and project to prevent cross-project collisions.
+      const key = `processed:${host.pluginId}:${host.projectId()}:${note.id}`;
       input.type = "checkbox";
       input.checked = localStorage.getItem(key) === "1";
       li.toggleAttribute("data-dimmed", input.checked);
@@ -70,7 +88,7 @@ function mountList(host, page, checklist) {
       let cursor = null;
       do {
         const result = checklist
-          ? await host.invokeAction({ capability_id: "com.example.notes.notes.list" }, { cursor })
+          ? await raceWithSignal(host.invokeAction({ capability_id: "com.example.notes.notes.list" }, { cursor }), signal)
           : cursor === null && firstPage ? firstPage
           : (await host.view.readData({ input: cursor === null ? {} : { cursor }, signal })).data;
         scope.assertCurrent(signal);
@@ -135,7 +153,7 @@ function mountDetail(host, page) {
     // A → B → A may have the same id again. Discard late failures as well as late answers.
     const matches = () => asked === id && at === epoch && current === request;
     try {
-      const note = await host.invokeAction({ capability_id: "com.example.notes.notes.read" }, { subject_id: asked });
+      const note = await raceWithSignal(host.invokeAction({ capability_id: "com.example.notes.notes.read" }, { subject_id: asked }), signal);
       scope.assertCurrent(signal);
       if (!matches() || note.subject.kind !== "sample_note" || note.subject.id !== asked) return;
       const title = page.ownerDocument.createElement("h2"), reference = page.ownerDocument.createElement("p");

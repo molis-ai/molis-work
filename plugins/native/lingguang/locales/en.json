@@ -37,7 +37,6 @@
     "lingguang.assistant.note": "The Assistant gets this spark and the last few brainstorm lines, never the whole conversation; it’ll still ask you before making changes.",
     "lingguang.chat.draft-head": "Lingguang · writing (not saved yet)",
     "lingguang.chat.input": "Keep going",
-    "lingguang.chat.local-record": "Local record",
     "lingguang.chat.not-saved": "The reply wasn’t saved. Your message is safe — try again.",
     "lingguang.chat.send": "Send",
     "lingguang.chat.start": "Start with whatever is still unclear.",

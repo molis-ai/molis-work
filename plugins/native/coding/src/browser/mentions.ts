@@ -30,14 +30,51 @@ const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1).toLower
  */
 export function codingMentions({ translate: readText, workspace, files, symbols, pick }: MentionPorts) {
   type Definitions = { fingerprint: string; symbols: readonly WorkspaceDocumentSymbol[] };
-  const fileLists = new Map<string, Promise<readonly WorkspaceEntry[]>>(), symbolLists = new Map<string, Promise<Definitions>>();
-  const once = <Value>(cache: Map<string, Promise<Value>>, key: string, read: () => Promise<Value>) => {
-    let found = cache.get(key);
-    if (!found) {
-      cache.set(key, found = read());
-      found.catch(() => cache.delete(key));
+  interface Entry<Value> { promise: Promise<Value>; controller: AbortController; waiters: number; settled: boolean }
+  const fileLists = new Map<string, Entry<readonly WorkspaceEntry[]>>(), symbolLists = new Map<string, Entry<Definitions>>();
+  const abortError = () => {
+    const error = new Error("Aborted");
+    error.name = "AbortError";
+    return error;
+  };
+  const once = <Value>(cache: Map<string, Entry<Value>>, key: string, signal: AbortSignal, read: (shared: AbortSignal) => Promise<Value>): Promise<Value> => {
+    if (signal.aborted) return Promise.reject(abortError());
+    let entry = cache.get(key);
+    if (!entry) {
+      const controller = new AbortController();
+      const created: Entry<Value> = { promise: null as unknown as Promise<Value>, controller, waiters: 0, settled: false };
+      created.promise = read(controller.signal).then(
+        value => { created.settled = true; return value; },
+        error => { created.settled = true; if (cache.get(key) === created) cache.delete(key); throw error; },
+      );
+      cache.set(key, created);
+      entry = created;
     }
-    return found;
+    if (entry.settled) return entry.promise;
+    const active = entry;
+    active.waiters += 1;
+    return new Promise<Value>((resolve, reject) => {
+      let done = false;
+      const release = () => {
+        if (done) return;
+        done = true;
+        signal.removeEventListener("abort", onAbort);
+        active.waiters -= 1;
+      };
+      const onAbort = () => {
+        release();
+        if (active.waiters === 0 && !active.settled) {
+          if (cache.get(key) === active) cache.delete(key);
+          active.controller.abort();
+        }
+        reject(abortError());
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      active.promise.then(
+        value => { if (done) return; release(); resolve(value); },
+        error => { if (done) return; release(); reject(error); },
+      );
+    });
   };
   return async (query: string, signal: AbortSignal): Promise<readonly ComposerMention[]> => {
     const at = workspace();
@@ -46,8 +83,8 @@ export function codingMentions({ translate: readText, workspace, files, symbols,
     const hash = query.search(/[#＃]/);
     if (hash > 0) {
       const file = query.slice(0, hash), word = query.slice(hash + 1).toLowerCase();
-      const list = await once(symbolLists, JSON.stringify([at, file]), async () => {
-        const read = await symbols(at, file, signal);
+      const list = await once(symbolLists, JSON.stringify([at, file]), signal, async shared => {
+        const read = await symbols(at, file, shared);
         if (read.outcome !== "symbols") throw new Error(readText(read.outcome === "no-service" ? "coding.palette.no-service"
           : read.outcome === "service-unavailable" ? "coding.palette.service-unavailable" : "coding.palette.unreadable"));
         return { fingerprint: read.fingerprint, symbols: read.symbols };
@@ -63,7 +100,7 @@ export function codingMentions({ translate: readText, workspace, files, symbols,
           return { title: symbol.name, hint: readText("coding.palette.symbol-line", { line }), take: async () => chosen };
         });
     }
-    const word = query.toLowerCase(), list = await once(fileLists, at, () => files(at, signal).then(value => value.entries));
+    const word = query.toLowerCase(), list = await once(fileLists, at, signal, shared => files(at, shared).then(value => value.entries));
     return list.filter(entry => matches(word, entry.path))
       .sort((a, b) => Number(!baseName(a.path).startsWith(word)) - Number(!baseName(b.path).startsWith(word)) || a.path.length - b.path.length).slice(0, LIMIT)
       .map(entry => {

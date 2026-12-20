@@ -21,7 +21,6 @@ export function feedWakeAction(tick: ActionDefinition) {
     audiences: ["plugin"], scheduling: "concurrent", invalidates: [], permissions: tick.action.permissions,
     ...(tick.action.explicit_plugin_permissions ? { explicit_plugin_permissions: tick.action.explicit_plugin_permissions } : {}),
     subject_kinds: [],
-    execution: { timeout_ms: 660_000 },
     input_schema: wakeInput,
     output_schema: { type: "object", properties: { status: { enum: ["ok", "failed", "plugin_unavailable"] }, detail: { type: "string" } } },
   });

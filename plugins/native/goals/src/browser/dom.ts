@@ -1,3 +1,5 @@
+import { UI_HOST_CLIENT_CODES, type UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
+
 /** Small DOM helpers the Goals page shares. */
 
 /** The first element matching `selector` in `root` (the document by default), typed as an HTML element. */
@@ -20,6 +22,19 @@ export const failureOf = (error: unknown): { status?: number; code?: string } =>
     ...(typeof fields.status === "number" ? { status: fields.status } : {}),
     ...(typeof fields.code === "string" ? { code: fields.code } : {}),
   };
+};
+
+/** Build the same structured failure that `molisWorkRequest` throws from an already-read non-2xx JSON body. */
+export const responseFailure = (body: unknown, status: number, fallback: string): UiRequestFailure => {
+  const fields = body !== null && typeof body === "object" ? body as Record<string, unknown> : {};
+  const field = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
+  return Object.assign(new Error(field(fields.error) ?? fallback), {
+    code: field(fields.code) ?? UI_HOST_CLIENT_CODES.uncoded,
+    status,
+    callId: field(fields.call_id),
+    body,
+    recovery: field(fields.recovery) as UiRequestFailure["recovery"],
+  });
 };
 
 

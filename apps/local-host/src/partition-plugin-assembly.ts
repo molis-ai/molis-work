@@ -4,7 +4,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
-import { pluginLibraryFile } from "@molis-ai/molis-work-storage";
+import { realPathThroughExisting, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { closePluginLibraries } from "./plugin-home-database-client.js";
 
 // The one assembly (specs/unified-partition-plugins §4.2 第 2 条, batch 106): an instance per (plugin, partition), started when its partition
@@ -410,7 +410,7 @@ export function standalonePartitionPluginScope(rootDirectory: string, partitionI
 function scopedPartitionRoot(root: string, partitionId: string, pluginId: string, installId: string): PartitionPluginScope {
   if (!SEGMENT.test(installId)) throw new ActionError("actions.plugin_unavailable", "Invalid installation directory name", { text_key: "common.error.unavailable" });
   const inside = (candidate: string): string => {
-    const resolved = resolveExisting(candidate);
+    const resolved = realPathThroughExisting(candidate);
     if (resolved !== root && !resolved.startsWith(root + path.sep)) {
       throw new ActionError("actions.forbidden", "Plugin storage access outside its partition", { text_key: "common.error.forbidden" });
     }
@@ -472,20 +472,3 @@ export function discardPartitionLibraries(home: string, pluginUuid: string): voi
   if (failures.length > 0) throw failures[0];
 }
 
-/** The real location of a path, through the deepest part of it that exists: a link inside a partition that points elsewhere counts as elsewhere. */
-function resolveExisting(candidate: string): string {
-  const absolute = path.resolve(candidate);
-  const rest: string[] = [];
-  let at = absolute;
-  for (;;) {
-    try {
-      return path.join(realpathSync(at), ...rest.reverse());
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      const parent = path.dirname(at);
-      if (parent === at) return absolute;
-      rest.push(path.basename(at));
-      at = parent;
-    }
-  }
-}

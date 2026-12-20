@@ -4,7 +4,7 @@
   "locale": "en",
   "messages": {
     "figma.connection.auth-help": "Use a Figma Personal Access Token to check the account. Connect the official MCP service to read design content.",
-    "figma.connection.inbound": "API checks identity; MCP reads designs",
+    "figma.connection.inbound": "MCP reads designs",
     "figma.connection.summary": "Designs and annotations.",
     "figma.connection.token-label": "Figma Personal Access Token",
     "figma.connection.token-placeholder": "figu_… or figd_…",

@@ -1,5 +1,4 @@
-import { existsSync, lstatSync, realpathSync } from "node:fs";
-import path from "node:path";
+import { lstatSync } from "node:fs";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   PermissionConsentLedger,
@@ -7,7 +6,7 @@ import {
 } from "@molis-ai/molis-work-plugin-runtime";
 import { createPermissionService, PERMISSIONS_HOME_TABLES, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import {
-  applySqliteBaseline, homeSqlitePath, onHeldHomeSqliteReleased, openExistingHomeBlockDatabase, openHomeBlockDatabase,
+  homeKey, applySqliteBaseline, homeSqlitePath, onHeldHomeSqliteReleased, openExistingHomeBlockDatabase, openHomeBlockDatabase,
   openSqliteConnection, readHomeSqliteSnapshot, withHomeDatabase, type SqliteDatabase,
 } from "@molis-ai/molis-work-storage";
 import { HOME_PLUGIN_RUNTIME_BASELINE, HOME_PLUGIN_RUNTIME_HOME_TABLES } from "./home-table-schemas.js";
@@ -109,14 +108,8 @@ export function registerActivePermissionServiceReader(reader: (home: string) => 
   readActivePermissionService = reader;
 }
 
-function consentHomeKey(home: string): string {
-  const resolved = path.resolve(home);
-  if (!existsSync(resolved)) return resolved;
-  try { return realpathSync(resolved); } catch { return resolved; }
-}
-
 function resolveConsentPermissionService(home: string): LocalPermissionService {
-  const key = consentHomeKey(home);
+  const key = homeKey(home);
   const live = readActivePermissionService?.(home);
   if (live) {
     const stale = standaloneConsentServices.get(key);

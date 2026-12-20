@@ -1,5 +1,4 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { tint } from "./chain.js";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { arrive, calm, fill, ico, kindName, required, settle, when } from "./dom.js";
 import { dataHtml, handoffKey, renderHandoff } from "./handoff.js";
@@ -64,7 +63,7 @@ function vchainHtml(page: WorkflowsPage, run: Run, selected: number) {
     const on = index === selected;
     const note = station.action ? (step.item ? uiText.text("workflows.run.ran-in", { place: station.action.group || uiText.text("workflows.run.the-plugin") }) : run.steps[index - 1]?.pending?.attempted_at ? uiText.text("workflows.run.unconfirmed") : state === "pending" ? uiText.text("workflows.run.not-reached") : "")
       : step.item ? step.item.title : (state === "pending" ? uiText.text("workflows.run.not-reached") : "");
-    return `<button type="button" class="wf-vstep is-${state}${on ? " is-selected" : ""}" data-wf-step="${index}" tabindex="${on ? "0" : "-1"}" style="--station-tint:${tint(station.plugin)}"${on ? ' aria-current="step"' : ""}>`
+    return `<button type="button" class="wf-vstep is-${state}${on ? " is-selected" : ""}" data-wf-step="${index}" tabindex="${on ? "0" : "-1"}"${on ? ' aria-current="step"' : ""}>`
       + `<span class="wf-vstep__mark">${mark}</span><span class="wf-station__icon">${ico(stnMeta(page, station.plugin).icon)}</span>`
       + `<span class="wf-vstep__copy"><strong>${esc(label(page, station))}</strong><small>${esc(note)}</small></span></button>${linkRow}`;
   }).join("");
@@ -105,7 +104,7 @@ function patchInstance(page: WorkflowsPage, article: HTMLElement) {
   }
   last.steps = steps; last.links = links;
   if (stepFocus !== null && stepFocus !== undefined) vchain.querySelector<HTMLElement>(`[data-wf-step="${stepFocus}"]`)?.focus({ preventScroll: true });
-  fill(required(article, "[data-wf-stage-head]"), `<span class="wf-stage__step">${esc(uiText.text("workflows.run.step-n", { n: index + 1 }))}</span><span class="wf-station__icon" style="--station-tint:${tint(step.plugin)}">${ico(stnMeta(page, step.plugin).icon)}</span><strong>${esc(label(page, run.chain.stations[index]!))}</strong>`
+  fill(required(article, "[data-wf-stage-head]"), `<span class="wf-stage__step">${esc(uiText.text("workflows.run.step-n", { n: index + 1 }))}</span><span class="wf-station__icon">${ico(stnMeta(page, step.plugin).icon)}</span><strong>${esc(label(page, run.chain.stations[index]!))}</strong>`
     + (step.item && step.plugin !== "action" ? `<span class="wf-muted">${esc(step.item.title)}</span>` : ""));
   const handoffBox = required(article, "[data-wf-handoff]");
   const actionFocus = handoffBox.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.wfAction : null;
@@ -142,8 +141,9 @@ function syncFrame(page: WorkflowsPage, slot: HTMLElement, run: Run, index: numb
     if (slot.dataset.src === key) return;
     slot.dataset.src = key; slot.className = "wf-stage__frame is-empty";
     const result = step.result_presentation;
+    const resultSummary = result?.summary_text ? globalThis.say.text(result.summary_text) : result?.summary;
     slot.innerHTML = step.item
-      ? `<div class="wf-stage__result"><div class="wf-result-summary" data-wf-result-summary><h3${result?.summary ? ' translate="no"' : ''}>${esc(result?.summary || uiText.text("workflows.result.returned"))}</h3>`
+      ? `<div class="wf-stage__result"><div class="wf-result-summary" data-wf-result-summary><h3${resultSummary && !result?.summary_text ? ' translate="no"' : ''}>${esc(resultSummary || uiText.text("workflows.result.returned"))}</h3>`
         + (result?.title ? `<p class="wf-result-title" translate="no">${esc(result.title)}</p>` : "")
         + (result?.text ? `<p class="wf-result-text" translate="no">${esc(result.text)}</p>` : "")
         + (result?.truncated ? `<p class="wf-result-note" data-wf-result-truncated>${esc(uiText.text("common.model.answer-truncated"))}</p>` : "")

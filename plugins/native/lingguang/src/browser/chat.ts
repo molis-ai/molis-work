@@ -1,3 +1,4 @@
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { isAbort, required, textCard } from "./dom.js";
 import type { ConversationPayload, LingguangPage, Message, Spark } from "./types.js";
@@ -7,7 +8,7 @@ const uiText = globalThis.t;
 /** The brainstorm, the hand-over to the Assistant and the copy of what is picked. */
 export function installChat(page: LingguangPage): void {
   const { host, el, s, request, api } = page;
-  const roleName = (message: Pick<Message, "role">) => message.role === "assistant" ? uiText.text("lingguang.page.title") : message.role === "stub" ? uiText.text("lingguang.chat.local-record") : uiText.text("lingguang.handover.me");
+  const roleName = (message: Pick<Message, "role">) => message.role === "assistant" ? uiText.text("lingguang.page.title") : uiText.text("lingguang.handover.me");
   // What was said and what it is about scroll together; the end stays in view while a reply is written, unless the person reads back.
   const talk = () => window.molisFollow?.(el.talk);
   const cardOf = (message: Pick<Message, "role" | "body">) => {
@@ -49,7 +50,7 @@ export function installChat(page: LingguangPage): void {
   page.handOver = (purpose, text) => {
     const open = s.selected;
     if (!open) return;
-    const recent = s.shownMessages.filter((message) => message.role !== "stub").slice(-6);
+    const recent = s.shownMessages.slice(-6);
     const name = open.title || uiText.text("lingguang.page.title");
     const materials = [{ title: uiText.text("lingguang.handover.material", { title: name }), text: (open.title || "") + (open.body ? "\n" + open.body : "") }];
     if (recent.length) {
@@ -70,7 +71,12 @@ export function installChat(page: LingguangPage): void {
     event.preventDefault();
     const text = String(el.askInput.value || "").trim();
     if (!text) { el.askInput.focus(); return; }
-    await page.save();
+    try {
+      await page.save();
+    } catch (error) {
+      page.showFailure(error, uiText.text("lingguang.save.failed"));
+      return;
+    }
     page.handOver("delegate", text);
   });
   el.askForm.addEventListener("keydown", (event) => {
@@ -200,8 +206,10 @@ export function installChat(page: LingguangPage): void {
     }
   });
   // Enter sends and Shift+Enter starts a new line; the Enter that ends an input-method composition never sends.
+  const ime = createImeGuard();
+  ime.bind(el.chatInput, page.life.signal);
   el.chatForm.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.target !== el.chatInput || event.shiftKey || event.altKey || event.isComposing || event.keyCode === 229) return;
+    if (event.key !== "Enter" || event.target !== el.chatInput || event.shiftKey || event.altKey || ime.isActive(event)) return;
     event.preventDefault();
     el.chatForm.requestSubmit();
   });

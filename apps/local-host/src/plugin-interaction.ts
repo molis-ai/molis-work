@@ -1,5 +1,5 @@
 import { t as uiText, textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { EFFECT_CLASSES, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { EFFECT_CLASSES, defineErrorCodes, validActionResultSummaryRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInteractionClient, PluginInteractionNextSteps, PluginInteractionStep } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_QUESTION_UNAVAILABLE_CODES, AGENT_QUESTION_TYPES, type AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantCard } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -27,6 +27,7 @@ const cardFieldOf = (value: unknown) => { const item = fieldsOf(value); return !
   && (item.raw === undefined || text(item.raw)) && (item.options === undefined || Array.isArray(item.options) && item.options.every(choice)) && (item.input === undefined || CARD_INPUTS.has(item.input)); };
 const missingOf = (value: unknown) => { const item = fieldsOf(value); return !!item && text(item.field) && text(item.question); };
 const presentationOf = (value: unknown) => { const item = fieldsOf(value); if (!item || !text(item.summary)) return false;
+  if (item.summary_text !== undefined && !validActionResultSummaryRef(item.summary_text)) return false;
   if (item.title !== undefined && !text(item.title) || item.text !== undefined && !text(item.text)) return false;
   if (item.link === undefined) return true; const link = fieldsOf(item.link); return !!link && text(link.label) && text(link.href); };
 const originOf = (value: unknown) => { if (value === undefined) return true; const item = fieldsOf(value); return !!item && text(item.surface) && (item.title === undefined || text(item.title)); };

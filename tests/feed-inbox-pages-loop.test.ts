@@ -56,6 +56,8 @@ test("research adapter verifies publication hashes and retains reading boundarie
   assert.match(entries[0]!.url, /\/blob\/a{40}\//);
   files.set("packages/twitter-ai-observation/daily-v1/research.json", "{}");
   await assert.rejects(readResearchLibrary(input), { code: "research.hash_mismatch" });
+  files.set("sources.json", JSON.stringify({ sources: "invalid" }));
+  await assert.rejects(readResearchLibrary(input), { code: "research.invalid_package", text_key: "common.error.invalid" });
 });
 
 function request(): PagesGenerationRecord {
@@ -249,7 +251,7 @@ test("a workflow receive into Feed judges what its own ingest queued, never anot
     const received = { item_id: (await actions.invoke(caller, feedContentActions.receive, { title: "工作流交来的内容", body: "正文", request_id: "workflow:queue-test:1" }) as { subject: { id: string } }).subject.id };
     const ownEntry = feed.listInboxEntries(DEMO_PROJECT_ID).find(entry => entry.subject_id === received.item_id)!;
     assert.ok(ownEntry, "the delivery was admitted to the Inbox by the rule");
-    assert.equal(feed.getFeedItem(DEMO_PROJECT_ID, received.item_id).source_label, "工作流程", "W4-6-05 a workflow audience files under 「工作流程」");
+    assert.equal(feed.getFeedItem(DEMO_PROJECT_ID, received.item_id).source_label, "Workflows", "W4-6-05 a workflow audience files under Workflows");
 
     assert.deepEqual(judged.slice().sort(), [`capture:${received.item_id}:workflow-user`, `home-feed_item:${received.item_id}:workflow-user`,
       `home-inbox_entry:${attentionEntryKey(ownEntry)}:workflow-user`, `inbox:${attentionEntryKey(ownEntry)}:workflow-user`].sort(),
@@ -280,7 +282,7 @@ test("decision 91: what another plugin hands Feed is stored whole, its Inbox ent
     const entry = feed.listInboxEntries(DEMO_PROJECT_ID).find(candidate => candidate.subject_id === item.item_id);
     assert.ok(entry && entry.detail.rule_name === ruleName, "the Inbox entry names the whole rule name");
     const context = feedItemContext(stored);
-    assert.ok(context.includes(`标题：${title}`) && context.includes(`摘要：${summary}`) && context.includes(`正文：\n${body}`), "a Goal's context carries the whole item");
+    assert.ok(context.includes(`Title: ${title}`) && context.includes(`Summary: ${summary}`) && context.includes(`Body:\n${body}`), "a Goal's context carries the whole item");
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
@@ -375,13 +377,14 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
     const feed = createLocalFeedApplication(store.db);
     let reply: unknown = null;
     let rawReply = "", lastPrompt = "";
+    let truncated = false;
     const checked: unknown[] = [];
     let reachable = true, modelCurrent = true;
     let waitForTarget: (() => Promise<void>) | undefined;
     const handler = createFeedInformationPlanHandler(feed, DEMO_PROJECT_ID, {
       model: { availability: () => ({ available: true }), choices: () => [], complete: async prompt => {
         lastPrompt = promptCallData(prompt).text;
-        return { text: rawReply, value: reply, ...(rawReply ? { json_invalid: true as const } : {}), validateResult() {
+        return { text: rawReply, value: reply, ...(rawReply ? { json_invalid: true as const } : {}), ...(truncated ? { truncated: true as const } : {}), validateResult() {
           if (!modelCurrent) throw new ActionError("actions.forbidden", "model binding changed", { text_key: "" });
         } };
       } },
@@ -439,5 +442,26 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
     assert.deepEqual(modelContext.items.filter(item => item.source_id === source.source_id).map(item => item.id), oldestFirst.reverse());
     assert.ok(incomplete.message.includes(rawReply));
     assert.equal(incomplete.action, null);
+    assert.equal(incomplete.json_invalid, true);
+
+    // P1-91: valid closed JSON with truncated: true preserves truncated, and blank invalid JSON preserves json_invalid (and truncated when set).
+    rawReply = "";
+    truncated = true;
+    reply = { message: "Half plan", action: null };
+    const cutValid = await handler.handle(caller, { prompt: "整理" }) as FeedInformationPlan;
+    assert.equal(cutValid.truncated, true);
+    assert.equal(cutValid.json_invalid, undefined);
+
+    rawReply = "   ";
+    truncated = true;
+    const cutBlank = await handler.handle(caller, { prompt: "整理" }) as FeedInformationPlan;
+    assert.equal(cutBlank.json_invalid, true);
+    assert.equal(cutBlank.truncated, true);
+
+    rawReply = "   ";
+    truncated = false;
+    const invalidBlank = await handler.handle(caller, { prompt: "整理" }) as FeedInformationPlan;
+    assert.equal(invalidBlank.json_invalid, true);
+    assert.equal(invalidBlank.truncated, undefined);
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 }));

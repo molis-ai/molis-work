@@ -20,10 +20,10 @@ const listConnectorSettingsCards = async () => connectorDirectory(await director
 const HOST_CONNECTOR_DIRECTORY = await runWithLocale("zh", () => listConnectorSettingsCards());
 const OFFICIAL_CONNECTOR_METHODS = Object.fromEntries(registration.flatMap(({ manifest, readLocale }) => {
   const fallback = pluginLocaleReader(manifest, readLocale)?.pack("zh");
-  const project = (word: PluginConnectionWord): string => typeof word === "string" ? word : "literal" in word ? word.literal : String(
+  const project = (word?: PluginConnectionWord): string => !word ? "" : typeof word === "string" ? word : "literal" in word ? word.literal : String(
     (word.key.startsWith("common.") ? workbenchPlatformText.pack("zh") : fallback)?.messages[word.key] ?? "");
   return (manifest.connection_services ?? []).filter(service => service.guides?.length).map(({ service_id: id, guides = [] }) => [id, guides.map(method => ({
-    ...method, note: project(method.note), links: method.links.map(link => ({ ...link, label: project(link.label) })),
+    ...method, hasNote: Boolean(method.note ?? method.connected_note), note: project(method.note ?? method.connected_note), links: method.links.map(link => ({ ...link, label: project(link.label) })),
   }))] as const);
 }));
 const officialMethodsFor = (id: string) => OFFICIAL_CONNECTOR_METHODS[id] ?? [];
@@ -51,7 +51,7 @@ test("every catalog service and the two host account services have official meth
     if (id !== "loom") assert.ok(methods.some((method) => method.kind === "token" && method.support === "paste"), id);
     else assert.deepEqual(methods.map(method => method.kind), ["mcp"]);
     for (const method of methods) {
-      assert.ok(method.note.trim().length > 0, `${id}:${method.kind}`);
+      if (method.hasNote) assert.ok(method.note.trim().length > 0, `${id}:${method.kind}`);
       assert.ok(method.links.length > 0, `${id}:${method.kind}`);
       for (const link of method.links) {
         assert.match(link.url, /^https:\/\/[^/]+/, `${id}:${method.kind}`);

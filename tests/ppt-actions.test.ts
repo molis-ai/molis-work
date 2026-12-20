@@ -4,7 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 import type { InvalidateTarget, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionAvailability, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { buildPptx, pptActions as actions, pptContentActions, PPT_ACTION_PERMISSIONS, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
 import { pageClientScript } from "./fixtures/page-client-script.js";
@@ -20,6 +20,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
+import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { installHostUiText, runWithLocale, pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
 
 /** The page's shared failure view, as the tests need it: it writes the failure's own words, as `show` does without an ID. */
@@ -871,21 +872,7 @@ test("P1-34 plugins-05: denying only model:invoke on PPT in UPS still lets PPT s
   );
 });
 
-test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut replies, persists empty slide title, and recovers from saveError", async t => {
-  installHostUiText();
-  assert.equal(actions.outline.action.scheduling, "concurrent", "P2: ppt.outline declares concurrent scheduling");
-  const deckA: PptRecord = {
-    id: "ppt-w2c", project_id: "p", title: "测试演示", description: "",
-    color_primary: "#4f46e5", color_background: "#ffffff", color_text: "#111827",
-    slides: [{ id: "s1", title: "首页", bullets: ["第一条"], notes: "", order: 1 }],
-    version: 1, created_at: "2026-10-16T00:00:00.000Z", updated_at: "2026-10-16T00:00:00.000Z",
-  };
-  let stored: PptRecord = structuredClone(deckA);
-  let failSave = false;
-  let truncated = false;
-  const calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
-  const confirmCalls: string[] = [];
-
+function createPptDom() {
   // The isolated module creates the stage and its controls.
   const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
   const toKebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
@@ -1023,18 +1010,37 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
   };
   const root = new FakeEl("section");
   docRoot.append(root);
-  const timers = new Map<number, () => void>();
-  let nextTimer = 1;
-  const flushTimers = () => { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } };
-  const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
-  const stop = new AbortController();
-  t.after(() => stop.abort());
   const doc = Object.assign(new EventTarget(), {
     documentElement: { lang: "zh" },
     querySelector: (sel: string) => docRoot.querySelector(sel),
     createElement: (tag: string) => new FakeEl(tag),
     createDocumentFragment: () => new FakeEl("#fragment"),
   });
+  return { FakeEl, doc, docRoot, root };
+}
+
+test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut replies, persists empty slide title, and recovers from saveError", async t => {
+  installHostUiText();
+  assert.equal(actions.outline.action.scheduling, "concurrent", "P2: ppt.outline declares concurrent scheduling");
+  const deckA: PptRecord = {
+    id: "ppt-w2c", project_id: "p", title: "测试演示", description: "",
+    color_primary: "#4f46e5", color_background: "#ffffff", color_text: "#111827",
+    slides: [{ id: "s1", title: "首页", bullets: ["第一条"], notes: "", order: 1 }],
+    version: 1, created_at: "2026-10-16T00:00:00.000Z", updated_at: "2026-10-16T00:00:00.000Z",
+  };
+  let stored: PptRecord = structuredClone(deckA);
+  let failSave = false;
+  let truncated = false;
+  const calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
+  const confirmCalls: string[] = [];
+
+  const { FakeEl, doc, docRoot, root } = createPptDom();
+  const timers = new Map<number, () => void>();
+  let nextTimer = 1;
+  const flushTimers = () => { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } };
+  const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+  const stop = new AbortController();
+  t.after(() => stop.abort());
   const win = new EventTarget();
   const molisWorkRequest = async (url: string, init?: { method?: string; body?: Record<string, unknown> }) => {
     const method = init?.method ?? "GET";
@@ -1084,7 +1090,7 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
     onRefresh: () => () => {},
     actionAvailability: async () => ({ available: true }),
     download: async () => {},
-    confirmBox: async (dialog: FakeEl, _ok: FakeEl, run?: () => Promise<unknown>) => {
+    confirmBox: async (dialog: { querySelector(selector: string): { textContent: string | null } | null }, _ok: unknown, run?: () => Promise<unknown>) => {
       confirmCalls.push(dialog.querySelector("[data-confirm-text]")?.textContent ?? "");
       if (run) await run();
       return true;
@@ -1162,4 +1168,114 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
   await settle();
   assert.ok(calls.some(c => c.url.endsWith("/delete")), "Delete succeeds despite saveError");
   assert.equal(calls.some(c => c.method === "POST" && c.url === `/ppt/${deckA.id}`), false, "Delete does not call save before deleting");
+});
+
+test("P1-72: molis-work:model-ready localizes availability via text_key and falls back to ppt.outline.no-model without leaking ai.reason", async t => {
+  const mount = async (sub: test.TestContext, textScript: string) => {
+    const { FakeEl, doc, docRoot, root } = createPptDom();
+    const win = new EventTarget();
+    const stop = new AbortController();
+    sub.after(() => stop.abort());
+    const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+    let availability: ActionAvailability = { available: true };
+    const molisWorkRequest = async () => ({ items: [], next_cursor: null, ai_available: true, ai_unavailable_reason: null });
+    const ctx = vm.createContext({
+      document: doc, window: win, Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
+      HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event,
+      AbortController, AbortSignal, URL, crypto, Error,
+      CSS: { escape: (v: string) => v.replace(/["\\]/gu, "\\$&") },
+      setTimeout: () => 0, clearTimeout: () => {},
+      molisWorkRequest: Object.assign(molisWorkRequest, FAILURE_VIEW), console,
+    });
+    vm.runInContext(textScript, ctx);
+    const host = {
+      root,
+      pluginId: PPT_PLUGIN_ID, projectId: () => "p", pluginRoute: (path: string) => path,
+      scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
+      onRefresh: () => () => {},
+      actionAvailability: async () => availability,
+      download: async () => {},
+      confirmBox: async () => true,
+    };
+    (vm.runInContext(pageClientScript("ppt"), ctx) as (h: typeof host) => void)(host);
+    await settle();
+    const aiBtn = docRoot.querySelector('[data-ppt-outline-mode="ai"]')!;
+    const reasonEl = docRoot.querySelector("[data-ppt-outline-ai-reason]")!;
+    return async (next: ActionAvailability, expected: string | null, forbidden?: string) => {
+      availability = next;
+      doc.dispatchEvent(new Event("molis-work:model-ready"));
+      await settle();
+      if (expected === null) {
+        assert.equal(aiBtn.disabled, false);
+        assert.equal(aiBtn.title, "");
+        assert.equal(reasonEl.hidden, true);
+        assert.equal(reasonEl.textContent, "");
+      } else {
+        assert.equal(aiBtn.disabled, true);
+        assert.equal(aiBtn.title, expected);
+        assert.equal(reasonEl.hidden, false);
+        assert.equal(reasonEl.textContent, expected);
+        if (forbidden) {
+          assert.equal(reasonEl.textContent.includes(forbidden), false);
+          assert.equal(aiBtn.title.includes(forbidden), false);
+        }
+      }
+    };
+  };
+
+  for (const locale of ["zh", "ja", "en"] as const) {
+    await t.test(`${locale} with workbench and ppt packs`, async sub => {
+      const words = pageText(locale, "ppt");
+      const check = await mount(sub, pageTextScript(locale, "ppt"));
+      const purpose = words("ppt.cap.outline-ai.title");
+      const modelArgs = { page: "Models", purpose };
+      await check(
+        { available: false, code: "actions.plugin_permission", reason: "Plugin lacks model access", text_key: "common.error.forbidden" },
+        words("common.error.forbidden"), "Plugin lacks model access",
+      );
+      await check(
+        { available: false, code: "actions.forbidden", reason: "Caller lacks permission to generate an AI outline", text_key: "ppt.actions.model-unavailable-permission" },
+        words("ppt.actions.model-unavailable-permission"), "Caller lacks permission",
+      );
+      await check(
+        { available: false, code: "actions.model_required", reason: "No usable text model", text_key: "common.error.model-required" },
+        words("common.error.model-required"), "No usable text model",
+      );
+      await check(
+        { available: false, code: "actions.model_required", reason: "No usable text model",
+          text_key: "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose", text_args: modelArgs },
+        words("workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose", modelArgs), "No usable text model",
+      );
+      await check(
+        { available: false, code: "actions.model_required", reason: "No usable text model", text_key: "missing.owner.key" },
+        words("ppt.outline.no-model"), "No usable text model",
+      );
+      await check(
+        { available: false, code: "actions.model_required", reason: "No usable text model" },
+        words("ppt.outline.no-model"), "No usable text model",
+      );
+      await check({ available: true }, null);
+    });
+  }
+
+  for (const locale of ["zh", "ja"] as const) {
+    await t.test(`${locale} with ppt pack only falls back cleanly`, async sub => {
+      const pack = shippedPagePack("ppt", locale);
+      const pptWords = pageTextForPacks(locale, [pack]);
+      const check = await mount(sub, pageTextScriptForPacks(locale, [pack]));
+      await check(
+        { available: false, code: "actions.model_required", reason: "No usable text model",
+          text_key: "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose", text_args: { page: "Models", purpose: "Outline" } },
+        pptWords("ppt.outline.no-model"), "No usable text model",
+      );
+      await check(
+        { available: false, code: "actions.plugin_permission", reason: "Plugin lacks model access", text_key: "common.error.forbidden" },
+        pptWords("ppt.outline.no-model"), "Plugin lacks model access",
+      );
+      await check(
+        { available: false, code: "actions.forbidden", reason: "Caller lacks permission to generate an AI outline", text_key: "ppt.actions.model-unavailable-permission" },
+        pptWords("ppt.actions.model-unavailable-permission"), "Caller lacks permission",
+      );
+    });
+  }
 });

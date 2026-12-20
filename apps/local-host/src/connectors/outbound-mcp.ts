@@ -142,10 +142,9 @@ export function mcpModelToolDescription(serverLabel: string, description: string
 }
 
 // The same tool can be listed by two pages in different languages during one call. Compare every
-// declaration field using the server's own description and locale-independent result view, so a real edit still replaces the registration.
+// declaration field using the server's own description, so a real edit still replaces the registration.
 function toolRegistration(definition: ActionDefinition, description: string | undefined) {
-  const { result_view, ...action } = definition.action;
-  return { ...definition, action: { ...action, description, ...(result_view ? { result_view: { ...result_view, summary: "common.presentation.done" } } : {}) } };
+  return { ...definition, action: { ...definition.action, description } };
 }
 
 /** Only the hints, and only when they are booleans: a listing is the server's word, never more than that. */
@@ -227,7 +226,7 @@ function registerMcpTool(options: {
       scope: project ? "project" : "home", audiences: ["user", "workflow", "agent", "mcp", "plugin"],
       permissions: options.permissions, scheduling: "concurrent", execution: { cost: "unknown" }, subject_kinds: [],
       input_schema: contract.schema, output_schema: project ? EXTERNAL_MCP_OUTPUT : { type: "object" },
-      ...(project ? { result_view: { summary: readWorkbenchText("common.presentation.done"), text_pointer: "/text" } } : {}),
+      ...(project ? { result_view: { summary: readWorkbenchText("common.presentation.done", "en"), summary_text: { owner: "workbench", key: "common.presentation.done" }, text_pointer: "/text" } } : {}),
     },
   };
   const signature = JSON.stringify([provider, toolRegistration(definition, description), facts, trust, options.enabled, options.libraryId]);
@@ -647,7 +646,7 @@ export function describeProjectMcpStatus(home: string, owner: AgentSkillOwner, s
     actions: actions.filter(view => view.provider.provider_id === projectMcpProviderId(owner, server.id)),
   });
   if (caller.project_id !== owner.project_id) {
-    status.authorization.work = { state: "blocked", missing_permissions: [], source: "current-project", note: "请在连接所属项目中核对当前调用权限" };
+    status.authorization.work = { state: "blocked", missing_permissions: [], source: "current-project", note: readWorkbenchText("workbench.connectors.status.other-project") };
     if (server.tools.length) status.capabilities.state = "blocked";
   }
   return status;

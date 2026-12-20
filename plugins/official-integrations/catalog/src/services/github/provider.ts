@@ -2,9 +2,7 @@ import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/servic
 import { controlledConnectorFetch, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogAction } from "../../fallback-text.js";
-import { githubLocales } from "../../locale-files.js";
-import { providerWords } from "../../provider-words.js";
-import { githubIntegrationManifest } from "./index.js";
+import { githubSays } from "./words.js";
 import { githubAccountIdentity, grantedScopes, type GithubAccountIdentity } from "./account-identity.js";
 /**
  * GitHub Connector — live mode by default.
@@ -25,8 +23,6 @@ type ConnectorPort = IntegrationProviderPort;
 type ConnectorSyncFailure = Extract<IntegrationProviderSyncResult, { ok: false }>;
 type ConnectorSyncResult = IntegrationProviderSyncResult;
 type ConnectorSyncSuccess = Extract<IntegrationProviderSyncResult, { ok: true }>;
-
-const githubSays = providerWords(() => githubIntegrationManifest, githubLocales);
 
 const FIXTURE_ISSUES: ConnectorIngestItem[] = [
   {
@@ -69,6 +65,8 @@ export type GithubFetch = (
 
 const GITHUB_API_VERSION = "2026-03-10";
 const GITHUB_NOTIFICATIONS_URL = "https://api.github.com/notifications?all=false&participating=false&per_page=50";
+// R8 single-batch pagination checkpoint size so large GitHub notification backlogs commit safely instead of throwing and discarding fetched items.
+const GITHUB_NOTIFICATIONS_MAX_PAGES_PER_BATCH = 20;
 const GITHUB_ATTENTION_REASONS = new Set([
   "approval_requested",
   "assign",
@@ -87,6 +85,10 @@ interface GithubNotificationCursor {
   granted_scopes: string[];
   authorization_kind: "classic_pat_or_oauth_notifications" | "classic_pat_or_oauth_repo" | "unknown";
   last_modified?: string;
+  /** Last-Modified captured on page 1 of a multi-batch walk; promoted to last_modified once the final page commits. */
+  pending_last_modified?: string;
+  /** Next GitHub notifications page to fetch when a previous pull checkpointed mid-walk. */
+  next_page?: number;
   last_provider_updated_at?: string;
   poll_interval_seconds: number;
   next_poll_at: string;
@@ -168,7 +170,9 @@ export function createGithubProvider(opts?: {
       try {
         const identity = await fetchGithubIdentity(fetchImpl, token, now());
         await control.beforeEffect(); control.current();
-        const scopeCopy = identity.scopes.length ? ` · scopes: ${identity.scopes.join(", ")}` : " · scope 将在首次通知拉取时验证";
+        const scopeCopy = identity.scopes.length
+          ? ` · ${githubSays("github.health.scopes", { scopes: identity.scopes.join(", ") })}`
+          : ` · ${githubSays("github.health.scope-pending")}`;
         return {
           ok: true,
           status: "connected",
@@ -442,6 +446,8 @@ function githubCursor(value: unknown): GithubNotificationCursor | null {
       ? cursor.authorization_kind
       : "unknown",
     ...(typeof cursor.last_modified === "string" ? { last_modified: cursor.last_modified } : {}),
+    ...(typeof cursor.pending_last_modified === "string" ? { pending_last_modified: cursor.pending_last_modified } : {}),
+    ...(Number.isSafeInteger(cursor.next_page) && Number(cursor.next_page) >= 2 ? { next_page: Number(cursor.next_page) } : {}),
     ...(typeof cursor.last_provider_updated_at === "string" ? { last_provider_updated_at: cursor.last_provider_updated_at } : {}),
     poll_interval_seconds: Number.isInteger(cursor.poll_interval_seconds) && Number(cursor.poll_interval_seconds) > 0
       ? Number(cursor.poll_interval_seconds)
@@ -492,12 +498,15 @@ async function liveSyncNotifications(
   previous: GithubNotificationCursor | null,
   at: Date,
 ): Promise<{ items: ConnectorIngestItem[]; cursor: GithubNotificationCursor }> {
+  const resuming = typeof previous?.next_page === "number" && previous.next_page >= 2;
   const headers = githubHeaders(token);
-  if (previous?.last_modified) headers["If-Modified-Since"] = previous.last_modified;
+  if (!resuming && previous?.last_modified) headers["If-Modified-Since"] = previous.last_modified;
   const syncedAt = at.toISOString();
   const items: ConnectorIngestItem[] = [];
   let first: Response | undefined;
-  let page = 1;
+  let page = resuming ? previous!.next_page! : 1;
+  let fetchedPages = 0;
+  let nextPage: number | undefined;
   for (;;) {
     const url = page === 1 ? GITHUB_NOTIFICATIONS_URL : GITHUB_NOTIFICATIONS_URL + "&page=" + page;
     let res: Response;
@@ -513,21 +522,31 @@ async function liveSyncNotifications(
     try { raw = await res.json(); } catch { throw new GithubLiveError("provider", res.status); }
     if (!Array.isArray(raw)) throw new GithubLiveError("provider", res.status);
     items.push(...notificationItems(raw, syncedAt, res.status));
+    fetchedPages += 1;
     const next = nextNotificationPage(res.headers.get("link"), page);
     if (next === null) break;
-    if (page === 20) throw new GithubLiveError("provider", res.status);
+    if (fetchedPages >= GITHUB_NOTIFICATIONS_MAX_PAGES_PER_BATCH) {
+      nextPage = next;
+      break;
+    }
     page = next;
     delete headers["If-Modified-Since"];
   }
   const pollSeconds = pollIntervalSeconds(first!);
-  const lastModified = first!.headers.get("last-modified") ?? previous?.last_modified;
+  const walkLastModified = resuming ? previous?.pending_last_modified : (first!.headers.get("last-modified") ?? undefined);
+  const lastModified = nextPage === undefined ? (walkLastModified ?? previous?.last_modified) : previous?.last_modified;
+  const pendingLastModified = nextPage !== undefined ? walkLastModified : undefined;
   const providerTime = latestProviderTime(items, previous?.last_provider_updated_at);
   return { items, cursor: {
     v: 1, provider: "github", mode: "live", granted_scopes: previous?.granted_scopes ?? [],
     authorization_kind: previous?.authorization_kind ?? "unknown",
-    poll_interval_seconds: pollSeconds, next_poll_at: new Date(at.getTime() + pollSeconds * 1_000).toISOString(), synced_at: syncedAt,
+    poll_interval_seconds: pollSeconds,
+    next_poll_at: nextPage !== undefined ? syncedAt : new Date(at.getTime() + pollSeconds * 1_000).toISOString(),
+    synced_at: syncedAt,
     ...(previous?.account_login ? { account_login: previous.account_login } : {}),
     ...(lastModified ? { last_modified: lastModified } : {}),
+    ...(pendingLastModified ? { pending_last_modified: pendingLastModified } : {}),
+    ...(nextPage !== undefined ? { next_page: nextPage } : {}),
     ...(providerTime ? { last_provider_updated_at: providerTime } : {}),
   } };
 }

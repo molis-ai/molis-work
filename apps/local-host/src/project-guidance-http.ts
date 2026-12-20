@@ -9,10 +9,14 @@ import { bindLocalWebActions } from "./local-web-actions.js";
 import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { localizeWebErrorMessage } from "./ui-error-words.js";
+import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js";
 
 const PREFIX = "/api/project-guidance";
-const CONFIRMATIONS: Record<string, string> = { edit: "用户在项目说明页面直接提交修改", deactivate: "用户在项目说明页面直接停用", restore: "用户在项目说明页面直接恢复" };
+const CONFIRMATION_KEYS: Record<string, string> = {
+  edit: "workbench.project-guidance.confirmation.edit",
+  deactivate: "workbench.project-guidance.confirmation.deactivate",
+  restore: "workbench.project-guidance.confirmation.restore",
+};
 const strings = (value: unknown) => Array.isArray(value) ? value.map(String) : undefined;
 
 /**
@@ -49,10 +53,10 @@ export async function handleProjectGuidanceHttp(request: IncomingMessage, respon
       ? await actions.invoke(a.update, { ...common, guidance_id: guidanceId, action: String(body.action ?? "") as UpdateProjectGuidanceInput["action"],
         kind: body.kind == null ? undefined : String(body.kind) as UpdateProjectGuidanceInput["kind"],
         content: body.content == null ? undefined : String(body.content),
-        confirmation_summary: CONFIRMATIONS[String(body.action ?? "")] ?? CONFIRMATIONS.restore!,
+        confirmation_summary: readWorkbenchText(CONFIRMATION_KEYS[String(body.action ?? "")] ?? CONFIRMATION_KEYS.restore!),
         idempotency_key: String(body.idempotency_key ?? `web-project-guidance-update-${randomUUID()}`) })
       : await actions.invoke(a.add, { ...common, source_refs: common.source_refs ?? [], kind: String(body.kind ?? "") as AddProjectGuidanceInput["kind"],
-        content: String(body.content ?? ""), confirmation_summary: "用户在项目说明页面直接提交新增",
+        content: String(body.content ?? ""), confirmation_summary: readWorkbenchText("workbench.project-guidance.confirmation.add"),
         idempotency_key: String(body.idempotency_key ?? `web-project-guidance-${randomUUID()}`) });
     return { status: 200, body: { ...result, ...await afterWrite(actions) } };
   } });

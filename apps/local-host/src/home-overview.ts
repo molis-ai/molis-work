@@ -16,6 +16,7 @@ import { overviewReach, type OverviewGrant, type OverviewLibrary } from "@molis-
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { readBackgroundTasks } from "@molis-ai/molis-work-service-mainline";
 import { localOwnerContext } from "./local-web-actions.js";
+import { pluginDisplayName } from "./ui-text-provider.js";
 
 /**
  * The Home's two lists across partitions, 「后台任务」 and 「定时运行」, read from the overview index alone (specs/unified-partition-plugins §6.1
@@ -225,14 +226,16 @@ export function homeBackgroundTaskOf(row: OverviewIndexRow, manifest: PluginMani
   if (reportsTo && (state === "failed" || state === "interrupted") && !(now - Date.parse(updatedAt) <= REPORTED_ENDED_SHOWN_MS)) return null;
   const subject = { kind: row.plugin_id, id: row.row_id }, open = openOf(row), startedField = stringField(row, "started_at");
   const surface = open?.surface ?? manifest.plugin_uuid;
+  const pluginLabel = pluginDisplayName(manifest, null);
+  const projectName = partition.project_id === PERSONAL_SPACE_PROJECT_ID ? uiText.text("workbench.project-arrival-http.personal-space") : partition.display_name;
   return {
     id: `${row.install_id}:${row.row_id}`, subject, title, state, ...(stateWord(state) ? { step: stateWord(state)! } : {}), details: [], waiting: !cutOff && row.fields.waiting === true,
     ...(startedField ? { started_at: startedField } : {}), updated_at: updatedAt,
-    executor: { kind: "plugin", label: manifest.name }, serves: [subject], scope: partition.project_id === PERSONAL_SPACE_PROJECT_ID ? "personal" : "project",
+    executor: { kind: "plugin", label: pluginLabel }, serves: [subject], scope: partition.project_id === PERSONAL_SPACE_PROJECT_ID ? "personal" : "project",
     commands: [], decisions: [], open: open ? { kind: "item", surface: open.surface, id: open.id, title, label: title } : null,
     ...(reportsTo ? { reports_to: "assistant" as const } : {}),
-    source: { capability_id: "", provider_id: row.install_id }, origin: { surface, title: manifest.name, icon: iconOf(manifest) },
-    project_id: partition.project_id, project_name: partition.display_name,
+    source: { capability_id: "", provider_id: row.install_id }, origin: { surface, title: pluginLabel, icon: iconOf(manifest) },
+    project_id: partition.project_id, project_name: projectName,
   };
 }
 

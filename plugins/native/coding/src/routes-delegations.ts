@@ -67,12 +67,7 @@ const ROUTES: RouteMaker[] = [
       const actions = codingActions(a.context, beforeWrite);
       const record = selected(a, request, execution);
       const mine = record.runtime_session_id;
-      let letters = mine ? await actions.invoke(agent.readMessages, [record.runtime_id, mine]) : [];
-      // A delegation whose receiving session is gone has failed; recorded once, then shown as such.
-      const gone = letters.filter(letter => isDelegation(letter) && letter.from_session === mine && ["queued", "delivered", "accepted"].includes(letter.state)
-        && !execution.sessions.byRuntimeSession(projectId, letter.to_session));
-      for (const letter of gone) await actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, letter.message_id, "cancel", { event: "failed", note: "接收委派的会话已不存在" }]).catch(() => undefined);
-      if (gone.length) letters = await actions.invoke(agent.readMessages, [record.runtime_id, mine!]);
+      const letters = mine ? await actions.invoke(agent.readMessages, [record.runtime_id, mine]) : [];
       const outgoing = letters.filter(letter => isDelegation(letter) && letter.from_session === mine).reverse().map(letter => delegationView(a, execution, letter, letters));
       const received = letters.filter(letter => isDelegation(letter) && letter.to_session === mine).at(-1);
       const incoming = received ? delegationView(a, execution, received, letters) : null;
@@ -101,10 +96,9 @@ const ROUTES: RouteMaker[] = [
     return route("coding.delegate", async (request, api, execution, beforeWrite) => {
       const actions = codingActions(a.context, beforeWrite);
       const record = selected(a, request, execution), body = bodyOf(request);
-      // The task becomes the new session's draft and its first round's request: it takes the room both have (a round's task, the
-      // session's draft: 100 000 characters), no less. The title is a session title like any other (created, renamed or delegated),
-      // so it meets the one rule they share: present, kept whole with only its ends trimmed, no length of its own (decision 91).
-      const task = text(body.task, "coding.field.delegation-task", 100_000);
+      // Both the task and the title follow the one rule every person-written field shares: nonblank and kept whole with only its
+      // ends trimmed, no business length cap of their own (decision 91).
+      const task = filled(body.task, "coding.field.delegation-task");
       const untitled = body.title == null;
       const title = untitled ? "" : filled(body.title, "coding.field.delegation-title");
       const materials = materialSelection(body.materials ?? []);
@@ -168,7 +162,7 @@ const ROUTES: RouteMaker[] = [
       let artifact, title;
       // The report is saved through Coding's own save action: keeping a version waits on its bytes, which a call of that action may do.
       if (kind === "report") { const saved = await actions.invoke(codingRouteActions["coding.save-report"]!.definition, { session_id: record.session_id, run_id: runId }) as Awaited<ReturnType<typeof roundReport>>; if (!saved.reference) throw codingErrors.invalid("Round has no fixed report", { key: "coding.server.report-not-fixed" }); artifact = saved.reference; title = saved.report.title; }
-      else { const saved = readCodingChangeSet(context, record.session_id, runId); if (!saved) throw codingErrors.invalid("Delivery requires a fixed change set", { key: "coding.server.fix-change-first" }); artifact = saved.reference; title = "固定变更"; }
+      else { const saved = readCodingChangeSet(context, record.session_id, runId); if (!saved) throw codingErrors.invalid("Delivery requires a fixed change set", { key: "coding.server.fix-change-first" }); artifact = saved.reference; title = codingText("coding.server.fixed-change-label"); }
       const reply = await actions.invoke(agent.sendPeopleMessage, [record.runtime_id, { from_session: mine, to_session: letter.from_session, kind: "reply", in_reply_to: letter.message_id,
         body: JSON.stringify({ kind, run_id: runId, title, note }), attachments: [asAttachment(artifact)], ttl_ms: DELEGATION_TTL_MS }]);
       await actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, reply.message_id, "deliver", {}]);
@@ -203,7 +197,7 @@ const ROUTES: RouteMaker[] = [
       } else {
         if (!delivery.artifact) throw codingErrors.invalid("Delivery has no fixed result", { key: "coding.server.delivery-empty" });
         // The delivered fixed version, read the way every material is, by its exact reference.
-        const delivered: CodingMaterial = artifactMaterial(delivery.artifact, delivery.title || "交付的成果");
+        const delivered: CodingMaterial = artifactMaterial(delivery.artifact, delivery.title || codingText("coding.coop.which-result"));
         await checkPicks(context, [delivered], codingActionControl(beforeWrite));
         await beforeWrite(); beforeWrite.assert_current();
         if (busy.has(record.session_id)) throw codingErrors.invalid("Session is submitting or accepting a delivery", { key: "coding.server.busy-delivery" });

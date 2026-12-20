@@ -191,8 +191,14 @@ async function codingJobs() {
       if ((input as { session_id?: string }).session_id === undefined) { calls.reads++; if (on.read) return { sessions: await on.read(caller.signal) }; }
       return { sessions: held ? [structuredClone(held)] : [] };
     } }] });
-  const agentHost = { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
+  // Coding's observation job is a writer of its own (it records a parked session as queued 5 s after it starts). Its status read is held
+  // until the case ends, as in the follower cases above, so on a slow machine the states checked are still the caller's and its jobs'.
+  const observationHeld = Promise.withResolvers<void>();
+  const agentHost = { async invoke<Input, Output>(definition: { capability_id: string }, args: Input, options?: { signal?: AbortSignal }): Promise<Output> {
     const id = definition.capability_id, input = args as unknown[];
+    if (id === agent.readSessionStatuses.capability_id) {
+      await Promise.race([observationHeld.promise, new Promise((_, reject) => options?.signal?.addEventListener("abort", () => reject(options.signal!.reason), { once: true }))]);
+    }
     if (id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: root, display_name: "work" }] as Output;
     if (id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }] as Output;
     if (id === agent.listActions.capability_id) return [] as Output;
@@ -224,7 +230,7 @@ async function codingJobs() {
   const until = async (what: string, check: () => boolean, ms = 10_000) => {
     for (const deadline = Date.now() + ms; !check();) { if (Date.now() > deadline) throw new Error(`timed out: ${what}`); await new Promise(resolve => setTimeout(resolve, 20)); }
   };
-  const close = async () => { await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); };
+  const close = async () => { observationHeld.resolve(); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); };
   // What the runtime's start request does once the step may go on: the Host tells Coding (host.agent.continuation.ready@1).
   const tell = async () => { assert.ok(await events.tell(held!), "Coding heard the continuation"); };
   return { root, store, sessions, platform, install, calls, on, fire, tell, held: () => held!, send, accepted, until, close };

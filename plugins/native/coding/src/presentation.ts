@@ -66,7 +66,7 @@ export function createCodingPresentationHandlers(projectId: string, sessions: Pi
       assertOwner(caller);
       return [{ rows: sessions.list(projectId).map((session): DirectoryListRow => {
         const row: DirectoryListRow = { id: session.session_id, title: sessionTitleFor(session) };
-        if (session.state === "waiting-approval" || session.state === "waiting-answer") row.state = "waiting";
+        if (session.state === "waiting-approval" || session.state === "waiting-answer" || session.state === "reconcile-required") row.state = "waiting";
         if (session.state === "running") row.state = "running";
         return row;
       }) }];

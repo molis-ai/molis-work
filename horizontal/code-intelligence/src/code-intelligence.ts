@@ -1,17 +1,13 @@
 /**
- * Code intelligence on the Host side: the executor behind the SDK's official coding pack.
- *
- * The pack declares `coding.find-symbol` and leaves `coding.symbol-index` to the App; this is that App side. It answers a
- * symbol's definition and references by asking a language server the person configured, starting it on demand per file
- * type and closing it when the round ends. Downloads are off by default; with the person's `downloads: "allow"` and an
- * explicit registry, a missing server is fetched into the isolated tools root (Q5). Without either, the file type is refused
- * and the tool reports itself unavailable.
+ * Code intelligence for one folder: answers a symbol's definition and references, and checks a proposed write, by asking a
+ * language server the person configured, starting it on demand per file type and closing it when its owner does. Downloads are off
+ * by default; with the person's `downloads: "allow"` and an explicit registry, a missing server is fetched into the isolated tools
+ * root (Q5). Without either, the file type is refused and the lookup reports itself unavailable.
  */
 
 import { lstat, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { symbolPage, locationPage, type LocationLike, type SymbolPageInput } from "./symbol-page.js";
-import { hitsHardSensitive, type ToolRunner } from "@prologue/sdk";
 import { fileUri, startLanguageServer, type LanguageServerSpec, type LspClient } from "./lsp-client.js";
 import { ensureTool, installStartNotice, type ToolInstallSpec } from "./tool-fetcher.js";
 import { checkProposedWrite, type ServerCapabilities } from "./write-check.js";
@@ -19,18 +15,23 @@ import { CheckCauseError } from "./check-cause.js";
 import { codeIntelligenceReadiness, type FindProgram } from "./readiness.js";
 
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
-import type { SelectPrompt } from "../model-dispatch.js";
-import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
-import { FIND_SYMBOL_TOOL, noSymbolServer } from "./symbol-tools.js";
+import { noSymbolServer, type SaySymbol } from "./symbol-words.js";
 
-export type { LanguageServerSpec, LspRequestOptions } from "./lsp-client.js";
-export { ensureTool } from "./tool-fetcher.js";
-export type { ToolInstallSpec } from "./tool-fetcher.js";
+/** Whether a path, relative to the folder, is one nothing here may read or hand to a server. */
+export type ProtectedPath = (relativePath: string) => boolean;
+
+/** One lookup, as the round's tool layer hands it over. */
+export interface SymbolCall {
+  readonly args: Readonly<Record<string, unknown>>;
+  /** The caller's own cancellation. */
+  readonly signal?: AbortSignal;
+  /** Collects a result that outlives the call's dispatch receipt (a server being downloaded). Absent: the call waits for it. */
+  readonly afterDispatch?: (collect: () => Promise<string>) => void;
+}
 
 export interface CodeIntelligence {
   /** The `coding.symbol-index` executor; the official coding pack's `coding.find-symbol` calls it. */
-  readonly symbolIndex: ToolRunner;
+  symbolIndex(call: SymbolCall): Promise<string>;
   /** Format and check a proposed write before it is reviewed (A4-2); `path` is inside this round's directory, the file may be new. */
   checkWrite(input: { readonly path: string; readonly before: string | undefined; readonly after: string }): ReturnType<typeof checkProposedWrite>;
   /** Which languages the round's directory uses and whether each one's program is here (A4); starts and downloads nothing. */
@@ -133,45 +134,32 @@ function isRelativeInside(relative: string): boolean {
  * **Both sides are resolved through symlinks** before comparing: a link inside the root that points outside it would
  * otherwise pass a plain string-prefix check and read a file the round was never granted.
  */
-function isProtectedWorkspacePath(relativePath: string): boolean {
-  const normalized = relativePath.replaceAll("\\", "/").replace(/^(?:\.\/)+/u, "");
-  if (!normalized) return false;
-  if (hitsHardSensitive(normalized)) return true;
-  return normalized.split("/").some(part => {
-    const lower = part.toLowerCase();
-    return lower === ".git" || lower === "node_modules";
-  });
-}
-
-async function insideRoot(root: string, candidate: string, select?: SelectPrompt): Promise<string> {
-  const lexicalRelative = path.relative(root, candidate);
-  if (isProtectedWorkspacePath(lexicalRelative)) throw new Error(toolReply(TOOL_PROMPTS.symbolOutside, select));
+async function insideRoot(root: string, candidate: string, say: SaySymbol, protectedPath: ProtectedPath): Promise<string> {
+  if (protectedPath(path.relative(root, candidate))) throw new Error(say("outside"));
   const real = await realpath(candidate).catch(() => {
-    throw new Error(toolReply(TOOL_PROMPTS.symbolNoFile, select));
+    throw new Error(say("noFile"));
   });
-  const resolvedRelative = path.relative(root, real);
-  if (!isRelativeInside(resolvedRelative) || isProtectedWorkspacePath(resolvedRelative)) {
-    throw new Error(toolReply(TOOL_PROMPTS.symbolOutside, select));
-  }
+  const relative = path.relative(root, real);
+  if (!isRelativeInside(relative) || protectedPath(relative)) throw new Error(say("outside"));
   return real;
 }
 
 /** Like `insideRoot`, for a file that may not exist yet: its directory must, inside the root. */
-async function insideRootForWrite(rootPath: string, requested: string): Promise<string> {
-  if (isProtectedWorkspacePath(requested)) throw new Error(`"${requested}" is outside this round's directory`);
+async function insideRootForWrite(rootPath: string, requested: string, protectedPath: ProtectedPath): Promise<string> {
+  if (protectedPath(requested)) throw new Error(`"${requested}" is outside this round's directory`);
   const root = await realpath(path.resolve(rootPath));
   const candidate = path.resolve(rootPath, requested);
   const parent = await realpath(path.dirname(candidate)).catch(() => { throw new Error(`"${requested}" is in no directory of this round`); });
   const absolute = path.join(parent, path.basename(candidate));
   const relative = path.relative(root, absolute);
-  if (!isRelativeInside(relative) || isProtectedWorkspacePath(relative)) {
+  if (!isRelativeInside(relative) || protectedPath(relative)) {
     throw new Error(`"${requested}" is outside this round's directory`);
   }
   const existing = await lstat(absolute).catch(() => undefined);
   if (existing?.isSymbolicLink()) {
     const realTarget = await realpath(absolute).catch(() => undefined);
     const realRelative = realTarget ? path.relative(root, realTarget) : undefined;
-    if (!realTarget || !realRelative || !isRelativeInside(realRelative) || isProtectedWorkspacePath(realRelative)) {
+    if (!realTarget || !realRelative || !isRelativeInside(realRelative) || protectedPath(realRelative)) {
       throw new Error(`"${requested}" is outside this round's directory`);
     }
     return realTarget;
@@ -237,7 +225,10 @@ async function initializeServer(client: LspClient, rootPath: string, initializat
  * configuration lists; `rootPath` is this round's directory.
  */
 export function createCodeIntelligence(input: {
-  readonly selectPrompt?: SelectPrompt;
+  /** The words a lookup answers with: the caller's registered prompts. */
+  readonly say: SaySymbol;
+  /** The caller's floor (C-03): a path no language server may be shown, asked of the path as written and of where it really is. */
+  readonly protectedPath: ProtectedPath;
   readonly servers: readonly LanguageServerSpec[];
   readonly rootPath: string;
   readonly timeoutMs?: number;
@@ -246,7 +237,7 @@ export function createCodeIntelligence(input: {
   /** Finds a server's program, and npm for a download, on this machine; the Host's `resolveLocalExecutable`. */
   readonly findProgram: FindProgram;
 }): CodeIntelligence {
-  const select = input.selectPrompt;
+  const { say } = input;
   const clients = new Map<string, LspClient>();
   const starting = new Map<string, Promise<LspClient>>();
   const spawning = new Set<LspClient>();
@@ -307,7 +298,7 @@ export function createCodeIntelligence(input: {
     if (closed) throw new Error("this round has ended; code intelligence is closed");
     const found = serverFor(input.servers, file);
     if (found === undefined) {
-      throw new CheckCauseError("no-server", `no language server is configured for ${path.extname(file) || "this file"}; ${FIND_SYMBOL_TOOL} reports itself unavailable`);
+      throw new CheckCauseError("no-server", `no language server is configured for ${path.extname(file) || "this file"}; symbol lookup reports itself unavailable`);
     }
     const installSignal = callSignal ? AbortSignal.any([lifetime.signal, callSignal]) : lifetime.signal;
     const resolved = await resolveSpec(found.spec, input.tools, input.findProgram, installSignal, onInstallStarted);
@@ -323,7 +314,7 @@ export function createCodeIntelligence(input: {
     const { client, languageId } = await clientFor(absolute, callSignal, onInstallStarted);
     const text = await readFile(absolute, "utf8");
     if (text.length > MAX_TEXT_CHARS) throw new ActionError("actions.input_too_large",
-      fillPrompt(toolReply(TOOL_PROMPTS.symbolSize, select), { limit: MAX_TEXT_CHARS }), { text_key: "common.error.too-large" });
+      say("size", { limit: MAX_TEXT_CHARS }), { text_key: "common.error.too-large" });
     const previous = texts.get(absolute);
     // A restarted server has never seen the document, even when its text did not change while it was down.
     if (previous === undefined || openWith.get(absolute) !== client) {
@@ -341,19 +332,19 @@ export function createCodeIntelligence(input: {
     return { client, text };
   };
 
-  const symbolIndex: ToolRunner = async (call) => {
+  const symbolIndex = async (call: SymbolCall): Promise<string> => {
     const args = call.args;
     const requested = typeof args.path === "string" && args.path.length > 0 ? args.path : undefined;
-    if (requested === undefined) throw new Error(toolReply(TOOL_PROMPTS.symbolPath, select));
+    if (requested === undefined) throw new Error(say("path"));
     const symbol = typeof args.symbol === "string" && args.symbol.trim().length > 0 ? args.symbol.trim() : undefined;
     if (symbol !== undefined && symbol.length > MAX_SYMBOL_CHARS) {
-      throw new Error(fillPrompt(toolReply(TOOL_PROMPTS.symbolName, select), { limit: MAX_SYMBOL_CHARS }));
+      throw new Error(say("name", { limit: MAX_SYMBOL_CHARS }));
     }
     const realRoot = await realpath(path.resolve(input.rootPath)).catch(() => {
-      throw new Error(toolReply(TOOL_PROMPTS.symbolNoFile, select));
+      throw new Error(say("noFile"));
     });
-    if (isProtectedWorkspacePath(requested)) throw new Error(toolReply(TOOL_PROMPTS.symbolOutside, select));
-    const absolute = await insideRoot(realRoot, path.resolve(input.rootPath, requested), select);
+    if (input.protectedPath(requested)) throw new Error(say("outside"));
+    const absolute = await insideRoot(realRoot, path.resolve(input.rootPath, requested), say, input.protectedPath);
     const callSignal = call.signal;
     const collect = call.afterDispatch;
     const notice = collect ? installStartNotice() : undefined;
@@ -361,16 +352,16 @@ export function createCodeIntelligence(input: {
     // to the SDK. A transport diagnostic or configuration value is never a tool instruction.
     const result = withDocument(absolute, () => symbolsFor(absolute, realRoot, requested, symbol, args, callSignal, notice?.notify)).catch(error => {
       call.signal?.throwIfAborted();
-      if (closed) throw new Error(toolReply(TOOL_PROMPTS.symbolClosed, select), { cause: error });
+      if (closed) throw new Error(say("closed"), { cause: error });
       if (error instanceof ActionError) {
-        if (error.code === "actions.input_invalid") throw new ActionError(error.code, toolReply(TOOL_PROMPTS.symbolInvalidPage, select), { text_key: "common.error.invalid", cause: error });
+        if (error.code === "actions.input_invalid") throw new ActionError(error.code, say("invalidPage"), { text_key: "common.error.invalid", cause: error });
         throw error;
       }
       if (error instanceof CheckCauseError && error.check_cause === "no-server") {
-        throw new Error(noSymbolServer(absolute, select), { cause: error });
+        throw new Error(noSymbolServer(absolute, say), { cause: error });
       }
       const missing = error instanceof CheckCauseError && error.check_cause === "missing";
-      throw new Error(toolReply(missing ? TOOL_PROMPTS.symbolMissing : TOOL_PROMPTS.symbolFailed, select), { cause: error });
+      throw new Error(say(missing ? "missing" : "failed"), { cause: error });
     });
     if (!collect || !notice) return result;
     // Once npm has been dispatched, the round owns the child. The SDK can collect the lookup after the
@@ -387,17 +378,17 @@ export function createCodeIntelligence(input: {
     const reqOpts = callSignal ? { signal: callSignal } : undefined;
     if (symbol === undefined) {
       const symbols = await client.request<readonly unknown[]>("textDocument/documentSymbol", { textDocument: { uri: fileUri(absolute) } }, reqOpts);
-      return symbolPage(symbols ?? [], realRoot, requested, page, select);
+      return symbolPage(symbols ?? [], realRoot, requested, page, say);
     }
     const position = findSymbolPosition(text, symbol);
-    if (position === undefined) return locationPage(null, null, realRoot, requested, symbol, page, select);
+    if (position === undefined) return locationPage(null, null, realRoot, requested, symbol, page, say);
     const definitions = await client.request<readonly LocationLike[] | LocationLike | null>("textDocument/definition", {
       textDocument: { uri: fileUri(absolute) }, position,
     }, reqOpts);
     const references = await client.request<readonly LocationLike[] | null>("textDocument/references", {
       textDocument: { uri: fileUri(absolute) }, position, context: { includeDeclaration: false },
     }, reqOpts);
-    return locationPage(definitions, references, realRoot, requested, symbol, page, select);
+    return locationPage(definitions, references, realRoot, requested, symbol, page, say);
   };
 
   return {
@@ -405,7 +396,7 @@ export function createCodeIntelligence(input: {
     readiness: () => codeIntelligenceReadiness({ servers: input.servers, rootPath: input.rootPath, findProgram: input.findProgram,
       ...(input.tools === undefined ? {} : { tools: { root: input.tools.root, ...(input.tools.registry === undefined ? {} : { registry: input.tools.registry }) } }) }),
     checkWrite: async ({ path: requested, before, after }) => {
-      const absolute = await insideRootForWrite(input.rootPath, requested);
+      const absolute = await insideRootForWrite(input.rootPath, requested, input.protectedPath);
       return withDocument(absolute, () => checkProposedWrite({ clientFor, closeDocument }, { absolute, before, after }));
     },
     async close() {

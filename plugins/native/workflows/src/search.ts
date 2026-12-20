@@ -18,7 +18,7 @@ export const workflowsSearchActions = {
 function workflowSearchContent(workflow: Workflow): string {
   const steps = workflow.stations.map((station, index) => {
     const link = workflow.links[index];
-    const name = station.action ? `动作步骤` : station.plugin;
+    const name = station.action ? t.text("workflows.search.action-step") : station.plugin;
     return [name, link?.instructions, link?.title_template, link?.body_template, link?.judgment?.title].filter(Boolean).join("\n");
   });
   return steps.filter(Boolean).join("\n\n");

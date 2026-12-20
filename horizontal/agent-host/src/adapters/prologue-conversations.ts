@@ -3,9 +3,10 @@ import type { AgentConversationCapability, AgentForkOrigin } from "@molis-ai/mol
 import type { AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { goalObjective, goalOf } from "./prologue-goals.js";
-import type { RunDeps } from "./prologue-run.js";
+import type { RunDeps } from "./prologue-run-deps.js";
 import { acknowledgeWrites } from "./prologue-handoff.js";
 import { latestPlan, SESSION_INDEX_SCHEMA } from "./prologue-session-index.js";
+import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
 
 /** Where a branched conversation came from, as a session view and the conversation's state say it. */
 export const forkOrigin = (ref: AgentSessionRef, from: { session: string; run?: string }): AgentForkOrigin =>
@@ -39,6 +40,9 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
       const { saved, session } = await open(ref);
       if (saved.continued_by) return { ...ref, session_id: saved.continued_by };
       const conversation = saved.conversation ?? saved.ref.id;
+      // Unread platform execution reminders belong only to the round that emitted them; strip them before handoff so none
+      // migrate into the successor's queue without `supplements` metadata to hide them.
+      await withoutQueuedReminders(saved, session);
       // The board exists before the hand-over, so what this session holds on it moves with everything else it holds.
       await boards.open(saved.ref.id);
       // A session is handed over once, so its own id is the key: asked again after a crash, the runtime answers the same successor.

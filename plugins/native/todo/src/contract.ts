@@ -200,6 +200,13 @@ export interface TodoRawReply {
   readonly truncated?: true;
 }
 
+/** Structured organizing note stored without baking the creator's UI language into the database. */
+export type TodoBatchNoteEntry =
+  | { readonly kind: "ignored_again"; readonly count: number }
+  | { readonly kind: "handled_again"; readonly count: number }
+  | { readonly kind: "unread_replies"; readonly count: number }
+  | { readonly kind: "material_unreadable"; readonly index: number; readonly title: string; readonly read: "truncated" | "failed"; readonly note: string };
+
 /** One organizing pass over some materials: its candidates wait here until the person decides. */
 export interface TodoBatch {
   readonly batch_id: string;
@@ -210,8 +217,10 @@ export interface TodoBatch {
   readonly candidates: readonly TodoCandidate[];
   /** Passages judged reference only, so the person can see what was left out and why. */
   readonly reference_only: readonly { readonly summary: string; readonly material: number }[];
-  /** Plain notes about the pass: what was skipped as already handled or ignored, what could not be checked. */
+  /** Plain notes about the pass: derived from `note_entries` when present, in the active language. */
   readonly notes: readonly string[];
+  /** Structured notes about the pass for dynamic localization across languages. */
+  readonly note_entries?: readonly TodoBatchNoteEntry[];
   /** Model answers that could not be read as an organizing result, kept as they came (paid for) so the person can read them. Absent when none. */
   readonly raw_replies?: readonly TodoRawReply[];
   /** A model answer reached its output limit, independent of material coverage. */

@@ -1419,3 +1419,448 @@ test("pageModal restores and recomputes aside inert nodes on reparent without ma
   }
   assert.equal(body.children.some(el => el.className === "mw-modal-cover"), false, "cover removed on modal close");
 });
+
+test("S-30 pageTransfer refuses hidden, inert, or modal-occluded frames and cleans up transfer-pressed waiters", async () => {
+  const transferBundle = buildSync({
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/transfer.ts", import.meta.url))],
+    bundle: true,
+    format: "iife",
+    globalName: "pluginFrameTransfer",
+    platform: "browser",
+    write: false,
+  }).outputFiles[0]!.text;
+
+  const winListeners = new Map<string, Set<(...args: unknown[]) => void>>();
+  const frameListeners = new Map<string, Set<(...args: unknown[]) => void>>();
+  const activeTimers = new Map<number, () => void>();
+  let nextTimer = 0;
+  let openDialogs: Array<{ contains(node: unknown): boolean }> = [];
+  let visibleFlag = true;
+  let checkVisResult = true;
+  let inertFlag = false;
+  const checkVisCalls: Array<unknown> = [];
+
+  class FakeBitmap {
+    closed = false;
+    close() { this.closed = true; }
+  }
+  const frame = {
+    isConnected: true,
+    inert: false,
+    getClientRects: () => [{ width: 300, height: 200 }],
+    checkVisibility(opts?: unknown) { checkVisCalls.push(opts); return checkVisResult; },
+    closest: (sel: string) => (sel === "[inert]" && inertFlag ? frame : null),
+    addEventListener: (type: string, fn: (...args: unknown[]) => void) => { (frameListeners.get(type) ?? frameListeners.set(type, new Set()).get(type)!).add(fn); },
+    removeEventListener: (type: string, fn: (...args: unknown[]) => void) => { frameListeners.get(type)?.delete(fn); },
+  };
+  const doc = {
+    activeElement: null as unknown,
+    querySelectorAll: (sel: string) => (sel === "dialog[open]" ? openDialogs : []),
+  };
+  const win = {
+    addEventListener: (type: string, fn: (...args: unknown[]) => void) => { (winListeners.get(type) ?? winListeners.set(type, new Set()).get(type)!).add(fn); },
+    removeEventListener: (type: string, fn: (...args: unknown[]) => void) => { winListeners.get(type)?.delete(fn); },
+  };
+  const received: Array<{ message: unknown; origin: unknown }> = [];
+  const touched: Array<unknown> = [];
+  let released = false;
+  const sandbox: Record<string, unknown> = {
+    document: doc,
+    window: win,
+    ImageBitmap: FakeBitmap,
+    queueMicrotask,
+    setTimeout: (fn: () => void) => { const id = ++nextTimer; activeTimers.set(id, fn); return id; },
+    clearTimeout: (id: number) => { activeTimers.delete(id); },
+    molisSpatialTransfer: {
+      frame: () => () => { released = true; },
+      touched: (f: unknown) => { touched.push(f); },
+      received: (m: unknown, o: unknown) => { received.push({ message: m, origin: o }); },
+    },
+  };
+  vm.runInNewContext(transferBundle, sandbox);
+  const { pageTransfer } = sandbox.pluginFrameTransfer as {
+    pageTransfer(
+      port: { postMessage(msg: unknown): void },
+      scope: { alive: boolean; visible: boolean; own(fn: () => void): void },
+      frame: unknown,
+      pluginId: string,
+      isVisible?: () => boolean,
+    ): (msg: unknown) => void;
+  };
+  const cleanups: Array<() => void> = [];
+  const scope = { alive: true, visible: true, own: (fn: () => void) => { cleanups.push(fn); } };
+  const handle = pageTransfer({ postMessage() {} }, scope, frame, "plugin.probe", () => visibleFlag);
+
+  // 1. isVisible() === false refuses send/pull/pressed and closes leaked ImageBitmap.
+  visibleFlag = false;
+  const bmp1 = new FakeBitmap();
+  handle({ type: "transfer-send", snapshot: { rect: { x: 0, y: 0, width: 10, height: 10 }, layout: "card", title: "x", thumbnail: bmp1 }, to: { kind: "shelf" } });
+  handle({ type: "transfer-pressed" });
+  assert.equal(received.length, 0);
+  assert.equal(touched.length, 0);
+  assert.equal(bmp1.closed, true, "refused hidden frame closes ImageBitmap");
+  visibleFlag = true;
+
+  // 2. checkVisibility({ visibilityProperty: true }) === false refuses and passes exact standard option.
+  checkVisResult = false;
+  const bmp2 = new FakeBitmap();
+  handle({ type: "transfer-pull", id: 1, from: { kind: "shelf" }, to: { x: 0, y: 0, width: 10, height: 10 }, thumbnail: bmp2 });
+  assert.equal(received.length, 0);
+  assert.equal(bmp2.closed, true, "refused visibility:hidden frame closes ImageBitmap");
+  assert.ok(checkVisCalls.length > 0 && checkVisCalls.every(c => (c as { visibilityProperty?: boolean })?.visibilityProperty === true), "checkVisibility uses visibilityProperty: true");
+  checkVisResult = true;
+
+  // 3. Ancestor [inert] refuses send and closes bitmap.
+  inertFlag = true;
+  const bmp3 = new FakeBitmap();
+  handle({ type: "transfer-send", snapshot: { rect: { x: 0, y: 0, width: 10, height: 10 }, layout: "card", title: "x", thumbnail: bmp3 }, to: { kind: "shelf" } });
+  assert.equal(received.length, 0);
+  assert.equal(bmp3.closed, true, "refused inert frame closes ImageBitmap");
+  inertFlag = false;
+
+  // 4. Unrelated open <dialog> occluding the frame refuses send/pull/pressed and closes bitmap.
+  openDialogs = [{ contains: () => false }];
+  const bmp4 = new FakeBitmap();
+  handle({ type: "transfer-send", snapshot: { rect: { x: 0, y: 0, width: 10, height: 10 }, layout: "card", title: "x", thumbnail: bmp4 }, to: { kind: "shelf" } });
+  handle({ type: "transfer-pressed" });
+  assert.equal(received.length, 0);
+  assert.equal(touched.length, 0);
+  assert.equal(bmp4.closed, true, "dialog-occluded frame closes ImageBitmap");
+  openDialogs = [];
+
+  // 5. Spamming transfer-pressed while unfocused coalesces to a single waiter, and window blur + activeElement resolves it.
+  for (let i = 0; i < 15; i += 1) handle({ type: "transfer-pressed" });
+  assert.equal(frameListeners.get("focus")?.size ?? 0, 1, "at most one focus listener while waiting");
+  assert.equal(winListeners.get("blur")?.size ?? 0, 1, "at most one window blur listener while waiting");
+  assert.equal(activeTimers.size, 1, "at most one timer while waiting");
+  doc.activeElement = frame;
+  for (const fn of [...(winListeners.get("blur") ?? [])]) fn();
+  await Promise.resolve();
+  assert.equal(touched.length, 1, "cross-process blur with activeElement === frame marks frame touched");
+  assert.equal(frameListeners.get("focus")?.size ?? 0, 0, "focus listener removed after match");
+  assert.equal(winListeners.get("blur")?.size ?? 0, 0, "blur listener removed after match");
+  assert.equal(activeTimers.size, 0, "timer cleared after match");
+
+  // 6. Valid transfer-send succeeds when visible, active, and unoccluded.
+  handle({ type: "transfer-send", snapshot: { rect: { x: 0, y: 0, width: 10, height: 10 }, layout: "card", title: "ok" }, to: { kind: "shelf" } });
+  assert.equal(received.length, 1);
+
+  // 7. Disposing scope cleans up any armed transfer-pressed waiter and releases registration.
+  doc.activeElement = null;
+  handle({ type: "transfer-pressed" });
+  assert.equal(activeTimers.size, 1);
+  for (const fn of cleanups) fn();
+  assert.equal(released, true);
+  assert.equal(activeTimers.size, 0, "pending timer cleared on dispose");
+  assert.equal(frameListeners.get("focus")?.size ?? 0, 0, "focus listener cleared on dispose");
+  assert.equal(winListeners.get("blur")?.size ?? 0, 0, "blur listener cleared on dispose");
+});
+
+test("S-30 bindSideMessages checks visibilityProperty and gates side-view transfer messages", () => {
+  const sideMessagesBundle = buildSync({
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/shell/side-messages.ts", import.meta.url))],
+    bundle: true,
+    format: "iife",
+    globalName: "sideMessages",
+    platform: "browser",
+    write: false,
+  }).outputFiles[0]!.text;
+
+  class FakeBitmap {
+    closed = false;
+    close() { this.closed = true; }
+  }
+  const checkVisCalls: Array<unknown> = [];
+  let visOk = true;
+  let inert = false;
+  let openDialogs: Array<{ contains(node: unknown): boolean }> = [];
+  const shelfWin = { name: "shelf-side-win", postMessage() {} };
+  const filesWin = { name: "files-side-win", postMessage() {} };
+  const foreignWin = { name: "foreign-win", postMessage() {} };
+  const makeSideFrame = (blockKey: string, contentWindow: unknown) => {
+    const block = { dataset: { sideBlock: blockKey } };
+    const frame = {
+      isConnected: true,
+      inert: false,
+      contentWindow,
+      getClientRects: () => [{ width: 320, height: 600 }],
+      checkVisibility(opts?: unknown) { checkVisCalls.push(opts); return visOk; },
+      closest: (sel: string) => (sel === "[data-side-block]" ? block : sel === "[inert]" && inert ? frame : null),
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    return frame;
+  };
+  const shelfFrame = makeSideFrame("plugin:system.shelf/side", shelfWin);
+  const platformFrame = makeSideFrame("files", filesWin);
+
+  const listeners: Record<string, Array<(event: unknown) => void>> = {};
+  const sideRequests: Array<unknown> = [];
+  const keyEvents: Array<unknown> = [];
+  const registered: Array<{ pluginId: string; frame: unknown; visible(): boolean }> = [];
+  const touched: Array<unknown> = [];
+  const received: Array<{ message: unknown; origin: { pluginId: string; frame: unknown } }> = [];
+  let releasedCount = 0;
+
+  const doc = {
+    activeElement: null as unknown,
+    querySelectorAll: (sel: string) =>
+      sel === "#side-panel iframe[data-side-frame]" ? [shelfFrame, platformFrame] : sel === "dialog[open]" ? openDialogs : [],
+  };
+  const win: Record<string, unknown> = {
+    location: { origin: ORIGIN },
+    navigator: { platform: "MacIntel" },
+    document: doc,
+    ImageBitmap: FakeBitmap,
+    KeyboardEvent: class { constructor(public type: string, public init: unknown) {} },
+    addEventListener(type: string, fn: (event: unknown) => void) { (listeners[type] ||= []).push(fn); },
+    removeEventListener() {},
+    dispatchEvent(event: unknown) { keyEvents.push(event); return true; },
+    setTimeout: () => 1,
+    clearTimeout() {},
+    queueMicrotask,
+    molisSpatialTransfer: {
+      frame: (f: { pluginId: string; frame: unknown; visible(): boolean }) => { registered.push(f); return () => { releasedCount += 1; }; },
+      touched: (f: unknown) => { touched.push(f); },
+      received: (m: unknown, o: { pluginId: string; frame: unknown }) => { received.push({ message: m, origin: o }); },
+    },
+  };
+  win.window = win;
+  vm.runInNewContext(sideMessagesBundle, win);
+  const { bindSideMessages } = win.sideMessages as {
+    bindSideMessages(side: {
+      panel: unknown;
+      request(detail: unknown): void;
+      toggleAll(): void;
+      chord(keys: string): void;
+      status(key: string, status: unknown): void;
+      place(): { url: string; title: string | null };
+    }): void;
+  };
+  bindSideMessages({
+    panel: {},
+    request: d => sideRequests.push(d),
+    toggleAll() {},
+    chord() {},
+    status() {},
+    place: () => ({ url: "/", title: null }),
+  });
+  const sendMsg = (source: unknown, data: unknown, origin = ORIGIN) => {
+    for (const fn of listeners.message ?? []) fn({ origin, source, data });
+  };
+
+  // 1. P2-3d②: side-open & side-key pass standard `{ visibilityProperty: true }` and reject when false.
+  visOk = false;
+  sendMsg(shelfWin, { type: "molis:side-open", tab: "files" });
+  sendMsg(shelfWin, { type: "molis:side-key", keys: "Mod+K" });
+  assert.equal(sideRequests.length, 0);
+  assert.equal(keyEvents.length, 0);
+  assert.ok(checkVisCalls.length >= 2 && checkVisCalls.every(c => (c as { visibilityProperty?: boolean; checkVisibilityCSS?: boolean })?.visibilityProperty === true && !("checkVisibilityCSS" in (c as object))), "side-messages uses visibilityProperty: true (not checkVisibilityCSS)");
+  visOk = true;
+  sendMsg(shelfWin, { type: "molis:side-open", tab: "files" });
+  assert.equal(sideRequests.length, 1);
+
+  // 2. Side transfer register derives pluginId strictly from outer [data-side-block], rejecting non-plugin blocks.
+  sendMsg(filesWin, { type: "molis:side-transfer-register", frameId: 1 });
+  assert.equal(registered.length, 0, "non-plugin side block cannot register transfer frame");
+  sendMsg(shelfWin, { type: "molis:side-transfer-register", frameId: 1 });
+  assert.equal(registered.length, 1);
+  assert.equal(registered[0]!.pluginId, "system.shelf");
+  assert.equal(registered[0]!.frame, shelfFrame);
+
+  // 3. Cross-origin or foreign window send is dropped and closes bitmap.
+  const foreignBmp = new FakeBitmap();
+  sendMsg(foreignWin, { type: "molis:side-transfer-send", frameId: 1, snapshot: { thumbnail: foreignBmp }, to: { kind: "assistant-composer" } });
+  assert.equal(received.length, 0);
+  assert.equal(foreignBmp.closed, true, "foreign side-transfer-send closes bitmap");
+
+  // 4. Hidden, inert, or modal-occluded side frame refuses send/pull and closes bitmaps.
+  visOk = false;
+  const hiddenBmp = new FakeBitmap();
+  sendMsg(shelfWin, { type: "molis:side-transfer-send", frameId: 1, snapshot: { thumbnail: hiddenBmp }, to: { kind: "assistant-composer" } });
+  assert.equal(received.length, 0);
+  assert.equal(hiddenBmp.closed, true);
+  visOk = true;
+
+  inert = true;
+  const inertBmp = new FakeBitmap();
+  sendMsg(shelfWin, { type: "molis:side-transfer-pull", frameId: 1, id: 7, from: { kind: "assistant-composer" }, to: { x: 0, y: 0, width: 10, height: 10 }, thumbnail: inertBmp });
+  assert.equal(received.length, 0);
+  assert.equal(inertBmp.closed, true);
+  inert = false;
+
+  openDialogs = [{ contains: () => false }];
+  const dialogBmp = new FakeBitmap();
+  sendMsg(shelfWin, { type: "molis:side-transfer-send", frameId: 1, snapshot: { thumbnail: dialogBmp }, to: { kind: "assistant-composer" } });
+  assert.equal(received.length, 0);
+  assert.equal(dialogBmp.closed, true);
+  openDialogs = [];
+
+  // 5. Unfocused side frame cannot spoof touched; focused side frame succeeds.
+  doc.activeElement = null;
+  sendMsg(shelfWin, { type: "molis:side-transfer-touched", frameId: 1 });
+  assert.equal(touched.length, 0, "unfocused side frame cannot claim touched");
+  doc.activeElement = shelfFrame;
+  sendMsg(shelfWin, { type: "molis:side-transfer-touched", frameId: 1 });
+  assert.equal(touched.length, 1);
+
+  // 6. Valid side-transfer-send forwards to molisSpatialTransfer.received with host-pinned pluginId & outer frame.
+  sendMsg(shelfWin, { type: "molis:side-transfer-send", frameId: 1, snapshot: { rect: { x: 10, y: 20, width: 80, height: 40 }, layout: "card", title: "Shelf card" }, to: { kind: "assistant-composer" } });
+  assert.equal(received.length, 1);
+  assert.equal(received[0]!.origin.pluginId, "system.shelf");
+  assert.equal(received[0]!.origin.frame, shelfFrame);
+
+  // 7. Unregister releases proxy registration.
+  sendMsg(shelfWin, { type: "molis:side-transfer-unregister", frameId: 1 });
+  assert.equal(releasedCount, 1);
+});
+
+test("childTransfer bounds pending pull landings and clears timers on arrival and dispose", () => {
+  const childBundle = buildSync({
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/transfer-child.ts", import.meta.url))],
+    bundle: true,
+    format: "iife",
+    globalName: "pluginFrameTransferChild",
+    platform: "browser",
+    write: false,
+  }).outputFiles[0]!.text;
+
+  const activeTimers = new Map<number, () => void>();
+  let nextTimer = 0;
+  const landedTargets: Array<unknown> = [];
+  const portListeners: Array<(event: { data: unknown }) => void> = [];
+  const sandbox: Record<string, unknown> = {
+    document: { addEventListener() {}, removeEventListener() {} },
+    performance: { now: () => 1000 },
+    setTimeout: (fn: () => void) => { const id = ++nextTimer; activeTimers.set(id, fn); return id; },
+    clearTimeout: (id: number) => { activeTimers.delete(id); },
+    molisCraft: { transfer: (_from: unknown, to: unknown) => { landedTargets.push(to); } },
+  };
+  vm.runInNewContext(childBundle, sandbox);
+  const { childTransfer } = sandbox.pluginFrameTransferChild as {
+    childTransfer(
+      port: { postMessage(msg: unknown, transfer?: unknown[]): void },
+      scope: { alive: boolean; signal: AbortSignal; listen(target: unknown, type: string, fn: (e: { data: unknown }) => void): void; own(fn: () => void): void },
+    ): { pull(req: { from: unknown; to: unknown }): void };
+  };
+  const cleanups: Array<() => void> = [];
+  const api = childTransfer(
+    { postMessage() {} },
+    {
+      alive: true,
+      signal: new AbortController().signal,
+      listen: (_target, _type, fn) => { portListeners.push(fn); },
+      own: (fn) => { cleanups.push(fn); },
+    },
+  );
+  const targets = Array.from({ length: 40 }, (_, i) => ({ id: i + 1, isConnected: true, getBoundingClientRect: () => ({ left: 0, top: 0, width: 20, height: 20 }) }));
+  for (const el of targets) api.pull({ from: { kind: "shelf" }, to: el });
+  assert.equal(activeTimers.size, 32, "landing map evicts oldest entries above cap (32)");
+
+  // Evicted id (1) no longer fires arrival; retained id (40) fires and clears its timer.
+  for (const fn of portListeners) fn({ data: { type: "transfer-arrived", id: 1 } });
+  assert.equal(landedTargets.length, 0, "evicted pull id is ignored");
+  for (const fn of portListeners) fn({ data: { type: "transfer-arrived", id: 40 } });
+  assert.equal(landedTargets.length, 1);
+  assert.equal(landedTargets[0], targets[39]);
+  assert.equal(activeTimers.size, 31, "arrived pull clears its expiry timer");
+
+  for (const fn of cleanups) fn();
+  assert.equal(activeTimers.size, 0, "disposing scope clears every remaining pull expiry timer");
+});
+
+test("skill-picks fires T-21 transfer alongside molis:skill-redo only when skills are chosen", async () => {
+  const skillPicksBundle = buildSync({
+    stdin: {
+      contents: `
+        export { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+        export { mountSkillPicks } from "./apps/workbench/src/browser/skill-picks.ts";
+      `,
+      resolveDir: fileURLToPath(new URL("..", import.meta.url)),
+      loader: "ts",
+    },
+    bundle: true,
+    format: "iife",
+    globalName: "workbenchSkillPicks",
+    platform: "browser",
+    write: false,
+  }).outputFiles[0]!.text;
+
+  const docListeners: Record<string, Array<(event: unknown) => void>> = {};
+  const dispatched: Array<{ type: string; detail: unknown }> = [];
+  const makeNode = (tag: string) => {
+    const node: Record<string, unknown> = {
+      tag, className: "", textContent: "", dataset: {}, style: {}, hidden: false, isConnected: true, offsetWidth: 200, offsetHeight: 160,
+      listeners: {} as Record<string, Array<(e: unknown) => void>>,
+      children: [] as Array<unknown>,
+      setAttribute() {},
+      addEventListener(type: string, fn: (e: unknown) => void) { ((node.listeners as Record<string, Array<(e: unknown) => void>>)[type] ||= []).push(fn); },
+      append(...kids: unknown[]) { (node.children as Array<unknown>).push(...kids); },
+      replaceChildren() { (node.children as Array<unknown>).length = 0; },
+      remove() { node.isConnected = false; },
+      querySelector: () => null,
+      showPopover() {},
+      hidePopover() {},
+    };
+    return node;
+  };
+  let lastPop: Record<string, unknown> | null = null;
+  const doc = {
+    body: makeNode("body"),
+    createElement: (tag: string) => { const n = makeNode(tag); if (tag === "div" && !lastPop) lastPop = n; return n; },
+    querySelector: () => null,
+    addEventListener(type: string, fn: (event: unknown) => void) { (docListeners[type] ||= []).push(fn); },
+    dispatchEvent(event: { type: string; detail?: unknown }) { dispatched.push({ type: event.type, detail: event.detail }); return true; },
+  };
+  const skills = [{ ref: { install_id: "inst-1", skill_id: "sk-1" }, name: "Review Skill", description: "Checks", when_to_use: "", state: "auto", applies_to: "both", availability: { available: true }, pack: { title: "Core" } }];
+  const sandbox: Record<string, unknown> = {
+    document: doc,
+    innerWidth: 1280,
+    innerHeight: 800,
+    CustomEvent: class { constructor(public type: string, init?: { detail?: unknown }) { this.detail = init?.detail; } detail: unknown; preventDefault() {} },
+    molisWorkRequest: Object.assign(async () => ({ skills }), { show() {} }),
+    t: { text: (k: string) => k },
+  };
+  vm.runInNewContext(skillPicksBundle, sandbox);
+  const localeFile = new URL("../apps/workbench/resources/locales/en.json", import.meta.url);
+  const pack = parseLocalePack(readFileSync(localeFile, "utf8"), { file: localeFile.pathname, owner: WORKBENCH_TEXT_OWNER });
+  assert.ok(pack.ok);
+  const { installTextForTest: installVmText, mountSkillPicks } = sandbox.workbenchSkillPicks as {
+    installTextForTest(input: { locale: string; packs: ReadonlyArray<unknown> }): () => void;
+    mountSkillPicks(ports: { project: string | null; card(): void }): void;
+  };
+  installVmText({ locale: "en", packs: [pack.value] });
+  mountSkillPicks({ project: "proj-1", card() {} });
+
+  const box = { x: 120, y: 240, width: 88, height: 28 };
+  for (const fn of docListeners["molis:skill-pick-open"] ?? []) {
+    fn({ preventDefault() {}, detail: { reply: "assistant:r1", consumer: "assistant", picks: [], index: null, box } });
+  }
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const bodyEl = (lastPop!.children as Array<Record<string, unknown>>)[0]!;
+  const clickFn = (bodyEl.listeners as Record<string, Array<(e: unknown) => void>>).click![0]!;
+  // Click action id "0" (selecting "Review Skill")
+  clickFn({ target: { closest: () => ({ dataset: { skillWhyAction: "0" } }) } });
+
+  const transfers = dispatched.filter(e => e.type === "molis-work:transfer-animate");
+  const redos = dispatched.filter(e => e.type === "molis:skill-redo");
+  assert.equal(transfers.length, 1, "picking a skill dispatches T-21 transfer");
+  assert.deepEqual(JSON.parse(JSON.stringify(transfers[0]!.detail)), {
+    from: { rect: box, layout: "chip", title: "Review Skill" },
+    to: { kind: "assistant-composer" },
+  });
+  assert.equal(redos.length, 1);
+
+  // Redo with empty skills (「这次不用技能」) does not emit a T-21 flight.
+  dispatched.length = 0;
+  lastPop = null;
+  for (const fn of docListeners["molis:skill-pick-open"] ?? []) {
+    fn({ preventDefault() {}, detail: { reply: "assistant:r2", consumer: "assistant", picks: [{ ref: { install_id: "inst-1", skill_id: "sk-1" }, name: "Review Skill", picked: "auto" }], index: 0, box } });
+  }
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const bodyEl2 = (lastPop!.children as Array<Record<string, unknown>>)[0]!;
+  // Action "1" in draw() is 「这次不用技能」 (redo with [])
+  (bodyEl2.listeners as Record<string, Array<(e: unknown) => void>>).click![0]!({ target: { closest: () => ({ dataset: { skillWhyAction: "1" } }) } });
+  assert.equal(dispatched.filter(e => e.type === "molis-work:transfer-animate").length, 0, "redo without skills flies nothing");
+  assert.equal(dispatched.filter(e => e.type === "molis:skill-redo").length, 1);
+});

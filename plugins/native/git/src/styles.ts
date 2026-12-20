@@ -97,6 +97,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-hop h2 { margin: 8px 0 2px; padding: 0 8px; font-size: 12px; line-height: 20px; font-weight: var(--weight-control, 500); color: var(--muted); }
 .git-hop h2:first-child { margin-top: 0; }
 .git-hop > button { display: grid; grid-template-columns: 16px auto minmax(0, 1fr); align-items: baseline; gap: 8px; width: 100%; min-height: 32px; padding: 6px 8px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.git-hop > [data-git-hop-more] { display: block; padding-left: 32px; color: var(--muted); }
 .git-hop > button:is(:hover, [aria-current]) { background: var(--nav-hover); }
 .git-hop b { font: 500 13px/1 var(--font-mono, ui-monospace, monospace); text-align: center; color: var(--faint); }
 .git-hop strong { font-weight: var(--weight-control, 500); }

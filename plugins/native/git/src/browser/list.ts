@@ -9,7 +9,7 @@ import { paintPager } from "./pager.js";
 import { openPullRequest } from "./pull-request.js";
 import { active, begin, reading, request, showPage, showReviews } from "./page.js";
 import type { GitPage } from "./page.js";
-import { loadSource, tell } from "./source.js";
+import { loadSource, sayFailure, tell } from "./source.js";
 import type { ListItem, StateAnswer, View } from "./types.js";
 
 const uiText = globalThis.t;
@@ -136,6 +136,8 @@ export function openDirectoryItem(page: GitPage): boolean {
   if (!row && page.changesCursor) { void moreChanges(page); return true; }
   page.directoryItem = undefined;
   if (row) void openRowItem(page, row);
+  // It has left the list: what was open when the page was last in sight comes back.
+  else if (page.reopen) { const place = page.reopen; page.reopen = null; void openPlace(page, place); }
   return Boolean(row);
 }
 
@@ -162,7 +164,7 @@ export async function moreChanges(page: GitPage): Promise<void> {
   } catch (error) {
     if (active(page, epoch)) {
       page.directoryItem = undefined;
-      molisWorkRequest.show(page.scStatus, error, uiText.text("git.error.read-failed"), { retry: () => void moreChanges(page) });
+      sayFailure(page, target => molisWorkRequest.show(target, error, uiText.text("git.error.read-failed"), { retry: () => void moreChanges(page) }));
     }
   } finally {
     more.disabled = false;
@@ -172,7 +174,7 @@ export async function moreChanges(page: GitPage): Promise<void> {
 
 /** Nothing to list: why, and the way on. The stage comes back with the next read that has a repository. */
 function quiet(page: GitPage, say: (status: HTMLElement) => void, help = "", folder = false): void {
-  clearResultSelection(page);
+  clearResultSelection(page, true);
   resetEditors(page);
   page.changeRows = [];
   page.changesCursor = null;
@@ -196,7 +198,8 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
     if (!active(page, epoch)) return;
     const view: View = value.view;
     if (page.workspace !== value.workspace.workspace_id) {
-      clearResultSelection(page);
+      // What stands until the list is here is the word that it is being read.
+      clearResultSelection(page, true);
       resetEditors(page);
       page.picks.staged.clear(); page.picks.changes.clear(); page.unshown.clear();
       page.reopen = null;

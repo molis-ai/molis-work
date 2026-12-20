@@ -6,7 +6,7 @@ import { begin, diffState, note, noteFailure, request, reviewAsked, sayRefusal, 
 import type { GitPage } from "./page.js";
 import { followingOf, home, openNext, openPlace, rowElement } from "./list.js";
 import { indexTitle } from "./history.js";
-import { clearOutcome, openReview, paintSource, refusedElsewhere, remember, tell } from "./source.js";
+import { clearOutcome, openReview, paintSource, refusedElsewhere, remember, settleFocus, tell } from "./source.js";
 import type { DiffAnswer, Selected } from "./types.js";
 import type { DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 
@@ -78,7 +78,6 @@ export async function open(page: GitPage, path: readonly string[], side: Selecte
     page.comparison = comparison.view;
     drawCounts(page, comparison.view);
     draw(page);
-    note(page, "");
     paintIndexAction(page);
   } catch (error) {
     if (currentResult(page, selection)) noteFailure(page, target => molisWorkRequest.show(target, error, uiText.text("git.error.diff.read-failed"), { retry: () => void open(page, path, side, options) }));
@@ -92,10 +91,9 @@ export async function open(page: GitPage, path: readonly string[], side: Selecte
 
 /** A file with nothing to compare line by line: why, and where it can still be handled. One nobody chose gives way to the next, or to the list. */
 function cannotShow(page: GitPage, key: string, result: DiffAnswer["result"], options: ShowOptions): void {
-  note(page, "");
   const terminal = ["binary", "too-large", "unsupported"].includes(result.outcome);
   if (terminal) page.unshown.add(key);
-  if (terminal && options.following) { if (!openNext(page, options.following)) home(page); return; }
+  if (terminal && options.following) { if (!openNext(page, options.following)) { home(page); settleFocus(page); } return; }
   const box = document.createElement("div"), why = document.createElement("strong"), help = document.createElement("p");
   box.className = "mw-empty git-blank";
   if (terminal) why.textContent = result.message ?? uiText.text("git.error.diff.read-failed");

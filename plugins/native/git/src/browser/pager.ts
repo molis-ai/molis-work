@@ -29,22 +29,27 @@ export function paintPager(page: GitPage): void {
 }
 
 async function step(page: GitPage, by: number): Promise<void> {
-  const open = openKey(page), at = batch(page).rows.findIndex(item => keyOf(item) === open) + by;
-  if (!batch(page).rows[at] && page.changesCursor !== null) await moreChanges(page);
-  const next = openKey(page) === open ? batch(page).rows[at] : undefined;
+  const open = openKey(page);
+  // Looked up again after the read: the list can have changed under it.
+  const beside = () => { const { rows } = batch(page), at = rows.findIndex(item => keyOf(item) === open); return at < 0 ? undefined : rows[at + by]; };
+  if (!beside() && page.changesCursor !== null) await moreChanges(page);
+  const next = openKey(page) === open ? beside() : undefined;
   if (next) openRowItem(page, next, { quiet: true });
 }
 
 function drawFiles(page: GitPage): void {
-  const open = openKey(page), { rows } = batch(page);
-  page.q("[data-git-files]").innerHTML = changeGroups.map(({ kind }) => {
+  const open = openKey(page), { rows, total } = batch(page), box = page.q("[data-git-files]"), choices = () => [...box.querySelectorAll<HTMLElement>("button")];
+  const held = choices().indexOf(document.activeElement as HTMLElement);
+  box.innerHTML = changeGroups.map(({ kind }) => {
     const files = rows.filter(item => item.kind === kind);
     return files.length ? `<h2>${kind === "conflicts" ? uiText("git.group.conflicts") : kind === "staged" ? uiText("git.group.staged") : uiText("git.group.unstaged")}</h2>${files.map(item => {
       const key = keyOf(item), { letter, sign, said } = changeOf(item);
       return `<button type="button" data-git-hop="${escapeHtml(key)}" title="${escapeHtml(item.label)}"${key === open ? ' aria-current="true"' : ""}><b data-change="${letter}" aria-hidden="true">${sign}</b><strong translate="no">${
         escapeHtml(item.path.at(-1) ?? "")}</strong><small translate="no">${escapeHtml(item.path.slice(0, -1).join("/"))}</small><span class="mw-sr-only">${escapeHtml(said)}</span></button>`;
     }).join("")}` : "";
-  }).join("") + (page.changesCursor === null ? "" : `<button type="button" data-git-hop-more>${uiText("git.list.more-changes")}</button>`);
+  }).join("") + (rows.length >= total ? "" : `<button type="button" data-git-hop-more>${uiText("git.list.more-changes")}</button>`);
+  // Drawn again while the keyboard is in it: on the same line, which is the first new file after asking for more.
+  if (held >= 0) (choices()[held] ?? choices().at(-1))?.focus({ preventScroll: true });
 }
 
 export function installPager(page: GitPage): void {

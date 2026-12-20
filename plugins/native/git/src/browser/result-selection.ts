@@ -86,8 +86,8 @@ export const stillOpen = (page: GitPage, selected: ResultSelection): boolean => 
   return now.kind === "list" || selected.kind === "list" ? now.kind === selected.kind : now.opened === selected.opened;
 };
 
-/** Back to the list: what was open stops being shown, never an accepted operation or its saved draft. */
-export function clearResultSelection(page: GitPage): void {
+/** Nothing is open: what was stops being shown, never an accepted operation or its saved draft. The list takes its place unless `keep` says what stands. */
+export function clearResultSelection(page: GitPage, keep = false): void {
   page.host.root.removeAttribute("data-assistant-context");
   page.resultSelection = { kind: "list" };
   page.conflictDraft = null;
@@ -95,7 +95,8 @@ export function clearResultSelection(page: GitPage): void {
   page.comparison = null;
   page.action.hidden = true;
   page.detail.setAttribute("aria-busy", "false");
-  showPage(page, "list");
+  if (!keep) showPage(page, "list");
+  paintPager(page);
   paintFoot(page);
 }
 

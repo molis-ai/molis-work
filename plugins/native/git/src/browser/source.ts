@@ -64,7 +64,7 @@ export async function loadSource(page: GitPage, epoch: number): Promise<boolean>
     const value = await request<SummaryAnswer>(page, inFolder("/summary", page.workspace));
     if (!active(page, epoch)) return false;
     page.summary = value.summary;
-    if (!value.summary) { molisWorkRequest.show(page.scStatus, value, uiText.text("git.error.status-unreadable"), { retry: () => void refresh(page) }); paintSource(page); return true; }
+    if (!value.summary) { sayFailure(page, target => molisWorkRequest.show(target, value, uiText.text("git.error.status-unreadable"), { retry: () => void refresh(page) })); paintSource(page); return true; }
     page.draft = value.draft || "";
     if (!await loadForm(page, page.workspace, epoch)) return false;
     await loadOperations(page, epoch);
@@ -72,7 +72,7 @@ export async function loadSource(page: GitPage, epoch: number): Promise<boolean>
     paintSource(page);
   } catch (error) {
     if (!active(page, epoch)) return false;
-    molisWorkRequest.show(page.scStatus, error, uiText.text("git.error.status-unreadable"), { retry: () => void refresh(page) });
+    sayFailure(page, target => molisWorkRequest.show(target, error, uiText.text("git.error.status-unreadable"), { retry: () => void refresh(page) }));
     paintSource(page);
   }
   return true;
@@ -146,6 +146,12 @@ export function tell(page: GitPage, text: string, heard = false): void {
   page.heard.textContent = heard ? text : "";
   page.scStatus.textContent = heard ? "" : text;
   if (text && !heard && inItem(page)) note(page, text);
+}
+/** The same for a read that failed, whose words and next step the platform draws. */
+export function sayFailure(page: GitPage, fill: (target: HTMLElement) => void): void {
+  page.heard.textContent = "";
+  fill(page.scStatus);
+  if (inItem(page)) noteFailure(page, fill);
 }
 /** An operation that did not happen: what it was, and why. It stays at the foot until the person closes it or asks for the next one. */
 function fail(page: GitPage, title: string, why: (target: HTMLElement) => void): void {
@@ -283,14 +289,19 @@ function arrive(page: GitPage, prepared: Prepared, record: OperationRecord, here
     void (here ? openPlace(page, back) : Promise.resolve()).then(() => {
       if (record.outcome === "failed") fail(page, uiText.text("git.op.failed", { op: title }), target => { target.textContent = words; });
       else tell(page, uiText.text("git.op.rejected", { op: title }), true);
+      if (here && !inItem(page)) settleFocus(page);
     });
     return;
   }
   const finishes = action === "commit" || action === "push" || action === "pr-create";
   // The page shows the rest itself: what was staged stands in its new group, and the conflicts a merge stopped on are listed and counted.
   if (finishes) finish(page, action, words);
-  if (here && staging || here && action === "resolve") goOn(page, prepared);
-  else if (here) home(page);
+  if (here && (staging || action === "resolve")) goOn(page, prepared);
+  else if (here) {
+    // A merge or a pull that stopped goes on at the first conflict.
+    const conflict = action === "merge" || action === "pull" ? page.changeRows.find(row => row.kind === "conflicts") : undefined;
+    if (conflict) void openRowItem(page, conflict, { quiet: true }); else home(page);
+  }
   const shown = finishes || staging || action === "resolve" || Boolean(page.summary?.conflicted.length);
   tell(page, shown ? uiText.text("git.op.done", { op: title }) : words, shown);
   if (here && !inItem(page)) settleFocus(page);
@@ -308,7 +319,7 @@ function goOn(page: GitPage, { action, rows, back, following }: Prepared): void 
 }
 
 /** The keyboard goes on from the next thing to do, where what it was on has left the page. */
-function settleFocus(page: GitPage): void {
+export function settleFocus(page: GitPage): void {
   const held = document.activeElement;
   if (!document.hasFocus() || held && held !== document.body && page.host.root.contains(held) && held.checkVisibility()) return;
   const next = ["[data-git-good-next] button", '[data-git-all="stage"]', "[data-git-commit-message]", "[data-git-branch-toggle]"].map(selector => page.host.root.querySelector<HTMLElement>(selector));

@@ -54,7 +54,7 @@ export interface View {
 
 /** A diff that was read and kept (a fixed version in the diff plugin). */
 export type Selected = GitSelected;
-export interface StateAnswer extends Page<ListItem> { readonly workspace: { readonly workspace_id: string; readonly name?: string }; readonly selected?: Selected | null; readonly view: View }
+export interface StateAnswer extends Page<ListItem> { readonly workspace: { readonly workspace_id: string; readonly name?: string }; readonly view: View }
 export interface DiffAnswer { readonly result: { readonly outcome: string; readonly message?: string }; readonly selected: Selected }
 
 export type HistoryPage<T> = Page<T> & { readonly workspace: { readonly workspace_id: string } };

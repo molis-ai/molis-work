@@ -510,21 +510,21 @@ test("PR-27 / P0-28: shelf job read and cancel routes declare permissions and au
       discover: async () => [],
       invoke: async (definition) => {
         invoked.push(definition.capability_id);
-        if (!allow) throw new ActionError("actions.forbidden", "permission denied");
+        if (!allow) throw new ActionError("actions.forbidden", "permission denied", { text_key: "common.error.forbidden" });
         if (definition.capability_id === a.snapshot.capability_id) {
           return { materials: [], results: [], running_jobs: [], clipboard: [], settings: {} } as never;
         }
-        throw new ActionError("shelf.item_not_found", "job missing");
+        throw new ActionError("shelf.item_not_found", "job missing", { text_key: "common.error.not-found" });
       },
     },
   });
 
   await assert.rejects(
-    () => handlers["shelf.job.read"]!({ params: { job_id: started.job_id }, request: { method: "GET", pathname: `/jobs/${started.job_id}`, query: new URLSearchParams(), body: {} } }),
+    async () => handlers["shelf.job.read"]!({ params: { job_id: started.job_id }, request: { method: "GET", pathname: `/jobs/${started.job_id}`, query: new URLSearchParams(), body: {} } }),
     { code: "actions.forbidden" },
   );
   await assert.rejects(
-    () => handlers["shelf.job.cancel"]!({ params: { job_id: started.job_id }, request: { method: "POST", pathname: `/jobs/${started.job_id}/cancel`, query: new URLSearchParams(), body: {} } }),
+    async () => handlers["shelf.job.cancel"]!({ params: { job_id: started.job_id }, request: { method: "POST", pathname: `/jobs/${started.job_id}/cancel`, query: new URLSearchParams(), body: {} } }),
     { code: "actions.forbidden" },
   );
   assert.equal(jobs.read(started.job_id)?.status, "running", "denied cancel must leave tracked job running");

@@ -154,14 +154,14 @@ test("PR-41 / P0-31: real-Host pluginDatabaseClient rejects SQLite writes after 
           await dispatch.beforeDispatch();
           return {
             text: "回答",
-            validateResult() { if (state.stale) throw new ActionError("actions.configuration_changed", "模型配置已改变"); },
+            validateResult() { if (state.stale) throw new ActionError("actions.configuration_changed", "模型配置已改变", { text_key: "common.error.conflict" }); },
           };
         },
       };
       const model = createPluginModelClient(manifest, port, gate);
       const dbClient = pluginDatabaseClient(
         { reader: sqlite, writer: sqlite, inTransaction: () => sqlite.isTransaction },
-        { read_permission: "storage:private", write_permission: "storage:private", schema: "", tables: ["items"] },
+        { version: 1, read_permission: "storage:private", write_permission: "storage:private", schema: "" },
         permission => context.requireGrant(permission),
         gate as never,
         () => false,

@@ -271,7 +271,7 @@ test('the library journal carries a library-kept reference and still refuses eve
   assert.throws(() => a.replication.read('restored'), { code: 'artifacts.sync_invalid' });
 });
 
-test('PR-27 / P0-26: decode rechecks local presence under the line lock, pushes after put, and never releases after revocation', async t => {
+test('PR-27 / P0-26: decode rechecks local presence under the line lock, pushes after put, and rolls back only assets staged by this call on revocation (PCSYNC-18)', async t => {
   const sender = fixture(t), receiver = fixture(t);
   const { artifact: published } = await sender.publish(1, { title: 'Locked', text: 'Bytes' });
   const key = JSON.stringify(['project-shared', 'artifact', 'artifact']);
@@ -281,7 +281,7 @@ test('PR-27 / P0-26: decode rechecks local presence under the line lock, pushes 
   const served = async (ref: { digest: string; size: number }) => wire.blobs.find(blob => blob.digest === ref.digest && blob.size === ref.size)!.bytes;
   const targetAssets = bodiesOf(receiver.home);
 
-  // (1) Revocation after put completes: catch must NOT release what was already put (C-09).
+  // (1) Revocation after put completes (before the row exists): rollback releases only what this call staged (S-126 PCSYNC-18).
   let revoked = false;
   const releasedAfterRevoke: string[][] = [];
   const codecRevoke = createArtifactSyncContent('space-alice', {
@@ -294,8 +294,8 @@ test('PR-27 / P0-26: decode rechecks local presence under the line lock, pushes 
     },
   });
   await assert.rejects(() => codecRevoke.decode!(key, wire.value, served), /REVOKED/);
-  assert.deepEqual(releasedAfterRevoke, [], 'C-09: revocation must suppress release cleanup');
-  assert.equal(targetAssets.record(published.content_ref!)?.local, true);
+  assert.deepEqual(releasedAfterRevoke, [[published.content_ref!]], 'PCSYNC-18: revocation rolls back uncommitted blobs staged by this call');
+  assert.equal(Boolean(targetAssets.record(published.content_ref!)?.local), false);
 
   // (2) Non-revocation failure on put: an asset that never completed put is NOT released, and already-local asset under lock is skipped.
   const other = fixture(t);
@@ -337,7 +337,7 @@ test('PR-27 / P0-26: decode rechecks local presence under the line lock, pushes 
       await thirdAssets.put({
         asset_uuid: published.content_ref!, owner: ARTIFACTS_PLUGIN_ID, partition_id: 'project-shared',
         object_id: 'artifact', media_type: 'application/json', content: bytes,
-      });
+      }, { beforeEffect: () => {} });
     }
     return bytes;
   });

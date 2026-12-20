@@ -1042,7 +1042,7 @@ test("PR-41 / P0-31: Todo organize propagates reply.validateResult failure immed
           value: { candidates: [{ ref: "c1", kind: "request", title: "Follow up", owner: { who: "你", stated: true }, evidence: [{ material: 1, excerpt: "Please follow up" }] }], reference_only: [] },
           text: "",
           validateResult: () => {
-            if (failImmediately && callIndex === 1) throw new ActionError("actions.configuration_changed", "model revoked");
+            if (failImmediately && callIndex === 1) throw new ActionError("actions.configuration_changed", "model revoked", { text_key: "common.error.conflict" });
           },
         };
       },
@@ -1073,7 +1073,7 @@ test("PR-41 / P0-31: Todo organize propagates reply.validateResult failure immed
         text: "",
         validateResult: () => {
           partCheckCalls += 1;
-          if (partCheckCalls >= 2) throw new ActionError("actions.configuration_changed", "stale on commit");
+          if (partCheckCalls >= 2) throw new ActionError("actions.configuration_changed", "stale on commit", { text_key: "common.error.conflict" });
         },
       }),
     }),

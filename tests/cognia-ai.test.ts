@@ -219,7 +219,7 @@ test("Cognia stops after a cancelled selection and checks authority before stori
 test("PR-41 / P0-31: Cognia rechecks reply.validateResult before writing drafts or selecting sources, and guards null pick reply.value", async t => {
   const { store, stores } = fixture(t);
   const source = store.createMaterial({ title: "Guide", body: "Evidence text" });
-  const staleError = new ActionError("actions.configuration_changed", "model changed");
+  const staleError = new ActionError("actions.configuration_changed", "model changed", { text_key: "common.error.conflict" });
   let stale = false;
 
   // Draft synthesis rechecks validateResult inside stores.write before inserting.

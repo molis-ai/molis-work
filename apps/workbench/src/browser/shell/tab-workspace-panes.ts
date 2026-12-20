@@ -188,8 +188,9 @@ export function createPanes(
       collectSplitLeaves(node.children![1], { ...box, y: box.y + box.h * ratio, h: box.h * (1 - ratio) }, leaves, stage);
     }
   };
-  const syncSplitSizes = (node: LayoutNode) => {
-    const stage = workspace.panesEl.getBoundingClientRect();
+  const layoutSplits = () => {
+    const { stage, alone } = markVisiblePanes();
+    const node = workspace.state.solo ? { paneId: workspace.state.solo.paneId } : workspace.state.layout.tree!;
     const leaves: SplitLeaf[] = [];
     collectSplitLeaves(node, { x: 0, y: 0, w: 100, h: 100 }, leaves, stage);
     if (!leaves.length) return;
@@ -217,28 +218,26 @@ export function createPanes(
       pane.toggleAttribute("data-at-top", leaf.y0 <= 0.01);
       pane.toggleAttribute("data-at-start", leaf.x0 <= 0.01);
       pane.toggleAttribute("data-at-end", leaf.x1 >= 99.99);
-      pane.toggleAttribute("data-at-foot", leaf.y1 >= 99.99);
+      // A narrow window can show just the upper pane. Keep its split position, but clear the bar it now reaches.
+      pane.toggleAttribute("data-at-foot", leaf.y1 >= 99.99 || (alone && !pane.hidden));
     }
   };
   // Splits that cannot all keep their panes' minimum size at this stage size take the narrow layout (VUX-24), not a squeeze.
   // 独看 (口径 2) lays the focused pane over the whole stage; the others keep their places, hidden (data-solo).
-  const markNarrow = () => {
+  const markVisiblePanes = () => {
     const stage = workspace.panesEl.getBoundingClientRect();
     if (stage.width && stage.height)
       workspace.root.toggleAttribute(
         "data-split-narrow",
         !workspace.state.solo && !splitTreeFits(workspace.state.layout.tree!, stage.width, stage.height),
       );
-  };
-  // Only the panes that show load their pages (SLIM-06): while the stage shows the focused pane alone (独看, the narrow
-  // layout, a phone-width window), the others are [hidden], which the deferred client reads, so their plugin pages are not
-  // built until they show. The same three conditions hide them in the stylesheet (styles/tab-workspace.ts).
-  const markHiddenPanes = () => {
+    // The deferred client reads [hidden] before it builds a page (SLIM-06). Match styles/tab-workspace.ts.
     const alone = document.body.classList.contains("immersive-workbench") && (narrow() || workspace.root.hasAttribute("data-solo"));
     workspace.panesEl.toggleAttribute("data-focused-only", alone);
     workspace.panesEl.querySelectorAll<HTMLElement>(":scope > [data-tab-pane]").forEach((section) => {
       section.hidden = alone && section.dataset.tabPane !== workspace.state.focusedPaneId;
     });
+    return { stage, alone };
   };
   // A phone-width window shows the focused pane alone too. The listener goes with the panes: the first change after they left the page removes it.
   const phoneWidth = matchMedia("(max-width: 760px)");
@@ -247,18 +246,9 @@ export function createPanes(
       phoneWidth.removeEventListener("change", onPhoneWidth);
       return;
     }
-    markHiddenPanes();
+    layoutSplits();
   };
   phoneWidth.addEventListener("change", onPhoneWidth);
-  const layoutSplits = () => {
-    syncSplitSizes(
-      (workspace.state.solo
-        ? { paneId: workspace.state.solo.paneId }
-        : workspace.state.layout.tree)!,
-    );
-    markNarrow();
-    markHiddenPanes();
-  };
   const paneFrameKey = (pane: Pane) => {
     // A plugin's own page has a saved tab too, even though activeTabId is null.
     const tab = workspace.ops.viewTab(workspace.state, pane.id, pane.activeTabId ?? undefined);
@@ -419,8 +409,7 @@ export function createPanes(
         return a.id === workspace.state.focusedPaneId ? -1 : b.id === workspace.state.focusedPaneId ? 1 : 0;
       });
       // Before anything mounts, so a pane that does not show builds nothing.
-      markNarrow();
-      markHiddenPanes();
+      markVisiblePanes();
       orderedPanes.forEach((pane) => {
         const section = workspace.panesEl.querySelector<HTMLElement>('[data-tab-pane="' + pane.id + '"]');
         if (!section) return;

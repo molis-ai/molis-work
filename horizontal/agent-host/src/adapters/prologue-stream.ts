@@ -4,7 +4,6 @@ import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/a
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isTerminalAgentPhase, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { tryUiText, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { applyMemoryContext, applyMemoryRecalled } from "./prologue-memory-stream.js";
 import { modelFailureReason, type PrologueUsageReceipt } from "../inference.js";
 import type { ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -745,10 +744,9 @@ function applyCompactionStarted(state: PrologueStreamState, _event: PrologueEven
   updateUsage(state);
   closeStreaming(state);
   const sequence = state.next_sequence++;
+  // Each page words compaction from `common.agent.compaction.*` (decision 97); the run view keeps facts, not localized text.
   state.activity.push({ call_id: `context-compaction-${sequence}`, name: "compaction", state: "started", at, sequence,
-    target: tryUiText("common.agent.compaction.target") ?? UI_TEXT_UNAVAILABLE,
-    summary: tryUiText("common.agent.compaction.started") ?? UI_TEXT_UNAVAILABLE,
-    output: tryUiText("common.agent.compaction.working") });
+    target: "", summary: "", compaction: { outcome: "started" } });
   state.phase = "compacting";
   return true;
 }
@@ -759,13 +757,12 @@ function applyCompactionEnded(state: PrologueStreamState, event: PrologueEvent, 
   const skipped = event.type === "compaction-skipped";
   if (activity && (succeeded || skipped) && event.usageRecorded === true) state.compaction_unaccounted = Math.max(0, state.compaction_unaccounted - 1);
   updateUsage(state);
-  const replaced = succeeded ? event.replaced : undefined;
-  const message = succeeded
-    ? (typeof replaced === "number" && Number.isSafeInteger(replaced)
-      ? tryUiText("common.agent.compaction.replaced", { count: replaced }) ?? String(replaced)
-      : tryUiText("common.agent.compaction.updated") ?? UI_TEXT_UNAVAILABLE)
-    : tryUiText(skipped ? "common.agent.compaction.skipped" : event.type === "compaction-cancelled" ? "common.agent.compaction.cancelled" : "common.agent.compaction.failed") ?? UI_TEXT_UNAVAILABLE;
-  if (activity) replaceActivity(state.activity, activity, { state: succeeded || skipped ? "completed" : "failed", summary: message, output: message, at });
+  const replaced = succeeded && typeof event.replaced === "number" && Number.isSafeInteger(event.replaced) && event.replaced >= 0
+    ? event.replaced : undefined;
+  const compaction: NonNullable<AgentToolActivity["compaction"]> = succeeded
+    ? (replaced === undefined ? { outcome: "updated" } : { outcome: "updated", replaced })
+    : { outcome: skipped ? "skipped" : event.type === "compaction-cancelled" ? "cancelled" : "failed" };
+  if (activity) replaceActivity(state.activity, activity, { state: succeeded || skipped ? "completed" : "failed", summary: "", compaction, at });
   state.phase = "running";
   // A failed compaction is not the round's end: the round goes on while its history fits, and says so if it stops.
   if (event.type === "compaction-cancelled") {

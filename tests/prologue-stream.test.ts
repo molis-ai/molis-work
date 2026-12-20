@@ -354,15 +354,26 @@ test("compaction is a phase, not an outcome", () => {
   const state = emptyPrologueStreamState();
   apply(state, { type: "compaction-started" });
   assert.equal(state.phase, "compacting");
+  assert.deepEqual(
+    [state.activity.at(-1)?.name, state.activity.at(-1)?.state, state.activity.at(-1)?.target, state.activity.at(-1)?.summary, state.activity.at(-1)?.output, state.activity.at(-1)?.compaction],
+    ["compaction", "started", "", "", undefined, { outcome: "started" }],
+  );
   apply(state, { type: "compacted" });
   assert.equal(state.phase, "running");
+  assert.deepEqual(
+    [state.activity.at(-1)?.state, state.activity.at(-1)?.target, state.activity.at(-1)?.summary, state.activity.at(-1)?.output, state.activity.at(-1)?.compaction],
+    ["completed", "", "", undefined, { outcome: "updated" }],
+  );
 
   const failed = emptyPrologueStreamState();
-  // The words for the person are the dictionary's, read in the page's language when the step is written.
+  // Decision 97: the run view keeps structured compaction facts even when a page pack is active; pages word them in their own language.
   withPagePacks("zh", chinesePagePacks(), () => apply(failed, { type: "compaction-started" }, { type: "compaction-failed" }));
   assert.equal(failed.phase, "running", "压缩失败不结束这一跑");
   assert.equal(failed.stop_reason, undefined, "放得下就接着跑，不先写停下的原因");
-  assert.match(failed.activity.at(-1)?.output ?? "", /原上下文未被替换；窗口还放得下就接着用它/u);
+  assert.deepEqual(
+    [failed.activity.at(-1)?.state, failed.activity.at(-1)?.target, failed.activity.at(-1)?.summary, failed.activity.at(-1)?.output, failed.activity.at(-1)?.compaction],
+    ["failed", "", "", undefined, { outcome: "failed" }],
+  );
   apply(failed, { type: "failed", error: { code: "CONTEXT_COMPACTION_INVALID", safeMessage: "Compaction failed; the old prefix is still in force." } } as never);
   assert.equal(failed.phase, "failed");
   assert.equal(failed.stop_category, "compaction-failed");
@@ -525,16 +536,25 @@ test("compaction evidence survives event replay and does not replace task or com
   const events: PrologueEvent[] = [
     { type: "text-delta", text: "原建议不是已修改" },
     { type: "compaction-started" }, { type: "compacted", replaced: 7 },
+    { type: "compaction-started" }, { type: "compaction-skipped" },
     { type: "compaction-started" }, { type: "compaction-cancelled" }, { type: "cancelled" },
   ];
   const live = emptyPrologueStreamState(), replay = emptyPrologueStreamState();
+  // Live runs execute in background host context (no locale scope); replaying inside a locale scope produces identical facts.
+  for (const event of events) applyRunEvent(live, event, null);
   withPagePacks("zh", chinesePagePacks(), () => {
-    for (const event of events) { applyRunEvent(live, event, null); applyRunEvent(replay, event, null); }
+    for (const event of events) applyRunEvent(replay, event, null);
   });
   assert.deepEqual(live, replay);
   assert.equal(live.turns[0]?.text, "原建议不是已修改");
-  assert.equal(live.activity[0]?.state, "completed"); assert.match(live.activity[0]?.output ?? "", /7 条/);
-  assert.equal(live.activity[1]?.state, "failed"); assert.match(live.activity[1]?.output ?? "", /原上下文未被替换/);
+  assert.deepEqual(
+    live.activity.map(item => [item.name, item.state, item.target, item.summary, item.output, item.compaction]),
+    [
+      ["compaction", "completed", "", "", undefined, { outcome: "updated", replaced: 7 }],
+      ["compaction", "completed", "", "", undefined, { outcome: "skipped" }],
+      ["compaction", "failed", "", "", undefined, { outcome: "cancelled" }],
+    ],
+  );
   assert.equal(live.phase, "cancelled");
 });
 

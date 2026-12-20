@@ -9,7 +9,7 @@ import { isInvalidateTopic, mergeInvalidateTargets, type PlatformShellTopic, typ
 
 type Invalidation = Extract<ShellEventFrame, { kind: "invalidate" }>;
 type Change = Omit<Invalidation, "seq">;
-type Word = Change | Omit<Extract<ShellEventFrame, { kind: "home_recent" }>, "seq"> | { kind: "attention" | "directory"; partition_id: string | null } | { kind: "platform"; partition_id: null; topic: PlatformShellTopic } | { kind: "transfer_hint"; partition_id: string; hint: UiTransferHint };
+type Word = Change | Omit<Extract<ShellEventFrame, { kind: "home_recent" }>, "seq"> | { kind: "attention" | "directory"; partition_id: string | null } | { kind: "platform"; partition_id: null; topic: PlatformShellTopic };
 type PendingChange = { target: InvalidateTarget; origin?: string; onlyIfChanged: boolean };
 /** A change as its owner raised it, before batching and the subject proof: for in-process caches, which disclose nothing. */
 export type RaisedChange = { readonly owner: RefreshOwner; readonly topics: readonly InvalidateTopic[]; readonly revision?: string };
@@ -175,7 +175,12 @@ export class ShellEvents {
   platform(topic: PlatformShellTopic): void { this.publish({ kind: "platform", partition_id: null, topic }); }
 
   /** Something moved between two plugins of this partition, for the pages open now (display only; see `UiTransferHint`). */
-  transferHint(partition_id: string, hint: UiTransferHint): void { this.publish({ kind: "transfer_hint", partition_id, hint }); }
+  transferHint(partition_id: string, hint: UiTransferHint): void {
+    // Ephemeral display hints are never replayed, so they must not advance `seq` / `settledCursor()`:
+    // a follower rendered after a hint keeps the same replay cursor as the leader and avoids a spurious reset.
+    if (this.lifetime.signal.aborted) return;
+    this.deliver({ kind: "transfer_hint", partition_id, hint, seq: this.seq });
+  }
 
   invalidate(owner: RefreshOwner, input?: unknown, origin?: string, onlyIfChanged = false): void {
     let target = invalidationTarget(input);

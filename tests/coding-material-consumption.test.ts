@@ -14,22 +14,17 @@ import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { roundSourceTexts } from "./fixtures/round-parts.js";
 
-const prefix = "/api/plugins/" + CODING_PLUGIN_ID;
-
-/** What the knowledge picker answers for a fixed version: its exact ref and title. */
-const fixedRef = (reference: ArtifactReference, title = "notes") => ({
-  ref: { subject: { kind: "artifact", id: artifactSubjectId(reference) }, pin: { mode: "fixed", version: { version_uuid: reference.version_uuid } } },
-  title,
-});
-
 // W2-18-ALL-03 / S5, specs/project-knowledge PMAT-18: what Shelf saved into the project is a piece of project knowledge; picked for a
 // round, its fixed bytes are read through knowledge.read and consumed through the actual Host, workspace catalog and installed SDK.
+/** What the knowledge picker answers for a fixed version: its exact ref and title. */
+const fixedRef = (reference: { version_uuid: string }) => ({ ref: { subject: { kind: "artifact", id: artifactSubjectId(reference) }, pin: { mode: "fixed", version: { version_uuid: reference.version_uuid } } }, title: "notes" });
+
 test("Coding actually consumes the version Shelf saved into project knowledge after an edit, and refuses another project's material or one kept from agents before inference", { timeout: 120_000 }, async t => {
   const { project, other, workspaceId, call, ended: waitRun, requests } = await codingProductHost(t, () => cogniaModelResponse("已读取固定原文。", 5));
   // The round's catalog listing brings knowledge current and organizes its cards in the background with the same Home model; those
   // requests carry no tools and are not a Coding round. Every Coding round's request carries its tools.
   const rounds = () => requests.filter(request => "tools" in request);
-  const original = "\ufeff固定原件🌲\r\n" + "Shelf 选择的完整材料。".repeat(120) + "\n独特尾句：只认这一版";
+  const prefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8", original = "\ufeff固定原件🌲\r\n" + "Shelf 选择的完整材料。".repeat(120) + "\n独特尾句：只认这一版";
   const admitted = await call<{ item: { item_id: string } }>(project.project_id, "/api/platform/shelf/items", { filename: "notes.md", bytes_base64: Buffer.from(original).toString("base64") });
   assert.equal(admitted.status, 200, JSON.stringify(admitted.body)); const item = admitted.body.item.item_id;
   const path = `/api/platform/shelf/items/${item}/project-material`;
@@ -100,7 +95,7 @@ test("QA-012 / RCPT-343: a saved Coding report reaches a new session only as unt
     return cogniaModelResponse(answer);
   }, { memoryExtractAside: true });
   await writeFile(join(host.directory, "notes.md"), "蓝杉七号");
-  const sessions = "/projects/" + host.project.project_id + prefix + "/sessions";
+  const sessions = "/projects/" + host.project.project_id + "/api/plugins/" + CODING_PLUGIN_ID + "/sessions";
   const task = "核对 notes.md 中的记录。";
   const start = async (materials: ReturnType<typeof fixedRef>[]) => {
     const { session } = await host.web.post<{ session: { session_id: string } }>(sessions, { title: "记录核对" });
@@ -130,13 +125,14 @@ test("QA-012 / RCPT-343: a saved Coding report reaches a new session only as unt
   assert.ok(report.body_markdown.includes(supplement) && report.body_markdown.includes(answer));
 
   const offset = host.requests.length;
-  const pick = fixedRef(reference, report.title);
+  const pick = { ...fixedRef(reference), title: report.title };
   const next = await start([pick]);
   assert.notEqual(next.ref.session_id, first.ref.session_id);
   const finished = await host.ended(next.ref);
   assert.equal(finished.phase, "completed", finished.stop_reason);
   const frozen = finished.frozen.text_materials.find(item => item.source_version_uuid === reference.version_uuid);
-  assert.deepEqual(frozen?.material_ref, pick.ref);
+  assert.ok(frozen?.read_revision, "the run records the revision it read");
+  assert.deepEqual(frozen.material_ref, pick.ref);
 
   assert.equal(host.requests.length - offset, 1, "one model request in the new session");
   const request = host.requests[offset]!;
@@ -152,7 +148,7 @@ test("QA-012 / RCPT-343: a saved Coding report reaches a new session only as unt
   assert.equal(JSON.parse(selected.split("\n", 1)[0]!).version_uuid, reference.version_uuid);
   const material = pickEnvelope(selected, "knowledge.read");
   assert.equal(material.text, report.body_markdown);
-  assert.equal(material.revision, frozen?.read_revision);
+  assert.equal(material.revision, frozen.read_revision);
 
   // The project catalog can quote the same words in its brief. Every copy on the wire must be inside a user-side SDK source hit.
   for (const value of [marker, answer, reference.version_uuid]) {

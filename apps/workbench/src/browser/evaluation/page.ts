@@ -79,7 +79,8 @@ export function mountEvaluation(root: HTMLElement): () => void {
       const list = rounds.rounds, latest = list.find(finishedAll);
       const current = list.find(round => round.state === "running" || round.state === "stopped" && round.tally.passed + round.tally.failed + round.tally.unknown < round.tally.total);
       const recent = list.find(round => round.state === "completed" && !finishedAll(round) && (!latest || round.started_at > latest.started_at));
-      const against = state.against ?? list.find(round => finishedAll(round) && round.round_id !== latest?.round_id)?.round_id ?? null;
+      const against = (state.against && state.against !== latest?.round_id ? state.against : null)
+        ?? list.find(round => finishedAll(round) && round.round_id !== latest?.round_id)?.round_id ?? null;
       const detail = (round: EvaluationRoundView | undefined, compared?: string | null) =>
         round ? callEvaluation<EvaluationRoundDetail>("rounds/get", { round_id: round.round_id, ...(compared ? { against: compared } : {}) }) : undefined;
       const [latestDetail, currentDetail, recentDetail] = await Promise.all([
@@ -180,12 +181,12 @@ export function mountEvaluation(root: HTMLElement): () => void {
   /** A round over part of the questions that finished since the latest whole one: what it found, question by question. */
   const recent = (detail: EvaluationRoundDetail) => `<div class="ev-box ev-run"><strong>${esc(readText("workbench.settings-evaluation.just-done", {
     right: number(detail.round.tally.passed), total: number(detail.round.tally.total), when: when(detail.round.started_at) }))}</strong>
-    <div>${detail.questions.map(question => questionRow(question, readText("workbench.settings-evaluation.open-question"))).join("")}</div></div>`;
+    <div>${detail.questions.map(question => questionRow(question, readText("workbench.settings-evaluation.open-question"), detail.round.round_id)).join("")}</div></div>`;
   /** Rows a list could not read: said, never left out as if they were not there. */
   const unreadable = (count: number) => count ? `<p class="ev-low ev-xs">${esc(readText("workbench.settings-evaluation.unreadable", { count: number(count) }))}</p>` : "";
 
-  const questionRow = (question: EvaluationRoundQuestion, note: string) =>
-    `<button type="button" class="ev-q" data-ev-question="${esc(question.sample_id)}">${mark(question.verdict)}<span class="ev-q__title">${esc(titleOf(question))}</span><span class="ev-q__note">${esc(note)}</span></button>`;
+  const questionRow = (question: EvaluationRoundQuestion, note: string, roundId?: string) =>
+    `<button type="button" class="ev-q" data-ev-question="${esc(question.sample_id)}"${roundId ? ` data-ev-round="${esc(roundId)}"` : ""}>${mark(question.verdict)}<span class="ev-q__title">${esc(titleOf(question))}</span><span class="ev-q__note">${esc(note)}</span></button>`;
   const changedNote = (after: string) => readText(after === "passed" ? "workbench.settings-evaluation.now-right" : after === "failed" ? "workbench.settings-evaluation.now-wrong" : "workbench.settings-evaluation.now-cannot-tell");
 
   const sets = (detail: EvaluationRoundDetail) => {
@@ -197,7 +198,7 @@ export function mountEvaluation(root: HTMLElement): () => void {
         <td class="ev-num">${esc(`${counts.passed} / ${counts.total}`)}${counts.unknown ? `<div class="ev-low ev-xs">${esc(readText("workbench.settings-evaluation.cannot-tell-count", { count: number(counts.unknown) }))}</div>` : ""}</td>
         <td class="ev-num">${compared ? delta(compared.after.passed, compared.before.passed) : ""}</td>
         <td class="ev-num">${renderButton({ variant: "ghost", label: readText(open ? "workbench.settings-evaluation.close" : "workbench.settings-evaluation.questions"), attrs: { "data-ev-set": set_id } })}</td></tr>
-        ${open ? `<tr><td colspan="4" class="ev-sub">${shown.map(question => questionRow(question, changes.has(question.sample_id) ? changedNote(changes.get(question.sample_id)!.after) : readText("workbench.settings-evaluation.open-question"))).join("")}
+        ${open ? `<tr><td colspan="4" class="ev-sub">${shown.map(question => questionRow(question, changes.has(question.sample_id) ? changedNote(changes.get(question.sample_id)!.after) : readText("workbench.settings-evaluation.open-question"), detail.round.round_id)).join("")}
           <p class="ev-low ev-xs">${esc(readText("workbench.settings-evaluation.others-right", { count: number(counts.total - shown.length) }))}</p></td></tr>` : ""}`;
     }).join("");
     return `<table class="ev-table ev-sets"><thead><tr><th>${esc(readText("workbench.settings-evaluation.col-set"))}</th><th class="ev-num">${esc(readText("workbench.settings-evaluation.col-right"))}</th>
@@ -210,7 +211,7 @@ export function mountEvaluation(root: HTMLElement): () => void {
     const byId = new Map(detail.questions.map(question => [question.sample_id, question]));
     return `<h2 class="ev-h2">${esc(readText("workbench.settings-evaluation.changed"))}</h2>${list.flatMap(change => {
       const question = byId.get(change.sample_id);
-      return question ? [questionRow(question, changedNote(change.after))] : [];
+      return question ? [questionRow(question, changedNote(change.after), detail.round.round_id)] : [];
     }).join("")}`;
   };
 
@@ -320,7 +321,31 @@ export function mountEvaluation(root: HTMLElement): () => void {
     } else if (data.evWrite !== undefined) openForm(root, { mode: "write" }, read);
     else if (data.evQuestion !== undefined) {
       const sample_id = data.evQuestion, own = state.own.find(sample => sample.sample_id === sample_id);
-      openQuestion(root, { sample_id, latest: state.latest, own, results: state.ownResults?.[sample_id] ?? [], edit: (start: FormStart) => openForm(root, start, read) }, read);
+      const loadedRounds = [state.latest, state.recent, state.current].filter((detail): detail is EvaluationRoundDetail => detail !== undefined);
+      const clickedRoundId = data.evRound;
+      const ownLatestRunId = state.ownResults?.[sample_id]?.[0]?.run_id;
+      const detail = clickedRoundId
+        ? loadedRounds.find(item => item.round.round_id === clickedRoundId)
+        : own
+          ? loadedRounds.find(item => ownLatestRunId !== undefined && item.questions.some(q => q.sample_id === sample_id && q.run_ids.includes(ownLatestRunId)))
+          : loadedRounds.find(item => item.questions.some(q => q.sample_id === sample_id));
+      const question = detail?.questions.find(item => item.sample_id === sample_id);
+      const before_run_id = detail?.against?.changed.find(change => change.sample_id === sample_id)?.before_run_id;
+      const against_round_id = detail?.against?.round.round_id;
+      openQuestion(root, {
+        sample_id,
+        latest: state.latest,
+        recent: state.recent,
+        current: state.current,
+        ...(question ? { question } : {}),
+        ...(detail ? { round_id: detail.round.round_id } : {}),
+        ...(question ? { run_ids: question.run_ids } : {}),
+        ...(before_run_id ? { before_run_id } : {}),
+        ...(against_round_id ? { against_round_id } : {}),
+        own,
+        results: state.ownResults?.[sample_id] ?? [],
+        edit: (start: FormStart) => openForm(root, start, read),
+      }, read);
     } else if (data.evPick !== undefined) {
       if (target.hasAttribute("disabled")) return;
       const pick = data.evPick;

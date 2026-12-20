@@ -489,6 +489,12 @@ test("PR-26 / P0-30 C-03: shelf.items.admit text preserves sensitive flag and fl
   });
   assert.equal(folder.sensitive, true);
   assert.equal(folder.preview_text, null);
+
+  // An entry of several segments can start at the folder's own name.
+  const config = await store.admitFolder({ name: ".config", entries: [{ relative: "gcloud/access_tokens.db", bytes: Buffer.from("token") }] });
+  assert.equal(config.sensitive, true);
+  const notes = await store.admitFolder({ name: ".config", entries: [{ relative: "gcloud-notes.md", bytes: Buffer.from("notes") }] });
+  assert.equal(notes.sensitive, undefined);
 });
 
 test("PR-27 / P0-28: shelf job read and cancel routes declare permissions and authorize before touching tracked jobs", async t => {

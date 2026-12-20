@@ -127,6 +127,7 @@ test("manual import excludes credentials and dependencies, and reports unreadabl
   const { home, discover } = fixture(t), root = join(home, "custom"), skill = join(root, "skills/safe");
   put(join(root, "AGENTS.md"), "safe"); put(join(skill, "SKILL.md"), "Read references.");
   put(join(skill, ".env"), "PRIVATE"); put(join(skill, "node_modules/pkg/file.md"), "DEPENDENCY");
+  put(join(skill, ".config/gcloud/access_tokens.txt"), "PRIVATE");
   const clean = discover.discover({ runtime_id: "codex", config_root: root })[0]!;
   assert.deepEqual(clean.snapshot.skills[0]!.files.map(file => file.path), ["SKILL.md"]);
   assert.equal(clean.snapshot.skills[0]!.incomplete, undefined, "intentionally excluded files do not make a skill incomplete");

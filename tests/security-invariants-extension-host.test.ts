@@ -5,7 +5,7 @@ import { type ChildProcess, execFile } from "node:child_process";
 import { channel } from "node:diagnostics_channel";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { connect, type AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -15,6 +15,7 @@ import { after, before, test, type TestContext } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { promisify } from "node:util";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDatabaseDeclaration, PluginExecutionControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { packPluginProject } from "@molis-ai/molis-work-plugin-cli";
@@ -1067,6 +1068,10 @@ test("SEC: code roots never reach the Home's data or the user's secrets", () => 
   assert.throws(() => assertCodeRoots(["/tmp"], elsewhere), refused);
   assert.throws(() => assertCodeRoots([dirname(tmpdir())], elsewhere), refused);
   assert.throws(() => assertCodeRoots([join(homedir(), ".ssh")], { home, allowedInHome }), refused);
+  // The credential list's entries of several segments: the place itself, and a folder that holds it.
+  for (const path of [join(homedir(), ".config", "gcloud"), join(homedir(), ".cargo")]) {
+    assert.throws(() => assertCodeRoots([path], { home, allowedInHome }), refused, path);
+  }
   assert.throws(() => assertCodeRoots([homedir()], { home, allowedInHome }), refused);
   assert.deepEqual(assertCodeRoots(allowedInHome, { home, allowedInHome }), allowedInHome);
 });
@@ -1554,6 +1559,11 @@ test("SEC: C-03/C-04 linuxIsolatedLaunch fails closed without bwrap in every tie
   await mkdir(fakeSsh, { recursive: true });
   await mkdir(fakeAws, { recursive: true });
   await mkdir(fakeGnupg, { recursive: true });
+  const fakeGcloud = join(fakeUserHome, ".config", "gcloud");
+  const fakeCargo = join(fakeUserHome, ".cargo", "credentials.toml");
+  await mkdir(fakeGcloud, { recursive: true });
+  await mkdir(dirname(fakeCargo), { recursive: true });
+  await writeFile(fakeCargo, "token");
   await mkdir(allowed, { recursive: true });
 
   const realEnvFiles = {
@@ -1568,6 +1578,8 @@ test("SEC: C-03/C-04 linuxIsolatedLaunch fails closed without bwrap in every tie
     envSample: join(fakeUserHome, ".env.sample"),
     envTemplate: join(fakeUserHome, ".env.template"),
     envLocalExample: join(fakeUserHome, ".env.local.example"),
+    gcloudNotes: join(fakeUserHome, ".config", "gcloud-notes.md"),
+    cargoConfig: join(fakeUserHome, ".cargo", "config.toml"),
     notes: join(fakeUserHome, "notes.txt"),
   };
   for (const file of [...Object.values(realEnvFiles), ...Object.values(preservedFiles)]) {
@@ -1576,7 +1588,8 @@ test("SEC: C-03/C-04 linuxIsolatedLaunch fails closed without bwrap in every tie
 
   // 1. protectedLocalRoots includes secret dirs, Molis Home, and real .env files while excluding .env templates and ordinary files.
   const protectedPaths = protectedLocalRoots(testHome, fakeUserHome);
-  for (const expected of [fakeSsh, fakeAws, fakeGnupg, testHome, ...Object.values(realEnvFiles)]) {
+  // Entries of several segments live below the top level (`~/.config/gcloud`); the folder around them stays the person's.
+  for (const expected of [fakeSsh, fakeAws, fakeGnupg, fakeGcloud, fakeCargo, join(fakeUserHome, ".azure"), testHome, ...Object.values(realEnvFiles)]) {
     assert.ok(protectedPaths.includes(expected), `protectedLocalRoots must include ${expected}`);
   }
   for (const template of Object.values(preservedFiles)) {
@@ -1625,14 +1638,25 @@ test("SEC: C-03/C-04 linuxIsolatedLaunch fails closed without bwrap in every tie
   assert.equal(bwrapFiles.command, "/usr/bin/bwrap");
   assert.ok(findBwrapTuple(bwrapFiles.args, "--unshare-net") >= 0, "files-only keeps network isolated");
   assert.ok(findBwrapTuple(bwrapFiles.args, "--bind", "/", "/") >= 0);
-  for (const dir of [fakeSsh, fakeAws, fakeGnupg, testHome]) {
+  for (const dir of [fakeSsh, fakeAws, fakeGnupg, fakeGcloud, testHome]) {
     assert.ok(findBwrapTuple(bwrapFiles.args, "--tmpfs", dir) >= 0, `expected consecutive [--tmpfs, ${dir}]`);
   }
-  for (const envFile of Object.values(realEnvFiles)) {
+  for (const envFile of [...Object.values(realEnvFiles), fakeCargo]) {
     assert.ok(findBwrapTuple(bwrapFiles.args, "--ro-bind", "/dev/null", envFile) >= 0, `expected consecutive [--ro-bind, /dev/null, ${envFile}]`);
   }
   for (const preserved of Object.values(preservedFiles)) {
     assert.equal(bwrapFiles.args.includes(preserved), false, `template/ordinary file must not be masked: ${preserved}`);
+  }
+  // A folder the Host may not enter hides whether a credential is inside: it is masked whole, and the tier still starts.
+  if (process.getuid?.() !== 0) {
+    const closed = join(base, "closed-home", ".config");
+    await mkdir(closed, { recursive: true });
+    await chmod(closed, 0o000);
+    try {
+      const { args } = linuxIsolatedLaunch(node, filesNodeArgs, "/app", bwrap, { files: true },
+        { roots: [allowed], protectedPaths: protectedLocalRoots(testHome, dirname(closed)) });
+      assert.ok(findBwrapTuple(args, "--tmpfs", closed) >= 0, "an unreadable ~/.config is masked whole");
+    } finally { await chmod(closed, 0o700); }
   }
   const homeMaskIndex = findBwrapTuple(bwrapFiles.args, "--tmpfs", testHome);
   const rootRebindIndex = findBwrapTuple(bwrapFiles.args, "--ro-bind", allowed, allowed);
@@ -1807,6 +1831,47 @@ test("SEC: C-03 macOS Seatbelt with local:files denies real .env files and symli
 });
 
 // @requires-platform darwin
+test("SEC: C-03 macOS Seatbelt with local:files judges every path of the shared credential fixture as isCredentialPath does", mac, async t => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "extension-host-macos-names-")));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const testHome = join(base, "home"), pkgDir = join(testHome, "plugin-packages");
+  await mkdir(pkgDir, { recursive: true });
+  const fixture = JSON.parse(await readFile(new URL("./fixtures/credential-paths.json", import.meta.url), "utf8")) as { sensitive: string[]; allowed: string[] };
+  // Each in a folder of its own, on disk under the very name; a Windows path becomes one file name holding backslashes.
+  const names = [...fixture.sensitive, ...fixture.allowed, ".config\\.\\gcloud", ".config\\\\gcloud"].filter(name => name.replace(/[./]/gu, "") !== "");
+  const files = names.map((name, index) => `${join(base, "names", String(index))}/${name}`);
+  for (const file of files) { await mkdir(dirname(file), { recursive: true }); await writeFile(file, "fixture"); }
+  const launch = await extensionHostLaunch([pkgDir], EXTENSION_HOST_DIRECTORY, { localAccess: { files: true }, home: testHome });
+  const script = `
+    const fs = require("node:fs");
+    console.log(JSON.stringify(${JSON.stringify(files)}.map(file => { try { fs.readFileSync(file); return "ALLOW"; } catch (e) { return e.code; } })));
+  `;
+  const { stdout } = await execFileAsync("/usr/bin/sandbox-exec", ["-p", launch.args[1]!, launch.args[2]!, "-e", script], { env: {} });
+  const read = JSON.parse(stdout.trim()) as string[];
+  assert.deepEqual(files.map((file, index) => [file, read[index]]), files.map(file => [file, isCredentialPath(file) ? "EPERM" : "ALLOW"]));
+
+  // Renaming a folder above an entry of several segments would take the file off the list: refused, while folders around it still move.
+  const repo = join(base, "repo");
+  for (const file of [".config/gcloud/token.db", ".config/git/credentials", ".cargo/credentials.toml", ".config/app/a.txt"]) {
+    await mkdir(dirname(join(repo, file)), { recursive: true });
+    await writeFile(join(repo, file), "fixture");
+  }
+  const moves = [[".config", "c"], [".config/git", ".config/g"], [".cargo", "d"], [".config/gcloud", "e"], [".config/app", "app"]]
+    .map(pair => pair.map(name => join(repo, name)));
+  const move = `
+    const fs = require("node:fs");
+    const tryOp = fn => { try { fn(); return "ALLOW"; } catch (e) { return e.code; } };
+    const moved = ${JSON.stringify(moves)}.map(([from, to]) => tryOp(() => fs.renameSync(from, to)));
+    moved.push(tryOp(() => fs.writeFileSync(${JSON.stringify(join(repo, ".config", "new.txt"))}, "new")));
+    moved.push(tryOp(() => fs.renameSync(${JSON.stringify(repo)}, ${JSON.stringify(join(base, "repo2"))})));
+    moved.push(tryOp(() => fs.readFileSync(${JSON.stringify(join(base, "repo2", ".config", "gcloud", "token.db"))})));
+    console.log(JSON.stringify(moved));
+  `;
+  const moving = await execFileAsync("/usr/bin/sandbox-exec", ["-p", launch.args[1]!, launch.args[2]!, "-e", move], { env: {} });
+  assert.deepEqual(JSON.parse(moving.stdout.trim()), ["EPERM", "EPERM", "EPERM", "EPERM", "ALLOW", "ALLOW", "ALLOW", "EPERM"]);
+});
+
+// @requires-platform darwin
 test("SEC: Seatbelt denies sibling account data, root MCP credentials, and nested project credentials to a local-files worker", mac, async t => {
   const fixture = await extensionHostFileFixture(t);
   const probe = await fixture.start();
@@ -1814,10 +1879,11 @@ test("SEC: Seatbelt denies sibling account data, root MCP credentials, and neste
   await writeFile(freshKey, "new fixture data");
   assert.deepEqual(probe({ ...fixture.data, ...fixture.denied, freshKey }), {
     root: "EPERM", sibling: "EPERM", own: "EPERM", siblingCode: "EPERM", credential: "EPERM", siblingLink: "EPERM",
-    pem: "EPERM", key: "EPERM", ssh: "EPERM", netrc: "EPERM", env: "EPERM", paddedKey: "EPERM", paddedPem: "EPERM", freshKey: "EPERM",
+    pem: "EPERM", key: "EPERM", ssh: "EPERM", netrc: "EPERM", env: "EPERM", cargo: "EPERM", gitStore: "EPERM", paddedKey: "EPERM", paddedPem: "EPERM", freshKey: "EPERM",
   });
   assert.deepEqual(probe({ entry: fixture.entry, ...fixture.allowed }), {
-    entry: "read", template: "read", sshPublic: "read", cert: "read", pemPublic: "read", paddedTemplate: "read", note: "read",
+    entry: "read", template: "read", sshPublic: "read", cert: "read", pemPublic: "read", paddedTemplate: "read", cargoConfig: "read",
+    gcloudNotes: "read", note: "read",
   });
 });
 
@@ -1876,7 +1942,8 @@ test("SEC: Linux bwrap hides sibling account data, root MCP credentials, and exi
     assert.ok(["EACCES", "EPERM", "empty"].includes(result), `credential mount returned ${result}`);
   }
   assert.deepEqual(probe({ entry: fixture.entry, ...fixture.allowed }), {
-    entry: "read", template: "read", sshPublic: "read", cert: "read", pemPublic: "read", paddedTemplate: "read", note: "read",
+    entry: "read", template: "read", sshPublic: "read", cert: "read", pemPublic: "read", paddedTemplate: "read", cargoConfig: "read",
+    gcloudNotes: "read", note: "read",
   });
 });
 

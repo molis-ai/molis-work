@@ -1,11 +1,10 @@
-import { createFailureToast, isAbort, setHtmlIfChanged } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createFailureToast, createImeGuard, isAbort, setHtmlIfChanged } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createPageWork, followSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { localDate, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { JELLY_CATEGORY_SUBJECT_KIND, JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND } from "../refresh.js";
 import { call, isConflict, readPages } from "./api.js";
-import { createImeGuard } from "./ime.js";
 import { excerpt, noteName } from "../note-name.js";
 import { blankNote, clockLabel, homeZone, isoWeekday, parseClock } from "./util.js";
 import { bindPageEvents } from "./events.js";
@@ -159,6 +158,8 @@ export function mountJelly(host: JellyHost): void {
   const view = root.querySelector<HTMLElement>("[data-jelly-page]")!;
   view.innerHTML = renderShell();
   const ime = createImeGuard();
+  ime.bind(view, scope.signal);
+  const composing = new WeakSet<EventTarget>();
   const deferredMerge = new WeakSet<NoteEditor>();
   const work = createPageWork(root);
   const today = localDate();
@@ -481,7 +482,7 @@ export function mountJelly(host: JellyHost): void {
         area.readOnly = !ready;
         area.toggleAttribute("data-draft-kept", !editor.failed);
         const text = ready ? editor.body : "";
-        if (!ime.isComposing(area) && area.value !== text) { area.value = text; window.molisFit?.(area); }
+        if (!composing.has(area) && area.value !== text) { area.value = text; window.molisFit?.(area); }
       }
       followLine(where, ready ? editor : null, box?.querySelector<HTMLElement>("[data-jelly-note-status]") ?? null);
       const marks = box?.querySelector<HTMLElement>("[data-jelly-note-marks]");
@@ -492,7 +493,7 @@ export function mountJelly(host: JellyHost): void {
   function paintNoteText(editor: NoteEditor): void {
     for (const area of view.querySelectorAll<HTMLTextAreaElement>("[data-jelly-note-body]")) {
       if ((area.closest("[data-jelly-day-note]") ? state.dayNote : state.note) !== editor) continue;
-      if (ime.isComposing(area)) {
+      if (composing.has(area)) {
         deferredMerge.add(editor);
         continue;
       }
@@ -747,8 +748,13 @@ export function mountJelly(host: JellyHost): void {
     if (!window.molisCraft) return;
     for (const node of view.querySelectorAll(`[data-jelly-open="${CSS.escape(id)}"]`)) window.molisCraft?.land(node);
   };
+  const toggling = new Set<string>();
+  let pendingToggles = 0;
   /** Done shows at once and is written after; a write that fails takes the mark back and says why. */
   async function toggleDone(entry: JellyOccurrence): Promise<void> {
+    if (toggling.has(entry.id)) return;
+    toggling.add(entry.id);
+    pendingToggles += 1;
     const completed = entry.completed_at === null;
     const mark = (completed_at: string | null): void => {
       state.occurrences = state.occurrences.map(row => row.id === entry.id ? { ...row, completed_at } : row);
@@ -757,22 +763,40 @@ export function mountJelly(host: JellyHost): void {
     // A read still under way answers from before this: what it brings is not put back over the mark.
     calendarSeq += 1;
     mark(completed ? new Date().toISOString() : null);
+    let failed: unknown = null;
+    let didFail = false;
     try {
-      await work.inTurn(() => entry.series_id
-        ? call(host, "jelly.series.update", {
-            id: entry.series_id,
-            original_date: entry.original_date,
-            scope: "onlyThis",
-            patch: { completed },
-          })
-        : call(host, "jelly.item.update", { id: entry.id, patch: { completed } }));
+      await work.inTurn(async () => {
+        try {
+          if (entry.series_id) {
+            await call(host, "jelly.series.update", {
+              id: entry.series_id,
+              original_date: entry.original_date,
+              scope: "onlyThis",
+              patch: { completed },
+            });
+          } else {
+            await call(host, "jelly.item.update", { id: entry.id, patch: { completed } });
+          }
+        } catch (error) {
+          didFail = true;
+          failed = error;
+          if (!scope.signal.aborted) mark(entry.completed_at);
+        } finally {
+          toggling.delete(entry.id);
+          pendingToggles -= 1;
+        }
+        // Only refresh once the last queued toggle settles, inside the same turn so an earlier read cannot revert a later toggle.
+        if (pendingToggles === 0 && !scope.signal.aborted) {
+          if (didFail) void refresh().catch(() => {});
+          else await refresh();
+        }
+      });
     } catch (error) {
-      mark(entry.completed_at);
-      // The read this one stood in for (the month just turned to, for one) is asked for again.
-      void refresh().catch(() => {});
+      if (toggling.delete(entry.id)) pendingToggles -= 1;
       throw error;
     }
-    await refresh();
+    if (didFail) throw failed;
   }
   let adding = false;
   async function quickAdd(input: HTMLInputElement): Promise<void> {
@@ -848,6 +872,7 @@ export function mountJelly(host: JellyHost): void {
     state,
     today,
     ime,
+    composing,
     onNoteCompositionEnd,
     paint,
     paintStatus,

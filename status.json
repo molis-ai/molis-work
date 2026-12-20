@@ -1,6 +1,6 @@
 {
   "revision": "bb96c5bf2490ddc299368a1bdab402445188bea5",
-  "generatedAt": "2026-12-20T13:43:55Z",
+  "generatedAt": "2026-12-20T13:46:49Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -9994,6 +9994,10 @@
     {
       "number": 3562,
       "title": "62-4B-2b · 断开本机宿主的循环引用，并加上防循环检查"
+    },
+    {
+      "number": 3563,
+      "title": "docs(roadmap): 第 131 批 IM 项目讨论纳入 1.0 前本地验收"
     }
   ]
 }

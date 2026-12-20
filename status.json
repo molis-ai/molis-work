@@ -1,6 +1,6 @@
 {
   "revision": "a8a61778ee2065e0baba8ecf70df166838a8a1c1",
-  "generatedAt": "2026-12-20T15:56:27Z",
+  "generatedAt": "2026-12-20T15:57:31Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10003,6 +10003,10 @@
     {
       "number": 3576,
       "title": "docs(backlog): 明确助理按本人指令修改角色的单次授权范围"
+    },
+    {
+      "number": 3577,
+      "title": "docs(backlog): 明确后台任务全局排队与 Agent 间自主协调的验收范围"
     }
   ]
 }

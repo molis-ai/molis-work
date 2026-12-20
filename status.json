@@ -1,22 +1,25 @@
 {
   "revision": "fa8fc56f63a4b559ec7ff8564f93262868b199d2",
-  "generatedAt": "2026-12-20T09:48:57Z",
+  "generatedAt": "2026-12-20T09:50:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 0,
-    "next": 0,
-    "ready": 3,
+    "active": 1,
+    "next": 1,
+    "ready": 2,
     "design": 12,
     "check": 0,
     "paused": 1
   },
   "groups": {
-    "active": [],
-    "next": [],
+    "active": [
+      "91B-3"
+    ],
+    "next": [
+      "91B-4"
+    ],
     "ready": [
       "62-4B-2",
-      "65-0",
-      "91B-3"
+      "65-0"
     ],
     "design": [
       "118-1",
@@ -5209,17 +5212,20 @@
       "batch": "91B",
       "title": "创作、知识与开发工具十个插件逐个打磨",
       "kind": "实现",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
+      "condition": "",
+      "group": "active",
       "prs": [
-        "3514"
+        "3514",
+        "3550"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "3550"
+      ],
       "parts": [],
-      "who": "",
-      "note": "八个插件打磨一起合入；余下 Cognia、Git 先出可点的样稿",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3550 lane/91b-3-cognia。此前八个插件打磨一起合入；余下 Cognia、Git 先出可点的样稿",
       "waiting": [],
       "partial": [],
       "externalPrereqs": [],
@@ -7094,7 +7100,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 91B-3",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

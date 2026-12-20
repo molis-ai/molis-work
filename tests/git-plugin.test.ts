@@ -57,7 +57,7 @@ test("有冲突时不能提交，干净时也不能", () => withPageText("zh", [
 
   const clean = projectGit({ phase: "ready", status: parsePorcelainStatus({ stdout: porcelain("## main") }) });
   assert.equal(clean.committable, false);
-  assert.match(clean.message, /干净/);
+  assert.match(clean.message, /没有改动/);
 
   const staged = projectGit({
     phase: "ready",

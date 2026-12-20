@@ -43,7 +43,7 @@ declare global {
 }
 
 export interface Upstream { readonly name: string; readonly ahead: number; readonly behind: number }
-export interface ListItem { readonly kind: GitListKind; readonly path: string[]; readonly label: string }
+export interface ListItem { readonly kind: GitListKind; readonly path: readonly string[]; readonly label: string; readonly code?: string }
 export interface View {
   readonly phase: string;
   readonly counts: Readonly<Record<ListItem["kind"], number>>;
@@ -55,26 +55,17 @@ export interface View {
 
 /** A diff that was read and kept (a fixed version in the diff plugin). */
 export type Selected = GitSelected;
-export interface StateAnswer extends Page<ListItem> { readonly workspace: { readonly workspace_id: string }; readonly selected?: Selected | null; readonly view: View }
+export interface StateAnswer extends Page<ListItem> { readonly workspace: { readonly workspace_id: string; readonly name?: string }; readonly selected?: Selected | null; readonly view: View }
 export interface DiffAnswer { readonly result: { readonly outcome: string; readonly message?: string }; readonly selected: Selected }
 
-export interface Reconciliation { readonly actor_id: string; readonly at: string; readonly reason: string }
-export interface ReviewRecord {
-  readonly review_id: string;
-  readonly action: string;
-  readonly paths: readonly string[];
-  readonly requested_at: string;
-  readonly decided_by?: string | null;
-  readonly decided_at?: string | null;
-  readonly reconciliation?: Reconciliation | null;
-  readonly failure?: ReviewNotice | null;
-}
-export interface ReviewResult { readonly review: ReviewRecord; readonly outcome: string }
-/** One result of a decided review, whether it is kept in the project yet, and why it cannot be. */
-export interface ResultRow { readonly result: ReviewResult; saved?: { readonly result: ReviewResult; readonly reference: ArtifactReference; readonly version: number } | null; readonly unavailable?: string }
 export type HistoryPage<T> = Page<T> & { readonly workspace: { readonly workspace_id: string } };
 
-export interface OperationRecord { readonly operation_id: string; readonly review_id: string; readonly tool: string; readonly outcome: string; readonly detail_text?: OwnedTextRef; readonly failure?: ReviewNotice; readonly summary_text?: OwnedTextRef }
+export interface OperationRecord {
+  readonly operation_id: string; readonly review_id: string; readonly tool: string; readonly outcome: string; readonly requested_at: string;
+  readonly detail_text?: OwnedTextRef; readonly failure?: ReviewNotice; readonly summary_text?: OwnedTextRef;
+  /** A staging's files, and the fixed version it was kept as. */
+  readonly paths?: readonly string[]; readonly saved_version?: number;
+}
 export interface Remote { readonly name: string }
 export interface SourceSummary {
   readonly branch: string | null;
@@ -86,6 +77,7 @@ export interface SourceSummary {
   readonly staged: readonly unknown[];
   readonly conflicted: readonly string[];
   readonly merging: boolean;
+  readonly merging_from?: string;
   readonly branches: readonly string[];
   readonly revision: string;
 }

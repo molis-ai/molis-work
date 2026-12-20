@@ -14,6 +14,7 @@ import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { createGitPlugin, gitActions, gitManifest } from "@molis-ai/molis-work-plugin-git";
 import { mountGitClientHarness, waitUntil } from "./fixtures/git-client.js";
 import { installGitWordsZh } from "./fixtures/git-words.js";
+import { pageText } from "./fixtures/page-text.js";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 
 async function gitDirectory(t: TestContext) {
@@ -144,8 +145,8 @@ test("the shipped page opens the selected side by directory id, even before the 
   const name = '两 边,["v1"].ts', file = join(root, "src", name);
   writeFileSync(file, "index\n"); git("add", "src");
   writeFileSync(file, "worktree\n");
-  for (let i = 0; i < 30; i++) writeFileSync(join(root, "file-" + i), "new\n");
-  const { sections } = await list(60);
+  for (let i = 0; i < 70; i++) writeFileSync(join(root, "file-" + i), "new\n");
+  const { sections } = await list(100);
   const staged = sections[0]!.rows[0]!, change = sections[1]!.rows.at(-1)!;
   assert.equal(staged.title, "src/" + name);
   assert.equal(change.title, staged.title);
@@ -159,12 +160,12 @@ test("the shipped page opens the selected side by directory id, even before the 
   });
   const select = (itemId: string) => page.root.dispatchEvent({ type: "molis-work:select-item", detail: { itemId } });
   const check = async (itemId: string, side: string) => {
-    await waitUntil(() => page.q("[data-git-scope]").dataset.mwState === (side === "index" ? "staged" : "unstaged")
-      && !page.q("[data-git-index-action]").hidden, "diff opened on " + side);
+    const action = pageText("zh", "git")(side === "index" ? "git.action.unstage" : "git.action.stage");
+    await waitUntil(() => !page.q("[data-git-index-action]").hidden && page.q("[data-git-index-action]").textContent === action, "diff opened on " + side);
     assert.deepEqual(structuredClone(page.bodies.get("POST /git/diff")!.at(-1)), { workspace_id: "repo", path: ["src", name], side });
     assert.equal(page.q("[data-git-title]").textContent, staged.title);
     assert.equal(page.q("[data-git-diff] [data-kind=insert] code").textContent, "+comparison");
-    assert.deepEqual(page.root.querySelectorAll("[data-git-path].is-selected").map(row => row.dataset.gitPath), [itemId]);
+    assert.deepEqual(page.root.querySelectorAll("[data-git-path].is-open").map(row => row.dataset.gitPath), [itemId]);
     assert.equal(JSON.parse(page.root.getAttribute("data-assistant-context")!).object.id, itemId);
   };
   page.setVisible(true);
@@ -204,5 +205,5 @@ test("a newer choice on the first page wins while a directory selection is loadi
   page.pending.get(read)![0]!.resolve(second);
   await waitUntil(() => page.root.querySelectorAll("[data-git-path]").length === 2, "second page loaded");
   assert.equal(page.count("POST /git/diff"), 1);
-  assert.deepEqual(page.root.querySelectorAll("[data-git-path].is-selected").map(row => row.dataset.gitPath), [sections[0]!.rows[0]!.id]);
+  assert.deepEqual(page.root.querySelectorAll("[data-git-path].is-open").map(row => row.dataset.gitPath), [sections[0]!.rows[0]!.id]);
 });

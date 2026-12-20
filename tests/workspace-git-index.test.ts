@@ -47,7 +47,7 @@ for (const revokeAt of ["preflight", "publish"] as const) test(`APR-08: Git inde
   const diff = await readStatusOrDiff(context, { workspace_id: "w", path: ["note"], kind: "diff", side: "worktree" });
   assert.equal(diff.outcome, "diff"); if (diff.outcome !== "diff") throw new Error("diff unavailable");
   let current = true;
-  const prepared = await prepareGitIndex(context, { workspace_id: "w", path: ["note"], action: "stage", revision: diff.revision });
+  const prepared = await prepareGitIndex(context, { workspace_id: "w", files: [{ path: ["note"], revision: diff.revision }], action: "stage" });
   const original = await readFile(path.join(root, ".git/index"));
   // The platform checks the original review again before every write of the execution; it is revoked before the first write
   // (preflight) or as the built index is about to replace the live one (publish).
@@ -68,7 +68,7 @@ test("Git index preparation writes nothing, stages exact bytes/modes and refuses
   const prepare = async (name: string, action: "stage" | "unstage") => {
     const diff = await readStatusOrDiff(context, { workspace_id: "w", path: [name], kind: "diff", side: action === "stage" ? "worktree" : "index" });
     assert.equal(diff.outcome, "diff"); if (diff.outcome !== "diff") throw new Error(JSON.stringify(diff));
-    return prepareGitIndex(context, { workspace_id: "w", path: [name], action, revision: diff.revision });
+    return prepareGitIndex(context, { workspace_id: "w", files: [{ path: [name], revision: diff.revision }], action });
   };
   try {
     await git("init", "-b", "main"); await git("config", "user.name", "Fixture"); await git("config", "user.email", "fixture@example.invalid"); await git("config", "core.filemode", "true");
@@ -83,12 +83,12 @@ test("Git index preparation writes nothing, stages exact bytes/modes and refuses
     await assert.rejects(stale.execute(), { code: "git.changed", text_key: "git.error.index.changed-during-review" }); assert.equal((await git("show", ":note")).stdout, "base\n");
     const diffBeforeEdit = await readStatusOrDiff(context, { workspace_id: "w", path: ["note"], kind: "diff", side: "worktree" });
     assert.equal(diffBeforeEdit.outcome, "diff");
-    await assert.rejects(prepareGitIndex(context, { workspace_id: "w", path: ["note"], action: "stage", revision: "stale-revision" }), { code: "git.changed", text_key: "git.error.index.revision-changed" });
-    await assert.rejects(prepareGitIndex(context, { workspace_id: "w", path: ["gone"], action: "stage", revision: "gone" }),
+    await assert.rejects(prepareGitIndex(context, { workspace_id: "w", files: [{ path: ["note"], revision: "stale-revision" }], action: "stage" }), { code: "git.changed", text_key: "git.error.index.revision-changed" });
+    await assert.rejects(prepareGitIndex(context, { workspace_id: "w", files: [{ path: ["gone"], revision: "gone" }], action: "stage" }),
       { code: "git.read_failed", text_key: "git.error.diff.selection-gone", details: { outcome: "missing" } });
     await git("config", "core.autocrlf", "true");
     if (diffBeforeEdit.outcome === "diff") {
-      await assert.rejects(prepareGitIndex(context, { workspace_id: "w", path: ["note"], action: "stage", revision: diffBeforeEdit.revision }), { code: "git.invalid", text_key: "git.error.index.eol" });
+      await assert.rejects(prepareGitIndex(context, { workspace_id: "w", files: [{ path: ["note"], revision: diffBeforeEdit.revision }], action: "stage" }), { code: "git.invalid", text_key: "git.error.index.eol" });
     }
     await git("config", "core.autocrlf", "false");
     const locked = await prepare("note", "stage"); await writeFile(index + ".lock", "other writer");
@@ -105,7 +105,7 @@ test("Git unstage restores both names of a rename; unborn files can be removed f
   const unstage = async (name: string) => {
     const diff = await readStatusOrDiff(context, { workspace_id: "w", path: [name], kind: "diff", side: "index" });
     assert.equal(diff.outcome, "diff"); if (diff.outcome !== "diff") throw new Error("no diff");
-    return prepareGitIndex(context, { workspace_id: "w", path: [name], action: "unstage", revision: diff.revision });
+    return prepareGitIndex(context, { workspace_id: "w", files: [{ path: [name], revision: diff.revision }], action: "unstage" });
   };
   try {
     await git("init", "-b", "main"); await git("config", "user.name", "Fixture"); await git("config", "user.email", "fixture@example.invalid");
@@ -115,6 +115,50 @@ test("Git unstage restores both names of a rename; unborn files can be removed f
     const prepared = await unstage("new"); assert.deepEqual(prepared.files.map(file => [file.path, file.after_text]), [["new", null], ["old", "unchanged\n"]]);
     await prepared.execute(); assert.equal((await git("ls-files")).stdout, "old\n"); assert.equal(await readFile(path.join(root, "new"), "utf8"), "unchanged\n");
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("Git stages several files under one review, leaves out and names what cannot be reviewed, and writes all of them or none", async t => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "git-index-many-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const git = async (...args: string[]) => (await exec("git", args, { cwd: root })).stdout;
+  const write = (name: string, body: string | Buffer) => writeFile(path.join(root, name), body);
+  const context = contextOf(() => [{ workspace_id: "w", canonical_path: root, realpath_verified: true }] as ProjectWorkspaceRef[]);
+  const prepare = (action: "stage" | "unstage", files?: { path: string[]; revision?: string }[]) => prepareGitIndex(context, { workspace_id: "w", action, ...(files ? { files } : {}) });
+  const staged = async () => (await git("diff", "--cached", "--name-only", "--no-renames")).split("\n").filter(Boolean);
+  await git("init", "-q", "-b", "main"); await git("config", "user.name", "Fixture"); await git("config", "user.email", "fixture@example.invalid");
+  await assert.rejects(prepare("stage"), { code: "git.invalid", text_key: "git.error.index.nothing-to-stage" });
+  for (const name of ["one", "two", "old"]) await write(name, `base ${name}\n`);
+  await write("large", "x".repeat(257 * 1024));
+  await git("add", "."); await git("commit", "-qm", "base");
+  await write("one", "changed one\n"); await write("two", "changed two\n"); await write("new", "new file\n");
+  await write("picture", Buffer.from([1, 0, 2])); await write(".env", "TOKEN=secret\n"); await write("large", "small now\n"); await write("-dash", "dash\n");
+  await write(".gitattributes", "filtered text eol=crlf\n"); await write("filtered", "filtered\n");
+
+  const all = await prepare("stage");
+  assert.deepEqual(all.files.map(file => [file.path, file.before_text, file.after_text]),
+    [["one", "base one\n", "changed one\n"], ["two", "base two\n", "changed two\n"], [".gitattributes", null, "filtered text eol=crlf\n"], ["new", null, "new file\n"]]);
+  assert.deepEqual(Object.fromEntries(all.left_out.map(({ why, paths }) => [why, paths])),
+    { name: ["-dash"], protected: [".env"], converted: ["filtered"], "too-large": ["large"], "not-text": ["picture"] });
+  assert.deepEqual(await staged(), [], "asking changes nothing");
+  // One of the files moves while the person reads the card: none of them is staged.
+  await write("two", "later\n");
+  await assert.rejects(all.execute(), { code: "git.changed", text_key: "git.error.index.changed-during-review" });
+  assert.deepEqual(await staged(), []);
+  // What cannot be reviewed says why when it is asked for alone, or at the revision the person opened.
+  await assert.rejects(prepare("stage", [{ path: ["picture"] }]), { code: "git.read_failed", text_key: "git.error.diff.binary" });
+  await assert.rejects(prepare("stage", [{ path: ["one"] }, { path: ["picture"], revision: "seen" }]), { code: "git.read_failed", text_key: "git.error.diff.binary" });
+  await assert.rejects(prepare("stage", [{ path: ["one"] }, { path: ["two"], revision: "older" }]), { code: "git.changed", text_key: "git.error.index.revision-changed" });
+
+  const some = await prepare("stage", [{ path: ["new"] }, { path: ["one"] }]);
+  assert.deepEqual([some.files.map(file => file.path), some.left_out], [["new", "one"], []]);
+  await some.execute();
+  assert.deepEqual(await staged(), ["new", "one"]);
+  await git("mv", "old", "renamed");
+  const back = await prepare("unstage");
+  assert.deepEqual(new Set(back.files.map(file => file.path)), new Set(["new", "one", "old", "renamed"]));
+  await back.execute();
+  assert.deepEqual(await staged(), []);
+  assert.equal(await readFile(path.join(root, "renamed"), "utf8"), "base old\n", "unstaging leaves the working files alone");
 });
 
 // The real index recovery cases keep their original assertions beside the index owner tests.
@@ -140,7 +184,7 @@ for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains unc
     await writeFile(path.join(root, 'note'), '\uFEFFafter🙂\r\n');
     const diff = await readStatusOrDiff(context, { kind: 'diff', workspace_id: 'workspace', path: ['note'], side: 'worktree' });
     assert.equal(diff.outcome, 'diff'); if (diff.outcome !== 'diff') throw new Error('missing diff');
-    const prepared = await prepareGitIndex(context, { workspace_id: 'workspace', path: ['note'], action: 'stage', revision: diff.revision });
+    const prepared = await prepareGitIndex(context, { workspace_id: 'workspace', files: [{ path: ['note'], revision: diff.revision }], action: 'stage' });
     const intent = gitIntent({ project_id: 'board', workspace_id: 'workspace', operation_id: 'unknown-operation', proposal_fingerprint: reviewProposalVersion({ root, revision: diff.revision, files: prepared.files }), files: prepared.files, directory: root });
     const another = (operation_id: string) => ({ ...intent, operation: { ...intent.operation, operation_id } });
     await start();

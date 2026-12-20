@@ -62,7 +62,7 @@ test("S6 Coding writes the actual workspace through the installed SDK, Git stage
   const codingView = await open(fixedCoding.body.reference);
   const selected = await f.call<{ result: { before: string; after: string; revision: string }; selected: { reference: ArtifactReference } }>(project, gitApi + "/diff", { workspace_id: f.workspaceId, path: ["note"], side: "worktree" });
   assert.equal(selected.status, 200, JSON.stringify(selected.body)); assert.deepEqual([selected.body.result.before, selected.body.result.after], [before, after]);
-  const prepared = await f.call<{ review_id: string }>(project, gitApi + "/prepare-index", { workspace_id: f.workspaceId, path: ["note"], action: "stage", revision: selected.body.result.revision, operation_id: randomUUID() });
+  const prepared = await f.call<{ review_id: string }>(project, gitApi + "/prepare-index", { workspace_id: f.workspaceId, files: [{ path: ["note"], revision: selected.body.result.revision }], action: "stage", operation_id: randomUUID() });
   assert.equal(prepared.status, 200, JSON.stringify(prepared.body)); assert.equal(await git("show", ":note"), before);
   const pending = await f.call<{ reviews: Array<{ request: AgentReviewRequest }> }>(project, "/api/agent/reviews?status=pending");
   const presented = pending.body.reviews.find(row => row.request.review_id === prepared.body.review_id)!.request;

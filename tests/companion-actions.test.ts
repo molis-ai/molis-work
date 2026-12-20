@@ -131,7 +131,8 @@ test("VUX-40: Git localizes status failures and branch counts, and displays file
     let view = refusal("first");
     const f = mountGitClientHarness(t, path => {
       if (path.endsWith("/summary")) return { workspace: { workspace_id: "ws" }, summary: {
-        branch: "main", head_commit: "head", remotes: [], branches: ["main"], staged: [], conflicted: [], merging: false, revision: "one",
+        branch: "main", head_commit: "head", upstream: "origin/main", ahead: 2, behind: 1, remotes: [{ name: "origin", url: "https://example.test/repo.git" }],
+        branches: ["main"], staged: [], conflicted: [], merging: false, revision: "one",
       } };
       if (path.endsWith("/operations")) return { workspace: { workspace_id: "ws" }, next_cursor: null, items: [] };
       const result = gitStateAnswer("ws", view.phase === "ready" ? ["刷新.md", "<b>local</b>"] : []);
@@ -154,8 +155,8 @@ test("VUX-40: Git localizes status failures and branch counts, and displays file
     const labels = f.root.querySelectorAll("[data-git-path] strong");
     assert.deepEqual(labels.map(label => label.textContent), ["刷新.md", "<b>local</b>"]);
     for (const label of labels) assert.equal(label.childElementCount, 0);
-    assert.ok(status.textContent.includes("origin/main"));
-    if (locale === "en") assert.equal(status.textContent, "main · origin/main: 2 ahead · 1 behind");
+    assert.equal(f.q("[data-git-sync]").textContent, pageText(locale, "git")("git.sync.both", { ahead: 2, behind: 1 }));
+    if (locale === "en") assert.equal(f.q("[data-git-sync]").textContent, "2 ahead, 1 behind");
   }
 });
 
@@ -165,7 +166,7 @@ test("T405-GIT-01: a late index decision cannot consume a preparing or pending c
     if (path.endsWith("/summary")) return { workspace: { workspace_id: "ws" }, summary: {
       branch: "main", head_commit: "head", remotes: [], branches: ["main"], staged: ["note.md"], conflicted: [], merging: false, revision: "one",
     } };
-    if (path.endsWith("/operations")) return { workspace: { workspace_id: "ws" }, next_cursor: null, items: [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome }] };
+    if (path.endsWith("/operations")) return { workspace: { workspace_id: "ws" }, next_cursor: null, items: operationId ? [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome, requested_at: "2026-12-20T08:00:00.000Z" }] : [] };
     return gitStateAnswer("ws");
   });
   const post = "POST /git/operations";
@@ -181,13 +182,13 @@ test("T405-GIT-01: a late index decision cannot consume a preparing or pending c
   operationId = String(f.bodies.get(post)![0]!.operation_id);
 
   const reads = f.count("GET /git/state"), showsBefore = f.shows;
+  // The Host's card is not on the page yet, so another operation's decision reaches it as a change notice.
   await f.fireRefresh();
-  await f.decide("rejected");
   await flushMicrotasks();
-  assert.equal(f.count("GET /git/state"), reads, "a late decision and refresh notice preserve an operation being prepared");
+  assert.equal(f.count("GET /git/state"), reads, "a late decision's notice preserves an operation being prepared");
 
   f.pending.get(post)![0]!.resolve({ review_id: "commit-current" });
-  await waitUntil(() => f.shows > showsBefore && f.q("[data-git-sc-status]").textContent.includes("操作审查"), "commit review shown");
+  await waitUntil(() => f.shows > showsBefore && f.q("[data-git-sc-status]").textContent.includes("等你批准"), "commit review shown");
 
   await f.decide("settled");
   await flushMicrotasks();
@@ -219,7 +220,7 @@ test("T405-GIT-02: a failed or hidden commit-result read preserves its identity 
     } };
     if (path.endsWith("/operations")) {
       if (fail) return Promise.reject(new Error("controlled result read failure"));
-      return { review_id: "commit-current", workspace: { workspace_id: "ws" }, next_cursor: null, items: [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome }] };
+      return { review_id: "commit-current", workspace: { workspace_id: "ws" }, next_cursor: null, items: operationId ? [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome, requested_at: "2026-12-20T08:00:00.000Z" }] : [] };
     }
     return gitStateAnswer("ws");
   });
@@ -231,7 +232,7 @@ test("T405-GIT-02: a failed or hidden commit-result read preserves its identity 
   editor.value = "retained draft";
   editor.dispatchEvent({ type: "input" });
   f.q("[data-git-commit]").click();
-  await waitUntil(() => f.q("[data-git-sc-status]").textContent.includes("操作审查") && f.count(read) >= 2, "commit prepared");
+  await waitUntil(() => f.q("[data-git-sc-status]").textContent.includes("等你批准") && f.count(read) >= 2, "commit prepared");
   operationId = String(f.bodies.get("POST /git/operations")![0]!.operation_id);
 
   fail = true;
@@ -266,7 +267,7 @@ test("T405-GIT-03: a commit settled before its prepare response arrives is recon
     if (path.endsWith("/summary")) return { workspace: { workspace_id: "ws" }, summary: {
       branch: "main", head_commit: "head", remotes: [], branches: ["main"], staged: ["note.md"], conflicted: [], merging: false, revision: "one",
     } };
-    if (path.endsWith("/operations")) return { workspace: { workspace_id: "ws" }, next_cursor: null, items: [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome }] };
+    if (path.endsWith("/operations")) return { workspace: { workspace_id: "ws" }, next_cursor: null, items: operationId ? [{ operation_id: operationId, review_id: "commit-current", tool: "git-commit", outcome, requested_at: "2026-12-20T08:00:00.000Z" }] : [] };
     return gitStateAnswer("ws");
   }, {
     holdNextShow: () => { if (!holdNextShow) return false; holdNextShow = false; return true; },
@@ -286,7 +287,7 @@ test("T405-GIT-03: a commit settled before its prepare response arrives is recon
 
   // Authoritative commit settles before prepare's HTTP response arrives.
   outcome = "succeeded";
-  await f.decide("settled");
+  await f.fireRefresh();
   await flushMicrotasks();
   assert.equal(editor.value, "already settled draft", "no prepare response identity has arrived yet");
 

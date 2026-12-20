@@ -367,7 +367,7 @@ test('Git result projection excludes active, uncertain, undelivered and foreign 
   const diff = await actions.invoke(gitActions.inspect, { workspace_id: f.workspaceId, kind: 'diff', path: ['README.md'], side: 'worktree' });
   assert.ok(diff.outcome === 'diff', 'the fixture repository reads');
   // The pending review is one Git really asked for; the others are rows of the same installation, kind and card, settled each way.
-  const asked = await actions.invoke(gitActions.prepareIndex, { workspace_id: f.workspaceId, path: ['README.md'], action: 'stage', revision: diff.revision, operation_id: 'pending-operation' });
+  const asked = await actions.invoke(gitActions.prepareIndex, { workspace_id: f.workspaceId, files: [{ path: ['README.md'], revision: diff.revision }], action: 'stage', operation_id: 'pending-operation' });
   const queue = f.agent.agentHost.reviews;
   const real = queue.get(asked.review_id)!;
   const install_id = real.reference.owner.install_id;

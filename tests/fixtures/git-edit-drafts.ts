@@ -37,7 +37,7 @@ export async function gitEditor(t: TestContext, conflicts = false, chrome?: Shar
   const workspace = await setProjectDefaultFolder(browser.web, browser.projectId, root);
   const frame = await pluginFrameBrowser(t, browser, builtinPluginUuid("git"));
   const show = async () => {
-    await frame.waitFor("document.querySelector('[data-git-sc]')?.checkVisibility() && !document.querySelector('[data-git-refresh]').disabled", 30_000);
+    await frame.waitFor("document.querySelector('[data-git-browser]')?.checkVisibility() && !document.querySelector('[data-git-refresh]').disabled", 30_000);
   };
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("git")}` }, browser.sessionId));
   await show();
@@ -46,7 +46,7 @@ export async function gitEditor(t: TestContext, conflicts = false, chrome?: Shar
 
 /** Use the visible Back control when the compact result covers the directory. */
 export async function chooseConflict(frame: NonNullable<Awaited<ReturnType<typeof gitEditor>>>["frame"], position: number) {
-  const selector = `[data-git-conflict-list] li:nth-child(${position}) button`;
+  const selector = `[data-git-group=conflicts] [data-git-path]:nth-child(${position})`;
   if (!await frame.evaluate(`document.querySelector(${JSON.stringify(selector)}).checkVisibility()`)) await frame.click("[data-git-close]");
   await frame.click(selector);
 }

@@ -25,6 +25,7 @@ const statusWord = (status: string) => gitSays(STATUS_KEYS[status] ?? "git.commi
 /** A starting point the person edits, in their language: a title from what is staged and one line per file. Never sent on its own. */
 function commitDraft(summary: WorkspaceGitSummary): string {
   const files = summary.staged;
+  if (summary.merging_from) return gitSays("git.commit.draft.title-merge", { branch: summary.merging_from });
   if (!files.length) return "";
   const base = (file: string) => file.slice(file.lastIndexOf("/") + 1), folders = new Set(files.map(file => file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : ""));
   const folder = folders.size === 1 ? [...folders][0] : "";
@@ -146,8 +147,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     }, browsing),
     bindOwnerPluginAction(context, gitActions.prepareIndex, async (input, beforeWrite) => {
       const current = await workspace(input.workspace_id);
-      return prepareIndexReview(platform, { workspace_id: current.workspace_id, path: parseFilePath(input.path), action: input.action,
-        revision: input.revision, operation_id: input.operation_id }, beforeWrite);
+      return prepareIndexReview(platform, { ...input, workspace_id: current.workspace_id }, beforeWrite);
     }, reading),
     // Source control: commit, branch, push and PR, each prepared against the repository as the person saw it and run only after review.
     bindOwnerPluginAction(context, gitActions.summary, async input => {
@@ -168,7 +168,12 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
       const current = await workspace(input.workspace_id);
       const page = await readOperations(platform, current.workspace_id, input);
       if ((await workspace(current.workspace_id)).workspace_id !== current.workspace_id) throw gitRefusal("Workspace changed during the read", { key: "git.error.workspace-revoked" });
-      return { workspace: current, ...page };
+      const references = savedResults();
+      return { workspace: current, ...page, items: page.items.map(record => {
+        const reference = record.paths && references[JSON.stringify([current.workspace_id, record.operation_id])];
+        const saved = reference && services.outputs!.read(reference);
+        return saved ? { ...record, saved_version: saved.version } : record;
+      }) };
     }, browsing),
     bindOwnerPluginAction(context, gitActions.prepareOperation, async (input, beforeWrite) => {
       const current = await workspace(input.workspace_id);
@@ -194,6 +199,10 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
       if (result.outcome !== "diff") return { result };
       await beforeWrite();
       if (sequence !== selectionSequence) throw gitRefusal("Diff selection was superseded", { key: "git.error.diff-switched" });
+      // Opened again unchanged, it is the copy already kept: looking at a file never piles up versions of it.
+      const last = services.storage?.get("git-selection"), kept = typeof last === "string" ? JSON.parse(last) as GitSelected : null;
+      if (kept && kept.workspace_id === current.workspace_id && kept.side === result.side && kept.revision === result.revision
+        && kept.path.join("/") === path.join("/") && services.outputs!.read(kept.reference)) return { result, selected: kept };
       const published = services.outputs!.publish({ port: "changeset", content: { kind: "inline", payload: {
         workspace: { workspace_id: current.workspace_id, name: current.name }, path,
         before_exists: result.before_exists, after_exists: result.after_exists, before: result.before, after: result.after,

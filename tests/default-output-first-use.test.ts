@@ -128,7 +128,7 @@ test("SSC-24 Git in a default output directory not made yet: staging and committ
   await runWithLocale("zh", async () => {
     assert.deepEqual(await actions.invoke(gitActions.inspect, { workspace_id: output, kind: "status" }), { ...raw, reason: "directory_not_created" });
     assert.deepEqual(await actions.invoke(gitActions.inspect, { workspace_id: output, kind: "summary" }), raw);
-    await assert.rejects(actions.invoke(gitActions.prepareIndex, { workspace_id: output, path: ["README.md"], action: "stage", revision: "fixture", operation_id: "stage-before-made" }), NOT_A_REPOSITORY);
+    await assert.rejects(actions.invoke(gitActions.prepareIndex, { workspace_id: output, files: [{ path: ["README.md"], revision: "fixture" }], action: "stage", operation_id: "stage-before-made" }), NOT_A_REPOSITORY);
     await assert.rejects(actions.invoke(gitActions.prepareOperation, { workspace_id: output, operation_id: "commit-before-made", revision: "fixture",
       operation: { action: "commit", message: "第一次提交" } }), NOT_A_REPOSITORY);
     // The two reads list review records only: a folder not made yet has none, rather than reading as one whose permission was taken back.

@@ -85,7 +85,8 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   await browser.click("[data-directories-list] [data-directory-row]:has([title$='/review-repo']) [data-act=set-default]");
   await browser.waitFor("document.querySelector('[data-directories-default] [data-text=default]')?.title.endsWith('/review-repo')");
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + `/?openPlugin=${builtinPluginUuid("git")}` }, browser.sessionId));
-  await browser.surfaceReady(builtinPluginUuid("git")); await child.click("[data-git-path]"); await child.click("[data-git-index-action]");
+  // Wide enough, the page opens the one change by itself.
+  await browser.surfaceReady(builtinPluginUuid("git")); await child.waitFor("!document.querySelector('[data-git-index-action]').hidden"); await child.click("[data-git-index-action]");
   await browser.waitFor("document.querySelector('[data-host-review-slot] [data-agent-review-approve]')?.getClientRects().length");
   assert.equal(await child.evaluate("document.querySelector('[data-agent-review-approve]')"), null, "the review DOM never enters the child");
   const reviewId = await browser.evaluate<string>("document.querySelector('[data-agent-review-approve]').dataset.agentReviewApprove");
@@ -108,9 +109,6 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   await browser.waitFor("document.querySelector('[data-page-dialog=confirm]')?.textContent.includes('note.md')");
   await browser.evaluate("document.querySelector('[data-page-dialog=confirm] [type=submit]').click();document.querySelector('[data-page-dialog=confirm] form').requestSubmit()");
   assert.equal(git("diff", "--cached", "--name-only"), "", "scripted dialog submission is not approval");
-  // The Host delivers the settled outcome to the page asynchronously after the real confirmation, and that delivery
-  // changes the notice before it refreshes the list. Record the change so the next open waits for it deterministically.
-  await child.evaluate("const notice=document.querySelector('[data-git-notice]');notice.dataset.decisionBefore=notice.textContent;new MutationObserver(()=>{if(notice.textContent!==notice.dataset.decisionBefore)notice.dataset.decisionNoticed='1'}).observe(notice,{childList:true,characterData:true,subtree:true})");
   await browser.click("[data-page-dialog=confirm] [type=submit]");
   await child.waitFor("[...document.querySelectorAll('[data-git-path]')].some(node=>node.textContent.includes('note.md'))");
   await browser.waitFor("!document.querySelector('[data-host-review-slot] [data-agent-review-approve]')");
@@ -118,18 +116,16 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   // before the write lands (note.md is listed as a change before and after). Wait for the page to show it staged, then read the index.
   await child.waitFor("!document.querySelector('[data-git-refresh]').disabled && [...document.querySelectorAll('[data-git-path]')].some(node=>JSON.parse(node.dataset.gitPath)[1]==='index')");
   assert.equal(git("diff", "--cached", "--name-only").trim(), "note.md", "real confirmation stages the exact requested file");
-  await child.waitFor("document.querySelector('[data-git-notice]').dataset.decisionNoticed==='1' && !document.querySelector('[data-git-refresh]').disabled");
   await stagedRead.promise;
-  await child.waitFor("!document.querySelector('[data-git-refresh]').disabled");
-  await child.click("[data-git-close]");
-  await child.click("[data-git-path]");
+  // With nothing left to stage, the page goes on to the staged file itself.
+  await child.waitFor("!document.querySelector('[data-git-refresh]').disabled && document.querySelector('[data-git-index-action]').textContent==='取消暂存' && !document.querySelector('[data-git-index-action]').hidden && !document.querySelector('[data-git-index-action]').disabled");
   try { await child.click("[data-git-index-action]"); } catch(error){t.diagnostic(await child.evaluate("document.querySelector('[data-git-notice]').textContent"));throw error;}
   await browser.waitFor("document.querySelector('[data-host-review-slot] [data-agent-review-reject]')?.getClientRects().length");
   await browser.click("[data-host-review-slot] [data-agent-review-reject]");
   await browser.click("[data-page-dialog=confirm] [type=submit]");
   await browser.waitFor("!document.querySelector('[data-host-review-slot] [data-agent-review-reject]')");
   assert.equal(git("diff", "--cached", "--name-only").trim(), "note.md", "rejecting the unstage request preserves the index");
-  await child.click("[data-git-close]");
+  await child.waitFor("document.querySelector('[data-git-results]').dataset.kind==='diff'");
   let reviewReads = 0;
   if (holdLayout) {
     // T405-GIT-04: keep the real closed slot hidden until its next show has completed. A layout update is
@@ -148,7 +144,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
     // The commit's own review has opened the result region. A held review-show alone does not say so: a refresh still running
     // shows the workspace's reviews too, and a page covered before the Host answers the commit leaves its result closed (#2429's
     // merge-queue run, shard 2/8).
-    await child.waitFor("window.__reviewGate.reviewShownHeld > 0 && !document.querySelector('[data-git-results]').hidden");
+    await child.waitFor("window.__reviewGate.reviewShownHeld > 0 && document.querySelector('[data-git-results]').dataset.kind==='review'");
     await browser.click("[data-project-panel] [data-directory-open=project-settings]");
     await browser.waitFor("document.querySelector('[data-tab-workspace]')?.dataset.exclusive==='project-settings'");
     await child.waitFor("document.body.hidden");
@@ -157,7 +153,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
     assert.equal(await browser.evaluate("[...document.querySelectorAll('[data-host-review-slot]')].every(node => node.hidden || getComputedStyle(node).visibility === 'hidden')"), true);
     await browser.click("[data-cover-close]");
     await child.waitFor("!document.body.hidden");
-    assert.equal(await child.evaluate("document.querySelector('[data-git-results]').hidden"), false, "the accepted review stays in its result region");
+    assert.equal(await child.evaluate("document.querySelector('[data-git-results]').dataset.kind"), "review", "the accepted review stays in its result region");
     await browser.waitFor("(() => { const s = document.querySelector('[data-host-review-slot=\"7\"]'); return Boolean(s && getComputedStyle(s).visibility !== 'hidden' && s.querySelector('[data-agent-review-approve]')); })()");
     await browser.click("[data-project-panel] [data-directory-open=project-settings]");
     await child.waitFor("document.body.hidden");

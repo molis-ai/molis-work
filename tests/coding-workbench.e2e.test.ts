@@ -222,22 +222,22 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await writeFile(join(workspace, "note.txt"), "second\n中文🙂\n");
   await command("Network.setBlockedURLs", { urls: [`${prefix}/api/plugins/${GIT_PLUGIN_ID}/state`] }, sessionId);
   await open(GIT_PLUGIN_ID);
-  await waitFor(`/连不上/.test(document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-status]').textContent) && !/fetch/i.test(document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-status]').textContent)`);
+  await waitFor(`/连不上/.test(document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-status]').textContent) && !/fetch/i.test(document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-status]').textContent)`);
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
-  await click(`[data-companion="${GIT_PLUGIN_ID}"] [data-git-refresh]`);
-  await waitFor(`document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-list] button')`);
-  await waitFor(`!document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-refresh]').disabled`);
-  await click(`[data-companion="${GIT_PLUGIN_ID}"] [data-git-list] button`);
-  await waitFor(`document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-diff] [data-phase=ready]')`);
-  const staged = await evaluate<string>(`document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-diff]').textContent`);
+  await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-status] button`);
+  await waitFor(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-path]')`);
+  await waitFor(`!document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-refresh]').disabled`);
+  await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-group=staged] [data-git-path]`);
+  await waitFor(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-diff] [data-phase=ready]')`);
+  const staged = await evaluate<string>(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-diff]').textContent`);
   assert.match(staged, /first/); assert.match(staged, /staged/, "Git reads the actual HEAD→index change");
-  assert.equal(await evaluate(`document.querySelectorAll('[data-companion="${GIT_PLUGIN_ID}"] [data-git-list] .is-selected').length`), 1);
-  await click(`[data-companion="${GIT_PLUGIN_ID}"] [data-git-list] section:last-child button`);
-  await waitFor(`document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-scope]').textContent.includes('未暂存')`);
-  await waitFor(`document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-diff]').textContent.includes('second')`);
-  assert.match(await evaluate<string>(`document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-diff]').textContent`), /staged/,
+  assert.equal(await evaluate(`document.querySelectorAll('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-list] .is-open').length`), 1);
+  await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-group=changes] [data-git-path]`);
+  await waitFor(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-group=changes] .is-open')`);
+  await waitFor(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-diff]').textContent.includes('second')`);
+  assert.match(await evaluate<string>(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-diff]').textContent`), /staged/,
     "the worktree comparison reads the actual index→worktree change");
-  assert.equal(await evaluate(`document.querySelectorAll('[data-companion="${GIT_PLUGIN_ID}"] [data-git-list] .is-selected').length`), 1, "same path on two Git sides has only one selected row");
+  assert.equal(await evaluate(`document.querySelectorAll('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-list] .is-open').length`), 1, "same path on two Git sides has only one selected row");
   await capture("git-desktop");
 
   await showCodingFiles();
@@ -379,7 +379,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await b.waitFor(CODING_TAKEN, 30_000);
   // The drawer and the explicit main navigation, on a companion's page (Git's; Files', which this used, retired in batch 06).
   await open(GIT_PLUGIN_ID);
-  await waitFor(`!document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-history]').disabled`);
+  await waitFor(`!document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-refresh]').disabled`);
   const drawer = "document.querySelector('[data-workspace]').dataset.directory";
   await b.click("[data-directory-toggle]");
   await b.waitFor(`${drawer} === 'over'`);
@@ -389,18 +389,19 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   assert.equal(await evaluate("document.scrollingElement.scrollWidth <= innerWidth"), true);
   await open(GIT_PLUGIN_ID);
-  await waitFor(`!document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-history]').disabled`);
+  await waitFor(`!document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-refresh]').disabled`);
   await b.click("[data-directory-toggle]");
   await b.waitFor(`${drawer} === 'over'`);
   await b.click("[data-directory-toggle]");
   assert.equal(await b.evaluate(drawer), "closed");
-  await click(`[data-companion="${GIT_PLUGIN_ID}"] [data-git-history]`);
+  await click(`[data-work-surface="${GIT_PLUGIN_ID}"] .git-more > summary`);
+  await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-history]`);
   assert.equal(await evaluate("document.activeElement.hasAttribute('data-git-close')"), true);
-  assert.equal(await evaluate(`document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-results]').getAttribute('aria-busy')`), 'false');
-  await click(`[data-companion="${GIT_PLUGIN_ID}"] [data-git-close]`);
-  assert.equal(await evaluate("document.activeElement.hasAttribute('data-git-history')"), true);
-  await click(`[data-companion="${GIT_PLUGIN_ID}"] [data-git-reopen]`);
-  await waitFor(`document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-diff] [data-phase=ready]')`);
+  assert.equal(await evaluate(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-results]').getAttribute('aria-busy')`), 'false');
+  await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-close]`);
+  assert.equal(await evaluate(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-list]').checkVisibility()`), true, "one side at a time: Back shows the list again");
+  await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-path]`);
+  await waitFor(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-diff] [data-phase=ready]')`);
   assert.equal(await evaluate("document.activeElement.hasAttribute('data-git-close')"), true);
   await capture('git-mobile-dark');
   await showWorkspaceSettings();

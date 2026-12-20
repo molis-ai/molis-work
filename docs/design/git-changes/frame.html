@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN" data-resolved-theme="light" data-ui-skin="pure-studio@1">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Git 样稿</title>
+<!--tokens-->
+<style>
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:#e9eaee;color:var(--ink);font:13px/1.5 Inter,-apple-system,"PingFang SC","Noto Sans SC",sans-serif;overflow:hidden}
+:root[data-resolved-theme=dark] body{background:#000}
+button{font:inherit;color:inherit}
+.icon-sprite{display:none}
+svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+/* 样稿的控制条，不属于产品 */
+.ctl{flex:none;display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;padding:6px 12px;background:#1d1f26;color:#e8e9ee;font-size:12px}
+.ctl b{font-weight:500;color:#9aa0ae}
+.ctl select{height:28px;max-width:240px;padding:0 8px;border:0;border-radius:7px;background:#343845;color:#fff;font:inherit}
+.seg{display:flex;padding:2px;border-radius:8px;background:#343845}
+.seg button{height:24px;padding:0 10px;border:0;border-radius:6px;background:none;color:#c3c7d2;cursor:pointer;white-space:nowrap}
+.seg button[aria-pressed=true]{background:#596072;color:#fff}
+.ctl .key{width:28px;height:28px;border:0;border-radius:7px;background:#343845;color:#fff;cursor:pointer}
+.ctl .say{flex:1;min-width:160px;color:#c3c7d2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.desk{flex:1;min-height:0;display:flex;justify-content:center}
+/* 工作台的框：只画静态的样子 */
+.app{position:relative;width:100%;height:100%;background:var(--page);overflow:hidden}
+.desk[data-w="1024"] .app{width:1024px}.desk[data-w="600"] .app{width:600px}.desk[data-w="390"] .app{width:390px}
+.strip{position:absolute;inset:0 0 auto;height:52px;display:flex;align-items:center;gap:4px;padding:0 12px;color:var(--ink-soft)}
+.strip i,.bar i{display:grid;place-items:center;width:36px;height:36px;flex:none}
+.strip svg,.bar svg{width:16px;height:16px}
+.tab{display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-radius:10px;font-size:13px;white-space:nowrap}
+.tab.cur{background:var(--nav-raised,var(--paper));color:var(--ink);font-weight:500;box-shadow:var(--lift-1)}
+.sheet{position:absolute;inset:52px 10px 0;border-radius:18px 18px 0 0;background:var(--paper);box-shadow:var(--sheet-shadow);mask-image:linear-gradient(#000 calc(100% - 112px),transparent calc(100% - 78px));mask-clip:no-clip;pointer-events:none}
+.sheet.over{z-index:2}
+iframe{position:absolute;inset:52px 10px 88px;width:calc(100% - 20px);height:calc(100% - 140px);border:0;border-radius:18px 18px 0 0;background:transparent;color-scheme:normal}
+.scrim{position:absolute;inset:0;background:var(--scrim);opacity:0;pointer-events:none;transition:opacity var(--dur-move,.2s);z-index:3}
+.app.dim .scrim{opacity:1}.app.dim iframe{z-index:1}
+.app.dim .scrim{clip-path:polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,10px 52px,calc(100% - 10px) 52px,calc(100% - 10px) calc(100% - 88px),10px calc(100% - 88px),10px 52px)}
+.app.phone.dim .scrim{clip-path:polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,8px 48px,calc(100% - 8px) 48px,calc(100% - 8px) calc(100% - 124px),8px calc(100% - 124px),8px 48px)}
+.bar{position:absolute;inset:auto 0 0;height:88px;color:var(--ink-soft)}
+.cap{position:absolute;left:50%;bottom:20px;translate:-50% 0;width:min(680px,calc(100% - 432px));height:56px;display:flex;align-items:center;padding:0 8px;border-radius:28px;background:var(--popover,var(--paper));box-shadow:var(--lift-2,var(--lift-1))}
+.cap span{flex:1;padding-left:8px;font-size:15px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cap em{padding:8px 16px;border-radius:20px;background:var(--nav-hover);font-style:normal;color:var(--faint)}
+.rings{position:absolute;bottom:29px;right:calc(50% + min(340px,50% - 216px) + 12px);display:flex;gap:8px}
+.rings i,.cap i:first-child{width:38px;height:38px;border-radius:50%;background:var(--paper);box-shadow:var(--lift-1)}
+.tools{position:absolute;bottom:30px;right:8px;display:flex}.tools i{width:35px}
+.phone .strip{height:48px;padding:0 4px}.phone .strip .home,.phone .strip .sp+i{display:none}
+.phone .sheet{inset:48px 8px 0}.phone iframe{inset:48px 8px 124px;width:calc(100% - 16px);height:calc(100% - 172px)}
+.phone .bar{height:124px}.phone .cap{width:calc(100% - 22px);bottom:10px}.phone .rings{right:auto;left:15px;bottom:76px}.phone .rings i{width:44px;height:44px}
+.phone .tools{bottom:76px;right:15px}.phone .tools i{display:none}.phone .tools i:first-child{display:grid;width:44px;height:44px;border-radius:50%;background:var(--paper);box-shadow:var(--lift-1)}
+.phone .sheet{mask-image:linear-gradient(#000 calc(100% - 148px),transparent calc(100% - 116px))}
+.mid .tools i:nth-child(n+3):not(:last-child){display:none}
+.was{position:absolute;inset:0;z-index:9;width:100%;height:100%;object-fit:contain;object-position:top;background:var(--page)}
+</style></head>
+<body>
+<!--sprite-->
+<div class="ctl"><b id="lt"></b><button class="key" data-step="-1" aria-label="上一屏">‹</button><select id="scene" aria-label="看哪一屏"></select><button class="key" data-step="1" aria-label="下一屏">›</button><span class="say" id="say"></span>
+<span class="seg" id="was" hidden><button data-was="0" aria-pressed="true">样稿</button><button data-was="1" aria-pressed="false">现在的产品</button></span>
+<span class="seg" id="w"><button data-w="full" aria-pressed="true">宽</button><button data-w="1024">1024</button><button data-w="600">600</button><button data-w="390">390</button></span>
+<span class="seg" id="th"><button data-th="light" aria-pressed="true">浅</button><button data-th="dark">深</button></span>
+<span class="seg" id="lg"><button data-lg="zh" aria-pressed="true">中</button><button data-lg="en">EN</button></span></div>
+<div class="desk" data-w="full"><div class="app" id="app"><div class="sheet"></div><div class="strip" id="strip"></div><iframe id="page" title="Git"></iframe><div class="bar" id="bar"></div><div class="scrim"></div></div></div>
+<script type="application/json" id="doc"><!--doc--></script>
+<script type="application/json" id="before"><!--before--></script>
+<script>
+const $=s=>document.querySelector(s),ic=n=>`<i><svg aria-hidden="true"><use href="#icon-${n}"></use></svg></i>`;
+const SCENES=[
+["看改动",[["diff","看改动：左边是文件，右边是改了什么","diff"],["pick","选了几个：一次暂存"],["added","新文件"],["renamed","改了名字的文件"],["deleted","删掉的文件"],["binary","图片这类看不了的文件"],["moved","文件后来又改过：先看最新的"]]],
+["暂存和提交",[["stage","暂存一个文件：平台的审批卡在右边"],["stageall","全部暂存：一张卡看完"],["away","去看别的：左下角留着「等你批准」"],["commit","提交"],["committed","提交好了：下一步是推送"],["failed","没做成：原因写在提交按钮旁边"]]],
+["合并冲突",[["conflict","解决冲突：打开就停在第一处，两边各一段","conflict"],["half","选了两处，还剩一处"],["text","改全文"],["solved","这个文件的冲突都选好了"],["finish","冲突都解决了：才出现完成合并"],["elsewhere","冲突文件在别处又改过"]]],
+["分支和远端",[["branches","分支：切换、新建、合进来都在一处"],["newbranch","写个新名字就是新建"],["behind","远端比本地新：先拉取"],["nohost","没有远端"],["pr","建 PR"],["prno","没装 GitHub CLI"]]],
+["别的情况",[["log","操作记录"],["clean","没有改动"],["readonly","只读文件夹"],["norepo","不是 Git 仓库"],["unread","读取失败"]]]];
+const all=SCENES.flatMap(([,l])=>l);let cur="diff",was=false,st={w:"full",th:matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light",lg:"zh"};
+const before=JSON.parse($("#before").textContent||"{}");
+$("#lt").textContent="Git 样稿 · 假数据";
+$("#scene").innerHTML=SCENES.map(([g,l])=>`<optgroup label="${g}">${l.map(([k,t])=>`<option value="${k}">${t.split("：")[0]}</option>`).join("")}</optgroup>`).join("");
+const send=m=>$("#page").contentWindow?.postMessage({to:"page",...m},"*");
+function size(){const a=$("#app"),w=a.clientWidth,phone=w<=760;a.classList.toggle("phone",phone);a.classList.toggle("mid",!phone&&w<1200);bar();const f=$("#page").getBoundingClientRect(),c=$(".cap").getBoundingClientRect();send({insets:`${Math.max(0,Math.round(c.left-f.left))}px ${Math.max(0,Math.round(f.right-c.right))}px`});}
+function bar(){const z=st.lg==="zh";$("#strip").innerHTML=ic("sidebar")+ic("back")+ic("arrow").replace("<i","<i style='opacity:.4'")+`<span class="tab home"><svg><use href="#icon-home"></use></svg>${z?"项目主页":"Project home"}</span><span class="tab cur"><svg><use href="#icon-git-branch"></use></svg>Git</span>${ic("plus")}<span class="sp" style="flex:1"></span>${ic("columns")}`;
+$("#bar").innerHTML=`<div class="rings">${["user","folder","grid"].map(ic).join("")}</div><div class="cap">${ic("clock")}<span>${z?"发消息，@ 引用，/ 命令":"Message, @ to refer, / for commands"}</span>${ic("chevron-up")}${ic("plus")}<em>${z?"发送":"Send"}</em></div><div class="tools">${["library","idea","folder","globe","system","message"].map(ic).join("")}</div>`;}
+function show(scene){if(scene)cur=scene;const s=all.find(x=>x[0]===cur);$("#scene").value=cur;$("#say").textContent=s[1].split("：")[1]??"";const img=before[s[2]];$("#was").hidden=!img;if(!img)was=false;$(".was")?.remove();if(was&&img){const i=new Image();i.className="was";i.src=img;i.alt="现在的产品";$("#app").append(i);}
+document.querySelectorAll("[data-was]").forEach(b=>b.setAttribute("aria-pressed",String((b.dataset.was==="1")===was)));document.querySelectorAll(".seg [data-w]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.w===st.w)));document.querySelectorAll("[data-th]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.th===st.th)));document.querySelectorAll("[data-lg]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.lg===st.lg)));
+$(".desk").dataset.w=st.w;document.documentElement.dataset.resolvedTheme=st.th;size();if(scene)send({theme:st.th,lang:st.lg,scene});else send({theme:st.th,lang:st.lg});}
+addEventListener("message",e=>{if(e.data?.ready){show(location.hash.slice(1).split("&")[0]||cur);}if("dim" in (e.data??{}))$("#app").classList.toggle("dim",e.data.dim);});
+addEventListener("resize",()=>size());
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;if(d.step){const i=all.findIndex(x=>x[0]===cur);was=false;show(all[(i+ +d.step+all.length)%all.length][0]);}else if(d.was){was=d.was==="1";show();}else if(d.w){st.w=d.w;show();}else if(d.th){st.th=d.th;show();}else if(d.lg){st.lg=d.lg;show();}});
+$("#scene").addEventListener("change",e=>{was=false;show(e.target.value);});
+for(const p of location.hash.slice(1).split("&").slice(1)){const[k,v]=p.split("=");if(k in st)st[k]=v;}
+$("#page").srcdoc=JSON.parse($("#doc").textContent);
+</script></body></html>

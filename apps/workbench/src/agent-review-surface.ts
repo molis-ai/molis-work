@@ -12,7 +12,7 @@ import { readReviewNotice } from "@molis-ai/molis-work-contracts/services/agent-
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
-import { reviewTextChange, type ReviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
+import { compareTexts, reviewTextChange, type ReviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 import { renderTextDiff } from "./agent-review-diff.js";
 import { reviewChecks } from "./agent-review-checks.js";
 
@@ -80,8 +80,6 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-row:has(> details) { margin-bottom:4px; }
 .agent-review-row > details > summary { display:flex; align-items:center; gap:8px; min-height:30px; padding:4px 8px; border-radius:6px; list-style:none; cursor:pointer; }
 .agent-review-row > details > summary::-webkit-details-marker { display:none; }
-.agent-review-row > details > summary::before { content:""; flex:none; width:5px; height:5px; margin:0 4px 0 1px; border-right:1.5px solid var(--faint, var(--muted)); border-bottom:1.5px solid var(--faint, var(--muted)); transform:rotate(-45deg); transition:transform 130ms var(--ease-quint); }
-.agent-review-row > details[open] > summary::before { transform:rotate(45deg); }
 .agent-review-row > details > summary:hover { background:var(--nav-hover, var(--rail)); }
 .agent-review-row > details > summary .agent-review-head { flex:1 1 auto; min-width:0; flex-wrap:wrap; }
 .agent-review-row > details > summary .agent-review-head .mw-status,.agent-review-row > details > summary .agent-review-head time { flex:none; }
@@ -110,6 +108,13 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-command { white-space:pre-wrap !important; word-break:break-word; font:12px/1.6 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); color:var(--ink); }
 .agent-review-prompt { color:var(--muted); user-select:none; }
 .agent-review-file { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px; margin:0; font:12px/1.6 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); }
+.agent-review-doc section > .agent-review-file { margin-top:12px; }
+.agent-review-doc > .agent-review-changed { margin-top:0; padding-bottom:8px; border-top:1px solid var(--line); }
+.agent-review-doc > :not(.agent-review-changed) + .agent-review-changed { margin-top:12px; }
+.agent-review-changed > summary.agent-review-file { align-items:center; min-height:36px; color:var(--ink); list-style:none; }
+.agent-review-changed > summary::-webkit-details-marker { display:none; }
+.agent-review-row > details > summary::before,.agent-review-changed > summary::before { content:""; flex:none; width:5px; height:5px; margin:0 4px 0 1px; border-right:1.5px solid var(--faint, var(--muted)); border-bottom:1.5px solid var(--faint, var(--muted)); transform:rotate(-45deg); transition:transform 130ms var(--ease-quint); }
+.agent-review-row > details[open] > summary::before,.agent-review-changed[open] > summary::before { transform:rotate(45deg); }
 .agent-review-tag { font-family:inherit; font-size:11px; padding:0 8px; border-radius:999px; background:var(--rail); color:var(--muted); }
 .agent-review-count[data-added] { color:var(--green); }
 .agent-review-count[data-removed] { color:var(--red); }
@@ -669,16 +674,36 @@ function renderFooter(row: AgentReviewRow, decidable: boolean, readable: boolean
   </footer>`;
 }
 
+type FileChangesDocument = Extract<AgentReviewDocument, { kind: "file-changes" }>;
+/**
+ * One file of a plugin's card: what changes in it, with the whole text on both sides a click away (C-08: nothing that will be written is
+ * out of reach). A card of several files folds each one under its name, the first open.
+ */
+function renderFileChange(document: FileChangesDocument, file: FileChangesDocument["files"][number], index: number, p: Pick<AgentReviewPrimitives, "escape">): string {
+  const word = (key: string) => p.escape(uiText.text(key)), many = document.files.length > 1;
+  const { before_text: before, after_text: after, before_mode: from, after_mode: to } = file;
+  const diff = renderTextDiff(compareTexts(before ?? "", after ?? ""), "full-change:" + file.path, p.escape);
+  const head = `<span class="agent-review-target" translate="no">${p.escape(file.path)}</span>${before === null ? `<span class="agent-review-tag">${word("workbench.agent-review.new-file")}</span>` : ""}${
+    diff.added ? `<span class="agent-review-count" data-added>+${diff.added}</span>` : ""}${diff.removed ? `<span class="agent-review-count" data-removed>−${diff.removed}</span>` : ""}`;
+  // An ordinary file made or removed needs no word about its mode; a changed mode, and one that runs, does.
+  const mode = from === to || (from ?? "100644") === "100644" && (to ?? "100644") === "100644" ? "" : `<p class="agent-review-meta">${uiText("workbench.agent-review.file-mode")}${p.escape(from ?? uiText.text("workbench.agent-review.missing"))} → ${p.escape(to ?? uiText.text("workbench.agent-review.missing"))}</p>`;
+  const beforeLabel = document.before_label_text ? say(document.before_label_text) : uiText("workbench.agent-review.before-full");
+  const afterLabel = document.after_label_text ? say(document.after_label_text) : uiText("workbench.agent-review.after-full");
+  const text = (value: string) => value ? p.escape(value) : word("workbench.agent-review.empty-file");
+  const body = `${mode}${after === null ? `<p class="agent-review-meta">${document.after_label_text ? `${afterLabel}${uiText("common.punctuation.label-separator")}` : ""}${uiText("workbench.agent-review.delete-file")}</p>` : ""}${before === null && after === "" ? `<p class="agent-review-meta">${word("workbench.agent-review.empty-file")}</p>` : diff.html}
+    ${before === null ? "" : `<details data-review-detail="${p.escape("before:" + file.path)}"><summary>${beforeLabel}</summary><pre translate="no">${text(before)}</pre></details>`}
+    ${after === null ? "" : `<details data-review-detail="${p.escape("after:" + file.path)}"><summary>${afterLabel}</summary><pre translate="no">${text(after)}</pre></details>`}`;
+  return many ? `<details class="agent-review-changed" data-review-detail="${p.escape("file:" + file.path)}"${index ? "" : " open"}><summary class="agent-review-file">${head}</summary>${body}</details>`
+    : `<section><p class="agent-review-file">${head}</p>${body}</section>`;
+}
+
 export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick<AgentReviewPrimitives, "escape" | "icon">, prepared?: ReviewTextChange | null,
   shown: { readonly checks?: boolean } = {}): string {
   switch (document.kind) {
     // A plugin's cards (batch 109-2): drawn by shape, every sentence and label in the plugin's own words, file names and contents as data.
     case "file-changes": return `<div class="agent-review-doc" data-agent-review-kind="file-changes">
       <p>${say(document.action_text)}</p>${renderFields(document.fields ?? [], p)}${document.boundary_text ? `<p>${say(document.boundary_text)}</p>` : ""}
-      ${document.files.map(file => `<section><p class="agent-review-target" translate="no">${p.escape(file.path)}</p>
-        <p>${uiText("workbench.agent-review.file-mode")}${p.escape(file.before_mode ?? uiText.text("workbench.agent-review.missing"))} → ${p.escape(file.after_mode ?? uiText.text("workbench.agent-review.missing"))}</p>
-        <details data-review-detail="${p.escape("before:" + file.path)}"><summary>${document.before_label_text ? say(document.before_label_text) : uiText("workbench.agent-review.before-full")}</summary><pre translate="no">${p.escape(file.before_text ?? uiText.text("workbench.agent-review.before-no-file"))}</pre></details>
-        <p>${document.after_label_text ? say(document.after_label_text) : uiText("workbench.agent-review.after-full")}</p><pre translate="no">${p.escape(file.after_text === null ? uiText.text("workbench.agent-review.delete-file") : file.after_text || uiText.text("workbench.agent-review.empty-file"))}</pre></section>`).join("")}</div>`;
+      ${document.files.map((file, index) => renderFileChange(document, file, index, p)).join("")}</div>`;
     case "operation": return `<div class="agent-review-doc" data-agent-review-kind="operation"><p>${say(document.action_text)}</p>${renderFields(document.fields, p)}${document.boundary_text ? `<p>${say(document.boundary_text)}</p>` : ""}</div>`;
     case "text-edit": {
       const change = prepared === undefined ? reviewTextChange(document) : prepared;

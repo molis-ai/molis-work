@@ -314,6 +314,31 @@ test('a plugin operation with an unknown result shows a separate recovery entry,
   assert.match(settled, /已核对：原操作未发生/); assert.match(settled, /&lt;evidence&gt;/); assert.match(settled, /data-review-undo-not/); assert.doesNotMatch(settled, /data-agent-review-inspect|已完成/);
 });
 
+test("91B-3 a plugin's card shows what changes in each file, with the whole text on both sides within reach", () => {
+  const before = Array.from({ length: 20 }, (_, index) => `line ${index + 1}`).join("\n") + "\n", after = before.replace("line 10\n", "line <ten>\n");
+  const card = (files: object[]) => { const item = row(); item.request.run = null; item.request.kind = "file-changes";
+    item.request.document = { kind: "file-changes", title_text: { literal: "Staged" }, action_text: { literal: "Stage these" }, before_label_text: { literal: "Index now" }, after_label_text: { literal: "Index after" }, files } as never;
+    return renderAgentReviewSurface({ rows: [item], primitives: p }); };
+  const edited = { path: "src/<a>.ts", before_text: before, after_text: after, before_mode: "100644", after_mode: "100644" };
+  const one = card([edited]);
+  assert.match(one, /src\/&lt;a&gt;\.ts<\/span><span class="agent-review-count" data-added>\+1<\/span><span class="agent-review-count" data-removed>−1<\/span>/);
+  assert.match(one, /<tr data-diff="insert">.*line &lt;ten&gt;/);
+  assert.match(one, /⋯ 6 行未变/, "lines far from the change fold");
+  // C-08: everything that will be written stays one click away, under the plugin's own labels.
+  assert.ok(one.includes("<summary>Index now</summary><pre translate=\"no\">" + before + "</pre>"));
+  assert.ok(one.includes("<summary>Index after</summary><pre translate=\"no\">" + after.replace("<ten>", "&lt;ten&gt;") + "</pre>"));
+  assert.doesNotMatch(one, /文件模式|agent-review-changed/, "an unchanged mode says nothing, and one file does not fold");
+
+  const many = card([edited, { path: "new.sh", before_text: null, after_text: "run\n", before_mode: null, after_mode: "100755" },
+    { path: "gone.txt", before_text: "bye\n", after_text: null, before_mode: "100644", after_mode: null }, { path: "empty", before_text: null, after_text: "", before_mode: null, after_mode: "100644" }]);
+  assert.deepEqual([...many.matchAll(/<details class="agent-review-changed" data-review-detail="file:([^"]+)"( open)?>/g)].map(match => [match[1], Boolean(match[2])]),
+    [["src/&lt;a&gt;.ts", true], ["new.sh", false], ["gone.txt", false], ["empty", false]]);
+  assert.match(many, /new\.sh<\/span><span class="agent-review-tag">新建文件<\/span>/);
+  assert.match(many, /文件模式：不存在 → 100755/, "a file that will run says so");
+  assert.match(many, /Index after：删除这个文件/);
+  assert.match(many, /（空文件）/);
+});
+
 test("a text edit reads as a unified diff with context and counts; a command reads as one shell line", () => {
   const edit = row();
   const before = Array.from({ length: 20 }, (_, index) => `line ${index + 1}`).join("\n") + "\n";

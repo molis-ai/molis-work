@@ -305,3 +305,7 @@ let compiledMainline:string|undefined;
 export function renderMolisWorkMainlineClientScript():string {
   return compiledMainline??=readFileSync(new URL('./mainline-client.js',import.meta.url),'utf8');
 }
+let compiledRichText:string|undefined;
+export function renderMolisWorkRichTextClientScript():string {
+  return compiledRichText??=readFileSync(new URL('./rich-text-client.js',import.meta.url),'utf8');
+}

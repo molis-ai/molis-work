@@ -1,5 +1,6 @@
 import type { OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { subscribeShellEvents } from "./shell-event-stream.js";
 
 /**
  * The to-dos of every space, on the personal space's home and from no particular plugin (总规范 §5.9 第 132 条): every task row the plugins
@@ -11,7 +12,8 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
   const body = panel?.querySelector<HTMLElement>("[data-personal-tasks-body]");
   if (!panel || !body) return () => {};
   let read: AbortController | undefined;
-  let retry: number | undefined;
+  let stream: ReturnType<typeof subscribeShellEvents> | undefined;
+  const stopStream = () => { stream?.close(); stream = undefined; };
   const request = globalThis.molisWorkRequest;
   const status = (key: string) => {
     const line = document.createElement("p");
@@ -69,9 +71,17 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
         }
         if (result.updating) {
           body.append(status("workbench.home.refreshing"));
-          retry = window.setTimeout(() => void refresh().catch(showError), 750);
+          if (!stream) {
+            stream = subscribeShellEvents({
+              frame(frame) {
+                if (!panel.open || signal.aborted) { stopStream(); return; }
+                if (frame.kind === "reset" || (frame.kind === "platform" && frame.topic === "overview")) void refresh().catch(showError);
+              },
+            });
+          }
           return;
         }
+        stopStream();
         if (incomplete) body.append(status("workbench.personal-tasks.incomplete"));
         else if (!groups.size && next === null) body.textContent = t.text("workbench.personal-tasks.empty");
         if (next === null) return;
@@ -96,7 +106,7 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
   };
 
   const draw = async () => {
-    clearTimeout(retry);
+    stopStream();
     read?.abort();
     body.replaceChildren();
     if (!panel.open) return;
@@ -112,7 +122,7 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
   panel.addEventListener("toggle", draw);
   if (panel.open) void draw();
   return () => {
-    clearTimeout(retry);
+    stopStream();
     read?.abort();
     panel.removeEventListener("toggle", draw);
   };

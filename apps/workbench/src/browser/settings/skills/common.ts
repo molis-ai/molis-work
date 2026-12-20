@@ -35,6 +35,7 @@ const STATES = {
   manual: "workbench.skill-picks.state-manual",
 };
 let scenes: SkillSceneChoice[] = [];
+export const getScenes = (): readonly SkillSceneChoice[] => scenes;
 export const setScenes = (next: readonly SkillSceneChoice[]) => {
   scenes = Array.isArray(next) ? next.slice() : [];
 };

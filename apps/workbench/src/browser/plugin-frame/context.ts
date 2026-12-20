@@ -6,11 +6,13 @@ type Report = "focus" | "landing" | "tools";
 export type ContextUp = { type: "context-key" } | { type: "context-report"; report: Report; value: unknown }
   | { type: "context-unreadable"; itemId: unknown }
   | { type: "context-taken"; choice: string; taken: boolean }
-  | { type: "context-call"; choice: string; id: number; operation: "prepare" | "run" };
+  | { type: "context-call"; choice: string; id: number; operation: "prepare" | "run" }
+  | { type: "context-placement-flushed"; id: number; error?: string };
 export type ContextDown = { type: "context-choice"; choice: string; value: Omit<ContextActionChosen, "prepare" | "run" | "handled">; runnable: boolean }
   | { type: "context-result"; id: number; value?: unknown; error?: string }
   | { type: "context-tool"; value: unknown } | { type: "context-flash" } | { type: "context-return" }
-  | { type: "context-effect" | "context-placement"; value: unknown };
+  | { type: "context-effect" | "context-placement"; value: unknown }
+  | { type: "context-placement-flush"; id: number; mode: string; object: Record<string, unknown> };
 
 /**
  * Only a plain, serializable object crosses this channel, copied as data. Its size is the page's own (决定 91): a long selection
@@ -34,10 +36,25 @@ function focusInParent(value: Record<string, unknown>, frame: HTMLIFrameElement)
 }
 
 /** The real toolbar offers a closure, not an endpoint. Each choice belongs to exactly this mounted page and runs once. */
-export function frameContext(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement, pluginId: string, pageId: string) {
+export function frameContext(
+  port: MessagePort,
+  scope: FrameScope,
+  root: HTMLElement,
+  frame: HTMLIFrameElement,
+  pluginId: string,
+  pageId: string,
+  options?: { readonly canFlushPlacement?: () => boolean },
+) {
   let chosen: { id: string; value: ContextActionChosen; reply(taken: boolean): void; pending: Partial<Record<"prepare" | "run", Promise<unknown>>> } | undefined;
+  let flushSequence = 0;
+  const pendingFlushes = new Map<number, { resolve(): void; reject(error: Error): void }>();
   const send = (message: ContextDown) => port.postMessage(message);
-  scope.own(() => { chosen?.reply(false); chosen = undefined; });
+  scope.own(() => {
+    chosen?.reply(false);
+    chosen = undefined;
+    for (const pending of pendingFlushes.values()) pending.resolve();
+    pendingFlushes.clear();
+  });
   const returnFocus = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || !(event.target instanceof Element) || !event.target.closest(".mw-ctx")) return;
     setTimeout(() => { if (scope.alive && scope.visible && document.activeElement === frame) send({type: "context-return"}); }, 0);
@@ -65,8 +82,28 @@ export function frameContext(port: MessagePort, scope: FrameScope, root: HTMLEle
   scope.listen(root, "molis:surface-landing-flash", () => send({ type: "context-flash" }));
   scope.listen(window, "molis:assistant-effect", event => send({ type: "context-effect", value: (event as CustomEvent).detail }));
   scope.listen(window, "molis:placement-changed", event => send({ type: "context-placement", value: (event as CustomEvent).detail }));
+  scope.listen(window, "molis:placement-flush", event => {
+    if (!scope.alive || !root.isConnected) return;
+    if (options?.canFlushPlacement && !options.canFlushPlacement()) return;
+    const detail = (event as CustomEvent<{ mode?: unknown; object?: unknown; settle?: Promise<unknown>[] }>).detail;
+    if (!detail || typeof detail.mode !== "string" || !Array.isArray(detail.settle)) return;
+    const object = record(detail.object);
+    if (!object) return;
+    const id = ++flushSequence;
+    const wait = new Promise<void>((resolve, reject) => { pendingFlushes.set(id, { resolve, reject }); });
+    detail.settle.push(wait);
+    send({ type: "context-placement-flush", id, mode: detail.mode, object });
+  });
   return async (message: ContextUp): Promise<void> => {
     if (!scope.alive) return;
+    if (message.type === "context-placement-flushed") {
+      const pending = pendingFlushes.get(message.id);
+      if (!pending) return;
+      pendingFlushes.delete(message.id);
+      if (message.error) pending.reject(new Error(message.error));
+      else pending.resolve();
+      return;
+    }
     if (message.type === "context-key") {
       if (scope.visible) document.dispatchEvent(new KeyboardEvent("keydown", shortcutKeyboardEventInit("Mod+Period")));
       return;
@@ -100,5 +137,40 @@ export function frameContext(port: MessagePort, scope: FrameScope, root: HTMLEle
     } catch (error) {
       if (scope.alive) send({ type: "context-result", id: message.id, error: error instanceof Error ? error.message : "Choice unavailable" });
     }
+  };
+}
+
+function plainCharacterRunDetail(value: unknown): { character_id: string; title?: string; task?: string; workspace_id?: string; skill_ids?: string[] } | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const input = value as Record<string, unknown>;
+  if (typeof input.character_id !== "string" || !input.character_id) return null;
+  return {
+    character_id: input.character_id,
+    ...(typeof input.title === "string" ? { title: input.title } : {}),
+    ...(typeof input.task === "string" ? { task: input.task } : {}),
+    ...(typeof input.workspace_id === "string" ? { workspace_id: input.workspace_id } : {}),
+    ...(Array.isArray(input.skill_ids) ? { skill_ids: input.skill_ids.filter((item): item is string => typeof item === "string") } : {}),
+  };
+}
+
+/**
+ * Mirrors an isolated main-workbench surface's `data-character-run-target` declaration onto its parent container
+ * and relays `molis-work:character-run-open` announcements across the `MessagePort` as plain sanitized data (M6, 129-2).
+ */
+export function pageCharacterRun(port: MessagePort, scope: FrameScope, root: HTMLElement, enabled: boolean): (active: boolean) => void {
+  if (!enabled) return () => {};
+  scope.own(() => { root.removeAttribute("data-character-run-target"); });
+  scope.listen(window, "molis-work:character-run-open", event => {
+    if (!scope.alive || !root.isConnected || !root.hasAttribute("data-character-run-target") || event.defaultPrevented) return;
+    if (document.querySelector("[data-character-run-target]") !== root) return;
+    const detail = plainCharacterRunDetail((event as CustomEvent).detail);
+    if (!detail) return;
+    if (event.cancelable) event.preventDefault();
+    port.postMessage({ type: "character-run-open", detail });
+  });
+  return (active: boolean) => {
+    if (!scope.alive || !root.isConnected) return;
+    if (active === true) root.setAttribute("data-character-run-target", "");
+    else root.removeAttribute("data-character-run-target");
   };
 }

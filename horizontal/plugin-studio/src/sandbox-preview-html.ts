@@ -58,6 +58,7 @@ export function renderStudioSandboxPreviewSrcdoc(options: SandboxPreviewSrcdocOp
     + `</head><body><div id="studio-sandbox-root" data-studio-sandbox-root="true"></div><script type="module" nonce="${escapeHtml(options.nonce)}">`
     + `const BOOT=${safeJson(boot)};`
     + `const root=document.getElementById("studio-sandbox-root");`
+    + `document.addEventListener?.("input",(event)=>{const el=event.target;if(!(el instanceof HTMLInputElement)||el.type!=="range"||el.dataset.slot!=="slider")return;const min=Number(el.min||0),max=Number(el.max||100),span=max-min;el.style.setProperty("--slider-progress",(span===0?0:((Number(el.value)-min)/span)*100)+"%");const out=el.closest(".mw-slider-field")?.querySelector("output");if(out)out.value=el.value;});`
     + `let port=null,seq=0;`
     + `const pending=new Map(),refreshHandlers=new Set();`
     + `function callSandbox(reference,input){return new Promise((resolve,reject)=>{if(!port){reject(new Error("Sandbox preview channel is not connected."));return;}const id=++seq;pending.set(id,{resolve,reject});const capability_id=typeof reference==="string"?reference:reference?.capability_id;port.postMessage({type:"invoke",id,capability_id,input:input??{}});});}`

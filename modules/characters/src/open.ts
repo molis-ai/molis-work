@@ -7,7 +7,7 @@ import { characterErrors } from "@molis-ai/molis-work-contracts/modules/characte
 import type { OpenOwnPromptTexts } from "@molis-ai/molis-work-contracts/services/prompts";
 import { CHARACTER_TEXTS_OWNER, CharactersRepository } from "./repository.js";
 import { createCharactersReplica, initializeCharactersReplication, CHARACTERS_SYNC_TRIGGERS } from "./replication.js";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import { CharacterRunsRepository, type CharacterRuns } from "./runs.js";
 import { CHARACTER_ROLE_TABLES_SQL } from "./role-schema.js";
@@ -93,7 +93,7 @@ export function createCharactersStore(openTexts: OpenOwnPromptTexts): Characters
     },
     replication(homeDirectory, userId) {
       const space = ensureStorageSpace(homeDirectory);
-      if (space.kind !== "personal" || space.ownerUserId !== userId) throw new Error("SYNC_PERSONAL_SPACE_REQUIRED");
+      if (space.kind !== "personal" || space.ownerUserId !== userId) throw new ActionError("characters.space_ownership_mismatch", "SYNC_PERSONAL_SPACE_REQUIRED", { kind: "forbidden", text_key: "common.error.forbidden" });
       const db = openStore(homeDirectory, LOCAL_PERSON_ACTOR_ID);
       return { replica: context => createCharactersReplica(db, LOCAL_PERSON_ACTOR_ID, textsOn(db), context), close: () => db.close() };
     },

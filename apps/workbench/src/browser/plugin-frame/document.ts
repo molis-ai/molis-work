@@ -36,7 +36,7 @@ export function framePolicy(origin: string, pack: Pick<FramePack, "bundle" | "st
   const exact = (address: string) => new URL(address).origin + new URL(address).pathname;
   // A code package's page is its own module at its exact address, in place of a registered bundle; nothing wider is let in.
   const page = pack.static ? null : module ? exact(module) : origin + "/assets/molis-work-plugins/" + encodeURIComponent(pack.bundle) + ".js";
-  const sources = page ? [script, origin + "/assets/molis-work-composer.js", origin + "/desktop/pty-client.js", page] : [script];
+  const sources = page ? [script, origin + "/assets/molis-work-composer.js", origin + "/assets/molis-work-rich-text.js", origin + "/desktop/pty-client.js", page] : [script];
   // A code package's own stylesheet, at its exact address; nothing wider is let in.
   const sheet = !pack.static && style ? " " + exact(style) : "";
   return "default-src 'none'; script-src " + sources.join(" ") + "; style-src 'unsafe-inline' " + origin + "/assets/" + sheet + "; font-src " + origin
@@ -77,5 +77,5 @@ export function frameDocument(root: HTMLElement, pack: FramePack, challenge: str
   return '<!doctype html><html lang="' + escape(document.documentElement.lang) + '"' + attributes + '><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'
     + escape(policy) + '"><meta name="molis-work-frame-parent" content="' + escape(origin) + '"><meta name="molis-work-frame-mount" content="' + escape(challenge)
     + '"><link rel="stylesheet" href="' + origin + '/assets/molis-work-plugin-base.css">' + sheet + '<style>' + baseCss + '</style>' + featureLinks + headLinks + '</head><body class="' + (settingsSlot ? 'settings-page project-preferences-page' : 'immersive-workbench') + '">'
-    + (document.querySelector("svg.icon-sprite")?.outerHTML ?? "") + markup + helpTag + '<script src="' + script + '"></script></body></html>';
+    + (document.querySelector("svg.icon-sprite")?.outerHTML ?? "") + markup + helpTag + (!pack.static ? '<script src="' + origin + '/assets/molis-work-rich-text.js"></script>' : "") + '<script src="' + script + '"></script></body></html>';
 }

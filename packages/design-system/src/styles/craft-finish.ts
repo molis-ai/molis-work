@@ -4,7 +4,7 @@ import { ASSISTANT_PROCESS_STYLES } from "./assistant-process.js";
 import { DROPDOWN, MOTION_STYLES, renderMenuMotion } from "./motion.js";
 import { BAR_ZONE_STYLES } from "./bar-zones.js";
 
-/** Soft Workbench finish: the last layer of every Molis Work page (module name kept from the craft pass).
+/** Pure Studio finish: the last layer of every Molis Work page (module name kept from the craft pass).
  *
  * One spatial idea runs through it (decision 101). In light the whole window is one white ground and
  * the work is a sheet held up by several faint shadows: areas are told apart by space and light, never
@@ -24,7 +24,7 @@ import { BAR_ZONE_STYLES } from "./bar-zones.js";
  * tone, depth, corners, the resident bar's geometry and motion.
  */
 
-// The selector fragments the Soft Workbench finish layer writes its rules against.
+// The selector fragments the Pure Studio finish layer writes its rules against.
 
 const WORKBENCH = "body.immersive-workbench";
 /** The workbench shell. The component board's bar stage takes the same rules so its specimen is the real bar. */
@@ -632,7 +632,8 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   /* A plugin's own floating bars and menus stay inside its stage, under the bottom bar and its menus. */
   ${SHELL} .immersive-plugin-stage { isolation: isolate; }
   /* What the next Send carries, then the next steps: rows of the input itself, over the words (capsule-composer.ts). A chip each; the object on show, not added, is dashed with + to add it. */
-  ${ASSIST} .assistant-strip-row{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+  ${ASSIST} .assistant-strip-row{display:flex;gap:6px;overflow-x:auto}
+  @media not (forced-colors:active){${ASSIST} .assistant-strip-row{scrollbar-width:none}}
   ${ASSIST} .assistant-strip-chip{display:inline-flex;flex:none;align-items:center;gap:4px;max-width:240px;height:32px;padding:0 0 0 8px;border:0;border-radius:var(--capsule-radius);background:var(--paper);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font:inherit;font-size:12px}
   ${ASSIST} .assistant-strip-chip.is-optional{box-shadow:none;outline:1px dashed var(--line-strong);outline-offset:-1px;color:var(--muted)}
   ${ASSIST} .assistant-strip-chip.is-work{padding:0 8px;color:var(--muted);cursor:pointer}
@@ -693,13 +694,12 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   .prompt-diagnostics-issue--info { color: var(--muted); }
   .prompt-diagnostics-heading { margin: 16px 0 0; font-size: 13px; font-weight: 500; }
 
-  /* The project is its own mark: a letter on the copper of the brand (one hue for every project; the letter tells them apart). */
+  /* The project is its own mark: a letter on the unified accent tone (Decision 102 / 3C #12). */
   .project-monogram {
-    --mono: var(--accent);
     display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 6px;
-    background: var(--mono); color: var(--on-accent); font-size: 12px; font-weight: 600; line-height: 1; letter-spacing: 0;
+    background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 600; line-height: 1; letter-spacing: 0;
   }
-  html[data-resolved-theme="dark"] .project-monogram { --mono: color-mix(in srgb, var(--accent) 62%, var(--desk)); }
+  html[data-resolved-theme="dark"] .project-monogram { background: color-mix(in srgb, var(--accent) 62%, var(--desk)); }
 
   /* Rail tooltip, drawn once in the page so scrolling columns cannot clip it. */
   .craft-tip {
@@ -921,8 +921,7 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   :is(
     ${WORKBENCH} .immersive-home .home-tl__rows[data-arrive],
     ${WORKBENCH} .is-arriving .plugin-market-group:first-child > .plugin-market-list,
-    ${WORKBENCH} .plugin-stage-shell.is-arriving > .plugin-stage-list,
-    .mw-catalog .mw-motion-list.is-arriving
+    ${WORKBENCH} .plugin-stage-shell.is-arriving > .plugin-stage-list
   ) > :nth-child(-n + 4) {
     animation: craft-rise var(--dur-arrive) var(--ease-quint) both;
     &:nth-child(2) { animation-delay: var(--dur-stagger); }
@@ -932,7 +931,7 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
 
   /* ─── Feed: a lone source tab is not a choice (the column itself lives in the Feed plugin stylesheet) ─── */
 
-  /* ─── Plugin list pages (Soft Workbench): a page heading, one centred column, rows that breathe ───
+  /* ─── Plugin list pages (Pure Studio): a page heading, one centred column, rows that breathe ───
      The heading is the surface's own label, set once as --stage-title on the shell, so a plugin that re-renders
      its list keeps it. It is drawn text only (the tab and the surface label already name the page for assistive tech). */
   @media (min-width: 761px) {
@@ -1045,68 +1044,6 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   ${PAGES} [data-craft-celebrate] .mw-object-status--completed svg { animation: craft-done-mark 640ms var(--ease-spring); }
   @keyframes craft-done { 0% { transform: scale(.8); } 45% { transform: scale(1.12); } 100% { transform: none; } }
   @keyframes craft-done-mark { 0% { transform: rotate(-30deg) scale(.4); } 60% { transform: rotate(8deg) scale(1.2); } 100% { transform: none; } }
-
-  /* ─── Catalog specimens for this layer ─── */
-  .mw-catalog .mw-craft-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .mw-catalog .mw-craft-lift, .mw-catalog .mw-craft-radius {
-    display: grid; gap: 4px; align-content: end; width: 132px; height: 84px; padding: 12px 12px; background: var(--paper); border-radius: var(--r-card);
-  }
-  .mw-catalog .mw-craft-radius { width: 96px; height: 64px; box-shadow: var(--lift-1); }
-  .mw-catalog :is(.mw-craft-lift, .mw-craft-radius) code { font-size: 11px; color: var(--ink-soft); }
-  .mw-catalog :is(.mw-craft-lift, .mw-craft-radius) small { font-size: 11px; color: var(--muted); }
-  /* Component board: the workbench's top strip and bar in their own page. */
-  .mw-catalog-bar-frame { display: block; width: min(100%, 1100px); height: 440px; border: 0; border-radius: 14px; background: var(--desk); box-shadow: inset 0 0 0 1px var(--hairline); }
-  .mw-catalog .mw-craft-space { display: grid; grid-template-columns: 70px 1fr; grid-template-rows: 1fr 30px; column-gap: 0; width: min(100%, 440px); height: 200px; padding: 12px 12px 0; border-radius: 14px; background: var(--desk); box-shadow: inset 0 0 0 1px var(--hairline); overflow: hidden; }
-  .mw-catalog .mw-craft-space__dir { grid-row: 1; margin: 16px 0 0; border-radius: 10px 0 0 10px; background: repeating-linear-gradient(180deg, color-mix(in srgb, var(--ink) 9%, transparent) 0 6px, transparent 6px 14px) 10px 12px / 44px 100% no-repeat, var(--surface-soft); }
-  .mw-catalog .mw-craft-space__main { grid-row: 1; display: grid; grid-template-rows: 18px 1fr; }
-  .mw-catalog .mw-craft-space__tabs { align-self: center; width: 64px; height: 10px; border-radius: 4px; background: var(--paper); box-shadow: var(--lift-1); }
-  .mw-catalog .mw-craft-space__sheet { display: grid; align-content: start; gap: 8px; padding: 16px; border-radius: 0 10px 10px 0; background: var(--paper); box-shadow: var(--sheet-shadow); }
-  .mw-catalog .mw-craft-space__sheet b { display: block; height: 6px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 10%, transparent); }
-  .mw-catalog .mw-craft-space__sheet b:first-child { width: 40%; height: 9px; background: color-mix(in srgb, var(--ink) 20%, transparent); }
-  .mw-catalog .mw-craft-space__sheet b:last-child { width: 70%; }
-  .mw-catalog .mw-craft-space__bar { grid-column: 1 / -1; grid-row: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 4px; }
-  .mw-catalog .mw-craft-space__bar i { width: 34px; height: 10px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 12%, transparent); }
-  .mw-catalog .mw-craft-space__bar em { flex: 0 1 180px; height: 16px; border-radius: 6px; background: var(--paper); box-shadow: var(--lift-2); }
-  .mw-catalog .mw-craft-motion td:first-child { white-space: nowrap; }
-  .mw-catalog .mw-craft-stage { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: min(100%, 460px); margin-top: 12px; padding: 12px 12px; border-radius: var(--r-row); background: var(--paper); box-shadow: var(--lift-1); }
-  .mw-catalog .mw-craft-stage.is-rising { animation: craft-rise var(--dur-arrive) var(--ease-quint); }
-  .mw-catalog .mw-craft-stage__title { font-size: 13px; color: var(--ink); }
-  .mw-catalog .mw-craft-mono { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-soft); }
-  .mw-catalog .mw-craft-strip { padding: 4px 8px; border-radius: 10px; background: var(--desk); }
-  .mw-catalog .mw-craft-tab { display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 12px; border-radius: 7px; color: var(--muted); font-size: 12px; }
-  .mw-catalog .mw-craft-tab svg { width: 14px; height: 14px; }
-  .mw-catalog .mw-craft-tip { position: static; opacity: 1; transform: none; margin-left: 12px; }
-  /* Icon inventory and motion specimens. */
-  .mw-catalog .mw-icon-inventory { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr)); gap: 4px 16px; margin: 0; padding: 0; list-style: none; }
-  .mw-catalog .mw-icon-inventory { width: min(880px, 100%); }
-  .mw-catalog #icon-inventory .mw-catalog__specimens { grid-template-columns: minmax(0, 1fr); }
-  .mw-catalog #icon-inventory .mw-catalog__specimens > * { margin-inline: 0; }
-  .mw-catalog .mw-icon-inventory > li { display: flex; align-items: center; gap: 8px; min-height: 36px; color: var(--ink-soft); font-size: 13px; }
-  .mw-catalog .mw-icon-inventory > li > svg { flex: none; width: 16px; height: 16px; }
-  .mw-catalog .mw-icon-inventory > li > span:last-child, .mw-catalog .mw-icon-inventory > li strong + code { display: grid; }
-  .mw-catalog .mw-icon-inventory strong { font-size: 13px; font-weight: var(--weight-control, 500); color: var(--ink); }
-  .mw-catalog .mw-icon-inventory code, .mw-catalog .mw-icon-inventory small { font-size: 11px; color: var(--muted); }
-  .mw-catalog .mw-icon-inventory--states > li { justify-content: space-between; }
-  .mw-catalog .mw-icon-size { --s: 16px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--surface-soft); color: var(--ink-soft); }
-  .mw-catalog .mw-icon-size svg { width: var(--s, 16px); height: var(--s, 16px); }
-  .mw-catalog .mw-icon-inventory--sizes > li:last-child .mw-icon-size svg { stroke-width: 1.6; }
-  .mw-catalog .mw-motion-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
-  .mw-catalog .mw-motion-rows { display: grid; gap: 4px; }
-  .mw-catalog .mw-motion-stack { display: grid; justify-items: start; gap: 12px; width: 100%; }
-  .mw-catalog .mw-motion-row { min-height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 13px; text-align: left; transition: background-color var(--dur-hover) var(--ease-quint); }
-  .mw-catalog .mw-motion-row:hover { background: var(--nav-hover); }
-  .mw-catalog .mw-motion-menu { position: relative; }
-  .mw-catalog .mw-motion-menu > summary { list-style: none; }
-  .mw-catalog .mw-motion-menu > .mw-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 5; min-width: 160px; padding: 4px; background: var(--popover); }
-  .mw-catalog .mw-motion-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--desk); }
-  .mw-catalog .mw-motion-tabs .tab-item { min-height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; }
-  .mw-catalog .mw-motion-tabs .tab-item[aria-selected="true"] { background: var(--paper); color: var(--ink); box-shadow: var(--lift-1); }
-  .mw-catalog .mw-motion-list { display: grid; gap: 4px; margin: 12px 0 0; padding: 0; list-style: none; }
-  .mw-catalog .mw-motion-list > li { padding: 8px 12px; border-radius: 8px; background: var(--surface-soft); font-size: 13px; }
-  .mw-catalog .mw-motion-row-detail > summary { cursor: pointer; font-size: 13px; }
-  .mw-catalog .mw-motion-row-detail > p { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
-  .mw-catalog .mw-motion-pages > section { padding: 16px; border-radius: 12px; background: var(--surface-soft); font-size: 13px; }
-  .mw-catalog .mw-motion-pages > section:not([hidden]) { animation: craft-fade-in var(--dur-hover) var(--ease-quint) both; }
 
   /* ─── Reduced motion: nothing here moves ─── */
   @media (prefers-reduced-motion: reduce) {

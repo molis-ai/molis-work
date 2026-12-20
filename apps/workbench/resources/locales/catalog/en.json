@@ -375,7 +375,7 @@
     "workbench.catalog-board.ds.craft-mono-growth": "Growth Experiments",
     "workbench.catalog-board.ds.craft-spec-inset": "Inset Grouped · alignment rules (concentric radii, 22px first-line axis, 44px hairlines, icon and color first, smooth inline drawer)",
     "workbench.catalog-board.ds.craft-spec-lift": "Four heights",
-    "workbench.catalog-board.ds.craft-spec-monograms": "Project monograms · initial letter + deterministic color from id",
+    "workbench.catalog-board.ds.craft-spec-monograms": "Project monograms · initial letter on the accent color",
     "workbench.catalog-board.ds.craft-spec-motion": "Motion durations",
     "workbench.catalog-board.ds.craft-spec-radii": "Corner radii",
     "workbench.catalog-board.ds.craft-spec-space": "Space · tabs, one sheet and the bar",

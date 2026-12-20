@@ -13,7 +13,11 @@ const caseFieldsOf = (form: SkillCaseFields): SkillCaseFields => ({ title: form.
 
 export type EditorTurns = ReturnType<typeof editorTurns>;
 
-export function editorTurns(c: WritingContext) {
+export function editorTurns(
+  c: WritingContext,
+  isDirty: (w: Workshop) => boolean = () => false,
+  confirmDiscard: () => Promise<boolean> = async () => true,
+) {
   const { project, view, draw, say } = c;
   // Model settings are Home-wide: a project settings path has no models page.
 
@@ -128,7 +132,12 @@ export function editorTurns(c: WritingContext) {
 
   /** One of the open form's actions; nothing when it is not one. */
   async function run(w: Workshop, name: string, value: string | undefined): Promise<void> {
-    if (name === "sk-close") { if (w.saving) return; view.workshop = undefined; draw("detail"); return; }
+    if (name === "sk-close") {
+      if (w.saving) return;
+      if (isDirty(w) && !await confirmDiscard()) return;
+      if (view.workshop === w) { view.workshop = undefined; draw("detail"); }
+      return;
+    }
     if (name === "au-applies") {
       w.fields.applies_to = value as Fields["applies_to"];
       delete w.errors.applies_to;

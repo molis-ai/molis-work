@@ -21,61 +21,61 @@ const IMAGE_FIELDS = new Set(["read_permission", "write_permission", "generate_p
 
 export function imageGenerationDeclarationProblems(value: unknown, permissions: ReadonlySet<string>): string[] {
   if (value === undefined) return [];
-  if (!isRecord(value)) return ["image_generation 必须为对象"];
+  if (!isRecord(value)) return ["image_generation must be an object"];
   const problems: string[] = [];
   const unknown = Object.keys(value).filter(field => !IMAGE_FIELDS.has(field));
-  if (unknown.length > 0) problems.push(`image_generation 不认这些字段：${unknown.join("、")}`);
+  if (unknown.length > 0) problems.push(`Unknown fields in image_generation: ${unknown.join(", ")}`);
   for (const field of ["read_permission", "write_permission", "generate_permission"] as const) {
     const permission = value[field];
-    if (typeof permission !== "string" || !permissions.has(permission)) problems.push(`image_generation.${field} 必须是这份 Manifest 在 permissions 里声明的权限`);
+    if (typeof permission !== "string" || !permissions.has(permission)) problems.push(`image_generation.${field} must name a permission declared in permissions`);
   }
-  if (!permissions.has("model:invoke")) problems.push("image_generation 需要这份 Manifest 在 permissions 里声明 model:invoke");
+  if (!permissions.has("model:invoke")) problems.push("image_generation requires declaring model:invoke in permissions");
   return problems;
 }
 
 export function localToolsDeclarationProblems(value: unknown, permissions: ReadonlySet<string>): string[] {
   if (value === undefined) return [];
-  if (!isRecord(value)) return ["local_tools 必须为对象"];
+  if (!isRecord(value)) return ["local_tools must be an object"];
   const problems: string[] = [];
   const unknown = Object.keys(value).filter(field => !LOCAL_TOOLS_FIELDS.has(field));
-  if (unknown.length > 0) problems.push(`local_tools 不认这些字段：${unknown.join("、")}`);
+  if (unknown.length > 0) problems.push(`Unknown fields in local_tools: ${unknown.join(", ")}`);
   const { tools, directories } = value;
   if (!Array.isArray(tools) || tools.length === 0) {
-    problems.push(`local_tools.tools 必须是 非空工具数组`);
+    problems.push("local_tools.tools must be a non-empty array of tool declarations");
   } else {
     const seen = new Set<string>();
     for (const tool of tools as unknown[]) {
-      if (!isRecord(tool) || Object.keys(tool).some(field => field !== "tool_id" && field !== "binaries")) { problems.push("local_tools.tools 的每一项只能写 tool_id 和 binaries"); continue; }
+      if (!isRecord(tool) || Object.keys(tool).some(field => field !== "tool_id" && field !== "binaries")) { problems.push("Each entry in local_tools.tools may only declare tool_id and binaries"); continue; }
       const id = typeof tool.tool_id === "string" && LOCAL_TOOL_ID.test(tool.tool_id) ? tool.tool_id : undefined;
-      if (!id) problems.push("local_tools.tools[].tool_id 必须是小写字母开头、只含小写字母、数字和连字符的名字");
-      else if (seen.has(id)) problems.push(`local_tools.tools 里 ${id} 重复`);
+      if (!id) problems.push("local_tools.tools[].tool_id must start with a lowercase letter and contain only lowercase letters, digits, and hyphens");
+      else if (seen.has(id)) problems.push(`Duplicate tool_id in local_tools.tools: ${id}`);
       else seen.add(id);
       const names = tool.binaries;
       if (!Array.isArray(names) || names.length === 0
         || names.some(name => typeof name !== "string" || !LOCAL_BINARY.test(name))) {
-        problems.push(`local_tools.tools[].binaries 必须是 非空的文件名数组，文件名不能含路径`);
+        problems.push("local_tools.tools[].binaries must be a non-empty array of bare filenames without paths");
       }
     }
   }
   if (directories !== undefined) {
     if (!Array.isArray(directories)
       || directories.some(directory => typeof directory !== "string" || !LOCAL_DIRECTORY.test(directory) || directory.split("/").includes(".."))) {
-      problems.push(`local_tools.directories 每个是以 ~/ 或 / 开头、不含 .. 的路径`);
+      problems.push("Each entry in local_tools.directories must start with ~/ or / and contain no '..' segment");
     }
   }
-  if (value.custom_executables !== undefined && value.custom_executables !== true) problems.push("local_tools.custom_executables 只能写 true");
-  if (!permissions.has(PLUGIN_LOCAL_TOOLS_PERMISSION)) problems.push(`local_tools 需要这份 Manifest 在 permissions 里声明 ${PLUGIN_LOCAL_TOOLS_PERMISSION}`);
+  if (value.custom_executables !== undefined && value.custom_executables !== true) problems.push("local_tools.custom_executables must be true");
+  if (!permissions.has(PLUGIN_LOCAL_TOOLS_PERMISSION)) problems.push(`local_tools requires declaring ${PLUGIN_LOCAL_TOOLS_PERMISSION} in permissions`);
   return problems;
 }
 
 /** `runtime` says where a plugin runs (PG-011): `scope: "home"` for a package whose registry is the Home's (S-80); absent, once in each partition. */
 export function runtimeDeclarationProblems(value: unknown): string[] {
   if (value === undefined) return [];
-  if (!isRecord(value)) return ["runtime 必须为对象"];
+  if (!isRecord(value)) return ["runtime must be an object"];
   const problems: string[] = [];
   const unknown = Object.keys(value).filter(field => !RUNTIME_FIELDS.has(field));
-  if (unknown.length > 0) problems.push(`runtime 不认这些字段：${unknown.join("、")}`);
-  if (value.scope !== "home") problems.push("runtime.scope 只能写 \"home\"（项目级插件不写 runtime）");
+  if (unknown.length > 0) problems.push(`Unknown fields in runtime: ${unknown.join(", ")}`);
+  if (value.scope !== "home") problems.push('runtime.scope must be "home" (omit runtime for project-scoped plugins)');
   return problems;
 }
 
@@ -85,13 +85,13 @@ export function runtimeDeclarationProblems(value: unknown): string[] {
  */
 export function localAccessDeclarationProblems(value: unknown): string[] {
   if (value === undefined) return [];
-  if (!isRecord(value)) return ["local_access 必须为对象"];
+  if (!isRecord(value)) return ["local_access must be an object"];
   const unknown = Object.keys(value).filter(field => !LOCAL_ACCESS_FIELDS.has(field));
-  const problems = unknown.length > 0 ? [`local_access 不认这些字段：${unknown.join("、")}`] : [];
+  const problems = unknown.length > 0 ? [`Unknown fields in local_access: ${unknown.join(", ")}`] : [];
   if ((value.files !== undefined && typeof value.files !== "boolean") || (value.network !== undefined && typeof value.network !== "boolean")) {
-    problems.push("local_access.files 与 local_access.network 只能写 true 或 false");
+    problems.push("local_access.files and local_access.network must be booleans");
   }
-  if (textRefProblems(value.reason_text).length > 0) problems.push("local_access.reason_text 要写成文字引用，说明插件为什么要直接用本机文件或网络");
+  if (textRefProblems(value.reason_text).length > 0) problems.push("local_access.reason_text must be a text reference explaining why direct local file or network access is needed");
   return problems;
 }
 
@@ -102,13 +102,13 @@ export function localAccessDeclarationProblems(value: unknown): string[] {
  */
 export function vcsDeclarationProblems(value: unknown, permissions: ReadonlySet<string>): string[] {
   if (value === undefined) return [];
-  if (!isRecord(value) || Object.keys(value).some(field => field !== "programs")) return ["vcs 只能写 programs"];
+  if (!isRecord(value) || Object.keys(value).some(field => field !== "programs")) return ["vcs may only declare programs"];
   const programs = value.programs, problems: string[] = [];
   if (!Array.isArray(programs) || programs.length === 0 || programs.some(program => !(PLUGIN_VCS_PROGRAMS as readonly unknown[]).includes(program))
     || new Set(programs).size !== programs.length) {
-    problems.push(`vcs.programs 必须是 ${PLUGIN_VCS_PROGRAMS.join("、")} 里不重复的一到多项`);
+    problems.push(`vcs.programs must be one or more unique entries from ${PLUGIN_VCS_PROGRAMS.join(", ")}`);
   }
-  if (!permissions.has(PLUGIN_VCS_PERMISSION)) problems.push(`vcs 需要这份 Manifest 在 permissions 里声明 ${PLUGIN_VCS_PERMISSION}`);
+  if (!permissions.has(PLUGIN_VCS_PERMISSION)) problems.push(`vcs requires declaring ${PLUGIN_VCS_PERMISSION} in permissions`);
   return problems;
 }
 
@@ -121,29 +121,29 @@ const REVIEW_KIND_FIELDS = new Set(["kind", "document", "title_text", "writes_wo
  */
 export function reviewsDeclarationProblems(value: unknown, permissions: ReadonlySet<string>): string[] {
   const asked = [...permissions].filter(permission => permission.startsWith(PLUGIN_REVIEW_PERMISSION_PREFIX)).map(permission => permission.slice(PLUGIN_REVIEW_PERMISSION_PREFIX.length));
-  if (value === undefined) return asked.length ? [`permissions 里的 ${asked.map(kind => PLUGIN_REVIEW_PERMISSION_PREFIX + kind).join("、")} 要在 reviews.kinds 里申报`] : [];
-  if (!isRecord(value) || Object.keys(value).some(field => field !== "kinds")) return ["reviews 只能写 kinds"];
+  if (value === undefined) return asked.length ? [`Permissions ${asked.map(kind => PLUGIN_REVIEW_PERMISSION_PREFIX + kind).join(", ")} must be declared in reviews.kinds`] : [];
+  if (!isRecord(value) || Object.keys(value).some(field => field !== "kinds")) return ["reviews may only declare kinds"];
   const kinds = value.kinds;
-  if (!Array.isArray(kinds) || kinds.length === 0) return ["reviews.kinds 至少要有一项"];
+  if (!Array.isArray(kinds) || kinds.length === 0) return ["reviews.kinds must contain at least one entry"];
   const problems: string[] = [], declared = new Set<string>();
   for (const entry of kinds as unknown[]) {
     if (!isRecord(entry) || Object.keys(entry).some(field => !REVIEW_KIND_FIELDS.has(field)) || typeof entry.kind !== "string" || !REVIEW_KIND.test(entry.kind) || entry.kind.length > 64) {
-      problems.push("reviews.kinds 的每一项要有 kind（小写词用连字符连起来），只认 kind、document、title_text、writes_workspace、reconcile_action");
+      problems.push("Each entry in reviews.kinds requires a kebab-case kind and may only contain kind, document, title_text, writes_workspace, and reconcile_action");
       continue;
     }
-    if (declared.has(entry.kind)) problems.push(`reviews.kinds 里 ${entry.kind} 重复`);
+    if (declared.has(entry.kind)) problems.push(`Duplicate kind in reviews.kinds: ${entry.kind}`);
     declared.add(entry.kind);
-    if (!(PLUGIN_REVIEW_DOCUMENT_SHAPES as readonly unknown[]).includes(entry.document)) problems.push(`reviews.kinds 里 ${entry.kind} 的 document 只能是 ${PLUGIN_REVIEW_DOCUMENT_SHAPES.join("、")}`);
+    if (!(PLUGIN_REVIEW_DOCUMENT_SHAPES as readonly unknown[]).includes(entry.document)) problems.push(`reviews.kinds[${entry.kind}].document must be one of ${PLUGIN_REVIEW_DOCUMENT_SHAPES.join(", ")}`);
     const title = entry.title_text;
-    if (!isRecord(title) || Object.keys(title).length !== 1 || typeof title.key !== "string" || !title.key) problems.push(`reviews.kinds 里 ${entry.kind} 的 title_text 只能写 { key }`);
-    if (typeof entry.writes_workspace !== "boolean") problems.push(`reviews.kinds 里 ${entry.kind} 要写 writes_workspace（true 或 false）`);
+    if (!isRecord(title) || Object.keys(title).length !== 1 || typeof title.key !== "string" || !title.key) problems.push(`reviews.kinds[${entry.kind}].title_text must be { key }`);
+    if (typeof entry.writes_workspace !== "boolean") problems.push(`reviews.kinds[${entry.kind}].writes_workspace must be a boolean`);
     const reconcile = entry.reconcile_action;
     if (reconcile !== undefined && (!isRecord(reconcile) || typeof reconcile.capability_id !== "string" || Object.keys(reconcile).length !== 1)) {
-      problems.push(`reviews.kinds 里 ${entry.kind} 的 reconcile_action 只能写 { capability_id }`);
+      problems.push(`reviews.kinds[${entry.kind}].reconcile_action must be { capability_id }`);
     }
-    if (!permissions.has(PLUGIN_REVIEW_PERMISSION_PREFIX + entry.kind)) problems.push(`reviews.kinds 里 ${entry.kind} 要在 permissions 里声明 ${PLUGIN_REVIEW_PERMISSION_PREFIX}${entry.kind}`);
+    if (!permissions.has(PLUGIN_REVIEW_PERMISSION_PREFIX + entry.kind)) problems.push(`reviews.kinds[${entry.kind}] requires declaring ${PLUGIN_REVIEW_PERMISSION_PREFIX}${entry.kind} in permissions`);
   }
-  for (const kind of asked) if (!declared.has(kind)) problems.push(`permissions 里的 ${PLUGIN_REVIEW_PERMISSION_PREFIX}${kind} 没有在 reviews.kinds 里申报`);
+  for (const kind of asked) if (!declared.has(kind)) problems.push(`Permission ${PLUGIN_REVIEW_PERMISSION_PREFIX}${kind} is not declared in reviews.kinds`);
   return problems;
 }
 
@@ -153,15 +153,15 @@ const LIMIT_FIELDS: ReadonlyMap<string, ReadonlySet<string>> = new Map([["source
 /** The Manifest's `limits`: default budgets by service, each value a positive integer. A service or a field not listed is refused. */
 export function limitsDeclarationProblems(value: unknown): string[] {
   if (value === undefined) return [];
-  if (!isRecord(value)) return ["limits 必须为对象"];
+  if (!isRecord(value)) return ["limits must be an object"];
   const problems: string[] = [];
   for (const [service, declared] of Object.entries(value)) {
     const fields = LIMIT_FIELDS.get(service);
-    if (!fields) { problems.push(`limits 不认这个服务：${service}`); continue; }
-    if (!isRecord(declared)) { problems.push(`limits.${service} 必须为对象`); continue; }
+    if (!fields) { problems.push(`Unknown service in limits: ${service}`); continue; }
+    if (!isRecord(declared)) { problems.push(`limits.${service} must be an object`); continue; }
     for (const [field, amount] of Object.entries(declared)) {
-      if (!fields.has(field)) problems.push(`limits.${service} 不认这个字段：${field}`);
-      else if (!Number.isSafeInteger(amount) || (amount as number) <= 0) problems.push(`limits.${service}.${field} 必须是正整数`);
+      if (!fields.has(field)) problems.push(`Unknown field in limits.${service}: ${field}`);
+      else if (!Number.isSafeInteger(amount) || (amount as number) <= 0) problems.push(`limits.${service}.${field} must be a positive integer`);
     }
   }
   return problems;

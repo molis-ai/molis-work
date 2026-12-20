@@ -84,7 +84,6 @@ const withAction = <I, O>(definition: ActionDefinition<I, O>, extra: Partial<Act
 /** The search source's refresh policy sits on the source action itself: re-list when the person comes back to the page. */
 const searchRefresh = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> =>
   withAction(definition, { search_source: { ...definition.action.search_source!, refresh: { revalidate_on_visible: true } } });
-const readOnly = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => withAction(definition, { effect: "read" });
 /**
  * 「存为文档」 for what the person has in hand (context-program §21.10): a creation entry on `pages.create`, which is already taken back by
  * `pages.discard` while no one has changed the document. The query below computes its whole input from the passage without a model;
@@ -176,8 +175,9 @@ export const pagesActions = {
   generate: withAction(define<{ document: PagesRecord; replayed: boolean }>()("generate", "材料生成文稿", "Generate and save a draft from supplied material snapshots. A retry of the same request uses the original snapshots and preserves manual edits to the output.", "local_write",
     generateInput, object({ document: page, replayed: { type: "boolean" } }), [...read, ...write, "model:invoke"], { cost: "metered" }, "concurrent"), DOCUMENT_GENERATION_PROTOCOL.generate),
   // Only proposes text: nothing in the document changes until the person applies it through `update`.
-  ai: readOnly(define<PagesAiResult>()("ai", "文档写作助手", "Use a text model to propose candidate text. Only a subsequent action or the person's acceptance writes it. Refuse when no model is available.", "local_write",
-    aiInput, object({ text, command: text, style: text, not_shorter: { type: "boolean" }, items: array(text), json_invalid: { const: true }, truncated: { const: true } }, ["text", "command"]), [...read, "model:invoke"], { cost: "metered" }, "concurrent")),
+  // execution.cost ("metered") and model:invoke keep it out of auto-run read queries (Decision 107 #26).
+  ai: define<PagesAiResult>()("ai", "文档写作助手", "Use a text model to propose candidate text. Only a subsequent action or the person's acceptance writes it. Refuse when no model is available.", "query",
+    aiInput, object({ text, command: text, style: text, not_shorter: { type: "boolean" }, items: array(text), json_invalid: { const: true }, truncated: { const: true } }, ["text", "command"]), [...read, "model:invoke"], { cost: "metered" }, "concurrent"),
   promote: withAction(define<PagesPinResult>()("promote", "发布文档成果", "Pin the current document as a fixed artifact version. Return the latest version if unchanged.", "local_write", object({ id, goal_id: goalId }, ["id"]), object({ document: page, artifact: ARTIFACT_REFERENCE_SCHEMA, ordinal: { type: "integer", minimum: 1 }, recovered: { type: "boolean" } }), [...read, ...write, "artifact:write"], undefined, "concurrent"), { delegation: pagesDelegations.promote }),
   extract: define<{ document: PagesRecord; cards: number; created: PagesRecord[] }>()("extract", "提取任务与知识", "Extract task cards and knowledge pages from the document. Save all results in one transaction.", "local_write", object({ id }), object({ document: page, cards: { type: "integer", minimum: 0 }, created: array(page) }), [...read, ...write]),
 };

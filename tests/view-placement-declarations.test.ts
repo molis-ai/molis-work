@@ -7,7 +7,7 @@ import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uu
 // workbench reads the declarations and keeps only the group names and their order.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { UI_VIEW_GROUPS, UI_VIEW_HUES, type UiContributionDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_VIEW_GROUPS, type UiContributionDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   pluginDirectoryFor, findPluginSettingsNavItem, manifestSettingsViews, pluginSettingsNavItemsFrom,
 } from "@molis-ai/molis-work-app-workbench";
@@ -30,9 +30,8 @@ const CREATES = [creating.list, creating.read, creating.receive, creating.create
 const worded = defineWorkflowContentActions({ ...STATION, create: { title: "笔记" } });
 const WORDED = [worded.list, worded.read, worded.receive, worded.create!];
 const started = (start: unknown) => [worded.list, worded.read, worded.receive, { ...worded.create!, action: { ...worded.create!.action, intake: { ...worded.create!.action.intake!, start } } }];
-const START_INVALID = "能力 notes.content.create 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与至少一条示例（不收文字时可以没有），起点要有名称与提示";
-const GROUPS = `（${UI_VIEW_GROUPS.join("、")}）`;
-const HUES = `（${UI_VIEW_HUES.join("、")}）`;
+const START_INVALID = "Action notes.content.create intake declaration is invalid: requires stable id, item_kind, title, verb, describe, and at least one example (optional when text is not accepted), and start must have title and hint";
+const GROUPS = `(${UI_VIEW_GROUPS.join(", ")})`;
 
 /** A Manifest with one view, `main`, in the navigator, laid over by `over`; its actions are a station that can create `notes`. */
 function placed(over: Part = {}, actions: unknown = CREATES): Record<string, unknown> {
@@ -42,43 +41,25 @@ function placed(over: Part = {}, actions: unknown = CREATES): Record<string, unk
   });
 }
 
-test("SH1303-02 public Manifest parsing retains colour names and refuses non-string hues", () => {
-  for (const hue of UI_VIEW_HUES) assert.equal(parsePluginManifest(placed({ hue })).ui?.views?.[0]?.hue, hue);
-  for (const hue of [7, ["indigo"], [["indigo"]], null, true, {}]) {
-    assert.throws(() => parsePluginManifest(placed({ hue })), (error: unknown) => {
-      assert.ok(error instanceof ActionError);
-      assert.equal(error.code, "plugin.declaration_invalid");
-      assert.equal(error.kind, "invalid");
-      assert.equal(declarationIssues(error), `视图 main 的 hue ${String(hue)} 不是设计系统的颜色名${HUES}`);
-      return true;
-    }, "reject " + JSON.stringify(hue));
-  }
-});
-
 const RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown>; expected: string }> = [
   { rule: "a view that declares none of them", manifest: placed(), expected: "" },
   { rule: "a navigator view with a group over a station that makes a blank one with a start", manifest: placed({ group: "make" }, started({ title: "写一条笔记", hint: "先写下来。", icon: "note" })), expected: "" },
   { rule: "an island view with a group", manifest: placed({ slot: "island", group: "personal" }, WORDED), expected: "" },
   // icon
-  { rule: "an icon that is not a name", manifest: placed({ icon: 3 }), expected: "视图 main 的 icon 必须是平台图标名或 { svg_path }" },
-  { rule: "a blank icon", manifest: placed({ icon: " " }), expected: "视图 main 的 icon 必须是平台图标名或 { svg_path }" },
-  // hue (RAC-701): any view may name its plugin's tab-strip colour, and only by a design-system colour name
-  { rule: "a design-system hue on a navigator view", manifest: placed({ hue: "indigo" }), expected: "" },
-  { rule: "a design-system hue on a side view", manifest: placed({ slot: "side", hue: "slate" }), expected: "" },
-  { rule: "a hue the design system does not have", manifest: placed({ hue: "magenta" }), expected: `视图 main 的 hue magenta 不是设计系统的颜色名${HUES}` },
-  { rule: "a colour value in place of a name", manifest: placed({ hue: "#ff0000" }), expected: `视图 main 的 hue #ff0000 不是设计系统的颜色名${HUES}` },
+  { rule: "an icon that is not a name", manifest: placed({ icon: 3 }), expected: "View main icon must be a platform icon name or { svg_path }" },
+  { rule: "a blank icon", manifest: placed({ icon: " " }), expected: "View main icon must be a platform icon name or { svg_path }" },
   // group
-  { rule: "a group the workbench does not have", manifest: placed({ group: "tools" }), expected: `视图 main 的 group tools 不是工作台的分组${GROUPS}` },
-  { rule: "a group that is not a name", manifest: placed({ group: 7 }), expected: `视图 main 的 group 7 不是工作台的分组${GROUPS}` },
-  { rule: "a group on a stage view", manifest: placed({ slot: "stage", group: "make" }), expected: "视图 main 的 group 只用于 navigator 或 island 视图" },
+  { rule: "a group the workbench does not have", manifest: placed({ group: "tools" }), expected: `View main group tools is not a workbench group ${GROUPS}` },
+  { rule: "a group that is not a name", manifest: placed({ group: 7 }), expected: `View main group 7 is not a workbench group ${GROUPS}` },
+  { rule: "a group on a stage view", manifest: placed({ slot: "stage", group: "make" }), expected: "View main group is only allowed on navigator or island views" },
   { rule: "an unknown group on a settings view", manifest: placed({ slot: "settings", group: "tools" }),
-    expected: `视图 main 的 group 只用于 navigator 或 island 视图；视图 main 的 group tools 不是工作台的分组${GROUPS}` },
+    expected: `View main group is only allowed on navigator or island views；View main group tools is not a workbench group ${GROUPS}` },
   // creates and start (contract-design §2.3, §2.4): what a project makes new is the station's `create: { title }`, a blank intake, and where
   // it starts is that intake's `start`. A view that still says either is refused and told where it goes now.
   { rule: "creates on a view", manifest: placed({ creates: { station: "notes", title: "笔记" } }, WORDED),
-    expected: "视图 main 不再声明 creates：能新建的种类写在内容站的 create: { title }（contract-design §2.3、§2.4）" },
+    expected: "View main no longer accepts creates; declare creatable kinds on content station create: { title }" },
   { rule: "start on a view", manifest: placed({ slot: "island", start: { title: "记下来", hint: "以后再整理。" } }, WORDED),
-    expected: "视图 main 不再声明 start：起点写在创建入口的 intake.start（contract-design §2.3、§2.4）" },
+    expected: "View main no longer accepts start; declare start on intake.start" },
   { rule: "a station that makes a blank one in words", manifest: placed({}, WORDED), expected: "" },
   { rule: "start without a hint", manifest: placed({}, started({ title: "写" })), expected: START_INVALID },
   { rule: "start with a blank title", manifest: placed({}, started({ title: " ", hint: "先写下来。" })), expected: START_INVALID },
@@ -96,10 +77,10 @@ for (const { rule, manifest, expected } of RULES) {
 const RAIL_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown>; expected: string }> = [
   { rule: "a navigator view with a backbone place and a default pin", manifest: placed({ rail: "core", pinned_default: true }), expected: "" },
   { rule: "a navigator view that is an extend entry", manifest: placed({ rail: "extend" }), expected: "" },
-  { rule: "rail on an island view", manifest: placed({ slot: "island", rail: "core" }), expected: "视图 main 的 rail 只用于 navigator 视图" },
-  { rule: "pinned_default on a settings view", manifest: placed({ slot: "settings", pinned_default: true }), expected: "视图 main 的 pinned_default 只用于 navigator 视图" },
-  { rule: "a rail place the workbench does not have", manifest: placed({ rail: "top" }), expected: "视图 main 的 rail top 不是 core 或 extend" },
-  { rule: "pinned_default that is not true", manifest: placed({ pinned_default: false }), expected: "视图 main 的 pinned_default 只能是 true" },
+  { rule: "rail on an island view", manifest: placed({ slot: "island", rail: "core" }), expected: "View main rail is only allowed on navigator views" },
+  { rule: "pinned_default on a settings view", manifest: placed({ slot: "settings", pinned_default: true }), expected: "View main pinned_default is only allowed on navigator views" },
+  { rule: "a rail place the workbench does not have", manifest: placed({ rail: "top" }), expected: "View main rail top must be one of core or extend" },
+  { rule: "pinned_default that is not true", manifest: placed({ pinned_default: false }), expected: "View main pinned_default must be true" },
 ];
 
 for (const { rule, manifest, expected } of RAIL_RULES) {
@@ -115,20 +96,20 @@ const readAction = (over: Part = {}, id = "notes.snapshot") => ({ capability_id:
   input_schema: { type: "object" }, output_schema: { type: "object" }, ...over } });
 const settingsView = (over: Part = {}, actions: unknown[] = [readAction()]) =>
   placed({ slot: "settings", settings_data: { action: "notes.snapshot" }, ...over }, [...CREATES, ...actions]);
-const NO_ACTION = "视图 main 的 settings_data 指向 notes.snapshot，本 Manifest 没有这个只读、面向用户（audience user）的查询动作";
+const NO_ACTION = "View main settings_data references notes.snapshot, which is not a read-only user query in this Manifest";
 
 const DATA_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown>; expected: string }> = [
   { rule: "a settings view that names a read action of its own for the person", manifest: settingsView(), expected: "" },
   { rule: "a settings view that names none", manifest: placed({ slot: "settings" }), expected: "" },
-  { rule: "settings_data on a navigator view", manifest: placed({ settings_data: { action: "notes.snapshot" } }, [...CREATES, readAction()]), expected: "视图 main 的 settings_data 只用于 settings 视图" },
-  { rule: "settings_data without an action", manifest: settingsView({ settings_data: {} }), expected: "视图 main 的 settings_data 必须写明 action" },
-  { rule: "settings_data that is not an object", manifest: settingsView({ settings_data: "notes.snapshot" }), expected: "视图 main 的 settings_data 必须写明 action" },
+  { rule: "settings_data on a navigator view", manifest: placed({ settings_data: { action: "notes.snapshot" } }, [...CREATES, readAction()]), expected: "View main settings_data is only allowed on settings views" },
+  { rule: "settings_data without an action", manifest: settingsView({ settings_data: {} }), expected: "View main settings_data must declare action" },
+  { rule: "settings_data that is not an object", manifest: settingsView({ settings_data: "notes.snapshot" }), expected: "View main settings_data must declare action" },
   { rule: "an action the Manifest does not have", manifest: settingsView({ settings_data: { action: "notes.other" } }),
-    expected: "视图 main 的 settings_data 指向 notes.other，本 Manifest 没有这个只读、面向用户（audience user）的查询动作" },
-  { rule: "a command", manifest: settingsView({}, [{ ...readAction(), operation: "command", action: { ...readAction().action, kind: "operation" } }]), expected: NO_ACTION },
+    expected: "View main settings_data references notes.other, which is not a read-only user query in this Manifest" },
+  { rule: "a command", manifest: settingsView({}, [{ ...readAction({ effect: "local_write" }), operation: "command", action: { ...readAction({ effect: "local_write" }).action, kind: "operation" } }]), expected: NO_ACTION },
   { rule: "a query that writes", manifest: settingsView({}, [readAction({ effect: "local_write" })]), expected: NO_ACTION },
   { rule: "an action that is not for the person", manifest: settingsView({}, [readAction({ audiences: ["workflow", "agent"] })]), expected: NO_ACTION },
-  { rule: "an action declared twice", manifest: settingsView({}, [readAction(), readAction({}, "notes.snapshot")]), expected: `能力重复：notes.snapshot；${NO_ACTION}` },
+  { rule: "an action declared twice", manifest: settingsView({}, [readAction(), readAction({}, "notes.snapshot")]), expected: `Duplicate action: notes.snapshot；${NO_ACTION}` },
 ];
 
 for (const { rule, manifest, expected } of DATA_RULES) {
@@ -157,14 +138,14 @@ test("FIX-4 a settings view can request runtimes with or without a data action",
 
 for (const slot of ["navigator", "stage", "side", "island"]) {
   test(`FIX-4 the SDK refuses a runtime-list request on ${slot}`, () => {
-    assert.equal(manifestProblems(placed({ slot, settings_mcp_connections: true })), "视图 main 的 settings_mcp_connections 只用于 settings 视图");
-    assert.equal(manifestProblems(placed({ slot, settings_runtimes: true })), "视图 main 的 settings_runtimes 只用于 settings 视图");
+    assert.equal(manifestProblems(placed({ slot, settings_mcp_connections: true })), "View main settings_mcp_connections is only allowed on settings views");
+    assert.equal(manifestProblems(placed({ slot, settings_runtimes: true })), "View main settings_runtimes is only allowed on settings views");
   });
 }
 
 for (const value of [false, null, "true", 1, {}, []]) {
   test(`FIX-4 the SDK refuses settings_runtimes=${JSON.stringify(value)}`, () => {
-    assert.equal(manifestProblems(settingsView({ settings_runtimes: value })), "视图 main 的 settings_runtimes 只能是 true");
+    assert.equal(manifestProblems(settingsView({ settings_runtimes: value })), "View main settings_runtimes must be true");
   });
 }
 
@@ -181,22 +162,22 @@ const ADDRESS_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unkn
   { rule: "a settings view declaring only fragments", manifest: ADDRESS({ hash: ["#section"] }), expected: "" },
   { rule: "a settings view declaring none", manifest: placed({ slot: "settings" }), expected: "" },
   { rule: "a settings view declaring an empty list", manifest: ADDRESS({ query: [] }), expected: "" },
-  { rule: "settings_address on a navigator view", manifest: placed({ settings_address: { query: ["tab"] } }), expected: "视图 main 的 settings_address 只用于 settings 视图" },
-  { rule: "settings_address that is not an object", manifest: ADDRESS_VALUE("tab"), expected: "视图 main 的 settings_address 必须是对象" },
-  { rule: "settings_address with an unknown key", manifest: ADDRESS({ tab: ["x"] }), expected: "视图 main 的 settings_address 只能写 query 与 hash" },
-  { rule: "query that is not an array", manifest: ADDRESS({ query: "tab" }), expected: "视图 main 的 settings_address.query 必须是参数名数组" },
-  { rule: "query with a non-string name", manifest: ADDRESS({ query: ["tab", 7] }), expected: "视图 main 的 settings_address.query 必须是参数名数组" },
-  { rule: "query with a name outside the pattern", manifest: ADDRESS({ query: ["tab!"] }), expected: "视图 main 的 settings_address.query 的参数名 tab! 不合法（[A-Za-z0-9_-]{1,32}）" },
-  { rule: "query with a name too long", manifest: ADDRESS({ query: ["x".repeat(33)] }), expected: `视图 main 的 settings_address.query 的参数名 ${"x".repeat(33)} 不合法（[A-Za-z0-9_-]{1,32}）` },
-  { rule: "query with more than 8 names", manifest: ADDRESS({ query: ["a", "b", "c", "d", "e", "f", "g", "h", "i"] }), expected: "视图 main 的 settings_address.query 最多 8 个参数名" },
-  { rule: "query repeating a name", manifest: ADDRESS({ query: ["tab", "tab"] }), expected: "视图 main 的 settings_address.query 重复声明了 tab" },
-  { rule: "query naming project", manifest: ADDRESS({ query: ["project"] }), expected: "视图 main 的 settings_address.query 不能声明 project（外壳的默认或入口参数）" },
-  { rule: "query naming settings", manifest: ADDRESS({ query: ["settings"] }), expected: "视图 main 的 settings_address.query 不能声明 settings（外壳的默认或入口参数）" },
-  { rule: "hash that is not an array", manifest: ADDRESS({ hash: "#section" }), expected: "视图 main 的 settings_address.hash 必须是片段数组" },
-  { rule: "hash with a fragment not starting with #", manifest: ADDRESS({ hash: ["section"] }), expected: "视图 main 的 settings_address.hash 的片段 section 不合法（以 # 起头，[A-Za-z0-9][A-Za-z0-9._~-]{0,31}）" },
-  { rule: "hash with a fragment that is only #", manifest: ADDRESS({ hash: ["#"] }), expected: "视图 main 的 settings_address.hash 的片段 # 不合法（以 # 起头，[A-Za-z0-9][A-Za-z0-9._~-]{0,31}）" },
-  { rule: "hash with more than 8 fragments", manifest: ADDRESS({ hash: ["#a", "#b", "#c", "#d", "#e", "#f", "#g", "#h", "#i"] }), expected: "视图 main 的 settings_address.hash 最多 8 个片段" },
-  { rule: "hash repeating a fragment", manifest: ADDRESS({ hash: ["#section", "#section"] }), expected: "视图 main 的 settings_address.hash 重复声明了 #section" },
+  { rule: "settings_address on a navigator view", manifest: placed({ settings_address: { query: ["tab"] } }), expected: "View main settings_address is only allowed on settings views" },
+  { rule: "settings_address that is not an object", manifest: ADDRESS_VALUE("tab"), expected: "View main settings_address must be an object" },
+  { rule: "settings_address with an unknown key", manifest: ADDRESS({ tab: ["x"] }), expected: "View main settings_address may only declare query and hash" },
+  { rule: "query that is not an array", manifest: ADDRESS({ query: "tab" }), expected: "View main settings_address.query must be an array of parameter names" },
+  { rule: "query with a non-string name", manifest: ADDRESS({ query: ["tab", 7] }), expected: "View main settings_address.query must be an array of parameter names" },
+  { rule: "query with a name outside the pattern", manifest: ADDRESS({ query: ["tab!"] }), expected: "View main settings_address.query parameter tab! is invalid ([A-Za-z0-9_-]{1,32})" },
+  { rule: "query with a name too long", manifest: ADDRESS({ query: ["x".repeat(33)] }), expected: `View main settings_address.query parameter ${"x".repeat(33)} is invalid ([A-Za-z0-9_-]{1,32})` },
+  { rule: "query with more than 8 names", manifest: ADDRESS({ query: ["a", "b", "c", "d", "e", "f", "g", "h", "i"] }), expected: "View main settings_address.query allows at most 8 parameter names" },
+  { rule: "query repeating a name", manifest: ADDRESS({ query: ["tab", "tab"] }), expected: "View main settings_address.query declares tab more than once" },
+  { rule: "query naming project", manifest: ADDRESS({ query: ["project"] }), expected: "View main settings_address.query cannot declare reserved shell parameter project" },
+  { rule: "query naming settings", manifest: ADDRESS({ query: ["settings"] }), expected: "View main settings_address.query cannot declare reserved shell parameter settings" },
+  { rule: "hash that is not an array", manifest: ADDRESS({ hash: "#section" }), expected: "View main settings_address.hash must be an array of fragments" },
+  { rule: "hash with a fragment not starting with #", manifest: ADDRESS({ hash: ["section"] }), expected: "View main settings_address.hash fragment section is invalid (must match #[A-Za-z0-9][A-Za-z0-9._~-]{0,31})" },
+  { rule: "hash with a fragment that is only #", manifest: ADDRESS({ hash: ["#"] }), expected: "View main settings_address.hash fragment # is invalid (must match #[A-Za-z0-9][A-Za-z0-9._~-]{0,31})" },
+  { rule: "hash with more than 8 fragments", manifest: ADDRESS({ hash: ["#a", "#b", "#c", "#d", "#e", "#f", "#g", "#h", "#i"] }), expected: "View main settings_address.hash allows at most 8 fragments" },
+  { rule: "hash repeating a fragment", manifest: ADDRESS({ hash: ["#section", "#section"] }), expected: "View main settings_address.hash declares #section more than once" },
 ];
 
 test("RAC-2745 public Manifest parsing refuses the settings embed control parameter", () => {
@@ -204,7 +185,7 @@ test("RAC-2745 public Manifest parsing refuses the settings embed control parame
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "plugin.declaration_invalid");
     assert.equal(error.kind, "invalid");
-    assert.equal(declarationIssues(error), "视图 main 的 settings_address.query 不能声明 embed（外壳的默认或入口参数）");
+    assert.equal(declarationIssues(error), "View main settings_address.query cannot declare reserved shell parameter embed");
     return true;
   });
 });

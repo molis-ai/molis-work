@@ -141,7 +141,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
         const ready: SkillAvailability = body ? { available: true } : { available: false, reason: "resource_invalid" };
         result.push({ declaration, display: skillDisplayWords(declaration, reader, locale), body: body?.body ?? "",
           availability: ready.available && declaration.connector_categories?.length ? categoryAvailability(declaration.connector_categories, accounts) ?? ready : ready,
-          default_state: pack.default_state, ...categoryFacts(declaration.connector_categories),
+          default_state: pack.skill_default_states?.[declaration.skill_id] ?? pack.default_state, ...categoryFacts(declaration.connector_categories),
           ref: { source: { kind: "plugin", plugin_id: manifest.plugin_uuid },
             skill_id: declaration.skill_id, install_id: systemPackInstallId(manifest.plugin_uuid) },
           pack: { plugin_id: manifest.plugin_uuid, title, publisher_label: "Molis Work", scope: "home" },

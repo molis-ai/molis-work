@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {compareCodeUnits} from '@molis-ai/molis-work-contracts/platform/json';
 import {SYNC_BLOB_MAX_BYTES} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import {artifactErrors} from './errors.js';
 import type {SyncBlobReference,SyncBlobSource,SyncContentCodec} from '@molis-ai/molis-work-contracts/platform/sync-transport';
@@ -119,7 +120,7 @@ export function createArtifactSyncContent(spaceId:string, store?:{authorize():vo
         return {...version,payload:{body:libraryBody.reference,file:original?{digest:original.digest,size:original.size}:null,
           ...media_type===LIBRARY_BODY_MEDIA_TYPE?{}:{media_type}}};
       });
-      return {value:{...value,artifact:{...artifact,...ARTIFACT_ATTACHED_ENCODING,versions:projected}},blobs:[...blobs.values()].sort((a,b)=>a.digest.localeCompare(b.digest))};
+      return {value:{...value,artifact:{...artifact,...ARTIFACT_ATTACHED_ENCODING,versions:projected}},blobs:[...blobs.values()].sort((a,b)=>compareCodeUnits(a.digest,b.digest))};
   }
   return {
     // Synchronous projection cannot silently send a descriptor without its file, nor a library-kept row without its body.

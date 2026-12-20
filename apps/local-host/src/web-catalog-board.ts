@@ -72,7 +72,7 @@ export async function handleComponentBoardHttp(request: IncomingMessage, respons
               }
             : null;
   if (!page) return false;
-  response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": pageCsp });
+  response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": pageCsp, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
   response.end(page());
   return true;
 }

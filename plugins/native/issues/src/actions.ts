@@ -33,9 +33,8 @@ const issueResult = { id: "id", revision: "version" };
 const subjectReader = defineSubjectContextAction("issues.subject.read", "issue", "issue", ["issues:read"]);
 const subject: typeof subjectReader = { ...subjectReader, action: { ...subjectReader.action, audiences: ["user"], execution: { cost: "none" } } };
 const nameDraft = action<IssueNamed>()("name_draft", "整理并保存录入的问题", "Use the configured text model to name and classify a draft. Save once when both are available. Otherwise return a follow-up question or a title for the person to classify.", "local_write", object({ draft_id: id }), { anyOf: [object({ status: { const: "saved" }, issue: createdIssue }), question, object({ status: { const: "needs_type" }, title })] }, ["user"], { ...naming("issues:write"), result_subject: { id: "issue.id", revision: "issue.version" } });
-// Writes nothing, but a metered model call is not a query that may be replayed or run where no cost is allowed: a command whose effect is read, as pages.ai is.
-const asCommand = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, operation: "command", action: { ...definition.action, kind: "operation" } });
-const suggestName = asCommand(action<IssueNaming>()("suggest_name", "重新整理标题和类型", "Use the configured text model to suggest a title and type for an edit. Return a question if necessary or a null type for the person to choose. This does not save the issue.", "read", namingInput, { anyOf: [object({ status: { const: "named" }, title, type: { anyOf: [type, { type: "null" }] } }), question] }, ["user"], { ...naming("issues:read") }));
+// Writes nothing; execution cost ("metered") and model:invoke keep it out of auto-run read queries without mislabeling it a command (Decision 107 #26).
+const suggestName = action<IssueNaming>()("suggest_name", "重新整理标题和类型", "Use the configured text model to suggest a title and type for an edit. Return a question if necessary or a null type for the person to choose. This does not save the issue.", "read", namingInput, { anyOf: [object({ status: { const: "named" }, title, type: { anyOf: [type, { type: "null" }] } }), question] }, ["user"], { ...naming("issues:read") });
 
 export const issuesActions = {
   prepare, cancel, nameDraft, suggestName, subject,

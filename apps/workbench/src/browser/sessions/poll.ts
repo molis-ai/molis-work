@@ -26,8 +26,9 @@ export function createDiscoveryPoller(options: DiscoveryPollerOptions): Discover
   let timer = 0;
   let step = 0;
   let running = false;
+  let stopped = false;
   const clear = () => { if (timer) { clearTimeout(timer); timer = 0; } };
-  const canPoll = () => document.visibilityState === "visible" && options.isActive();
+  const canPoll = () => !stopped && document.visibilityState === "visible" && options.isActive();
   const schedule = () => {
     clear();
     if (!canPoll()) return;
@@ -42,9 +43,18 @@ export function createDiscoveryPoller(options: DiscoveryPollerOptions): Discover
       if (again && canPoll()) schedule();
     }, DELAYS_MS[step]!);
   };
-  document.addEventListener("visibilitychange", () => { if (canPoll()) schedule(); else clear(); });
+  const onVisibility = () => { if (canPoll()) schedule(); else clear(); };
+  document.addEventListener("visibilitychange", onVisibility);
   return {
-    kick(resetStep = false) { if (resetStep) step = 0; if (canPoll()) schedule(); else clear(); },
-    stop: clear,
+    kick(resetStep = false) {
+      if (stopped) return;
+      if (resetStep) step = 0;
+      if (canPoll()) schedule(); else clear();
+    },
+    stop() {
+      stopped = true;
+      clear();
+      document.removeEventListener("visibilitychange", onVisibility);
+    },
   };
 }

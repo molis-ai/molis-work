@@ -1,3 +1,4 @@
+import { INTERACTION_CREDENTIAL_TTL_MS } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { UiProjectReviewResponse, UiProjectReviewPort } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
@@ -6,8 +7,6 @@ import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 type ReviewRequestUp = Extract<FrameUp, { type: "project-review-request" }>;
 type ReviewDecideUp = Extract<FrameUp, { type: "project-review-decide" }>;
 type ReviewMessage = ReviewRequestUp | ReviewDecideUp;
-
-const CHAINED_DECIDE_TTL_MS = 10_000;
 
 async function readResponse(response: Response): Promise<UiProjectReviewResponse> {
   const text = await response.text();
@@ -23,9 +22,15 @@ function isOwnAction(action: unknown, pluginId: string): action is { capability_
     && record.provider_id === pluginId;
 }
 
+const REVIEW_FORBIDDEN_KEY = "workbench.plugin-frame.project-review-forbidden";
+const REVIEW_INVALID_KEY = "workbench.plugin-frame.project-review-invalid";
+const REVIEW_FAILED_KEY = "workbench.plugin-frame.project-review-failed";
+
 /**
  * Trusted Host mediation for a plugin's own project-approval decisions (`C-08`):
- * - Only runs while the frame is live, visible, actively focused (`document.activeElement === frame`), and backed by a fresh user activation.
+ * - Only runs while the frame is live, visible, actively focused (`document.activeElement === frame`), and backed by a fresh single-use frame gesture credential.
+ * - A successful `project-review-request` binds a one-shot, short-lived, focus-bound follow-up authorization to its issued `reference_token` so a single human click
+ *   can complete `request()` + `decide()` without reopening parent `userActivation` fallback; explicit invalid credentials and replays always fail closed (`403`).
  * - Restricts `action.provider_id` strictly to `pluginId` (never another plugin or platform provider).
  * - Holds the server-issued `reference` opaquely on the parent side; the child receives only a single-use opaque `reference_token`.
  * - Chains at most one immediate `decide()` onto the `request()` gesture for the same `reference_token` while focused (S4-2-P1-02).
@@ -41,24 +46,27 @@ export function pageProjectReview(
   route: (path: string) => string,
   visible: () => boolean,
   consumeGesture: FrameGestureCheck = fallbackGestureCheck,
+  now: () => number = () => Date.now(),
 ) {
-  const references = new Map<string, { reference: unknown; chainedExpiresAt: number }>();
-  const revokeChained = () => {
-    for (const entry of references.values()) entry.chainedExpiresAt = 0;
+  const references = new Map<string, { reference: unknown; canDecideWithoutGesture: boolean; decideExpiresAt: number }>();
+  const revokeDecideGrants = () => {
+    for (const entry of references.values()) entry.canDecideWithoutGesture = false;
   };
-  scope.whenVisible(() => () => revokeChained());
-  if (typeof window !== "undefined") scope.listen(window, "blur", revokeChained);
+  const revokeDecideIfUnfocused = () => {
+    if (document.activeElement !== frame || !scope.visible) revokeDecideGrants();
+  };
+  if (typeof window !== "undefined") scope.listen(window, "blur", revokeDecideGrants);
   if (typeof document !== "undefined") {
-    scope.listen(document, "focusin", () => {
-      if (document.activeElement !== frame) revokeChained();
-    });
+    scope.listen(document, "focusin", revokeDecideIfUnfocused);
+    scope.listen(document, "pointerdown", revokeDecideIfUnfocused);
   }
+  scope.whenVisible(() => () => revokeDecideGrants());
   scope.own(() => references.clear());
   const reply = (id: number, result: UiProjectReviewResponse) => {
     if (scope.alive) port.postMessage({ type: "project-review-result", id, result } satisfies FrameDown);
   };
-  const fail = (id: number, message: string, status = 0) => {
-    if (scope.alive) port.postMessage({ type: "project-review-result", id, error: message, status } satisfies FrameDown);
+  const fail = (id: number, message: string, status = 0, textKey?: string) => {
+    if (scope.alive) port.postMessage({ type: "project-review-result", id, error: message, ...(textKey ? { text_key: textKey } : {}), status } satisfies FrameDown);
   };
   const isStillFocused = () =>
     scope.alive && root.isConnected && !frame.hidden && visible() && document.activeElement === frame;
@@ -67,31 +75,31 @@ export function pageProjectReview(
     const id = message.id;
     if (!Number.isSafeInteger(id) || id <= 0) return;
     if (!isStillFocused()) {
-      revokeChained();
-      fail(id, uiText.text("common.error.forbidden"), 403);
+      revokeDecideGrants();
+      fail(id, uiText.text(REVIEW_FORBIDDEN_KEY), 403, REVIEW_FORBIDDEN_KEY);
       return;
     }
-    const held = message.type === "project-review-decide" && typeof message.reference_token === "string"
+    const heldForDecide = message.type === "project-review-decide" && typeof message.reference_token === "string"
       ? references.get(message.reference_token)
       : undefined;
     if (message.type === "project-review-request") {
       if (!consumeGesture(message.credential, { requireFocus: true })) {
-        fail(id, uiText.text("common.error.forbidden"), 403);
+        fail(id, uiText.text(REVIEW_FORBIDDEN_KEY), 403, REVIEW_FORBIDDEN_KEY);
         return;
       }
     } else if (message.credential !== undefined) {
-      if (held) held.chainedExpiresAt = 0;
+      if (heldForDecide) heldForDecide.canDecideWithoutGesture = false;
       if (!consumeGesture(message.credential, { requireFocus: true })) {
-        fail(id, uiText.text("common.error.forbidden"), 403);
+        fail(id, uiText.text(REVIEW_FORBIDDEN_KEY), 403, REVIEW_FORBIDDEN_KEY);
         return;
       }
-    } else if (!held || held.chainedExpiresAt <= Date.now()) {
-      if (held) held.chainedExpiresAt = 0;
-      fail(id, uiText.text("common.error.forbidden"), 403);
-      return;
     } else {
-      // Single-use continuation of the gesture that authorized `project-review-request`.
-      held.chainedExpiresAt = 0;
+      const authorized = Boolean(heldForDecide?.canDecideWithoutGesture && now() <= heldForDecide.decideExpiresAt);
+      if (heldForDecide) heldForDecide.canDecideWithoutGesture = false;
+      if (!authorized) {
+        fail(id, uiText.text(REVIEW_FORBIDDEN_KEY), 403, REVIEW_FORBIDDEN_KEY);
+        return;
+      }
     }
     try {
       await molisWorkRequest(route("/api/host/plugin-page-check"), {
@@ -99,14 +107,14 @@ export function pageProjectReview(
       });
       scope.assertCurrent();
       if (!isStillFocused()) {
-        revokeChained();
-        fail(id, uiText.text("common.error.forbidden"), 403);
+        revokeDecideGrants();
+        fail(id, uiText.text(REVIEW_FORBIDDEN_KEY), 403, REVIEW_FORBIDDEN_KEY);
         return;
       }
       if (message.type === "project-review-request") {
         if (!isOwnAction(message.action, pluginId) || typeof message.request_id !== "string" || !message.request_id || message.request_id.length > 256
           || !message.draft || typeof message.draft !== "object" || Array.isArray(message.draft)) {
-          fail(id, uiText.text("common.error.invalid"), 400);
+          fail(id, uiText.text(REVIEW_INVALID_KEY), 400, REVIEW_INVALID_KEY);
           return;
         }
         const response = await molisWorkRequest<Response>(route("/api/project-approvals/request"), {
@@ -121,7 +129,8 @@ export function pageProjectReview(
           const token = crypto.randomUUID();
           references.set(token, {
             reference: (parsed.body as { reference: unknown }).reference,
-            chainedExpiresAt: isStillFocused() ? Date.now() + CHAINED_DECIDE_TTL_MS : 0,
+            canDecideWithoutGesture: isStillFocused(),
+            decideExpiresAt: now() + INTERACTION_CREDENTIAL_TTL_MS,
           });
           if (references.size > 64) {
             const oldest = references.keys().next().value;
@@ -135,9 +144,10 @@ export function pageProjectReview(
         reply(id, parsed);
         return;
       }
+      const held = heldForDecide ?? (typeof message.reference_token === "string" ? references.get(message.reference_token) : undefined);
       if (!held || typeof message.choice_id !== "string" || !message.choice_id || message.choice_id.length > 100
         || typeof message.request_key !== "string" || !message.request_key || message.request_key.length > 256) {
-        fail(id, uiText.text("common.error.invalid"), 400);
+        fail(id, uiText.text(REVIEW_INVALID_KEY), 400, REVIEW_INVALID_KEY);
         return;
       }
       const response = await molisWorkRequest<Response>(route("/api/project-approvals/decide"), {
@@ -153,7 +163,9 @@ export function pageProjectReview(
     } catch (error) {
       if (!scope.alive) return;
       const err = error as { message?: string; status?: number };
-      fail(id, err?.message || uiText.text("common.error.invalid"), typeof err?.status === "number" ? err.status : 0);
+      const status = typeof err?.status === "number" ? err.status : 0;
+      if (err?.message) fail(id, err.message, status);
+      else fail(id, uiText.text(REVIEW_FAILED_KEY), status, REVIEW_FAILED_KEY);
     }
   };
 }
@@ -176,8 +188,9 @@ export function childProjectReview(port: MessagePort, scope: FrameScope, takeCre
     entry.cleanup();
     if (event.data.result) entry.resolve(event.data.result);
     else {
-      const error = new Error(event.data.error || "Project review request failed") as Error & { status?: number };
+      const error = new Error(event.data.error || "Project review request failed") as Error & { status?: number; text_key?: string };
       error.status = event.data.status ?? 0;
+      if (event.data.text_key) error.text_key = event.data.text_key;
       entry.reject(error);
     }
   });

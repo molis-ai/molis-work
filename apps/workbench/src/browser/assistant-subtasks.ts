@@ -189,5 +189,7 @@ export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactor
     page.handle.show(target, input.focus);
   };
   document.addEventListener("molis:assistant-subtask-open", open);
-  window.addEventListener("pagehide", () => document.removeEventListener("molis:assistant-subtask-open", open), { once: true });
+  window.addEventListener("pagehide", event => {
+    if (!event.persisted) document.removeEventListener("molis:assistant-subtask-open", open);
+  });
 }

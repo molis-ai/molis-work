@@ -59,5 +59,19 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
     else if (message.type === "context-flash") landing?.dispatchEvent(new CustomEvent("molis:surface-landing-flash"));
     else if (message.type === "context-effect") window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: message.value }));
     else if (message.type === "context-placement") window.dispatchEvent(new CustomEvent("molis:placement-changed", { detail: message.value }));
+    else if (message.type === "context-placement-flush") {
+      const settle: unknown[] = [];
+      window.dispatchEvent(new CustomEvent("molis:placement-flush", { detail: { mode: message.mode, object: message.object, settle } }));
+      if (!settle.length) {
+        send({ type: "context-placement-flushed", id: message.id });
+        return;
+      }
+      void Promise.all(settle).then(
+        () => { if (scope.alive) send({ type: "context-placement-flushed", id: message.id }); },
+        (error: unknown) => {
+          if (scope.alive) send({ type: "context-placement-flushed", id: message.id, error: error instanceof Error ? error.message : String(error) });
+        },
+      );
+    }
   });
 }

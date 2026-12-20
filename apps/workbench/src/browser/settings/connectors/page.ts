@@ -124,11 +124,11 @@ export function createConnectionPage(
     molisWorkRequest.show(text, error, globalThis.t.text("workbench.connectors-settings.that-didn-t-finish-please-retry"));
     say(text.textContent, true);
   };
-  const api = <T>(path: string, body: unknown, method: UiRequestInit["method"] = "POST", timeout = 45000) =>
+  const api = <T>(path: string, body: unknown, method: UiRequestInit["method"] = "POST", signal?: AbortSignal) =>
     molisWorkRequest<T>("/api/settings/connectors/" + path, {
       method,
       body,
-      signal: AbortSignal.timeout(timeout),
+      ...(signal ? { signal } : {}),
       fallback: globalThis.t.text("workbench.connectors-settings.can-t-reach-service-right-now-please-retry"),
     });
   const template = (name: string) =>
@@ -282,7 +282,6 @@ export function createConnectionPage(
       html = await molisWorkRequest<string>(pageUrl(id), {
         as: "text",
         headers: { Accept: "text/html" },
-        signal: AbortSignal.timeout(45000),
         fallback: globalThis.t.text("workbench.connectors-settings.connection-was-updated-but-page-couldn-t-refresh"),
       });
       if (!box.isConnected) return;

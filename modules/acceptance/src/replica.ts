@@ -96,7 +96,7 @@ function validateRow(table: Table, row: Row): void {
     || !positiveInt(row.requirement_version) || !positiveInt(row.stands_round) || !nonEmptyText(row.version)
     || typeof row.decision !== "string" || !DECISIONS.has(row.decision)
     || !(row.note === null || typeof row.note === "string")
-    || !nonEmptyText(row.origin) || !nonEmptyText(row.origin_ref) || !nonEmptyText(row.actor_id) || !nonEmptyText(row.decided_at)) throw invalid();
+    || row.origin !== "trusted_decision" || !nonEmptyText(row.origin_ref) || !nonEmptyText(row.actor_id) || !nonEmptyText(row.decided_at)) throw invalid();
 }
 
 interface StoredAcceptanceExtras {

@@ -123,7 +123,7 @@ test("BCC-07 dependency projection preserves binding order, recurses per branch 
     required_scene: { scene_id: scene.scene_id, version: scene.version } } };
   const judgment = (name: string): ActionDefinition => {
     const definition = action(`projection.${name}`);
-    return { ...definition, operation: "command", action: { ...definition.action, kind: "judgment" } };
+    return { ...definition, operation: "command", action: { ...definition.action, kind: "judgment", effect: "local_write" } };
   };
   const first = judgment("first"), second = judgment("second"), disabled = judgment("disabled");
   const denied = new Set<string>();

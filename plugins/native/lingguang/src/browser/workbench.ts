@@ -47,9 +47,7 @@ export function mountLingguangWorkbench(root: HTMLElement): void {
         <details class="plugin-stage-more" name="lingguang-bar-menu" data-lingguang-keep-group data-lingguang-one>
           <summary class="mw-btn mw-btn--secondary"><span>${uiText("lingguang.convert.menu")}</span>${icon("chevron-down")}</summary>
           <div class="plugin-stage-more-actions">
-            <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-to-doc title="${uiText("lingguang.convert.doc-hint")}">${uiText("lingguang.convert.doc")}</button>
-            <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-to-jelly title="${uiText("lingguang.convert.jelly-hint")}">${uiText("lingguang.convert.jelly")}</button>
-            <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-to-goal title="${uiText("lingguang.convert.goal-hint")}">${uiText("lingguang.convert.goal")}</button>
+            <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-convert title="${uiText("lingguang.convert.hint")}">${uiText("lingguang.convert.action")}</button>
             <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-todo data-context-intake="todo">${uiText("lingguang.convert.todo")}</button>
           </div>
         </details>

@@ -212,7 +212,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 @media(pointer:coarse){
   :is(.mw-disc-dock,.mw-disc-stream-host,.mw-disc-side) :is(.mw-btn,.mw-disc-topic-item,.mw-disc-dock-input){min-height:44px;min-width:44px}
 }
-.mw-disc-object-dialog{width:min(420px,calc(100vw - 32px));padding:12px;border:1px solid var(--line);border-radius:var(--r-card,12px);background:var(--paper);color:var(--ink)}
+.mw-disc-object-dialog{width:min(420px,calc(100vw - 32px));padding:12px;border:0;border-radius:var(--r-card,12px);background:var(--paper);color:var(--ink);box-shadow:var(--lift-3)}
 .mw-disc-object-dialog-head{display:flex;gap:8px;align-items:center;margin-bottom:8px}
 .mw-disc-object-dialog-head>input{flex:1 1 auto;min-width:0}
 .mw-disc-object-choices{display:flex;flex-direction:column;gap:4px;max-height:260px;overflow:auto}

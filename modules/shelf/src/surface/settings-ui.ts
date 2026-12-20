@@ -88,6 +88,7 @@ export function renderShelfSettings(model: ShelfSettingsUiModel): string {
       </div>
       <p>${uiText("shelf.settings-ui.these-settings-only-change-how-shelf-works-device")}</p>
     </header>
+    <p class="shelf-settings-line" data-shelf-settings-error role="alert" hidden></p>
     <div class="shelf-settings-body">
       ${(Object.keys(SECTIONS) as (keyof typeof SECTIONS)[]).map((id) => renderSettingsSection({
         // POLISH-29/30: the same layout as every settings page: the title outside, one card under it, no paragraph between them.
@@ -254,7 +255,7 @@ function hotkeyRow(
   return `<section class="shelf-hotkey-row" data-shelf-hotkey-slot="${slot}">
         <div class="setting-copy">
           <strong>${uiText(title)}</strong>
-          <span data-shelf-hotkey-caption data-caption="${p.escape(uiText(caption))}">${uiText(caption)}</span>
+          <span data-shelf-hotkey-caption data-caption="${uiText(caption)}">${uiText(caption)}</span>
         </div>
         <div class="shelf-hotkey-keys">
           <button type="button" class="shelf-paper shelf-hotkey-record" data-shelf-hotkey-record data-key-code="${chord.key_code}" data-carbon-modifiers="${chord.carbon_modifiers}" aria-pressed="false">${p.escape(label)}</button>

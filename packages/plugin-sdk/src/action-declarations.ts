@@ -30,21 +30,21 @@ export function inspectActionDeclarations(definitions: unknown, scenes: unknown)
 
 function definitionListProblems(definitions: unknown): string[] {
   if (definitions === undefined) return [];
-  if (!Array.isArray(definitions)) return ["actions 必须是数组"];
+  if (!Array.isArray(definitions)) return ["actions must be an array"];
   const seen = new Set<string>();
   return [...definitions.flatMap(raw => definitionProblems(raw, seen)), ...placementRelationListProblems(definitions)];
 }
 
 function definitionProblems(raw: unknown, seen: Set<string>): string[] {
-  if (!isRecord(raw) || !isId(raw.capability_id)) return ["能力需要有效身份"];
+  if (!isRecord(raw) || !isId(raw.capability_id)) return ["Action requires a valid capability_id"];
   const key = `${raw.capability_id}`;
-  const problems = seen.has(key) ? [`能力重复：${key}`] : [];
+  const problems = seen.has(key) ? [`Duplicate action: ${key}`] : [];
   seen.add(key);
   const action = raw.action;
   if (isRecord(action) && !EFFECT_CLASSES.some(effect => effect === action.effect)) {
-    return [...problems, `能力 ${key} 要写明 effect：${EFFECT_CLASSES.join(" | ")} 之一（读、改本机数据、起进程、发出 Home、删了找不回）`];
+    return [...problems, `Action ${key} must declare effect as one of: ${EFFECT_CLASSES.join(" | ")}`];
   }
-  if (!isCompleteBody(action)) return [...problems, `能力 ${key} 的输入输出、权限或展示定义不完整`];
+  if (!isCompleteBody(action)) return [...problems, `Action ${key} has incomplete input, output, permission, or display metadata`];
   return [
     ...problems,
     ...referenceProblems(key, action),
@@ -73,18 +73,18 @@ function definitionProblems(raw: unknown, seen: Set<string>): string[] {
 function trustedDecisionProblems(key: string, operation: unknown, action: ActionBody): string[] {
   const reader = action.trusted_decision_request, row = action.trusted_decision_row;
   if (row !== undefined && (action.requires_trusted_decision !== true || !validTrustedReviewRow(row))) {
-    return [`能力 ${key} 的隔离审批必须声明原对象的表、身份列和版本列`];
+    return [`Action ${key} trusted_decision_row must declare table, id_column, and version_column`];
   }
   if (reader !== undefined && (action.requires_trusted_decision !== true || !isRecord(reader)
     || !isId(reader.capability_id) || Object.keys(reader).length !== 1)) {
-    return [`能力 ${key} 的可信决定查询需引用同一提供方的具体能力`];
+    return [`Action ${key} trusted_decision_request must reference a capability_id of the same provider`];
   }
   if (action.requires_trusted_decision !== true) return [];
-  if (reader === undefined) return [`能力 ${key} 需要声明待审请求的原提供方查询`];
+  if (reader === undefined) return [`Action ${key} must declare trusted_decision_request for the pending request`];
   if (operation === "command" && action.scope === "project" && action.effect !== "read"
     && action.kind === "operation" && action.audiences.includes("user")
     && (action.delegation === undefined || action.delegation === "confirmation-only")) return [];
-  return [`能力 ${key} 只可为本人能使用的项目写入命令要求可信决定，不能同时声明自动委托`];
+  return [`Action ${key} may only require a trusted decision on a user-callable project write command without automatic delegation`];
 }
 
 export function validTrustedReviewRow(value: unknown): boolean {
@@ -99,7 +99,7 @@ function threadProtocolProblems(key: string, operation: unknown, action: ActionB
   if (!isRecord(source) || !["context", "reply"].includes(String(source.role)) || !isText(source.subject_kind)
     || !action.subject_kinds.includes(String(source.subject_kind)) || action.scope !== "project"
     || action.audiences.length !== 1 || action.audiences[0] !== "user"
-    || operation !== (source.role === "context" ? "query" : "command")) return [`能力 ${key} 的评论协议需要项目范围、user audience 和匹配的查询/命令`];
+    || operation !== (source.role === "context" ? "query" : "command")) return [`Action ${key} thread_source requires project scope, user audience, and matching query/command operation`];
   return [];
 }
 
@@ -143,37 +143,37 @@ function validActionTextRef(value: unknown): boolean {
 function referenceProblems(key: string, a: ActionBody): string[] {
   const problems: string[] = [];
   if (a.title_text !== undefined && !validActionTextRef(a.title_text)) {
-    problems.push(`能力 ${key} 的 title_text 必须是无参一行文字引用`);
+    problems.push(`Action ${key} title_text must be a single-line text reference without args`);
   }
   if (a.description_text !== undefined && !validActionTextRef(a.description_text)) {
-    problems.push(`能力 ${key} 的 description_text 必须是无参一行文字引用`);
+    problems.push(`Action ${key} description_text must be a single-line text reference without args`);
   }
   if (Array.isArray(a.fragment_offer_choices)) for (const choice of a.fragment_offer_choices) {
     if (!isRecord(choice)) continue; // The fragment declaration check reports malformed choices.
     for (const field of ["title_text", "hint_text"]) {
-      if (choice[field] !== undefined && !validActionTextRef(choice[field])) problems.push(`能力 ${key} 的片段动作选项 ${field} 必须是无参一行文字引用`);
+      if (choice[field] !== undefined && !validActionTextRef(choice[field])) problems.push(`Action ${key} fragment offer ${field} must be a single-line text reference without args`);
     }
   }
   if (a.result_scene !== undefined && (!isRecord(a.result_scene) || !isId(a.result_scene.scene_id) || !isVersion(a.result_scene.version) || !isText(a.result_scene.provider_id))) {
-    problems.push(`能力 ${key} 的结果场景引用无效`);
+    problems.push(`Action ${key} result_scene reference is invalid`);
   }
   if (a.result_view !== undefined && !validActionResultView(a.result_view)) {
-    problems.push(`能力 ${key} 的结果展示定义无效`);
+    problems.push(`Action ${key} result_view definition is invalid`);
   }
   if (a.execution !== undefined && !validActionExecutionPolicy(a.execution)) {
-    problems.push(`能力 ${key} 的执行策略无效`);
+    problems.push(`Action ${key} execution policy is invalid`);
   }
   if (a.required_scene !== undefined && (!isRecord(a.required_scene) || !isId(a.required_scene.scene_id) || !isVersion(a.required_scene.version))) {
-    problems.push(`能力 ${key} 的消费场景依赖无效`);
+    problems.push(`Action ${key} required_scene dependency is invalid`);
   }
   if (a.required_actions !== undefined && (!Array.isArray(a.required_actions)
     || a.required_actions.some(ref => !isRecord(ref) || !isId(ref.capability_id)
       || (ref.provider_id !== undefined && !isId(ref.provider_id))))) {
-    problems.push(`能力 ${key} 的能力依赖无效`);
+    problems.push(`Action ${key} required_actions dependency is invalid`);
   }
   if (a.required_roles !== undefined && (!Array.isArray(a.required_roles)
     || a.required_roles.some(role => !isRecord(role) || !isId(role.input_type) || !isId(role.output_type)))) {
-    problems.push(`能力 ${key} 的角色依赖无效`);
+    problems.push(`Action ${key} required_roles dependency is invalid`);
   }
   return problems;
 }
@@ -186,14 +186,14 @@ function subjectProtocolProblems(key: string, operation: unknown, a: ActionBody)
     if (operation !== "query" || a.scope !== "project" || a.kind !== "query" || !a.subject_kinds.length
       || a.input_type !== SUBJECT_REFERENCE_TYPE || !protocolSchemaFits(a.input_schema, SUBJECT_STATE_INPUT_SCHEMA, true)
       || !protocolSchemaFits(a.output_schema, SUBJECT_STATE_OUTPUT_SCHEMA, false)) {
-      problems.push(`能力 ${key} 没有兑现对象状态协议 v1 的输入输出合同`);
+      problems.push(`Action ${key} does not satisfy the subject state v1 input/output contract`);
     }
   } else if (a.output_type === SUBJECT_CONTEXT_TYPE || a.input_type === SUBJECT_REFERENCE_TYPE) {
     if (operation !== "query" || (a.scope !== "project" && a.scope !== "home") || a.kind !== "query" || !a.subject_kinds.length
       || a.input_type !== SUBJECT_REFERENCE_TYPE || a.output_type !== SUBJECT_CONTEXT_TYPE
       || !protocolSchemaFits(a.input_schema, SUBJECT_CONTEXT_INPUT_SCHEMA, true)
       || !protocolSchemaFits(a.output_schema, SUBJECT_CONTEXT_OUTPUT_SCHEMA, false)) {
-      problems.push(`能力 ${key} 没有兑现对象上下文协议 v1 的输入输出合同`);
+      problems.push(`Action ${key} does not satisfy the subject context v1 input/output contract`);
     }
   }
   if (a.input_type === SUBJECT_OFFERS_INPUT_TYPE || a.output_type === SUBJECT_OFFERS_OUTPUT_TYPE) {
@@ -201,7 +201,7 @@ function subjectProtocolProblems(key: string, operation: unknown, a: ActionBody)
       || a.input_type !== SUBJECT_OFFERS_INPUT_TYPE || a.output_type !== SUBJECT_OFFERS_OUTPUT_TYPE
       || !protocolSchemaFits(a.input_schema, SUBJECT_OFFERS_INPUT_SCHEMA, true)
       || !protocolSchemaFits(a.output_schema, SUBJECT_OFFERS_OUTPUT_SCHEMA, false)) {
-      problems.push(`能力 ${key} 没有兑现事项动作协议 v1 的输入输出合同`);
+      problems.push(`Action ${key} does not satisfy the subject offers v1 input/output contract`);
     }
   }
   return problems;
@@ -217,7 +217,7 @@ function offerChoiceProblems(key: string, a: ActionBody): string[] {
       || (choice.subject_kinds !== undefined && (!Array.isArray(choice.subject_kinds) || !choice.subject_kinds.length
         || choice.subject_kinds.some(kind => !subjectKinds.includes(kind)) || new Set(choice.subject_kinds).size !== choice.subject_kinds.length)))
     || new Set(choices.map(choice => choice.offer_id)).size !== choices.length) {
-    return [`能力 ${key} 的事项推荐选项必须有唯一标识、名称及本提供方的目标动作版本`];
+    return [`Action ${key} subject_offer_choices must declare unique ids, titles, and same-provider target actions`];
   }
   return [];
 }
@@ -229,20 +229,20 @@ function homeProtocolProblems(key: string, operation: unknown, a: ActionBody): s
       || a.input_type !== WORK_EVENTS_INPUT_TYPE || a.output_type !== WORK_EVENTS_OUTPUT_TYPE
       || !protocolSchemaFits(a.input_schema, WORK_EVENT_WINDOW_SCHEMA, true)
       || !protocolSchemaFits(a.output_schema, WORK_EVENT_COLLECTION_SCHEMA, false)) {
-      problems.push(`${key} 首页事件查询必须使用完整规范合同`);
+      problems.push(`Action ${key} work events query must satisfy the full contract`);
     }
   }
   if (a.recent_event_kinds !== undefined && (a.input_type !== WORK_EVENTS_INPUT_TYPE || a.output_type !== WORK_EVENTS_OUTPUT_TYPE
     || !isStrings(a.recent_event_kinds) || a.recent_event_kinds.some(kind => !kind.trim())
     || new Set(a.recent_event_kinds).size !== a.recent_event_kinds.length)) {
-    problems.push(`${key} recent_event_kinds 只能在工作事件查询上声明不重复的非空事件类型`);
+    problems.push(`Action ${key} recent_event_kinds must declare unique non-empty event kinds on a work events query`);
   }
   if (a.input_type === DUE_REMINDERS_INPUT_TYPE || a.output_type === DUE_REMINDERS_OUTPUT_TYPE) {
     if (operation !== "query" || a.kind !== "query" || a.scope !== "home"
       || a.input_type !== DUE_REMINDERS_INPUT_TYPE || a.output_type !== DUE_REMINDERS_OUTPUT_TYPE
       || !protocolSchemaFits(a.input_schema, DUE_REMINDER_WINDOW_SCHEMA, true)
       || !protocolSchemaFits(a.output_schema, DUE_REMINDER_COLLECTION_SCHEMA, false)) {
-      problems.push(`${key} 到期提醒查询必须是 Home 范围、使用完整规范合同`);
+      problems.push(`Action ${key} due reminders query must use home scope and satisfy the full contract`);
     }
   }
   problems.push(...runsProtocolProblems(key, operation, a));
@@ -258,7 +258,7 @@ function runsProtocolProblems(key: string, operation: unknown, a: ActionBody): s
       || a.input_type !== RUNS_OVERVIEW_INPUT_TYPE || a.output_type !== RUNS_OVERVIEW_OUTPUT_TYPE
       || !protocolSchemaFits(a.input_schema, RUNS_WINDOW_SCHEMA, true)
       || !protocolSchemaFits(a.output_schema, RUNS_OVERVIEW_SCHEMA, false)) {
-      problems.push(`${key} 运行概况查询必须是 Home 范围，或项目范围的只读查询，并使用完整规范合同`);
+      problems.push(`Action ${key} runs overview query must use home scope or be a project read-only query satisfying the full contract`);
     }
   }
   if (a.input_type === RUN_DECISION_INPUT_TYPE || a.output_type === RUN_DECISION_OUTPUT_TYPE) {
@@ -266,7 +266,7 @@ function runsProtocolProblems(key: string, operation: unknown, a: ActionBody): s
       || a.input_type !== RUN_DECISION_INPUT_TYPE || a.output_type !== RUN_DECISION_OUTPUT_TYPE
       || !protocolSchemaFits(a.input_schema, RUN_DECISION_SCHEMA, true)
       || !protocolSchemaFits(a.output_schema, RUN_DECIDED_SCHEMA, false)) {
-      problems.push(`${key} 错过的事的处理必须是命令、使用完整规范合同`);
+      problems.push(`Action ${key} run decision must be a command satisfying the full contract`);
     }
   }
   return problems;
@@ -304,10 +304,10 @@ function backgroundJobProblems(key: string, operation: unknown, a: ActionBody): 
   const states = (value: unknown) => Array.isArray(value) && value.length > 0 && value.every(item => typeof item === "string" && item.length > 0);
   if (operation !== "command" || !isRecord(job) || !isRecord(job.status) || !isId(job.status.capability_id)
     || !isOutputPath(job.id) || !isOutputPath(job.input) || !isOutputPath(job.state) || !states(job.done) || !states(job.failed)) {
-    return [`能力 ${key} 的后台任务声明必须是命令，并写明状态查询、任务标识与状态的位置和结束状态`];
+    return [`Action ${key} background_job must be a command declaring status query, id/input/state paths, and done/failed states`];
   }
   if (job.deadline_ms !== undefined && (typeof job.deadline_ms !== "number" || !Number.isSafeInteger(job.deadline_ms) || job.deadline_ms <= 0)) {
-    return [`能力 ${key} 的后台任务跟进期限必须是正整数毫秒数`];
+    return [`Action ${key} background_job.deadline_ms must be a positive integer in milliseconds`];
   }
   return [];
 }
@@ -318,7 +318,7 @@ function undoProblems(key: string, operation: unknown, a: ActionBody): string[] 
   const fields = isRecord(undo) && isRecord(undo.input) ? Object.entries(undo.input) : [];
   if (operation !== "command" || isIrreversible(a.effect as EffectClass) || !isRecord(undo) || !isId(undo.capability_id) || !fields.length
     || fields.some(([, value]) => !(isOutputPath(value) || (Array.isArray(value) && value.length === 1 && isOutputPath(value[0]))))) {
-    return [`能力 ${key} 的撤销声明必须是可撤回的命令，并写明同一提供方的撤销命令与其输入在本次输出里的位置`];
+    return [`Action ${key} undo must be a reversible command declaring a same-provider undo capability_id and output paths for its input`];
   }
   return [];
 }
@@ -330,7 +330,7 @@ function workflowContentProblems(key: string, operation: unknown, a: ActionBody)
   const w = a.workflow_content;
   if (!isRecord(w) || !/^[a-z][a-z0-9-]{1,40}$/.test(String(w.id)) || !isText(w.title) || !isText(w.icon)
     || w.protocol !== 1 || !["list", "read", "receive", "create"].includes(String(w.role)) || (w.receives !== undefined && (w.receives !== false || w.role === "receive"))) {
-    return [`能力 ${key} 的工作流内容合同无效`];
+    return [`Action ${key} workflow_content declaration is invalid`];
   }
   const role = w.role as WorkflowContentStation["role"];
   const schemas = WORKFLOW_CONTENT_SCHEMAS[role];
@@ -339,49 +339,52 @@ function workflowContentProblems(key: string, operation: unknown, a: ActionBody)
   const outputOk = a.output_type === `molis.workflow.content.${role}.output.v${WORKFLOW_CONTENT_OUTPUT_VERSIONS[role]}` && protocolSchemaFits(a.output_schema, schemas.output as Record<string, unknown>, false);
   const shapeOk = a.scope === "project" && a.audiences.includes("workflow") && operation === (role === "list" || role === "read" ? "query" : "command");
   if (inputOk && outputOk && shapeOk) return [];
-  const gap = shapeOk && outputOk ? "输入" : shapeOk && inputOk ? "输出" : "输入输出";
-  return [`能力 ${key} 没有兑现工作流内容协议 ${role} v${current} 的${gap}合同`];
+  const gap = shapeOk && outputOk ? "input" : shapeOk && inputOk ? "output" : "input/output";
+  return [`Action ${key} does not satisfy workflow content protocol ${role} v${current} ${gap} contract`];
 }
 
 function operationKindProblems(key: string, operation: unknown, a: ActionBody): string[] {
-  if (operation !== (a.kind === "query" || a.kind === "navigation" ? "query" : "command")) return [`能力 ${key} 的 operation 与 kind 不一致`];
-  return [];
+  const problems: string[] = [];
+  if (operation !== (a.kind === "query" || a.kind === "navigation" ? "query" : "command")) problems.push(`Action ${key} operation does not match kind`);
+  // Decision 107 #26 (BL-command-with-read-effect): a command cannot claim effect: "read"; read-only actions must be declared as queries.
+  if (operation === "command" && a.effect === "read") problems.push(`Action ${key} cannot declare command with effect "read" (read-only actions must be declared as query)`);
+  return problems;
 }
 
 // ---- consumption scenes -----------------------------------------------------------------------------------------------------
 
 function sceneListProblems(scenes: unknown): string[] {
   if (scenes === undefined) return [];
-  if (!Array.isArray(scenes)) return ["action_scenes 必须是数组"];
+  if (!Array.isArray(scenes)) return ["action_scenes must be an array"];
   const seen = new Set<string>();
   const ruleKeys = new Set<string>();
   return scenes.flatMap(scene => sceneProblems(scene, seen, ruleKeys));
 }
 
 function sceneProblems(s: unknown, seen: Set<string>, ruleKeys: Set<string>): string[] {
-  if (!isRecord(s) || !isId(s.scene_id) || !isVersion(s.version)) return ["消费场景需要有效身份和版本"];
+  if (!isRecord(s) || !isId(s.scene_id) || !isVersion(s.version)) return ["Action scene requires a valid scene_id and version"];
   const problems = [...sceneContractProblems(s), ...defaultRuleProblems(s, ruleKeys)];
   const key = `${s.scene_id}@${s.version}`;
-  if (seen.has(key)) problems.push(`消费场景重复：${key}`);
+  if (seen.has(key)) problems.push(`Duplicate action scene: ${key}`);
   seen.add(key);
-  if (!isCompleteScene(s)) problems.push(`消费场景 ${key} 的触发、输入输出或权限定义不完整`);
+  if (!isCompleteScene(s)) problems.push(`Action scene ${key} has incomplete trigger, input/output, or permission definitions`);
   return problems;
 }
 
 /** What a scene declares about its events and recommendations, in the order those are checked. */
 function sceneContractProblems(s: Record<string, unknown>): string[] {
   const problems: string[] = [];
-  if (s.title_text !== undefined && !validActionTextRef(s.title_text)) problems.push(`消费场景 ${s.scene_id} 的 title_text 必须是无参一行文字引用`);
-  if (s.event_schema !== undefined && !isRecord(s.event_schema)) problems.push(`消费场景 ${s.scene_id} 的事件合同无效`);
+  if (s.title_text !== undefined && !validActionTextRef(s.title_text)) problems.push(`Action scene ${s.scene_id} title_text must be a single-line text reference without args`);
+  if (s.event_schema !== undefined && !isRecord(s.event_schema)) problems.push(`Action scene ${s.scene_id} event_schema is invalid`);
   if (s.recommendation_source !== undefined && (s.recommendation_source !== "subject-offers" || s.result_type !== "molis.behavior-recommendation.v1")) {
-    problems.push(`消费场景 ${s.scene_id} 的推荐来源合同无效`);
+    problems.push(`Action scene ${s.scene_id} recommendation_source contract is invalid`);
   }
   if (s.recommendation_labels !== undefined) {
     const schema = s.result_schema as { properties?: { suggested_behavior_ids?: { items?: { enum?: unknown } } } } | undefined;
     const keys = schema?.properties?.suggested_behavior_ids?.items?.enum;
     if (!isRecord(s.recommendation_labels) || s.result_type !== "molis.behavior-recommendation.v1" || s.recommendation_source !== undefined || !Array.isArray(keys)
       || Object.entries(s.recommendation_labels).some(([label, value]) => !keys.includes(label) || !isText(value))) {
-      problems.push(`消费场景 ${s.scene_id} 的推荐名称必须对应结果合同中的选项`);
+      problems.push(`Action scene ${s.scene_id} recommendation_labels must match options in result_schema`);
     }
   }
   return problems;
@@ -394,7 +397,7 @@ const DEFAULT_RULE_OPTION_KEY = /^[a-z][a-z0-9_.]{0,63}$/;
 function defaultRuleProblems(s: Record<string, unknown>, ruleKeys: Set<string>): string[] {
   const rule = s.default_rule;
   if (rule === undefined) return [];
-  const invalid = `消费场景 ${s.scene_id} 的默认规则无效`;
+  const invalid = `Action scene ${s.scene_id} default_rule is invalid`;
   if (!isRecord(rule) || typeof rule.function_key !== "string" || !DEFAULT_RULE_KEY.test(rule.function_key) || !isText(rule.name) || rule.name.length > 80
     || (rule.name_text !== undefined && !validActionTextRef(rule.name_text))
     || (rule.description_text !== undefined && !validActionTextRef(rule.description_text))
@@ -405,8 +408,8 @@ function defaultRuleProblems(s: Record<string, unknown>, ruleKeys: Set<string>):
   if (keys.includes(null) || new Set(keys).size !== keys.length) return [invalid];
   const problems: string[] = [];
   const labels = s.recommendation_labels;
-  if (isRecord(labels) && keys.some(key => !(key as string in labels))) problems.push(`消费场景 ${s.scene_id} 的默认规则选项必须是它的推荐名称`);
-  if (ruleKeys.has(rule.function_key)) problems.push(`默认规则重复：${rule.function_key}`);
+  if (isRecord(labels) && keys.some(key => !(key as string in labels))) problems.push(`Action scene ${s.scene_id} default_rule options must be keys in recommendation_labels`);
+  if (ruleKeys.has(rule.function_key)) problems.push(`Duplicate default_rule: ${rule.function_key}`);
   ruleKeys.add(rule.function_key);
   return problems;
 }

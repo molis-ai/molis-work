@@ -527,10 +527,15 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
     if (required?.disabled && required.selected) find<HTMLSelectElement>("[data-model-prompt-cache]").value = "off";
   });
   bindFallback(root);
-  window.addEventListener("beforeunload", (event) => {
+  const onBeforeUnload = (event: BeforeUnloadEvent) => {
+    if (!root.isConnected) {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      return;
+    }
     if (dirty) {
       event.preventDefault();
       event.returnValue = "";
     }
-  });
+  };
+  window.addEventListener("beforeunload", onBeforeUnload);
 }

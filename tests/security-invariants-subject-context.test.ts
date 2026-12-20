@@ -29,10 +29,10 @@ const RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown>; ex
     expected: "ui.subject_context 重复声明了 goal" },
   { rule: "another plugin's action", manifest: declaring([{ subject_kind: "goal", action: "feed.goals.context" }]),
     expected: "ui.subject_context 的 goal 指向 feed.goals.context，本 Manifest 没有这个只读、面向用户（audience user）的查询动作" },
-  { rule: "a command", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }], [{ ...readAction(), operation: "command", action: { ...readAction().action, kind: "operation" } }]), expected: NO_READ },
+  { rule: "a command", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }], [{ ...readAction(), operation: "command", action: { ...readAction().action, kind: "operation", effect: "local_write" } }]), expected: NO_READ },
   { rule: "a query that writes", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }], [readAction({ effect: "local_write" })]), expected: NO_READ },
   { rule: "a read that is not for the person", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }], [readAction({ audiences: ["agent", "workflow"] })]), expected: NO_READ },
-  { rule: "a read declared twice", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }], [readAction(), readAction({}, "notes.goal-text")]), expected: `能力重复：notes.goal-text；${NO_READ}` },
+  { rule: "a read declared twice", manifest: declaring([{ subject_kind: "goal", action: "notes.goal-text" }], [readAction(), readAction({}, "notes.goal-text")]), expected: `Duplicate action: notes.goal-text；${NO_READ}` },
 ];
 
 for (const { rule, manifest, expected } of RULES) {

@@ -144,8 +144,8 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
   const project = { project_id: "p", storage_key: "memory:p" };
   const provider = { provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", kind: "plugin" as const, title: "Jobs" };
   const status = definition("fixture.jobs.status", "query", "query", "Job status"), cancel = definition("fixture.jobs.cancel", "command", "operation", "Cancel job", more.cancelEffect),
-    // A judgment asks a model; it is declared a command, even one that only reads.
-    judge = definition("fixture.jobs.judge", "command", "judgment", "Judge job", "read"),
+    // A judgment asks a model; it is declared a command (Decision 107 #26 forbids command with effect: "read").
+    judge = definition("fixture.jobs.judge", "command", "judgment", "Judge job", "local_write"),
     // A query that only reads but asks a model for its answer: it declares model:invoke.
     summary = definition("fixture.jobs.summary", "query", "query", "Summarize job", "read", ["model:invoke"]);
   const lookups = LOOKUPS.slice(0, more.lookups ?? 0).map(word => definition(`fixture.jobs.lookup-${word}`, "query", "query", `Lookup ${word}`));

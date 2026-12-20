@@ -782,7 +782,7 @@ test("openSent skips anchor.focus() when closing a popover whose anchor is inert
     }),
   };
   const { realm, win } = publishingRealm({
-    document: doc,
+    document: doc as unknown as Record<string, unknown>,
     Event,
     AbortController,
     molisWorkRequest: Object.assign(async () => ({}), { show() {} }),
@@ -816,4 +816,356 @@ test("openSent skips anchor.focus() when closing a popover whose anchor is inert
   mod.openSent(liveAnchor, item, host);
   menus.at(-1)!.dispatchEvent(Object.assign(new Event("toggle"), { newState: "closed" }));
   assert.equal(liveAnchor.focused(), 1, "active non-inert anchor receives focus on close");
+});
+
+test("P1-36 mountPublishWindow renders alert and retry without throwing when items is empty and preview fails", async () => {
+  const version = { asset_uuid: "ver-1", number: 1, snapshot: { title: "遗留文档" } };
+  const sentList = [{ subject: { kind: "pages_document", id: "doc-1" }, latest: { version }, projects: ["proj-a"], unfinished: true }];
+  const shown: Array<{ node: unknown; error: unknown; fallback: string }> = [];
+  const problemNode = { textContent: "", role: "alert" };
+  const root = Object.assign(new EventTarget(), {
+    isConnected: true,
+    innerHTML: "",
+    scrollTop: 0,
+    contains: () => false,
+    querySelector: (selector: string) => {
+      if (selector === "[data-publish-problem]") return root.innerHTML.includes("data-publish-problem") ? problemNode : null;
+      return null;
+    },
+  });
+  const doc = Object.assign(new EventTarget(), { activeElement: null, querySelector: () => null });
+  const storage = new Map<string, string>();
+  const { realm } = publishingRealm({
+    document: doc as unknown as Record<string, unknown>,
+    Event,
+    CustomEvent,
+    AbortController,
+    HTMLElement: class {},
+    CSS: { escape: (value: string) => value },
+    localStorage: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    },
+    molisWorkRequest: Object.assign(async () => ({}), {
+      show(node: unknown, error: unknown, fallback: string) {
+        shown.push({ node, error, fallback });
+      },
+      text: (error: unknown) => String(error),
+    }),
+    setTimeout,
+    clearTimeout,
+  });
+  const toPublish = browserModule("publishing/to-publish", realm).createToPublish(() => undefined);
+  const windowMod = browserModule("publishing/window", realm);
+  let failPreview = true;
+  const previewError = Object.assign(new Error("preview down"), { callId: "call-pub-1" });
+  const win = windowMod.mountPublishWindow(root, {
+    route: (path: string) => path,
+    kinds: () => ["pages_document"],
+    openObject() {},
+    showToast() {},
+    ask: (path: string) => {
+      if (path === "preview") return failPreview ? Promise.reject(previewError) : Promise.resolve({ kinds: ["pages_document"], items: [], projects: [{ project_id: "proj-a", title: "Project A", turns_on: [], references: [] }] });
+      return Promise.resolve({ targets: [] });
+    },
+    toPublish,
+    sent: () => sentList,
+    flow() {},
+    isOpen: () => true,
+    reopen() {},
+    close() {},
+    changed: async () => undefined,
+  });
+  win.opened();
+  await flushTasks();
+  assert.match(root.innerHTML, /data-publish-problem role="alert"/u, "alert renders even when items list is empty");
+  assert.match(root.innerHTML, /data-publish="again"/u, "retry button renders alongside the alert");
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0]!.node, problemNode);
+  assert.equal(shown[0]!.error, previewError);
+
+  failPreview = false;
+  const retryBtn = { dataset: { publish: "again" }, closest: (sel: string) => (sel === "[data-publish]" ? retryBtn : null) };
+  root.dispatchEvent(clickEvent(retryBtn));
+  await flushTasks();
+  assert.doesNotMatch(root.innerHTML, /data-publish-problem/u, "alert clears once retry succeeds");
+});
+
+test("P1-36 publishing views ignore stale responses and rejections via latestRead", async () => {
+  // 1. personal.ts: stale read() resolution/rejection cannot overwrite newer published list or unread flag.
+  {
+    const calls: Array<{ signal?: AbortSignal; deferred: ReturnType<typeof Promise.withResolvers<unknown>> }> = [];
+    const circle = { hidden: true, innerHTML: "", ariaLabel: "", title: "", dataset: {} as Record<string, string> };
+    const home = { hidden: true, innerHTML: "", dataset: {} as Record<string, string>, querySelector: () => null, append() {} };
+    const doc = Object.assign(new EventTarget(), {
+      activeElement: null,
+      createElement: () => ({ className: "", type: "", textContent: "", title: "", dataset: {}, ariaLabel: "", innerHTML: "", append() {}, querySelector: () => ({ textContent: "" }) }),
+      querySelector: (sel: string) => (sel === '[data-bar-menu="publish"]' ? circle : sel === '[data-bar-panel="publish"]' ? {} : sel === "[data-home-published]" ? home : null),
+    });
+    const timers: Array<() => void> = [];
+    const readers = new Set<{ frame(frame: { kind: string; plugin_uuid?: string }): void }>();
+    const streams = new Map<string, { catchUp(): void; readers: typeof readers; rendered: Set<unknown>; start(): void; stop(): void; reconnect(): void }>([
+      [
+        JSON.stringify(["molis-work-events", undefined, "/api/events"]),
+        {
+          readers,
+          rendered: new Set(),
+          catchUp() {},
+          start() {},
+          stop() {},
+          reconnect() {},
+        },
+      ],
+    ]);
+    const { realm } = publishingRealm({
+      document: doc as unknown as Record<string, unknown>,
+      Event,
+      CustomEvent,
+      AbortController,
+      setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; },
+      clearTimeout() {},
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      molisWorkRequest: (url: string, options: { signal?: AbortSignal }) => {
+        if (url === "/api/events") return new Promise(() => undefined);
+        const deferred = Promise.withResolvers<unknown>();
+        calls.push({ signal: options.signal, deferred });
+        return deferred.promise;
+      },
+    });
+    (realm.window as { molisShellStreams?: unknown }).molisShellStreams = streams;
+    const mod = browserModule("publishing/personal", realm);
+    const personal = mod.mountPersonalPublishing({
+      route: (path: string) => path,
+      menus: { on() {}, isOpen: () => false, open() {}, close() {} },
+      showToast() {},
+      openObject: async () => true,
+      kinds: () => ["pages_document"],
+      changed() {},
+    });
+    // Trigger initial read (from 800ms timer), then trigger a newer read via shell invalidate frame.
+    timers[0]!();
+    assert.equal(calls.length, 1);
+    const stale = calls[0]!;
+    const [reader] = [...readers];
+    assert.ok(reader, "personal publishing subscribed to shell events");
+    reader.frame({ kind: "invalidate", plugin_uuid: "system.artifacts" });
+    timers[1]!();
+    assert.equal(calls.length, 2);
+    assert.equal(stale.signal?.aborted, true, "newer personal read aborts the previous read");
+    const fresh = calls[1]!;
+    fresh.deferred.resolve({ published: [{ subject: { kind: "pages_document", id: "fresh" }, latest: { version: { asset_uuid: "v2", number: 2, snapshot: { title: "新" } } }, projects: ["p1"], unfinished: false }] });
+    await flushTasks();
+    stale.deferred.resolve({ published: [{ subject: { kind: "pages_document", id: "stale" }, latest: { version: { asset_uuid: "v0", number: 1, snapshot: { title: "旧" } } }, projects: ["p0"], unfinished: false }] });
+    await flushTasks();
+    stale.deferred.reject(new Error("late personal read failure"));
+    await flushTasks();
+    assert.equal(personal.published()?.[0]?.subject?.id, "fresh", "stale resolution or rejection must not overwrite newer sent list");
+    assert.doesNotMatch(home.innerHTML, /role="alert"/u, "stale rejection must not flip unread alert on");
+  }
+
+  // 2. latestRead() contract directly: monotonic seq + abort previous + late rejection ignored.
+  {
+    const { realm } = publishingRealm({ document: {}, Event, AbortController });
+    const ports = browserModule("publishing/ports", realm);
+    const tracker = ports.latestRead();
+    const first = tracker.begin();
+    assert.equal(first.isCurrent(), true);
+    assert.equal(first.signal.aborted, false);
+    const second = tracker.begin();
+    assert.equal(first.signal.aborted, true, "starting a newer read aborts the previous signal");
+    assert.equal(first.isCurrent(), false, "superseded read is no longer current");
+    assert.equal(second.isCurrent(), true);
+    tracker.abort();
+    assert.equal(second.signal.aborted, true);
+    assert.equal(second.isCurrent(), false);
+  }
+
+  // 3. references.ts: overlapping read() aborts the earlier request and ignores its late rejection/resolution.
+  {
+    const calls: Array<{ signal?: AbortSignal; deferred: ReturnType<typeof Promise.withResolvers<unknown>> }> = [];
+    const doc = Object.assign(new EventTarget(), {
+      body: { dataset: { projectId: "proj-1" } },
+      querySelector: (sel: string) => (sel === '[data-system-view-owner="reference"]' ? {} : null),
+      querySelectorAll: () => [],
+    });
+    const timers: Array<() => void> = [];
+    const { realm } = publishingRealm({
+      document: doc as unknown as Record<string, unknown>,
+      Event,
+      CustomEvent,
+      AbortController,
+      setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; },
+      clearTimeout() {},
+      molisWorkRequest: (url: string, options: { signal?: AbortSignal }) => {
+        if (url === "/api/events") return new Promise(() => undefined);
+        const deferred = Promise.withResolvers<unknown>();
+        calls.push({ signal: options.signal, deferred });
+        return deferred.promise;
+      },
+    });
+    const mod = browserModule("publishing/references", realm);
+    const dir = mod.mountProjectReferences({
+      route: (path: string) => path,
+      changed() {},
+      showToast() {},
+      projectId: "proj-1",
+      renderFilePreview: () => "",
+      openCopy() {},
+    });
+    dir.shown();
+    dir.shown();
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0]!.signal?.aborted, true, "earlier references read is aborted");
+    calls[1]!.deferred.resolve({
+      references: [{ reference_id: "ref-new", state: "current", version: { asset_uuid: "v2", number: 2, snapshot: { title: "新引用" } } }],
+    });
+    await flushTasks();
+    calls[0]!.deferred.reject(new Error("late failure"));
+    await flushTasks();
+    const groups = dir.groups();
+    assert.equal(groups.length, 1);
+    assert.equal(groups[0]!.rows.length, 1, "late failure must not append unreadable error row over fresh references");
+    assert.equal(groups[0]!.rows[0]!.label, "新引用");
+  }
+
+  // 4. sent.ts: overlapping read() aborts the earlier request and ignores its late error.
+  {
+    const askCalls: Array<{ path: string; signal?: AbortSignal; deferred: ReturnType<typeof Promise.withResolvers<unknown>> }> = [];
+    const menus: Array<EventTarget & { innerHTML: string; style: Record<string, string>; offsetWidth: number; isConnected: boolean; setAttribute(): void; showPopover(): void; remove(): void; querySelector(sel: string): unknown }> = [];
+    const shownErrors: unknown[] = [];
+    const errorNode = { textContent: "" };
+    const doc = {
+      body: { append(node: (typeof menus)[number]) { menus.push(node); } },
+      createElement: () => Object.assign(new EventTarget(), {
+        className: "",
+        ariaLabel: "",
+        innerHTML: "",
+        style: {} as Record<string, string>,
+        offsetWidth: 100,
+        isConnected: true,
+        setAttribute() {},
+        showPopover() {},
+        remove() {},
+        querySelector: (sel: string) => (sel === "p" ? errorNode : null),
+      }),
+    };
+    const { realm, win } = publishingRealm({
+      document: doc as unknown as Record<string, unknown>,
+      Event,
+      AbortController,
+      CSS: { escape: (value: string) => value },
+      molisWorkRequest: Object.assign(async () => ({}), {
+        show(_node: unknown, error: unknown) { shownErrors.push(error); },
+      }),
+    });
+    const mod = browserModule("publishing/sent", realm);
+    const anchor = {
+      inert: false,
+      ownerDocument: { defaultView: win },
+      getBoundingClientRect: () => ({ left: 10, right: 90, bottom: 40, width: 80, height: 24 }),
+      closest: () => null,
+      focus() {},
+    };
+    let onChanged: (() => Promise<void>) | null = null;
+    mod.openSent(anchor, { kind: "pages_document", id: "doc-1", title: "方案" }, {
+      ask: (path: string, _body: unknown, options?: { signal?: AbortSignal }) => {
+        const deferred = Promise.withResolvers<unknown>();
+        askCalls.push({ path, signal: options?.signal, deferred });
+        return deferred.promise;
+      },
+      changed: async () => { onChanged = async () => undefined; },
+      showToast() {},
+    });
+    assert.equal(askCalls.length, 2, "initial targets + preview");
+    const staleTargets = askCalls[0]!, stalePreview = askCalls[1]!;
+    // Simulate a resume action triggering a fresh read while initial read is still pending.
+    const btn = { dataset: { sent: "resume", version: "ver-1" }, disabled: false, closest: (sel: string) => (sel === "[data-sent]" ? btn : null) };
+    menus[0]!.dispatchEvent(clickEvent(btn));
+    await flushTasks();
+    const resumeCall = askCalls[2]!;
+    assert.equal(resumeCall.path, "resume");
+    resumeCall.deferred.resolve({ targets: [] });
+    await flushTasks();
+    assert.equal(onChanged !== null, true);
+    assert.equal(staleTargets.signal?.aborted, true, "overlapping sent read aborts stale targets fetch");
+    assert.equal(stalePreview.signal?.aborted, true, "overlapping sent read aborts stale preview fetch");
+    const freshTargets = askCalls[3]!, freshPreview = askCalls[4]!;
+    freshTargets.deferred.resolve({ targets: [{ partition_id: "p1", state: "published", settled: true, in_use: true, publication: { published_at: "2026-12-19T00:00:00.000Z", version: { asset_uuid: "ver-1", number: 1, snapshot: { title: "方案" } } } }] });
+    freshPreview.deferred.resolve({ projects: [{ project_id: "p1", title: "Project Alpha", turns_on: [], references: [] }] });
+    await flushTasks();
+    assert.match(menus[0]!.innerHTML, /Project Alpha/u);
+    staleTargets.deferred.reject(new Error("stale failure"));
+    stalePreview.deferred.reject(new Error("stale preview failure"));
+    await flushTasks();
+    assert.match(menus[0]!.innerHTML, /Project Alpha/u, "stale rejection must not overwrite fresh sent dialog");
+    assert.equal(shownErrors.length, 0);
+  }
+
+  // 5. window.ts: overlapping read() aborts the earlier preview request and ignores its late rejection.
+  {
+    const calls: Array<{ signal?: AbortSignal; deferred: ReturnType<typeof Promise.withResolvers<unknown>> }> = [];
+    const root = Object.assign(new EventTarget(), {
+      isConnected: true,
+      innerHTML: "",
+      scrollTop: 0,
+      contains: () => false,
+      querySelector: () => null,
+    });
+    const doc = Object.assign(new EventTarget(), { activeElement: null, querySelector: () => null });
+    const storage = new Map<string, string>();
+    const { realm } = publishingRealm({
+      document: doc as unknown as Record<string, unknown>,
+      Event,
+      CustomEvent,
+      AbortController,
+      HTMLElement: class {},
+      CSS: { escape: (value: string) => value },
+      localStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value),
+        removeItem: (key: string) => storage.delete(key),
+      },
+      molisWorkRequest: Object.assign(async () => ({}), { show() {}, text: (error: unknown) => String(error) }),
+      setTimeout,
+      clearTimeout,
+    });
+    const toPublish = browserModule("publishing/to-publish", realm).createToPublish(() => undefined);
+    toPublish.put({ kind: "pages_document", id: "doc-1", title: "方案" });
+    const win = browserModule("publishing/window", realm).mountPublishWindow(root, {
+      route: (path: string) => path,
+      kinds: () => ["pages_document"],
+      openObject() {},
+      showToast() {},
+      ask: (_path: string, _body: unknown, options?: { signal?: AbortSignal }) => {
+        const deferred = Promise.withResolvers<unknown>();
+        calls.push({ signal: options?.signal, deferred });
+        return deferred.promise;
+      },
+      toPublish,
+      sent: () => [],
+      flow() {},
+      isOpen: () => true,
+      reopen() {},
+      close() {},
+      changed: async () => undefined,
+    });
+    win.opened();
+    assert.equal(calls.length, 1);
+    const stale = calls[0]!;
+    win.opened();
+    assert.equal(calls.length, 2);
+    assert.equal(stale.signal?.aborted, true, "overlapping window read aborts the previous preview request");
+    calls[1]!.deferred.resolve({
+      kinds: ["pages_document"],
+      items: [{ subject: { kind: "pages_document", id: "doc-1" }, newest: null, changed: null, newest_in: [] }],
+      projects: [{ project_id: "p-fresh", title: "Fresh Project", turns_on: [], references: [null] }],
+    });
+    await flushTasks();
+    assert.match(root.innerHTML, /Fresh Project/u);
+    stale.deferred.reject(new Error("late window error"));
+    await flushTasks();
+    assert.match(root.innerHTML, /Fresh Project/u, "late preview rejection must not overwrite fresh projects");
+    assert.doesNotMatch(root.innerHTML, /data-publish-problem/u);
+  }
 });

@@ -89,14 +89,12 @@ export class ContinuityService {
   }
   private async authorized<T>(session: Session, projectId: string, minimum: Role, operation: (bound: ResolvedContinuityActions, validate: () => void) => Promise<T>): Promise<T> {
     const member = this.identity.requireMember(session), controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(new ImError("im.continuity.timeout", "Desktop request timed out", 503, { text_key: "workbench.local-collab.error.desktop-timeout" })),20000);
-    timeout.unref();
     const validate = () => { controller.signal.throwIfAborted(); this.identity.access(session,projectId,minimum); };
     const active = {session,projectId,controller}; this.active.add(active);
     try {
       const bound = await this.actions.connect({projectId,memberId:member.id,validate,signal:controller.signal});
       const result = await operation(bound,validate); validate(); return result;
-    } finally { clearTimeout(timeout);this.active.delete(active); }
+    } finally { this.active.delete(active); }
   }
   private items(itemIds: string[]): WorkItemProjection[] {
     if (!itemIds.length) return [];

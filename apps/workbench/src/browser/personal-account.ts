@@ -274,8 +274,18 @@ const init = () => {
   };
   void update();
   // Initial load, menu opening and focus refresh account state; only an in-progress login needs a polling loop.
-  const tick = () => { if (attempt) void update(); };
-  let timer = setInterval(tick, 3000);
+  const tick = () => { if (attempt && document.visibilityState === 'visible') void update(); };
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const syncTimer = () => {
+    if (document.visibilityState === 'visible') {
+      if (timer === undefined) timer = setInterval(tick, 3000);
+    } else if (timer !== undefined) {
+      clearInterval(timer);
+      timer = undefined;
+    }
+  };
+  syncTimer();
+  document.addEventListener('visibilitychange', syncTimer);
   // Coming back to the window checks at most once a minute (a signed-in check asks the account service). With no account service,
   // or with this device offline, it does not check at all: the network coming back, opening the account menu and the other tabs do.
   addEventListener('focus', () => {

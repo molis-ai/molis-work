@@ -12,7 +12,7 @@ export interface PluginSyncServicePort extends PluginSyncLibrary {
   readonly tables: ReadonlyMap<string, ReadonlySet<string>>;
   assertActive(): void;
 }
-const identifier = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+const identifier = /^[a-z][a-z0-9_]*$/u;
 function denied(): never { throw syncActionError('actions.input_invalid', 'sync.declaration_outside_plugin'); }
 
 /** The same admission for built-in and independently installed Runtime plugins. No SQL string or connection crosses this boundary. */

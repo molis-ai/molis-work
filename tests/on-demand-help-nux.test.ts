@@ -250,6 +250,8 @@ function createHelpHost(storage = new Map<string, string>()) {
     setItem: (key: string, value: string) => { storage.set(key, value); },
     removeItem: (key: string) => { storage.delete(key); },
   };
+  const frames: Array<() => void> = [];
+  const flushFrames = () => { while (frames.length) frames.shift()!(); };
   const realm: Record<string, unknown> = {
     Element: FakeElement,
     HTMLElement: FakeElement,
@@ -264,6 +266,7 @@ function createHelpHost(storage = new Map<string, string>()) {
     localStorage,
     innerWidth: 1280,
     innerHeight: 800,
+    requestAnimationFrame: (cb: () => void) => { frames.push(cb); return frames.length; },
     addEventListener: () => {},
     getComputedStyle: () => ({ overflowY: "auto" }),
     matchMedia: () => ({ matches: true }),
@@ -278,6 +281,7 @@ function createHelpHost(storage = new Map<string, string>()) {
     storage,
     toasts,
     realm,
+    flushFrames,
     boot() {
       runInNewContext(ON_DEMAND_HELP_BUNDLE, realm);
       return realm.molisOnDemandHelp as {
@@ -373,6 +377,7 @@ test("decision 63 ③ / UXP-09: conversation surface tips appear only when at th
   // Scrolling near the bottom while still detached keeps it hidden until following resumes.
   thread.scrollTop = 980; // 20px from bottom (<= 48px)
   thread.dispatchEvent({ type: "scroll" });
+  host.flushFrames();
   assert.equal(chatTip.hidden, true, "detached follow state keeps conversation tip hidden");
 
   // Returning to following at bottom viewport reveals the tip via data-follow mutation.
@@ -382,11 +387,13 @@ test("decision 63 ③ / UXP-09: conversation surface tips appear only when at th
   // Scrolling up away from bottom viewport hides it again via scroll listener.
   thread.scrollTop = 400; // 600px from bottom (> 48px)
   thread.dispatchEvent({ type: "scroll" });
+  host.flushFrames();
   assert.equal(chatTip.hidden, true, "scrolling away from bottom viewport hides conversation tip again");
 
   // Returning within 48px of bottom reveals it via scroll listener.
   thread.scrollTop = 960; // 40px from bottom (<= 48px)
   thread.dispatchEvent({ type: "scroll" });
+  host.flushFrames();
   assert.equal(chatTip.hidden, false, "returning within 48px of bottom viewport reveals conversation tip");
 });
 

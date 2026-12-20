@@ -29,7 +29,7 @@ export async function dispatchChunkedJsonRoute(route: PluginRouteBinding, reques
   const body = request.body;
   if (request.method !== "POST" || !body || typeof body !== "object" || !("chunked_json" in body)) return route.handle(request);
 
-  const invalid = () => new ActionError("actions.input_invalid", "Invalid chunked request", { text_key: "workbench.http.error.incomplete-request" });
+  const invalid = () => new ActionError("actions.input_invalid", "Invalid chunked request", { text_key: "common.error.incomplete-request" });
   const chunk = body.chunked_json;
   if (!chunk || typeof chunk !== "object" || Array.isArray(chunk) || Object.keys(body).length !== 1) throw invalid();
   const { id, offset, text, final } = chunk as Record<string, unknown>;
@@ -40,9 +40,10 @@ export async function dispatchChunkedJsonRoute(route: PluginRouteBinding, reques
   request.execution?.assert_authority_current?.();
   request.execution?.signal?.throwIfAborted();
   const actor = request.actor_id, project = request.execution?.project_id;
+  // QEA-34: keep one active chunked upload per actor so another tab cannot reset or hijack it.
   const prior = pending.get(actor);
   if (prior && (prior.dispatching || prior.id !== id || prior.route !== route || prior.project !== project || prior.path !== request.pathname)) {
-    throw new ActionError("actions.conflict", "Another chunked request is in progress", { text_key: "workbench.http.error.request-busy" });
+    throw new ActionError("actions.conflict", "Another chunked request is in progress", { text_key: "common.error.request-busy" });
   }
   if (offset !== (prior?.offset ?? 0)) throw invalid();
 
@@ -53,7 +54,7 @@ export async function dispatchChunkedJsonRoute(route: PluginRouteBinding, reques
   try {
     const bytes = Buffer.byteLength(text), required = transfer.bytes + bytes;
     if (required > BUFFER_BYTES) {
-      throw new ActionError("actions.input_too_large", "Chunked request exceeds the per-actor buffer limit", { details: { max_bytes: BUFFER_BYTES }, text_key: "workbench.http.error.request-too-large", text_args: { limit: BUFFER_BYTES } });
+      throw new ActionError("actions.input_too_large", "Chunked request exceeds the per-actor buffer limit", { details: { max_bytes: BUFFER_BYTES }, text_key: "common.error.request-too-large", text_args: { limit: BUFFER_BYTES } });
     }
     // Grow a byte buffer so many small chunks do not keep one string or array entry per chunk.
     if (required > transfer.buffer.length) {

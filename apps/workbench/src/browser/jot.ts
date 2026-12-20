@@ -1,6 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID as PERSONAL } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
+import { compositionTail } from "@molis-ai/molis-work-design-system/browser";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readClientPluginDirectory, readClientPluginTitles } from "../client-directory.js";
 import { createContextApi, newRequestId } from "./contextual/api.js";
@@ -213,8 +214,10 @@ function bindJot(form: HTMLFormElement, saved?: () => void) {
     if (text.value !== unsaved().text) keep({ ...unsaved(), text: text.value });
     unsay();
   }, { signal });
+  const imeTail = compositionTail();
+  imeTail.bind(text, signal);
   text.addEventListener("keydown", event => {
-    if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+    if (event.key !== "Enter" || event.shiftKey || imeTail.isComposing(event)) return;
     event.preventDefault();
     void save();
   }, { signal });

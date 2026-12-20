@@ -1354,17 +1354,43 @@ test("pageModal restores and recomputes aside inert nodes on reparent without ma
   body.append(chrome, workspace);
 
   const ownedCleanups: Array<() => void> = [];
-  const doc = { body, createElement: (tag: string) => new MockElement(tag) };
-  const sandbox: Record<string, unknown> = { HTMLElement: MockElement, document: doc };
+  const noop = () => {};
+  const doc = {
+    body,
+    documentElement: body,
+    createElement: (tag: string) => new MockElement(tag),
+    fonts: { addEventListener: noop },
+    getAnimations: () => [],
+  };
+  const sandbox: Record<string, unknown> = {
+    HTMLElement: MockElement,
+    Element: MockElement,
+    document: doc,
+    window: { addEventListener: noop },
+    ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+    MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: noop,
+  };
   vm.runInNewContext(modalBundle, sandbox);
   const { pageModal } = sandbox.pluginFrameModal as {
-    pageModal(scope: { own(fn: () => void): void; frame(fn: () => void): void }, frame: MockElement, visible: () => boolean): {
+    pageModal(scope: {
+      visible: boolean;
+      own(fn: () => void): void;
+      frame(fn: () => void): void;
+      whenVisible(setup: (signal: AbortSignal) => () => void): () => void;
+    }, frame: MockElement, visible: () => boolean): {
       sync(shown: boolean): void;
       report(value: unknown): void;
     };
   };
 
-  const modal = pageModal({ own: fn => ownedCleanups.push(fn), frame: () => {} }, frame, () => true);
+  const modal = pageModal({
+    visible: true,
+    own: fn => ownedCleanups.push(fn),
+    frame: noop,
+    whenVisible: setup => setup(new AbortController().signal),
+  }, frame, () => true);
   modal.report(true);
   const cover = body.children.find(el => el.className === "mw-modal-cover")!;
   assert.ok(cover && cover.popoverShown, "modal cover popover is mounted");

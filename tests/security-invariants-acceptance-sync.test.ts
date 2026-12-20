@@ -137,7 +137,7 @@ test("PEQ-16 a synced decision with an unvouched or non-trusted origin is refuse
   assert.equal(b.rows()[3], "[]", "refused decision writes nothing");
   const state = b.view().requirements[0]!;
   assert.deepEqual([state.person, state.satisfied], ["pending", false], "refused decision writes nothing");
-  assert.throws(() => b.replica.resolve(forged.key, "remote"), /CHECK constraint failed/i);
+  assert.throws(() => b.replica.resolve(forged.key, "remote"), /CHECK constraint failed|Synced acceptance records/i);
   assert.equal(b.rows()[3], "[]", "even resolving as remote writes nothing");
 });
 

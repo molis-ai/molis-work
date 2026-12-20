@@ -12,7 +12,7 @@ export type TakeInteractionCredential = () => string | undefined;
 export interface FrameInteractionGate {
   /** Closed-over per-frame bootstrap secret sent to `startChild` before plugin scripts load (never exposed to plugins). */
   readonly claimSecret: string;
-  /** Verify and consume a parent-issued single-use credential (or live parent userActivation when omitted). */
+  /** Verify and consume a parent-issued single-use credential (never falls back to parent userActivation). */
   consume: FrameGestureCheck;
   /** Handle a child's authenticated `interaction-claim` after verifying frame focus and bootstrap secret. */
   onClaim(secret?: unknown, claimId?: unknown): void;
@@ -202,11 +202,10 @@ export function createFrameInteractionGate(options: {
 
 /**
  * Default fallback gesture check for direct unit callers that do not pass a parent gate.
- * Explicit non-undefined credentials still fail closed without a real parent issuer.
+ * Always fails closed without a real parent issuer (C-05 / C-08).
  */
-export function fallbackGestureCheck(credential?: unknown): boolean {
-  if (credential !== undefined) return false;
-  return Boolean(navigator.userActivation?.isActive);
+export function fallbackGestureCheck(_credential?: unknown): boolean {
+  return false;
 }
 
 /**

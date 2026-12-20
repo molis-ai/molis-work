@@ -28,7 +28,7 @@ export async function resolveActionSubject(client: ActionClient, caller: ActionC
   const lookup = findSubjectReader(directory ?? await client.discover(caller), subject.kind, owner);
   if (lookup.found === "ambiguous") {
     throw new ActionError("actions.subject_ambiguous", "Multiple subject readers are available", {
-      text_key: "workbench.subject.error.reader-ambiguous",
+      text_key: "common.error.subject-reader-ambiguous",
       details: {
         candidates: lookup.views.map(view => ({
           ...(view.provider.plugin_id ? { plugin_uuid: view.provider.plugin_id } : {}),
@@ -42,7 +42,7 @@ export async function resolveActionSubject(client: ActionClient, caller: ActionC
   if (lookup.found !== "one") {
     const state = lookup.found === "unavailable" ? lookup.view.availability : undefined;
     if (state && !state.available) throw actionErrorFromAvailability(state);
-    throw new ActionError("actions.subject_unavailable", "No reader for this subject", { text_key: "workbench.subject.error.unavailable" });
+    throw new ActionError("actions.subject_unavailable", "No reader for this subject", { text_key: "common.error.subject-unavailable" });
   }
   const selected = lookup.view;
   const reader = { capability_id: selected.capability_id, provider_id: selected.provider.provider_id };
@@ -54,7 +54,7 @@ export async function readSubjectContext(client: Pick<ActionClient, "invoke">, c
   const read = async (cursor?: string) => {
     caller.signal?.throwIfAborted();
     const page = await client.invoke(caller, reader, { subject_id: subject.id, ...(mode === "header" ? { page_size: 1 } : {}), ...(cursor !== undefined ? { cursor } : {}) }) as ActionSubjectContext;
-    if (page.subject.kind !== subject.kind || page.subject.id !== subject.id) throw new ActionError("actions.subject_mismatch", "Subject does not match the selection", { text_key: "workbench.subject.error.mismatch" });
+    if (page.subject.kind !== subject.kind || page.subject.id !== subject.id) throw new ActionError("actions.subject_mismatch", "Subject does not match the selection", { text_key: "common.error.subject-mismatch" });
     return page;
   };
   const first = await read();
@@ -66,7 +66,7 @@ export async function readSubjectContext(client: Pick<ActionClient, "invoke">, c
     if (typeof token !== "string" || !token || seen.has(token)) throw new ActionError("actions.output_invalid", "Invalid next_cursor", { text_key: "common.error.internal" });
     seen.add(token);
     page = await read(token);
-    if (page.revision !== first.revision) throw new ActionError("actions.subject_changed", "Subject content changed during read", { text_key: "workbench.subject.error.changed" });
+    if (page.revision !== first.revision) throw new ActionError("actions.subject_changed", "Subject content changed during read", { text_key: "common.error.subject-changed" });
     parts.push(page.content);
   }
   // The last page tells what the owner left out; the first page's count does not carry over.

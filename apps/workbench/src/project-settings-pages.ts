@@ -1,4 +1,3 @@
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { KIT_SETTINGS_LOADER_SCRIPT, renderKitSettings } from "./settings-kit.js";
 import { renderCharacters } from "./characters/ui.js";
@@ -11,7 +10,7 @@ import { ACCOUNT_REGISTRATION_BODY, NO_FAVICON_LINK, renderShellEnvironmentBadge
 import type { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createProjectSettingsFolds, type ProjectSettingsFoldId } from "./project-settings-folds.js";
+import { createProjectSettingsFolds, renderProjectGeneralSection, type ProjectSettingsFoldId } from "./project-settings-folds.js";
 import { SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT } from "./browser-assets.js";
 import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
 import { PROJECT_SETTINGS_CLIENT_SCRIPT } from "./scripts/project-settings.js";
@@ -26,7 +25,6 @@ import { appearanceClientTag, appearanceHead, type WorkbenchAppearancePorts } fr
 import { renderAppearanceNotice } from "./settings-appearance.js";
 import { withSettingsHelp } from "./settings-help-topics.js";
 import { AUTHORIZATION_SETTINGS_CLIENT, renderAuthorizationSettings } from "./settings-authorizations.js";
-import { renderPersonalCrossSpaceSection } from "./settings-personal-cross-space.js";
 import { renderLanguageHead } from "./language-resource.js";
 
 export interface ProjectSettingsPagePorts {
@@ -71,10 +69,7 @@ export function createWorkbenchProjectSettingsPages(ports: ProjectSettingsPagePo
 
   function renderHubSectionBody(view: MolisWorkWebView, guidance: ProjectGuidanceView | undefined, section: ProjectSettingsFoldId): string {
     if (section === "workspaces") return renderProjectDirectoriesSection(readText, view.route_prefix || `/projects/${encodeURIComponent(view.project!.project_id)}`);
-    if (section === "general") {
-      const base = folds.renderGeneralPage(hubProject(view));
-      return view.project!.project_id === PERSONAL_SPACE_PROJECT_ID ? base + renderPersonalCrossSpaceSection() : base;
-    }
+    if (section === "general") return renderProjectGeneralSection(folds, hubProject(view));
     if (section === "guidance") return renderGuidance(guidance ?? { entries: [], inactive_entries: [], proposals: [], revisions: [] });
     if (section === "memory") return renderMemorySettings({ scope: "project", projectId: view.project!.project_id });
     if (section === "knowledge") return renderKnowledgeSettings({ readText, projectId: escapeHtml(view.project!.project_id) });

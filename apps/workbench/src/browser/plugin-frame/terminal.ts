@@ -24,9 +24,10 @@ export function childTerminal(port: MessagePort, scope: FrameScope, origin: stri
 /** Only the owner opens the socket. The socket accepts attachment and control of this page's server-owned panels. */
 export function frameTerminal(port: MessagePort, scope: FrameScope, pageId: string) {
   let socket: WebSocket | undefined, connecting: Promise<WebSocket> | undefined, retry: ReturnType<typeof setTimeout> | undefined;
+  let retryAttempt = 0;
   const attached = new Map<string, Extract<UiTerminalCommand, { type: "attach" }>>();
   const sendEvent = (event: UiTerminalEvent) => port.postMessage({ type: "terminal-event", event } satisfies FrameDown);
-  scope.own(() => { clearTimeout(retry); socket?.close(); attached.clear(); });
+  scope.own(() => { clearTimeout(retry); retry = undefined; socket?.close(); attached.clear(); });
   const connect = (): Promise<WebSocket> => connecting ??= new Promise((resolve, reject) => {
     const next = socket = new WebSocket(location.origin.replace(/^http/, "ws") + "/pty");
     let ready = false;
@@ -35,10 +36,16 @@ export function frameTerminal(port: MessagePort, scope: FrameScope, pageId: stri
     next.onmessage = message => {
       const value = JSON.parse(String(message.data)) as UiTerminalEvent | { type: "ready" };
       if (value.type === "ready") {
-        ready = true; clearTimeout(deadline);
+        ready = true; retryAttempt = 0; clearTimeout(deadline);
         for (const command of attached.values()) next.send(JSON.stringify({ ...command, type: "spawn", attachOnly: true }));
         resolve(next);
-      } else sendEvent(value);
+      } else {
+        if (value.type === "exit" && value.panelId) {
+          attached.delete(value.panelId);
+          if (!attached.size && retry !== undefined) { clearTimeout(retry); retry = undefined; }
+        }
+        sendEvent(value);
+      }
     };
     next.onerror = () => { if (!ready) reject(new Error("Terminal connection failed")); };
     next.onclose = event => {
@@ -47,7 +54,12 @@ export function frameTerminal(port: MessagePort, scope: FrameScope, pageId: stri
       if (scope.alive) {
         sendEvent({ type: "disconnected" });
         if (event.code === 1009) sendEvent({ type: "error", message: terminalMessageTooLarge() });
-        if (attached.size) retry = setTimeout(() => { void connect().catch(() => { /* close schedules the next reconnect. */ }); }, 1500);
+        if (attached.size) {
+          const delay = Math.min(8_000, 400 * (2 ** Math.min(retryAttempt, 4)));
+          retryAttempt += 1;
+          clearTimeout(retry);
+          retry = setTimeout(() => { retry = undefined; void connect().catch(() => { /* close schedules the next reconnect. */ }); }, delay);
+        }
       }
     };
   });
@@ -55,6 +67,10 @@ export function frameTerminal(port: MessagePort, scope: FrameScope, pageId: stri
     try {
       const command = message.command;
       if (!command || !["attach", "write", "resize", "kill"].includes(command.type) || typeof command.panelId !== "string") throw new Error("Terminal request refused");
+      if (command.type === "kill") {
+        attached.delete(command.panelId);
+        if (!attached.size && retry !== undefined) { clearTimeout(retry); retry = undefined; }
+      }
       const connected = await connect(); scope.assertCurrent();
       if (command.type === "attach") attached.set(command.panelId, command);
       if (command.type === "resize" && attached.has(command.panelId)) attached.set(command.panelId, { ...command, type: "attach" });

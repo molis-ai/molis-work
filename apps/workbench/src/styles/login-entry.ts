@@ -61,7 +61,7 @@ export const LOGIN_ENTRY_STYLES = `
 .login-sheet .account-form > button[type=submit] {
   min-height: 44px; margin-top: 6px; gap: 8px; border-radius: 9px;
   font-size: 14px; font-weight: var(--weight-control); background: var(--action); color: var(--action-ink);
-  border-color: transparent; box-shadow: 0 2px 3px rgb(0 0 0 / .05);
+  border-color: transparent; box-shadow: var(--lift-1);
 }
 .login-sheet .account-form > button[type=submit]:hover:not(:disabled) { background: var(--action-hover); }
 .login-sheet .account-form > button[type=submit] svg { width: 15px; height: 15px; }

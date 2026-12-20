@@ -166,9 +166,8 @@ export function createMaterials({
     if (!page || page.included) return null;
     const key = objectKey(page.object);
     if (tray.files.some(file => file.object && objectKey(file.object) === key)) return null;
-    const disabled = page.externalSession && Boolean(runningRoundNow());
-    return { key, disabled, title: disabled ? readText("workbench.assistant-context-strip.external-session-running-wait") : page.object.title || page.object.id,
-      add: () => { if (!disabled) { tray.joined.add(key); paintMats(); } } };
+    return { key, disabled: false, title: page.object.title || page.object.id,
+      add: () => { tray.joined.add(key); paintMats(); } };
   };
 
   /** The materials this Send would carry, each named and removable; page items are marked as coming from the page. */
@@ -188,7 +187,7 @@ export function createMaterials({
       inlineNote: page.externalSession ? (live ? runningWhy : untrustedOnce) : "", note: page.externalSession ? (live ? runningWhy : untrustedOnce) : page.related ? readText("workbench.assistant-materials.objects-work") : "" });
     else {
       const offer = pageToAdd(page);
-      if (offer) items.push({ key: "object", label, optional: true, ...(offer.disabled ? { addDisabled: true, disabledReason: runningWhy } : {}) });
+      if (offer) items.push({ key: "object", label, optional: true });
     }
     if (page && page.included && !page.externalSession && ctx?.unsaved && ctx.draft_text && !tray.removed.has("draft")) items.push({ key: "draft", excerpt: ctx.draft_text, source: ctx.surface_title, label: readText("workbench.assistant-materials.unsaved-edits"), auto: true });
     if (page && !page.externalSession) {
@@ -214,7 +213,7 @@ export function createMaterials({
       const selLabel = readText("workbench.assistant-materials.selection-named", { text: clip(tray.sel.text.replace(/\s+/g, " "), 28) });
       if (tray.sel.externalSession) {
         if (tray.joined.has("selection")) items.push({ key: "selection", label: selLabel, auto: false, put: true, inlineNote: live ? runningWhy : untrustedOnce, note: live ? runningWhy : untrustedOnce });
-        else items.push({ key: "selection", label: selLabel, optional: true, ...(live ? { addDisabled: true, disabledReason: runningWhy } : {}) });
+        else items.push({ key: "selection", label: selLabel, optional: true });
       } else items.push({ key: "selection", excerpt: tray.sel.text, label: selLabel, auto: true });
     }
     tray.files.forEach((file) => {

@@ -19,6 +19,8 @@ export interface AgentPromptInstallPreview {
   used_by: string[];
   /** The opening of the body, as much as a Skill's (`SKILL_EXCERPT_CHARS` characters). */
   excerpt: string;
+  /** The full body, so install confirmation cards can expand the complete prompt text on demand. */
+  body: string;
   change?: 'added' | 'body_changed' | 'removed';
 }
 
@@ -39,7 +41,7 @@ function listed(pkg: PackagedAgentPrompts, locale: string | undefined): Map<stri
   const owner = pkg.localePacks ? bindAgentDisplayWords(declared, pkg.localePacks) : declared;
   return new Map(owner.prompts.map(prompt => {
     const { title, used_by } = promptWords(owner, prompt, locale);
-    return [prompt.prompt_id, { preview: { prompt_id: prompt.prompt_id, title, used_by, excerpt: Array.from(prompt.body).slice(0, SKILL_EXCERPT_CHARS).join('') }, body: prompt.body }];
+    return [prompt.prompt_id, { preview: { prompt_id: prompt.prompt_id, title, used_by, excerpt: Array.from(prompt.body).slice(0, SKILL_EXCERPT_CHARS).join(''), body: prompt.body }, body: prompt.body }];
   }));
 }
 

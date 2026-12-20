@@ -170,7 +170,7 @@ export const INTERACTION_REFERENCE_STYLES = `
 .mw-ix-ref-search:has([aria-invalid="true"]) { border-color: var(--red); }
 .mw-ix-ref-results:not([hidden]) { display: grid; max-height: 240px; overflow: auto; }
 :is(.mw-ix-ref__meta, .mw-ix-ref-status) { flex: none; margin: 0 0 0 auto; color: var(--faint); font-size: 12px; }
-@media (max-width: 760px), (pointer: coarse) { .mw-ix-chip button { width: 32px; height: 32px; } }
+@media (max-width: 760px), (pointer: coarse) { .mw-ix-chip button { width: 44px; height: 44px; } }
 `;
 
 /** The operation card: what it acts on, exactly what would run, how it stands. Needs the question segment. */

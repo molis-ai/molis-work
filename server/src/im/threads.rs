@@ -48,7 +48,8 @@ pub(super) async fn send(
     // Roll back both inserts if a reference was outside the room. An empty
     // INSERT SELECT by itself would otherwise commit an orphan thread.
     batch.push(db.prepare("INSERT INTO im_transaction_guards(invalid_reference) SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM im_messages WHERE id=?)").bind(&[(&id).into()])?);
-    batch.push(db.prepare("UPDATE im_rooms SET last_sequence=(SELECT sequence FROM im_messages WHERE id=?2),updated_at=unixepoch() WHERE id=?1 AND last_sequence < (SELECT sequence FROM im_messages WHERE id=?2)").bind(&[room.into(),(&id).into()])?);
+    batch.push(db.prepare("UPDATE im_rooms SET last_sequence=MAX(last_sequence+1,(SELECT sequence FROM im_messages WHERE id=?2)),updated_at=unixepoch() WHERE id=?1 AND EXISTS(SELECT 1 FROM im_messages WHERE id=?2 AND change_sequence=0)").bind(&[room.into(),(&id).into()])?);
+    batch.push(db.prepare("UPDATE im_messages SET change_sequence=(SELECT last_sequence FROM im_rooms WHERE id=?1) WHERE id=?2 AND change_sequence=0").bind(&[room.into(),(&id).into()])?);
     batch.push(
         db.prepare(format!("SELECT {MESSAGE} FROM im_messages WHERE id=?"))
             .bind(&[(&id).into()])?,

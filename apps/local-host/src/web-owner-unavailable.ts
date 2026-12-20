@@ -94,6 +94,6 @@ export function refusedOwner(home: string | undefined, error: unknown): Unavaila
 export function sendOwnerUnavailablePage({ response, composition }: WebRequestContext, card: OwnerUnavailableCard,
   project: { project_id: string; display_name: string } | null, membership?: ProjectPluginMembership) {
   const html = hostRecoveryPages.ownerUnavailablePage({ project, card, ...(membership ? { membership } : {}) }, { readText, htmlLang, desktop: composition.desktopRenderer });
-  response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": composition.PAGE_CSP });
+  response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": composition.PAGE_CSP, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
   response.end(html);
 }

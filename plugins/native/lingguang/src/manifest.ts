@@ -67,7 +67,7 @@ export const lingguangManifest: PluginManifest = {
     search_row: { selector: "[data-lingguang-id]", id_dataset: "lingguangId" },
     views: [
       { view_id: "workbench", refresh: { revalidate_on_visible: true }, slot: "stage", title: "灵光", title_text: { key: "lingguang.directory.view-workbench" }, contribution_id: LINGGUANG_UI_CONTRIBUTION_ID, icon: "idea", order: 10, accepts_objects: true },
-      { view_id: "island", refresh: { revalidate_on_visible: true }, slot: "island", title: "灵光", title_text: { key: "lingguang.directory.view-island" }, contribution_id: LINGGUANG_UI_CONTRIBUTION_ID, icon: "idea", hue: "yellow", order: 10, group: "personal" },
+      { view_id: "island", refresh: { revalidate_on_visible: true }, slot: "island", title: "灵光", title_text: { key: "lingguang.directory.view-island" }, contribution_id: LINGGUANG_UI_CONTRIBUTION_ID, icon: "idea", order: 10, group: "personal" },
       { view_id: "side", refresh: { revalidate_on_visible: true }, slot: "side", title: "灵光", title_text: { key: "lingguang.directory.view-side" }, contribution_id: LINGGUANG_UI_CONTRIBUTION_ID, icon: "idea", order: 10 },
     ],
   },

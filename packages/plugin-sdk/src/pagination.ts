@@ -5,6 +5,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { collectPagesSync, finishCursorPage, pageSize, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PresentationOverview, PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { isCodedFailure } from "./errors.js";
 import { compareCodeUnits } from "./json-value.js";
 
 /** Stop waiting even when a provider has not settled its current request. Remove each subscription on settlement. */
@@ -159,7 +160,7 @@ export function parseTupleCursor<T>(
     if (valid === null) fail();
     return valid;
   } catch (error) {
-    if (error instanceof ActionError) throw error;
+    if (isCodedFailure(error)) throw error;
     fail();
   }
 }

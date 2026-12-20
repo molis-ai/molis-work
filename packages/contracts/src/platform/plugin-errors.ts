@@ -1,4 +1,5 @@
 import { defineErrorCodes } from "./action-errors.js";
+import type { TextArgs } from "./ui-text.js";
 
 /** Current Runtime and authoring refusals. Each kind says what the reason names: a denied grant or capability is forbidden (403), two claims on one id or definition conflict (409), an absent package or preview is not found (404), a scope or package that cannot run now is unavailable (503); the rest are the caller's or author's mistake (400). */
 export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
@@ -48,11 +49,15 @@ export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
 
 /**
  * One reason a declaration was refused, pointing at the Skill and the package file when there is one, e.g.
- * `{ skill_id: "meeting-notes", path: "skills/meeting-notes/SKILL.md", reason: "包里找不到" }`. A `plugin.declaration_invalid` from the
- * Manifest or package checks carries all of them as `details.problems`, in the order found; the page lists them as they are.
+ * `{ skill_id: "meeting-notes", path: "skills/meeting-notes/SKILL.md", reason: "Missing in package" }`. A `plugin.declaration_invalid`
+ * from the Manifest or package checks carries all of them as `details.problems`, in the order found; `reason` is the English developer
+ * message, while optional `code` / `text_key` / `text_args` let author UIs render a localized sentence across all 3 languages.
  */
 export interface PluginDeclarationProblem {
   skill_id?: string;
   path?: string;
+  code?: string;
+  text_key?: string;
+  text_args?: TextArgs;
   reason: string;
 }

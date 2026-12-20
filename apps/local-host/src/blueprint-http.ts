@@ -80,7 +80,7 @@ export async function handleBlueprintHttp(request: IncomingMessage, response: Se
   if (request.method === "GET" && url.pathname === "/onboarding" && url.searchParams.has("scene")) {
     if (pluginPageRequest(request)) { refuseLocalWebRequest(response); return true; }
     const settingOwners = homeDirectory ? installedSettingOwners(homeDirectory, reference?.project_id) : [];
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": composition.PAGE_CSP });
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": composition.PAGE_CSP, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
     response.end(composition.workbenchRenderer.renderMolisWorkOnboarding({ mode: "scene", currentVersion: null,
       controlToken: pageProof, projectId: reference?.project_id, settingOwners }));
     return true;

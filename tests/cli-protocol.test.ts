@@ -144,8 +144,8 @@ test("CLI preserves first-flag and inline JSON precedence, file errors and Goal 
     assert.deepEqual(readCliJsonPayload(["--file", file]), { title: "文件中的目标" });
     assert.deepEqual(readCliJsonPayload(["--file", join(directory, "missing.json"), "--json", '{"title":"inline"}']), { title: "inline" });
     assert.deepEqual(readCliJsonPayload([]), {});
-    assert.throws(() => readCliJsonPayload(["--json", "{", "--file", file]), SyntaxError);
-    assert.throws(() => readCliJsonPayload(["--file", join(directory, "missing.json")]), { code: "ENOENT" });
+    assert.throws(() => readCliJsonPayload(["--json", "{", "--file", file]), { code: "actions.input_invalid" });
+    assert.throws(() => readCliJsonPayload(["--file", join(directory, "missing.json")]), { code: "actions.not_found" });
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -180,7 +180,7 @@ test("CLI help and failed input retain storage side effects, error order and inj
 
     const projectId = "cli-input-board";
     await createStandaloneProject(databasePath, projectId);
-    await assert.rejects(runV1Cli(["review-request", "--db", databasePath, "--json", "{"], { localHost: host }), SyntaxError);
+    await assert.rejects(runV1Cli(["review-request", "--db", databasePath, "--json", "{"], { localHost: host }), { code: "actions.input_invalid" });
     assert.equal(opens, 0, "failed input must not open a runtime");
     // PEQ-15: the Goals commands are gone; each is an unknown operation now.
     for (const operation of ["unknown", "init", "snapshot", "active-goal", "goal-tree-propose", "goal-tree-read", "goal-tree-check"]) {
@@ -211,7 +211,7 @@ test("BLIND-15 v1 --project names a project of the Home by id or name, and a nam
   try {
     const run = (...flags: string[]) => runV1Cli(["review-request", ...flags, "--json", "{"], { localHost: host, homeDirectory: home });
     // The project is found and its library opened: what stops the command is the broken payload, read only after that.
-    for (const wanted of [single!.project_id, "只此一个", twinA!.project_id]) await assert.rejects(run("--project", wanted), SyntaxError, wanted);
+    for (const wanted of [single!.project_id, "只此一个", twinA!.project_id]) await assert.rejects(run("--project", wanted), { code: "actions.input_invalid" }, wanted);
     await assert.rejects(run("--project", "同名"), (error: unknown) => {
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "actions.subject_ambiguous");
@@ -227,7 +227,7 @@ test("BLIND-15 v1 --project names a project of the Home by id or name, and a nam
     });
     await assert.rejects(run("--project", single!.project_id, "--db", twinA!.database_path),
       (error: Error & { code?: string }) => error.code === "actions.scope_mismatch", "a --db that is another project's library is refused");
-    await assert.rejects(run("--project", single!.project_id, "--db", single!.database_path), SyntaxError, "the same library both ways is fine");
+    await assert.rejects(run("--project", single!.project_id, "--db", single!.database_path), { code: "actions.input_invalid" }, "the same library both ways is fine");
   } finally {
     if (previousLocale === undefined) delete process.env.MOLIS_WORK_LOCALE;
     else process.env.MOLIS_WORK_LOCALE = previousLocale;

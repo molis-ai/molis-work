@@ -4,6 +4,7 @@ import type { AgentStepBoard, AgentStepOwner } from "@molis-ai/molis-work-contra
 import type { AgentInputQuestion, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ReceiptWords } from "@molis-ai/molis-work-contracts/platform/ui";
 import { compactScript } from "./compact-script.js";
+import { compositionTail } from "./composer-rules.js";
 
 const FACT = {
   received: "common.input-receipts.fact.received",
@@ -109,7 +110,7 @@ export interface InputReceipts {
  *
  * The tray of what is still open is `createInputTray`, made from these receipts' own pieces.
  */
-export function createInputReceipts(readText: InputReceiptParts["readText"], tray: typeof createInputTray, correction: <E extends CorrectionEntry>(parts: InputReceiptParts, again: (entry: E) => void) => (entry: E) => void, words: typeof RECEIPT_TEXT_KEYS, board: typeof readBoard): InputReceipts {
+export function createInputReceipts(readText: InputReceiptParts["readText"], tray: typeof createInputTray, correction: <E extends CorrectionEntry>(parts: InputReceiptParts, again: (entry: E) => void, tailFactory?: typeof compositionTail) => (entry: E) => void, words: typeof RECEIPT_TEXT_KEYS, board: typeof readBoard, tailFactory?: typeof compositionTail): InputReceipts {
   const { FACT, QUESTION, STEP, MARK }: ReceiptWords = words;
   type Surface = { shown: Map<string, Shown>; byInput: Map<string, Shown>; fixes: Map<string, string[]> };
   type Shown = CorrectionEntry & { at: Surface; said: string; round?: InputReceiptRound; problem?: string };
@@ -211,7 +212,7 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
     return at ? [...at.byInput.values()].map(entry => ({ turn: entry.turn, round: entry.round, open: () => reveal(at.byInput.get(entry.turn.steer!.id)) })) : [];
   };
   // What the tray and the correction form share of the receipts.
-  const parts = { readText, say, make, button, latest, attempt, redraw }, correct = correction<Shown>(parts, entry => draw(entry, true));
+  const parts = { readText, say, make, button, latest, attempt, redraw }, correct = correction<Shown>(parts, entry => draw(entry, true), tailFactory);
   const queue = tray(parts);
   return {
     tray: queue.draw,
@@ -252,7 +253,7 @@ export interface CorrectionEntry { root: HTMLDetailsElement; turn: InputReceiptT
  * 「更正…」 (stage 3b-2a): a form in the receipt whose choices fill in a sentence the person can change; what is sent is
  * their words naming this supplement (`about`), under one key until it arrives. Esc or 取消 closes it, focus back on 「更正…」.
  */
-export function createCorrection<E extends CorrectionEntry>({ readText, say, make, button }: InputReceiptParts, again: (entry: E) => void): (entry: E) => void {
+export function createCorrection<E extends CorrectionEntry>({ readText, say, make, button }: InputReceiptParts, again: (entry: E) => void, tailFactory?: typeof compositionTail): (entry: E) => void {
   return (entry: E) => {
     const steer = entry.turn.steer!;
     const form = entry.form = make("form", "mw-receipt__body"), area = make("textarea", "mw-textarea"), status = make("p", "mw-receipt__note");
@@ -273,16 +274,24 @@ export function createCorrection<E extends CorrectionEntry>({ readText, say, mak
       area.value = !area.value.trim() || phrases.includes(area.value) ? phrase : area.value + "\n" + phrase; area.focus(); area.selectionStart = area.value.length;
     }));
     const close = () => {
+      imeTail?.reset();
       const focused = form.contains(document.activeElement);
       entry.form = undefined; form.remove(); again(entry);
       if (focused) entry.root.querySelector<HTMLElement>(".mw-receipt__acts .mw-btn--ghost")?.focus({ preventScroll: true });
     };
+    const imeTail = tailFactory ? tailFactory() : null;
+    if (imeTail) imeTail.bind(form);
     const done = make("div", "mw-receipt__acts");
     done.append(send, button("mw-btn--ghost", readText("common.control.cancel"), close));
     area.setAttribute("aria-label", readText("common.input-receipts.correct-2") + readText("common.punctuation.quoted", { value: entry.turn.text }));
     status.setAttribute("role", "status"); status.hidden = true;
     form.append(make("p", "mw-receipt__note", readText("common.input-receipts.correction-goes-out-new-supplement-that-points-one")), choices, area, status, done);
-    form.addEventListener("keydown", event => { if (event.key === "Escape") { event.stopPropagation(); close(); } });
+    form.addEventListener("keydown", event => {
+      if (event.key !== "Escape") return;
+      if (imeTail ? imeTail.isComposing(event) : event.isComposing || event.keyCode === 229) return;
+      event.stopPropagation();
+      close();
+    });
     form.addEventListener("submit", async event => {
       event.preventDefault();
       if (send.disabled || entry.form !== form || !entry.act) return;
@@ -426,6 +435,6 @@ function readBoard(readText: InputReceiptParts["readText"], word: (state: AgentS
 }
 
 /** The page program: `(translate) => InputReceipts`. The workbench makes one and hands it to the Assistant and every plugin (`host.receipts`). */
-export const INPUT_RECEIPTS_CLIENT_SCRIPT = compactScript("(readText) => (" + createInputReceipts.toString() + ")(readText, " + createInputTray.toString() + ", " + createCorrection.toString() + ", " + JSON.stringify(RECEIPT_TEXT_KEYS) + ", " + readBoard.toString() + ")");
+export const INPUT_RECEIPTS_CLIENT_SCRIPT = compactScript("(readText) => (" + createInputReceipts.toString() + ")(readText, " + createInputTray.toString() + ", " + createCorrection.toString() + ", " + JSON.stringify(RECEIPT_TEXT_KEYS) + ", " + readBoard.toString() + ", " + compositionTail.toString() + ")");
 
 /** The receipt's words in English (served through the workbench catalog, `apps/workbench/src/i18n/en.ts`). */

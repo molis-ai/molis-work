@@ -10,6 +10,7 @@ import { localMcpContextTools, lookupContextTool } from "./mcp-context-tools.js"
 import { requireMcpRuntimeContextHost } from "./mcp-authority.js";
 import { runtimeConnectionIdentity } from "./mcp-event-identity.js";
 import { authorizeMcpActions } from "./mcp-action-client.js";
+import { assertMcpStartInput } from "./mcp-start-preflight.js";
 import { RuntimeProjectConnection } from "./runtime-project-connection.js";
 import { createRuntimePanelSessionLinker } from "./runtime-panel-session.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
@@ -91,6 +92,7 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
   const tool = closedRecord(body.tool, ["name", "arguments"]);
   if (typeof tool.name !== "string" || !isRuntimeContextMcpTool(tool.name)) throw new ActionError("actions.input_invalid", "Only existing Runtime connection tools are accepted here", { text_key: "common.error.invalid" });
   if (!tool.arguments || typeof tool.arguments !== "object" || Array.isArray(tool.arguments)) throw new ActionError("actions.input_invalid", "Connection tool arguments must be an object", { text_key: "common.error.invalid" });
+  assertMcpStartInput("runtime", tool.name, tool.arguments as Record<string, unknown>);
   const { client_id: clientId, runtime_session_id: sessionId } = runtimeConnectionIdentity(requiredHost(), protocol);
   const callerIn = (projectId: string | null): ActionCallContext => ({ actor_id: clientId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId },
     project_id: projectId, permissions: [], signal, ...(sessionId ? { runtime_session_id: sessionId } : {}) });

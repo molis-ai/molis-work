@@ -29,7 +29,7 @@ function text(value: unknown, max: number): value is string { return typeof valu
 function id(value: unknown): value is string { return text(value,120) && /^[A-Za-z0-9_-]{1,120}$/.test(value); }
 function nullableId(value: unknown): boolean { return value === null || id(value); }
 function ids(value: unknown): value is string[] { return Array.isArray(value) && value.length <= 10000 && value.every(id) && new Set(value).size === value.length; }
-function size(value: unknown, max = 64 * 1024 * 1024): value is number { return Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max; }
+function size(value: unknown, max = 32 * 1024 * 1024): value is number { return Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max; }
 function stamp(value: unknown): boolean { return text(value,100) && Number.isFinite(Date.parse(value)); }
 export function shelfSyncDigest(value: unknown): value is string { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value); }
 export function shelfSyncKey(key:string):{kind:'item'|'job';id:string}{
@@ -98,7 +98,7 @@ export function validateShelfPortable(input: unknown, spaceId: string, key:strin
     if (item.files.length !== expected.length) return invalid();
     for (const [index,input] of item.files.entries()) {
       const file = shelfSyncObject(input,['relative','digest','size','data']), [relative,length] = expected[index]!;
-      if (file.relative !== relative || file.size !== length || !shelfSyncDigest(file.digest) || !size(file.size,record.kind==='folder'?64*1024*1024:32*1024*1024)) return invalid();
+      if (file.relative !== relative || file.size !== length || !shelfSyncDigest(file.digest) || !size(file.size, 32 * 1024 * 1024)) return invalid();
       if (representation === 'bytes') {
         if (typeof file.data !== 'string' || file.data.length > 90*1024*1024 || Buffer.from(file.data,'base64').toString('base64') !== file.data
           || Buffer.from(file.data,'base64').byteLength !== file.size) return invalid();

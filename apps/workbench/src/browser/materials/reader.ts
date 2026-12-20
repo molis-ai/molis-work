@@ -1,4 +1,5 @@
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ActionSubject, FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   MaterialRef,
@@ -165,9 +166,38 @@ export function materialsReader({ name, esc, body, tools, held, problem, post, r
           windows: [{ text: first.text, start: first.start, cursor: first.cursor }],
           next: first.next,
         });
-      } catch {
-        if (isCurrent() && state === target) close();
-        return false;
+      } catch (error) {
+        if (!isCurrent() || state !== target) return true;
+        if (isAbort(error)) {
+          close();
+          return true;
+        }
+        close();
+        const errBox = document.createElement("div");
+        errBox.className = "side-files-problem";
+        errBox.setAttribute("role", "alert");
+        const msg = document.createElement("p");
+        const retry = () => {
+          if (!isCurrent()) return;
+          const note = document.createElement("p");
+          note.className = "side-files-note";
+          note.setAttribute("role", "status");
+          note.textContent = readText("workbench.assistant-tabs.loading");
+          body.replaceChildren(note);
+          void open({ item, file, isCurrent });
+        };
+        molisWorkRequest.show(msg, error, readText("workbench.side-panel-files.file-could-not-be-read"), { retry });
+        errBox.append(msg);
+        if (!stepOf(error)) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "mw-btn mw-btn--secondary mw-btn--sm";
+          btn.textContent = readText("common.control.retry");
+          btn.addEventListener("click", retry);
+          errBox.append(btn);
+        }
+        body.replaceChildren(errBox);
+        return true;
       }
     }
     tools.hidden = false;

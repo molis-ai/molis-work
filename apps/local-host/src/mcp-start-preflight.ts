@@ -2,6 +2,7 @@ import { isRuntimeContextMcpTool, MOLIS_WORK_ACTION_TOOL_PREFIX } from "@molis-a
 import { isPlatformMcpTool, MCP_TOOLS } from "./mcp-platform-tools.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mcpErrors } from "./mcp-errors.js";
+import { catalogErrors } from "./project-catalog-contract.js";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 const errors = mcpErrors;
 
@@ -27,6 +28,9 @@ export function assertMcpStartInput(audience: "runtime" | "management", name: st
     const properties = definition.inputSchema.properties;
     const fields = properties && typeof properties === "object" ? Object.keys(properties) : [];
     if (Object.keys(input).some(key => !fields.includes(key))) throw errors.unexpected_field("The connection tool has fields that are not allowed; the host provides identity and startup configuration", { key: "common.error.invalid" });
+  }
+  if (definition && name === "molis_work_v1_project_delete" && input.delete_confirmed !== true) {
+    throw catalogErrors.delete_confirmation_required("Deleting a project requires explicit confirmation", { key: "workbench.project-settings.error.confirm-deletion" });
   }
   if (definition) assertActionInput(definition.inputSchema, input);
 }

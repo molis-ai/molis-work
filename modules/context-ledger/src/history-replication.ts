@@ -12,8 +12,10 @@ export interface ContextHistoryReplicationOptions {
   authorize():void;
 }
 function record(value:unknown,keys:readonly string[]):Record<string,unknown> {
-  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!keys.includes(key)))throw ledgerErrors.invalid_reference('Invalid fields in a synced reference', { key: 'common.error.invalid' });
-  return value as Record<string,unknown>;
+  if(!value||typeof value!=='object'||Array.isArray(value))throw ledgerErrors.invalid_reference('Invalid fields in a synced reference', { key: 'common.error.invalid' });
+  const source=value as Record<string,unknown>,known:Record<string,unknown>={};
+  for(const key of keys)if(Object.hasOwn(source,key))known[key]=source[key];
+  return known;
 }
 function text(value:unknown):value is string{return typeof value==='string'&&value.trim().length>0&&value.length<=1000;}
 function reference(input:unknown,scope:ContextScope):ObjectRef {

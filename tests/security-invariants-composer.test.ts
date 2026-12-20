@@ -88,7 +88,7 @@ test("S-composer-source-call UIC-02 item 1 a pick schema one character away from
 
 test("S-composer-source-call UIC-02 item 2 a source on an action that is not a read-only query open to the person is refused", () => {
   const refusals: Array<[string, ActionDefinition]> = [
-    ["a command", source({ kind: "operation" }, { operation: "command" })],
+    ["a command", source({ kind: "operation", effect: "local_write" }, { operation: "command" })],
     ["a query that writes", source({ effect: "local_write" })],
     ["closed to the person", source({ audiences: ["agent", "mcp"] })],
     // The kinds are the action's own; a declaration that writes them again is a field it does not have.

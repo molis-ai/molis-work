@@ -138,7 +138,10 @@ function shelfSearchEntries(snapshot: ShelfSnapshot, caller: ActionCallContext):
     });
 }
 
-function shelfClipboardSearchEntries(snapshot: ShelfSnapshot): SearchEntry[] {
+function shelfClipboardSearchEntries(snapshot: ShelfSnapshot, caller: ActionCallContext): SearchEntry[] {
+  if (!isDirectShelfHuman(caller)) {
+    throw shelfErrors.forbidden("Only the owner can search clipboard history", { key: "workbench.shelf.error.sensitive-read" }, { floor: "C-03" });
+  }
   const untitled = tryUiText("shelf.search.clipboard") ?? "剪贴板";
   return snapshot.clipboard.map((clip): SearchEntry => ({ subject: { kind: "shelf_clip", id: clip.clip_id }, revision: clip.fingerprint,
     title: clipLabel(clip) || untitled, summary: searchText(clip.body, 4000), updated_at: clip.created_at, content: "summary", open: { surface: SHELF_PLUGIN_ID, id: clip.clip_id } }));
@@ -168,7 +171,7 @@ export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promis
   return [bindActionHandler(shelfSubjectAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller, readFile)),
     bindActionHandler(shelfDocumentsReadAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller, readFile, { extract, signal: caller.signal })),
     bindSearchEntriesHandler(shelfSearchEntriesAction, async caller => shelfSearchEntries(await snapshot(), caller)),
-    bindSearchEntriesHandler(shelfClipboardSearchEntriesAction, async () => shelfClipboardSearchEntries(await snapshot())),
+    bindSearchEntriesHandler(shelfClipboardSearchEntriesAction, async caller => shelfClipboardSearchEntries(await snapshot(), caller)),
     bindFileEntriesHandler(shelfFileEntriesAction, async caller => shelfFileEntries(await snapshot(), caller)),
     bindActionHandler(shelfFileContentAction, async ({ subject }, caller) => {
       const current = await snapshot();

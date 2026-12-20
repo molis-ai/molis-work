@@ -12,5 +12,5 @@ export const CODE_TOKEN_STYLES = `
 .tok-function { color:var(--blue); }
 .tok-property { color:color-mix(in srgb,var(--blue) 70%,var(--ink)); }
 .tok-operator, .tok-meta { color:var(--muted); }
-.tok-deleted { color:var(--red,#c0392b); }
+.tok-deleted { color:var(--red); }
 `;

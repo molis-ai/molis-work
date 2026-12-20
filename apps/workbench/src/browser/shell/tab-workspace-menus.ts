@@ -629,18 +629,34 @@ export function createMenus(
      its own menu; the right column has its own tools. 独看 is its own state (口径 2), not a cover. */
   const layoutMenu = document.createElement("div");
   layoutMenu.className = "workspace-layout-menu mw-menu tab-menu";
-  layoutMenu.setAttribute("popover", "auto");
+  layoutMenu.setAttribute("popover", "manual");
   layoutMenu.setAttribute("role", "menu");
   layoutMenu.dataset.workspaceLayout = "";
   document.body.append(layoutMenu);
   let layoutAnchor: HTMLElement | null = null;
   layoutMenu.addEventListener("toggle", (event) => layoutAnchor?.setAttribute("aria-expanded", String(event.newState === "open")));
+  const closeLayoutMenu = (refocus?: boolean) => {
+    if (!layoutMenu.matches(":popover-open")) return;
+    layoutMenu.hidePopover();
+    layoutAnchor?.setAttribute("aria-expanded", "false");
+    if (refocus) layoutAnchor?.focus({ preventScroll: true });
+  };
+  // Manual, so pressing the layout button again closes it rather than light-dismissing and reopening.
+  ["pointerdown", "focusin"].forEach((type) =>
+    document.addEventListener(type, (event) => {
+      if (
+        layoutMenu.matches(":popover-open") &&
+        !layoutMenu.contains(event.target as HTMLElement) &&
+        !layoutAnchor?.contains(event.target as HTMLElement)
+      )
+        closeLayoutMenu(false);
+    }),
+  );
   layoutMenu.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
-    layoutMenu.hidePopover();
-    layoutAnchor?.focus({ preventScroll: true });
+    closeLayoutMenu(true);
   });
   const toggleSolo = () => {
     workspace.ops.toggleSolo(workspace.state);
@@ -653,6 +669,10 @@ export function createMenus(
     }
   };
   const openLayoutMenu = (anchor: HTMLElement) => {
+    if (layoutMenu.matches(":popover-open") && layoutAnchor === anchor) {
+      closeLayoutMenu(true);
+      return;
+    }
     layoutAnchor = anchor;
     const { ops, state } = workspace,
       pane = ops.focused(state),
@@ -660,7 +680,7 @@ export function createMenus(
       solo = Boolean(state.solo),
       narrow = workspace.panes.narrow();
     const act = (run: () => void) => () => {
-      layoutMenu.hidePopover();
+      closeLayoutMenu(false);
       run();
       workspace.panes.apply();
       workspace.panes.persist();
@@ -722,6 +742,7 @@ export function createMenus(
     if (!narrow) layoutMenu.append(hint);
     onlyMenu(layoutMenu);
     placeMenu(layoutMenu, anchor, false);
+    anchor.setAttribute("aria-expanded", "true");
     layoutMenu.querySelector<HTMLElement>("[role^=menuitem]:not(:disabled)")?.focus();
   };
   return { toggleSolo, openTabMenu, openAllTabs, openPlusMenu, openLayoutMenu, openGroupMenu };

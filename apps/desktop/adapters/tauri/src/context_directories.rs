@@ -146,9 +146,7 @@ fn unconnected(id: &str) -> DirectoryStatus {
 
 fn trusted_location(label: &str, url: &Url) -> bool {
     label == "main"
-        && url.scheme() == "http"
-        && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
-        && url.port_or_known_default() == Some(crate::host_port::port())
+        && crate::host_port::is_host_url(url)
         && url.username().is_empty()
         && url.password().is_none()
 }
@@ -450,7 +448,7 @@ fn stage_on_host(
     journey: &str,
     expected: &FilePreview,
 ) -> Result<StagedFile, String> {
-    use crate::context_directory_files::{stream_one, StreamFailure};
+    use crate::context_directory_files::{stream_one, ChunkedSink, StreamFailure};
     use std::io::Write;
     let unreachable = || text(words::FOLDERS_CANT_REACH_MOLIS_WORK_SERVICE).to_string();
     let token = crate::web_identity::control_token()?;
@@ -479,14 +477,17 @@ fn stage_on_host(
     );
     let request_target = format!("{}?{}", target.path(), target.query().unwrap_or(""));
     let (host, origin) = (crate::host_port::host(), crate::host_port::origin());
+    // Use chunked transfer so the terminating zero-length chunk is sent only after `after.metadata()`
+    // confirms the file did not change mid-read; dropping early makes the Host discard the staging file.
     let head = loopback_http::Head {
         method: "POST",
         target: &request_target,
         host: &host,
         origin: &origin,
         content_type: Some("application/octet-stream"),
-        content_length: Some(expected.size),
+        content_length: None,
         headers: &[
+            ("transfer-encoding", "chunked"),
             ("x-molis-work-control-token", token.as_str()),
             ("x-molis-work-idempotency-key", key.as_str()),
         ],
@@ -495,9 +496,12 @@ fn stage_on_host(
     stream
         .write_all(wire.as_bytes())
         .map_err(|_| unreachable())?;
-    match stream_one(directory, expected, &mut stream) {
-        Ok(()) => {}
-        // Dropping the connection part-way makes the Host discard what it had received of this file.
+    let mut chunked = ChunkedSink::new(&mut stream);
+    match stream_one(directory, expected, &mut chunked) {
+        Ok(()) => {
+            chunked.finish().map_err(|_| unreachable())?;
+        }
+        // Dropping the connection without the terminal chunk makes the Host discard what it received.
         Err(StreamFailure::File(reason)) => {
             return Ok(StagedFile {
                 path: expected.path.clone(),
@@ -572,10 +576,6 @@ mod tests {
             "http://127.0.0.1:4173/projects/a",
             "http://127.0.0.1:4173/settings/directories",
             "http://127.0.0.1:4173/",
-            "http://localhost:4173/onboarding",
-            "http://localhost:4173/projects/a",
-            "http://[::1]:4173/onboarding",
-            "http://[::1]:4173/settings/directories",
         ] {
             assert!(
                 trusted_location("main", &Url::parse(address).unwrap()),
@@ -591,6 +591,10 @@ mod tests {
             );
         }
         for address in [
+            "http://localhost:4173/onboarding",
+            "http://localhost:4173/projects/a",
+            "http://[::1]:4173/onboarding",
+            "http://[::1]:4173/settings/directories",
             "https://127.0.0.1:4173/onboarding",
             "https://[::1]:4173/projects/a",
             "http://127.0.0.1:4339/onboarding",

@@ -419,7 +419,7 @@ test("SSC-22 SSC-17 a Runtime in a project's default output directory connects t
       const resolved = catalog.resolveRuntimeContext(there);
       assert.deepEqual([resolved.status, resolved.connection?.project_id], ["bound", project.project_id]);
       const unlinked = catalog.unbindRuntimeContext({ context: there, actor_id: "runtime-codex",
-        binding_scope: "workspace", project_id: project.project_id });
+        binding_scope: "workspace_default", project_id: project.project_id });
       assert.deepEqual([unlinked.changed, unlinked.unbound_project], [false, null]);
       assert.deepEqual(catalog.projectDirectories(project.project_id).directories.map(item => [item.workspace_id, item.default]), [[outputId, true]]);
       assert.equal(catalog.resolveRuntimeContext(there).connection?.project_id, project.project_id, "the folder still connects its project");

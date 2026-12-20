@@ -1,7 +1,7 @@
 use super::*;
 use wasm_bindgen::JsValue;
 
-pub(super) const MESSAGE: &str = "sequence,id,room_id AS roomId,thread_id AS threadId,author_user_id AS authorUserId,author_display_name AS authorDisplayName,body,quote_id AS quoteId,shared_message_id AS sharedMessageId,json(subjects_json) AS subjects,client_id AS clientId,created_at AS createdAt";
+pub(super) const MESSAGE: &str = "sequence,id,room_id AS roomId,thread_id AS threadId,author_user_id AS authorUserId,author_display_name AS authorDisplayName,body,quote_id AS quoteId,shared_message_id AS sharedMessageId,json(subjects_json) AS subjects,client_id AS clientId,created_at AS createdAt,retracted_at AS retractedAt";
 
 pub(super) fn messages(mut rows: Vec<Value>) -> ApiResult<Vec<Value>> {
     for row in &mut rows {
@@ -49,11 +49,18 @@ pub(super) async fn changes(db: &D1Database, room: &Value, req: &Request) -> Api
     {
         Response::empty()?.with_status(304)
     } else {
-        let result=db.prepare(format!("SELECT {MESSAGE}, (SELECT json_object('id',t.id,'title',t.title,'sourceMessageId',t.source_message_id,'createdAt',t.created_at) FROM im_threads t WHERE t.id=im_messages.thread_id) AS thread FROM im_messages WHERE room_id=? AND sequence>? AND sequence<=? ORDER BY sequence LIMIT ?"))
+        let result=db.prepare(format!("SELECT {MESSAGE}, change_sequence AS _changeSequence, (SELECT json_object('id',t.id,'title',t.title,'sourceMessageId',t.source_message_id,'createdAt',t.created_at) FROM im_threads t WHERE t.id=im_messages.thread_id) AS thread FROM im_messages WHERE room_id=? AND change_sequence>? AND change_sequence<=? ORDER BY change_sequence LIMIT ?"))
             .bind(&[id.into(),(after as f64).into(),(head as f64).into(),(number(&url,"limit",50)?.clamp(1,100) as f64).into()])?.all().await?;
         let mut page = messages(rows(&result)?)?;
         let mut threads = std::collections::BTreeMap::new();
+        let mut next_after = json!(after);
         for message in &mut page {
+            if let Some(seq) = message
+                .as_object_mut()
+                .and_then(|o| o.remove("_changeSequence"))
+            {
+                next_after = seq;
+            }
             if let Some(raw) = message
                 .as_object_mut()
                 .and_then(|o| o.remove("thread"))
@@ -66,14 +73,15 @@ pub(super) async fn changes(db: &D1Database, room: &Value, req: &Request) -> Api
             }
         }
         Response::from_json(
-            &json!({"messages":page,"threads":threads.into_values().collect::<Vec<_>>(),"afterSequence":page.last().map(|v|&v["sequence"]).cloned().unwrap_or(json!(after)),"lastSequence":head}),
+            &json!({"messages":page,"threads":threads.into_values().collect::<Vec<_>>(),"afterSequence":next_after,"lastSequence":head}),
         )?
     };
     response.headers_mut().set("ETag", &etag)?;
     Ok(response)
 }
 
-/// Advance the cursor so a reader replaces the cached message with its redaction.
+/// Keep `sequence` immutable so history ordering and existing read cursors remain valid;
+/// advance only `im_rooms.last_sequence` and `change_sequence` so incremental readers receive the redaction.
 pub(super) async fn retract(
     db: &D1Database,
     mut batch: Vec<D1PreparedStatement>,
@@ -81,13 +89,14 @@ pub(super) async fn retract(
     input: &Value,
 ) -> ApiResult<Value> {
     let id = string(input, "messageId", 500)?;
+    batch.push(db.prepare("UPDATE im_rooms SET last_sequence=last_sequence+1,updated_at=unixepoch()
+        WHERE id=?1 AND EXISTS(SELECT 1 FROM im_messages WHERE room_id=?1 AND id=?2 AND retracted_at IS NULL)").bind(&[room.into(),id.into()])?);
     batch.push(db.prepare("UPDATE im_messages SET body='…',subjects_json='[]',quote_id=NULL,shared_message_id=NULL,
-        sequence=(SELECT MAX(sequence)+1 FROM im_messages) WHERE room_id=?1 AND id=?2")
+        retracted_at=unixepoch(),change_sequence=(SELECT last_sequence FROM im_rooms WHERE id=?1)
+        WHERE room_id=?1 AND id=?2 AND retracted_at IS NULL")
         .bind(&[room.into(), id.into()])?);
-    batch.push(db.prepare("UPDATE im_rooms SET last_sequence=(SELECT MAX(sequence) FROM im_messages WHERE room_id=?1)
-        WHERE id=?1 AND EXISTS(SELECT 1 FROM im_messages WHERE room_id=?1 AND id=?2)").bind(&[room.into(),id.into()])?);
     batch.push(
-        db.prepare("SELECT id FROM im_messages WHERE room_id=?1 AND id=?2")
+        db.prepare("SELECT id,sequence,retracted_at AS retractedAt FROM im_messages WHERE room_id=?1 AND id=?2")
             .bind(&[room.into(), id.into()])?,
     );
     let mut result = db.batch(batch).await.map_err(access::transaction_error)?;

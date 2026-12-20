@@ -83,6 +83,7 @@ const PRIMITIVE_SHELL_EXTRAS = `
     width: 22px; height: 22px; margin: 0; padding: 0; border: 0; border-radius: 999px;
     background: transparent; color: var(--muted); cursor: help;
   }
+  @media (pointer: coarse) { .mw-hint__trigger { width: 44px; height: 44px; } }
   .mw-hint__trigger:hover { color: var(--ink); background: var(--nav-hover); }
   .mw-hint__trigger:focus-visible { ${CONTAINED_FOCUS}; color: var(--ink); }
   .mw-hint__trigger svg { width: 14px; height: 14px; }

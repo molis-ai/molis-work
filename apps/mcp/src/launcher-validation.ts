@@ -7,10 +7,13 @@ export interface McpLauncherValidationContext {
   home_directory: string;
   plan_id: string;
   onProtocolError?(step: "initialize" | "tools/list", code: number): void;
+  onStderr?(output: string): void;
 }
 
 // Includes the launcher handshake and the resident's existing 20-second cold start budget.
 const MCP_VALIDATION_TIMEOUT_MS = 30_000;
+// R8: keep only the tail of child stderr so a noisy launcher cannot exhaust memory during validation.
+const MAX_LAUNCHER_STDERR_BYTES = 4096;
 
 export async function validateMolisWorkMcpLauncher(context: McpLauncherValidationContext): Promise<boolean> {
   return new Promise((resolve) => {
@@ -23,16 +26,18 @@ export async function validateMolisWorkMcpLauncher(context: McpLauncherValidatio
         MOLIS_WORK_WORK_CONTEXT_ID: `integration-validation-${context.plan_id}`,
         MOLIS_WORK_WORK_CONTEXT_STABLE: "true",
       },
-      stdio: ["pipe", "pipe", "ignore"],
+      stdio: ["pipe", "pipe", "pipe"],
     });
     let settled = false;
     let buffer = "";
+    let stderr = "";
     let expected = 1;
     const finish = (valid: boolean) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       child.kill();
+      if (!valid && stderr.trim().length > 0) context.onStderr?.(stderr.trim());
       resolve(valid);
     };
     const timer = setTimeout(() => finish(false), MCP_VALIDATION_TIMEOUT_MS);
@@ -40,6 +45,10 @@ export async function validateMolisWorkMcpLauncher(context: McpLauncherValidatio
     child.on("exit", () => finish(false));
     // CI-MCP-PIPE-01: a launcher can close its input before replying; pipe errors are asynchronous and outlive a pending write.
     child.stdin.on("error", () => finish(false));
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString("utf8");
+      if (stderr.length > MAX_LAUNCHER_STDERR_BYTES) stderr = stderr.slice(-MAX_LAUNCHER_STDERR_BYTES);
+    });
     child.stdout.on("data", (chunk: Buffer) => {
       if (settled) return;
       buffer += chunk.toString("utf8");

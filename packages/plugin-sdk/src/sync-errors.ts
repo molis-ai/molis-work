@@ -1,4 +1,5 @@
 import { ACTION_ERROR_CODE, ACTION_ERROR_TEXT_KEYS, ActionError, defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
+import { isCodedFailure } from './errors.js';
 import { STABLE_KEY } from './ui/text-keys.js';
 import { SYNC_ERROR_KINDS, syncWaitsForDependencies, type SyncFailureReason } from '@molis-ai/molis-work-contracts/platform/plugin';
 
@@ -10,14 +11,14 @@ export function syncError(kind: SyncFailureReason, reason: `${string}.${string}`
 }
 
 export function syncRefusalReason(error: unknown): `${string}.${string}` | undefined {
-  const reason = error instanceof ActionError ? error.details?.reason : undefined;
+  const reason = isCodedFailure(error) ? (error as { details?: { reason?: unknown } }).details?.reason : undefined;
   return typeof reason === 'string' && ACTION_ERROR_CODE.test(reason) ? reason as `${string}.${string}` : undefined;
 }
 
 /** Persist only a structured refusal. Parser and third-party messages can contain the original content or local paths. */
 export function syncFailureCode(error: unknown, fallback: string): string {
-  if (error instanceof SyntaxError) return 'sync.content_format_invalid';
-  return syncRefusalReason(error) ?? (error instanceof ActionError && ACTION_ERROR_CODE.test(error.code) ? error.code : fallback);
+  if (error !== null && typeof error === 'object' && (error as { name?: unknown }).name === 'SyntaxError') return 'sync.content_format_invalid';
+  return syncRefusalReason(error) ?? (isCodedFailure(error) && ACTION_ERROR_CODE.test((error as { code: string }).code) ? (error as { code: string }).code : fallback);
 }
 
 type SyncWord<Code extends string> = Code extends `${infer Head}_${infer Tail}` ? `${Head}-${SyncWord<Tail>}` : Code;

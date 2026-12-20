@@ -1,3 +1,4 @@
+import { frameLayout } from "./over-frame.js";
 import type { FrameScope, FrameUp } from "./types.js";
 
 /** Says when a modal dialog opens or closes in the child (VUX-29): its frame alone cannot set aside the page around it. */
@@ -82,7 +83,19 @@ export function pageModal(scope: FrameScope, frame: HTMLIFrameElement, visible: 
       }
     }
   };
-  const release = () => { clearAside(); cover?.remove(); cover = null; };
+  let box = "";
+  const follow = () => {
+    if (!cover) return;
+    const { left, top, right, bottom } = frame.getBoundingClientRect();
+    const x = Math.max(0, left), y = Math.max(0, top);
+    const now = `"above above above" ${y}px "left . right" ${Math.max(0, bottom - y)}px "below below below" auto / ${x}px ${Math.max(0, right - x)}px auto`;
+    if (now !== box) cover.style.gridTemplate = box = now;
+  };
+  const schedule = frameLayout(scope, { get size() { return cover ? 1 : 0; } }, {
+    anchors: () => (cover ? [frame] : []),
+    measure: follow,
+  });
+  const release = () => { clearAside(); cover?.remove(); cover = null; box = ""; schedule(); };
   /** A popover is in the top layer, so no stacking order of the workbench can put anything above it; it follows the frame's box. */
   const lay = () => {
     const shade = cover = Object.assign(document.createElement("div"), { className: "mw-modal-cover", popover: "manual" });
@@ -94,16 +107,9 @@ export function pageModal(scope: FrameScope, frame: HTMLIFrameElement, visible: 
       shade.append(strip);
     }
     document.body.append(shade); shade.showPopover();
-    let box = "";
-    const follow = () => {
-      if (cover !== shade) return;
-      const { left, top, right, bottom } = frame.getBoundingClientRect();
-      const x = Math.max(0, left), y = Math.max(0, top);
-      const now = `"above above above" ${y}px "left . right" ${Math.max(0, bottom - y)}px "below below below" auto / ${x}px ${Math.max(0, right - x)}px auto`;
-      if (now !== box) shade.style.gridTemplate = box = now;
-      scope.frame(follow);
-    };
+    box = "";
     follow();
+    schedule();
   };
   scope.own(release);
   // The frame can be behind a preview while its surface stays visible. Use the same visibility as its page reads.

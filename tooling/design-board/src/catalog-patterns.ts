@@ -1,6 +1,6 @@
 // The catalog board's composed patterns: button groups, tag input, drop zone, stat tiles, item and settings rows, and the data
 // table. They live on the board first: the styles below are the board's own (not in the served sheets), read the interface's semantic
-// tokens with Soft Workbench's values as fallbacks, and move into the page sheets with the first product page that uses them.
+// tokens with Pure Studio (`pure-studio@1`) values as fallbacks, and move into the page sheets with the first product page that uses them.
 import { icon, renderButton, renderCheckbox, renderInput, renderInputGroup, renderProgress, renderStatusMark, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ITEM_ROW_STYLES, renderMenu, renderMenuItem } from "@molis-ai/molis-work-design-system";
 import { resolveCatalogSay, section, specimen, type CatalogSay } from "./catalog-parts.js";

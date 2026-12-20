@@ -200,7 +200,7 @@ export class AdoptionExecution {
               error: {
                 code: "blueprints.dependency_unmet",
                 message: "blueprints.dependency_unmet",
-                text_key: "workbench.blueprints.error.setting-temporarily-unreadable-retry",
+                text_key: "common.error.setting-unreadable",
               },
             };
         }

@@ -1,4 +1,4 @@
-import { clearResultSelection, renewSelection } from "./result-selection.js";
+import { clearResultSelection, openKey, renewSelection } from "./result-selection.js";
 import { readChangeId } from "../changes.js";
 import { installBranches } from "./branches.js";
 import { installConflicts } from "./conflicts.js";
@@ -28,7 +28,8 @@ export function gitClient(page: GitPage): void {
     page.directoryItem = id ? readChangeId(id) : undefined;
     if (!page.directoryItem) return;
     event.preventDefault();
-    openDirectoryItem(page);
+    // A tab that followed the page to this file names it back: it is open already.
+    if (id === openKey(page)) page.directoryItem = undefined; else openDirectoryItem(page);
   });
   lifetime.listen(refreshButton, "click", () => void refresh(page));
   let pending = false;

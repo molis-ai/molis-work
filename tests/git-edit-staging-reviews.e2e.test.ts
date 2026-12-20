@@ -67,16 +67,20 @@ test("129-2 Git opens the directory's selected change, reads it as it is then, a
   await browser.click("[data-directory-toggle]");
   await browser.waitFor(`${directory} === 'closed'`);
 
-  // A fresh compact page starts at its list, with the directory closed, and reads a file when it is asked for.
+  // A reload comes back to the file that was open, as it is now. The directory stays closed.
   await writeFile(path, "changed later\n");
   await browser.setViewport(390, 844);
   reads.length = 0;
   await browser.reloadPage();
   await ctx.show();
+  await shown("changed later");
   assert.equal(await browser.evaluate(directory), "closed");
+  assert.deepEqual(reads, ["/state", "/diff"]);
+  await toList(frame);
+  reads.length = 0;
   await showDirectory();
   await browser.waitFor(`${directory} === 'over'`);
-  assert.deepEqual(reads, ["/state"]);
+  assert.deepEqual(reads, []);
   await browser.click(row);
   await browser.waitFor(`${directory} === 'closed'`);
   await shown("changed later");
@@ -84,7 +88,7 @@ test("129-2 Git opens the directory's selected change, reads it as it is then, a
   assert.equal(await browser.evaluate("document.activeElement.matches('[data-directory-toggle]')"), true,
     await browser.evaluate<string>("document.activeElement.tagName + ' ' + document.activeElement.getAttributeNames().join(' ')"));
   assert.equal(await frame.evaluate("document.querySelector('[data-git-commit-message]').value"), "Keep my draft");
-  assert.deepEqual(reads, ["/state", "/diff"], "one read for the list, and one for the file that was chosen");
+  assert.deepEqual(reads, ["/diff"], "choosing a file reads its current contents exactly once");
   assert.equal(await frame.evaluate("document.querySelector('[data-git-list]').checkVisibility()"), false, "one page at a time");
   await frame.click("[data-git-close]");
   await frame.waitFor("document.hasFocus() && document.activeElement.matches('[data-git-path]') && document.activeElement.querySelector('strong').textContent === 'one.txt'");
@@ -93,7 +97,7 @@ test("129-2 Git opens the directory's selected change, reads it as it is then, a
   await browser.command("Input.dispatchKeyEvent", { type: "keyUp", ...key }, browser.sessionId);
   await shown("changed later");
   assert.equal(await frame.evaluate("document.hasFocus() && document.activeElement.matches('[data-git-close]')"), true);
-  assert.deepEqual(reads, ["/state", "/diff", "/diff"]);
+  assert.deepEqual(reads, ["/diff", "/diff"]);
 });
 
 test("91B-3 Git stages every change under one review, leaves out what it cannot show, and goes on to the commit", { timeout: 120_000 }, async t => {
@@ -156,12 +160,23 @@ test("91B-3 Git reads on from file to file, and goes to the next one once a file
   assert.deepEqual(await frame.evaluate("[-1, 1].map(step => document.querySelector(`[data-git-step=\"${step}\"]`).disabled)"), [true, false]);
   await frame.click('[data-git-step="1"]');
   await at("b.txt", "2 / 4");
+  // The directory marks the file that is read now; one opened from it has a tab, which goes with the reading.
+  const marked = (name: string) => browser.waitFor(`document.querySelector('[data-directory-list] [data-directory-row][aria-current]')?.title === ${JSON.stringify(name)}`);
+  await browser.click("[data-directory-toggle]");
+  await marked("b.txt");
+  await browser.click('[data-directory-list] [data-directory-row][title="a.txt"]');
+  await at("a.txt", "1 / 4");
+  await frame.click('[data-git-step="1"]');
+  await at("b.txt", "2 / 4");
+  await marked("b.txt");
+  await browser.waitFor("[...document.querySelectorAll('[data-tab-id]')].some(tab => tab.textContent.includes('b.txt')) && ![...document.querySelectorAll('[data-tab-id]')].some(tab => tab.textContent.includes('a.txt'))");
+  await browser.click("[data-directory-toggle]");
   // The number opens the whole list; a file that has no comparison says so and stays.
   await frame.click("[data-git-position]");
   await frame.waitFor("document.activeElement.matches('[data-git-hop][aria-current]')");
   await frame.click("[data-git-hop]:nth-of-type(3)");
   await at("c.txt", "3 / 4");
-  await frame.waitFor("document.querySelector('[data-git-diff] .git-blank')?.checkVisibility()");
+  await frame.waitFor("document.querySelector('[data-git-diff] .git-blank')?.checkVisibility()", 30_000);
   await frame.click('[data-git-step="-1"]');
   await frame.waitFor(readable("b.txt"), 30_000);
   // Staged from the file, the next one that can be read opens: not the first again, and not the one without a comparison.

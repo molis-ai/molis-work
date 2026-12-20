@@ -143,6 +143,7 @@ export const gitManifest: PluginManifest = {
       }],
     },
     contributions: [GIT_UI_CONTRIBUTION_ID],
+    search_row: { selector: "[data-git-path]", id_dataset: "gitPath" },
     views: [
       {
         view_id: "changes",

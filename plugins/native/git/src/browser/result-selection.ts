@@ -1,7 +1,7 @@
 import { fit, note, showPage, type GitPage } from "./page.js";
 import { paintPager } from "./pager.js";
 import { paintFoot } from "./source.js";
-import { changeId } from "../changes.js";
+import { changeId, changeTitle } from "../changes.js";
 import type { Selected } from "./types.js";
 
 /** What can be open, by name: enough to open it again after a decision or a visit elsewhere. */
@@ -55,9 +55,12 @@ export function selectResult<T extends ResultContent>(page: GitPage, content: T,
   page.action.hidden = true;
   page.host.root.querySelectorAll<HTMLElement>("[data-git-for]").forEach(part => { part.hidden = !part.dataset.gitFor!.split(" ").includes(selected.kind); });
   const key = openKey(page);
-  // The open file is named to the platform: the directory marks it, and an assistant knows what is being read.
-  if (key) page.host.root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: page.host.pluginId, surface_title: "Git",
-    object: { kind: "git", id: key, title: selected.kind === "diff" ? selected.path.join("/") : (selected as { path: string }).path } }));
+  // The open file is named to the platform: the directory marks it, the tab it was opened in goes with it, and an assistant knows what is read.
+  if (key) {
+    const { path } = selected as { path: string | readonly string[] }, parts = typeof path === "string" ? path.split("/") : path;
+    page.host.root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: page.host.pluginId, surface_title: "Git", object: { kind: "git", id: key, title: parts.join("/") } }));
+    page.host.recordSelected?.(key, changeTitle(parts));
+  }
   page.q("[data-git-title]").textContent = "";
   page.q("[data-git-counts]").replaceChildren();
   page.q("[data-git-diff]").replaceChildren();

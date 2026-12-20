@@ -350,8 +350,13 @@ export function mountComments(host: CommentSideHost): void {
   q('locate').addEventListener('click',()=>{const thread=threads.find(t=>t.thread_id===active);if(thread)void command({kind:'focus-mark',mark_id:thread.anchor.mark_id}).catch(e=>showFailure(e));});
   const savingNotes = new Set<string>();
   const notes = async (signal?: AbortSignal, preserveDrafts = false) => {
-    const id = context?.object_ref.id, seq = ++notesSeq, container = q('notes');
+    const id = context?.object_ref.id, container = q('notes');
     if (!id) return;
+    // A save owns the read-back. A background refresh that skips a focused field must not
+    // invalidate that read or leave the next Save button bound to the previous version.
+    const background = preserveDrafts || !!signal;
+    if (background && [...savingNotes].some(key => key.startsWith('note:' + id + ':'))) return;
+    const seq = ++notesSeq;
     const current = () => !signal?.aborted && seq === notesSeq && context?.object_ref.id === id && mode === 'notes';
     try {
       await restoreSelection(id);
@@ -364,7 +369,7 @@ export function mountComments(host: CommentSideHost): void {
       const stored = teamDrafts ? await Promise.all(noteKeys.map(key => teamDrafts.read(key))) : [];
       if (!current()) return;
       const focused = container.querySelector('textarea:focus');
-      if ((preserveDrafts || signal) && focused) return;
+      if (background && focused) return;
       const editing = focused instanceof HTMLTextAreaElement ? focused : null;
       const top = container.scrollTop;
       container.replaceChildren();
@@ -404,6 +409,7 @@ export function mountComments(host: CommentSideHost): void {
           if (savingNotes.has(noteKey)) return;
           const submitted = area.value;
           error('');
+          notesSeq++;
           savingNotes.add(noteKey);
           try {
             const result = await command({ kind: 'save-note', ...target, note: submitted });

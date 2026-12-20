@@ -1,3 +1,4 @@
+import { historyShortcut } from "../shell/tab-workspace-places.js";
 import type { SideShown } from "../side-tools/events.js";
 import type { FilesTarget } from "../side-tools/files/types.js";
 import type { createLayout } from "./layout.js";
@@ -34,6 +35,14 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
   const fallback = control("sidebar", say("workbench.assistant-workspace.sidebar"));
   fallback.setAttribute("aria-controls", directory.nav.id);
   const left = workspace.querySelector<HTMLElement>("[data-directory-toggle]") ?? fallback;
+  // The project chooser has no tab strip. Lend it the same history controls only while maximized.
+  const chooserHistory = left === fallback ? (["back", "forward"] as const).map(direction => {
+    const prev = direction === "back";
+    const button = control(prev ? "back" : "arrow", say(prev ? "workbench.immersive-shell.previous" : "workbench.immersive-shell.next"));
+    button.dataset.workspaceHistory = direction;
+    button.onclick = () => directory.step(prev ? -1 : 1);
+    return button;
+  }) : [];
   const right = control("panel", say("workbench.assistant-dock.information"));
   right.dataset.assistantInfoToggle = ""; right.setAttribute("aria-controls", "assistant-side");
   const tab = control("sparkles", say("workbench.assistant-dock.restore"));
@@ -87,13 +96,14 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
     tasks(on); context(on);
     if (on) {
       (pane ?? workspace).append(directory.nav);
-      if (left === fallback) header?.prepend(fallback);
+      if (left === fallback) header?.prepend(fallback, ...chooserHistory);
       if (dismiss === shade) workspace.append(shade);
       header?.insertBefore(tab, header.querySelector(".desktop-titlebar-drag, .arrival-spacer"));
       header?.append(right);
     } else {
       directory.reset(); directory.nav.remove();
       tab.remove(); right.remove(); fallback.remove(); shade.remove();
+      chooserHistory.forEach(button => button.remove());
     }
     place();
     if (signal.aborted) return;
@@ -111,6 +121,17 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
   island.querySelector("[data-assistant-expand-menu]")?.addEventListener("click", maximize, { signal });
   retract.addEventListener("click", restore, { signal });
   tab.onclick = restore;
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  document.addEventListener("keydown", event => {
+    if (!on || event.defaultPrevented || event.isComposing || event.repeat) return;
+    const close = !event.altKey && !event.shiftKey && event.key.toLowerCase() === "w"
+      && (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey);
+    const delta = historyShortcut(event, mac);
+    if (!close && !delta) return;
+    if (document.querySelector("dialog[open]")) { if (close) event.preventDefault(); return; }
+    event.preventDefault();
+    if (close) restore(); else directory.step(delta);
+  }, { signal });
   document.addEventListener("molis:assistant-history", event => {
     if (on) directory.step((event as CustomEvent<number>).detail);
   }, { signal });

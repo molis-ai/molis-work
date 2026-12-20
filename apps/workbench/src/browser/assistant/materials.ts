@@ -310,6 +310,10 @@ export function createMaterials({
     paintMats();
   };
 
-  const hasPicks = (draft: Draft) => Boolean(picks.get(draft)?.files.length || picks.get(draft)?.joined.size);
+  const hasPicks = (draft: Draft) => {
+    // bindDraft moves the current editor's picks out of the map and into the live tray.
+    const selected = draft === active ? tray : picks.get(draft);
+    return Boolean(selected?.files.length || selected?.joined.size);
+  };
   return { hasPicks, pickable, executorSession, surroundings, sideContext, usagePane, pageCtx, paintMats, takeMaterials, pageContext, includedSelection, sendMaterials, pageObject, pageToAdd, visible, forgetRelated, belongsToWork, changeMaterialProject, bindDraft };
 }

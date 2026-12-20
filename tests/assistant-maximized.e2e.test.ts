@@ -262,13 +262,15 @@ async function pressKey(page: SendBrowser, key: string, code: string, windowsVir
     await page.command("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode, modifiers }, page.sessionId);
 }
 
-async function projectConversation(t: Parameters<typeof sendBrowser>[0], pages = false) {
-  const page = await sendBrowser(t, true, pages ? ["pages"] : [], { replyText: "青松谷访谈纪要" });
+async function conversations(t: Parameters<typeof sendBrowser>[0], place: "project" | "pages" | "chooser" = "project") {
+  const page = await sendBrowser(t, true, place === "pages" ? ["pages"] : [], { replyText: "青松谷访谈纪要" });
   if (!page) return;
-  const first = await seedWork(page, "访谈准备"), second = await seedWork(page, "工作计划");
-  await page.navigate(() => page.command("Page.navigate", { url: page.origin + "/projects/" + page.projectId + "/" }, page.sessionId));
+  const scope = place === "chooser" ? "personal" : "project";
+  const first = await seedWork(page, "访谈准备", scope), second = await seedWork(page, "工作计划", scope);
+  if (place === "chooser") await page.reloadPage();
+  else await page.navigate(() => page.command("Page.navigate", { url: page.origin + "/projects/" + page.projectId + "/" }, page.sessionId));
   await page.waitFor("document.querySelector('[data-assistant-composer] textarea')");
-  if (pages) await page.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("pages")}"]`);
+  if (place === "pages") await page.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("pages")}"]`);
   await openWork(page, first);
   await page.evaluate(helpers);
   await page.waitFor("shown('[data-round]') && shown('[data-assistant-expand]')");
@@ -286,18 +288,25 @@ async function archiveWork(page: SendBrowser, id: string) {
 }
 
 test("restoring a conversation preserves both kinds of pending material and requires a fresh explicit permission", { timeout: 90_000 }, async t => {
-  const setup = await projectConversation(t);
+  const setup = await conversations(t);
   if (!setup) return;
   const { page, first, second } = setup;
   const { waitFor, click, evaluate } = page;
   await putInput(page, "请核对两份资料", "待发文字");
   await waitWork(page, first, v => v.work.draft === "请核对两份资料");
+  // A page reference must survive on its own, even when no uploaded file holds this editor.
+  const reference = "one('[data-assistant-context-strip]').innerText.includes('待发文字')";
+  await waitFor(reference);
+  await archiveWork(page, first);
+  await click("[data-archive-undo]");
+  await waitFor("editor.value==='请核对两份资料' && shown('[data-round]')");
+  assert.ok(await evaluate(reference), "the restored draft still includes the page material before any file is attached");
   await evaluate(`(() => {
     const data = new DataTransfer();
     data.items.add(new File(["本地附件正文"], "核对.txt", { type:"text/plain" }));
     editor.dispatchEvent(new ClipboardEvent("paste", { bubbles:true, clipboardData:data }));
   })()`);
-  const both = "one('[data-assistant-context-strip]').innerText.includes('待发文字') && one('[data-assistant-composer] .mw-upload:not(.is-reading)')?.textContent.includes('核对.txt')";
+  const both = reference + " && one('[data-assistant-composer] .mw-upload:not(.is-reading)')?.textContent.includes('核对.txt')";
   await waitFor(both);
   await archiveWork(page, first);
   await click("[data-archive-undo]");
@@ -353,14 +362,15 @@ test("restoring a conversation preserves both kinds of pending material and requ
   assert.equal(page.model!.requests.length, 3);
 });
 
-test("assistant history and close shortcuts leave the underlying Pages tab and navigation untouched", { timeout: 90_000 }, async t => {
-  const setup = await projectConversation(t, true);
+for (const place of ["chooser", "pages"] as const) test(`assistant history and close shortcuts leave the underlying ${place} and navigation untouched`, { timeout: 90_000 }, async t => {
+  const setup = await conversations(t, place);
   if (!setup) return;
   const { page, first, second } = setup;
   const { waitFor, click, evaluate } = page;
   const current = "one('[data-titlebar-tabs] [data-tab-id][aria-current]')?.dataset.tabId";
   const behind = await evaluate(current);
-  assert.ok(behind);
+  if (place === "pages") assert.ok(behind);
+  else assert.ok(await evaluate("shown('.arrival-titlebar [data-workspace-history=back] svg')"));
   const back = "[data-workspace-history=back]", forward = "[data-workspace-history=forward]";
   const mac = await evaluate("navigator.platform.includes('Mac')");
   assert.ok(await evaluate(`one('${back}').disabled`));
@@ -389,12 +399,13 @@ test("assistant history and close shortcuts leave the underlying Pages tab and n
   await pressKey(page, "w", "KeyW", 87, mac ? 4 : 2);
   await waitFor("!one('.assistant-directory') && shown('[data-assistant-expand]')");
   assert.equal(await evaluate(current), behind);
-  assert.equal(await evaluate(`one('${back}').disabled`), false);
+  if (place === "pages") assert.equal(await evaluate(`one('${back}').disabled`), false);
+  else assert.ok(await evaluate("shown('.chooser') && !one('[data-workspace-history]')"));
   assert.equal(await evaluate("editor.value"), "未发送的提纲");
 });
 
 test("directory searches visible replies, including archives, and drops stale matches", { timeout: 90_000 }, async t => {
-  const setup = await projectConversation(t);
+  const setup = await conversations(t);
   if (!setup) return;
   const { page, first, second } = setup;
   const { waitFor, click, command, sessionId, evaluate } = page;
@@ -441,7 +452,7 @@ test("directory searches visible replies, including archives, and drops stale ma
 });
 
 test("keyboard focus stays in the front drawer and Escape returns to its trigger", { timeout: 90_000 }, async t => {
-  const setup = await projectConversation(t);
+  const setup = await conversations(t);
   if (!setup) return;
   const { page } = setup;
   await page.setViewport(390, 844, true);

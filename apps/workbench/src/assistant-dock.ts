@@ -9,7 +9,7 @@ import { renderDiscussionBottomStream, renderDiscussionSidePane } from "./discus
 const ASSISTANT_GLYPHS: readonly PluginIconName[] = ["file", "note", "image", "zap", "check", "circle", "clock", "flag", "undo", "edit", "alert", "circle-alert", "sparkles", "package",
   "code", "idea", "inbox", "target", "database", "workflow", "upload", "bell", "paperclip", "text", "status-waiting", "x",
   "question", "shield", "terminal", "external", "eye", "search", "list", "refresh", "folder", "git-branch", "link", "user", "message",
-  "sidebar", "panel", "pin", "pin-off", "more", "archive", "chevron-down"];
+  "sidebar", "back", "arrow", "panel", "pin", "pin-off", "more", "archive", "chevron-down"];
 
 /**
  * The resident Assistant: its conversation (the conversation column, as wide as the input, under one line that names what is

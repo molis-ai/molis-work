@@ -1,6 +1,25 @@
 import type { Pane, Tab } from "./tabs.js";
 import type { Workspace } from "./tab-workspace.js";
 
+const editable = (node: HTMLElement) =>
+  node?.nodeType === 1 &&
+  Boolean(node.closest<HTMLTextAreaElement>('input, textarea, select, [contenteditable=""], [contenteditable="true"], .xterm'));
+export const historyShortcut = (event: KeyboardEvent, mac: boolean) => {
+  if (event.defaultPrevented || event.repeat) return 0;
+  if (mac && event.metaKey && !event.altKey && !event.ctrlKey && (event.key === "[" || event.key === "]"))
+    return event.key === "[" ? -1 : 1;
+  if (
+    event.altKey &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+    !editable(event.target as HTMLElement)
+  )
+    return event.key === "ArrowLeft" ? -1 : 1;
+  return 0;
+};
+
 /** Places and the way back: each pane's history, covers over the panes, leaving a plugin, closing a tab back, announcing the place, and stepping back from the keyboard and mouse. */
 
 export function createPlaces(
@@ -408,24 +427,6 @@ export function createPlaces(
     workspace.panes.apply();
     workspace.panes.persist();
   };
-  const editable = (node: HTMLElement) =>
-    node?.nodeType === 1 &&
-    Boolean(node.closest<HTMLTextAreaElement>('input, textarea, select, [contenteditable=""], [contenteditable="true"], .xterm'));
-  const historyStep = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.repeat) return 0;
-    if (workspace.MAC && event.metaKey && !event.altKey && !event.ctrlKey && (event.key === "[" || event.key === "]"))
-      return event.key === "[" ? -1 : 1;
-    if (
-      event.altKey &&
-      !event.metaKey &&
-      !event.ctrlKey &&
-      !event.shiftKey &&
-      (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
-      !editable(event.target as HTMLElement)
-    )
-      return event.key === "ArrowLeft" ? -1 : 1;
-    return 0;
-  };
   // The side buttons would otherwise take the browser away from the workbench.
   const sideButton = (event: MouseEvent) => event.button === 3 || event.button === 4;
   const openLayer = () =>
@@ -453,7 +454,7 @@ export function createPlaces(
     editable,
     rememberPlace,
     goHistory,
-    historyStep,
+    historyStep: (event: KeyboardEvent) => historyShortcut(event, workspace.MAC),
     sideButton,
     openLayer,
     coverKindOf,

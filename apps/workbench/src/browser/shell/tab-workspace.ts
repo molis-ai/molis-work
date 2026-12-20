@@ -1087,7 +1087,7 @@ export function createTabWorkspace(host: TabHost) {
   const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
   document.addEventListener("keydown", (event) => {
     const delta = places.historyStep(event);
-    if (!delta || document.querySelector<HTMLElement>("dialog[open]")) return;
+    if (!delta || document.body.hasAttribute("data-assistant-max") || document.querySelector<HTMLElement>("dialog[open]")) return;
     event.preventDefault();
     places.goHistory(delta);
   });
@@ -1100,11 +1100,7 @@ export function createTabWorkspace(host: TabHost) {
     const close = event.key.toLowerCase() === "w",
       n = /^Digit[1-9]$/.test(event.code) ? Number(event.code.slice(5)) : 0;
     if (!close && !n) return;
-    if (close && document.body.hasAttribute("data-assistant-max")) {
-      event.preventDefault();
-      if (!document.querySelector("dialog[open]")) document.querySelector<HTMLButtonElement>("[data-assistant-retract]")?.click();
-      return;
-    }
+    if (close && document.body.hasAttribute("data-assistant-max")) return;
     if (
       state.exclusive ||
       column === "side" ||

@@ -1,6 +1,6 @@
 {
   "revision": "262c9539d6c9fa80775059bc73e87022c735f10d",
-  "generatedAt": "2026-12-20T18:57:03Z",
+  "generatedAt": "2026-12-20T18:59:13Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10166,6 +10166,14 @@
     {
       "number": 3592,
       "title": "fix(workbench,design-system): fix browser collapsed split overlap and composer requirement re-homing"
+    },
+    {
+      "number": 3593,
+      "title": "fix(form): dispose timers on unmount, supersede row clicks via choose, and show leave save failure"
+    },
+    {
+      "number": 3594,
+      "title": "fix(ppt): surface save failure diagnostic when leaveDeck save rejects"
     }
   ]
 }

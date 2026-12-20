@@ -15,6 +15,12 @@ type Readiness = Page["s"]["state"]["environment_readiness"];
  * inside, one click away. Something to handle opens the fold and marks its line amber (POLISH-26: amber only where the
  * person is asked for something).
  */
+function setOpen(fold: HTMLDetailsElement, open: boolean): void {
+  if (fold.open === open) return;
+  fold.dataset.expectedOpen = String(open);
+  fold.open = open;
+}
+
 function foldOf(parent: Element): HTMLDetailsElement {
   let fold = parent.querySelector<HTMLDetailsElement>(":scope > [data-coding-prep]");
   if (fold) return fold;
@@ -25,8 +31,12 @@ function foldOf(parent: Element): HTMLDetailsElement {
   mark.setAttribute("aria-hidden", "true");
   summary.append(mark, el("span", "", "coding-prep-text"));
   summary.insertAdjacentHTML("beforeend", icon("chevron-down"));
-  // Once the person opens or closes it, the fold is theirs: later draws leave it as they left it.
-  summary.addEventListener("click", () => { fold!.dataset.chosen = "true"; });
+  // Once the person (or Chromium ⌘F auto-open) opens or closes it, the fold is theirs: later draws leave it as they left it.
+  fold.addEventListener("toggle", () => {
+    if (fold!.dataset.expectedOpen === String(fold!.open)) { delete fold!.dataset.expectedOpen; return; }
+    delete fold!.dataset.expectedOpen;
+    fold!.dataset.chosen = "true";
+  });
   fold.append(summary);
   return fold;
 }
@@ -55,8 +65,8 @@ function draw(fold: HTMLDetailsElement, line: string, attention: number, limited
   let after: Element = fold.querySelector(":scope > summary")!;
   for (const one of cards) after = card(fold, after, one);
   // Something new to handle opens it again even after the person closed it; otherwise their choice stands.
-  if (attention > 0 && fold.dataset.asked !== "true") { fold.open = true; fold.dataset.asked = "true"; }
-  else if (attention === 0) { delete fold.dataset.asked; if (fold.dataset.chosen !== "true") fold.open = false; }
+  if (attention > 0 && fold.dataset.asked !== "true") { setOpen(fold, true); fold.dataset.asked = "true"; }
+  else if (attention === 0) { delete fold.dataset.asked; if (fold.dataset.chosen !== "true") setOpen(fold, false); }
 }
 
 const workspaceName = (readiness: NonNullable<Readiness>) => readiness.canonical_path?.split("/").filter(Boolean).at(-1) ?? "";

@@ -83,6 +83,13 @@ export interface InputReceipts {
    * request in either (`submitting`): only then are they safe to send again. `unknown` while the Host still is, or with nothing to tell.
    */
   settled(id: string, submitting: boolean): "sent" | "not-sent" | "unknown";
+  /**
+   * Same check on a fresh session read (e.g. returning from another session): remembers `"not-sent"` so the composer's check
+   * receives `"not-sent"` instead of seeing `"unknown"` after the lost bubble is cleared.
+   */
+  reconcile(id: string, submitting: boolean): "sent" | "not-sent" | "unknown";
+  /** True once when a prior `reconcile` already proved the lost words never reached the Host. */
+  consumeNotSent(id: string): boolean;
   /** The bubble a supplement shows while on its way; null when none is. */
   bubble(id: string, run: BubbleRun): HTMLElement | null;
 }
@@ -136,12 +143,14 @@ export function inputReceipts({ api, refresh, show, q, find, landed, receipts }:
   // The words each session has on their way, by session: a send in one session never settles another's.
   const items = new Map<string, Sent>();
   const openings = new Map<string, Opening>();
-  // Sessions whose lost words a read has shown arrived, until their check asks.
+  // Sessions whose lost words a read has shown arrived or did not arrive, until their check asks.
   const arrived = new Set<string>();
+  const notSent = new Set<string>();
   const release = (sent: Sent) => { if (items.get(sent.id) === sent) items.delete(sent.id); };
   const close = (opening: Opening) => { if (openings.get(opening.id) === opening) openings.delete(opening.id); };
   /** Lost words that a read shows arrived: the composer lets go of them, and the page says so once. */
   const land = (item: Sent | Opening) => {
+    notSent.delete(item.id);
     arrived.add(item.id);
     item.acknowledge?.();
     landed(item, againText());
@@ -187,6 +196,7 @@ export function inputReceipts({ api, refresh, show, q, find, landed, receipts }:
     const opening: Opening = { id, text, acknowledge, lost: false };
     openings.set(id, opening);
     arrived.delete(id);
+    notSent.delete(id);
     show();
     try {
       const went = await work();
@@ -211,6 +221,7 @@ export function inputReceipts({ api, refresh, show, q, find, landed, receipts }:
     sent.lost = false;
     items.set(sent.id, sent);
     arrived.delete(sent.id);
+    notSent.delete(sent.id);
     show();
     const writing = sent.mode === "interrupt" ? find(".coding-turn.is-writing") : null;
     let taken = false;
@@ -267,6 +278,7 @@ export function inputReceipts({ api, refresh, show, q, find, landed, receipts }:
     onTheWay: id => { const item = openings.get(id) ?? items.get(id); return item && !item.settled ? item.text : undefined; },
     settled(id, submitting) {
       if (arrived.delete(id)) return "sent";
+      if (notSent.delete(id)) return "not-sent";
       const opening = openings.get(id);
       if (submitting) return "unknown";
       // Looked for and not there: a refusal from here on is what it says.
@@ -279,6 +291,20 @@ export function inputReceipts({ api, refresh, show, q, find, landed, receipts }:
       show();
       return "not-sent";
     },
+    reconcile(id, submitting) {
+      if (arrived.delete(id)) return "sent";
+      const opening = openings.get(id);
+      if (submitting) return "unknown";
+      delete initials.get(id)?.lost;
+      if (opening?.lost) { close(opening); notSent.add(id); show(); return "not-sent"; }
+      const sent = items.get(id);
+      if (!sent?.lost) return notSent.has(id) ? "not-sent" : "unknown";
+      sent.lost = false; sent.absent = true;
+      notSent.add(id);
+      show();
+      return "not-sent";
+    },
+    consumeNotSent: id => notSent.delete(id),
     from(node, first) {
       const one = node?.origins?.[0];
       return one ? receipts.link(q("[data-coding-turns]"), one.input_id, first, "origin") : null;

@@ -645,4 +645,15 @@ dialog.mw-dialog--form.coding-rules { width:min(560px,calc(100vw - 32px)); }
 .coding-env-checklist, .coding-round-materials, .coding-material-recovery { box-sizing:border-box; min-width:0; width:min(100%,var(--coding-reading)); margin:0 auto 10px; overflow-wrap:anywhere; }
 
 .coding-run-card > .mw-report-card { margin:4px 0 8px; }
-` + CODING_TIMELINE_STYLES + CODING_POLISH_STYLES;
+` + CODING_TIMELINE_STYLES + CODING_POLISH_STYLES + `
+/* CUI-04 nested step hover/focus isolation, matching Assistant process folds. */
+.coding-tool:not(:where([data-mw-step] *)) > summary:is(:hover,:focus-visible) { background:var(--nav-hover); }
+.coding-tool:where([data-mw-step] *) > summary:hover { background:transparent; }
+.coding-tool[data-step-focus] > summary:not(:focus-visible) { outline:none; }
+/* CUI-06 / D-41 historical long user message folding (>300px) with until-found tail. */
+.coding-turn[data-kind=user][data-folded][data-overflow-fade][data-more] { --mw-fd:to bottom; max-height:300px; overflow:hidden; }
+.coding-turn [data-fold-tail][hidden="until-found"] { display:block; }
+.coding-msg-more { display:block; margin:-16px max(0px,calc((100% - var(--coding-reading)) / 2)) 24px auto; padding:0 4px; border:0; background:transparent; color:var(--muted); font:inherit; font-size:12px; cursor:pointer; }
+.coding-msg-more:hover { color:var(--ink); }
+.coding-msg-more:focus-visible { outline:var(--focus-stroke); outline-offset:2px; }
+`;

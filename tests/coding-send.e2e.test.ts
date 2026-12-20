@@ -186,3 +186,164 @@ test("while a round runs the bar shows that round's own way of working, and its 
     await page.wait(`!document.querySelector('${CODING_COMPOSER} [data-composer-stop]')`, { timeoutMs: 60_000 });
   }
 });
+
+const ATTACH_PNG = (name: string) => `(async()=>{const c=document.createElement('canvas');c.width=c.height=4;const blob=await new Promise(done=>c.toBlob(done,'image/png'));
+  const data=new DataTransfer();data.items.add(new File([blob],${JSON.stringify(name)},{type:'image/png'}));
+  document.querySelector('${CODING_BOX}').dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));})()`;
+
+test("lost send that never reached the server preserves unsent words, attachments and restore across session switches without stranding check", { timeout: 300_000 }, async t => {
+  const { page, frame, id, another } = await openConversation(t, () => cogniaModelResponse("好的。"));
+  const other = await another("Another session");
+  const box = `document.querySelector('${CODING_BOX}').value`;
+  const pictures = `document.querySelectorAll('${CODING_COMPOSER} [data-composer-remove]').length`;
+  const open = async (session: string) => {
+    await page.evaluate("window.dispatchEvent(new Event('focus'))");
+    await frame.waitFor(`document.querySelector('[data-coding-session="${session}"]')`, 60_000);
+    await frame.click(`[data-coding-session="${session}"]`, 1, "center", 30_000);
+    await frame.waitFor(`document.querySelector('[data-coding-session="${session}"]')?.getAttribute('aria-current')==='true'`, 60_000);
+    await page.wait(CODING_OPEN, { timeoutMs: 60_000 });
+  };
+  await frame.evaluate(`(()=>{window.dropMode='';window.dropHold=null;window.sentRuns=[];const inner=window.fetch;
+    window.fetch=async(input,init)=>{const path=String(input?.url||input);
+      if(init?.method==='POST'&&/\\/sessions\\/[^/]+\\/runs$/.test(path)){
+        const body=JSON.parse(init.body);
+        if(window.dropMode==='drop-now'){window.dropMode='';throw new TypeError('connection dropped');}
+        if(window.dropMode==='hold-drop'){window.dropMode='';await new Promise(resolve=>{window.dropHold=resolve;});throw new TypeError('connection dropped');}
+        window.sentRuns.push(body);
+      }
+      return inner(input,init);
+    };})()`);
+
+  // Case 1: M1 with an attached picture drops before reaching the server; user types M2, switches A -> B -> A.
+  await page.evaluate(ATTACH_PNG("shot.png"));
+  await page.wait(`${pictures} === 1`, { timeoutMs: 30_000 });
+  await page.fill(CODING_BOX, "第一条带图消息");
+  await frame.evaluate("window.dropMode='drop-now'");
+  await page.wait(`!document.querySelector('${CODING_SEND}').disabled`, { timeoutMs: 30_000 });
+  await page.evaluate(`document.querySelector('${CODING_SEND}').click()`);
+  await page.wait(`document.querySelector('${CODING_COMPOSER} [data-composer-status-action="check"]') !== null`, { timeoutMs: 30_000 });
+  await page.fill(CODING_BOX, "先写第二条草稿");
+  await open(other);
+  await page.wait(`${box} === '' && ${pictures} === 0`, { timeoutMs: 30_000 });
+  await open(id);
+  // Returning reconciles !submitting -> "not-sent", never stranding "查一下", keeps M2, and offers Restore for M1 + shot.png.
+  await page.wait(`${box} === '先写第二条草稿' && document.querySelector('${CODING_COMPOSER} [data-composer-status-action="restore"]') !== null && !document.querySelector('${CODING_COMPOSER} [data-composer-status-action="check"]')`, { timeoutMs: 30_000 });
+  await page.evaluate(`document.querySelector('${CODING_COMPOSER} [data-composer-status-action="restore"]').click()`);
+  await page.wait(`${box} === '第一条带图消息' && ${pictures} === 1`, { timeoutMs: 30_000 });
+  await page.wait(`!document.querySelector('${CODING_SEND}').disabled`, { timeoutMs: 30_000 });
+  await page.evaluate(`document.querySelector('${CODING_SEND}').click()`);
+  await frame.waitFor("document.querySelectorAll('[data-run]').length === 1 && document.querySelectorAll('[data-run] .coding-run-card').length === 1", 60_000);
+  const firstRun = await frame.evaluate<{ task?: string; images?: unknown[] }>("window.sentRuns[0]");
+  assert.equal(firstRun.task, "第一条带图消息");
+  assert.equal(firstRun.images?.length, 1, "retained image attachment survives session switch and resends");
+
+  // Case 2: M3 with picture is in-flight when user switches to B, drops while away before hitting server, then returns to A.
+  await page.fill(CODING_BOX, "离场失败带图");
+  await page.evaluate(ATTACH_PNG("away.png"));
+  await page.wait(`${pictures} === 1`, { timeoutMs: 30_000 });
+  await frame.evaluate("window.dropMode='hold-drop'");
+  await page.wait(`!document.querySelector('${CODING_SEND}').disabled`, { timeoutMs: 30_000 });
+  await page.evaluate(`document.querySelector('${CODING_SEND}').click()`);
+  await until(() => frame.evaluate<boolean>("Boolean(window.dropHold)"));
+  await open(other);
+  await page.wait(`${box} === '' && ${pictures} === 0`, { timeoutMs: 30_000 });
+  await frame.evaluate("window.dropHold(); window.dropHold = null;");
+  await open(id);
+  await page.wait(`${box} === '离场失败带图' && ${pictures} === 1 && !document.querySelector('${CODING_COMPOSER} [data-composer-status-action="check"]')`, { timeoutMs: 30_000 });
+  await page.wait(`!document.querySelector('${CODING_SEND}').disabled`, { timeoutMs: 30_000 });
+  await page.evaluate(`document.querySelector('${CODING_SEND}').click()`);
+  await frame.waitFor("document.querySelectorAll('[data-run]').length === 2 && document.querySelectorAll('[data-run] .coding-run-card').length === 2", 60_000);
+  const secondRun = await frame.evaluate<{ task?: string; images?: unknown[] }>("window.sentRuns[1]");
+  assert.equal(secondRun.task, "离场失败带图");
+  assert.equal(secondRun.images?.length, 1, "away-failed image attachment is auto-recovered and resends");
+});
+
+test("first-chunk data-streamed reveal, prep-fold toggle persistence, historical >300px user fold with beforematch, and step focus isolation", { timeout: 300_000 }, async t => {
+  let turn = 0;
+  let releaseStream = () => {};
+  const streamGate = new Promise<void>(resolve => { releaseStream = resolve; });
+  t.after(() => releaseStream());
+  const sseEvent = (type: string, value: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`;
+  const { page, frame, id, another } = await openConversation(t, async request => {
+    turn += 1;
+    if (turn === 1) {
+      const tool = request.tools?.find(one => one.name === "context-remaining")
+        ?? request.tools?.find(one => one.name === "board-open");
+      assert.ok(tool, `expected a read-only or board tool in ${JSON.stringify(request.tools?.map(one => one.name))}`);
+      const input = tool.name === "board-open"
+        ? { id: "cui-step", title: "Verify CUI step", onFailure: "block-for-human" }
+        : {};
+      // Emit text + tool_use in turn 1 so the first streamed assistant turn lands while the round stays running into turn 2.
+      const body = [
+        sseEvent("message_start", { message: { id: "msg_stream_1", type: "message", role: "assistant", model: "fixture-model", content: [], stop_reason: null, usage: { input_tokens: 40, output_tokens: 0 } } }),
+        sseEvent("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
+        sseEvent("content_block_delta", { index: 0, delta: { type: "text_delta", text: "第一段流式回复内容" } }),
+        sseEvent("content_block_stop", { index: 0 }),
+        sseEvent("content_block_start", { index: 1, content_block: { type: "tool_use", id: "call-cui-1", name: tool.name, input: {} } }),
+        sseEvent("content_block_delta", { index: 1, delta: { type: "input_json_delta", partial_json: JSON.stringify(input) } }),
+        sseEvent("content_block_stop", { index: 1 }),
+        sseEvent("message_delta", { delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 15 } }),
+        sseEvent("message_stop", {}),
+      ].join("");
+      return new Response(body, { headers: { "content-type": "text/event-stream" } });
+    }
+    await streamGate;
+    return cogniaModelResponse("最终完整回复内容。");
+  });
+  const other = await another("Other conversation");
+  const open = async (session: string) => {
+    await page.evaluate("window.dispatchEvent(new Event('focus'))");
+    await frame.waitFor(`document.querySelector('[data-coding-session="${session}"]')`, 60_000);
+    await frame.click(`[data-coding-session="${session}"]`, 1, "center", 30_000);
+    await frame.waitFor(`document.querySelector('[data-coding-session="${session}"]')?.getAttribute('aria-current')==='true'`, 60_000);
+    await page.wait(CODING_OPEN, { timeoutMs: 60_000 });
+  };
+  const longMessage = Array.from({ length: 24 }, (_, index) => `历史长消息第 ${index + 1} 段，用于验证超过三百像素的历史用户消息折叠与查词展开能力。`).join("\n\n");
+  await page.fill(CODING_BOX, longMessage);
+  await page.wait(`!document.querySelector('${CODING_SEND}').disabled`, { timeoutMs: 30_000 });
+  await page.evaluate(`document.querySelector('${CODING_SEND}').click()`);
+
+  // CUI-03: the very first streamed chunk marks data-streamed while the round is running.
+  await frame.waitFor("Boolean([...document.querySelectorAll('.coding-turn[data-kind=assistant][data-streamed]')].find(n => n.textContent.includes('第一段流式回复内容')))", 60_000);
+  releaseStream();
+  await frame.waitFor("Boolean(document.querySelector('[data-run] .coding-run-card')) && !document.querySelector('.coding-turn[data-kind=assistant].is-writing')", 60_000);
+  assert.match(await frame.evaluate<string>("[...document.querySelectorAll('.coding-turn[data-kind=assistant]')].map(n => n.textContent).join('\\n')"), /最终完整回复内容。/u);
+
+  // Newly sent >300px user message stays unfolded while the user stays in this session.
+  const freshState = await frame.evaluate<{ fresh: boolean; folded: boolean; height: number }>("(()=>{const n=document.querySelector('[data-run] .coding-turn[data-kind=user]');return {fresh:n.hasAttribute('data-fresh'),folded:n.hasAttribute('data-folded'),height:n.getBoundingClientRect().height};})()");
+  assert.ok(freshState.height > 300, `expected tall user turn >300px, got ${freshState.height}`);
+  assert.equal(freshState.fresh, true);
+  assert.equal(freshState.folded, false, "newly sent message must never auto-fold");
+
+  // CUI-04: timeline tool rows carry data-mw-step and track focus via data-step-focus.
+  await frame.waitFor("Boolean(document.querySelector('.coding-activity .coding-tool[data-mw-step]'))", 30_000);
+  const stepFocus = await frame.evaluate<{ focused: boolean; blurred: boolean }>(`(()=>{
+    const group = document.querySelector('.coding-activity');
+    if (group) group.open = true;
+    const step = document.querySelector('.coding-tool[data-mw-step]');
+    const target = step?.querySelector('summary') ?? step;
+    target?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    const focused = Boolean(step?.hasAttribute('data-step-focus'));
+    target?.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: document.body }));
+    const blurred = !step?.hasAttribute('data-step-focus');
+    return { focused, blurred };
+  })()`);
+  assert.deepEqual(stepFocus, { focused: true, blurred: true });
+
+  // CUI-06 (prep-fold): auto-open via toggle (as Chromium ⌘F does) persists across redraws.
+  await frame.waitFor("Boolean(document.querySelector('[data-coding-prep]'))", 30_000);
+  await frame.evaluate("(()=>{const p=document.querySelector('[data-coding-prep]');p.open=false;delete p.dataset.chosen;delete p.dataset.expectedOpen;})()");
+  await frame.evaluate("document.querySelector('[data-coding-prep]').open = true");
+  await frame.waitFor("document.querySelector('[data-coding-prep]')?.dataset.chosen === 'true'", 10_000);
+  await page.evaluate("window.dispatchEvent(new Event('focus'))");
+  await frame.waitFor("document.querySelector('[data-coding-prep]')?.open === true && document.querySelector('[data-coding-prep]')?.dataset.chosen === 'true'", 10_000);
+
+  // CUI-06 / D-41: switching away and returning turns the tall user message into a historical message that folds >300px with hidden="until-found" and expands on beforematch.
+  await open(other);
+  await open(id);
+  await frame.waitFor("Boolean(document.querySelector('[data-run] .coding-turn[data-kind=user][data-folded] [data-fold-tail][hidden=\"until-found\"]')) && Boolean(document.querySelector('[data-coding-msg-more]'))", 30_000);
+  await frame.evaluate("document.querySelector('[data-run] .coding-turn[data-kind=user] [data-fold-tail]').dispatchEvent(new Event('beforematch', { bubbles: true }))");
+  await frame.waitFor("!document.querySelector('[data-run] .coding-turn[data-kind=user]').hasAttribute('data-folded') && !document.querySelector('[data-run] .coding-turn[data-kind=user] [data-fold-tail]').hasAttribute('hidden')", 10_000);
+  await frame.click("[data-coding-msg-more]");
+  await frame.waitFor("document.querySelector('[data-run] .coding-turn[data-kind=user]').hasAttribute('data-folded')", 10_000);
+});

@@ -1,7 +1,7 @@
 import { isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
-import type { ComposerChip, ComposerCommand, ComposerControl, ComposerFileFact, ComposerHandle, ComposerMention, ComposerNotice, ComposerOptions, ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type { BridgedCommand, BridgedControl, ComposerCalls, ComposerDown, ComposerSnapshot, ComposerSourcePickItem, ComposerUp } from "./composer-bridge.js";
+import type { ComposerChip, ComposerCommand, ComposerControl, ComposerDraftAdapter, ComposerFileFact, ComposerHandle, ComposerMention, ComposerNotice, ComposerOptions, ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { BridgedCommand, BridgedControl, ComposerCalls, ComposerDown, ComposerOp, ComposerSnapshot, ComposerSourcePickItem, ComposerUp } from "./composer-bridge.js";
 import { childComposerReadiness } from "./composer-readiness.js";
 import type { TakeInteractionCredential } from "./interaction-credential.js";
 import type { FrameScope } from "./types.js";
@@ -55,7 +55,7 @@ function childSnapshot(ai: Extract<ComposerOptions, { kind: "ai" }>, field: HTML
  * `.click()` from script on the hidden, often disabled button (which fires no click), asks the bar to send. `release` puts the
  * page's own behaviour back and empties the box, as the composer itself does when it goes: the next mount's draft is its own.
  */
-function standIn(root: HTMLElement, field: HTMLTextAreaElement | null, say: { text(text: string): void; focus(): void; send(): void }) {
+function standIn(root: HTMLElement, field: HTMLTextAreaElement | null, say: { text(text: string): void; focus(): void; send(): void; check(): void }) {
   let heard = field?.value ?? "", echo = false;
   const mirror = (text: string) => {
     if (!field || field.value === text) return;
@@ -71,11 +71,13 @@ function standIn(root: HTMLElement, field: HTMLTextAreaElement | null, say: { te
     if (!(event.target instanceof Element) || !event.target.closest("[data-composer-send]")) return;
     event.preventDefault(); event.stopImmediatePropagation(); say.send();
   };
+  const checked = () => say.check();
   root.addEventListener("click", pressed, true);
+  root.addEventListener("molis-work:composer-check", checked);
   const buttons = [...root.querySelectorAll<HTMLButtonElement>("[data-composer-send]")];
   for (const button of buttons) button.click = () => say.send();
   const release = () => {
-    field?.removeEventListener("input", typed); root.removeEventListener("click", pressed, true);
+    field?.removeEventListener("input", typed); root.removeEventListener("click", pressed, true); root.removeEventListener("molis-work:composer-check", checked);
     if (field) { Reflect.deleteProperty(field, "value"); field.value = ""; Reflect.deleteProperty(field, "focus"); }
     for (const button of buttons) Reflect.deleteProperty(button, "click");
   };
@@ -168,6 +170,32 @@ export function childComposerSourcePicker(port: MessagePort, scope: FrameScope, 
  * text box a copy of the bar's. Every other composer (a comment's, one in a side view) is drawn in the page as before, and opens
  * the parent-hosted picker overlay (`childComposerSourcePicker`) for `+` sources and `@` search.
  */
+const MAX_PARKED_CLEAN = 24;
+const PARKED_OPS: ReadonlySet<ComposerOp> = new Set(["submit", "check", "draft-write", "draft-sent"]);
+
+interface Slot {
+  readonly id: number;
+  readonly adapter: ComposerDraftAdapter | null;
+  readonly calls: Map<number, { readonly op: ComposerOp; readonly controller: AbortController }>;
+  readonly checks: Map<number, () => Promise<"sent" | "not-sent" | "unknown">>;
+  active: boolean;
+  activation: number;
+  ai: Extract<ComposerOptions, { kind: "ai" }>;
+  root: HTMLElement | null;
+  field: HTMLTextAreaElement | null;
+  stand: ReturnType<typeof standIn> | null;
+  readiness: ReturnType<typeof childComposerReadiness> | null;
+  running: boolean;
+  hold: string | null;
+  materials: readonly ComposerMaterial[];
+  files: readonly ComposerFileFact[];
+  hasFiles: boolean;
+  failedAway: boolean;
+  last: string;
+  queued: boolean;
+  found: { list: number; rows: readonly ComposerMention[] };
+}
+
 export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean, takeCredential?: TakeInteractionCredential): void {
   childComposerSourcePicker(port, scope, takeCredential);
   const local = window.molisComposer;
@@ -176,171 +204,280 @@ export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean
   let refuseReady: (() => void) | undefined;
   const send = (message: ComposerUp) => { if (scope.alive) port.postMessage(message); };
   const style = document.createElement("style"); style.textContent = STYLE; document.head.append(style);
-  // Mounting the same root again lets the last one go first, as the composer itself does.
-  const mounted = new WeakMap<HTMLElement, () => void>();
+  // Mounting the same root again lets the last one go first, as the composer itself does; draft-backed mounts park their slot by
+  // adapter identity so returning to that session reconnects to its retained attachments, in-flight send, and unknown-outcome check.
+  const mounted = new WeakMap<HTMLElement, (reason: "replace" | "destroy") => void>();
+  const slots = new Map<number, Slot>();
+  const byAdapter = new WeakMap<ComposerDraftAdapter, Slot>();
+  const parked: Slot[] = [];
   // Every AI receiver still mounted, in the order they came: when the one with the bar goes, the bar is the last of these again.
-  const standing: Array<{ readonly id: number; again(): void }> = [];
+  const standing: Array<{ readonly id: number; readonly activation: number; again(): void }> = [];
+
+  const busySlot = (slot: Slot) => slot.active || slot.calls.size > 0 || slot.checks.size > 0 || slot.hasFiles || slot.failedAway;
+  const retire = (slot: Slot) => {
+    slot.active = false;
+    slot.activation = 0;
+    slot.readiness?.discard(); slot.readiness = null;
+    slot.stand?.release(); slot.stand = null;
+    if (slot.root) { delete slot.root.dataset.composerRemote; slot.root = null; }
+    slot.field = null;
+    for (const entry of slot.calls.values()) entry.controller.abort();
+    slot.calls.clear(); slot.checks.clear();
+    const standingIdx = standing.findIndex(one => one.id === slot.id);
+    if (standingIdx >= 0) standing.splice(standingIdx, 1);
+    const parkedIdx = parked.indexOf(slot);
+    if (parkedIdx >= 0) parked.splice(parkedIdx, 1);
+    slots.delete(slot.id);
+    if (slot.adapter && byAdapter.get(slot.adapter) === slot) byAdapter.delete(slot.adapter);
+    send({ type: "composer-destroy", id: slot.id });
+  };
+  const pruneParked = () => {
+    for (let i = 0; i < parked.length && parked.length > MAX_PARKED_CLEAN;) {
+      const victim = parked[i]!;
+      if (busySlot(victim)) { i++; continue; }
+      parked.splice(i, 1);
+      retire(victim);
+    }
+  };
+  const changed = (slot: Slot) => {
+    if (slot.queued || !slot.active) return;
+    slot.queued = true;
+    queueMicrotask(() => {
+      slot.queued = false;
+      if (!slot.active || live !== slot.id) return;
+      let now: ComposerSnapshot, text: string;
+      try { now = childSnapshot(slot.ai, slot.field, slot.running, slot.hold); text = JSON.stringify(now); }
+      catch {
+        // A page handed a control, command or word of the wrong shape: the whole mount is let go, as the parent drops a
+        // malformed state (S-composer-source-call item 5). The page's own script must not turn this into an uncaught error.
+        const wasLive = live === slot.id;
+        retire(slot);
+        if (wasLive) standing.at(-1)?.again();
+        return;
+      }
+      if (text !== slot.last) { slot.last = text; send({ type: "composer-state", id: slot.id, snapshot: now }); }
+    });
+  };
+  const run = async <Op extends keyof ComposerCalls>(slot: Slot, op: Op, arg: ComposerCalls[Op][0], signal: AbortSignal, acknowledge: () => void): Promise<ComposerCalls[Op][1]> => {
+    const ai = slot.ai, adapter = slot.adapter;
+    switch (op) {
+      case "draft-read": {
+        const text = adapter ? await adapter.read(signal) : "";
+        // The composer puts a draft back only into an empty box; the copy follows it only while this slot owns the root.
+        if (slot.active && live === slot.id && text && !slot.field?.value.trim()) slot.stand?.mirror(text);
+        return text as ComposerCalls[Op][1];
+      }
+      case "draft-write": await adapter?.write(arg as string); return undefined as ComposerCalls[Op][1];
+      case "draft-sent":
+        if (slot.active && live === slot.id) slot.stand?.mirror("");
+        await (adapter?.sent ? adapter.sent() : adapter?.write(""));
+        return undefined as ComposerCalls[Op][1];
+      case "stop": await ai.stop?.(signal); return undefined as ComposerCalls[Op][1];
+      case "pause": await ai.pause?.()?.run(signal); return undefined as ComposerCalls[Op][1];
+      case "mentions": {
+        const rows = ai.mentions ? [...await ai.mentions(arg as string, signal)] : [];
+        slot.found = { list: ++sequence, rows };
+        return { list: slot.found.list, rows: rows.map(row => ({ title: row.title, ...(row.hint ? { hint: row.hint } : {}) })) } as ComposerCalls[Op][1];
+      }
+      case "mention-take": {
+        const { list, index } = arg as ComposerCalls["mention-take"][0];
+        // Only a row of the answer the bar shows now: an earlier answer's row is gone with it.
+        const row = list === slot.found.list ? slot.found.rows[index] : undefined;
+        if (!row) throw new Error("");
+        const pick = await row.take(signal);
+        return { ref: pick.ref, title: pick.title, label: pick.label, ...(pick.hint ? { hint: pick.hint } : {}) } as ComposerCalls[Op][1];
+      }
+      case "upload": {
+        if (!ai.attachments) throw new Error("No attachments here");
+        return await ai.attachments.upload(arg as File, signal) as ComposerCalls[Op][1];
+      }
+      case "check": {
+        const asked = slot.checks.get(arg as number);
+        if (!asked) return "unknown" as ComposerCalls[Op][1];
+        const answer = await asked();
+        if (answer !== "unknown") {
+          slot.checks.delete(arg as number);
+          if (answer === "not-sent" && !slot.active) slot.failedAway = true;
+        }
+        return answer as ComposerCalls[Op][1];
+      }
+      case "submit": {
+        // What is missing is the page's to say at the moment of sending, not as the bar last heard it.
+        const missing = ai.required?.();
+        if (missing) return { state: "failed", ...(typeof missing === "string" ? { message: missing } : { message: missing.text, feedback: "page" }) } as ComposerCalls[Op][1];
+        let outcome: ComposerOutcome;
+        // A thrown failure crosses as the failed outcome the bar's composer makes of one, keeping the step it names.
+        try { outcome = await ai.submit(arg as ComposerCalls["submit"][0], signal, acknowledge); }
+        catch (error) {
+          if (!slot.active) slot.failedAway = true;
+          const recovery = (error as { recovery?: unknown } | null)?.recovery;
+          return { state: "failed", message: error instanceof Error ? error.message : String(error), ...(isActionRecovery(recovery) ? { recovery } : {}) } as ComposerCalls[Op][1];
+        }
+        if (outcome.state === "sent") slot.failedAway = false;
+        else if (outcome.state === "failed" && !slot.active) slot.failedAway = true;
+        if (outcome.state !== "unknown") return { ...outcome, ...(outcome.state === "failed" && outcome.unreadable ? { unreadable: [...outcome.unreadable] } : {}) } as ComposerCalls[Op][1];
+        const token = ++sequence; slot.checks.set(token, outcome.check);
+        return { state: "unknown", check: token } as ComposerCalls[Op][1];
+      }
+    }
+    throw new Error("Unknown composer call");
+  };
+  const listen = (event: MessageEvent<ComposerDown>) => {
+    const message = event.data;
+    if (!message || message.type === "composer-picker-done") return;
+    const slot = slots.get(message.id);
+    if (!slot) return;
+    if (message.type === "composer-ready") { if (slot.active) slot.readiness?.answer(message); return; }
+    if (message.type === "composer-text") { if (slot.active && live === slot.id) slot.stand?.mirror(message.text); return; }
+    if (message.type === "composer-materials") {
+      const had = slot.materials.length > 0 || slot.files.length > 0;
+      slot.materials = message.materials;
+      slot.files = message.files ?? [];
+      slot.hasFiles = slot.materials.length > 0 || slot.files.length > 0;
+      if (slot.active && (had || slot.hasFiles)) { slot.ai.onMaterials?.(); changed(slot); }
+      return;
+    }
+    if (message.type === "composer-column") { applyBarColumn(message.width, message.left, message.over); return; }
+    if (message.type === "composer-abort") { slot.calls.get(message.call)?.controller.abort(); slot.calls.delete(message.call); return; }
+    if (message.type === "composer-act") {
+      if (!slot.active) return;
+      const ai = slot.ai;
+      if (message.act === "command") ai.commands?.find(item => item.slash === message.key)?.run();
+      else if (message.act === "required") {
+        const missing = ai.required?.();
+        if (missing && typeof missing !== "string") missing.run();
+      }
+      else if (message.act === "notice") { const line = ai.notice?.(); (message.key === "also" ? line?.also : line?.action)?.run(); }
+      else if (message.act === "release") ai.attachments?.release?.(message.key);
+      else if (message.act === "chip") ai.chip?.()?.remove.run();
+      else if (message.act === "receiver") {
+        // Only one the page itself listed.
+        const named = ai.receiver?.();
+        if (named?.others?.some(one => one.id === message.key)) named.choose?.(message.key);
+      } else {
+        const item = ai.controls?.find(one => one.id === message.key);
+        if (item?.kind === "select" && item.options.some(option => option.value === message.value && !option.disabled)) item.change?.(message.value!);
+        else if (item?.kind === "toggle") item.change?.(message.value === "on");
+        else if (item?.kind === "button") item.run();
+      }
+      changed(slot); return;
+    }
+    if (message.type !== "composer-call") return;
+    if (!slot.active && !PARKED_OPS.has(message.op)) {
+      send({ type: "composer-answer", id: slot.id, call: message.call, error: "View closed" });
+      return;
+    }
+    const controller = new AbortController();
+    slot.calls.set(message.call, { op: message.op, controller });
+    void run(slot, message.op, message.arg as never, controller.signal, () => {
+      if (slots.has(slot.id)) send({ type: "composer-acknowledge", id: slot.id, call: message.call });
+    }).then(
+      value => send({ type: "composer-answer", id: slot.id, call: message.call, value }),
+      error => send({ type: "composer-answer", id: slot.id, call: message.call, error: error instanceof Error ? error.message : String(error) }),
+    ).finally(() => {
+      slot.calls.delete(message.call);
+      if (slot.active) changed(slot); else pruneParked();
+    });
+  };
+  port.addEventListener("message", listen);
+  scope.own(() => {
+    port.removeEventListener("message", listen);
+    for (const slot of [...slots.values()]) retire(slot);
+    parked.length = 0;
+    standing.length = 0;
+  });
 
   window.molisComposer = (root, options) => {
     // B58-03: the child conversation stays inside the task float. Mounting it must never replace the main bar's receiver.
     if (options.placement === "local") {
-      mounted.get(root)?.();
+      mounted.get(root)?.("destroy");
       delete root.dataset.composerRemote;
       const handle = local(root, options);
       const destroy = scope.own(handle.destroy);
-      mounted.set(root, destroy);
+      mounted.set(root, () => destroy());
       return { ...handle, destroy };
     }
     if (options.kind !== "ai" || options.draft && "conversation" in options.draft) return local(root, options);
     // One AI receiver per frame has the bar: the latest mount (`live`). An earlier one on another root stays mounted, keeps its words and
     // files, and takes the bar back when the later one goes (a page's own conversation, under a subtask's).
-    mounted.get(root)?.();
+    mounted.get(root)?.("replace");
     refuseReady?.();
-    const id = live = ++sequence, field = root.querySelector<HTMLTextAreaElement>(".mw-composer__input");
-    const ai = options;
-    const calls = new Map<number, AbortController>(), checks = new Map<number, () => Promise<"sent" | "not-sent" | "unknown">>();
-    let running = false, hold: string | null = null, materials: readonly ComposerMaterial[] = [], files: readonly ComposerFileFact[] = [], gone = false, last = "", queued = false;
-    // The page's last `@` answer: only its rows' words crossed, so a row chosen in the bar is taken here, by the page's own `take`.
-    let found: { list: number; rows: readonly ComposerMention[] } = { list: 0, rows: [] };
-    const readiness = childComposerReadiness(send, id, () => !gone && live === id);
+    const adapter = options.draft && "adapter" in options.draft ? options.draft.adapter : null;
+    const field = root.querySelector<HTMLTextAreaElement>(".mw-composer__input");
+    let slot = adapter ? byAdapter.get(adapter) : undefined;
+    if (slot?.active && slot.root) mounted.get(slot.root)?.("replace");
+    if (slot) {
+      const parkedIdx = parked.indexOf(slot);
+      if (parkedIdx >= 0) parked.splice(parkedIdx, 1);
+      slot.ai = options; slot.root = root; slot.field = field;
+      slot.running = false; slot.hold = null;
+      slot.failedAway = false; slot.last = ""; slot.queued = false; slot.found = { list: 0, rows: [] };
+      slot.active = true;
+    } else {
+      const id = ++sequence;
+      slot = {
+        id, adapter, calls: new Map(), checks: new Map(), active: true, activation: 0, ai: options, root, field,
+        stand: null, readiness: null, running: false, hold: null, materials: [], files: [], hasFiles: false, failedAway: false,
+        last: "", queued: false, found: { list: 0, rows: [] },
+      };
+      slots.set(id, slot);
+      if (adapter) byAdapter.set(adapter, slot);
+    }
+    const current = slot, id = current.id, activation = current.activation = ++sequence;
+    live = id;
+    const readiness = current.readiness = childComposerReadiness(send, id, () => current.active && current.activation === activation && live === id);
     refuseReady = readiness.discard;
     root.dataset.composerRemote = "";
-    const snapshot = () => childSnapshot(ai, field, running, hold);
-    // Every call of the handle may change what the bar shows: sent once per turn of the page's script, and only when it changed.
-    const changed = () => {
-      if (queued || gone) return;
-      queued = true;
-      queueMicrotask(() => {
-        queued = false; if (gone || live !== id) return;
-        let now: ComposerSnapshot, text: string;
-        try { now = snapshot(); text = JSON.stringify(now); }
-        catch {
-          // A page handed a control, command or word of the wrong shape: the whole mount is let go, as the parent drops a
-          // malformed state (S-composer-source-call item 5). The page's own script must not turn this into an uncaught error.
-          destroy(); return;
-        }
-        if (text !== last) { last = text; send({ type: "composer-state", id, snapshot: now }); }
-      });
-    };
-    const stand = standIn(root, field, {
-      text: text => { if (live === id) send({ type: "composer-text", id, text }); },
-      focus: () => send({ type: "composer-focus", id }), send: () => send({ type: "composer-send", id }),
+    current.stand = standIn(root, field, {
+      text: text => { if (current.active && current.activation === activation && live === id) send({ type: "composer-text", id, text }); },
+      focus: () => { if (current.active && current.activation === activation) send({ type: "composer-focus", id }); },
+      send: () => { if (current.active && current.activation === activation) send({ type: "composer-send", id }); },
+      check: () => { if (current.active && current.activation === activation) send({ type: "composer-check", id }); },
     });
-    const mirror = stand.mirror;
-    const run = async <Op extends keyof ComposerCalls>(op: Op, arg: ComposerCalls[Op][0], signal: AbortSignal, acknowledge: () => void): Promise<ComposerCalls[Op][1]> => {
-      const adapter = ai.draft && "adapter" in ai.draft ? ai.draft.adapter : null;
-      switch (op) {
-        case "draft-read": {
-          const text = adapter ? await adapter.read(signal) : "";
-          // The composer puts a draft back only into an empty box; the copy follows it.
-          if (text && !field?.value.trim()) mirror(text);
-          return text as ComposerCalls[Op][1];
-        }
-        case "draft-write": await adapter?.write(arg as string); return undefined as ComposerCalls[Op][1];
-        case "draft-sent": mirror(""); await (adapter?.sent ? adapter.sent() : adapter?.write("")); return undefined as ComposerCalls[Op][1];
-        case "stop": await ai.stop?.(signal); return undefined as ComposerCalls[Op][1];
-        case "pause": await ai.pause?.()?.run(signal); return undefined as ComposerCalls[Op][1];
-        case "mentions": {
-          const rows = ai.mentions ? [...await ai.mentions(arg as string, signal)] : [];
-          found = { list: ++sequence, rows };
-          return { list: found.list, rows: rows.map(row => ({ title: row.title, ...(row.hint ? { hint: row.hint } : {}) })) } as ComposerCalls[Op][1];
-        }
-        case "mention-take": {
-          const { list, index } = arg as ComposerCalls["mention-take"][0];
-          // Only a row of the answer the bar shows now: an earlier answer's row is gone with it.
-          const row = list === found.list ? found.rows[index] : undefined;
-          if (!row) throw new Error("");
-          const pick = await row.take(signal);
-          return { ref: pick.ref, title: pick.title, label: pick.label, ...(pick.hint ? { hint: pick.hint } : {}) } as ComposerCalls[Op][1];
-        }
-        case "upload": {
-          if (!ai.attachments) throw new Error("No attachments here");
-          return await ai.attachments.upload(arg as File, signal) as ComposerCalls[Op][1];
-        }
-        case "check": {
-          const asked = checks.get(arg as number);
-          if (!asked) return "unknown" as ComposerCalls[Op][1];
-          const answer = await asked();
-          if (answer !== "unknown") checks.delete(arg as number);
-          return answer as ComposerCalls[Op][1];
-        }
-        case "submit": {
-          // What is missing is the page's to say at the moment of sending, not as the bar last heard it.
-          const missing = ai.required?.();
-          if (missing) return { state: "failed", ...(typeof missing === "string" ? { message: missing } : { message: missing.text, feedback: "page" }) } as ComposerCalls[Op][1];
-          let outcome: ComposerOutcome;
-          // A thrown failure crosses as the failed outcome the bar's composer makes of one, keeping the step it names.
-          try { outcome = await ai.submit(arg as ComposerCalls["submit"][0], signal, acknowledge); }
-          catch (error) {
-            const recovery = (error as { recovery?: unknown } | null)?.recovery;
-            return { state: "failed", message: error instanceof Error ? error.message : String(error), ...(isActionRecovery(recovery) ? { recovery } : {}) } as ComposerCalls[Op][1];
-          }
-          if (outcome.state !== "unknown") return { ...outcome, ...(outcome.state === "failed" && outcome.unreadable ? { unreadable: [...outcome.unreadable] } : {}) } as ComposerCalls[Op][1];
-          const token = ++sequence; checks.set(token, outcome.check);
-          return { state: "unknown", check: token } as ComposerCalls[Op][1];
-        }
-      }
-      throw new Error("Unknown composer call");
-    };
-    const listen = (event: MessageEvent<ComposerDown>) => {
-      const message = event.data;
-      if (!message || message.type === "composer-picker-done" || message.id !== id || gone) return;
-      if (message.type === "composer-ready") { readiness.answer(message); return; }
-      if (message.type === "composer-text") { mirror(message.text); return; }
-      if (message.type === "composer-materials") { materials = message.materials; files = message.files ?? []; ai.onMaterials?.(); changed(); return; }
-      if (message.type === "composer-column") { applyBarColumn(message.width, message.left, message.over); return; }
-      if (message.type === "composer-abort") { calls.get(message.call)?.abort(); calls.delete(message.call); return; }
-      if (message.type === "composer-act") {
-        if (message.act === "command") ai.commands?.find(item => item.slash === message.key)?.run();
-        else if (message.act === "required") {
-          const missing = ai.required?.();
-          if (missing && typeof missing !== "string") missing.run();
-        }
-        else if (message.act === "notice") { const line = ai.notice?.(); (message.key === "also" ? line?.also : line?.action)?.run(); }
-        else if (message.act === "release") ai.attachments?.release?.(message.key);
-        else if (message.act === "chip") ai.chip?.()?.remove.run();
-        else if (message.act === "receiver") {
-          // Only one the page itself listed.
-          const named = ai.receiver?.();
-          if (named?.others?.some(one => one.id === message.key)) named.choose?.(message.key);
-        } else {
-          const item = ai.controls?.find(one => one.id === message.key);
-          if (item?.kind === "select" && item.options.some(option => option.value === message.value && !option.disabled)) item.change?.(message.value!);
-          else if (item?.kind === "toggle") item.change?.(message.value === "on");
-          else if (item?.kind === "button") item.run();
-        }
-        changed(); return;
-      }
-      if (message.type !== "composer-call") return;
-      const controller = new AbortController(); calls.set(message.call, controller);
-      void run(message.op, message.arg as never, controller.signal, () => { if (!gone) send({ type: "composer-acknowledge", id, call: message.call }); }).then(
-        value => send({ type: "composer-answer", id, call: message.call, value }),
-        error => send({ type: "composer-answer", id, call: message.call, error: error instanceof Error ? error.message : String(error) }),
-      ).finally(() => { calls.delete(message.call); changed(); });
-    };
-    port.addEventListener("message", listen);
-    function destroy() {
-      if (gone) return;
-      gone = true; readiness.discard(); port.removeEventListener("message", listen); stand.release();
-      for (const controller of calls.values()) controller.abort();
-      calls.clear(); checks.clear();
+    const unmount = (reason: "replace" | "destroy") => {
+      if (!current.active || current.activation !== activation) return;
+      const wasLive = live === id;
+      current.active = false;
+      current.activation = 0;
+      current.readiness?.discard(); current.readiness = null;
+      current.stand?.release(); current.stand = null;
+      if (mounted.get(root) === unmount) mounted.delete(root);
       delete root.dataset.composerRemote;
-      standing.splice(standing.findIndex(one => one.id === id), 1);
-      send({ type: "composer-destroy", id });
-      if (live === id) standing.at(-1)?.again();
-    }
-    scope.own(destroy); mounted.set(root, destroy);
-    standing.push({ id, again() { live = id; refuseReady = readiness.discard; last = ""; changed(); } });
-    changed();
+      current.root = null; current.field = null;
+      const standingIdx = standing.findIndex(one => one.id === id);
+      if (standingIdx >= 0) standing.splice(standingIdx, 1);
+      if (current.adapter) {
+        for (const [callId, entry] of [...current.calls.entries()]) {
+          if (!PARKED_OPS.has(entry.op)) { entry.controller.abort(); current.calls.delete(callId); }
+        }
+        const parkedIdx = parked.indexOf(current);
+        if (parkedIdx >= 0) parked.splice(parkedIdx, 1);
+        parked.push(current);
+        send({ type: "composer-destroy", id, keep: true });
+        pruneParked();
+      } else {
+        retire(current);
+      }
+      if (reason === "destroy" && wasLive) standing.at(-1)?.again();
+    };
+    const destroy = () => unmount("destroy");
+    mounted.set(root, unmount);
+    standing.push({ id, activation, again() {
+      if (!current.active || current.activation !== activation) return;
+      live = id; refuseReady = readiness.discard; current.last = ""; changed(current);
+    } });
+    changed(current);
+    const active = () => current.active && current.activation === activation;
     const handle: ComposerHandle = {
       ready: readiness.request,
-      setRunning: (value) => { running = value; changed(); },
-      hold: (reason) => { hold = reason; changed(); },
-      refresh: changed,
-      focus: () => send({ type: "composer-focus", id }),
-      insert: (text) => send({ type: "composer-insert", id, text }),
-      attach: (given, replacing = []) => send({ type: "composer-attach", id, files: [...given], ...(replacing.length ? { replacing: replacing.map(({ name, size, type, lastModified }) => ({ name, size, type, lastModified })) } : {}) }),
-      materials: () => materials, files: () => files,
+      setRunning: (value) => { if (!active()) return; current.running = value; changed(current); },
+      hold: (reason) => { if (!active()) return; current.hold = reason; changed(current); },
+      refresh: () => { if (active()) changed(current); },
+      focus: () => { if (active()) send({ type: "composer-focus", id }); },
+      insert: (text) => { if (active()) send({ type: "composer-insert", id, text }); },
+      attach: (given, replacing = []) => { if (active()) send({ type: "composer-attach", id, files: [...given], ...(replacing.length ? { replacing: replacing.map(({ name, size, type, lastModified }) => ({ name, size, type, lastModified })) } : {}) }); },
+      materials: () => active() ? current.materials : [],
+      files: () => active() ? current.files : [],
       destroy,
     };
     return handle;

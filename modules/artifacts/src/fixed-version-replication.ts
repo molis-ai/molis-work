@@ -5,6 +5,19 @@ import { ArtifactsRepository, type ArtifactsSqliteDatabase, type VersionStoreTab
 import { ArtifactsService, type ArtifactsServiceOptions } from './service.js';
 import type { ArtifactReplicationContext } from './replication.js';
 import { ARTIFACT_INLINE_ENCODING, fixedVersionErrors, fixedVersionInvalid as fail, fixedVersionRegistration, validateFixedVersionBundle, type PortableVersionBundle } from './fixed-version-replication-shape.js';
+import { isOwnerKeptVersion, isUnavailablePlaceholderVersion } from './owner-versions.js';
+
+function portableLibraryVersions<R extends FixedVersionRecord>(versions: readonly R[]): R[] {
+  const kept = new Set<number>();
+  const portable: R[] = [];
+  for (const version of versions) {
+    if (isOwnerKeptVersion(version) || isUnavailablePlaceholderVersion(version)) continue;
+    if (version.supersedes_version !== null && !kept.has(version.supersedes_version)) continue;
+    kept.add(version.version);
+    portable.push(version);
+  }
+  return portable;
+}
 
 /** The same immutable-version engine in its two owner-declared stores. Tables are never selected by a network value. */
 export function createFixedVersionReplication<R extends FixedVersionRecord>(db: ArtifactsSqliteDatabase, context: ArtifactReplicationContext, options: ArtifactsServiceOptions, tables: VersionStoreTables) {
@@ -48,7 +61,13 @@ export function createFixedVersionReplication<R extends FixedVersionRecord>(db: 
       const identity = repository.getIdentity(context.projectId, artifactId);
       if (!identity) return null;
       const { project_id: _project, ...rawIdentity } = identity;
-      const versions = repository.listVersions(context.projectId, artifactId).map(({ project_id: _project, ...version }) => version);
+      const allVersions = repository.listVersions(context.projectId, artifactId);
+      // Owner-kept rows, restored `unavailable://` placeholders, and versions whose `supersedes_version` chain depends on
+      // them never travel (`fixed-version-replication-shape.ts`). On a mixed line that has a self-contained portable
+      // closure, project only that closure; a line with zero portable versions still passes through `validate(...)` so
+      // direct invalid reads fail with `artifacts.sync_invalid`.
+      const portable = tables.library ? portableLibraryVersions(allVersions) : allVersions;
+      const versions = (portable.length > 0 ? portable : allVersions).map(({ project_id: _project, ...version }) => version);
       const portableIdentity = homeOwner && versions.every(version => version.scope === 'personal')
         ? { ...rawIdentity, owner_actor_id: homeOwner }
         : rawIdentity;
@@ -68,7 +87,9 @@ export function createFixedVersionReplication<R extends FixedVersionRecord>(db: 
           if (project_id !== context.projectId || canonicalArtifactJson(comparable) !== canonicalArtifactJson(incomingIdentity)) fail('Conflicting fixed version identities');
         }
         const incoming = new Set(snapshot.versions.map(version => version.version));
-        if (repository.listVersions(context.projectId, snapshot.identity.artifact_id).some(version => !incoming.has(version.version))) {
+        const localVersions = repository.listVersions(context.projectId, snapshot.identity.artifact_id);
+        const localPortable = tables.library ? portableLibraryVersions(localVersions) : localVersions;
+        if (localPortable.some(version => !incoming.has(version.version))) {
           throw fixedVersionErrors.sync_invalid('Remote history omits a local version', { key: 'workbench.artifacts.error.history-incomplete' });
         }
         writeVersions(snapshot);

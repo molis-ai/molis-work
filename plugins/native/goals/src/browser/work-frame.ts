@@ -10,14 +10,32 @@ export function workFrameClient(host: WorkFrameHost) {
   const { documentPane } = host;
   const frame = document.querySelector<HTMLElement>("[data-goal-node-workspace]");
   const barEnd = frame?.querySelector<HTMLElement>("[data-goal-bar-end]");
+  let mounted: { view: HTMLElement; slot: HTMLElement; menu: HTMLElement } | null = null;
+  const restoreMounted = () => {
+    if (!mounted) return;
+    const { slot, menu } = mounted;
+    mounted = null;
+    if (menu.parentElement === barEnd && slot.isConnected) {
+      menu.removeAttribute("open");
+      slot.append(menu);
+    }
+  };
   const syncBar = () => {
     if (!barEnd) return;
     const shown = documentPane.querySelector<HTMLElement>("[data-goal-view]:not([hidden])");
     const menu = shown?.querySelector<HTMLElement>(".goal-doc-more > [data-goal-more]");
-    if (menu) barEnd.replaceChildren(menu);
-    else if (!shown) barEnd.replaceChildren();
+    if (shown && menu) {
+      const slot = menu.parentElement;
+      if (mounted && mounted.view !== shown) restoreMounted();
+      barEnd.replaceChildren(menu);
+      mounted = slot ? { view: shown, slot, menu } : null;
+      return;
+    }
+    if (shown && mounted && mounted.view === shown && mounted.menu.parentElement === barEnd) return;
+    restoreMounted();
+    if (barEnd.hasChildNodes()) barEnd.replaceChildren();
   };
-  if (barEnd) new MutationObserver(syncBar).observe(documentPane, { subtree: true, childList: true });
+  if (barEnd) new MutationObserver(syncBar).observe(documentPane, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden"] });
   const syncGoalMode = () => {
     if (!frame) return;
     syncBar();

@@ -135,7 +135,14 @@ function restoredVersion(projectId: string, a: CheckedVersion): { readonly row: 
   const { body, content: _content, content_digest, size_bytes, trace, ...fields } = a;
   const row = { ...fields, trace: [...trace] };
   if (body.kind === "unavailable") {
-    return { row: { ...row, content: { kind: "reference", content_ref: `unavailable://${a.version_uuid}`, digest: content_digest, size_bytes, available: false } }, assets: [] };
+    return {
+      row: {
+        ...row,
+        unavailable_reason: body.reason,
+        content: { kind: "reference", content_ref: `unavailable://${a.version_uuid}`, digest: content_digest, size_bytes, available: false },
+      },
+      assets: [],
+    };
   }
   const record = { project_id: projectId, version_uuid: a.version_uuid, artifact_id: a.artifact_id, media_type: a.media_type };
   if (body.kind === "bytes") {

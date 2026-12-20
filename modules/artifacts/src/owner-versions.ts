@@ -50,9 +50,17 @@ export function assertOwnerVersionListable(version: PluginFixedVersion, owner: s
     { library: true, readOwner: stored => stored });
 }
 
+/** The `content_ref` prefix used for restored work-asset versions whose body was left out of the bundle. */
+export const UNAVAILABLE_CONTENT_PREFIX = "unavailable://";
+
 /** Whether a 成果库 version is an owner-kept one, read by its UUID from the owner rather than from the row. */
 export function isOwnerKeptVersion(record: Pick<FixedVersionRecord, "content_kind" | "content_ref" | "version_uuid">): boolean {
   return record.content_kind === "reference" && record.content_ref === record.version_uuid;
+}
+
+/** Whether a 成果库 version is a restored `unavailable://` placeholder whose body was not included in the bundle. */
+export function isUnavailablePlaceholderVersion(record: Pick<FixedVersionRecord, "content_kind" | "content_ref">): boolean {
+  return record.content_kind === "reference" && typeof record.content_ref === "string" && record.content_ref.startsWith(UNAVAILABLE_CONTENT_PREFIX);
 }
 
 /**

@@ -1,6 +1,6 @@
 {
   "revision": "262c9539d6c9fa80775059bc73e87022c735f10d",
-  "generatedAt": "2026-12-20T18:47:42Z",
+  "generatedAt": "2026-12-20T18:48:44Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10142,6 +10142,10 @@
     {
       "number": 3586,
       "title": "fix(contracts,account,server): consolidate sensitive-key guard with depth cap & plural tokens, fix schemaFits"
+    },
+    {
+      "number": 3587,
+      "title": "fix(diff): clear stale chosen source on refresh and bind diff folds to lifetime"
     }
   ]
 }

@@ -78,6 +78,11 @@ export class CharacterScan {
     return target;
   }
 
+  /** Inside the selected source too, a link (the path itself or a folder above it) is judged by what it leads to, unless the source is such a folder. */
+  private leadsToCredentials(target: string): boolean {
+    return isCredentialPath(target) && ![...this.allowed].some(root => isCredentialPath(root) && inside(root, target));
+  }
+
   private read(path: string): Buffer | null {
     let fd: number | undefined;
     try {
@@ -118,6 +123,7 @@ export class CharacterScan {
   addRule(path: string, scope: "global" | "project") {
     if (this.rulePaths.has(path) || !existsSync(path)) return;
     if (lstatSync(path).isSymbolicLink()) { this.warn(`${path}：规则文件符号链接未导入，请选择实际配置目录`); return; }
+    if (this.leadsToCredentials(realpathSync(path))) return;
     const content = this.text(path); if (content === null) return;
     const frontmatter = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1];
     const condition = frontmatter && /^(?:paths|globs|alwaysApply):/m.test(frontmatter) ? frontmatter : undefined;
@@ -130,6 +136,7 @@ export class CharacterScan {
     if (lstatSync(path).isSymbolicLink()) { this.warn(`${path}：规则目录符号链接未导入`); return; }
     let target: string;
     try { target = this.safeReal(path); } catch (error) { this.warnRead(path, error); return; }
+    if (this.leadsToCredentials(target)) return;
     if (seen.has(target) || depth > 8) { this.warn(`${path}：规则目录循环或过深，未继续扫描`); return; }
     seen.add(target);
     for (const name of this.entries(path)) {
@@ -196,8 +203,7 @@ export class CharacterScan {
         if (!linked.split(sep).some(sensitive) && !isCredentialPath(linked) && existsSync(body) && lstatSync(body).isFile()) this.allowed.add(linked);
       }
       target = this.safeReal(path);
-      // Inside the selected source too, a link (this folder or one above it) is judged by what it leads to, unless the source itself is such a folder.
-      if (isCredentialPath(target) && ![...this.allowed].some(root => isCredentialPath(root) && inside(root, target))) return;
+      if (this.leadsToCredentials(target)) return;
     } catch (error) { this.warnRead(path, error); return; }
     if (seen.has(target) || depth > 4) { this.warn(`${path}：技能目录循环或过深，未继续扫描`); return; }
     seen.add(target);

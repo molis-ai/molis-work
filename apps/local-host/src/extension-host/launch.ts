@@ -270,7 +270,10 @@ export function seatbeltProfile(paths: {
   const roots = canonicalRoots.map(root => `(subpath ${JSON.stringify(root)})`).join(" ");
   // A link into a folder the Host may not enter resolves to nothing here, yet the plugin, running as the person, could open that folder.
   const protectedCanonical = paths.protectedPaths?.length
-    ? [...new Set(paths.protectedPaths.flatMap(path => [canonicalRoot(path), reachableProtected(path)?.path ?? canonicalRoot(path)]))]
+    ? [...new Set(paths.protectedPaths.flatMap(path => {
+      // One that cannot be checked (a network folder that went away) is denied where it stands; nothing is mounted here, so the start goes on.
+      try { return [canonicalRoot(path), reachableProtected(path)?.path ?? canonicalRoot(path)]; } catch { return [canonicalRoot(path)]; }
+    }))]
     : undefined;
   // Node's ESM loader `lstat`s ancestor directories along a code root (e.g. `<home>` on the way to `<home>/plugin-packages/...`).
   // Allow only `file-read-metadata` on those exact ancestor directories while keeping directory listings, file reads, stats of

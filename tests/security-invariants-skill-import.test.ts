@@ -842,6 +842,12 @@ test("S-skill-import C-03 a link inside a Skill is judged by what it leads to: c
   const project = join(home, "project");
   await put(join(project, ".ssh/skills/own/SKILL.md"), "PRIVATE"); await symlink(".ssh", join(project, ".agents"));
   assert.deepEqual(discover.discover({ runtime_id: "codex", config_root: root, project_root: project })[0]!.snapshot.skills.map(item => item.name), ["safe"]);
+  await put(join(project, ".ssh/CLAUDE.md"), "PRIVATE"); await put(join(project, ".ssh/rules/r.md"), "PRIVATE"); await symlink(".ssh", join(project, ".claude"));
+  await put(join(project, "CLAUDE.md"), "Project rule."); await mkdir(join(home, ".claude"));
+  assert.deepEqual(discover.discover({ runtime_id: "claude-code", project_root: project })[0]!.snapshot.rules.map(rule => rule.content), ["Project rule."]);
+  // A runtime's own folder was not chosen by the person either.
+  await put(join(home, ".aws/skills/own/SKILL.md"), "PRIVATE"); await put(join(home, ".aws/AGENTS.md"), "PRIVATE"); await symlink(".aws", join(home, ".codex"));
+  assert.doesNotMatch(JSON.stringify(discover.discover({ runtime_id: "codex" })), /PRIVATE/u);
   const chosen = join(home, ".ssh/tool");
   await put(join(chosen, "skills/own/SKILL.md"), "Own."); await put(join(chosen, "skills/own/note.md"), "Note."); await symlink("note.md", join(chosen, "skills/own/link.md"));
   const own = discover.discover({ runtime_id: "codex", config_root: chosen })[0]!;

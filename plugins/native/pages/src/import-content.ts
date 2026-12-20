@@ -56,12 +56,7 @@ export function convertImportContent(input: { name: string; format: PagesImportF
     throw pagesErrors.invalid("Unsupported document format", { key: "pages.error.import-format", args: { name } });
   }
   if (!blocks.length || !blocks.some(hasContent)) throw pagesErrors.invalid("No importable blocks", { key: "pages.error.import-no-content", args: { name } });
-  const first = blocks[0];
-  const firstText = first.content?.map((node) => node.text ?? (node.type === "hard_break" ? " " : "")).join("");
-  const firstHasLink = first.content?.some((node) => node.marks?.some((mark) => mark.type === "link"));
-  if (first.type === "heading" && first.attrs?.level === 1 && firstText === title && !firstHasLink) {
-    blocks = blocks.length > 1 ? blocks.slice(1) : [paragraph([])];
-  }
+  // Decision 91: deriving `title` from a leading `<h1>` never removes that heading block from `body`.
   const body = parsePagesBody({ type: "doc", content: blocks });
   try {
     const document = pagesSchema.nodeFromJSON(body);

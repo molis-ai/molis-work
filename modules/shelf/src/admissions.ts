@@ -113,6 +113,12 @@ export class ShelfAdmissions {
       throw shelfErrors.invalid("Folder exceeds the file count limit", { key: "workbench.shelf.error.folder-file-count", args: { limit: SHELF_FOLDER_MAX_ENTRIES } });
     }
     const folderName = itemName(input.name);
+    for (const entry of input.entries) {
+      const raw = entry.relative.replaceAll("\\", "/");
+      if (!raw || raw.includes("\0") || raw.startsWith("/") || /^[A-Za-z]:/.test(raw) || raw.split("/").includes("..")) {
+        throw shelfErrors.invalid("Folder entry path escapes the folder", { key: "workbench.shelf.error.folder-conflict" });
+      }
+    }
     const entries = input.entries
       .map((entry) => ({ ...entry, relative: safeRelative(entry.relative) }))
       .filter((entry) => entry.relative);
@@ -191,27 +197,29 @@ export class ShelfAdmissions {
    * A link is captured as a page unless the caller asks for the link itself
    * (`capture: false`); everything else lands as text.
    */
-  admitText(body: string, title = "粘贴文字", capture = true, control?: ShelfExecutionControl, assertCurrent?: () => void): Promise<ShelfItemRecord> {
-    return this.admitCapturedText(body, title, capture, control, assertCurrent);
+  admitText(body: string, title = "粘贴文字", capture = true, control?: ShelfExecutionControl, assertCurrent?: () => void, options?: { sensitive?: boolean }): Promise<ShelfItemRecord> {
+    return this.admitCapturedText(body, title, capture, control, assertCurrent, options);
   }
 
-  private async admitCapturedText(body: string, title: string, capture: boolean, control?: ShelfExecutionControl, assertCurrent?: () => void): Promise<ShelfItemRecord> {
+  private async admitCapturedText(body: string, title: string, capture: boolean, control?: ShelfExecutionControl, assertCurrent?: () => void, options?: { sensitive?: boolean }): Promise<ShelfItemRecord> {
     const text = body.trim();
     if (!text) throw shelfErrors.empty_file("Clipboard is empty", { key: "shelf.rows.clipboard-is-empty" });
     assertShelfTextBuffer(text);
     if (isHttpUrl(text) && capture) return (await this.captureUrl(text, control, assertCurrent)).item;
     await beforeShelfEffect(control);
     assertCurrent?.();
+    const sensitive = options?.sensitive === true || isCredentialPath(title.trim());
     if (isHttpUrl(text) && !capture) {
       return this.admit({
         filename: `${clipLabel({ kind: "url", body: text })}.url`,
         bytes: Buffer.from(text, "utf8"),
         mime: "text/uri-list",
+        ...(sensitive ? { sensitive: true } : {}),
       });
     }
     // The title is kept as given, whole: it becomes the item's name, and only the copy on disk takes a filesystem-safe name.
     const filename = `${title.trim() || "paste"}.md`;
-    return this.admit({ filename, bytes: Buffer.from(text, "utf8"), mime: "text/markdown" }, undefined, filename);
+    return this.admit({ filename, bytes: Buffer.from(text, "utf8"), mime: "text/markdown", ...(sensitive ? { sensitive: true } : {}) }, undefined, filename);
   }
 
   /** A failed HTTP response shelves the link and carries the site's status back to the caller. */

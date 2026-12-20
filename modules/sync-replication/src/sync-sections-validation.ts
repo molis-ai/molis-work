@@ -3,6 +3,9 @@ import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plu
 import type { SyncSectionsDeclaration, SyncSectionsDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import { validateSyncTracking } from './sync-tracking-validation.js';
 import { canonicalJsonText, syncSectionsDeclaration, syncSectionsTracking } from '@molis-ai/molis-work-plugin-sdk';
+const JOURNAL_TYPE_PATTERN = /^[a-z][a-z0-9_.]*%?$/u;
+const RECEIPT_OPERATION_PATTERN = /^[a-z][a-z0-9_.]*$/u;
+const SEQUENCE_FIELD_PATTERN = /^[a-z][a-z0-9_]*$/u;
 function denied(): never { throw syncActionError('actions.input_invalid', 'sync.sections_outside_plugin'); }
 const id = (value: unknown): value is string => typeof value === 'string' && /^[a-z][a-z0-9_]*$/u.test(value);
 /** The declaration is checked before opening a library, and the executable definition must match it on start. */
@@ -31,7 +34,9 @@ export function validateSyncSections(manifest: PluginManifest, value: SyncSectio
         partitioned(table.parent.table,table.parent.projectColumn);
       }
     }
-    for(const values of [section.journalTypes,section.receiptOperations,section.sequenceFields])if(!Array.isArray(values)||values.some(v=>typeof v!=='string'||!v||v.length>200))denied();
+    if(!Array.isArray(section.journalTypes)||section.journalTypes.some((v: unknown)=>typeof v!=='string'||!v||v.length>200||!JOURNAL_TYPE_PATTERN.test(v)))denied();
+    if(!Array.isArray(section.receiptOperations)||section.receiptOperations.some((v: unknown)=>typeof v!=='string'||!v||v.length>200||!RECEIPT_OPERATION_PATTERN.test(v)))denied();
+    if(!Array.isArray(section.sequenceFields)||section.sequenceFields.some((v: unknown)=>typeof v!=='string'||!v||v.length>200||!SEQUENCE_FIELD_PATTERN.test(v)))denied();
     // A plugin may only select its declared journal vocabulary, not another owner's history.
     if(section.journalTypes.length||section.receiptOperations.length){
       if(!value.journal)denied();

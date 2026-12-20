@@ -90,6 +90,6 @@ The `event_window_days` of recurring events and the expansion of occurrences sha
 - Run after a change: `node scripts/run-tests.mjs tests/jelly-calendar.test.ts tests/jelly-actions.test.ts tests/jelly-mcp.test.ts tests/jelly-replication.test.ts tests/plugin-client-bundles.test.ts tests/lingguang-material.test.ts tests/shelf-jelly-cognia-images-error-model.test.ts tests/security-invariants-plugin-installations.test.ts`
 - Related handbooks: [skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
-Project reclaim check: the events and notes in a project live in that project's partition database and are deleted with the project; those in the personal space are not affected. For any project, the sync adapter answers "nothing unsettled".
+Project reclaim check: the events and notes in a project live in that project's partition database and are deleted with the project; those in the personal space are not affected. Each partition's sync adapter attributes its pending and conflicted rows to its own partition (`hasProjectChanges(projectId)` returns `true` for that partition and `false` for unrelated partitions).
 
 The workflow station reads notes in update order with the note ID as tie breaker. Its cursor remains usable after the previous page’s last note is deleted.

@@ -309,3 +309,64 @@ test('S-136 A6 a declaration cannot claim the platform journal as a business col
   }]}};
   assert.throws(() => pluginSyncDatabaseDeclaration(manifest, partition), {code:'actions.forbidden'});
 });
+
+test('PR-42 / P0-32: bindRuntimeSyncCollection forwards binding.locate and scopeRuntimeReplica prefixes project links', async t => {
+  const { bindRuntimeSyncCollection } = await import('@molis-ai/molis-work-module-sync-replication');
+  const { runtimeSyncRegistration } = await import('@molis-ai/molis-work-app-local-host');
+  const { pluginManifestDigest } = await import('@molis-ai/molis-work-plugin-runtime');
+  const root = mkdtempSync(join(tmpdir(), 'sync-locate-pr42-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
+  ensureStorageSpace(root, space);
+
+  const pluginId = '00000000-0000-4000-8000-000000000042';
+  const manifest = {
+    plugin_uuid: pluginId, name: 'Locate Probe',
+    publisher: { publisher_id: 'molis' }, entrypoints: [{ deployment: 'local' as const, entrypoint: './index.js' }],
+    permissions: [{ permission: 'storage:private', reason: 'sync' }],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    sync: { protocol_version: 1 as const, collections: [{ id: 'notes', title: 'Notes', schema_version: 1, requires: [] }] },
+  };
+  const digest = pluginManifestDigest(manifest);
+  const installRecord = {
+    install_id: 'inst-42', plugin_id: pluginId, deployment: 'local' as const, state: 'running' as const,
+    installation_generation: 1, package_digest: digest, grants: ['storage:private'],
+    installed_at: '2026-12-19T00:00:00.000Z', updated_at: '2026-12-19T00:00:00.000Z',
+    recovery_count: 0, last_error_code: null, execution: 'sandbox' as const,
+  };
+  const makeReplica = (locateFn?: (key: string) => string | null) => ({
+    authorizeKey() {}, next: () => null, acknowledge() {}, receive() {}, cursor: () => 0,
+    counts: () => ({ pending: 0, conflicts: 0, waiting: 0 }), conflicts: () => [], resolve() {},
+    ...(locateFn ? { locate: locateFn } : {}),
+  });
+  const bindingLocate = (key: string) => key === 'abs' ? '/projects/already/?openPlugin=other' : `/?openPlugin=${pluginId}&openRecord=${encodeURIComponent(key)}`;
+  const instance = {
+    install_id: 'inst-42', active: () => true,
+    contribution: { sync: [{ collection_id: 'notes', replica: makeReplica(), locate: bindingLocate }] },
+  };
+  const bound = await bindRuntimeSyncCollection(
+    {
+      manifest: id => id === pluginId ? manifest : undefined,
+      enabledPluginIds: () => [pluginId],
+      ensureStarted: async () => instance as never,
+    } as never,
+    pluginId,
+    'notes',
+    { authorize() {}, record: () => installRecord as never },
+  );
+  assert.ok(bound);
+  assert.equal(bound.replica.locate?.('n1'), `/?openPlugin=${pluginId}&openRecord=n1`);
+
+  // Non-null projectId prefixes /?... links with /projects/<encoded>; leaves /projects/... untouched.
+  const projectReg = runtimeSyncRegistration(root, space.spaceId, [{ projectId: 'proj/1', binding: bound }], () => {});
+  projectReg.withReplica(replica => {
+    assert.equal(replica.locate?.(JSON.stringify(['proj/1', 'n1'])), `/projects/proj%2F1/?openPlugin=${pluginId}&openRecord=n1`);
+    assert.equal(replica.locate?.(JSON.stringify(['proj/1', 'abs'])), '/projects/already/?openPlugin=other');
+  });
+
+  // Null projectId leaves /?... links untouched.
+  const homeReg = runtimeSyncRegistration(root, space.spaceId, [{ projectId: null, binding: bound }], () => {});
+  homeReg.withReplica(replica => {
+    assert.equal(replica.locate?.(JSON.stringify([null, 'n1'])), `/?openPlugin=${pluginId}&openRecord=n1`);
+  });
+});

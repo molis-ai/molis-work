@@ -75,7 +75,7 @@ export function mountFormWorkbench(root: HTMLElement): void {
         </div>
         <section class="form-assist">
           <div class="form-prompt">
-            <label class="form-field">${uiText("form.ai.prompt-label")}<input class="mw-input" data-form-ai-prompt autocomplete="off" placeholder="${uiText("form.ai.prompt-placeholder")}"></label>
+            <label class="form-field">${uiText("form.ai.prompt-label")}<textarea class="mw-textarea" rows="1" data-fit data-form-ai-prompt autocomplete="off" placeholder="${uiText("form.ai.prompt-placeholder")}"></textarea></label>
             <button class="mw-btn mw-btn--secondary" type="button" data-form-generate>${uiText("form.ai.add-this")}</button>
             <button class="mw-btn mw-btn--secondary" type="button" data-form-generate-ai disabled>${icon("sparkles")}<span>${uiText("form.ai.draft")}</span></button>
           </div>

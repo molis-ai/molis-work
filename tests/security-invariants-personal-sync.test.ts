@@ -343,9 +343,10 @@ m_cognia_sync_test('S-129 PCSYNC-01/11/22 knowledge refuses a local scanner path
  const homes=['a','b'].map(n=>m_cognia_sync_join(root,n));homes.forEach(h=>m_cognia_sync_ensureStorageSpace(h,space));
  const owner=openCogniaStore(homes[0]),target=openCogniaStore(homes[1]);t.after(()=>{owner.close();target.close();});
  const m=owner.createMaterial({title:'Safe',body:'Unique original'}),source=openCogniaSyncStore(homes[0]),destination=openCogniaSyncStore(homes[1]);t.after(()=>{source.close();destination.close();});
- const context={spaceId:space.spaceId,authorize(){},canUploadProject:()=>false,project:()=>({title:'not used'}),hasArtifact:()=>false};
+ const context={spaceId:space.spaceId,authorize(){},canUploadProject:(id:string)=>id==='personal',project:(id:string)=>({title:id}),hasArtifact:()=>false};
  const a=source.replica(context),b=destination.replica(context),next=a.next()!;const original=structuredClone(next.value) as {spaceId:string;graph:{sources:{locator:string}[];versions:{data:string}[];materials:{body:string}[];drafts:unknown[]}};
- m_cognia_sync_assert.equal(a.hasProjectChanges!('unrelated-project'),false,'global knowledge ownership is independent of project references');
+ m_cognia_sync_assert.equal(a.hasProjectChanges!('personal'),true,'pending knowledge rows belong to their own partition');
+ m_cognia_sync_assert.equal(a.hasProjectChanges!('unrelated-project'),false,'unrelated projects see no pending knowledge rows');
  const bads=[()=>{const v=structuredClone(original);v.spaceId='foreign';return v;},()=>{const v=structuredClone(original);v.graph.sources[0]!.locator='local:/private';return v;},()=>{const v=structuredClone(original);v.graph.versions[0]!.data=Buffer.from('changed').toString('base64');return v;},()=>{const v=structuredClone(original);v.graph.materials[0]!.body='not matching fixed version';return v;},()=>{const v=structuredClone(original);v.graph.drafts=[{draft:{id:'d',title:'Bad',body:'[S1]',domain_id:null,mode:'query',saved_id:null,created_at:'2026-10-18T00:00:00Z',references:[{label:'S1',material_id:'missing',revision:1,title:'T',path:'x.md',body:'X'}]},archived:0}];return v;}];
  let revision=0;for(const make of bads){b.receive({...next,operationId:'bad:'+revision,revision:++revision,value:make()});m_cognia_sync_assert.equal(b.conflicts().length,1);m_cognia_sync_assert.throws(()=>b.resolve(next.key,'remote',revision), { code: "cognia.invalid" });m_cognia_sync_assert.deepEqual(target.materials(),[]);m_cognia_sync_assert.equal(owner.read(m.id).body,'Unique original');}
  b.receive({...next,operationId:'good',revision:++revision});b.resolve(next.key,'remote',revision);m_cognia_sync_assert.equal(target.read(m.id).body,'Unique original');m_cognia_sync_assert.equal(b.next(),null,'applying content has no new work or replication echo');
@@ -388,6 +389,21 @@ m_cognia_sync_test('S-129 PCSYNC-14 malformed knowledge projections are permanen
  const malformed={graph:{versions:[null]},padding:'x'.repeat(70000)},transport=createSyncJsonContent({spaceId,authorize(){}}).encode(key,malformed);let reads=0;
  await m_cognia_sync_assert.rejects(codec.decode(key,transport.value,async ref=>{reads++;const block=transport.blobs.find(row=>row.digest===ref.digest);m_cognia_sync_assert.ok(block,'owner cannot request a raw version after seeing a null entry');return block.bytes;}),{code:'cognia.invalid',kind:'invalid'});
  m_cognia_sync_assert.equal(reads,transport.blobs.length,'only declared JSON blocks are read; malformed original bytes are never requested');
+});
+m_cognia_sync_test('PR-42 / P0-32: Cognia project partition attributes pending rows, blocks recycled upload, and rejects unauthorized project access',t=>{
+ const root=m_cognia_sync_mkdtempSync(m_cognia_sync_join(m_cognia_sync_tmpdir(),'cognia-pr42-'));t.after(()=>m_cognia_sync_rmSync(root,{recursive:true,force:true}));
+ const space=m_cognia_sync_personalStorageSpace('https://auth.example.test','work','alice');
+ const home=m_cognia_sync_join(root,'a');m_cognia_sync_ensureStorageSpace(home,space);
+ const store=openCogniaStore(home,'project-cognia');t.after(()=>store.close());
+ store.createMaterial({title:'Project Note',body:'Scoped body'});
+ const replica=store.replica({spaceId:space.spaceId,authorize(){},canUploadProject:id=>id==='project-cognia',project:id=>({title:id}),hasArtifact:()=>false});
+ m_cognia_sync_assert.equal(replica.hasProjectChanges!('project-cognia'),true);
+ m_cognia_sync_assert.equal(replica.hasProjectChanges!('other-project'),false);
+ const recycled=store.replica({spaceId:space.spaceId,authorize(){},canUploadProject:()=>false,project:id=>({title:id}),hasArtifact:()=>false});
+ m_cognia_sync_assert.equal(recycled.next(),null,'recycled partition must not upload queued Cognia graph');
+ m_cognia_sync_assert.equal(recycled.hasProjectChanges!('project-cognia'),true);
+ const denied=store.replica({spaceId:space.spaceId,authorize(){},canUploadProject:()=>true,project:()=>{throw new Error('PROJECT_FORBIDDEN');},hasArtifact:()=>false});
+ m_cognia_sync_assert.throws(()=>denied.authorizeKey!(JSON.stringify(['cognia','knowledge'])),/PROJECT_FORBIDDEN/);
 });
 }
 

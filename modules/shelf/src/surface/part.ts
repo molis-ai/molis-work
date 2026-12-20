@@ -91,7 +91,7 @@ export function shelfStorePorts(store: (localPages?: boolean) => ShelfService, a
     },
     settings: () => remember(store().settings()),
     admit: (input, control) => store().admitFile(input, control),
-    admitText: (text, title, capture, control) => store().admitText(text, title, capture, control),
+    admitText: (text, title, capture, control, options) => store().admitText(text, title, capture, control, options),
     captureUrl: (url, control) => store(control?.localPages).captureUrl(url, control),
     claimOriginal: itemId => store().claimOriginal(itemId),
     admitFolder: input => store().admitFolder(input),

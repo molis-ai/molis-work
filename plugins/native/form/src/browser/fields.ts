@@ -49,11 +49,17 @@ const answerField = (question: FormQuestion) => {
     (question.options || []).forEach((option) => input.append(new Option(option.label, option.label)));
     return input;
   }
-  const input = make("input", "mw-input");
+  if (question.type === "date") {
+    const input = make("input", "mw-input");
+    input.dataset.answerId = question.id;
+    input.type = "date";
+    // The platform dresses and clears every date field the same way (`molisEnhanceDateInputs`); typing a date stays the browser's own.
+    input.dataset.mwDate = "";
+    return input;
+  }
+  const input = make("textarea", "mw-input");
   input.dataset.answerId = question.id;
-  input.type = question.type === "date" ? "date" : "text";
-  // The platform dresses and clears every date field the same way (`molisEnhanceDateInputs`); typing a date stays the browser's own.
-  if (question.type === "date") input.dataset.mwDate = "";
+  input.rows = 2;
   return input;
 };
 
@@ -65,7 +71,7 @@ export const buildFields = (container: Element, questions: readonly FormQuestion
     field.setAttribute("role", ["singleChoice", "rating"].includes(question.type) ? "radiogroup" : "group"); field.setAttribute("aria-labelledby", title.id);
     if (field.getAttribute("role") === "radiogroup") field.setAttribute("aria-required", String(question.required)); field.append(title);
     field.append(answerField(question));
-    field.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input:not([type=radio]):not([type=checkbox]),select").forEach((input) => {
+    field.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input:not([type=radio]):not([type=checkbox]),select,textarea").forEach((input) => {
       input.id = title.id + "-input"; if (title instanceof HTMLLabelElement) title.htmlFor = input.id; input.setAttribute("aria-labelledby", title.id);
       input.setAttribute("aria-required", String(question.required));
     });
@@ -93,7 +99,7 @@ export const collectAnswers = (container: Element) => {
       answers[id] = node.querySelector<HTMLInputElement>("input:checked")?.value || "";
       return;
     }
-    answers[id] = (node as HTMLInputElement | HTMLSelectElement).value;
+    answers[id] = (node as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement).value;
   });
   return answers;
 };

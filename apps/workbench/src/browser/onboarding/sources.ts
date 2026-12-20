@@ -222,7 +222,7 @@ export function createSourceView(
           ? '<div class="ob-cfg-block"><label class="ob-label" for="cx-mail-service">' +
             globalThis.t.text("workbench.context-onboarding.work-email") +
             '</label><select class="mw-select" data-slot="select" id="cx-mail-service" data-field="service_id" data-kind="mail">' +
-            (activeService ? "" : '<option value="" disabled selected>' + mailTitle(s) + "</option>") +
+            (activeService ? "" : '<option value="" disabled selected>' + esc(mailTitle(s)) + "</option>") +
             list
               .map(
                 (m) =>
@@ -244,7 +244,7 @@ export function createSourceView(
         '</label><select class="mw-select" data-slot="select" id="cx-account" data-field="connection_id" data-kind="mail"><option value="">' +
         (conns.length
           ? globalThis.t.text("workbench.context-onboarding.choose-existing-account")
-          : globalThis.t.text("workbench.context-onboarding.connect-mail-provider", { provider })) +
+          : esc(globalThis.t.text("workbench.context-onboarding.connect-mail-provider", { provider }))) +
         "</option>" +
         conns
           .map(
@@ -577,7 +577,7 @@ export function createSourceView(
       (journey.oauth_status === "pending"
         ? '<div class="ob-notice" role="status"><span data-mw-state="reauth" aria-hidden="true"></span>' +
           "<span>" +
-          globalThis.t.text("workbench.context-onboarding.finish-mail-authorization-browser", { provider: mailAccountTitle(source("mail")) }) +
+          esc(globalThis.t.text("workbench.context-onboarding.finish-mail-authorization-browser", { provider: mailAccountTitle(source("mail")) })) +
           "</span>" +
           btn({
             variant: "secondary",

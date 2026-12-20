@@ -6,6 +6,8 @@ import {
   createInteractionCredentialIssuer,
   createInteractionCredentialWallet,
 } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import {
   createFrameInteractionGate,
   fallbackGestureCheck,
@@ -13,6 +15,7 @@ import {
   installChildInteractionWallet,
 } from "../apps/workbench/src/browser/plugin-frame/interaction-credential.js";
 import { childOpenRecords, pageOpenRecords } from "../apps/workbench/src/browser/plugin-frame/open-record.js";
+import { pageProjectReview } from "../apps/workbench/src/browser/plugin-frame/project-review.js";
 import type { FrameDown, FramePack, FrameScope, FrameUp } from "../apps/workbench/src/browser/plugin-frame/types.js";
 
 class FakeEventTarget {
@@ -673,5 +676,257 @@ test("BLIND-22 P1-13: async MessagePort keyboard gesture correlates by claimId w
     Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true });
     Object.defineProperty(globalThis, "document", { value: prevDocument, configurable: true });
     Object.defineProperty(globalThis, "navigator", { value: prevNavigator, configurable: true });
+  }
+});
+
+test("PR-25 / P0-23 & S4-2-P1-02: userActivation alone never satisfies consume(undefined), trusted click mints credential, and project-review chains exactly one decide while focused", async t => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevNavigator = globalThis.navigator;
+  const prevRequest = (globalThis as { molisWorkRequest?: unknown }).molisWorkRequest;
+
+  const parentWindow = new FakeEventTarget();
+  const childWindow = new FakeEventTarget();
+  const fakeDocument = new FakeEventTarget() as FakeEventTarget & { activeElement: unknown };
+  const frame = Object.assign(new FakeEventTarget(), { hidden: false, isConnected: true }) as unknown as HTMLIFrameElement & FakeEventTarget & { hidden: boolean; isConnected: boolean };
+  const root = { isConnected: true } as unknown as HTMLElement;
+  fakeDocument.activeElement = frame;
+
+  Object.defineProperty(globalThis, "window", { value: parentWindow, configurable: true });
+  Object.defineProperty(globalThis, "document", { value: fakeDocument, configurable: true });
+  Object.defineProperty(globalThis, "navigator", { value: { userActivation: { isActive: true } }, configurable: true });
+
+  const stubRequest = async (url: string, options?: { body?: unknown }) => {
+    if (url.endsWith("/api/host/plugin-page-check")) return {};
+    if (url.endsWith("/api/project-approvals/request")) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ reference: { approval_id: "apr-1" } }),
+      };
+    }
+    if (url.endsWith("/api/project-approvals/decide")) {
+      assert.deepEqual((options?.body as { reference?: unknown }).reference, { approval_id: "apr-1" });
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ decided: true }),
+      };
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  };
+  Object.defineProperty(globalThis, "molisWorkRequest", { value: stubRequest, configurable: true });
+
+  try {
+    let clock = 5_000;
+    const [parentPort, childPort] = makePortPair();
+    const parentScope = makeScope(true);
+    const childScope = makeScope(true);
+    const gate = createFrameInteractionGate({
+      frame,
+      port: parentPort,
+      scope: parentScope,
+      now: () => clock,
+      targetWindow: parentWindow as unknown as EventTarget,
+    });
+    hardenFramePort(childPort);
+    const childWallet = installChildInteractionWallet(childPort, childScope, {
+      now: () => clock,
+      targetWindow: childWindow as unknown as EventTarget,
+      claimSecret: gate.claimSecret,
+    });
+    parentPort.addEventListener("message", (event: Event) => {
+      const data = (event as MessageEvent<FrameUp>).data;
+      if (data.type === "interaction-claim") gate.onClaim(data.secret, data.claimId);
+    });
+
+    // P0-23: userActivation.isActive === true MUST NOT bypass missing credential.
+    assert.equal(gate.consume(undefined), false, "missing credential must fail closed even with active userActivation");
+    assert.equal(gate.consume(undefined, { requireFocus: true }), false, "missing credential with requireFocus must fail closed");
+
+    // Trusted click inside child mints a real single-use credential.
+    childWindow.dispatchEvent(trustedEvent("click"));
+    const clickCred = childWallet.take();
+    assert.equal(typeof clickCred, "string", "trusted click inside focused child must mint credential");
+    assert.equal(gate.consume(clickCred), true);
+    assert.equal(gate.consume(clickCred), false);
+
+    // S4-2-P1-02 lockstep flow: single click -> request() -> immediate chained decide() without credential -> replay/blur/forged fail 403 -> fresh click succeeds.
+    const replies: Array<Extract<FrameDown, { type: "project-review-result" }>> = [];
+    childPort.addEventListener("message", (event: Event) => {
+      const data = (event as MessageEvent<FrameDown>).data;
+      if (data.type === "project-review-result") replies.push(data);
+    });
+    const handleReview = pageProjectReview(
+      parentPort,
+      parentScope,
+      root,
+      frame,
+      "plugin-a",
+      "page-1",
+      path => path,
+      () => true,
+      gate.consume,
+    );
+
+    const requestReview = async (id: number, credential?: string) => {
+      await handleReview({
+        type: "project-review-request",
+        id,
+        action: { provider_id: "plugin-a", capability_id: "plugin-a.write" },
+        request_id: `req-${id}`,
+        draft: { title: "Change" },
+        ...(credential ? { credential } : {}),
+      });
+      return replies.find(row => row.id === id)!;
+    };
+    const decideReview = async (id: number, referenceToken: string, credential?: string) => {
+      await handleReview({
+        type: "project-review-decide",
+        id,
+        reference_token: referenceToken,
+        choice_id: "approve",
+        request_key: `dec-${id}`,
+        ...(credential ? { credential } : {}),
+      });
+      return replies.find(row => row.id === id)!;
+    };
+
+    // 1. Fresh click -> request() returns reference_token (no raw reference).
+    childWindow.dispatchEvent(trustedEvent("click"));
+    const req1 = await requestReview(1, childWallet.take());
+    assert.equal(req1.result?.ok, true);
+    const body1 = req1.result?.body as { reference_token: string; reference?: unknown };
+    assert.equal(typeof body1.reference_token, "string");
+    assert.equal("reference" in body1, false);
+
+    // 2. Immediate chained decide() with credential: undefined succeeds while focused.
+    const dec1 = await decideReview(2, body1.reference_token);
+    assert.equal(dec1.result?.ok, true, "chained decide must succeed once while focused");
+
+    // 3. Replaying decide() with credential: undefined fails 403.
+    const decReplay = await decideReview(3, body1.reference_token);
+    assert.equal(decReplay.status, 403, "second chained decide must fail 403");
+
+    // 4. Blur / focus loss revokes chained decide even before decide() runs.
+    childWindow.dispatchEvent(trustedEvent("click"));
+    const req2 = await requestReview(4, childWallet.take());
+    const token2 = (req2.result?.body as { reference_token: string }).reference_token;
+    parentWindow.dispatchEvent(trustedEvent("blur"));
+    const decAfterBlur = await decideReview(5, token2);
+    assert.equal(decAfterBlur.status, 403, "blur must revoke chained decide");
+
+    // 5. Forged explicit credential fails 403 and clears any remaining chained slot.
+    childWindow.dispatchEvent(trustedEvent("click"));
+    const req3 = await requestReview(6, childWallet.take());
+    const token3 = (req3.result?.body as { reference_token: string }).reference_token;
+    const decForged = await decideReview(7, token3, "forged-cred");
+    assert.equal(decForged.status, 403, "forged credential must fail 403");
+    const decAfterForged = await decideReview(8, token3);
+    assert.equal(decAfterForged.status, 403, "failed explicit credential must clear chained slot");
+
+    // 6. Fresh click allows deciding the pending request.
+    childWindow.dispatchEvent(trustedEvent("click"));
+    const decFresh = await decideReview(9, token3, childWallet.take());
+    assert.equal(decFresh.result?.ok, true, "fresh click must allow deciding");
+
+    parentScope.dispose();
+    childScope.dispose();
+  } finally {
+    Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true });
+    Object.defineProperty(globalThis, "document", { value: prevDocument, configurable: true });
+    Object.defineProperty(globalThis, "navigator", { value: prevNavigator, configurable: true });
+    Object.defineProperty(globalThis, "molisWorkRequest", { value: prevRequest, configurable: true });
+  }
+});
+
+test("PR-25 / P0-24: onboarding sources and review escape untrusted mailbox titles, provider names, and citation labels", async () => {
+  const prevT = (globalThis as { t?: unknown }).t;
+  const prevFormat = (globalThis as { format?: unknown }).format;
+  const prevRecovery = (globalThis as { molisRecoveryParts?: unknown }).molisRecoveryParts;
+  const payload = '<img src=x onerror=window.__xss=1>';
+  const escapedPayload = "&lt;img src=x onerror=window.__xss=1&gt;";
+  Object.defineProperty(globalThis, "molisRecoveryParts", {
+    value: {
+      renderNote: ({ text }: { text: string }) => `<p class="mw-note">${text}</p>`,
+      renderFileKind: (name: string) => `<span class="mw-kind">${name}</span>`,
+    },
+    configurable: true,
+  });
+  Object.defineProperty(globalThis, "format", { value: { number: String }, configurable: true });
+  Object.defineProperty(globalThis, "t", {
+    value: {
+      text: (key: string, args?: Record<string, unknown>) => args ? `${key}:${Object.values(args).join("|")}` : key,
+    },
+    configurable: true,
+  });
+  try {
+    const { createSelection } = await import("../apps/workbench/src/browser/onboarding/selection.js");
+    const { createSourceView } = await import("../apps/workbench/src/browser/onboarding/sources.js");
+    const { createReview } = await import("../apps/workbench/src/browser/onboarding/review.js");
+    const mailSource = { kind: "mail" as const, selected: true, days: 7 };
+    const selectionState = {
+      config: {
+        mailboxes: [{
+          service_id: "custom-mail",
+          title: payload,
+          account_title: payload,
+          configured: true,
+          connections: [],
+        }],
+      },
+      journey: {
+        id: "j1",
+        phase: "selecting" as const,
+        oauth_status: "pending" as const,
+        sources: [mailSource],
+        summary: {
+          title: "Brief",
+          body: "Summary [S1]",
+          references: [{ label: payload, version: 1 as const, title: payload }],
+        },
+      },
+      grants: {},
+      uploads: new Map(),
+      source: (kind: string) => kind === "mail" ? mailSource : undefined,
+      picked: () => [mailSource],
+      existing: () => false,
+    };
+    const sources = createSelection(selectionState as never, false);
+    const page = { expanded: "mail", folded: new Set<string>(), busy: false, error: null, editing: false };
+    const progress = { counting: null, pausedScan: null, partialRestoredKinds: new Set<string>() };
+    const steps = { exitButton: () => "", stepsBar: () => "" };
+    const view = createSourceView(
+      selectionState as never,
+      page as never,
+      progress as never,
+      sources as never,
+      { sessionsWhy: () => "", sessionsConfig: () => "", sessionsLater: () => false } as never,
+      steps as never,
+      { pausedNativeDir: () => null } as never,
+    );
+    const renderedSources = view.sourcesView();
+    assert.ok(renderedSources.left.includes(escapedPayload), "sources view must HTML-escape untrusted mailbox title/provider");
+    assert.equal(renderedSources.left.includes(payload), false, "sources view must not emit raw HTML from mailbox title/provider");
+
+    const review = createReview(
+      selectionState as never,
+      page as never,
+      { draftPicked: null } as never,
+      steps as never,
+      { endpoint: "/api/onboarding/context" } as never,
+      { lateNotice: () => "", verificationPanel: () => "" } as never,
+      { takeChoice: () => "", documentsChoice: () => "" } as never,
+      () => {},
+    );
+    const renderedReview = review.review();
+    assert.ok(renderedReview.left.includes(`data-cite="${escapedPayload}"`), "review data-cite attribute must escape label");
+    assert.ok(renderedReview.left.includes(escapedPayload), "review citation text must escape label");
+    assert.equal(renderedReview.left.includes(payload), false, "review view must not emit raw HTML from citation label");
+  } finally {
+    Object.defineProperty(globalThis, "t", { value: prevT, configurable: true });
+    Object.defineProperty(globalThis, "format", { value: prevFormat, configurable: true });
+    Object.defineProperty(globalThis, "molisRecoveryParts", { value: prevRecovery, configurable: true });
   }
 });

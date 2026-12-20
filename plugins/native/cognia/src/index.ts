@@ -10,4 +10,4 @@ export * from "./manifest.js";
 export { cogniaPrompts } from "./prompts.js";
 
 export * from "./actions.js";
-export { cogniaSync, cogniaCollection, cogniaSyncProjection } from './replication.js';
+export { cogniaSync, cogniaCollection, cogniaTracking, cogniaSyncProjection } from './replication.js';

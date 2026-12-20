@@ -10,7 +10,7 @@ import { pageClientScript } from "./fixtures/page-client-script.js";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createUiFailureView, createUiRequest } from "@molis-ai/molis-work-ui-host";
-import { datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
+import { createDatasetActionHandlers, datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { datasetContent } from "@molis-ai/molis-work-plugin-dataset/contract";
@@ -1073,4 +1073,46 @@ test("W2-18-DATASET-01/02: a file import finishes before the next press, respect
   await f.wait(() => f.bench.getAttribute("aria-busy") === "false", "held response finishes");
   assert.equal(workspace.hidden, true, "editor invalidation during import response must not reopen stale table");
   assert.deepEqual(f.readStored(f.b.id), f.b);
+});
+
+test("PR-41 / P0-31: Dataset generateAi invokes reply.validateResult inside write before adding a column", async t => {
+  const home = await mkdtemp(join(tmpdir(), "dataset-pr41-"));
+  const store = openDatasetStore(home, "p1");
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const read = <T>(fn: (s: typeof store) => T) => fn(store);
+  const write = <T>(_caller: unknown, fn: (s: typeof store) => T) => fn(store);
+  const { dataset } = { dataset: store.create({ title: "T" }) };
+  const initialColumns = dataset.columns.length;
+  let validated = 0;
+  let stale = true;
+  const handlers = createDatasetActionHandlers({
+    read,
+    write,
+    modelAvailability: () => ({ available: true }),
+    complete: async () => ({
+      value: { name: "NewCol" },
+      text: "",
+      validateResult: () => {
+        validated += 1;
+        if (stale) throw new ActionError("actions.configuration_changed", "model changed");
+      },
+    }),
+  });
+  const generateAi = handlers.find(h => h.capability_id === actions.generateAi.capability_id)!;
+  await assert.rejects(
+    () => generateAi.handle(
+      { actor_id: "alice", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS, beforeEffect: async () => {} },
+      { id: dataset.id, prompt: "col" },
+    ),
+    { code: "actions.configuration_changed" },
+  );
+  assert.equal(validated, 1);
+  assert.equal(store.get(dataset.id)!.columns.length, initialColumns);
+  stale = false;
+  await generateAi.handle(
+    { actor_id: "alice", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS, beforeEffect: async () => {} },
+    { id: dataset.id, prompt: "col" },
+  );
+  assert.equal(validated, 2);
+  assert.equal(store.get(dataset.id)!.columns.length, initialColumns + 1);
 });

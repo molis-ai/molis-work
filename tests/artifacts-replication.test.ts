@@ -270,3 +270,77 @@ test('the library journal carries a library-kept reference and still refuses eve
   register('restored', { kind: 'reference', content_ref: 'unavailable://restored', digest: body.content.digest, size_bytes: body.content.size_bytes, available: false });
   assert.throws(() => a.replication.read('restored'), { code: 'artifacts.sync_invalid' });
 });
+
+test('PR-27 / P0-26: decode rechecks local presence under the line lock, pushes after put, and never releases after revocation', async t => {
+  const sender = fixture(t), receiver = fixture(t);
+  const { artifact: published } = await sender.publish(1, { title: 'Locked', text: 'Bytes' });
+  const key = JSON.stringify(['project-shared', 'artifact', 'artifact']);
+  const wire = await createArtifactSyncContent('space-alice', { authorize: () => {}, bodies: bodiesOf(sender.home) }).encodeAsync!(key, {
+    project: { id: 'project-shared', title: 'Board' }, artifact: sender.replication.read('artifact')!,
+  });
+  const served = async (ref: { digest: string; size: number }) => wire.blobs.find(blob => blob.digest === ref.digest && blob.size === ref.size)!.bytes;
+  const targetAssets = bodiesOf(receiver.home);
+
+  // (1) Revocation after put completes: catch must NOT release what was already put (C-09).
+  let revoked = false;
+  const releasedAfterRevoke: string[][] = [];
+  const codecRevoke = createArtifactSyncContent('space-alice', {
+    authorize: () => { if (revoked) throw new Error('REVOKED'); },
+    bodies: {
+      record: uuid => targetAssets.record(uuid),
+      stream: uuid => targetAssets.stream(uuid),
+      put: async (input, write) => { await targetAssets.put(input, write); revoked = true; },
+      release: uuids => { releasedAfterRevoke.push([...uuids]); targetAssets.release(uuids); },
+    },
+  });
+  await assert.rejects(() => codecRevoke.decode!(key, wire.value, served), /REVOKED/);
+  assert.deepEqual(releasedAfterRevoke, [], 'C-09: revocation must suppress release cleanup');
+  assert.equal(targetAssets.record(published.content_ref!)?.local, true);
+
+  // (2) Non-revocation failure on put: an asset that never completed put is NOT released, and already-local asset under lock is skipped.
+  const other = fixture(t);
+  const otherAssets = bodiesOf(other.home);
+  const releasedOnDiskFail: string[][] = [];
+  const putCalls: string[] = [];
+  const codecDiskFail = createArtifactSyncContent('space-alice', {
+    authorize: () => {},
+    bodies: {
+      record: uuid => otherAssets.record(uuid),
+      stream: uuid => otherAssets.stream(uuid),
+      put: async (input) => { putCalls.push(input.asset_uuid); throw new Error('DISK_FULL'); },
+      release: uuids => { releasedOnDiskFail.push([...uuids]); otherAssets.release(uuids); },
+    },
+  });
+  await assert.rejects(() => codecDiskFail.decode!(key, wire.value, served), /DISK_FULL/);
+  assert.deepEqual(putCalls, [published.content_ref!]);
+  assert.deepEqual(releasedOnDiskFail, [], 'failed put must not release an asset this call did not persist');
+
+  // (3) Already-local asset discovered under withLibraryLine lock skips put and release.
+  const third = fixture(t);
+  const thirdAssets = bodiesOf(third.home);
+  let raceInjected = false;
+  const thirdPuts: string[] = [];
+  const thirdReleased: string[][] = [];
+  const codecRace = createArtifactSyncContent('space-alice', {
+    authorize: () => {},
+    bodies: {
+      record: uuid => thirdAssets.record(uuid),
+      stream: uuid => thirdAssets.stream(uuid),
+      put: async input => { thirdPuts.push(input.asset_uuid); },
+      release: uuids => { thirdReleased.push([...uuids]); },
+    },
+  });
+  await codecRace.decode!(key, wire.value, async ref => {
+    const bytes = await served(ref);
+    if (!raceInjected) {
+      raceInjected = true;
+      await thirdAssets.put({
+        asset_uuid: published.content_ref!, owner: ARTIFACTS_PLUGIN_ID, partition_id: 'project-shared',
+        object_id: 'artifact', media_type: 'application/json', content: bytes,
+      });
+    }
+    return bytes;
+  });
+  assert.deepEqual(thirdPuts, [], 'asset committed before entering line lock must not be overwritten');
+  assert.deepEqual(thirdReleased, [], 'skipped asset must never be released');
+});

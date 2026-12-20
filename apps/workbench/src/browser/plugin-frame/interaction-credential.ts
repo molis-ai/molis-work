@@ -164,7 +164,7 @@ export function createFrameInteractionGate(options: {
         }
         return false;
       }
-      return hasParentActivation();
+      return false;
     },
     onClaim(secret?: unknown, claimId?: unknown): void {
       if (!isFrameLive()) return;
@@ -278,12 +278,14 @@ export function installChildInteractionWallet(
   const onBlur = (): void => { wallet.clear(); };
   childWindow.addEventListener("pointerdown", onTrustedGesture, { capture: true, passive: true });
   childWindow.addEventListener("keydown", onTrustedGesture, { capture: true, passive: true });
+  childWindow.addEventListener("click", onTrustedGesture, { capture: true, passive: true });
   childWindow.addEventListener("blur", onBlur);
 
   scope.own(() => {
     port.removeEventListener("message", onMessage);
     childWindow.removeEventListener("pointerdown", onTrustedGesture, { capture: true });
     childWindow.removeEventListener("keydown", onTrustedGesture, { capture: true });
+    childWindow.removeEventListener("click", onTrustedGesture, { capture: true });
     childWindow.removeEventListener("blur", onBlur);
     wallet.clear();
   });

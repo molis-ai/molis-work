@@ -100,6 +100,12 @@ export class ArtifactsService<
     return this.getVersionByUuid(projectId, reference?.version_uuid);
   }
 
+  peekArtifactVersion(projectId: string, reference: ArtifactReference): R | null {
+    const versionUuid = reference?.version_uuid;
+    if (typeof versionUuid !== "string" || !versionUuid) return null;
+    return this.#repository.getVersionByUuid(projectId, versionUuid);
+  }
+
   /** One version by its line and number: the 成果库's own lists and the replicas that carry whole lines. */
   getLineVersion(projectId: string, artifactId: string, version: number): R | null {
     return this.#repository.getVersion(projectId, artifactId, version);

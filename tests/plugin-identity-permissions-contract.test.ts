@@ -153,7 +153,7 @@ const SDK_HARD_SENSITIVE = [
 ] as const;
 
 test("C-03 T-04 the Work credential list preserves every SDK hard-sensitive denial", () => {
-  assert.deepEqual([...CREDENTIAL_PATH_NAMES], [...SDK_HARD_SENSITIVE, ".key"]);
+  assert.deepEqual([...CREDENTIAL_PATH_NAMES], [...SDK_HARD_SENSITIVE, ".key", ".gnupg"]);
   // Each entry alone, and as a folder above a file, is a credential.
   for (const entry of SDK_HARD_SENSITIVE) {
     const name = entry === ".pem" || entry === ".p12" || entry === ".pfx" ? `key${entry}` : entry;

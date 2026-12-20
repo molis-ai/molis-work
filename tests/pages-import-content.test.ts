@@ -23,7 +23,7 @@ test("Markdown preserves editable headings, inline marks, blockquote, code and s
     "#### 细节", "", "> 引用正文", "", "```ts", "const message = '你好';", "```", "", "---",
   ].join("\n"));
   assert.equal(title, "中文项目计划");
-  assert.deepEqual(nodesOfType(doc, "heading").map((node) => node.attrs.level), [3]);
+  assert.deepEqual(nodesOfType(doc, "heading").map((node) => node.attrs.level), [1, 3]);
   for (const type of ["strong", "em", "strike", "code", "underline", "link"]) {
     assert.ok(nodesOfType(doc, "text").some((node) => node.marks.some((mark) => mark.type.name === type)), type);
   }
@@ -64,27 +64,34 @@ test("title falls back to HTML title or decoded filename without a Notion UUID",
   assert.equal(convert("内容", "text", "文档 12345678-1234-1234-1234-123456789abc.txt").title, "文档");
 });
 
-test("only a leading H1 identical to the adopted title is removed from the body", () => {
+test("a leading H1 used as the adopted title is preserved in the body with its inline marks (Dec 91)", () => {
   const { title, doc } = convert("# **项目计划**\n\n正文\n\n# 项目计划");
   assert.equal(title, "项目计划");
-  assert.equal(doc.firstChild?.type.name, "paragraph");
-  assert.equal(doc.firstChild?.textContent, "正文");
-  assert.equal(nodesOfType(doc, "heading").length, 1);
-  assert.equal(nodesOfType(doc, "heading")[0].textContent, "项目计划");
+  assert.equal(doc.firstChild?.type.name, "heading");
+  assert.equal(doc.firstChild?.attrs.level, 1);
+  assert.equal(doc.firstChild?.textContent, "项目计划");
+  assert.ok(doc.firstChild?.firstChild?.marks.some((mark) => mark.type.name === "strong"));
+  assert.equal(doc.child(1).type.name, "paragraph");
+  assert.equal(doc.child(1).textContent, "正文");
+  assert.equal(nodesOfType(doc, "heading").length, 2);
+  assert.equal(nodesOfType(doc, "heading")[1].textContent, "项目计划");
 
   const html = convert("<article><h1>HTML 标题</h1><p>HTML 正文</p></article>", "html");
   assert.equal(html.title, "HTML 标题");
-  assert.equal(html.doc.textContent, "HTML 正文");
-  assert.equal(nodesOfType(html.doc, "heading").length, 0);
+  assert.equal(nodesOfType(html.doc, "heading").length, 1);
+  assert.equal(html.doc.firstChild?.type.name, "heading");
+  assert.equal(html.doc.firstChild?.textContent, "HTML 标题");
+  assert.equal(html.doc.child(1).textContent, "HTML 正文");
 });
 
-test("title-only imports retain an editable empty paragraph", () => {
+test("title-only imports retain the leading H1 block instead of clearing the body (Dec 91)", () => {
   for (const [content, format] of [["# 只有标题", "markdown"], ["<h1>只有标题</h1>", "html"]] as const) {
     const { title, doc } = convert(content, format);
     assert.equal(title, "只有标题");
     assert.equal(doc.childCount, 1);
-    assert.equal(doc.firstChild?.type.name, "paragraph");
-    assert.equal(doc.textContent, "");
+    assert.equal(doc.firstChild?.type.name, "heading");
+    assert.equal(doc.firstChild?.attrs.level, 1);
+    assert.equal(doc.textContent, "只有标题");
   }
 });
 
@@ -205,11 +212,13 @@ test("empty, oversized, excessively nested and expansion-heavy imports are rejec
   assert.throws(() => convert("a,".repeat(200) + "a\n" + "a\n".repeat(200), "csv"), { code: "pages.invalid", text_key: "pages.error.import-table-size", text_args: { name: "导入文档.md", limit: 10_000 } });
 });
 
-test("RAC-1687: a long imported title is kept whole, and the leading heading it matches is dropped from the body", () => {
+test("RAC-1687: a long imported title is kept whole, and the leading heading remains in the body (Dec 91)", () => {
   const wide = (count: number) => "🟢".repeat(count);
   const { title, doc, warnings } = convert("# 题" + "长标题".repeat(1000) + wide(500) + "\n\n正文");
   assert.equal(title, "题" + "长标题".repeat(1000) + wide(500));
   assert.deepEqual(warnings, []);
-  assert.equal(doc.firstChild?.type.name, "paragraph", "the heading that became the title is not repeated in the body");
-  assert.equal(doc.firstChild?.textContent, "正文");
+  assert.equal(doc.firstChild?.type.name, "heading", "the leading heading is preserved in the body");
+  assert.equal(doc.firstChild?.textContent, title);
+  assert.equal(doc.child(1).type.name, "paragraph");
+  assert.equal(doc.child(1).textContent, "正文");
 });

@@ -14,7 +14,7 @@ import { cogniaUiContribution } from "./ui.js";
 /** Cognia in one partition (specs/unified-partition-plugins §4.2, batch 108): the knowledge library of the personal space or of a project it is enabled in. */
 export function createCogniaPlugin(): PluginDefinition {
   return { manifest: cogniaManifest,
-    syncProjection: (_id, scope) => ({ records: cogniaCollection, content: createSyncJsonContent({ ...scope, ...cogniaSyncProjection }) }),
+    syncProjection: (_id, scope) => ({ records: cogniaCollection(scope.projectId), content: createSyncJsonContent({ ...scope, ...cogniaSyncProjection }) }),
     prompt_bodies: promptBodies, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, actions = context.services?.actions;

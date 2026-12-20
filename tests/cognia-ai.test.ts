@@ -211,3 +211,50 @@ test("Cognia stops after a cancelled selection and checks authority before stori
   assert.deepEqual(store.drafts(), []);
   assert.deepEqual(store.materials(), [source]);
 });
+
+test("PR-41 / P0-31: Cognia rechecks reply.validateResult before writing drafts or selecting sources, and guards null pick reply.value", async t => {
+  const { store, stores } = fixture(t);
+  const source = store.createMaterial({ title: "Guide", body: "Evidence text" });
+  const staleError = new ActionError("actions.configuration_changed", "model changed");
+  let stale = false;
+
+  // Draft synthesis rechecks validateResult inside stores.write before inserting.
+  await assert.rejects(
+    generateCogniaDraft(stores, { mode: "synthesize", material_ids: [source.id] }, {
+      complete: async () => ({
+        value: { title: "Draft", body: "Body [S1]", cited: ["S1"] },
+        text: "",
+        validateResult: () => { if (stale) throw staleError; },
+      }),
+      beforeEffect: async () => { stale = true; },
+    }),
+    { code: "actions.configuration_changed" },
+  );
+  assert.deepEqual(store.drafts(), []);
+
+  // Query pick rechecks validateResult right after pick completes.
+  await assert.rejects(
+    generateCogniaDraft(stores, { mode: "query", question: "Guide" }, {
+      retrieval: { rank: rankTextCandidates },
+      complete: async () => ({
+        value: { labels: ["M1"] },
+        text: "",
+        validateResult: () => { throw staleError; },
+      }),
+    }),
+    { code: "actions.configuration_changed" },
+  );
+  assert.deepEqual(store.drafts(), []);
+
+  // Query pick guards null / non-array reply.value cleanly with cognia.model_invalid.
+  for (const value of [null, undefined, {}, { labels: "M1" }, { labels: [123] }]) {
+    await assert.rejects(
+      generateCogniaDraft(stores, { mode: "query", question: "Guide" }, {
+        retrieval: { rank: rankTextCandidates },
+        complete: async () => ({ value, text: "bad-pick" }),
+      }),
+      { code: "cognia.model_invalid", text_key: "cognia.ai.invalid-selection" },
+    );
+  }
+  assert.deepEqual(store.drafts(), []);
+});

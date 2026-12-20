@@ -203,9 +203,9 @@ export function createReview(
                 .map(
                   (r) =>
                     '<button type="button" class="cx-reference" data-cite="' +
-                    r.label +
+                    esc(r.label) +
                     '"><span>' +
-                    globalThis.t.text("workbench.context-onboarding.label-version-version", { label: r.label, version: r.version }) +
+                    esc(globalThis.t.text("workbench.context-onboarding.label-version-version", { label: r.label, version: r.version })) +
                     "</span>" +
                     esc(r.title) +
                     "</button>",

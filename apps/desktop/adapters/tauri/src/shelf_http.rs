@@ -1,8 +1,6 @@
 use crate::loopback_http;
 use crate::native_language::{text, text_with, texts, words, ShelfNoticeCode, Word};
-use crate::sensitive_path::{
-    is_blocked_home_path, is_credential_path, sensitive_path_reason, SensitivePathReason,
-};
+use crate::sensitive_path::{is_credential_path, sensitive_path_reason, SensitivePathReason};
 use crate::web_identity::control_token;
 use serde::Deserialize;
 use std::fs;
@@ -394,8 +392,10 @@ fn folder_entries(
                 continue;
             }
             if let Ok(real) = fs::canonicalize(&file) {
-                if is_blocked_home_path(&real, molis_home) {
-                    return Err(blocked_home_err());
+                match sensitive_path_reason(&real, molis_home) {
+                    Some(SensitivePathReason::MolisHome) => return Err(blocked_home_err()),
+                    Some(SensitivePathReason::Credential) => *has_sensitive = true,
+                    None => {}
                 }
             }
             if kind.is_dir() {
@@ -1521,5 +1521,28 @@ mod tests {
             .is_err());
             assert!(!called);
         }
+    }
+
+    #[test]
+    fn pr26_c03_folder_entries_flags_nested_gnupg_as_sensitive() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("molis-pr26-gnupg-{}-{nanos}", std::process::id()));
+        let gnupg = dir.join("backup").join(".gnupg");
+        std::fs::create_dir_all(&gnupg).expect("create .gnupg");
+        std::fs::write(gnupg.join("secring.gpg"), b"secret-ring").expect("write secring.gpg");
+        std::fs::write(gnupg.join("trustdb.gpg"), b"trust-db").expect("write trustdb.gpg");
+        let molis_home = std::path::Path::new("/tmp/molis-nonexistent-home-pr26");
+        let result = super::folder_entries(&dir, molis_home);
+        let _ = std::fs::remove_dir_all(&dir);
+        let (entries, has_sensitive) = result.expect("folder_entries succeeds");
+        assert_eq!(entries.len(), 2);
+        assert!(
+            has_sensitive,
+            "nested .gnupg folder must flag has_sensitive"
+        );
     }
 }

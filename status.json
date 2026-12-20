@@ -1,6 +1,6 @@
 {
   "revision": "a73ee39a784250d9a40fcf00a284f126821b34fb",
-  "generatedAt": "2026-12-20T07:22:24Z",
+  "generatedAt": "2026-12-20T07:30:56Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -9976,6 +9976,10 @@
     {
       "number": 3527,
       "title": "docs,chore(skills): prune retired skill notes & align non-colliding platform handbooks"
+    },
+    {
+      "number": 3528,
+      "title": "fix(local-host): stop transferHint from incrementing ShellEvents.seq"
     }
   ]
 }

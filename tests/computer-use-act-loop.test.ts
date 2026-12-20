@@ -123,7 +123,7 @@ test("the model is offered a target-window picture only when the tree is not eno
 
   assert.deepEqual(await acted(desk({ truncated: true, picture: shot({ password_fields: 1, masked: 0 }) })), { tree: JSON.stringify({ action: "completed", observation: "unavailable" }) });
   assert.deepEqual(await acted(desk({ truncated: true, picture: shot({ included_pids: [4, 8] }) })), { tree: JSON.stringify({ action: "completed", observation: "unavailable" }) });
-  await assert.rejects(() => observeSurface(new ComputerDriver(desk({ picture: shot({ password_fields: 1, masked: 0 }) })).surface(), "screenshot", TEST_CONTEXT), { code: "computer.outside_target", text_key: "workbench.computer.error.capture-password" });
+  await assert.rejects(() => observeSurface(new ComputerDriver(desk({ picture: shot({ password_fields: 1, masked: 0 }) })).surface(), "screenshot", TEST_CONTEXT), { code: "computer.capture_password", text_key: "workbench.computer.error.capture-password" });
   await assert.rejects(() => observeSurface(new ComputerDriver(desk({ picture: shot({ included_pids: [4, 8] }) })).surface(), "screenshot", TEST_CONTEXT), { code: "computer.outside_target", text_key: "workbench.computer.error.capture-other" });
 });
 
@@ -143,7 +143,7 @@ test("switching apps keeps that window's picture when the tree is not enough", a
   assert.equal(complete.model_image, undefined);
   assert.equal(deliverDesktopAct(complete), undefined);
 
-  await assert.rejects(() => acted(desk({ picture: shot({ password_fields: 1, masked: 0 }) }), app), { code: "computer.outside_target", text_key: "workbench.computer.error.capture-password" });
+  await assert.rejects(() => acted(desk({ picture: shot({ password_fields: 1, masked: 0 }) }), app), { code: "computer.capture_password", text_key: "workbench.computer.error.capture-password" });
 });
 
 test("CU-G08: a step whose tree is not enough hands the model a close crop of the action point", async () => {

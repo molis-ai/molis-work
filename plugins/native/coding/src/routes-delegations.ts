@@ -67,12 +67,7 @@ const ROUTES: RouteMaker[] = [
       const actions = codingActions(a.context, beforeWrite);
       const record = selected(a, request, execution);
       const mine = record.runtime_session_id;
-      let letters = mine ? await actions.invoke(agent.readMessages, [record.runtime_id, mine]) : [];
-      // A delegation whose receiving session is gone has failed; recorded once, then shown as such.
-      const gone = letters.filter(letter => isDelegation(letter) && letter.from_session === mine && ["queued", "delivered", "accepted"].includes(letter.state)
-        && !execution.sessions.byRuntimeSession(projectId, letter.to_session));
-      for (const letter of gone) await actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, letter.message_id, "cancel", { event: "failed", note: "接收委派的会话已不存在" }]).catch(() => undefined);
-      if (gone.length) letters = await actions.invoke(agent.readMessages, [record.runtime_id, mine!]);
+      const letters = mine ? await actions.invoke(agent.readMessages, [record.runtime_id, mine]) : [];
       const outgoing = letters.filter(letter => isDelegation(letter) && letter.from_session === mine).reverse().map(letter => delegationView(a, execution, letter, letters));
       const received = letters.filter(letter => isDelegation(letter) && letter.to_session === mine).at(-1);
       const incoming = received ? delegationView(a, execution, received, letters) : null;
@@ -101,10 +96,9 @@ const ROUTES: RouteMaker[] = [
     return route("coding.delegate", async (request, api, execution, beforeWrite) => {
       const actions = codingActions(a.context, beforeWrite);
       const record = selected(a, request, execution), body = bodyOf(request);
-      // The task becomes the new session's draft and its first round's request: it takes the room both have (a round's task, the
-      // session's draft: 100 000 characters), no less. The title is a session title like any other (created, renamed or delegated),
-      // so it meets the one rule they share: present, kept whole with only its ends trimmed, no length of its own (decision 91).
-      const task = text(body.task, "coding.field.delegation-task", 100_000);
+      // Both the task and the title follow the one rule every person-written field shares: nonblank and kept whole with only its
+      // ends trimmed, no business length cap of their own (decision 91).
+      const task = filled(body.task, "coding.field.delegation-task");
       const untitled = body.title == null;
       const title = untitled ? "" : filled(body.title, "coding.field.delegation-title");
       const materials = materialSelection(body.materials ?? []);

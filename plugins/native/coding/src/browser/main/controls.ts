@@ -19,7 +19,7 @@ export async function openMaterials(page: Page) {
     return;
   }
   if (s.current !== id || ticket !== s.materialTicket) return;
-  document.dispatchEvent(new CustomEvent("molis-work:knowledge-pick", { detail: { request_id: "coding:" + id + ":" + ticket, selected: structuredClone(s.materialSelections.get(id) || []), max: 200 } }));
+  document.dispatchEvent(new CustomEvent("molis-work:knowledge-pick", { detail: { request_id: "coding:" + id + ":" + ticket, selected: structuredClone(s.materialSelections.get(id) || []) } }));
 }
 
 /**

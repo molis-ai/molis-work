@@ -118,7 +118,7 @@ export function cooperationClient(ports: CooperationPorts): CooperationClient {
   // next round's materials are; the other session reads each piece by its reference when its round starts.
   const dialog: Dialog = { node: q<HTMLDialogElement>("[data-coding-delegate-dialog]"), picks: [], ticket: 0 };
   lifetime.listen(field(dialog, "[data-coding-delegate-pick]"), "click", () => {
-    document.dispatchEvent(new CustomEvent("molis-work:knowledge-pick", { detail: { request_id: "coding-delegate:" + (++dialog.ticket), selected: structuredClone(dialog.picks), max: 30 } }));
+    document.dispatchEvent(new CustomEvent("molis-work:knowledge-pick", { detail: { request_id: "coding-delegate:" + (++dialog.ticket), selected: structuredClone(dialog.picks) } }));
   });
   lifetime.listen(document, "molis-work:knowledge-picked", event => {
     const detail: { request_id?: unknown; outcome?: unknown; items?: { ref: unknown; title: string; hint?: string }[] } | null = event instanceof CustomEvent ? event.detail : null;

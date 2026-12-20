@@ -21,6 +21,7 @@ export function characterSelection(value: unknown): CodingRoleRef | null {
   if (value === null) return null;
   if (!value || typeof value !== "object" || Array.isArray(value)) throw codingErrors.invalid("Missing character choice", { key: "coding.server.character-choose" });
   const ref = value as Record<string, unknown>, id = ref.kind === "personal" ? ref.character_id : ref.kind === "project" ? ref.member_id : undefined;
+  // R8 identifier length bound for a single character/member ID.
   if (Object.keys(ref).length !== 2 || typeof id !== "string" || !id.trim() || id.length > 200) throw codingErrors.invalid("Invalid character reference", { key: "coding.server.character-reference" });
   return ref.kind === "personal" ? { kind: "personal", character_id: id } : { kind: "project", member_id: id };
 }
@@ -48,7 +49,8 @@ export function saveCharacter(context: PluginStartContext, sessionId: string, va
 }
 
 export function characterSkillSelection(value: unknown): string[] {
-  if (!Array.isArray(value) || value.length > 200 || value.some(id => typeof id !== "string" || !id || id.length > 8192) || new Set(value).size !== value.length) throw codingErrors.invalid("Invalid character skill selection", { key: "coding.server.character-skills" });
+  // R8 per-element identifier length bound only; no arbitrary skill count cap (3C #31).
+  if (!Array.isArray(value) || value.some(id => typeof id !== "string" || !id || id.length > 8192) || new Set(value).size !== value.length) throw codingErrors.invalid("Invalid character skill selection", { key: "coding.server.character-skills" });
   return [...value];
 }
 export function savedCharacterSkills(context: PluginStartContext, sessionId: string): string[] | undefined {

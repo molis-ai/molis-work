@@ -1,8 +1,11 @@
 import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { PPT_SUBJECT_KIND } from "../contract.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PptPage } from "./types.js";
 
 import { openDeck } from "./record-commands.js";
+
+const uiText = globalThis.t;
 
 /** Record selection and model controls have their own intent. Stored data changes arrive on the page's refresh port. */
 export function installEvents(page: PptPage): void {
@@ -40,7 +43,7 @@ export function installEvents(page: PptPage): void {
     void host.actionAvailability({ capability_id: "ppt.outline_ai" }).then(ai => {
       if (signal.aborted) return;
       s.aiAvailable = ai.available;
-      s.aiUnavailableReason = ai.available ? "" : ai.reason;
+      s.aiUnavailableReason = ai.available ? "" : (ai.text_key ? tryUiText(ai.text_key, ai.text_args) : undefined) ?? uiText.text("ppt.outline.no-model");
       page.paintOutlineModes();
     }).catch((error: unknown) => { if (!signal.aborted) page.showFailure(error); });
   }, { signal });

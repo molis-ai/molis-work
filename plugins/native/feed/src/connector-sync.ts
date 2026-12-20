@@ -81,8 +81,9 @@ export class FeedConnectorSync {
       }, this.ports.commit ? write : undefined);
       await beforeEffect();
       listenerResult = await listener.run(operationId, input.mode ?? "normal", { signal: input.signal, beforeEffect });
-      await this.feed.flushPendingJudgments();
     } catch (error) {
+      const current = this.feed.sources.runByOperationId(this.projectId, operationId);
+      if (current?.phase === "terminal") throw error;
       await beforeEffect();
       const updatedAt = new Date().toISOString();
       const errorCode = error instanceof ActionError && error.code.startsWith("listener.")
@@ -167,6 +168,7 @@ export class FeedConnectorSync {
       if (mode === "live") resolveSourceFaults(this.feed, this.projectId, source.source_id);
       return durable;
     });
+    await this.feed.flushPendingJudgments();
     return {
       source: durableSource,
       run: this.feed.sources.runByOperationId(this.projectId, operationId)!,

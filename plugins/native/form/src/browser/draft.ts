@@ -8,7 +8,7 @@ import type { FormClientHost, FormFailure, FormRequest, Translate } from "./type
 const uiText = globalThis.t;
 
 /** What the model answered: either it needs a few things first, or the form with its new questions. */
-type DraftAnswer = InteractionRequestResult | { status: "done"; form: FormRecord; truncated?: true };
+type DraftAnswer = (InteractionRequestResult | { status: "done"; form: FormRecord }) & { truncated?: true };
 
 interface DraftPorts {
   readonly host: FormClientHost;
@@ -55,7 +55,7 @@ export function formDraft({ host, request, ask, prompt, button, form, done, note
       const payload = await sent;
       asked = null;
       if (payload.status === "needs_input") {
-        if (here()) show(payload.interaction);
+        if (here()) { if (show(payload.interaction) && payload.truncated) note(uiText.text("common.model.answer-truncated"), false); }
         else { waiting = { id: record.id, interaction: payload.interaction }; tell("form.ai.asks-elsewhere"); }
       } else {
         if (here()) close();
@@ -77,16 +77,17 @@ export function formDraft({ host, request, ask, prompt, button, form, done, note
       } });
     }
   };
-  const show = (interaction: InteractionRequest) => {
+  const show = (interaction: InteractionRequest): boolean => {
     close();
-    if (!interaction.view) { note(uiText.text("form.ai.cannot-draw"), true); return; }
+    if (!interaction.view) { note(uiText.text("form.ai.cannot-draw"), true); return false; }
     const template = document.createElement("template"); template.innerHTML = renderInteractionQuestion(interaction.view);
     const card = template.content.firstElementChild;
-    if (!(card instanceof HTMLElement)) return;
+    if (!(card instanceof HTMLElement)) return false;
     ask.append(card); ask.hidden = false; note("", false);
     const client = host.interaction(card, { onSubmit: () => send({ interaction: { interaction_id: interaction.interaction_id, values: client.read() } }) });
     bound = client;
     requestAnimationFrame(() => bound?.focusField("q0"));
+    return true;
   };
   /** The form now open: questions the model asked about it while the person was elsewhere are shown. */
   const resume = () => {

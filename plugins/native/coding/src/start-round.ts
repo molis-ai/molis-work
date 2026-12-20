@@ -27,6 +27,7 @@ import { requireLocalPlanningRun } from "./plan-execution.js";
 import { limitsCharacters } from "./runtime-choice.js";
 import type { Capabilities, CodingActivation } from "./route-activation.js";
 import { codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite } from "./route-entry.js";
+import { rethrowIfCancelledOrDenied } from "./errors.js";
 import { checkCarried, checkPicks, codingMaterialKey, leftOutMentions, worktreeReads, worktreeSplit } from "./materials.js";
 import { skillSelection, mcpSelection, mcpSources, savedActions } from "./route-selections.js";
 import type { CodingExecution } from "./routes.js";
@@ -154,7 +155,7 @@ async function roundCodeRevision(a: CodingActivation, beforeWrite: CodingBeforeW
   try {
     const git = await codingActions(a.context, beforeWrite).invoke(GIT_ACTIONS.inspect, { workspace_id: workspaceId, kind: "summary" });
     return git.outcome === "summary" ? git.head_commit ?? undefined : undefined;
-  } catch { return undefined; }
+  } catch (error) { rethrowIfCancelledOrDenied(error); return undefined; }
 }
 
 /**
@@ -441,8 +442,9 @@ export const roundAfterParkedAnswer = async (a: CodingActivation, record: Coding
   const reason = (error: unknown) => codingRefusalText(error, (error as { code?: unknown }).code === "agent.session_busy"
     ? "coding.error.session-recovering" : "coding.server.answer-followup-unknown");
   try { return { started: true, run_id: (await start()).run.ref.run_id }; } catch (error) {
+    rethrowIfCancelledOrDenied(error);
     if ((error as { code?: unknown }).code !== "agent.session_busy") return { started: false, reason: reason(error) };
   }
-  await codingActions(a.context, beforeWrite).invoke(agent.inspectRecovery, [session]).catch(() => undefined);
-  try { return { started: true, run_id: (await start()).run.ref.run_id }; } catch (error) { return { started: false, reason: reason(error) }; }
+  await codingActions(a.context, beforeWrite).invoke(agent.inspectRecovery, [session]).catch(error => { rethrowIfCancelledOrDenied(error); return undefined; });
+  try { return { started: true, run_id: (await start()).run.ref.run_id }; } catch (error) { rethrowIfCancelledOrDenied(error); return { started: false, reason: reason(error) }; }
 };

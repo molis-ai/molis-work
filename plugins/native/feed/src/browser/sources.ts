@@ -168,7 +168,7 @@ function showSourcePanel(page: FeedPage, view: string, kind: string): HTMLElemen
   const draft = q<HTMLFormElement>(ADD_FORM, dialog);
   const back = q("[data-feed-setup-back]", dialog); if (back) back.hidden = Boolean(draft?.dataset.createdSourceId);
   all("[data-feed-setup-kind]", dialog).forEach(panel => { panel.hidden = !setup || panel.dataset.feedSetupKind !== kind; all<HTMLInputElement | HTMLSelectElement>("input,select", panel).forEach(input => input.disabled = panel.hidden || Boolean(draft?.dataset.createdSourceId)); });
-  if (draft) draft.hidden = !setup || kind === "github" || kind === "gmail";
+  if (draft) draft.hidden = !setup || kind === "github" || kind === "gmail" || kind === "account";
   const create = q<HTMLButtonElement>(REGISTER, dialog);
   if (create) {
     create.hidden = Boolean(draft?.hidden);

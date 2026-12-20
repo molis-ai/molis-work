@@ -37,7 +37,6 @@
     "lingguang.assistant.note": "助理只拿到这条灵光和最近几句头脑风暴，不会合并整段对话；它做的修改仍会请你确认。",
     "lingguang.chat.draft-head": "灵光 · 正在写（还没保存）",
     "lingguang.chat.input": "接着往下说",
-    "lingguang.chat.local-record": "本地记录",
     "lingguang.chat.not-saved": "回复没有保存，你写的内容还留着，可以再试一次",
     "lingguang.chat.send": "发送",
     "lingguang.chat.start": "哪里还没想清楚，就从哪里聊起。",

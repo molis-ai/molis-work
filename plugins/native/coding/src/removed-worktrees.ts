@@ -1,5 +1,6 @@
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
+import { rethrowIfCancelledOrDenied } from "./errors.js";
 import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 
 /** The authoritative Git receipt survives page closure. Failed or unavailable reads preserve every binding. */
@@ -12,5 +13,5 @@ export async function withoutRemovedWriters<T extends { workspace_id: string; wo
     if (next.worktree && removed.includes(next.worktree.worktree_id)) delete next.worktree;
     if (next.writer_assignments) next.writer_assignments = next.writer_assignments.filter(row => !removed.includes(row.worktree_id));
     return next;
-  } catch { return configuration; }
+  } catch (error) { rethrowIfCancelledOrDenied(error); return configuration; }
 }

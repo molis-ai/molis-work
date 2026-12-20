@@ -7787,7 +7787,6 @@
     "workbench.plugin-runtime.error.notification-reinstalled": "This plugin was reinstalled. It can’t process notifications from the previous installation.",
     "workbench.plugin-runtime.error.notification-unsubscribed": "This plugin no longer receives these notifications.",
     "workbench.plugin-runtime.error.original-not-offered": "No original file was provided for this action. Choose the file again.",
-    "workbench.plugin-runtime.error.output-changed": "The selected version has changed. Refresh and choose again.",
     "common.error.output-type-mismatch": "This type of item can’t be used here. Choose a fixed version of the right type.",
     "workbench.plugin-runtime.error.own-version": "Choose an available fixed version from this plugin.",
     "common.error.owner-only": "Only the owner can do this because it uses their personal data.",

@@ -10,7 +10,8 @@ import { artifactReferenceOf } from "./materials.js";
 import { codingReportSteps } from "./report-steps.js";
 import { codingReportEntry, codingReportKept, createCodingExecutionReport, keepCodingReport, readCodingExecutionReport, type CodingSavedReport } from "./report.js";
 import { codingRouteActions } from "./route-actions.js";
-import { type CodingActivation, selected } from "./route-activation.js";
+import { type CodingActivation, runCoalescedRead, selected } from "./route-activation.js";
+import { rethrowIfCancelledOrDenied } from "./errors.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import { bodyOf } from "./route-selections.js";
 import { text } from "./run-inputs.js";
@@ -48,19 +49,24 @@ export const roundReport = async (a: CodingActivation, record: CodingSessionReco
     try {
       const output = await codingActions(context, beforeWrite).invoke(agent.readCommandOutput, [session, { run_id: runId, call_id: command.call_id }]);
       return { call_id: command.call_id, output };
-    } catch { return { call_id: command.call_id, output: null }; }
+    } catch (error) { rethrowIfCancelledOrDenied(error); return { call_id: command.call_id, output: null }; }
   }));
   // The round number keeps two fixed reports of one session apart wherever they are listed.
   const report = createCodingExecutionReport({ session_id: record.session_id, runtime_id: record.runtime_id, title: `${sessionTitleFor(record)} · ${codingText("coding.turn.number", { number: snapshot.runs.indexOf(ref) + 1 })}`, run, commands, steps: codingReportSteps(context, record.session_id, run), ...runGoalContext(context, run) });
   if (!save) return { report, reference: null, saved_at: null };
   await beforeWrite(); beforeWrite.assert_current();
-  // One save of a round at a time: concurrent clicks share the version the first one keeps, even if their evidence reads finished later.
-  return a.reports.run(`${record.session_id}\n${runId}`, async () => {
-    const saved = await readCodingExecutionReport(context, record.session_id, runId);
-    if (saved) return saved;
-    const { version } = await keepCodingReport(context, report);
-    return { report, reference: { version_uuid: version.version_uuid }, version: version.ordinal, saved_at: version.fixed_at };
-  });
+  // One save of a round at a time: concurrent clicks share the version the first one keeps, with isolated caller checks and abort.
+  return runCoalescedRead(
+    a.reports,
+    `${record.session_id}\n${runId}`,
+    async () => {
+      const saved = await readCodingExecutionReport(context, record.session_id, runId);
+      if (saved) return saved;
+      const { version } = await keepCodingReport(context, report);
+      return { report, reference: { version_uuid: version.version_uuid }, version: version.ordinal, saved_at: version.fixed_at };
+    },
+    beforeWrite,
+  );
 };
 const reportRoute = (a: CodingActivation, save: boolean) => a.route(save ? "coding.save-report" : "coding.read-report", async (request, _api, execution, beforeWrite) =>
   roundReport(a, selected(a, request, execution), text(request.params.runId, "coding.field.run"), save, beforeWrite, request.query?.fixed === "1", queryReference(request.query)));
@@ -182,7 +188,7 @@ const ROUTES: RouteMaker[] = [
         const run = withRound(a.context, view);
         if (!isTerminalAgentPhase(run.phase)) continue;
         let change: ReturnType<typeof createCodingChangeSet>;
-        try { change = createCodingChangeSet(record.session_id, run, await agents.invoke(agent.readRunReviews, [session, ref]), integrations); } catch { continue; }
+        try { change = createCodingChangeSet(record.session_id, run, await agents.invoke(agent.readRunReviews, [session, ref]), integrations); } catch (error) { rethrowIfCancelledOrDenied(error); continue; }
         if (change.files.some(file => file.review.execution === "applied")) rounds.unshift({ number: index + 1, run, change });
       }
       if (!rounds.length) throw codingErrors.invalid("No saved changes to draft from", { key: "coding.server.no-saved-edits" });

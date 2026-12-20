@@ -830,3 +830,562 @@ test("Wave 2C Jelly quickAdd ignores IME composition Enter and preserves typed t
   assert.equal(quickInput.value, "");
   assert.equal(quickInput.disabled, false);
 });
+
+test("P1-67 Jelly localized patching preserves search/note DOM, IME composition, undo stack and scrollTop, and wires saveOnDraftFlush", async () => {
+  const VOID_TAGS = new Set(["input", "br", "hr", "img", "meta", "link", "path", "circle", "line", "rect", "polyline", "polygon"]);
+  const decodeHtml = (raw: string) =>
+    raw.replaceAll("&quot;", "\"").replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+  const encodeAttr = (raw: string) =>
+    raw.replaceAll("&", "&amp;").replaceAll("\"", "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+  const matchSingle = (el: MiniEl, rawSelector: string): boolean => {
+    const sel = rawSelector.trim();
+    if (!sel) return false;
+    if (sel.includes(" ")) {
+      const parts = sel.split(/\s+/u);
+      if (!matchSingle(el, parts.at(-1)!)) return false;
+      let cur = el.parentElement;
+      for (let i = parts.length - 2; i >= 0; i--) {
+        while (cur && !matchSingle(cur, parts[i]!)) cur = cur.parentElement;
+        if (!cur) return false;
+        cur = cur.parentElement;
+      }
+      return true;
+    }
+    let rest = sel;
+    if (rest.endsWith(":focus")) {
+      if (doc.activeElement !== el) return false;
+      rest = rest.slice(0, -6);
+    }
+    const attrs: Array<[string, string | undefined]> = [];
+    rest = rest.replace(/\[([^\]=]+)(?:=['"]?([^'"\]]*)['"]?)?\]/gu, (_, name: string, val?: string) => {
+      attrs.push([name, val]);
+      return "";
+    });
+    const classes: string[] = [];
+    rest = rest.replace(/\.([a-zA-Z0-9_-]+)/gu, (_, cls: string) => {
+      classes.push(cls);
+      return "";
+    });
+    if (rest && el.tagName.toLowerCase() !== rest.toLowerCase()) return false;
+    for (const cls of classes) if (!el.classList.contains(cls)) return false;
+    for (const [name, val] of attrs) {
+      if (!el.hasAttribute(name)) return false;
+      if (val !== undefined && el.getAttribute(name) !== val) return false;
+    }
+    return true;
+  };
+
+  const toDataAttr = (prop: string) => `data-${prop.replace(/[A-Z]/gu, c => `-${c.toLowerCase()}`)}`;
+
+  class MiniNode {
+    parentNode: MiniNode | null = null;
+    childNodes: MiniNode[] = [];
+    get parentElement(): MiniEl | null { return this.parentNode instanceof MiniEl ? this.parentNode : null; }
+    get isConnected(): boolean {
+      let cur: MiniNode | null = this;
+      while (cur) { if (cur === docRoot) return true; cur = cur.parentNode; }
+      return false;
+    }
+    remove(): void {
+      if (!this.parentNode) return;
+      const idx = this.parentNode.childNodes.indexOf(this);
+      if (idx >= 0) this.parentNode.childNodes.splice(idx, 1);
+      this.parentNode = null;
+    }
+    replaceWith(...nodes: MiniNode[]): void {
+      const parent = this.parentNode;
+      if (!parent) return;
+      const idx = parent.childNodes.indexOf(this);
+      if (idx < 0) return;
+      const expanded: MiniNode[] = [];
+      for (const n of nodes) expanded.push(...(n instanceof MiniFragment ? [...n.childNodes] : [n]));
+      for (const n of expanded) { n.remove(); n.parentNode = parent; }
+      parent.childNodes.splice(idx, 1, ...expanded);
+      this.parentNode = null;
+    }
+  }
+  class MiniText extends MiniNode {
+    constructor(public textContent: string) { super(); }
+  }
+  class MiniFragment extends MiniNode {
+    get firstElementChild(): MiniEl | null { return this.childNodes.find((n): n is MiniEl => n instanceof MiniEl) ?? null; }
+    querySelector(selector: string): MiniEl | null { return findFirst(this, selector); }
+    querySelectorAll(selector: string): MiniEl[] { return findAll(this, selector); }
+  }
+  const collectText = (node: MiniNode): string =>
+    node instanceof MiniText ? node.textContent : node.childNodes.map(collectText).join("");
+  const findAll = (root: MiniNode, selector: string, out: MiniEl[] = []): MiniEl[] => {
+    const parts = selector.split(",").map(s => s.trim()).filter(Boolean);
+    const walk = (node: MiniNode) => {
+      for (const child of node.childNodes) {
+        if (child instanceof MiniEl) {
+          if (parts.some(p => matchSingle(child, p))) out.push(child);
+          walk(child);
+        }
+      }
+    };
+    walk(root);
+    return out;
+  };
+  const findFirst = (root: MiniNode, selector: string): MiniEl | null => findAll(root, selector)[0] ?? null;
+
+  class MiniEl extends MiniNode {
+    attributes = new Map<string, string>();
+    dataset: Record<string, string>;
+    listeners = new Map<string, Array<(event: unknown) => void>>();
+    scrollTop = 0;
+    selectionStart = 0;
+    selectionEnd = 0;
+    focusCalls = 0;
+    selectionCalls = 0;
+    valueWrites = 0;
+    private _value = "";
+    private _explicitValue = false;
+    ownerDocument: typeof doc;
+    classList: { contains(c: string): boolean; toggle(c: string, force?: boolean): boolean };
+    constructor(public tagName: string) {
+      super();
+      this.ownerDocument = doc;
+      this.dataset = new Proxy({}, {
+        get: (_, prop: string) => this.attributes.get(toDataAttr(prop)),
+        set: (_, prop: string, val: string) => { this.attributes.set(toDataAttr(prop), String(val)); return true; },
+        deleteProperty: (_, prop: string) => { this.attributes.delete(toDataAttr(prop)); return true; },
+      });
+      this.classList = {
+        contains: (c: string) => (this.getAttribute("class") ?? "").split(/\s+/u).filter(Boolean).includes(c),
+        toggle: (c: string, force?: boolean) => {
+          const set = new Set((this.getAttribute("class") ?? "").split(/\s+/u).filter(Boolean));
+          const add = force ?? !set.has(c);
+          if (add) set.add(c); else set.delete(c);
+          if (set.size) this.attributes.set("class", [...set].join(" ")); else this.attributes.delete("class");
+          return add;
+        },
+      };
+    }
+    get type(): string { return this.getAttribute("type") ?? (this.tagName === "INPUT" ? "text" : ""); }
+    get value(): string { return this._explicitValue ? this._value : (this.tagName === "TEXTAREA" ? collectText(this) : (this.getAttribute("value") ?? "")); }
+    set value(v: string) { this.valueWrites += 1; this._explicitValue = true; this._value = String(v); }
+    setUserValue(v: string): void { this._explicitValue = true; this._value = String(v); }
+    get firstElementChild(): MiniEl | null { return this.childNodes.find((n): n is MiniEl => n instanceof MiniEl) ?? null; }
+    getAttribute(name: string): string | null { return this.attributes.get(name.toLowerCase()) ?? null; }
+    setAttribute(name: string, val: string): void { this.attributes.set(name.toLowerCase(), String(val)); }
+    removeAttribute(name: string): void { this.attributes.delete(name.toLowerCase()); }
+    hasAttribute(name: string): boolean { return this.attributes.has(name.toLowerCase()); }
+    toggleAttribute(name: string, force?: boolean): boolean {
+      const add = force ?? !this.hasAttribute(name);
+      if (add) this.setAttribute(name, ""); else this.removeAttribute(name);
+      return add;
+    }
+    get textContent(): string { return collectText(this); }
+    set textContent(val: string) { this.childNodes = val ? [new MiniText(String(val))] : []; if (this.childNodes[0]) this.childNodes[0].parentNode = this; }
+    get innerHTML(): string {
+      return this.childNodes.map(serializeNode).join("");
+    }
+    set innerHTML(markup: string) {
+      this.childNodes = [];
+      for (const n of parseHtml(markup).childNodes) { n.parentNode = this; this.childNodes.push(n); }
+    }
+    append(...nodes: MiniNode[]): void {
+      for (const n of nodes) {
+        const items = n instanceof MiniFragment ? [...n.childNodes] : [n];
+        for (const item of items) { item.remove(); item.parentNode = this; this.childNodes.push(item); }
+      }
+    }
+    replaceChildren(...nodes: MiniNode[]): void {
+      for (const old of this.childNodes) old.parentNode = null;
+      this.childNodes = [];
+      this.append(...nodes);
+    }
+    matches(selector: string): boolean { return selector.split(",").some(s => matchSingle(this, s)); }
+    closest(selector: string): MiniEl | null {
+      let cur: MiniEl | null = this;
+      while (cur) { if (cur.matches(selector)) return cur; cur = cur.parentElement; }
+      return null;
+    }
+    contains(other: unknown): boolean {
+      let cur: MiniNode | null = other instanceof MiniNode ? other : null;
+      while (cur) { if (cur === this) return true; cur = cur.parentNode; }
+      return false;
+    }
+    querySelector(selector: string): MiniEl | null { return findFirst(this, selector); }
+    querySelectorAll(selector: string): MiniEl[] { return findAll(this, selector); }
+    focus(): void { this.focusCalls += 1; doc.activeElement = this; }
+    setSelectionRange(start: number, end: number): void { this.selectionCalls += 1; this.selectionStart = start; this.selectionEnd = end; }
+    addEventListener(type: string, fn: (event: unknown) => void): void {
+      (this.listeners.get(type) ?? this.listeners.set(type, []).get(type)!).push(fn);
+    }
+    dispatch(type: string, extra: Record<string, unknown> = {}): boolean {
+      let prevented = false;
+      const event = { type, target: this, timeStamp: fakeNow, isComposing: false, keyCode: 0, preventDefault() { prevented = true; }, ...extra };
+      let cur: MiniEl | null = this;
+      while (cur) {
+        for (const fn of cur.listeners.get(type) ?? []) fn(event);
+        cur = cur.parentElement;
+      }
+      return prevented;
+    }
+  }
+  class MiniInput extends MiniEl { constructor() { super("INPUT"); } }
+  class MiniTextarea extends MiniEl { constructor() { super("TEXTAREA"); } }
+  class MiniTemplate extends MiniEl {
+    private _markup = "";
+    constructor() { super("TEMPLATE"); }
+    get innerHTML(): string { return this._markup; }
+    set innerHTML(markup: string) { this._markup = markup; }
+    get content(): MiniFragment { return parseHtml(this._markup); }
+  }
+
+  const serializeNode = (node: MiniNode): string => {
+    if (node instanceof MiniText) return node.textContent.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    if (!(node instanceof MiniEl)) return "";
+    const tag = node.tagName.toLowerCase();
+    const attrs = [...node.attributes.entries()].map(([k, v]) => ` ${k}="${encodeAttr(v)}"`).join("");
+    if (VOID_TAGS.has(tag)) return `<${tag}${attrs}>`;
+    return `<${tag}${attrs}>${node.childNodes.map(serializeNode).join("")}</${tag}>`;
+  };
+  const parseHtml = (markup: string): MiniFragment => {
+    const frag = new MiniFragment();
+    const stack: MiniNode[] = [frag];
+    const tokenRe = /<(\/?)([a-zA-Z0-9-]+)([^>]*?)(\/?)>|([^<]+)/gu;
+    let m: RegExpExecArray | null;
+    while ((m = tokenRe.exec(markup)) !== null) {
+      const parent = stack.at(-1)!;
+      if (m[5] !== undefined) {
+        if (m[5]) { const t = new MiniText(decodeHtml(m[5])); t.parentNode = parent; parent.childNodes.push(t); }
+        continue;
+      }
+      const closing = m[1] === "/", tag = m[2]!.toLowerCase(), rawAttrs = m[3] ?? "", selfClose = m[4] === "/";
+      if (closing) {
+        for (let i = stack.length - 1; i > 0; i--) {
+          if (stack[i] instanceof MiniEl && (stack[i] as MiniEl).tagName.toLowerCase() === tag) { stack.length = i; break; }
+        }
+        continue;
+      }
+      const el = tag === "input" ? new MiniInput() : tag === "textarea" ? new MiniTextarea() : new MiniEl(tag.toUpperCase());
+      for (const am of rawAttrs.matchAll(/([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu)) {
+        el.setAttribute(am[1]!, decodeHtml(am[2] ?? am[3] ?? am[4] ?? ""));
+      }
+      el.parentNode = parent;
+      parent.childNodes.push(el);
+      if (tag === "textarea") {
+        const end = markup.indexOf("</textarea>", tokenRe.lastIndex);
+        if (end >= 0) {
+          const text = decodeHtml(markup.slice(tokenRe.lastIndex, end));
+          if (text) { const t = new MiniText(text); t.parentNode = el; el.childNodes.push(t); }
+          tokenRe.lastIndex = end + "</textarea>".length;
+        }
+        continue;
+      }
+      if (!VOID_TAGS.has(tag) && !selfClose) stack.push(el);
+    }
+    return frag;
+  };
+
+  let fakeNow = 1000;
+  let nextTimerId = 1;
+  const timers = new Map<number, { fn: () => void; at: number }>();
+  const fakeSetTimeout = (fn: () => void, ms = 0) => {
+    const id = nextTimerId++;
+    timers.set(id, { fn, at: fakeNow + ms });
+    return id;
+  };
+  const fakeClearTimeout = (id?: number) => { if (id !== undefined) timers.delete(id); };
+  const advanceTimers = (ms: number) => {
+    fakeNow += ms;
+    for (const [id, entry] of [...timers.entries()]) {
+      if (entry.at <= fakeNow) { timers.delete(id); entry.fn(); }
+    }
+  };
+
+  const docListeners = new EventTarget();
+  const doc = {
+    documentElement: { lang: "zh" },
+    activeElement: null as MiniEl | null,
+    createElement(tag: string) { return tag === "template" ? new MiniTemplate() : new MiniEl(tag.toUpperCase()); },
+    addEventListener: docListeners.addEventListener.bind(docListeners),
+    removeEventListener: docListeners.removeEventListener.bind(docListeners),
+    dispatchEvent: docListeners.dispatchEvent.bind(docListeners),
+  };
+  const docRoot = new MiniEl("DIV");
+  const root = docRoot;
+
+  let pending = 0;
+  let idleResolve: (() => void) | null = null;
+  const waitIdle = async () => {
+    for (let i = 0; i < 60; i++) {
+      await new Promise<void>(resolve => setImmediate(resolve));
+      if (pending === 0) return;
+      await new Promise<void>(resolve => { idleResolve = resolve; });
+    }
+  };
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const notes = [
+    { id: "n1", title: "会议纪要", day: today, revision: 1, updated_at: `${today}T01:00:00.000Z`, body: "会议纪要\n内容一", body_marks: [], other_title: null },
+    { id: "n2", title: "周报", day: null, revision: 1, updated_at: `${today}T01:00:00.000Z`, body: "周报\n内容二", body_marks: [], other_title: null },
+  ];
+  const noteQueries: Array<string | undefined> = [];
+  const noteSaves: Array<{ id?: string; body: string; day: string | null }> = [];
+  const createdItems: string[] = [];
+  let failSave = false;
+  let mergeNextSave: string | null = null;
+  let refreshListener: ((event: unknown) => Promise<void> | void) | null = null;
+  const failures = fakeFailureView();
+  const host = {
+    root,
+    scope: { signal: new AbortController().signal, own() {} },
+    invokeAction: async (ref: { capability_id: string }, input: Record<string, unknown>) => {
+      pending++;
+      try {
+        switch (ref.capability_id) {
+          case "jelly.calendar.list":
+            return {
+              categories: [{ id: "uncategorized", name: "未分类", color: "#888888", revision: 0 }],
+              items: [
+                { id: "e1", series_id: null, original_date: null, title: "评审会", kind: "event", category_id: "uncategorized", start_date: today, end_date: today, start_time: 600, end_time: 660, notes: "", completed_at: null, revision: 1 },
+                { id: "e2", series_id: null, original_date: null, title: "Buy milk", kind: "task", category_id: "uncategorized", start_date: today, end_date: today, start_time: null, end_time: null, notes: "", completed_at: null, revision: 1 },
+              ],
+              next_cursor: null,
+            };
+          case "jelly.note.days":
+            return { items: notes.filter(n => n.day).map(n => n.day!), next_cursor: null };
+          case "jelly.note.list": {
+            const q = input.query as string | undefined;
+            const day = input.day as string | null | undefined;
+            if (day === undefined) noteQueries.push(q);
+            const needle = (q ?? "").trim().toLowerCase();
+            const items = notes
+              .filter(n => (day === undefined || n.day === day) && (!needle || n.title.toLowerCase().includes(needle) || n.body.toLowerCase().includes(needle)))
+              .map(n => ({ id: n.id, title: n.title, day: n.day, revision: n.revision, updated_at: n.updated_at, excerpt: n.body }));
+            return { items, next_cursor: null };
+          }
+          case "jelly.note.get": {
+            const found = notes.find(n => n.id === input.id);
+            if (!found) throw Object.assign(new Error("not found"), { code: "jelly.not_found", status: 404 });
+            return { note: structuredClone(found) };
+          }
+          case "jelly.note.save": {
+            const body = String(input.body ?? "");
+            noteSaves.push({ id: input.id as string | undefined, body, day: (input.day as string | null) ?? null });
+            if (failSave) throw Object.assign(new Error("disk offline"), { code: "jelly.unavailable", status: 503 });
+            const merged = mergeNextSave ?? body;
+            mergeNextSave = null;
+            if (input.id) {
+              const existing = notes.find(n => n.id === input.id)!;
+              existing.body = merged;
+              existing.title = merged.split("\n")[0] ?? "";
+              existing.day = (input.day as string | null) ?? null;
+              existing.revision += 1;
+              return { note: structuredClone(existing) };
+            }
+            const created = {
+              id: `n-${notes.length + 1}`,
+              title: merged.split("\n")[0] ?? "",
+              day: (input.day as string | null) ?? null,
+              revision: 1,
+              updated_at: `${today}T02:00:00.000Z`,
+              body: merged,
+              body_marks: [],
+              other_title: null,
+            };
+            notes.unshift(created);
+            return { note: structuredClone(created) };
+          }
+          case "jelly.item.create": {
+            const title = String((input.item as { title: string }).title);
+            createdItems.push(title);
+            return { item: { id: `j-${createdItems.length}`, title } };
+          }
+          default:
+            return {};
+        }
+      } finally {
+        pending--;
+        if (pending === 0 && idleResolve) { const fn = idleResolve; idleResolve = null; fn(); }
+      }
+    },
+    onRefresh: (cb: (event: unknown) => Promise<void> | void) => { refreshListener = cb; return () => {}; },
+    showToast: () => {},
+    readRefusal: () => null,
+  };
+  const win = Object.assign(new EventTarget(), { setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout });
+  const ctx = vm.createContext({
+    document: doc,
+    window: win,
+    molisWorkRequest: failures.view,
+    HTMLElement: MiniEl,
+    HTMLInputElement: MiniInput,
+    HTMLTextAreaElement: MiniTextarea,
+    CSS: { escape: (s: string) => s },
+    CustomEvent,
+    Event,
+    AbortController,
+    Intl,
+    Date,
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+    console,
+  });
+  vm.runInContext(pageTextScript("zh", "jelly"), ctx);
+  (vm.runInContext(pageClientScript("jelly"), ctx) as (h: typeof host) => void)(host);
+  await waitIdle();
+
+  const view = root.querySelector("[data-jelly-page]")!;
+  assert.ok(view);
+
+  // 1. Calendar search IME composition + committed input never replaces [data-jelly-search].
+  const calSearch = view.querySelector("[data-jelly-search]")!;
+  calSearch.focus();
+  calSearch.focusCalls = 0;
+  calSearch.valueWrites = 0;
+  calSearch.dispatch("compositionstart");
+  calSearch.setUserValue("pin");
+  calSearch.dispatch("input", { isComposing: true });
+  assert.ok(view.innerHTML.includes("评审会"), "mid-composition calendar search must not filter out items");
+  assert.strictEqual(view.querySelector("[data-jelly-search]"), calSearch);
+  calSearch.setUserValue("评审");
+  calSearch.dispatch("compositionend");
+  assert.strictEqual(view.querySelector("[data-jelly-search]"), calSearch, "search input DOM node survives commit");
+  assert.equal(calSearch.isConnected, true);
+  assert.equal(calSearch.focusCalls, 0);
+  assert.equal(calSearch.valueWrites, 0);
+  assert.ok(view.innerHTML.includes("评审会"));
+  assert.ok(!view.innerHTML.includes("Buy milk"));
+
+  // 2. Day note autosave + onRefresh preserves both day-note textarea and quick-add input.
+  const quickEl = view.querySelector("[data-jelly-quick]")!;
+  const dayArea = view.querySelector("[data-jelly-day-note] [data-jelly-note-body]")!;
+  dayArea.focus();
+  dayArea.focusCalls = 0;
+  dayArea.selectionCalls = 0;
+  dayArea.valueWrites = 0;
+  dayArea.scrollTop = 42;
+  dayArea.selectionStart = 4;
+  dayArea.selectionEnd = 4;
+  dayArea.setUserValue("日程备注");
+  dayArea.dispatch("input");
+  advanceTimers(800);
+  await waitIdle();
+  assert.equal(noteSaves.at(-1)?.body, "日程备注");
+  await refreshListener?.({ target: { topics: ["self"] }, signal: new AbortController().signal });
+  await waitIdle();
+  assert.strictEqual(view.querySelector("[data-jelly-day-note] [data-jelly-note-body]"), dayArea);
+  assert.strictEqual(view.querySelector("[data-jelly-quick]"), quickEl);
+  assert.equal(dayArea.valueWrites, 0);
+  assert.equal(dayArea.scrollTop, 42);
+  assert.equal(dayArea.focusCalls, 0);
+  assert.equal(dayArea.selectionCalls, 0);
+
+  // 3. quickAdd ignores WebKit candidate-confirming Enter within 500ms after compositionend.
+  quickEl.setUserValue("开会");
+  quickEl.dispatch("compositionstart");
+  quickEl.dispatch("compositionend", { timeStamp: fakeNow });
+  assert.equal(quickEl.dispatch("keydown", { key: "Enter", isComposing: false, keyCode: 13, timeStamp: fakeNow + 200 }), false);
+  await waitIdle();
+  assert.deepEqual(createdItems, []);
+  assert.equal(quickEl.dispatch("keydown", { key: "Enter", isComposing: false, keyCode: 13, timeStamp: fakeNow + 600 }), true);
+  await waitIdle();
+  assert.deepEqual(createdItems, ["开会"]);
+
+  // 4. Notes search IME + scrollTop preservation.
+  view.querySelector('[data-jelly-tab="notes"]')!.dispatch("click");
+  await waitIdle();
+  noteQueries.length = 0;
+  const nlist = view.querySelector(".jelly-nlist")!;
+  nlist.scrollTop = 180;
+  const noteSearch = view.querySelector("[data-jelly-note-search]")!;
+  noteSearch.focus();
+  noteSearch.focusCalls = 0;
+  noteSearch.valueWrites = 0;
+  noteSearch.dispatch("compositionstart");
+  noteSearch.setUserValue("hui");
+  noteSearch.dispatch("input", { isComposing: true });
+  await waitIdle();
+  assert.deepEqual(noteQueries, [], "mid-composition note search must not query");
+  noteSearch.setUserValue("会议");
+  noteSearch.dispatch("compositionend");
+  await waitIdle();
+  assert.deepEqual(noteQueries, ["会议"]);
+  assert.strictEqual(view.querySelector("[data-jelly-note-search]"), noteSearch);
+  assert.strictEqual(view.querySelector(".jelly-nlist"), nlist);
+  assert.equal(nlist.scrollTop, 180);
+  assert.equal(noteSearch.focusCalls, 0);
+  assert.equal(noteSearch.valueWrites, 0);
+
+  // Clear search and open new note; verify first autosave + onRefresh preserve textarea node, undo stack, selection & scrollTop.
+  noteSearch.setUserValue("");
+  noteSearch.dispatch("input");
+  await waitIdle();
+  view.querySelector('[data-jelly-act="new-note"]')!.dispatch("click");
+  await waitIdle();
+  const noteArea = view.querySelector("[data-jelly-notes-editor] [data-jelly-note-body]")!;
+  assert.equal(noteArea.hasAttribute("data-draft-kept"), true);
+  noteArea.focus();
+  noteArea.focusCalls = 0;
+  noteArea.selectionCalls = 0;
+  noteArea.valueWrites = 0;
+  noteArea.scrollTop = 95;
+  noteArea.selectionStart = 2;
+  noteArea.selectionEnd = 2;
+  noteSaves.length = 0;
+  noteArea.dispatch("compositionstart");
+  noteArea.setUserValue("ni");
+  noteArea.dispatch("input", { isComposing: true });
+  advanceTimers(1000);
+  await waitIdle();
+  assert.equal(noteSaves.length, 0, "autosave must wait until IME composition ends");
+  noteArea.setUserValue("你好");
+  noteArea.dispatch("compositionend");
+  advanceTimers(800);
+  await waitIdle();
+  assert.equal(noteSaves.length, 1);
+  assert.equal(noteSaves[0]?.body, "你好");
+  assert.ok(view.querySelector('[data-jelly-act="delete-note"]'), "delete button appears in toolbar after first save");
+  await refreshListener?.({ target: { topics: ["self"] }, signal: new AbortController().signal });
+  await waitIdle();
+  assert.strictEqual(view.querySelector("[data-jelly-notes-editor] [data-jelly-note-body]"), noteArea);
+  assert.equal(noteArea.isConnected, true);
+  assert.equal(noteArea.valueWrites, 0);
+  assert.equal(noteArea.scrollTop, 95);
+  assert.equal(noteArea.selectionStart, 2);
+  assert.equal(noteArea.selectionEnd, 2);
+  assert.equal(noteArea.focusCalls, 0);
+  assert.equal(noteArea.selectionCalls, 0);
+  assert.equal(view.querySelector("[data-jelly-notes-editor] [data-jelly-note-status]")?.dataset.mwState, "saved");
+
+  // 5. Merged server body must not overwrite textarea while IME composition is active.
+  mergeNextSave = "你好\n远程合并";
+  noteArea.setUserValue("你好世界");
+  noteArea.dispatch("input");
+  noteArea.dispatch("compositionstart");
+  advanceTimers(800);
+  await waitIdle();
+  assert.equal(noteArea.valueWrites, 0, "merged response must defer rewriting textarea during IME composition");
+  noteArea.dispatch("compositionend");
+
+  // 6. saveOnDraftFlush immediately saves within debounce window and strips data-draft-kept on failure.
+  noteSaves.length = 0;
+  noteArea.setUserValue("切语言前草稿");
+  noteArea.dispatch("input");
+  const flushWait: Promise<unknown>[] = [];
+  doc.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: { waitUntil: (p: Promise<unknown>) => flushWait.push(p) } }));
+  assert.equal(flushWait.length, 1);
+  await Promise.all(flushWait);
+  assert.equal(noteSaves.at(-1)?.body, "切语言前草稿");
+  assert.equal(noteArea.hasAttribute("data-draft-kept"), true);
+
+  failSave = true;
+  noteArea.setUserValue("会失败的草稿");
+  noteArea.dispatch("input");
+  const failWait: Promise<unknown>[] = [];
+  doc.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: { waitUntil: (p: Promise<unknown>) => failWait.push(p) } }));
+  await Promise.all(failWait);
+  assert.equal(noteArea.hasAttribute("data-draft-kept"), false, "failed draft save strips data-draft-kept");
+  assert.equal(view.querySelector("[data-jelly-notes-editor] [data-jelly-note-status]")?.dataset.mwState, "unsaved");
+
+  failSave = false;
+  noteArea.setUserValue("恢复保存");
+  noteArea.dispatch("input");
+  assert.equal(noteArea.hasAttribute("data-draft-kept"), true);
+});

@@ -247,12 +247,12 @@ function operationResultText(value: unknown): string {
     const first = Object.values(record).find(item => typeof item === "string" && item);
     if (typeof first === "string") return first;
   }
-  return [...(JSON.stringify(value) ?? "")].slice(0, 2000).join("");
+  return JSON.stringify(value) ?? "";
 }
 
 
 /**
- * Only the notification has a budget of 100000 UTF-16 units. A blank
+ * R8 notification payload budget of 100000 UTF-16 units (the stored occurrence result keeps the full text). A blank
  * one becomes empty (delivered as 「操作已结束」), and a longer one is cut at a whole character and ends with 「…」.
  */
 function notificationBody(text: string): string {

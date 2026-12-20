@@ -50,6 +50,7 @@ const batchReader = defineSubjectContextAction("todo.batch.subject.read", TODO_B
 export const todoOrganizeActions = {
   extract: define<{ batch: TodoBatch; replayed: boolean }>()(
     "organize.extract", "整理材料里的待办", "Read the authorized materials first and pass their full text. Extract requests, commitments, waiting items and suggestions, compare them with existing to-dos and save a draft for review without changing any to-do. Use basic by default and organizer for the Todo organizer. Put the person’s current instructions in request and their names or nicknames in me.", "local_write",
+    // R8 single-batch request parameter bounds for one organize call.
     object({ materials: { ...array(materialInput), minItems: 1, maxItems: 50 }, title: text, request: { ...text, title: "用户这次的要求" }, request_id: id,
       origin: { enum: ["onboarding"], title: "由开始使用时的整理发起" },
       me: { ...array({ ...text, minLength: 1, maxLength: 40 }), maxItems: 8, title: "用户本人在材料里的称呼（名字、昵称）" },

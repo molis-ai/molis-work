@@ -150,7 +150,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
           return store.update(input.id, { questions: [...latest.questions, ...result.questions] });
         });
         drafting.forget(interactionId);
-        return { status: "done" as const, form, ...result.raw };
+        return { status: "done" as const, form, ...result.raw, ...(result.truncated ? { truncated: true as const } : {}) };
       } catch (error) {
         if (interactionId && error instanceof ActionError && error.code === "actions.configuration_changed") drafting.refuse(interactionId, error);
         throw error;

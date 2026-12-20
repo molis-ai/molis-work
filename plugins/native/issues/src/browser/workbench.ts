@@ -27,6 +27,7 @@ export function renderIssuesWorkbench(root: HTMLElement): void {
         </div>
       </form>
       <h2 class="issues-head">${t("issues.list.title")}</h2>
+      <p class="mw-alert mw-alert--danger" data-issue-list-error role="alert" hidden></p>
       <ol class="issues-list" data-issue-list aria-label="${t("issues.list.title")}" aria-busy="true"></ol>
       <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm issues-more" data-issue-more hidden>${t("issues.list.more")}</button>
     </section>

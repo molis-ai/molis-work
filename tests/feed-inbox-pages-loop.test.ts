@@ -375,13 +375,14 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
     const feed = createLocalFeedApplication(store.db);
     let reply: unknown = null;
     let rawReply = "", lastPrompt = "";
+    let truncated = false;
     const checked: unknown[] = [];
     let reachable = true, modelCurrent = true;
     let waitForTarget: (() => Promise<void>) | undefined;
     const handler = createFeedInformationPlanHandler(feed, DEMO_PROJECT_ID, {
       model: { availability: () => ({ available: true }), choices: () => [], complete: async prompt => {
         lastPrompt = promptCallData(prompt).text;
-        return { text: rawReply, value: reply, ...(rawReply ? { json_invalid: true as const } : {}), validateResult() {
+        return { text: rawReply, value: reply, ...(rawReply ? { json_invalid: true as const } : {}), ...(truncated ? { truncated: true as const } : {}), validateResult() {
           if (!modelCurrent) throw new ActionError("actions.forbidden", "model binding changed", { text_key: "" });
         } };
       } },
@@ -439,5 +440,26 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
     assert.deepEqual(modelContext.items.filter(item => item.source_id === source.source_id).map(item => item.id), oldestFirst.reverse());
     assert.ok(incomplete.message.includes(rawReply));
     assert.equal(incomplete.action, null);
+    assert.equal(incomplete.json_invalid, true);
+
+    // P1-91: valid closed JSON with truncated: true preserves truncated, and blank invalid JSON preserves json_invalid (and truncated when set).
+    rawReply = "";
+    truncated = true;
+    reply = { message: "Half plan", action: null };
+    const cutValid = await handler.handle(caller, { prompt: "整理" }) as FeedInformationPlan;
+    assert.equal(cutValid.truncated, true);
+    assert.equal(cutValid.json_invalid, undefined);
+
+    rawReply = "   ";
+    truncated = true;
+    const cutBlank = await handler.handle(caller, { prompt: "整理" }) as FeedInformationPlan;
+    assert.equal(cutBlank.json_invalid, true);
+    assert.equal(cutBlank.truncated, true);
+
+    rawReply = "   ";
+    truncated = false;
+    const invalidBlank = await handler.handle(caller, { prompt: "整理" }) as FeedInformationPlan;
+    assert.equal(invalidBlank.json_invalid, true);
+    assert.equal(invalidBlank.truncated, undefined);
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 }));

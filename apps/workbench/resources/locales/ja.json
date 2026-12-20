@@ -7205,7 +7205,6 @@
     "workbench.plugin-runtime.error.notification-reinstalled": "プラグインが再インストールされたため、以前の通知は処理できません。",
     "workbench.plugin-runtime.error.notification-unsubscribed": "このプラグインは、この種類の通知を受け取らなくなりました。",
     "workbench.plugin-runtime.error.original-not-offered": "この操作に必要な元のファイルを受け取れませんでした。ファイルを選び直してください。",
-    "workbench.plugin-runtime.error.output-changed": "選択中のバージョンが変わりました。再読み込みして選び直してください。",
     "common.error.output-type-mismatch": "この種類の成果はここでは使えません。種類の合う固定バージョンを選んでください。",
     "workbench.plugin-runtime.error.own-version": "このプラグインで保存した、利用可能な固定バージョンを選んでください。",
     "common.error.owner-only": "個人データを使うため、ご本人のみ操作できます。",

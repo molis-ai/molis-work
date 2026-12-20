@@ -110,7 +110,11 @@ function hostEnableFixture(answers: (url: string, method: string) => Answer, loc
   return { card, statusEl, button, requests, location, settled, rereads: () => rereads };
 }
 
-function codingSrcdocFixture(answers: (url: string, method: string) => Answer, locale: "zh" | "en" = "zh") {
+function codingSrcdocFixture(
+  answers: (url: string, method: string) => Answer,
+  locale: "zh" | "en" = "zh",
+  options: { confirm?: (input: unknown) => Promise<boolean> } = {},
+) {
   const settingsRoot = new FakeElement();
   const mcpRoot = settingsRoot.part("[data-coding-settings]").part("[data-coding-mcp-settings]");
   const document = Object.assign(new FakeElement(), {
@@ -119,6 +123,7 @@ function codingSrcdocFixture(answers: (url: string, method: string) => Answer, l
     hidden: false,
   });
   const requests: RequestLog[] = [];
+  const confirmCalls: unknown[] = [];
   let intervalStarts = 0;
   const controller = new AbortController();
   let refreshHandler: (() => Promise<void> | void) | null = null;
@@ -141,11 +146,16 @@ function codingSrcdocFixture(answers: (url: string, method: string) => Answer, l
     pluginRoute: (path: string) => "/projects/project-1/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8" + path,
     onRefresh: (handler: () => Promise<void> | void) => { refreshHandler = handler; return () => { refreshHandler = null; }; },
     invalidate: () => { invalidations++; },
+    confirm: async (input: unknown) => {
+      confirmCalls.push(input);
+      return options.confirm ? options.confirm(input) : false;
+    },
     scope: { signal: controller.signal, own: () => {} },
   });
   const status = mcpRoot.part("[data-mcp-status]");
+  const serverList = mcpRoot.part("[data-mcp-servers]");
   const settled = () => new Promise<void>(resolve => setImmediate(resolve));
-  return { status, requests, settled, intervalStarts: () => intervalStarts, triggerRefresh: () => refreshHandler?.(), invalidations: () => invalidations };
+  return { status, serverList, confirmCalls, requests, settled, intervalStarts: () => intervalStarts, triggerRefresh: () => refreshHandler?.(), invalidations: () => invalidations };
 }
 
 test("Coding srcdoc settings client uses only its own pluginRoute and host.onRefresh (no polling, no /api/settings/*)", async () => {
@@ -220,4 +230,65 @@ test("VUX-40: Coding srcdoc settings speaks the page's language in English", asy
   const page = codingSrcdocFixture(url => url === STATE ? answer(200, { mcp: [], workspaces: [] }) : answer(500, {}), "en");
   await page.settled();
   assert.equal(page.status.textContent, "MCP configuration loaded.");
+});
+
+test("3C #30: deleting any Coding MCP server always asks for confirmation regardless of secrets or active sessions", async () => {
+  const findRemoveButton = (serverList: FakeElement, label: string) => {
+    const buttons: FakeElement[] = [];
+    const walk = (node: FakeElement) => {
+      if (node.textContent === label) buttons.push(node);
+      for (const child of node.children) walk(child);
+    };
+    walk(serverList);
+    assert.equal(buttons.length, 1, `expected one remove button labeled ${label}`);
+    return buttons[0]!;
+  };
+  const servers = [
+    {
+      name: "secretless inactive server",
+      mcp: { id: "plain-mcp", version: 1, label: "Plain MCP", transport: "http", endpoint: "https://example.com/mcp", enabled: false, timeout_ms: 30_000, health: "disconnected", credential: "none", tools: [], resources: [] },
+    },
+    {
+      name: "connected server with secret and connection",
+      mcp: { id: "auth-mcp", version: 2, label: "Auth MCP", transport: "http", endpoint: "https://auth.example.com/mcp", enabled: true, timeout_ms: 30_000, health: "connected", credential: "present", auth_connection_id: "conn-1", tools: [], resources: [] },
+    },
+  ] as const;
+
+  for (const scenario of servers) {
+    let allow = false;
+    const text = pageText("zh", "coding");
+    const page = codingSrcdocFixture(
+      (url, method) => {
+        if (url === STATE && method === "GET") return answer(200, { mcp: [scenario.mcp], workspaces: [] });
+        if (url.endsWith(`/mcp/${scenario.mcp.id}/control`) && method === "POST") return answer(200, { accepted: true });
+        return answer(500, {});
+      },
+      "zh",
+      { confirm: async () => allow },
+    );
+    await page.settled();
+
+    const removeButton = findRemoveButton(page.serverList, text("coding.mcp-config.remove"));
+    await removeButton.fire("click");
+    await page.settled();
+    assert.equal(page.confirmCalls.length, 1, `${scenario.name}: declining must still have shown confirm dialog`);
+    assert.deepEqual(JSON.parse(JSON.stringify(page.confirmCalls[0])), {
+      title: text("coding.mcp-config.remove-confirm-title", { name: scenario.mcp.label }),
+      body: text("coding.mcp-config.remove-confirm-body"),
+      confirmLabel: text("coding.mcp-config.remove"),
+      cancelLabel: text("coding.common.cancel"),
+      tone: "danger",
+    });
+    assert.equal(page.requests.filter(r => r.method === "POST").length, 0, `${scenario.name}: declining sends zero control writes`);
+
+    allow = true;
+    await removeButton.fire("click");
+    await page.settled();
+    assert.equal(page.confirmCalls.length, 2, `${scenario.name}: second remove click also prompts confirm`);
+    assert.deepEqual(
+      page.requests.filter(r => r.method === "POST"),
+      [{ url: `/projects/project-1/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/mcp/${scenario.mcp.id}/control`, method: "POST", body: { action: "remove" } }],
+      `${scenario.name}: confirming sends remove request`,
+    );
+  }
 });

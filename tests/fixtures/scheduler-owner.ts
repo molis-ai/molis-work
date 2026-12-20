@@ -19,9 +19,10 @@ export interface BoundScheduler {
   list(pluginId?: string): ScheduleJobRecord[];
   get(jobId: string): ScheduleJobRecord | null;
   isExecuting(jobId: string): boolean;
-  register(input: ScheduleRegisterInput): ScheduleJobRecord;
+  register(input: ScheduleRegisterInput, options?: { preserveRunning?: boolean }): ScheduleJobRecord;
   setEnabled(jobId: string, enabled: boolean, owner?: string): ScheduleJobRecord;
   cancel(jobId: string, pluginId?: string): { cancelled: boolean };
+  advanceAfterWake(jobId: string, expectedDueAt: string, at: Date): ScheduleJobRecord | null;
   tick(at?: Date): Promise<ScheduleTickResult>;
   disconnect(): void;
   close(): Promise<void>;
@@ -33,7 +34,7 @@ export interface BoundScheduler {
  */
 export function wakeupInstallation(pluginId: string, _installId = `install-${pluginId}`, _generation = "generation-1") {
   const actions = new Map<string, WakeupAction>();
-  const sharedJobs = new WeakMap<object, ReturnType<typeof createOwnScheduleJobs>>();
+  const sharedJobs = new WeakMap<object, { jobs: ReturnType<typeof createOwnScheduleJobs>; runningDue: Map<string, string> }>();
   return {
     /** Offers `action` as the installation's wakeup action for `capabilityId`, replacing one offered before; the returned function withdraws it. */
     action(capabilityId: string, action: WakeupAction): () => void {
@@ -43,11 +44,12 @@ export function wakeupInstallation(pluginId: string, _installId = `install-${plu
     /** A scheduler harness over `db` backed by Schedule's real `createOwnScheduleJobs` store. */
     scheduler(db: ScheduleTaskDatabase, options: { now?: () => Date } = {}): BoundScheduler {
       const now = options.now ?? (() => new Date());
-      let jobs = sharedJobs.get(db);
-      if (!jobs) {
-        jobs = createOwnScheduleJobs(db, { now, hasCapability: id => actions.has(id) });
-        sharedJobs.set(db, jobs);
+      let shared = sharedJobs.get(db);
+      if (!shared) {
+        shared = { jobs: createOwnScheduleJobs(db, { now, hasCapability: id => actions.has(id) }), runningDue: new Map() };
+        sharedJobs.set(db, shared);
       }
+      const { jobs, runningDue } = shared;
       const lastWakeups = new Map<string, ScheduleWakeupRecord>();
       const inFlight = new Set<Promise<void>>();
       let active = true;
@@ -76,14 +78,22 @@ export function wakeupInstallation(pluginId: string, _installId = `install-${plu
         isExecuting(jobId: string) {
           return jobs.isExecuting(jobId);
         },
-        register(input: ScheduleRegisterInput) {
-          return enrich(jobs.register(input));
+        register(input: ScheduleRegisterInput, options?: { preserveRunning?: boolean }) {
+          const registered = jobs.register(input, options);
+          if (options?.preserveRunning && runningDue.has(registered.job_id)) {
+            runningDue.set(registered.job_id, registered.next_due_at);
+          }
+          return enrich(registered);
         },
         setEnabled(jobId: string, enabled: boolean) {
           return enrich(jobs.setEnabled(jobId, enabled));
         },
         cancel(jobId: string) {
           return jobs.cancel(jobId);
+        },
+        advanceAfterWake(jobId: string, expectedDueAt: string, at: Date) {
+          const updated = jobs.advanceAfterWake(jobId, expectedDueAt, at);
+          return updated ? enrich(updated) : null;
         },
         async tick(at?: Date): Promise<ScheduleTickResult> {
           const tickTime = at ?? now();
@@ -117,7 +127,8 @@ export function wakeupInstallation(pluginId: string, _installId = `install-${plu
                 if (execution.signal.aborted) throw execution.signal.reason ?? new Error("Schedule aborted");
                 if (!active || !actions.has(job.capability_id)) throw new Error("Schedule disconnected");
                 const current = jobs.get(job.job_id);
-                if (!current || !current.enabled || Date.parse(current.next_due_at) !== Date.parse(job.next_due_at)) {
+                const expectedDue = runningDue.get(job.job_id) ?? job.next_due_at;
+                if (!current || !current.enabled || Date.parse(current.next_due_at) !== Date.parse(expectedDue)) {
                   throw new Error("Schedule job is no longer current");
                 }
               },
@@ -129,6 +140,7 @@ export function wakeupInstallation(pluginId: string, _installId = `install-${plu
               object_ref: job.object_ref,
               due_at: job.next_due_at,
             };
+            runningDue.set(job.job_id, job.next_due_at);
             const run = (async () => {
               try {
                 control.beforeEffect();
@@ -167,6 +179,7 @@ export function wakeupInstallation(pluginId: string, _installId = `install-${plu
                 });
                 jobs.advanceAfterWake(job.job_id, job.next_due_at, tickTime);
               } finally {
+                runningDue.delete(job.job_id);
                 execution.finish();
               }
             })();

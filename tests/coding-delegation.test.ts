@@ -1,11 +1,26 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { projectCheckpoints, projectSubagents } from "@molis-ai/molis-work-plugin-coding";
-import type {
-  AgentCheckpoint,
-  AgentSubagentView,
+import { CODING_DATABASE, CodingSessionStore, codingAgentManifest, projectCheckpoints, projectSubagents } from "@molis-ai/molis-work-plugin-coding";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import {
+  agentHostCapabilities as agent,
+  type AgentCheckpoint,
+  type AgentSubagentView,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { codingFixtureRoutes as codingRoutes } from "./fixtures/coding-surface.js";
+import { noEffect } from "./fixtures/coding-sessions.js";
+import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
+import { projectDirectories } from "./fixtures/plugin-actions.js";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { chinesePagePacks } from "./fixtures/page-text-packs.js";
+import { rethrowIfCancelled, rethrowIfCancelledOrDenied } from "../plugins/native/coding/dist/errors.js";
+
+let restoreText: (() => void) | undefined;
+test.before(() => { restoreText = installTextForTest({ locale: "zh", packs: chinesePagePacks("coding") }); });
+test.after(() => { restoreText?.(); });
 
 /** 执行终态归运行时，验收判断归插件——两者不能混。 */
 
@@ -89,4 +104,119 @@ test("运行时不支持检查点时如实说明", () => {
   assert.equal(view.phase, "unavailable");
   assert.match(view.unavailable_reason ?? "", /不支持检查点/);
   assert.deepEqual(view.items, []);
+});
+
+test("P1-53: GET /delegations performs zero actOnPeopleMessage writes even when a delegation target is missing", async t => {
+  const db = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
+  t.after(() => db.close());
+  const sessions = new CodingSessionStore(db);
+  const at = "2026-09-20T00:00:00Z";
+  await sessions.create(noEffect, { project_id: "board", session_id: "sender", title: "sender", runtime_id: "prologue", at });
+  await sessions.setRuntimeSession(noEffect, "board", "sender", "rt-sender", at);
+  let actCalls = 0;
+  const context = {
+    project_id: "board",
+    plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
+    services: {
+      storage: { get: () => null },
+      artifacts: { listConsumable: () => [], read: () => null },
+      actions: {
+        invoke: async (definition: { capability_id: string }) => {
+          if (definition.capability_id === agent.actOnPeopleMessage.capability_id) {
+            actCalls++;
+            throw new Error("GET /delegations must never call actOnPeopleMessage");
+          }
+          if (definition.capability_id === agent.readMessages.capability_id) {
+            return [{
+              message_id: "m-gone",
+              audience: "people",
+              kind: "request",
+              from_session: "rt-sender",
+              to_session: "rt-missing",
+              from_title: "sender",
+              to_title: "missing",
+              body: JSON.stringify({ title: "Orphan", task: "Task" }),
+              state: "delivered",
+              sent_at_ms: Date.parse(at),
+              history: [],
+              attachments: [],
+            }];
+          }
+          return [];
+        },
+      },
+    },
+  } as unknown as PluginStartContext;
+  const route = codingRoutes(context, sessions).find(item => item.route_id === "coding.delegations")!;
+  const response = await route.handle({ method: "GET", params: { sessionId: "sender" } } as unknown as PluginRouteRequest);
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.equal(actCalls, 0);
+  const outgoing = (response.body as { outgoing: Array<{ delegation_id: string; to_session: string | null; to: unknown }> }).outgoing;
+  assert.equal(outgoing.length, 1);
+  assert.deepEqual([outgoing[0]!.delegation_id, outgoing[0]!.to_session, outgoing[0]!.to], ["m-gone", null, null]);
+});
+
+test("P1-53: cancellation and authority-revocation helpers rethrow raw AbortError and cross-realm denials", () => {
+  for (const [error, matcher] of [
+    [Object.assign(new Error("aborted"), { name: "AbortError" }), { name: "AbortError" }],
+    [Object.assign(new Error("abort code"), { code: "ABORT_ERR" }), { code: "ABORT_ERR" }],
+    [Object.assign(new Error("cross-realm revoked"), { code: "actions.authority_revoked" }), { code: "actions.authority_revoked" }],
+    [Object.assign(new Error("cross-realm stopped"), { code: "actions.provider_stopped" }), { code: "actions.provider_stopped" }],
+    [new Error("wrapped", { cause: Object.assign(new Error("inner"), { code: "actions.cancelled" }) }), { message: "wrapped" }],
+  ] as const) {
+    assert.throws(() => rethrowIfCancelled(error), matcher);
+    assert.throws(() => rethrowIfCancelledOrDenied(error), matcher);
+  }
+  const forbidden = new ActionError("actions.forbidden", "denied");
+  assert.doesNotThrow(() => rethrowIfCancelled(forbidden));
+  assert.throws(() => rethrowIfCancelledOrDenied(forbidden), { code: "actions.forbidden" });
+  const crossRealmForbidden = Object.assign(new Error("cross-realm"), { code: "actions.plugin_permission" });
+  assert.throws(() => rethrowIfCancelledOrDenied(crossRealmForbidden), { code: "actions.plugin_permission" });
+  assert.doesNotThrow(() => rethrowIfCancelledOrDenied(new Error("ordinary failure")));
+});
+
+test("P1-54: POST /delegations keeps a 120,000-character task whole without a 100k business cap", async t => {
+  const db = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
+  t.after(() => db.close());
+  const sessions = new CodingSessionStore(db);
+  const at = "2026-09-20T00:00:00Z";
+  await sessions.create(noEffect, { project_id: "board", session_id: "sender", title: "sender", runtime_id: "prologue", at });
+  await sessions.setRuntimeSession(noEffect, "board", "sender", "rt-sender", at);
+  let sentBody = "";
+  const context = {
+    project_id: "board",
+    plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
+    services: {
+      storage: { get: () => null, set: () => {} },
+      actions: {
+        invoke: async (definition: { capability_id: string }, args: unknown[]) => {
+          if (definition.capability_id === agent.listRuntimes.capability_id) return [{ runtime_id: "prologue", capabilities: { "session.message": "supported" } }];
+          if (definition.capability_id === projectDirectoryActions.get.capability_id) return projectDirectories("board", [{ workspace_id: "w1", canonical_path: "/repo" }]);
+          if (definition.capability_id === agent.readMessages.capability_id) return [];
+          if (definition.capability_id === agent.createSession.capability_id) return { runtime_id: "prologue", session_id: "rt-target" };
+          if (definition.capability_id === agent.sendPeopleMessage.capability_id) {
+            const payload = args[1] as { body: string };
+            sentBody = payload.body;
+            return { message_id: "m1", audience: "people", kind: "request", from_session: "rt-sender", to_session: "rt-target", from_title: "", to_title: "", body: payload.body, state: "queued", sent_at_ms: Date.parse(at), history: [], attachments: [] };
+          }
+          if (definition.capability_id === agent.actOnPeopleMessage.capability_id) {
+            return { message_id: "m1", audience: "people", kind: "request", from_session: "rt-sender", to_session: "rt-target", from_title: "", to_title: "", body: sentBody, state: "delivered", sent_at_ms: Date.parse(at), history: [], attachments: [] };
+          }
+          return [];
+        },
+      },
+    },
+  } as unknown as PluginStartContext;
+  const route = codingRoutes(context, sessions).find(item => item.route_id === "coding.delegate")!;
+  const longTask = "a".repeat(120_000);
+  const response = await route.handle({ method: "POST", params: { sessionId: "sender" }, body: { title: "Long", task: longTask } } as unknown as PluginRouteRequest);
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  const createdId = (response.body as { session: { session_id: string } }).session.session_id;
+  assert.equal(sessions.inputs.read(createdId).draft.length, 120_000);
+  assert.equal((JSON.parse(sentBody) as { task: string }).task, longTask);
+});
+
+test("P1-93: Coding unknown-window compaction threshold aligns with #3440 (90,000 / 0.75)", () => {
+  assert.equal(codingAgentManifest.compaction?.above_tokens, 90_000);
+  assert.equal(codingAgentManifest.compaction?.window_ratio, 0.75);
 });

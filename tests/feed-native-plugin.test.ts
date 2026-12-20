@@ -2,6 +2,8 @@
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { buildSync } from "esbuild";
 
 import {
   FEED_PLUGIN_ID,
@@ -16,7 +18,7 @@ import {
   type FeedUiModel,
   type PersistedFeedDetailModel,
 } from "@molis-ai/molis-work-plugin-feed";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -330,10 +332,82 @@ test("BL-917: another service's account source is offered for every service the 
   assert.match(offered, /<form class="feed-account-source" data-feed-add-account="">/);
   assert.match(offered, /value="Linear"/, "the source is named after the first service until the person names it");
   assert.match(offered, /connector=linear/);
+  assert.match(offered, /data-feed-filter-option="type" data-feed-filter-value="connector"/);
+  assert.match(offered, /<option value="connector">其他服务的账号<\/option>/);
   for (const html of [draw(), draw([])]) {
     assert.doesNotMatch(html, /data-feed-choose-kind="account"|data-feed-account-service/);
     assert.match(html, /data-feed-add-account="github"/);
   }
+});
+
+test("P1-62: selecting the other-account source option hides the generic add form and footer primary button", async t => {
+  const previousText = (globalThis as { t?: unknown }).t;
+  (globalThis as { t: unknown }).t = { text: pageText("zh", "feed") };
+  t.after(() => {
+    if (previousText === undefined) delete (globalThis as { t?: unknown }).t;
+    else (globalThis as { t: unknown }).t = previousText;
+  });
+  const previousDocument = (globalThis as { document?: unknown }).document;
+  (globalThis as { document: unknown }).document = { createElement: () => ({ innerHTML: "", textContent: "" }) };
+  t.after(() => {
+    if (previousDocument === undefined) delete (globalThis as { document?: unknown }).document;
+    else (globalThis as { document: unknown }).document = previousDocument;
+  });
+  const dir = mkdtempSync(join(tmpdir(), "feed-p162-sources-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bundlePath = join(dir, "sources.mjs");
+  const bundled = buildSync({
+    entryPoints: [fileURLToPath(new URL("../plugins/native/feed/src/browser/sources.ts", import.meta.url))],
+    bundle: true,
+    format: "esm",
+    platform: "browser",
+    write: false,
+  });
+  writeFileSync(bundlePath, bundled.outputFiles[0]!.text);
+  const { feedSources } = await import(pathToFileURL(bundlePath).href);
+  const makeNode = (dataset: Record<string, string> = {}) => ({
+    hidden: false,
+    disabled: false,
+    inert: false,
+    textContent: "",
+    dataset,
+    hasAttribute: () => false,
+    setAttribute: () => {},
+    removeAttribute: () => {},
+    querySelectorAll: () => [],
+  });
+  const draft = makeNode();
+  const create = makeNode();
+  const workbench = makeNode();
+  const dialog = makeNode();
+  const panels = new Map(["web_query", "github", "gmail", "account"].map(kind => [kind, makeNode({ feedSetupKind: kind })]));
+  const queryOne = (selector: string) => {
+    if (selector === "[data-feed-sources-dialog]") return dialog;
+    if (selector === "[data-feed-workbench]") return workbench;
+    if (selector === "[data-feed-add-form]") return draft;
+    if (selector === "[data-feed-source-register]") return create;
+    return null;
+  };
+  const queryAll = (selector: string) => selector === "[data-feed-setup-kind]" ? [...panels.values()] : [];
+  const sources = feedSources({
+    host: { root: workbench, mount: { surface: "workbench" } },
+    panel: "messages",
+    selection: "all",
+    q: queryOne,
+    all: queryAll,
+    listen: () => {},
+    flushMessages: () => {},
+  } as never);
+  for (const kind of ["account", "github", "gmail"] as const) {
+    sources.show("setup", kind);
+    assert.equal(draft.hidden, true, `${kind} hides #feed-add-task-form`);
+    assert.equal(create.hidden, true, `${kind} hides [data-feed-source-register]`);
+    assert.equal(panels.get(kind)!.hidden, false, `${kind} shows its own card`);
+  }
+  sources.show("setup", "web_query");
+  assert.equal(draft.hidden, false);
+  assert.equal(create.hidden, false);
+  assert.equal(panels.get("account")!.hidden, true);
 });
 
 test("Feed capture rule selector loads the shared directory instead of embedding a function list", () => {
@@ -609,6 +683,43 @@ test("A demo project whose Feed holds nothing is given no invented sources or me
   assert.deepEqual(built.entries, []);
   assert.deepEqual(built.sources, []);
   assert.equal("demo" in built, false, "the model has no demo flag for the plugin to draw a prototype from");
+});
+
+test("P1-65: missing presentation for a disabled Gmail or catalog-presented connector degrades that source without crashing the page", () => {
+  installHostUiText();
+  const words = pluginPackageText(feedManifest);
+  assert.ok(words);
+  const baseSource = source();
+  const built = runWithLocale("zh", () => runWithRegisteredText(words, () => buildFeedStageUiModel({
+    data: {
+      snapshot: {
+        items: [],
+        sources: [
+          { ...baseSource, source_id: "src-gmail", kind: "gmail", definition_id: "gmail", sync_kind: "gmail", name: "My Gmail", cursor: {}, credential_ref: null },
+          { ...baseSource, source_id: "src-rss", kind: "rss", definition_id: "custom-rss", sync_kind: "public_source", name: "My RSS", cursor: {}, credential_ref: null },
+          { ...baseSource, source_id: "src-ext", kind: "linear", definition_id: "linear-issues", sync_kind: "connector", name: "Linear", cursor: {}, credential_ref: null },
+        ],
+        runs: [],
+        out_rules: [],
+        next_cursor: null,
+        facets: [],
+        run_cursors: {},
+      },
+      attention_entries: [],
+      source_catalog: [{ id: "linear-issues", name: "Linear", presentation: "linear:issues" }],
+      source_messages: {},
+      source_presentations: {},
+      connector_auth: { github: { bound: false }, gmail: { bound: false } },
+      rule_authoring_here: false,
+    },
+  }, "/projects/demo")));
+  assert.deepEqual(built.sources.map(row => row.source_id), ["src-gmail", "src-rss", "src-ext"]);
+  for (const id of ["src-gmail", "src-ext"]) {
+    const degraded = built.sources.find(row => row.source_id === id)!;
+    assert.deepEqual(degraded.scope_options, []);
+    assert.equal(degraded.protocol_status, null);
+    assert.equal(degraded.home_url, null);
+  }
 });
 
 /** Top-level rules of a stylesheet, descending into conditional at-rules; keyframes and font faces are kept whole. */

@@ -109,7 +109,7 @@ test("workflow data is scoped to personal space and malformed payloads cannot re
   const event = f.take();
   f.deliver(event);
   const invalid = structuredClone(event.value) as { record: Record<string, unknown> };
-  invalid.record.secret = "not portable";
+  invalid.record.title = 123;
   f.deliver({ ...event, operationId: "invalid", value: invalid, revision: 2 });
   assert.equal(b.get(flow.workflow_id).title, "安全流程");
   assert.equal(f.replicas[1]!.counts().conflicts, 1);
@@ -186,4 +186,65 @@ test("F-plugins-rest-01: Workflows sync counts titles in Unicode code points and
   f.deliver({ ...defEvent, operationId: "blank-title", value: blank, revision: f.revision() });
   assert.equal(f.replicas[1]!.counts().conflicts, 1);
   assert.equal(b.get(flow.workflow_id).title, title);
+});
+
+test("Decision 105: Workflows keeps unknown extra fields on envelope, project and record across round-trip, conflicts and deletion", t => {
+  const f = fixture(t), a = f.stores[0]!, b = f.stores[1]!;
+  const flow = a.create({ title: "前向流程", chain: { stations: [newStation("pages"), newStation("inbox")], links: [manualLink()] } });
+  const instance = a.startInstance(flow, { plugin: "pages", item_id: "doc", title: "前向运行" });
+  const defEvent = f.take(), instEvent = f.take();
+  const wire = (value: unknown) => JSON.parse(JSON.stringify(value)) as {
+    format: number; spaceId: string; project: Record<string, unknown>; record: Record<string, unknown>;
+  } & Record<string, unknown>;
+  const inject = (value: unknown, tag: string) => {
+    const base = wire(value);
+    const rawRecord = JSON.stringify(base.record).slice(1);
+    return JSON.parse(
+      JSON.stringify({ envelope_tag: tag, ...base, project: { ...base.project, project_tag: tag }, record: "@" })
+        .replace('"record":"@"', `"record":{"future_note":${JSON.stringify(tag)},"__proto__":{"polluted":true},${rawRecord}`),
+    ) as typeof base;
+  };
+
+  f.deliver({ ...defEvent, value: inject(defEvent.value, "def-v2") });
+  f.deliver({ ...instEvent, value: inject(instEvent.value, "inst-v2") });
+  assert.deepEqual(f.replicas[1]!.conflicts(), []);
+  assert.equal(({} as Record<string, unknown>).polluted, undefined, "__proto__ stays data, never a prototype");
+
+  b.update(flow.workflow_id, { title: "B 修改流程" });
+  const up = f.replicas[1]!.next();
+  assert.ok(up);
+  const sent = wire(up.value);
+  assert.equal(sent.record.title, "B 修改流程");
+  assert.equal(sent.envelope_tag, "def-v2");
+  assert.equal(sent.project.project_tag, "def-v2");
+  assert.equal(sent.record.future_note, "def-v2");
+  assert.deepEqual(Object.getOwnPropertyDescriptor(sent.record, "__proto__")?.value, { polluted: true });
+
+  // Acknowledge B's outbound edit before testing remote deletion on B.
+  f.replicas[1]!.acknowledge(up.key, up.operationId, f.revision());
+
+  // Held conflict keeps unknown fields via readReceived and applies them when remote wins.
+  a.update(flow.workflow_id, { title: "A 冲突流程" });
+  const conflictVal = wire(up.value);
+  conflictVal.record.title = "远端胜出流程";
+  conflictVal.record.future_note = "conflict-v2";
+  f.deliver({ ...up, operationId: "wf-conflict-extra", revision: f.revision(), value: conflictVal }, f.replicas[0]!);
+  assert.equal(f.replicas[0]!.counts().conflicts, 1);
+  f.replicas[0]!.resolve(defEvent.key, "remote");
+  a.update(flow.workflow_id, { title: "A 再改流程" });
+  const after = wire(f.replicas[0]!.next()!.value);
+  assert.equal(after.record.title, "A 再改流程");
+  assert.equal(after.record.future_note, "conflict-v2");
+  assert.equal(after.envelope_tag, "def-v2");
+
+  // Remote deletion clears kept extras cleanly.
+  const db = new DatabaseSync(partitionLibraryFile(f.homes[1]!, "project", WORKFLOWS_PLUGIN_ID));
+  try {
+    const extrasTable = `${b.namespace}_replica_extras`;
+    assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM ${extrasTable}`).get() as { n: number }).n, 2);
+    f.deliver({ ...instEvent, operationId: "inst-del", revision: f.revision(), value: null });
+    f.deliver({ ...defEvent, operationId: "def-del", revision: f.revision(), value: null });
+    assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM ${extrasTable}`).get() as { n: number }).n, 0);
+  } finally { db.close(); }
+  assert.throws(() => b.instance(instance.instance_id), { code: "workflows.not_found" });
 });

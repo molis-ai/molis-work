@@ -2,7 +2,7 @@ import type { ShelfClipboardOptions } from "./action-schema.js";
 import { createShelfCatalog, type ShelfSyncOptions } from './sync-catalog.js';
 import { shelfHomeReplica } from './sync-owner.js';
 import { shelfSyncKey } from './sync-shape.js';
-import { shelfErrors } from './errors.js';
+import { isShelfFailure, shelfErrors } from './errors.js';
 import type { CatalogFile } from './catalog.js';
 import type { PluginOwnerFilesClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -33,7 +33,7 @@ import { noAi } from "./job-steps.js";
 import { ShelfJobs } from "./jobs.js";
 import { SHELF_BUTTONS } from "./buttons.js";
 import { ShelfDevicePreferences, shelfPreferenceSnapshot } from "./device-preferences.js";
-import { normalizeShelfSettings } from "./settings.js";
+import { defaultShelfDeviceSettings, normalizeShelfSettings } from "./settings.js";
 
 export { SHELF_FOLDER_MAX_BYTES } from "./admissions.js";
 export { CLIPBOARD_LIMIT } from "./clipboard-store.js";
@@ -82,7 +82,12 @@ export class ShelfService {
   }
 
   settings(): ShelfDeviceSettings {
-    return normalizeShelfSettings(this.access.read().settings);
+    try {
+      return normalizeShelfSettings(this.access.read().settings);
+    } catch (error) {
+      if (isShelfFailure(error) && error.code === "shelf.invalid_file") return defaultShelfDeviceSettings();
+      throw error;
+    }
   }
 
   /** The catalog as it stands, read in one pass: nothing here probes the machine or asks another service. */

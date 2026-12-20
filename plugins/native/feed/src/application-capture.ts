@@ -6,6 +6,7 @@ import { callAttention } from "./application-errors.js";
 import type { FeedApplicationPorts } from "./application-ports.js";
 import { feedOutRuleMatches, throwIfCallRefused } from "./out-rules.js";
 
+// R8 diagnostic detail summary bounds stored in Inbox entry JSON (not user content).
 const FAILURE_DETAIL_MAX_ITEMS = 32;
 const FAILURE_DETAIL_MAX_STRING = 500;
 
@@ -117,8 +118,9 @@ export class FeedCapture {
           this.inbox.setInboxEntryStatus(item.project_id, entry.entry_id, "done");
         }
       }
-    } catch {
-      // successful artifacts already exist
+    } catch (error) {
+      // successful artifacts already exist; a refusal or cancellation of the call itself still stops it.
+      throwIfCallRefused(error);
     }
   }
 }

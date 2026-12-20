@@ -19,7 +19,7 @@ export const CODING_INPUTS_SCHEMA_SQL=`
 `;
 
 export function validateCodingInputs(draft:unknown,questions:unknown):{draft:string;question_drafts:Record<string,unknown>}{
- if(typeof draft!=='string'||!questions||typeof questions!=='object'||Array.isArray(questions)||Object.keys(questions).length>20)
+ if(typeof draft!=='string'||!questions||typeof questions!=='object'||Array.isArray(questions))
   throw errors.inputs_invalid("Invalid draft data", { key: "common.error.invalid" });
  let encoded:string;try{encoded=JSON.stringify(questions);}catch{throw errors.inputs_invalid("Invalid draft data", { key: "common.error.invalid" });}
  if(!isDeepStrictEqual(questions,JSON.parse(encoded)))throw errors.inputs_invalid("Invalid draft data", { key: "common.error.invalid" });

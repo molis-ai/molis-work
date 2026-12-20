@@ -37,7 +37,6 @@
     "lingguang.assistant.note": "アシスタントに渡るのはこのひらめきと直近のブレストの数行のみで、会話全体は共有されません。変更を加える前には必ず確認を求めます。",
     "lingguang.chat.draft-head": "Lingguang · 入力中（未保存）",
     "lingguang.chat.input": "続けて話す",
-    "lingguang.chat.local-record": "ローカル記録",
     "lingguang.chat.not-saved": "返答は保存されませんでした。入力内容はそのまま残っていますので、もう一度お試しください",
     "lingguang.chat.send": "送信",
     "lingguang.chat.start": "まだはっきりしないところから話してみましょう。",

@@ -24,6 +24,7 @@ export const feedSearchEntriesAction = defineSearchEntriesAction("feed.search.en
 
 export function createFeedContentHandlers(feed: FeedApplication, board: string, hydrate: FeedHydrate, readSubject?: (subject: ActionSubject, caller: ActionCallContext) => Promise<ActionSubjectContext>, categories: SourceCategories = async () => new Map()) {
   return [createFeedHomeEventsHandler(feed, board, hydrate, categories, readSubject), ...bindWorkflowContentHandlers(feedContentActions, {
+    // R8 default page size for paginated workflow start listing.
     list: (request, caller) => workflowStartPage([...feed.reads.items(board)]
       .map(item => ({ item_id: item.item_id, title: feedDisplayTitle(item), caption: item.source_label || item.source_kind || "Feed", at: item.imported_at })), request, 100, caller),
     read: async ({ item_id }): Promise<WorkflowPayload> => {
@@ -38,6 +39,7 @@ export function createFeedContentHandlers(feed: FeedApplication, board: string, 
       // This action runs beside the project's queue while the model judges, so it judges what its own delivery queued and
       // nothing another producer queued meanwhile: that is judged by its owner, under its owner's authority.
       return feed.ingestItemJudged({ source, externalId: input.request_id, title: input.title,
+        // R8 display snippet only; full `body: input.body` is stored verbatim.
         summary: cutHead(input.body.replace(/\s+/g, " ").trim(), 240), body: input.body, url: input.url ?? null,
         occurredAt: now, attention: false }, retainActionAuthority(caller, feedContentActions.receive))
         .then(({ item }) => ({ subject: { kind: "feed_item", id: item.item_id }, title: item.title }));
@@ -49,12 +51,14 @@ export function createFeedContentHandlers(feed: FeedApplication, board: string, 
       .map(item => ({ id: item.item_id, title: feedDisplayTitle(item) })),
   }))), bindSearchEntriesHandler(feedSearchEntriesAction, () => {
     const items = [...feed.reads.items(board)].filter(item => item.disposition !== "archived").map((item): SearchEntry => {
+      // R8 search index preview excerpt bound; full item remains readable through subject actions.
       const summary = searchText([item.summary, item.source_label, item.author, ...(item.tags ?? [])].filter(Boolean).join(" · "), 1000);
       return { subject: { kind: "feed_item", id: item.item_id }, revision: searchRevisionOf([String(item.revision), item.updated_at, item.disposition, item.title, summary]), title: feedDisplayTitle(item),
         summary, updated_at: item.updated_at || item.imported_at, content: "summary", open: { surface: FEED_PLUGIN_ID, id: item.item_id } };
     });
     const sources = feed.sources.list(board).filter(source => !isHandInSource(source.source_id)).map((source): SearchEntry => ({
       subject: { kind: "source", id: source.source_id }, revision: searchRevisionOf([source.updated_at, source.name, source.description ?? "", source.status]), title: source.name,
+      // R8 search index preview excerpt bound for source descriptions.
       summary: searchText(source.description, 600), updated_at: source.updated_at, content: "summary", open: { surface: FEED_PLUGIN_ID, id: source.source_id } }));
     return [...items, ...sources];
   }), bindActionHandler(feedSubjectAction, async (input, caller) => {

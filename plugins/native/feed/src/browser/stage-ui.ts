@@ -137,7 +137,6 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: Fe
   const uiKind = feedSourceUiKind(source);
   const presentation = view.data.source_presentations[source.source_id];
   const entry = view.data.source_catalog?.find(item => item.id === source.definition_id);
-  if ((entry?.presentation || uiKind === "gmail") && !presentation) throw new Error(uiText.text("feed.stage-ui.source-presentation-unavailable"));
   const running = runs.some((run) => run.phase === "running");
   const attention = source.status === "error" || source.status === "disconnected";
   const statusKind = running ? "syncing" : attention ? "attention" : source.status === "paused" ? "paused" : "active";

@@ -1,4 +1,4 @@
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { required, settle, targetOf } from "./dom.js";
 import { filterPicks } from "./dialog.js";
 import { cancelHand, resumeRun } from "./handoff.js";
@@ -17,7 +17,13 @@ export function wireRoot(page: WorkflowsPage) {
   const { root, pop, ui, view, dlg, formEl, host } = page;
   const { signal } = host.scope;
 
+  const IME_TAIL_MS = 500;
   let titleComposing = false;
+  let titleImeUntil = 0;
+  let manualComposing = false;
+  let manualImeUntil = 0;
+  const imeBlocked = (event: KeyboardEvent, active: boolean, until: number) =>
+    active || composing(event) || Date.now() < until;
 
   const saveName = (input: HTMLInputElement) => {
     flushSave(page);
@@ -27,12 +33,20 @@ export function wireRoot(page: WorkflowsPage) {
   };
 
   root.addEventListener("compositionstart", (event) => {
-    if (targetOf(event)?.closest("[data-wf-title]")) titleComposing = true;
+    const tgt = targetOf(event);
+    if (tgt?.closest("[data-wf-title]")) titleComposing = true;
+    if (tgt?.closest("[data-wf-manual]")) manualComposing = true;
   }, { signal });
   root.addEventListener("compositionend", (event) => {
-    const title = targetOf(event)?.closest<HTMLInputElement>("[data-wf-title]");
+    const tgt = targetOf(event);
+    if (tgt?.closest("[data-wf-manual]")) {
+      manualComposing = false;
+      manualImeUntil = Date.now() + IME_TAIL_MS;
+    }
+    const title = tgt?.closest<HTMLInputElement>("[data-wf-title]");
     if (!title) return;
     titleComposing = false;
+    titleImeUntil = Date.now() + IME_TAIL_MS;
     if (ui.workflow) debounce(page, ui.workflow, { title: title.value.trim() }, "title", 600);
   }, { signal });
   root.addEventListener("input", (event) => {
@@ -70,7 +84,7 @@ export function wireRoot(page: WorkflowsPage) {
       return;
     }
     if (tgt.matches("[data-wf-title]")) {
-      if (titleComposing || event.isComposing || event.keyCode === 229) return;
+      if (imeBlocked(event, titleComposing, titleImeUntil)) return;
       const input = tgt as HTMLInputElement;
       if (event.key === "Enter") { event.preventDefault(); input.blur(); }
       if (event.key === "Escape") {
@@ -88,6 +102,7 @@ export function wireRoot(page: WorkflowsPage) {
     }
     const manual = tgt.closest<HTMLFormElement>("[data-wf-manual]");
     if (manual) {
+      if (imeBlocked(event, manualComposing, manualImeUntil)) return;
       if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); manual.requestSubmit(); return; }
       if (event.key === "Escape") { event.preventDefault(); cancelHand(page); return; }
     }

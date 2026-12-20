@@ -1,5 +1,6 @@
-import { ActionError, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createInFlightCoalescer, type InFlightCoalescer } from "@molis-ai/molis-work-plugin-sdk";
+import { isCancelledOrDenied } from "./errors.js";
 import { codingSubtaskFollow } from "./subtask-follow.js";
 import type { PluginKeptJob, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -105,17 +106,6 @@ const sharedReadFence = (signal: AbortSignal): CodingBeforeWrite => {
   return Object.assign(async () => { assert_current(); }, { assert_current, signal });
 };
 
-function isPeerScopedEnd(error: unknown): boolean {
-  if (error instanceof Error && error.name === "AbortError") return true;
-  return error instanceof ActionError && (
-    error.code === "actions.cancelled"
-    || error.code === "actions.forbidden"
-    || error.code === "actions.plugin_permission"
-    || error.code === "actions.provider_stopped"
-    || error.code === "actions.authority_revoked"
-  );
-}
-
 /**
  * Joins an in-flight read through `createInFlightCoalescer` with per-caller abort & authority isolation (`C-09` / `C-11`).
  * Because plugin action invokes inherit the starting call's Host action scope, if a peer leader is cancelled or revoked while
@@ -150,7 +140,7 @@ export async function runCoalescedRead<Result, Key extends string = string>(
       if (led || beforeWrite.signal?.aborted) throw error;
       beforeWrite.assert_current();
       await beforeWrite();
-      if (!isPeerScopedEnd(error)) throw error;
+      if (!isCancelledOrDenied(error)) throw error;
     }
   }
 }

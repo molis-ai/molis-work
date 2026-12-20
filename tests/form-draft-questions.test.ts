@@ -178,7 +178,7 @@ test("hardcoding-remediation B2 a scene change: the model wraps its answer in pr
   assert.equal(f.forms.get(f.form.id).questions[0]!.title, prose, "persisted on the form for editing");
 });
 
-test("BP form drafted questions kept: valid questions are kept as written, and one Form cannot hold becomes a text question to finish", async t => {
+test("BP form drafted questions kept: valid questions and single-option choices keep their type and options verbatim", async t => {
   const f = await fixture(t, [{ status: "done", questions: [
     { title: "你最常用的工具是什么？", type: "text" },
     { title: "选一个", type: "singleChoice", options: ["只有一个"] },
@@ -189,9 +189,9 @@ test("BP form drafted questions kept: valid questions are kept as written, and o
   assert.equal(done.status, "done");
   assert.deepEqual(done.form.questions.map((question: { type: string; title: string; options?: readonly { label: string }[] }) => [question.type, question.title, question.options?.map(option => option.label)]), [
     ["text", "你最常用的工具是什么？", undefined],
-    ["text", "选一个", undefined],
+    ["singleChoice", "选一个", ["只有一个"]],
     ["dropdown", "问题 3", ["甲", "乙"]],
-  ], "a choice with one option becomes a text question; a question without a title gets the form's own name to finish; an empty row is left out");
+  ], "a single-option choice keeps its type and option text verbatim for the person to decide; a missing title gets the form's own name; an empty row is left out");
 });
 
 test("LOGIC-05 questions the form cannot store leave the answers in place, so the same card can be sent again", async t => {
@@ -370,4 +370,51 @@ test("opening other forms leaves an unanswered question usable", async t => {
   const saved = await f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } });
   assert.equal(saved.form.id, f.form.id);
   assert.deepEqual(f.forms.get(f.form.id).questions.map(row => row.title), DONE.questions.map(row => row.title));
+});
+
+test("P1-91 Form draft surfaces truncated: true even when JSON closed cleanly, and on empty/incomplete truncated replies", async t => {
+  const make = async (reply: { text: string; value?: unknown; json_invalid?: true; truncated?: true }) => {
+    const home = await mkdtemp(join(tmpdir(), "form-draft-trunc-"));
+    const forms = openFormStore(home, "p");
+    t.after(async () => { forms.close(); await rm(home, { recursive: true, force: true }); });
+    const handlers = createFormActionHandlers({
+      ...ownFormStores(run => run(forms)),
+      modelAvailability: () => ({ available: true }),
+      complete: async () => reply,
+    });
+    const draft = handlers.find(handler => handler.capability_id === formActions.draft.capability_id)!;
+    const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
+    const form = forms.create({ title: "Feedback" });
+    return { forms, form, call: () => draft.handle(caller, { id: form.id, prompt: "Draft questions." }) as Promise<Drafted & { json_invalid?: boolean; truncated?: boolean }> };
+  };
+
+  const closedDone = await make({ text: JSON.stringify(DONE), value: DONE, truncated: true });
+  const done = await closedDone.call();
+  assert.equal(done.status, "done");
+  assert.equal(done.truncated, true);
+  assert.equal(done.json_invalid, undefined);
+  assert.equal(done.raw_reply, undefined);
+  assert.equal(done.form.questions.length, DONE.questions.length);
+
+  const closedAsk = await make({ text: JSON.stringify(ASK), value: ASK, truncated: true });
+  const asked = await closedAsk.call();
+  assert.equal(asked.status, "needs_input");
+  assert.equal(asked.truncated, true);
+  assert.equal(asked.interaction.questions.length, ASK.questions.length);
+
+  const blankTruncated = await make({ text: "   ", json_invalid: true, truncated: true });
+  await assert.rejects(blankTruncated.call(), {
+    code: "form.invalid",
+    text_key: "common.error.model-output-truncated",
+    details: { json_invalid: true, truncated: true },
+  });
+  assert.equal(blankTruncated.forms.get(blankTruncated.form.id).questions.length, 0);
+
+  const emptyDoneTruncated = await make({ text: JSON.stringify({ status: "done", questions: [] }), value: { status: "done", questions: [] }, truncated: true });
+  await assert.rejects(emptyDoneTruncated.call(), {
+    code: "form.invalid",
+    text_key: "common.error.model-output-truncated",
+    details: { truncated: true },
+  });
+  assert.equal(emptyDoneTruncated.forms.get(emptyDoneTruncated.form.id).questions.length, 0);
 });

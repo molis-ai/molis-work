@@ -1,5 +1,6 @@
 import { addLocalDays, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { call } from "./api.js";
+import { createImeGuard } from "./ime.js";
 import { blankNote, TONE_COLORS, toneOf, type Tone } from "./util.js";
 import { period } from "./views.js";
 import type { Draft, JellyHost, JellyOccurrence, JellyState, NoteEditor } from "./types.js";
@@ -36,6 +37,7 @@ export interface JellyPage {
 
 /** The page's own controls: clicks, typing, choices, forms and keys inside the Jelly view. */
 export function bindPageEvents(page: JellyPage): void {
+  const ime = createImeGuard();
   const {
     host,
     view,
@@ -357,6 +359,8 @@ export function bindPageEvents(page: JellyPage): void {
         });
     } else if (form.matches("[data-jelly-form]")) run(saveEntry);
   });
+  view.addEventListener("compositionstart", (event) => ime.start(event.target));
+  view.addEventListener("compositionend", (event) => ime.end(event.target, event.timeStamp));
   view.addEventListener("keydown", (event) => {
     const target = event.target as HTMLElement;
     const day = target.matches("[role=gridcell][data-jelly-day]") ? target.dataset.jellyDay! : null;
@@ -374,7 +378,7 @@ export function bindPageEvents(page: JellyPage): void {
     } else if (day && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();
       openNew(day);
-    } else if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229 && target.matches("[data-jelly-quick]")) {
+    } else if (event.key === "Enter" && !ime.isTailEnter(event) && target.matches("[data-jelly-quick]")) {
       event.preventDefault();
       run(() => quickAdd(target as HTMLInputElement));
     } else if (event.key === "Escape" && !event.isComposing && (state.draft || state.categoriesOpen) && !target.closest("[data-jelly-confirm]")) {

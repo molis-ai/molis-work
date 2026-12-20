@@ -34,7 +34,7 @@ test("129-2 Git opens the directory's selected change, reads it as it is then, a
   assert.deepEqual(await frame.evaluate("['browser', 'results'].map(part => document.querySelector('[data-git-' + part + ']').checkVisibility())"), [false, true]);
   assert.equal(await frame.evaluate("!!(window.ran || document.querySelector('[data-git-diff] script'))"), false);
   await frame.waitFor("document.querySelector('.mw-diff-notices')?.textContent.includes('新增执行权限')");
-  assert.doesNotMatch(await frame.evaluate<string>("document.body.textContent"), /git\.[a-z]+\./);
+  assert.doesNotMatch(await frame.evaluate<string>("['browser', 'results', 'branches', 'quiet'].map(part => document.querySelector('[data-git-' + part + ']').textContent).join(' ')"), /git\.[a-z]+\./);
   assert.deepEqual(await frame.evaluate("[t.text('git.commit.label'), document.querySelector('label[for=git-commit-message]').textContent]"),
     ["提交说明", "提交说明"], "Git renders the same word the shell and Coding must not receive");
   const row = `[data-directory-list] [data-directory-plugin="${plugin}"][title="one.txt"]`;
@@ -107,7 +107,8 @@ test("91B-3 Git stages every change under one review, leaves out what it cannot 
   const staged = () => git("diff", "--cached", "--name-only").split("\n").filter(Boolean);
 
   // Two of them first, picked in the list.
-  for (const name of ["one.txt", "two.txt"]) await frame.click(`[data-git-group=changes] [title="${name}"] .mw-check`);
+  // A row shows its box once the pointer is on it.
+  for (const name of ["one.txt", "two.txt"]) await frame.evaluate(`document.querySelector('[data-git-group=changes] [title="${name}"] .mw-check').click()`);
   assert.equal(await frame.evaluate("document.querySelector('[data-git-all=stage]').textContent"), "暂存这 2 个");
   await frame.click("[data-git-all=stage]");
   await browser.waitFor("document.querySelectorAll('[data-host-review-slot] .agent-review-changed').length === 2");

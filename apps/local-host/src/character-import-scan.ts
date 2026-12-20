@@ -1,7 +1,7 @@
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { nativeSkill } from "./skill-portability.js";
 import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readSync, readdirSync, realpathSync } from "node:fs";
-import { join, relative, sep, basename, dirname, extname } from "node:path";
+import { join, relative, sep, basename, extname } from "node:path";
 import { resolveActionErrorText, readWorkbenchText } from "./ui-error-words.js";
 import { characterErrors, CHARACTER_IMPORT_LIMITS as LIMITS, type CharacterImportFile, type CharacterImportRule, type CharacterImportRuntimeId, type CharacterImportSkill } from "@molis-ai/molis-work-contracts/modules/characters";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
@@ -60,7 +60,12 @@ export class CharacterScan {
 
   readonly warn = (message: string) => { this.incomplete = true; if (!this.warnings.includes(message)) this.warnings.push(message); };
 
-  allow(path: string) { if (directory(path)) this.allowed.add(realpathSync(path)); }
+  /** A place the scan may read. One the person chose comes at its real path; a known place that only links to a credential folder is no source. */
+  allow(path: string) {
+    if (!directory(path)) return;
+    const target = realpathSync(path);
+    if (!isCredentialPath(target) || isCredentialPath(path)) this.allowed.add(target);
+  }
 
   private warnRead(path: string, error: unknown, folder = false): void {
     const reason = resolveActionErrorText(error) ?? readWorkbenchText(folder ? "workbench.desktop-shelf.folder-read-failed" : "workbench.desktop-shelf.file-read-failed");
@@ -191,8 +196,8 @@ export class CharacterScan {
         if (!linked.split(sep).some(sensitive) && !isCredentialPath(linked) && existsSync(body) && lstatSync(body).isFile()) this.allowed.add(linked);
       }
       target = this.safeReal(path);
-      // Inside the selected source too, a link is judged by what it leads to.
-      if (isCredentialPath(target) && !isCredentialPath(realpathSync(dirname(path)))) return;
+      // Inside the selected source too, a link (this folder or one above it) is judged by what it leads to, unless the source itself is such a folder.
+      if (isCredentialPath(target) && ![...this.allowed].some(root => isCredentialPath(root) && inside(root, target))) return;
     } catch (error) { this.warnRead(path, error); return; }
     if (seen.has(target) || depth > 4) { this.warn(`${path}：技能目录循环或过深，未继续扫描`); return; }
     seen.add(target);

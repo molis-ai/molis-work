@@ -66,7 +66,7 @@ export interface VcsPlace {
  * folder under a hashed name, so neither its path nor the repository-relative one says that the repository is `~/.ssh` or `~/.config`.
  */
 export const isCredentialPlaceFile = (place: Pick<VcsPlace, "root" | "output">, file: string): boolean =>
-  isCredentialPath(path.join(place.output ?? place.root, file));
+  isCredentialPath(file) || isCredentialPath(path.join(place.output ?? place.root, file));
 
 /**
  * The `.git` of a directory, read as files: a directory for the folder itself; for a derived work tree, a `gitdir:` file naming

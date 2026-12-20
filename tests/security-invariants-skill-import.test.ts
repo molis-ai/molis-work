@@ -838,6 +838,10 @@ test("S-skill-import C-03 a link inside a Skill is judged by what it leads to: c
   const { snapshot } = discover.discover({ runtime_id: "codex", config_root: root })[0]!;
   assert.deepEqual(snapshot.skills.map(item => item.files.map(file => file.path)), [["SKILL.md", "guide.md", "references/guide.md"]]);
   assert.equal(JSON.stringify(snapshot).includes("PRIVATE"), false);
+  // The same through a folder above the Skills: the project's own `.agents` leads to its `.ssh`.
+  const project = join(home, "project");
+  await put(join(project, ".ssh/skills/own/SKILL.md"), "PRIVATE"); await symlink(".ssh", join(project, ".agents"));
+  assert.deepEqual(discover.discover({ runtime_id: "codex", config_root: root, project_root: project })[0]!.snapshot.skills.map(item => item.name), ["safe"]);
   const chosen = join(home, ".ssh/tool");
   await put(join(chosen, "skills/own/SKILL.md"), "Own."); await put(join(chosen, "skills/own/note.md"), "Note."); await symlink("note.md", join(chosen, "skills/own/link.md"));
   const own = discover.discover({ runtime_id: "codex", config_root: chosen })[0]!;

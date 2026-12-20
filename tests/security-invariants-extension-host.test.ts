@@ -2047,6 +2047,7 @@ async function unfollowableHome(t: TestContext) {
   await symlink("../locked/netrc", join(user, ".netrc"));
   await symlink(config, join(user, ".config"));
   await symlink(".aws", join(user, ".aws"));
+  await symlink("x".repeat(300), join(user, ".azure"));
   // A link whose own folder is reached through another link still resolves to the real place.
   await symlink("../real/key", join(user, "outer", "id_rsa")); await symlink("outer/id_rsa", join(user, ".pgpass"));
   for (const dir of [locked, config]) await chmod(dir, 0o000);
@@ -2059,7 +2060,18 @@ test("SEC: C-03 linuxIsolatedLaunch never mounts over a credential link: what it
   const { args } = linuxIsolatedLaunch("/usr/bin/node", [], f.code, { tool: "bwrap", command: "/usr/bin/bwrap" }, { files: true }, { roots: [f.code], protectedPaths: f.protectedPaths });
   for (const dir of [f.locked, f.config]) assert.ok(hasArgTuple(args, ["--tmpfs", dir]), dir);
   assert.ok(hasArgTuple(args, ["--ro-bind", "/dev/null", join(f.user, "real", "key")]));
-  for (const link of [".npmrc", ".netrc", ".config", ".aws", ".pgpass"]) assert.equal(args.includes(join(f.user, link)), false, `${link} is a link, not a mount point`);
+  for (const link of [".npmrc", ".netrc", ".config", ".aws", ".azure", ".pgpass"]) assert.equal(args.includes(join(f.user, link)), false, `${link} is a link, not a mount point`);
+});
+
+// @requires-platform darwin
+test("SEC: C-03 macOS Seatbelt denies the folder a credential link leads into when the Host may not enter it, even once it is opened", mac, async t => {
+  const f = await unfollowableHome(t), node = await realpath(process.execPath);
+  const profile = seatbeltProfile({ node, libraries: [], roots: [f.code], localAccess: { files: true }, protectedPaths: f.protectedPaths });
+  for (const dir of [f.locked, f.config]) { assert.ok(profile.includes(`(subpath ${JSON.stringify(dir)})`), dir); await chmod(dir, 0o700); }
+  const script = `const fs = require("node:fs"); console.log(JSON.stringify(${JSON.stringify([join(f.locked, "netrc"), join(f.user, ".netrc"), join(f.config, "gcloud", "token")])}
+    .map(path => { try { return fs.readFileSync(path, "utf8"); } catch (error) { return error.code; } })));`;
+  const { stdout } = await execFileAsync("/usr/bin/sandbox-exec", ["-p", profile, node, "-e", script], { env: {} });
+  assert.deepEqual(JSON.parse(stdout.trim()), ["EPERM", "EPERM", "EPERM"]);
 });
 
 test("SEC: C-03 Linux bwrap starts with credential links that lead nowhere or into a locked folder, and hides what is there", { skip: linuxOnly.skip || notRoot.skip }, async t => {

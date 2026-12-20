@@ -115,8 +115,8 @@ export function protectedLocalRoots(installationRoot?: string, userHome = homedi
 }
 
 /**
- * What a protected path leads to on disk, at its real path, with every link on the way followed here: bwrap cannot mount over a link, and
- * would refuse to start. Nothing when the path leads nowhere (no such file, a link to one, a circle): there is nothing to hide, like a
+ * What a protected path leads to on disk, at its real path, with every link on the way followed here (bwrap cannot mount over a link, and
+ * would refuse to start). Nothing when the path leads nowhere (no such file, a link to one, a circle): there is nothing to hide, like a
  * credential file made after the launch. Below a folder this Host may not enter (a `~/.config` left to root), nothing can be seen, so that
  * folder answers for it and is masked whole, as `linuxProtectedPaths` does: the person's own folder could be opened again by the plugin.
  */
@@ -132,8 +132,11 @@ function reachableProtected(path: string): { path: string; directory: boolean } 
     let stat: ReturnType<typeof lstatSync>;
     try { stat = lstatSync(next, { throwIfNoEntry: false }); } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      if (code !== "EACCES" && code !== "EPERM") throw error;
-      return { path: at, directory: true };
+      if (code === "EACCES" || code === "EPERM") return { path: at, directory: true };
+      // A link to a name no file system keeps leads nowhere.
+      if (code === "ENAMETOOLONG") return undefined;
+      throw new ActionError("extension_host.runtime_unavailable", `Plugins cannot start: a protected path could not be checked (${code ?? "unknown"}).`,
+        { kind: "unavailable", text_key: "common.error.unavailable" });
     }
     if (!stat) return undefined;
     if (stat.isSymbolicLink()) {
@@ -265,7 +268,10 @@ export function seatbeltProfile(paths: {
   const literals = [paths.node, ...paths.libraries].map(file => `(literal ${JSON.stringify(file)})`).join(" ");
   const canonicalRoots = [...new Set(paths.roots.map(canonicalRoot))];
   const roots = canonicalRoots.map(root => `(subpath ${JSON.stringify(root)})`).join(" ");
-  const protectedCanonical = paths.protectedPaths?.length ? [...new Set(paths.protectedPaths.map(canonicalRoot))] : undefined;
+  // A link into a folder the Host may not enter resolves to nothing here, yet the plugin, running as the person, could open that folder.
+  const protectedCanonical = paths.protectedPaths?.length
+    ? [...new Set(paths.protectedPaths.flatMap(path => [canonicalRoot(path), reachableProtected(path)?.path ?? canonicalRoot(path)]))]
+    : undefined;
   // Node's ESM loader `lstat`s ancestor directories along a code root (e.g. `<home>` on the way to `<home>/plugin-packages/...`).
   // Allow only `file-read-metadata` on those exact ancestor directories while keeping directory listings, file reads, stats of
   // sibling entries, and all writes inside protected roots denied (`C-03`).

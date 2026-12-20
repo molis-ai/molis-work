@@ -161,6 +161,16 @@ for (const [folder, secret, open] of [[".config", "gcloud/tokens.txt", "app/sett
   });
 }
 
+test("S-workspace-credential-read C-03 a file replaced by a folder does not show a credential file below it", async t => {
+  const f = await linkedRepository(t, "repo", ["app"]);
+  await f.git("rm", "-qf", "app"); await mkdir(path.join(f.root, "app")); await writeFile(path.join(f.root, "app/.env"), "SECRET\n"); await f.git("add", "-f", "app/.env");
+  const read = await readStatusOrDiff(f.context, { kind: "diff", workspace_id: "w", path: ["app"], side: "index" });
+  assert.equal(read.outcome, "diff");
+  if (read.outcome === "diff") assert.deepEqual([read.before, read.after, read.after_exists], ["HEAD-TEXT\n", "", false]);
+  const file = { path: "app", before_text: null, after_text: null, before_mode: null, after_mode: null };
+  assert.deepEqual((await inspectGitIndex(f.context, "w", { files: [file] })).files, [{ path: "app", text: null, mode: null }]);
+});
+
 test("S-workspace-credential-read C-03 a derived work tree is judged by the folder it came from, for files read from it and for bringing a result back", async t => {
   const f = await linkedRepository(t, ".config", ["gcloud/tokens.txt", "app/settings.txt"]);
   await f.git("reset", "-q", "--hard");

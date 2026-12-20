@@ -8,7 +8,6 @@ export const PAGES_BAR_STYLES = `
   .pages-create-more {
     width: 26px; min-width: 26px; height: auto; padding: 0;
     border-radius: 0 8px 8px 0; color: var(--muted);
-    @media (pointer: coarse) { width: 44px; min-height: 44px; }
   }
   .pages-create-more svg { width: 14px; height: 14px; }
   .pages-create-more:hover, .pages-create-more[aria-expanded="true"] { color: var(--ink); background: var(--nav-hover); }
@@ -16,7 +15,7 @@ export const PAGES_BAR_STYLES = `
     position: absolute; left: 0; top: calc(100% + 6px); z-index: 30;
     min-width: 196px; max-height: calc(100dvh - 80px); overflow-y: auto;
   }
-  @container plugin-stage (max-width: 420px) {
+  @container plugin-stage (max-width: 448px) {
     .pages-stage-chrome .pages-import-trigger { width: var(--control-h); padding: 0; > span { display: none; } }
   }
   @container plugin-stage (max-width: 360px) {
@@ -25,7 +24,7 @@ export const PAGES_BAR_STYLES = `
       > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     }
   }
-  @container plugin-stage (max-width: 319px) {
+  @container plugin-stage (max-width: 340px) {
     .pages-stage-chrome .pages-create .tree-create { width: var(--control-h); padding: 0; > span { display: none; } }
   }
   /* The frame runs the shared tooltip client, but its base sheet omits the shell's tooltip presentation. */
@@ -37,12 +36,19 @@ export const PAGES_BAR_STYLES = `
     &:not([data-shown]) { visibility: hidden; }
   }
   /* Use the input device for target size and the pane for how much fits beside the document. */
+  @media (pointer: coarse) {
+    .pages-stage-chrome { --control-h: 44px; }
+    .pages-stage-chrome button,
+    [data-pages-stage-workspace] .plugin-stage-detail-bar :is(button, select) {
+      min-width: 44px; min-height: 44px;
+    }
+  }
   [data-pages-stage-workspace] .plugin-stage-detail-bar {
     --pages-tool: min(32px, var(--control-h));
     background: transparent; padding: 8px 16px; gap: 8px; flex-wrap: wrap;
     @media (pointer: coarse) {
       --pages-tool: 44px;
-      :is(.placement-bar, .placement-mark) { min-width: 44px; height: 44px; justify-content: center; }
+      :is(.placement-bar, .placement-mark) { justify-content: center; }
     }
     :is(.plugin-stage-back, .pages-editor-tools > .mw-btn--icon-only) {
       flex: none; width: var(--pages-tool); height: var(--pages-tool);

@@ -115,6 +115,58 @@ test("Pages keeps the document controls operable across splits while saving, wit
   await page.point("[data-pages-more-menu] [data-pages-delete]");
 });
 
+test("Pages touch targets include version actions, save retry and list controls on wide and narrow screens", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["pages"] });
+  if (!browser) return;
+  const { command, sessionId, origin, projectId, web } = browser;
+  const page = await pluginFrameBrowser(t, browser, id);
+  const path = `/projects/${projectId}/api/plugins/${id}/pages`;
+  const { document: doc } = await web.post<{ document: { id: string } }>(path, { title: "取材計画", markdown: "駅前" });
+  const endpoint = path + "/" + doc.id;
+  await web.post(endpoint + "/promote", {});
+  const next = `/projects/${projectId}/?openPlugin=${id}&openItem=${doc.id}`;
+  await browser.setViewport(840, 820);
+  await browser.navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=ja&next=${encodeURIComponent(next)}` }, sessionId));
+  await page.waitFor(located);
+  await command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, sessionId);
+  await page.waitFor("matchMedia('(pointer: coarse)').matches && innerWidth > 760");
+  const checkTargets = async (selectors: string[]) => {
+    const issues = await page.evaluate(`${JSON.stringify(selectors)}.flatMap(selector => {
+      const el = document.querySelector(selector);
+      if (!el?.checkVisibility()) return [selector + ' missing'];
+      const { x, y, width, height } = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+      return width >= 44 && height >= 44 && x >= 0 && x + width <= innerWidth && el.contains(hit)
+        ? [] : [{ selector, x, y, width, height }];
+    })`);
+    assert.deepEqual(issues, []);
+  };
+  // Fail only the first save. The retry must actually persist the draft.
+  await browser.evaluate(`(() => {
+    const send = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      if (init?.method !== "POST" || new URL(input.url || input, location.href).pathname !== ${JSON.stringify(endpoint)}) return send(input, init);
+      window.fetch = send;
+      return Promise.resolve(Response.json({ error: 'test write unavailable' }, { status: 503 }));
+    };
+  })()`);
+  await page.click("[data-pages-title]");
+  await command("Input.insertText", { text: "改訂" }, sessionId);
+  await page.waitFor("document.querySelector('[data-save-retry]')?.checkVisibility()");
+  await page.waitFor(located);
+  await checkTargets(["[data-pages-artifact-bar]", "[data-save-retry]", ".placement-bar", "[data-pages-more]"]);
+  await page.click("[data-save-retry]");
+  await page.waitFor("document.querySelector('[data-pages-editor-status]')?.dataset.mwState === 'saved'");
+  assert.ok((await web.get<{ document: { title: string } }>(endpoint)).document.title.includes("改訂"));
+  await page.click("[data-pages-back]");
+  await page.waitFor("document.querySelector('.pages-stage-chrome [data-mw-help-auto]')?.checkVisibility()");
+  const controls = ["[data-pages-new]", "[data-pages-create-more]", "[data-pages-import]", ".pages-stage-chrome [data-mw-help-auto]"];
+  await checkTargets(controls);
+  await browser.setViewport(340, 820);
+  await page.waitFor("innerWidth <= 340 && matchMedia('(pointer: coarse)').matches");
+  await checkTargets(controls);
+});
+
 test("a rejected Pages location can be retried under the same grant, and a late rejection cannot replace a newer result", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["pages"] });
   if (!browser) return;

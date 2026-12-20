@@ -49,6 +49,8 @@
     "lingguang.copy.done": "已复制",
     "lingguang.copy.failed": "复制失败",
     "lingguang.dialog.cancel": "取消",
+    "lingguang.dialog.discard": "放弃并离开",
+    "lingguang.dialog.discard-confirm": "有些修改还没保存，现在离开就会丢掉。",
     "lingguang.directory.name": "灵光",
     "lingguang.directory.start-hint": "还没想清楚，也可以先留下。",
     "lingguang.directory.start-title": "记下一点灵感",

@@ -29,6 +29,8 @@ export function installList(page: LingguangPage): void {
     selected: s.picks,
     keyOf: row => row.dataset.lingguangId ?? "",
     open: id => void page.pick(id),
+    bar: el.selectionBar,
+    clearSelector: "[data-selection-clear]",
     onChange: rows => {
       el.selectionBar.hidden = !rows.length;
       el.selectedCountEl.textContent = rows.length ? uiText.text("lingguang.list.selected", { count: rows.length }) : "";

@@ -49,6 +49,8 @@
     "lingguang.copy.done": "コピーしました",
     "lingguang.copy.failed": "コピーできませんでした",
     "lingguang.dialog.cancel": "キャンセル",
+    "lingguang.dialog.discard": "破棄して移動",
+    "lingguang.dialog.discard-confirm": "まだ保存されていない編集があります。このまま移動すると失われます。",
     "lingguang.directory.name": "Lingguang",
     "lingguang.directory.start-hint": "まだまとまっていなくても、とりあえず残しておけます。",
     "lingguang.directory.start-title": "ひらめきを書き留める",

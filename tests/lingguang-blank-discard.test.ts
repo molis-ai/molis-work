@@ -811,3 +811,114 @@ test("P1-73 annotateFates retries after a transient describe failure instead of 
     assert.equal(fate.hidden, false);
   } finally { page.restore(); }
 });
+
+test("P2-4 Lingguang leaveEditing confirms discard on save failure across back, pick, capture and openWanted", async () => {
+  let failUpdate = true;
+  const page = await mounted([spark("OLD1", "第一条", "原文一"), spark("OLD2", "第二条", "原文二")], {
+    update: () => failUpdate ? json({ error: "暂时存不上" }, 503) : null,
+  });
+  const g = globalThis as unknown as { molisWorkRequest?: ((...args: unknown[]) => unknown) & Record<string, unknown> };
+  const savedRequest = g.molisWorkRequest;
+  try {
+    g.molisWorkRequest = Object.assign(
+      (...args: unknown[]) => savedRequest!(...args),
+      savedRequest,
+      { show(target: { textContent: string }, _error: unknown, fallback: string) { target.textContent = fallback; } },
+    );
+    const dialog = page.part("[data-lingguang-confirm]") as FakeNode & { returnValue?: string };
+    const confirmText = element(), confirmOk = element();
+    dialog.querySelector = (sel?: string) => sel === "[data-confirm-text]" ? confirmText : sel === "[data-confirm-ok]" ? confirmOk : element();
+    const prompts: Array<{ text: string; ok: string; answer: "ok" | "cancel" }> = [];
+    let nextAnswer: "ok" | "cancel" = "cancel";
+    dialog.showModal = () => {
+      prompts.push({ text: confirmText.textContent, ok: confirmOk.textContent, answer: nextAnswer });
+      dialog.returnValue = nextAnswer;
+      void dialog.listeners.close?.({});
+    };
+
+    // 1. back: save fails -> shows failure & asks; Cancel stays on editor; second back in failed state asks without redundant POST and OK leaves.
+    await page.openRow("OLD1");
+    await page.write({ body: "未保存修改" });
+    nextAnswer = "cancel";
+    await page.fire(click("[data-lingguang-back]"));
+    assert.equal(page.editorOpen(), true, "cancelling discard keeps editor open");
+    assert.equal(page.part("[data-lingguang-body]").value, "未保存修改");
+    assert.equal(page.part("[data-lingguang-note]").hidden, false, "save failure stays visible on cancel");
+    assert.equal(prompts.length, 1);
+    assert.equal(prompts[0]!.ok, "放弃并离开");
+
+    const postsBeforeSecondBack = page.calls.filter(c => c.method === "POST" && c.path.endsWith("/sparks/OLD1")).length;
+    nextAnswer = "ok";
+    await page.fire(click("[data-lingguang-back]"));
+    assert.equal(page.editorOpen(), false, "confirming discard returns to list");
+    assert.equal(page.calls.filter(c => c.method === "POST" && c.path.endsWith("/sparks/OLD1")).length, postsBeforeSecondBack, "already-failed save asks directly without redundant POST");
+    assert.equal(page.store.get("OLD1")?.body, "原文一");
+
+    // 2. pick: switching rows asks and leaves only when confirmed.
+    await page.openRow("OLD1");
+    await page.write({ body: "切行未保存" });
+    nextAnswer = "cancel";
+    await page.openRow("OLD2");
+    assert.equal(page.context()?.object?.id, "OLD1", "cancelling keeps OLD1 open");
+    nextAnswer = "ok";
+    await page.openRow("OLD2");
+    assert.equal(page.context()?.object?.id, "OLD2", "confirming discard switches to OLD2");
+
+    // 3. capture: creating a new spark asks and creates only when confirmed.
+    await page.write({ body: "新建前未保存" });
+    const createsBefore = page.calls.filter(c => c.method === "POST" && c.path.endsWith("/sparks")).length;
+    nextAnswer = "cancel";
+    await page.fire(click("[data-lingguang-capture]"));
+    assert.equal(page.calls.filter(c => c.method === "POST" && c.path.endsWith("/sparks")).length, createsBefore);
+    assert.equal(page.context()?.object?.id, "OLD2");
+    nextAnswer = "ok";
+    await page.fire(click("[data-lingguang-capture]"));
+    assert.equal(page.calls.filter(c => c.method === "POST" && c.path.endsWith("/sparks")).length, createsBefore + 1);
+    assert.equal(page.context()?.object?.id, "S1");
+
+    // 4. openWanted: deep link to another spark asks and switches when confirmed.
+    failUpdate = true;
+    await page.openRow("OLD1");
+    await page.write({ body: "外链切入未保存" });
+    nextAnswer = "cancel";
+    await page.workbenchSelects("OLD2");
+    assert.equal(page.context()?.object?.id, "OLD1");
+    nextAnswer = "ok";
+    await page.workbenchSelects("OLD2");
+    assert.equal(page.context()?.object?.id, "OLD2");
+  } finally {
+    g.molisWorkRequest = savedRequest;
+    page.restore();
+  }
+});
+
+test("P3 Lingguang reverting edits back to the saved copy clears the save line without flashing Saved", async () => {
+  const page = await mounted([spark("S1", "标题", "原文")]);
+  const win = (globalThis as unknown as { window: Record<string, unknown> }).window;
+  const states: string[] = [];
+  let flushes = 0;
+  win.molisAutosave = (_target: unknown, save: () => Promise<unknown>, options: { onStateChange?: (state: string) => void }) => ({
+    markDirty() { states.push("dirty"); options.onStateChange?.("dirty"); },
+    flush() {
+      flushes += 1;
+      return save().then(() => { states.push("saved"); options.onStateChange?.("saved"); }, () => { states.push("error"); options.onStateChange?.("error"); });
+    },
+    dispose() { states.push("disposed"); },
+  });
+  try {
+    await page.openRow("S1");
+    states.length = 0;
+    flushes = 0;
+    await page.write({ body: "原文加字" });
+    assert.deepEqual(states, ["dirty"]);
+    assert.equal(page.part("[data-lingguang-save-status]").dataset.mwState, "unsaved");
+
+    // Revert back to the original body before save runs: save line resets quietly with zero "saved" flash and zero POSTs.
+    await page.write({ body: "原文" });
+    await page.saveNow();
+    assert.equal(flushes, 0, "unchanged revert must not flush autosave into a Saved flash");
+    assert.equal(states.includes("saved"), false);
+    assert.equal(page.part("[data-lingguang-save-status]").dataset.mwState, undefined);
+    assert.equal(page.calls.filter(c => c.method === "POST" && c.path.endsWith("/sparks/S1")).length, 0);
+  } finally { page.restore(); }
+});

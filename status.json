@@ -1,6 +1,6 @@
 {
   "revision": "37e5c0a146bd346752a0a9970d4968b31a7598e2",
-  "generatedAt": "2026-12-20T08:18:25Z",
+  "generatedAt": "2026-12-20T08:20:42Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -9988,6 +9988,10 @@
     {
       "number": 3535,
       "title": "fix(evaluation): redact secrets in task.setup[].input in redactSampleSecrets (C-02)"
+    },
+    {
+      "number": 3536,
+      "title": "fix(agent-host,local-host): preserve /btw truncation state and project/plugin usage attribution"
     }
   ]
 }

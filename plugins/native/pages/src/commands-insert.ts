@@ -6,6 +6,7 @@ import { bookmarkLabel, imageAlt, safePagesBookmarkTitle, safePagesHref, safePag
 import { blocksFromMarkdown } from "./paste-markdown.js";
 import { LIST_PARENT, blockPos, caretAt, rowUnderSelection, slashSession } from "./commands-selection.js";
 import { replaceEnclosingRow } from "./commands-blocks.js";
+import { readPagesText as localized } from "./ui-text-safe.js";
 
 
 function insertNodeAfter(doc: Node, rowPos: number, node: Node): { from: number; to: number; nodes: Node[] } | null {
@@ -97,7 +98,7 @@ export function commitGap(state: EditorState, afterIndex: number, raw: string) {
   const image = safePagesImageSrc(trimmed);
   const href = !image && /^\S+$/u.test(trimmed) ? safePagesHref(trimmed) : "";
   const blocks = image
-    ? [pagesSchema.nodes.image.create({ src: image, alt: image.startsWith("data:") ? "图片" : imageAlt(image) })]
+    ? [pagesSchema.nodes.image.create({ src: image, alt: image.startsWith("data:") ? localized("pages.media.image", "Image") : imageAlt(image) })]
     : href
       ? [pagesSchema.nodes.bookmark.create({ href, title: bookmarkLabel(href) })]
       : blocksFromMarkdown(raw) ?? [pagesSchema.nodes.paragraph.create(null, [pagesSchema.text(raw)])];
@@ -138,7 +139,7 @@ export function insertImage(state: EditorState, src: string, alt = "") {
   if (!safe) return null;
   const image = pagesSchema.nodes.image.create({
     src: safe,
-    alt: alt || (safe.startsWith("data:") ? "图片" : imageAlt(safe)),
+    alt: alt || (safe.startsWith("data:") ? localized("pages.media.image", "Image") : imageAlt(safe)),
   });
   const { $from } = state.selection;
   if ($from.parent.type === pagesSchema.nodes.paragraph && $from.parent.content.size === 0 && $from.depth >= 1) {

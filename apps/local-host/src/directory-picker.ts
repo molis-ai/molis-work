@@ -3,6 +3,7 @@ import { statSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { readWorkbenchText } from "./ui-error-words.js";
 
 const run = promisify(execFile);
 
@@ -27,12 +28,12 @@ type DirectoryPickerRun = (
   signal?: AbortSignal,
 ) => Promise<DirectoryPickerCommandResult>;
 
-const PROMPT = "选择要关联到当前项目的目录";
-const OPEN_FAILED = "这台电脑打不开目录选择窗口";
-const NOT_A_DIRECTORY = "选中的路径不是这台电脑上的目录";
-const TIMED_OUT = "目录选择超时，请再试一次";
+const defaultPrompt = () => readWorkbenchText("workbench.directory-picker.prompt");
+const openFailed = () => readWorkbenchText("workbench.directory-picker.open-failed");
+const notADirectory = () => readWorkbenchText("workbench.directory-picker.not-a-directory");
+const timedOut = () => readWorkbenchText("workbench.directory-picker.timed-out");
 
-function dialogCommand(prompt = PROMPT): { command: string; args: string[] } | null {
+function dialogCommand(prompt = defaultPrompt()): { command: string; args: string[] } | null {
   if (process.platform === "darwin") {
     const script = ["on run argv", "try", "POSIX path of (choose folder with prompt (item 1 of argv) default location (path to home folder))",
       "on error number -128", '""', "end try", "end run"].join("\n");
@@ -100,22 +101,22 @@ export function createDirectoryPicker(run: DirectoryPickerRun = (command, args, 
   const open = async (prompt?: string, signal?: AbortSignal): Promise<DirectoryPickResult> => {
     signal?.throwIfAborted();
     const command = commandFor(prompt);
-    if (!command) return { status: "unavailable", message: OPEN_FAILED };
+    if (!command) return { status: "unavailable", message: openFailed() };
     const result = await run(command.command, command.args, signal);
     signal?.throwIfAborted();
-    if (result.missing) return { status: "unavailable", message: OPEN_FAILED };
-    if (result.timedOut) return { status: "unavailable", message: TIMED_OUT };
+    if (result.missing) return { status: "unavailable", message: openFailed() };
+    if (result.timedOut) return { status: "unavailable", message: timedOut() };
     if (!result.stdout.trim()) {
       return result.code === 0 || result.code === 1
         ? { status: "cancelled" }
-        : { status: "unavailable", message: OPEN_FAILED };
+        : { status: "unavailable", message: openFailed() };
     }
     const picked = cleanPickedPath(result.stdout);
-    if (!picked) return { status: "unavailable", message: NOT_A_DIRECTORY };
+    if (!picked) return { status: "unavailable", message: notADirectory() };
     try {
-      if (!statSync(picked).isDirectory()) return { status: "unavailable", message: NOT_A_DIRECTORY };
+      if (!statSync(picked).isDirectory()) return { status: "unavailable", message: notADirectory() };
     } catch {
-      return { status: "unavailable", message: NOT_A_DIRECTORY };
+      return { status: "unavailable", message: notADirectory() };
     }
     return { status: "picked", path: picked };
   };

@@ -73,7 +73,7 @@ test("conversations in one project see each other on the project board: overlaps
     // B is parked on A's cell of the project board in the SDK, by the App.
     const parked = (await adapter.collaboration!.read("b", sessionB.session_id))[0]!.wait!;
     assert.deepEqual([parked.by, parked.state, parked.wait_id, parked.conditions.map(one => [one.kind, one.label])],
-      ["app", "waiting", waiting.wait_id, [["node", `${title}那一步`]]]);
+      ["app", "waiting", waiting.wait_id, [["node", `Step "${title}"`]]]);
     // The person starts B anyway: it takes over its waiting cell and the wait is dropped.
     const b = await host.start("prologue", { ...owner, session: sessionB, directory, role_id: "builder", task: "B_TASK 给 src/label.ts 加前缀", queued_wait_id: waiting.wait_id } as never, authority);
     let reviewed = false;

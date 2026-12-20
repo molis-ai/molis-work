@@ -59,7 +59,7 @@ if(command === "members") {
     });
     const ownerFile=join(state,"owner.json");let owner:{id:string;display_name:string};
     try{owner=JSON.parse(await readFile(ownerFile,"utf8"));if(!identity.hasMember(owner.id))throw Error("owner record does not match server database");}
-    catch(error){if(!(error && typeof error === "object" && "code" in error && error.code === "ENOENT"))throw error;owner=identity.createMember(values.name ?? "我");await writeFile(ownerFile,JSON.stringify(owner),{mode:0o600,flag:"wx"});}
+    catch(error){if(!(error && typeof error === "object" && "code" in error && error.code === "ENOENT"))throw error;owner=identity.createMember(values.name ?? "Owner");await writeFile(ownerFile,JSON.stringify(owner),{mode:0o600,flag:"wx"});}
     transaction(storage.db,()=>{
       const allowed=new Set<string>();
       for(const project of configuredProjects){continuity.registerProject(project as ProjectScope,owner.id);allowed.add((project as ProjectScope).id);}

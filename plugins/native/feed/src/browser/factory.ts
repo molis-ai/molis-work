@@ -43,6 +43,7 @@ export default function feedClient(host: FeedHost): void {
   const first = feedSurface(host, host.view.initial);
   for (const attr of first.attributes) if (attr.name !== "hidden") root.setAttribute(attr.name, attr.value);
   root.replaceChildren(...first.childNodes);
+  const refreshErrors = new WeakSet<object>();
   const page: FeedPage = {
     host, selection: "all", panel: "messages",
     q: <T extends HTMLElement = HTMLElement>(selector: string, within: ParentNode = root) => within.querySelector<T>(selector),
@@ -63,7 +64,16 @@ export default function feedClient(host: FeedHost): void {
     refreshSubject: (kind, id) => page.refresh({ trigger: "invalidated", target: { subjects: [{ kind, id }] }, signal: page.signal() }),
     flushMessages: () => {},
     input: () => ({}), refresh: async () => {}, select: () => {},
-    error: (error, element) => { if (!scope.alive || !scope.visible || error instanceof DOMException && error.name === "AbortError") return; if (element?.isConnected) molisWorkRequest.show(element, error); else host.showToast(molisWorkRequest.text(error), true); },
+    error: (error, element) => {
+      if (!scope.alive || !scope.visible || error instanceof DOMException && error.name === "AbortError") return;
+      if (element?.isConnected) molisWorkRequest.show(element, error);
+      else {
+        const message = error && typeof error === "object" && refreshErrors.has(error)
+          ? uiText.text("feed.factory.list-refresh-failed-input-kept") + " " + molisWorkRequest.text(error)
+          : molisWorkRequest.text(error);
+        host.showToast(message, true);
+      }
+    },
   };
   const stage = feedStage(page), sources = feedSources(page), rules = feedRules(page);
   page.input = () => host.mount?.surface === "workbench" ? stage.queryInput() : {};
@@ -88,8 +98,7 @@ export default function feedClient(host: FeedHost): void {
     if (more) input.page_size = String(Number(input.page_size) + FEED_PAGE_SIZE);
     const next = await refreshSurface(host, input, signal).catch(error => {
       check();
-      const reason = molisWorkRequest.text(error);
-      if (reason && error instanceof Error) error.message = uiText.text("feed.factory.list-refresh-failed-input-kept") + " " + reason;
+      if (error && typeof error === "object") refreshErrors.add(error);
       throw error;
     });
     check();

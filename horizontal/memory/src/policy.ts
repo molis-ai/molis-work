@@ -1,16 +1,21 @@
 import type { MemoryBasis, MemoryEvidenceInput, MemoryKind } from "@molis-ai/molis-work-contracts/services/memory";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { memoryErrors } from "./errors.js";
 import type { MemoryBackendCandidate } from "./backend.js";
 
 /** New automatic changes record this rule; an existing entry keeps the version that approved it. */
 export const MEMORY_GATE_POLICY = "memory.write-gate";
 export const MEMORY_GATE_VERSION = 1;
-export const MEMORY_GATE_RULE = `自动记住 · 规则 v${MEMORY_GATE_VERSION}`;
+export const MEMORY_GATE_RULE = `Auto-remember · Rule v${MEMORY_GATE_VERSION}`;
+export const memoryGateRuleText = (): string =>
+  tryUiText("workbench.memory.rule.gate", { version: MEMORY_GATE_VERSION }) ?? MEMORY_GATE_RULE;
 
 /** Automatic maintenance (upkeep / Dreaming) changes record their structured policy version alongside triggering evidence. */
 export const MEMORY_UPKEEP_POLICY = "memory.upkeep";
 export const MEMORY_UPKEEP_VERSION = 1;
-export const MEMORY_UPKEEP_RULE = `整理 · 规则 v${MEMORY_UPKEEP_VERSION}`;
+export const MEMORY_UPKEEP_RULE = `Upkeep · Rule v${MEMORY_UPKEEP_VERSION}`;
+export const memoryUpkeepRuleText = (): string =>
+  tryUiText("workbench.memory.rule.upkeep", { version: MEMORY_UPKEEP_VERSION }) ?? MEMORY_UPKEEP_RULE;
 
 /** Read-side unknown facts cannot enter formation as asserted evidence. */
 export function assertFormationFacts(basis: MemoryBasis, evidence: readonly MemoryEvidenceInput[] = []): void {
@@ -22,11 +27,11 @@ export function assertFormationFacts(basis: MemoryBasis, evidence: readonly Memo
 
 /** Product approval only. Source verification, permissions and candidate persistence stay with the Service. */
 export function automaticMemoryHold(kind: MemoryKind, basis: MemoryBasis | null, enabled: boolean): string | null {
-  if (basis !== "repeated") return "只是从工作里推断出来的，需要你认可才会生效";
+  if (basis !== "repeated") return tryUiText("workbench.memory.hold.inferred") ?? "Inferred from work, so it needs your approval before taking effect";
   if (kind !== "preference" && kind !== "convention") return kind === "fact"
-    ? "背景事实以原资料为准，自动记住容易过时，先请你看一下"
-    : "经验是否适用于以后需要你判断，先请你认可";
-  if (!enabled) return "你关掉了“自动记住”，所以先请你认可";
+    ? tryUiText("workbench.memory.hold.fact") ?? "Background facts follow their original source and go stale easily, so please review first"
+    : tryUiText("workbench.memory.hold.experience") ?? "Please review whether this experience applies to future work";
+  if (!enabled) return tryUiText("workbench.memory.hold.auto-off") ?? "Auto-remember is turned off, so please review first";
   return null;
 }
 

@@ -175,9 +175,14 @@ export function renderSceneReview(page: ReturnType<typeof sceneReviewPage>, stat
     if (part.summary) main.append(node("p", name(part.summary)));
     const current = part.candidates.find(c => c.kind === "owner")?.current, details = node("dl");
     const key = part.proposal.kind === "setting" ? part.proposal.key : "";
-    field(details, words("workbench.scene.current"), current?.state === "present" ? page.values.describe(key, current.value) : current?.state === "unavailable" ? current.reason : words("workbench.scene.unavailable"));
+    const unavailableReason = current?.state === "unavailable"
+      ? (current.reason && current.reason in SCENE_WORD ? words(SCENE_WORD[current.reason as keyof typeof SCENE_WORD]) : words("workbench.scene.unavailable"))
+      : words("workbench.scene.unavailable");
+    field(details, words("workbench.scene.current"), current?.state === "present" ? page.values.describe(key, current.value) : unavailableReason);
     if (current?.state === "present" && current.setting_source) field(details, words("workbench.scene.source"), words(SCENE_WORD[current.setting_source]));
-    if (current?.state === "present" && current.value_unavailable) field(details, words("workbench.scene.status"), current.value_unavailable);
+    if (current?.state === "present" && current.value_unavailable) {
+      field(details, words("workbench.scene.status"), current.value_unavailable in SCENE_WORD ? words(SCENE_WORD[current.value_unavailable as keyof typeof SCENE_WORD]) : words("workbench.scene.value_unavailable"));
+    }
     if (part.decision === "reuse" || part.decision === "update") field(details, words("workbench.scene.action"), words(SCENE_WORD[part.decision]));
     if (part.proposal.kind === "setting") field(details, words("workbench.scene.proposed"), page.values.describe(part.proposal.key, part.proposal.value));
     field(details, words("workbench.scene.scope"), words(part.device_only ? "workbench.scene.device-only" : SCENE_WORD[part.layer]));

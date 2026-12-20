@@ -199,7 +199,7 @@ export function inboxStageEntries(data: InboxStageData, routePrefix: string, tex
       const subject = names.get(attentionEntryKey(entry)), available = subject?.title != null;
       const title = inboxEntryTitle(entry, subject?.title, text);
       if (entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "feed_item") return { available, title,
-        source_label: subject?.source_label || "Feed", open: available ? { kind: "feed", item_id: entry.subject_id } : null };
+        source_label: subject?.source_label || text("inbox.ui.other-source"), open: available ? { kind: "feed", item_id: entry.subject_id } : null };
       if (entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "source_fault") return { available, title,
         source_label: subject?.source_label || text("inbox.ui.other-source"), open: available ? { kind: "source", source_id: entry.subject_id } : null };
       if (entry.owner_plugin_uuid !== GOALS_PLUGIN_ID || entry.subject_type !== "goal_decision") {

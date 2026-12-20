@@ -1,7 +1,7 @@
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { canEditMaterial } from "../types.js";
 import { button } from "./dom.js";
-import { ROLE_KEY } from "./labels.js";
+import { ROLE_KEY, sourceDisplayName } from "./labels.js";
 import { renderBody, renderReferences } from "./markdown.js";
 import { q, tx, type CogniaPage } from "./page.js";
 import { libraryUrl } from "./request.js";
@@ -55,7 +55,8 @@ function outgoingLinks(page: CogniaPage, outgoing: readonly Link[]): string {
 
 function readingHtml(page: CogniaPage, data: Detail): string {
   const { material } = data;
-  const source = page.state.sources.find((s) => s.id === material.source_id)?.name || "";
+  const matchedSource = page.state.sources.find((s) => s.id === material.source_id);
+  const source = matchedSource ? sourceDisplayName(matchedSource) : "";
   const text = data.json_invalid ? material.body : material.body.replace(material.frontmatter, "");
   const body = material.role === "attachment" ? `<p>${tx(page, "cognia.reading.attachment-note")}</p>` : renderBody(text, data, data.references, data.outgoing);
   const none = `<p>${tx(page, "cognia.reading.no-links")}</p>`;

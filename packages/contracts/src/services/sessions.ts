@@ -52,7 +52,7 @@ export const EXTERNAL_SESSION_SUGGEST_MAX_GROUPS = 20;
 /** What the system search calls a session; its id is the `session_key`. */
 export const EXTERNAL_SESSION_SUBJECT_KIND = "external_session";
 /** The kind's name where the search and its reader show it. */
-const EXTERNAL_SESSION_SUBJECT_TITLE = "外部会话";
+const EXTERNAL_SESSION_SUBJECT_TITLE = "External session";
 /** Where a found session opens. S-5 定了入口后改（contract-design §12 第 39 行）. */
 const EXTERNAL_SESSION_SURFACE = "sessions";
 

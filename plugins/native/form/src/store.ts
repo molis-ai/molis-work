@@ -15,7 +15,7 @@ import {
   type FormSubmissionSource,
 } from "./contract.js";
 import { isRecord, mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { formErrors } from "./error.js";
 import { FORM_ANSWER_FORMAT } from "./fillpage.js";
 
@@ -363,7 +363,7 @@ export class FormStore {
 
   generateQuestions(id: string, prompt: string): FormRecord {
     const current = this.get(id);
-    const title = prompt.trim() || "请填写你的回答";
+    const title = prompt.trim() || (tryUiText("form.question.default-answer-prompt") ?? "Please enter your answer");
     const question: FormQuestion = {
       id: crypto.randomUUID(),
       type: "text",
@@ -528,11 +528,11 @@ function normalizeQuestions(value: readonly FormQuestionInput[]): FormQuestion[]
   if (!Array.isArray(value)) throw formErrors.invalid("Expected an array of questions", { key: "common.error.invalid" });
   const normalized = value.map((question: FormQuestionInput, index) => {
     const type = question.type && QUESTION_TYPES.includes(question.type) ? question.type : "text";
-    const title = String(question.title ?? "").trim() || `问题 ${index + 1}`;
+    const title = String(question.title ?? "").trim() || (tryUiText("form.question.default-title", { n: index + 1 }) ?? `Question ${index + 1}`);
     const options = usesOptions(type)
       ? (question.options ?? []).map((option, optionIndex) => ({
         id: option.id || crypto.randomUUID(),
-        label: String(option.label ?? "").trim() || `选项 ${optionIndex + 1}`,
+        label: String(option.label ?? "").trim() || (tryUiText("form.option.default-label", { n: optionIndex + 1 }) ?? `Option ${optionIndex + 1}`),
       }))
       : undefined;
     if (options && new Set(options.map(option => option.id)).size !== options.length) throw formErrors.invalid("Duplicate option ID", { key: "common.error.invalid" });

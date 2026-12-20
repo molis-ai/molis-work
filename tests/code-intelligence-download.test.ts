@@ -7,7 +7,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createCodeIntelligence, ensureTool, languageServerSettings } from "@molis-ai/molis-work-service-agent-host";
+import { languageServerSettings, createCodeIntelligence } from "@molis-ai/molis-work-service-code-intelligence";
+import { ensureTool } from "@molis-ai/molis-work-service-code-intelligence/testing";
+import { symbolReplies, isProtectedWorkspacePath } from "@molis-ai/molis-work-service-agent-host/testing";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 
 /** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
@@ -105,7 +107,7 @@ test("Q5: a downloaded server is actually started for a round and closed with it
     writeFileSync(join(workspace, "src/a.ts"), "export function greet(): string {\n  return 'hi';\n}\n");
     process.env.FAKE_LSP_LOG = join(home.root, "server.log");
     let installs = 0;
-    const intelligence = createCodeIntelligence({ findProgram,
+    const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram,
       servers: [{ extensions: [".ts"], command: "/nonexistent/fake-lsp", languageId: "typescript", install: spec }],
       rootPath: workspace,
       tools: { root: home.tools, allow: () => true, registry: "https://registry.npmjs.org" },
@@ -146,7 +148,7 @@ test("Q5: scoped packages and build versions can be installed; a local command i
       mkdirSync(join(workspace, "src"), { recursive: true });
       writeFileSync(join(workspace, "src/a.ts"), "export function greet(): string {\n  return 'hi';\n}\n");
       process.env.FAKE_LSP_LOG = join(home.root, "local.log");
-      const intelligence = createCodeIntelligence({ findProgram,
+      const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram,
         servers: [{ extensions: [".ts"], command: "fake-lsp-local", languageId: "typescript",
           install: { package: "not-downloaded", version: "9.9.9", bin: "not-downloaded" } }],
         rootPath: workspace,

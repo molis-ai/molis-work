@@ -434,7 +434,7 @@ export const mainlineItemActions = {
       issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["held", "next_cursor", "related", "issues"] } } } as ActionDefinition<MainlineContentsRequest, MainlineContentsResult>,
   /** 「装进事项」 as placement's relation (§3): an object may be in several items; it is read as the caller before it goes in. */
   holdsList: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "list", "mainline.holds.list", { ...holds, permissions: [MAINLINE_READ_PERMISSION],
-    title: "Find containing items", description: "List the person's mainline items containing this object. A missing or unassigned object returns an empty list. Neither objects nor items change.", target: { kind: WORK_ITEM_KIND, noun: "事项" } }),
+    title: "Find containing items", description: "List the person's mainline items containing this object. A missing or unassigned object returns an empty list. Neither objects nor items change.", target: { kind: WORK_ITEM_KIND, noun: "Work item", noun_text: { key: "workbench.placement.noun.work-item" } } }),
   holdsBind: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "bind", "mainline.holds.bind", { ...holds,
     title: "Add to a work item", description: "Link an object to a mainline item without moving or copying it. It can be linked to multiple items. Check readability as caller first. Reject unreadable objects, missing items or a full item." }),
   holdsRelease: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "release", "mainline.holds.release", { ...holds,

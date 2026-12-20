@@ -6,7 +6,7 @@ import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sd
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import type { RunningPluginText, RunningRelease } from "./running-plugin-text.js";
 import { directoryWordResolver } from "./ui-text-provider.js";
-import { sendLocalWebRefusal, readLocalWebBody as readBody, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
+import { sendLocalWebRefusal, readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendMethodNotAllowed } from "./web-http.js";
 
 /**
  * The unified input's `+` sources (specs/unified-input-voice/implementation-plan.md §3.3, slice K2; S-composer-source-call): the
@@ -23,7 +23,7 @@ import { sendLocalWebRefusal, readLocalWebBody as readBody, sendLocalWebJson as 
 export async function handleComposerSourcesHttp(request: IncomingMessage, response: ServerResponse, url: URL, actions: (signal: AbortSignal) => BoundActionClient,
   running: (release: RunningRelease) => Promise<RunningPluginText | null>): Promise<boolean> {
   if (url.pathname !== "/api/composer/sources" && url.pathname !== "/api/composer/pick") return false;
-  if (request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
+  if (request.method !== "POST") { sendMethodNotAllowed(response, ["POST"]); return true; }
   const left = new AbortController();
   const cancel = () => left.abort(new ActionError("actions.cancelled", "Request cancelled", { text_key: "common.error.cancelled" }));
   const closed = () => { if (!response.writableEnded) cancel(); };
@@ -64,7 +64,7 @@ export async function handleComposerSourcesHttp(request: IncomingMessage, respon
 export async function handleComposerDraftsHttp(request: IncomingMessage, response: ServerResponse, url: URL,
   home: { projects: () => readonly string[]; reach: (project: string) => Promise<(plugin: string) => boolean | undefined> }): Promise<boolean> {
   if (url.pathname !== "/api/composer/drafts/sweep") return false;
-  if (request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
+  if (request.method !== "POST") { sendMethodNotAllowed(response, ["POST"]); return true; }
   try {
     const body = await readBody(request), listed = new Set(home.projects()), judges = new Map<string, (plugin: string) => boolean | undefined>();
     const remove: string[] = [];

@@ -22,6 +22,7 @@ The public entry is [src/index.ts](src/index.ts). Production callers use the pac
 | --- | --- |
 | [src/sqlite.ts](src/sqlite.ts) | Connections, transactions, event journal and idempotency |
 | [src/adapters/local-security-paths.ts](src/adapters/local-security-paths.ts) | Home scope and secure paths |
+| [src/path-containment.ts](src/path-containment.ts) | What a path is, one function per question. `canonicalHomePath`: the Home's real path, to open a store by; a loop or an unreadable folder is refused. `homeKey`: the same name as a key for tables in memory; it never refuses. `isPathInsideRoot`: whether a path is inside a folder; when in doubt the answer is no. `realPathThroughExisting`: where a write would really land; any failure but "not there yet" is thrown |
 | [src/adapters/file-secret-store.ts](src/adapters/file-secret-store.ts) | Local credential and ciphertext snapshot adapter |
 | [src/search-store.ts](src/search-store.ts) | `search/search.db` tokenization, query planning, opening and integrity checks |
 | [src/asset-blobs.ts](src/asset-blobs.ts) | Pinned assets written once by UUID, streamed reads and digest checks |

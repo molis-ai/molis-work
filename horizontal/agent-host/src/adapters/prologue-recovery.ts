@@ -11,6 +11,7 @@ import { recordRecoveredRun } from "./prologue-run-observation.js";
 import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import type { RoundState } from "./prologue-node-kit.js";
 import { claimsRun, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 
 /**
@@ -65,17 +66,17 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
     if (index.attempts.some(attempt => !attempt.run_id && !attempt.refused)) {
       const opened = await runtime.sessions.open(index.ref);
       // Unreadable runs or open work leave the start unexplained; only a full, claimed picture rules it out.
-      if (!opened || open.unavailable.length || unclaimedWork(index, await opened.terminalRuns(), open)) blockers.push("一次启动未保存完整引用，暂不能确认它对应的操作。");
+      if (!opened || open.unavailable.length || unclaimedWork(index, await opened.terminalRuns(), open)) blockers.push(tryUiText("workbench.agent-host.recovery.unclaimed-start") ?? "A start did not save a complete reference, so its operations cannot be confirmed yet.");
     }
-    if (report.runs.some(run => !index.attempts.some(attempt => attempt.run_id === run.ref.id))) blockers.push("存在未关联到此会话启动记录的轮次，需要核对来源。");
-    if (open.unavailable.length) blockers.push("部分运行记录不可读取，请恢复存储访问后重新核对。");
-    if (open.items.some(item => item.origin.session === sessionId && !report.runs.some(run => run.ref.id === item.origin.run || run.ref.id === item.id))) blockers.push("还有未关联到中断轮次的等待或操作，暂不能安全继续。");
+    if (report.runs.some(run => !index.attempts.some(attempt => attempt.run_id === run.ref.id))) blockers.push(tryUiText("workbench.agent-host.recovery.unlinked-turn") ?? "A turn is not linked to this session's start records and needs review.");
+    if (open.unavailable.length) blockers.push(tryUiText("workbench.agent-host.recovery.storage-unreadable") ?? "Some execution records could not be read. Restore storage access and check again.");
+    if (open.items.some(item => item.origin.session === sessionId && !report.runs.some(run => run.ref.id === item.origin.run || run.ref.id === item.id))) blockers.push(tryUiText("workbench.agent-host.recovery.unlinked-open-work") ?? "A pending wait or operation is not linked to an interrupted turn, so it cannot safely continue yet.");
     type RecoveredRun = Awaited<ReturnType<typeof runtime.sessions.inspectRecovery>>["runs"][number];
     const view = (run: RecoveredRun, subagent?: { subagent_id: string }) => {
       const reasons: string[] = [];
-      if (run.live) reasons.push("此会话仍有活动执行，请通过执行控件停止。");
-      if (run.operations.some(operation => operation.outcome === "unknown")) reasons.push("有操作缺少可核实的结果；不会自动重复执行，也不能将它标记为成功。");
-      if (run.blockers.length && !reasons.length) reasons.push("执行或操作记录尚未核实，请稍后重新核对。");
+      if (run.live) reasons.push(tryUiText("workbench.agent-host.recovery.live-run") ?? "This session still has an active execution. Stop it from the execution controls.");
+      if (run.operations.some(operation => operation.outcome === "unknown")) reasons.push(tryUiText("workbench.agent-host.recovery.unknown-operation") ?? "An operation has no verifiable result; it will not be replayed automatically or marked succeeded.");
+      if (run.blockers.length && !reasons.length) reasons.push(tryUiText("workbench.agent-host.recovery.unverified-records") ?? "Execution or operation records are not yet verified. Check again later.");
       return { run_id: run.ref.id, version: run.version, live: run.live, waiting: run.waiting,
         operations: run.operations.map(({ effect_id, kind, summary, outcome }) => ({ effect_id, kind, summary, outcome })), blockers: reasons,
         can_close: run.canClose && blockers.length === 0, ...(run.canAnswer && blockers.length === 0 ? { can_answer: true as const } : {}),
@@ -87,8 +88,8 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
     const children = [];
     for (const child of childrenToReconcile(sessionId)) {
       const own = await runtime.sessions.inspectRecovery(child.session).catch(() => undefined);
-      if (!own) { blockers.push("有子任务的中断记录不可读取，暂不能安全继续。"); continue; }
-      if (!own.runs.length) blockers.push("有子任务的结果需要核对，但找不到它可以结束的中断轮次。");
+      if (!own) { blockers.push(tryUiText("workbench.agent-host.recovery.child-unreadable") ?? "A delegated task's interrupted record could not be read, so it cannot safely continue yet."); continue; }
+      if (!own.runs.length) blockers.push(tryUiText("workbench.agent-host.recovery.child-missing-turn") ?? "A delegated task's result needs review, but no interrupted turn was found to close.");
       children.push(...own.runs.map(run => view(run, { subagent_id: child.ref.id })));
     }
     const queue = await queued(index);
@@ -99,15 +100,15 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
   /** Why a restored session needs checking before a new round, if it does, and which runs are cleanly parked on a pure Q&A question. */
   const restoreReasons = async (id: string, index: SessionIndex, terminal: readonly { id: string }[], open: OpenWork): Promise<{ reasons: string[]; parkedRuns: Array<{ ref: { id: string }; pendingId: string }> }> => {
     const reasons: string[] = [];
-    if (open.unavailable.length) reasons.push("未能查清运行时的未结束工作，暂不能安全继续");
+    if (open.unavailable.length) reasons.push(tryUiText("workbench.agent-host.recovery.open-work-unreadable") ?? "Unfinished work could not be inspected, so it cannot safely continue yet");
     const mine = open.items.filter(item => item.origin.session === id);
     // A round parked at a normal shutdown on a question that can still be answered waits for the person, not for checking.
     const parked = mine.length ? (await runtime.sessions.inspectRecovery(index.ref).catch(() => undefined))?.runs.filter(run => run.canAnswer && run.parked) ?? [] : [];
     const parkedRuns = parked.map(run => ({ ref: run.ref, pendingId: run.parked!.pending.id }));
-    if (mine.length && mine.every(item => parked.some(run => item.id === run.ref.id || item.id === run.parked!.pending.id))) reasons.push("上一轮停在一道等你回答的问题上：回答后接着做，也可以结束那一轮");
-    else if (mine.length) reasons.push("此会话仍有中断的执行、等待或结果未知的操作，需要核对");
-    if (childrenToReconcile(id).length) reasons.push("有子任务在中断后结果待核对：核对并结束它的中断轮次后，才能开始新一轮");
-    if (terminal.some(ref => !claimsRun(index, ref.id))) reasons.push("SDK 有执行记录缺少宿主启动索引，需要核对对应关系");
+    if (mine.length && mine.every(item => parked.some(run => item.id === run.ref.id || item.id === run.parked!.pending.id))) reasons.push(tryUiText("workbench.agent-host.recovery.parked-question") ?? "The previous turn stopped at a question waiting for your answer: answer to continue, or close that turn");
+    else if (mine.length) reasons.push(tryUiText("workbench.agent-host.recovery.open-items") ?? "This session still has interrupted execution, waits, or operations with unknown results that need review");
+    if (childrenToReconcile(id).length) reasons.push(tryUiText("workbench.agent-host.recovery.children-pending") ?? "A delegated task was interrupted with results awaiting review: review and close its interrupted turn before starting a new turn");
+    if (terminal.some(ref => !claimsRun(index, ref.id))) reasons.push(tryUiText("workbench.agent-host.recovery.unindexed-run") ?? "An execution record is missing its start index and needs review");
     return { reasons, parkedRuns };
   };
 
@@ -132,10 +133,10 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
     for (const attempt of index.attempts) {
       // A start the runtime refused never created a run; one with no reference is only unknown while some run or
       // open item of this session is claimed by no start, because that is the only run it could have made.
-      if (!attempt.run_id) { if (!attempt.refused && unclaimed) reasons.push("一次启动没有完整保存执行引用，不能判断是否发生过操作"); continue; }
+      if (!attempt.run_id) { if (!attempt.refused && unclaimed) reasons.push(tryUiText("workbench.agent-host.recovery.incomplete-start") ?? "A start did not save a complete execution reference, so whether operations ran cannot be determined"); continue; }
       const ref = terminal.find(ref => ref.id === attempt.run_id);
       const pendingQuestions = !ref && (!statusOnly || attempt === last) ? (await runtime.effects.pendings.readByOrigin({ session: id, run: attempt.run_id })).filter(pending => pending.state !== "settled" && ["text", "questionnaire"].includes(pending.kind)) : [];
-      if (!ref) reasons.push("中断轮次仅有已保存的过程，结束状态与操作仍需核对，不会自动重复执行");
+      if (!ref) reasons.push(tryUiText("workbench.agent-host.recovery.partial-turn") ?? "The interrupted turn only has saved progress; its end state and operations need review and will not be replayed automatically");
       if (statusOnly && attempt !== last) continue;
       const parkedRun = !ref && !uncertainRuns.has(attempt.run_id) ? parkedRuns.find(run => run.ref.id === attempt.run_id) : undefined;
       const parkedOnly = Boolean(parkedRun && pendingQuestions.some(pending => pending.ref.id === parkedRun.pendingId)
@@ -162,7 +163,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
     deps.state.sessions.set(id, index.ref);
     return { title: index.title, owner: index.owner, runs, ...(index.continues ? { continues: index.continues } : {}), ...(index.forked_from ? { forked_from: index.forked_from } : {}),
       ...(planned ? { planned: { session_id: id, run_id: planned.run_id! } } : {}),
-      ...(reasons.length ? { recovery: { required: true as const, reason: [...new Set(reasons)].join("；") } } : {}) };
+      ...(reasons.length ? { recovery: { required: true as const, reason: [...new Set(reasons)].join(tryUiText("workbench.agent-host.recovery.joiner") ?? "; ") } } : {}) };
   };
 
   /** The recovery port: inspect, and close an interrupted round once nothing about it is left unknown. */

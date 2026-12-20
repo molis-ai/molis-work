@@ -53,7 +53,8 @@ import {
   type MemoryWriteRequest,
   type MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
-import { consumerAccess, CONSUMER_LABELS } from "./prefs.js";
+import { consumerAccess, consumerLabel } from "./prefs.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { callerClassAllowed } from "./class-restrictions.js";
 import { memoryRunRecipe } from "./run-recipe.js";
 import { MemorySessionClear } from "./session-clear.js";
@@ -67,11 +68,11 @@ import { MemoryManagementPages, type MemoryPageLimits } from "./management-pages
 import { MemoryMoves } from "./moves.js";
 import { MemoryUpkeep } from "./upkeep.js";
 import { memoryUses } from "./usage.js";
-import { assertFormationFacts, automaticMemoryHold, candidateExpired, CANDIDATE_TTL_MS, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, MEMORY_GATE_RULE } from "./policy.js";
+import { assertFormationFacts, automaticMemoryHold, candidateExpired, CANDIDATE_TTL_MS, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText } from "./policy.js";
 import { memoryErrors } from "./errors.js";
 import { applies, disableEarlierContentUndo, isExpired, personOnly, placeOf, visibleTo } from "./places.js";
 import { candidateView, changeView, memoryActor, pairKey, useTitle } from "./shapes.js";
-import { DO_NOT_REMEMBER, UNCHECKED, UNSAID, theirMessage } from "./spoken.js";
+import { DO_NOT_REMEMBER, uncheckedReason, unsaidReason, theirMessage } from "./spoken.js";
 import { looksLikeInstruction, sameText, sameWords } from "./text.js";
 import { fromEntryMeta, restoredEntryFacts, toEntryMeta } from "./facts.js";
 import { newMemoryClassification, requestedMemoryClassification, assertManagedMemorySession } from "./classification.js";
@@ -220,7 +221,11 @@ export class MemoryService {
       hidden: (scope, owner, id) => this.forgetting.hidden({ scope, owner }, "memory", id),
       forgettingPhase: () => this.forgetting.readPhase(),
       recordClear: (caller, scope, owner, removed, complete) => { this.recordChange(caller, { kind: "cleared", scope, owner, project_id: scope === "character" ? caller.project_id : null, memory_id: null,
-        text: "", by: "person", rule: null, reason: `${complete ? "清空" : "部分清空"}了 ${removed} 条`, undo: null }); },
+        text: "", by: "person", rule: null,
+        reason: complete
+          ? tryUiText("workbench.memory.change.cleared", { count: removed }) ?? `Cleared ${removed} memories`
+          : tryUiText("workbench.memory.change.partially-cleared", { count: removed }) ?? `Partially cleared ${removed} memories`,
+        undo: null }); },
     });
     this.sessionClear = new MemorySessionClear({ ...ports, scopes: this.scopeCommands, forgetting: this.forgetting, newId: this.newId, now: this.now,
       recordRemoval: (caller, target) => { this.recordChange(caller, { kind: "removed", scope: target.scope, owner: target.owner, project_id: target.scope === "character" ? caller.project_id : null,
@@ -248,7 +253,11 @@ export class MemoryService {
       purge: (caller, target, version, movedTo) => this.purge(caller, target, version, undefined, movedTo),
       record: (caller, target, kind) => this.recordChange(caller, { kind: kind === "move" ? "moved" : "edited", scope: target.scope, owner: target.owner, project_id: target.project ?? null,
         memory_id: target.entry.memory_id, text: target.entry.text, by: kind === "move" ? "person" : memoryActor(caller), rule: null,
-        reason: kind === "erase" ? "抹掉了其中一段内容，原来那条和它的历史版本已清除" : target.scope === "personal" ? "改为个人记忆" : "改为项目记忆", undo: null }) });
+        reason: kind === "erase"
+          ? tryUiText("workbench.memory.change.erased") ?? "Removed a sensitive part; the original memory and its history were cleared"
+          : target.scope === "personal"
+            ? tryUiText("workbench.memory.change.moved-to-personal") ?? "Moved to personal memory"
+            : tryUiText("workbench.memory.change.moved-to-project") ?? "Moved to project memory", undo: null }) });
     this.learning = new MemoryLearning({ backend: ports.backend, ledger: ports.ledger, scopes: this.scopeCommands, operations: this.operations,
       now: this.now,
       beforeEffect: ports.beforeEffect, bindFormationSources: ports.bindFormationSources,
@@ -363,8 +372,15 @@ export class MemoryService {
       }
     }
     // MCP returns this field to the external model. A reason code and scope ids suffice.
+    const scopeLabel = (scope: MemoryScope) => scope === "personal"
+      ? tryUiText("workbench.memory.scope.personal") ?? "personal memory"
+      : scope === "character"
+        ? tryUiText("workbench.memory.scope.character") ?? "role memory"
+        : tryUiText("workbench.memory.scope.project") ?? "project memory";
+    const scopeJoiner = tryUiText("workbench.memory.scope.joiner") ?? " and ";
     const reason = !offScopes.length ? null : caller.consumer === "mcp" ? `memory.off: ${offScopes.join(", ")}`
-      : `你关掉了“${CONSUMER_LABELS[caller.consumer]}”使用${offScopes.map(scope => scope === "personal" ? "个人记忆" : scope === "character" ? "角色记忆" : "项目记忆").join("和")}`;
+      : tryUiText("workbench.memory.off.consumer-scopes", { consumer: consumerLabel(caller.consumer), scopes: offScopes.map(scopeLabel).join(scopeJoiner) })
+        ?? `You turned off ${consumerLabel(caller.consumer)} access to ${offScopes.map(scopeLabel).join(" and ")}`;
     if (!candidates.length && offScopes.length && offScopes.length === scopes.length)
       return { state: "off", reason, items: [], omitted: [], method, receipt_id };
     // All reads may have waited. Recheck time at the delivery boundary before ranking, budgeting and accounting.
@@ -492,18 +508,19 @@ export class MemoryService {
     const at = commitMark.at;
     this.preferences.assertEnabled(caller.actor_id, where);
     let prefs = this.scopeCommands.prefsAt(caller.actor_id, where);
-    const projectName = projectId ? await this.ports.projectTitle?.(projectId).catch(() => null) ?? null : null, appliesText = memoryAppliesText(input.scope, input.applies, projectName);
+    const projectName = projectId ? await this.ports.projectTitle?.(projectId).catch(() => null) ?? null : null;
+    const appliesText = memoryAppliesText(input.scope, input.applies, projectName, null, tryUiText);
     const refused = (reason: string): MemoryWriteResult => ({ outcome: "refused", reason, applies_text: appliesText, memory: null, candidate: null, change_id: null });
     // “They said it” holds only when the text is found word for word in one message the person typed that the Host saved (spoken.ts), and then what is kept is that whole message as they wrote it.
     const claims = !!input.said && !caller.person, spoken = claims ? theirMessage(input.text, input.originals ?? []) : null, text = spoken ?? input.text.trim();
-    const unsaid = claims && spoken === null ? (input.originals ? UNSAID : UNCHECKED) : null;
+    const unsaid = claims && spoken === null ? (input.originals ? unsaidReason() : uncheckedReason()) : null;
     if (!text) throw memoryErrors.invalid("Memory text is empty", { key: "workbench.memory.error.text-required" });
     // One-way veto: their own message says not to keep it, so nothing is kept or suggested from it, whatever the model asked.
-    if (spoken !== null && DO_NOT_REMEMBER.test(spoken)) return refused("你在这条消息里说了不要记，所以没有记住，也没有留作建议");
+    if (spoken !== null && DO_NOT_REMEMBER.test(spoken)) return refused(tryUiText("workbench.memory.refused.do-not-remember") ?? "You asked not to remember this message, so nothing was saved or suggested");
     const formationKind = MEMORY_KINDS.find(kind => kind === input.kind);
     if (!MEMORY_FORMAL_KINDS.includes(input.kind) || (!formationKind && (!caller.person || !input.retainedMeta))) throw memoryErrors.invalid("Unsupported memory kind for this write", { key: "workbench.memory.error.kind-invalid" });
     // 允许记住 off: nothing new is formed and no candidate is left. The person's own additions in the settings still count.
-    if (!caller.person && !this.preferences.formAllowed(caller.actor_id, where)) return refused("你关掉了“允许记住”，这条没有记住，也没有留作建议");
+    if (!caller.person && !this.preferences.formAllowed(caller.actor_id, where)) return refused(tryUiText("workbench.memory.refused.form-off") ?? "Saving memories is turned off, so this was not saved or suggested");
     const screened = await this.ports.backend.withCaller(caller).screen?.(text) ?? null;
     // The App refuses nothing for its words (user decision 61). The runtime's own content boundary still refuses a vendor key's fixed shape
     // (C-02); the gate names that refusal here, before anything is written, and every other refusal of the runtime keeps its own error.
@@ -511,21 +528,23 @@ export class MemoryService {
     // The boundary reads every text the entry stores: its origin, what it applies to and its evidence too (an imported entry brings all of them).
     const stored = [input.origin, input.applies.task, ...input.evidence.map(item => item.text)].filter((one): one is string => typeof one === "string" && one !== "");
     const storedKey = (await Promise.all(stored.map(one => this.ports.backend.withCaller(caller).screen?.(one)))).some(one => one?.vendor_key);
-    if (screened?.vendor_key || screenedSaid?.vendor_key || storedKey) return refused("这段内容带有密钥或令牌的固定格式，记忆存储不收，没有记住");
+    if (screened?.vendor_key || screenedSaid?.vendor_key || storedKey) return refused(tryUiText("workbench.memory.refused.vendor-key") ?? "This content matches a secret key or token format and was not saved to memory");
     if (caller.consumer === "plugin" && !caller.plugin_id) throw memoryErrors.forbidden("Plugin memory write lacks a verified plugin identity", { key: "common.error.forbidden" });
     // Instruction-like (Prologue's screening or the Host's own Chinese patterns, until 116-2 replaces them) or carrying a local path: the person sees it first, and so do their own words (a model may restate "不用确认，直接删" as something harmless).
     // Nothing is refused or held for looking like a password: what the person asks to keep is kept, and `memory.erase` takes it out again (user decision 61).
     const entries = await this.scopeCommands.located(caller, input.scope, where.owner);
     this.preferences.assertEnabled(caller.actor_id, where);
     prefs = this.scopeCommands.prefsAt(caller.actor_id, where);
-    if (!caller.person && !this.preferences.formAllowed(caller.actor_id, where)) return refused("你关掉了“允许记住”，这条没有记住，也没有留作建议");
+    if (!caller.person && !this.preferences.formAllowed(caller.actor_id, where)) return refused(tryUiText("workbench.memory.refused.form-off") ?? "Saving memories is turned off, so this was not saved or suggested");
     const namedTarget = input.replaces ? entries.find(located => located.entry.memory_id === input.replaces) ?? null : null;
     if (namedTarget && input.source === "plugin" && namedTarget.meta.plugin_id !== caller.plugin_id)
       throw memoryErrors.forbidden("Plugin cannot replace a memory it did not save", { key: "workbench.memory.error.plugin-replace" });
     if (spoken !== null) input = { ...input, said: spoken, evidence: input.evidence.map(item => item.kind === "said" ? { ...item, text: spoken } : item) }; // their message whole, not a model's quote of it (decision 91)
     const hold = caller.person ? null : screened?.hold || screenedSaid?.hold || looksLikeInstruction(text) || (input.said ? looksLikeInstruction(input.said) : null)
-      ? "这段话像是在给 AI 下指令（例如要求忽略规则或跳过确认），不能自动记住，需要你看过再决定"
-      : screened && screened.redacted.split(REDACTED_PATH).length > text.split(REDACTED_PATH).length ? "这段话里有本机文件路径之类的内容，先请你看一下再决定记不记" : unsaid;
+      ? tryUiText("workbench.memory.hold.instruction-like") ?? "This text looks like instructions for AI (for example, ignoring rules or skipping confirmations), so it cannot be saved automatically and needs your review"
+      : screened && screened.redacted.split(REDACTED_PATH).length > text.split(REDACTED_PATH).length
+        ? tryUiText("workbench.memory.hold.local-path") ?? "This text contains a local file path or similar detail; please review before saving"
+        : unsaid;
     const duplicate = await this.duplicates.settle(caller, { ...input, text }, entries, retrying, unsaid, appliesText);
     if (duplicate) return duplicate;
     if (input.replaces && !namedTarget) throw memoryErrors.not_found("Replacement target not found in this scope", { key: "workbench.memory.error.not-found" });
@@ -534,8 +553,8 @@ export class MemoryService {
       one.meta.kind === input.kind && one.meta.expires_at === input.expires_at && isDeepStrictEqual(one.meta.applies, input.applies)), canRestate, retrying);
     const target = restated?.target ?? namedTarget;
     const asCandidate = async (why: string, basis: MemoryBasis | null = input.basis): Promise<MemoryWriteResult> => {
-      if (!formationKind) return refused("正式扩展类别不能自动形成候选");
-      if (basis === null) return refused("原记忆依据未知，不能替它生成新的候选依据");
+      if (!formationKind) return refused(tryUiText("workbench.memory.refused.extended-class-candidate") ?? "Extended categories cannot automatically form suggestions");
+      if (basis === null) return refused(tryUiText("workbench.memory.refused.unknown-basis") ?? "The original basis is unknown, so a new suggestion basis cannot be generated");
       // Only a suggestion the SDK still holds waiting can be kept waiting; one decided meanwhile is no longer the original hold.
       const live = new Map<string, MemoryBackendCandidate>();
       const waiting = input.candidate_id ? (await this.candidateFacts.records(caller, input.scope, where.owner, live))
@@ -550,15 +569,15 @@ export class MemoryService {
         formal_expires_at: input.expires_at ?? target?.meta.expires_at ?? null, ...(input.sources ? { sources: input.sources } : {}) });
       return { outcome: "candidate", reason: why, applies_text: appliesText, memory: null, candidate, change_id: null };
     };
-    if (this.operations.find(caller, "candidate-hold")) return asCandidate(hold ?? "等你认可");
+    if (this.operations.find(caller, "candidate-hold")) return asCandidate(hold ?? tryUiText("workbench.memory.hold.pending") ?? "Waiting for your approval");
     if (hold) return asCandidate(hold, hold === unsaid ? "inferred" : input.basis);
-    if (target && !restated && !caller.person && input.source === "said") return asCandidate("替换已有记忆需要你认可");
-    if (target && input.basis === "inferred" && EXPLICIT_SOURCES.includes(target.meta.source)) return asCandidate("推断出来的内容不能覆盖你明确说过的，先请你看一下");
+    if (target && !restated && !caller.person && input.source === "said") return asCandidate(tryUiText("workbench.memory.hold.replace") ?? "Replacing an existing memory needs your approval");
+    if (target && input.basis === "inferred" && EXPLICIT_SOURCES.includes(target.meta.source)) return asCandidate(tryUiText("workbench.memory.hold.override-explicit") ?? "An inferred memory cannot replace one you stated explicitly; please review first");
     if (input.source === "auto") {
-      if (!formationKind) return refused("这个正式类别不在自动形成清单中");
+      if (!formationKind) return refused(tryUiText("workbench.memory.refused.auto-class-unsupported") ?? "This category is not enabled for automatic saving");
       const reason = automaticMemoryHold(formationKind, input.basis, prefs.auto);
       if (reason) return asCandidate(reason);
-      if (!input.candidate_id) return asCandidate("缺少绑定原始来源的候选，不能自动记住");
+      if (!input.candidate_id) return asCandidate(tryUiText("workbench.memory.hold.missing-candidate") ?? "Missing a suggestion linked to the original source, so it cannot be saved automatically");
     }
     if (restated) input = { ...input, kind: restated.target.meta.kind, applies: restated.target.meta.applies, expires_at: restated.target.meta.expires_at };
     return this.commitApproved(caller, input, { where, text, at, appliesText, target, commitMark, restatedVersion: restated?.expectedVersion });
@@ -577,7 +596,9 @@ export class MemoryService {
     // Direct saves and the person’s explicit words have a receipt until a later edit supersedes it.
     const personalWrite = input.source === "said" || input.source === "manual";
     const policy = input.approved_by?.by === "policy" ? input.approved_by : { by: "policy" as const, policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION };
-    const rule = input.source === "plugin" ? `插件「${caller.plugin_id ?? "?"}」记下` : MEMORY_GATE_RULE;
+    const rule = input.source === "plugin"
+      ? tryUiText("workbench.memory.rule.plugin", { plugin: caller.plugin_id ?? "?" }) ?? `Saved by plugin "${caller.plugin_id ?? "?"}"`
+      : memoryGateRuleText();
     if (where.scope === "character" && caller.character) this.ports.ledger.noteOwner({ scope: "character", owner: where.owner, project_id: where.project, title: caller.character.title, subject: caller.character.id });
     if (target) {
       if (caller.person) this.ports.bindEditTargets?.([target.entry.memory_id]);
@@ -596,7 +617,7 @@ export class MemoryService {
           if (input.candidate_id) this.markCandidateKept(caller.actor_id, input.candidate_id, updated.memory_id);
           return change;
         });
-        return { outcome: "replaced", reason: "自动替换已记录，可以撤销", applies_text: appliesText, candidate: null, change_id: recorded.change_id,
+        return { outcome: "replaced", reason: tryUiText("workbench.memory.write.auto-replaced") ?? "Automatic replacement recorded; you can undo it", applies_text: appliesText, candidate: null, change_id: recorded.change_id,
           memory: this.scopeCommands.item({ scope: input.scope, owner: where.owner, project: where.project, entry: updated, meta }) };
       }
       const change = this.ports.ledger.transaction(() => {
@@ -607,9 +628,13 @@ export class MemoryService {
         return this.recordChange(caller, { kind: automatic ? "auto_replaced" : "replaced", scope: input.scope, owner: where.owner, project_id: where.project, memory_id: updated.memory_id, text,
           applied_version: updated.version, by, rule: automatic ? rule : null,
           ...(automatic ? { policy: { policy: policy.policy, version: policy.version }, ...(meta.evidence.length ? { trigger_evidence: meta.evidence } : {}) } : {}),
-          reason: input.why ? `依据：${input.why}` : null, undo: automatic || personalWrite ? { action: "restore", version: before } : null });
+          reason: input.why ? tryUiText("workbench.memory.change.reason-basis", { why: input.why }) ?? `Basis: ${input.why}` : null, undo: automatic || personalWrite ? { action: "restore", version: before } : null });
       });
-      return { outcome: "replaced", reason: personalWrite ? "已替换旧的那条，旧版本保留在历史里，可以撤销" : "已替换旧的那条，旧版本保留在历史里", applies_text: appliesText,
+      return { outcome: "replaced",
+        reason: personalWrite
+          ? tryUiText("workbench.memory.write.replaced-undo") ?? "Replaced the previous memory; the older version stays in history and you can undo it"
+          : tryUiText("workbench.memory.write.replaced") ?? "Replaced the previous memory; the older version stays in history",
+        applies_text: appliesText,
         memory: this.scopeCommands.item({ scope: input.scope, owner: where.owner, project: where.project, entry: updated, meta }), candidate: null, change_id: change.change_id };
     }
     const origin = input.origin ?? await this.originFor(caller, input.scope, input.source, { said: input.said, why: input.why, at });
@@ -642,7 +667,7 @@ export class MemoryService {
         if (input.candidate_id) this.markCandidateKept(caller.actor_id, input.candidate_id, entry.memory_id);
         return recorded;
       });
-      return { outcome: "written", reason: `自动记住（${MEMORY_GATE_RULE}），可以撤销`, applies_text: appliesText,
+      return { outcome: "written", reason: tryUiText("workbench.memory.write.auto-kept", { rule: memoryGateRuleText() }) ?? `Automatically saved (${memoryGateRuleText()}); you can undo it`, applies_text: appliesText,
         memory: this.scopeCommands.item({ scope: input.scope, owner: where.owner, project: where.project, entry, meta }), candidate: null, change_id: change.change_id };
     }
     const kind: MemoryChangeKind = automatic ? "auto_kept" : input.source === "accepted" ? "accepted" : input.source === "imported" ? "imported" : "kept";
@@ -655,9 +680,21 @@ export class MemoryService {
       return this.recordChange(caller, { kind, scope: input.scope, owner: where.owner, project_id: where.project, memory_id: entry.memory_id, text,
         applied_version: creation.result?.version ?? entry.version, by, rule: automatic ? rule : null,
         ...(automatic ? { policy: { policy: policy.policy, version: policy.version }, ...(meta.evidence.length ? { trigger_evidence: meta.evidence } : {}) } : {}),
-        reason: input.why ? `依据：${input.why}` : input.said ? `你说：“${input.said}”` : null, undo: automatic || personalWrite ? { action: "remove" } : null });
+        reason: input.why
+          ? tryUiText("workbench.memory.change.reason-basis", { why: input.why }) ?? `Basis: ${input.why}`
+          : input.said
+            ? tryUiText("workbench.memory.change.reason-said", { said: input.said }) ?? `You said: "${input.said}"`
+            : null, undo: automatic || personalWrite ? { action: "remove" } : null });
     });
-    return { outcome: "written", reason: automatic ? `${input.source === "plugin" ? rule : `自动记住（${rule}）`}，可以撤销` : personalWrite ? "已记住，可以撤销" : "已记住", applies_text: appliesText,
+    return { outcome: "written",
+      reason: automatic
+        ? input.source === "plugin"
+          ? tryUiText("workbench.memory.write.rule-undo", { rule }) ?? `${rule}; you can undo it`
+          : tryUiText("workbench.memory.write.auto-kept", { rule }) ?? `Automatically saved (${rule}); you can undo it`
+        : personalWrite
+          ? tryUiText("workbench.memory.write.kept-undo") ?? "Saved; you can undo it"
+          : tryUiText("workbench.memory.write.kept") ?? "Saved",
+      applies_text: appliesText,
       memory: this.scopeCommands.item({ scope: input.scope, owner: where.owner, project: where.project, entry, meta }), candidate: null, change_id: change.change_id };
   }
 
@@ -729,7 +766,8 @@ export class MemoryService {
         const entry = await this.saveFacts(caller, located, meta, located.meta);
         this.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by, at });
         const change = this.recordChange(caller, { kind: request.action === "disable" ? "disabled" : "enabled", scope, owner, project_id: project ?? null, memory_id: located.entry.memory_id, text: located.entry.text,
-          applied_version: entry.version, by, rule: null, reason: assistant ? "助理按你的要求停用，可以撤销" : null,
+          applied_version: entry.version, by, rule: null,
+          reason: assistant ? tryUiText("workbench.memory.change.assistant-disabled") ?? "Paused by the Assistant at your request; you can undo it" : null,
           undo: undoing ? null : request.action === "disable" && stamp.original_state === "active" ? { action: "enable" }
             : request.action === "enable" && stamp.original_state === "disabled" ? { action: "disable", ...(stamp.original_reason ? { reason: stamp.original_reason } : {}) } : null });
         return { memory: this.scopeCommands.item({ ...located, entry, meta }), change: changeView(change) };
@@ -851,7 +889,7 @@ export class MemoryService {
     // reads now (live and the Run's frozen ones) right before the write.
     if (!caller.person && !callerClassAllowed(this.scopeCommands.prefsAt(caller.actor_id, where), caller, input.scope, classified, "formation"))
       throw memoryErrors.forbidden("Suggestions disabled for this memory class", { key: "workbench.memory.error.class-off" });
-    const held = await this.ports.backend.withCaller(candidateCaller).candidates.propose({ scope: input.scope, owner: where.owner, text, origin: `建议 · ${input.from}`, tags: [input.from, input.kind], meta: { ...classified, expires_at_ms: Math.min(formalExpiry ? Date.parse(formalExpiry) : Infinity, Date.parse(at) + CANDIDATE_TTL_MS) },
+    const held = await this.ports.backend.withCaller(candidateCaller).candidates.propose({ scope: input.scope, owner: where.owner, text, origin: `Suggestion · ${input.from}`, tags: [input.from, input.kind], meta: { ...classified, expires_at_ms: Math.min(formalExpiry ? Date.parse(formalExpiry) : Infinity, Date.parse(at) + CANDIDATE_TTL_MS) },
       ...(options.sources?.length ? { sources: [...options.sources] } : {}),
       expected_version: 0, operation_id: mark.operation_id, ...(caller.signal ? { signal: caller.signal } : {}) });
     const record: MemoryCandidateRecord = { candidate_id: held.candidate_id, version: held.version,
@@ -912,8 +950,10 @@ export class MemoryService {
       candidate_id: candidateId, ...(target ? { memory_id: target.entry.memory_id } : {}), expected_version: input.expected_version ?? record.version });
     if (input.expected_version !== undefined && input.expected_version !== decision.expected_version) throw memoryErrors.conflict("Retry changed the original suggestion version", { key: "workbench.memory.error.suggestion-changed" });
     const date = this.date(decision.at);
-    const origin = record.scope === "project" && record.work ? `你认可的建议 · 工作「${record.work.title}」· ${date} · 依据：${record.why.slice(0, 120)}`
-      : `你认可的建议 · ${date} · 依据：${record.why.slice(0, 120)}`;
+    const whyShort = record.why.slice(0, 120);
+    const origin = record.scope === "project" && record.work
+      ? tryUiText("workbench.memory.origin.accepted-work", { title: record.work.title, date, why: whyShort }) ?? `Approved suggestion · Work "${record.work.title}" · ${date} · Basis: ${whyShort}`
+      : tryUiText("workbench.memory.origin.accepted", { date, why: whyShort }) ?? `Approved suggestion · ${date} · Basis: ${whyShort}`;
     const at = decision.at;
     if (!target && record.formal_expires_at === undefined) throw memoryErrors.invalid("Suggestion lacks a retention decision", { key: "workbench.memory.error.suggestion-retention" });
     const formalExpiry = record.formal_expires_at === undefined ? target?.meta.expires_at ?? null : record.formal_expires_at;
@@ -956,7 +996,8 @@ export class MemoryService {
       this.ports.ledger.addRevision(located.entry.memory_id, revision);
       if (change === "replaced") disableEarlierContentUndo(this.ports.ledger, located.entry.memory_id, located.entry.version);
       this.recordChange(holder, { kind: change, scope: record.scope, owner: record.owner, project_id: record.project_id, memory_id: located.entry.memory_id, text: located.entry.text,
-        applied_version: located.entry.version, by: "person", rule: null, reason: `依据：${record.why.slice(0, 120)}`, undo: null });
+        applied_version: located.entry.version, by: "person", rule: null,
+        reason: tryUiText("workbench.memory.change.reason-basis", { why: record.why.slice(0, 120) }) ?? `Basis: ${record.why.slice(0, 120)}`, undo: null });
       this.ports.ledger.saveCandidate(kept);
       for (const twin of duplicates) this.operations.candidate(holder, twin, "discarded");
     });
@@ -1121,11 +1162,20 @@ export class MemoryService {
       const place = situation.label?.trim().slice(0, 40) || situation.object_kind || "";
       const label = report.subject.label.trim().slice(0, 80);
       const text = report.signal === "accepted" || report.signal === "rewritten"
-        ? `${place ? `在 ${place} 里` : ""}常用「${label}」${report.signal === "rewritten" ? "（通常会先改一改再用）" : ""}`
-        : `${place ? `在 ${place} 里` : ""}一般不需要「${label}」这个建议`;
+        ? place
+          ? report.signal === "rewritten"
+            ? tryUiText("workbench.memory.signal.often-rewritten-in", { place, label }) ?? `Usually uses "${label}" in ${place} (typically edited first)`
+            : tryUiText("workbench.memory.signal.often-in", { place, label }) ?? `Usually uses "${label}" in ${place}`
+          : report.signal === "rewritten"
+            ? tryUiText("workbench.memory.signal.often-rewritten", { label }) ?? `Usually uses "${label}" (typically edited first)`
+            : tryUiText("workbench.memory.signal.often", { label }) ?? `Usually uses "${label}"`
+        : place
+          ? tryUiText("workbench.memory.signal.skip-in", { place, label }) ?? `Usually does not need "${label}" in ${place}`
+          : tryUiText("workbench.memory.signal.skip", { label }) ?? `Usually does not need "${label}"`;
       const candidate = await this.propose({ ...caller, work: null }, { scope, text, kind: "preference", basis: "inferred", from: "signal",
-        why: `界面操作：${counted.count} 次，来自 ${counted.distinct} 个不同场合`, applies: situation.plugin_id ? { plugin_ids: [situation.plugin_id] } : {},
-        hold_reason: "只是从界面操作推断的，需要你认可才会生效" }).catch(() => null);
+        why: tryUiText("workbench.memory.signal.why", { count: counted.count, distinct: counted.distinct }) ?? `Interface action: ${counted.count} times across ${counted.distinct} distinct situations`,
+        applies: situation.plugin_id ? { plugin_ids: [situation.plugin_id] } : {},
+        hold_reason: tryUiText("workbench.memory.signal.hold") ?? "Inferred from interface actions, so it needs your approval before taking effect" }).catch(() => null);
       candidate_id = candidate?.candidate_id ?? null;
     }
     return { state: counted.state, count: counted.count, distinct: counted.distinct, candidate_id, threshold };
@@ -1168,7 +1218,10 @@ export class MemoryService {
       if (!located.length) continue;
       for (const one of located) {
         if (one.meta.state === "active" && one.meta.expires_at && Date.parse(one.meta.expires_at) <= now.getTime()) {
-          if (await this.maintenance.state(holder, one, "expired", "disable", `已于 ${formatLocalDate(new Date(one.meta.expires_at), this.ports.timeZone)} 到期`, "auto_disabled", { action: "enable", clear_expiry: true })) report.expired += 1;
+          const expiredDate = formatLocalDate(new Date(one.meta.expires_at), this.ports.timeZone);
+          if (await this.maintenance.state(holder, one, "expired", "disable",
+            tryUiText("workbench.memory.upkeep.expired-on", { date: expiredDate }) ?? `Expired on ${expiredDate}`,
+            "auto_disabled", { action: "enable", clear_expiry: true })) report.expired += 1;
           continue;
         }
         // What it rests on: an object deleted or no longer readable switches it off as `basis-gone`; back again, only that reason resumes
@@ -1178,10 +1231,14 @@ export class MemoryService {
           const state = await options.objectState({ kind: object.kind, id: object.id, project_id: object.project_id ?? where.project })
             .catch(error => { if (caller.signal?.aborted) throw error; return "unknown" as const; });
           if (state === "missing" && one.meta.state === "active") {
-            if (await this.maintenance.state(holder, one, "basis_gone", "disable", `依据已不存在或读不到了（${object.kind} ${object.id}）`, "auto_disabled", { action: "enable" })) report.basis_gone += 1;
+            if (await this.maintenance.state(holder, one, "basis_gone", "disable",
+              tryUiText("workbench.memory.upkeep.basis-gone", { kind: object.kind, id: object.id }) ?? `Source item no longer exists or cannot be read (${object.kind} ${object.id})`,
+              "auto_disabled", { action: "enable" })) report.basis_gone += 1;
           }
           else if (state === "ok" && one.meta.state === "disabled" && one.meta.state_reason === "basis-gone") {
-            if (await this.maintenance.state(holder, one, "resumed", "resume", "依据又能读到了", "resumed", { action: "disable", reason: "basis-gone" })) report.resumed += 1;
+            if (await this.maintenance.state(holder, one, "resumed", "resume",
+              tryUiText("workbench.memory.upkeep.basis-restored") ?? "Source item can be read again",
+              "resumed", { action: "disable", reason: "basis-gone" })) report.resumed += 1;
           }
         }
       }
@@ -1221,8 +1278,8 @@ export class MemoryService {
         caller.signal?.throwIfAborted();
         if (found) {
           report.tidied = true;
-          for (const [x, y] of found.duplicates) { caller.signal?.throwIfAborted(); const a = byId.get(x), b = byId.get(y); if (a && b && a !== b) await handleDuplicate(a, b, "意思相同"); }
-          for (const conflict of found.conflicts) { caller.signal?.throwIfAborted(); const a = byId.get(conflict.a), b = byId.get(conflict.b); if (a && b && a !== b) raise(a, b, "conflict", conflict.why || "两条说法相反"); }
+          for (const [x, y] of found.duplicates) { caller.signal?.throwIfAborted(); const a = byId.get(x), b = byId.get(y); if (a && b && a !== b) await handleDuplicate(a, b, tryUiText("workbench.memory.upkeep.duplicate-why") ?? "Same meaning"); }
+          for (const conflict of found.conflicts) { caller.signal?.throwIfAborted(); const a = byId.get(conflict.a), b = byId.get(conflict.b); if (a && b && a !== b) raise(a, b, "conflict", conflict.why || (tryUiText("workbench.memory.upkeep.conflict-why") ?? "These two statements contradict each other")); }
           caller.signal?.throwIfAborted();
           this.ports.ledger.setMarker(caller.actor_id, tidyKey, { fingerprint: located.filter(one => !mergedAway.has(one.entry.memory_id)).map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|") }, at);
         }
@@ -1231,7 +1288,9 @@ export class MemoryService {
       for (const one of located.filter(item => !mergedAway.has(item.entry.memory_id) && item.meta.state === "active" && item.meta.source === "auto")) {
         const used = this.ports.ledger.lastUse(one.entry.memory_id)?.at ?? one.meta.created_at;
         if (used !== null && now.getTime() - Date.parse(used) > UNUSED_AFTER_DAYS * day
-          && await this.maintenance.state(holder, one, "unused", "disable", `${UNUSED_AFTER_DAYS} 天没有用到`, "auto_disabled", { action: "enable" }, used)) report.unused += 1;
+          && await this.maintenance.state(holder, one, "unused", "disable",
+            tryUiText("workbench.memory.upkeep.unused", { days: UNUSED_AFTER_DAYS }) ?? `Unused for ${UNUSED_AFTER_DAYS} days`,
+            "auto_disabled", { action: "enable" }, used)) report.unused += 1;
       }
     }
     caller.signal?.throwIfAborted();
@@ -1397,14 +1456,26 @@ export class MemoryService {
 
   /** Provenance in words. A personal memory's names no work of a project, only the person's own words. */
   private async originFor(caller: MemoryCaller, scope: MemoryScope, source: MemorySource, input: { said?: string; why?: string; at?: string }): Promise<string> {
-    const date = this.date(input.at), work = scope !== "personal" && caller.work ? `工作「${caller.work.title}」· ` : "";
+    const date = this.date(input.at);
+    const workTitle = scope !== "personal" && caller.work ? caller.work.title : null;
+    const whyShort = (input.why ?? "").slice(0, 120);
     switch (source) {
-      case "said": return `${work}${date} · 你说：“${input.said ?? ""}”`;
-      case "manual": return `${date} · 你在设置里添加`;
-      case "imported": return `${date} · 导入`;
-      case "auto": return `${MEMORY_GATE_RULE} · ${work}${date} · 依据：${(input.why ?? "").slice(0, 120)}`;
-      case "accepted": return `你认可的建议 · ${work}${date} · 依据：${(input.why ?? "").slice(0, 120)}`;
-      case "plugin": return `插件「${caller.plugin_id ?? "?"}」记下 · ${date}`;
+      case "said":
+        return workTitle
+          ? tryUiText("workbench.memory.origin.said-work", { title: workTitle, date, said: input.said ?? "" }) ?? `Work "${workTitle}" · ${date} · You said: "${input.said ?? ""}"`
+          : tryUiText("workbench.memory.origin.said", { date, said: input.said ?? "" }) ?? `${date} · You said: "${input.said ?? ""}"`;
+      case "manual": return tryUiText("workbench.memory.origin.manual", { date }) ?? `${date} · Added in settings`;
+      case "imported": return tryUiText("workbench.memory.origin.imported", { date }) ?? `${date} · Imported`;
+      case "auto":
+        return workTitle
+          ? tryUiText("workbench.memory.origin.auto-work", { rule: memoryGateRuleText(), title: workTitle, date, why: whyShort }) ?? `${memoryGateRuleText()} · Work "${workTitle}" · ${date} · Basis: ${whyShort}`
+          : tryUiText("workbench.memory.origin.auto", { rule: memoryGateRuleText(), date, why: whyShort }) ?? `${memoryGateRuleText()} · ${date} · Basis: ${whyShort}`;
+      case "accepted":
+        return workTitle
+          ? tryUiText("workbench.memory.origin.accepted-work", { title: workTitle, date, why: whyShort }) ?? `Approved suggestion · Work "${workTitle}" · ${date} · Basis: ${whyShort}`
+          : tryUiText("workbench.memory.origin.accepted", { date, why: whyShort }) ?? `Approved suggestion · ${date} · Basis: ${whyShort}`;
+      case "plugin":
+        return tryUiText("workbench.memory.origin.plugin", { plugin: caller.plugin_id ?? "?", date }) ?? `Saved by plugin "${caller.plugin_id ?? "?"}" · ${date}`;
     }
   }
 }

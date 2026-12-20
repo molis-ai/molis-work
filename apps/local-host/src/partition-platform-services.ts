@@ -1,4 +1,4 @@
-import { SQLITE_BUSY_TIMEOUT_MS } from "@molis-ai/molis-work-storage";
+import { realPathThroughExisting, SQLITE_BUSY_TIMEOUT_MS } from "@molis-ai/molis-work-storage";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
@@ -63,21 +63,7 @@ export function assertOwnPartitionFile(home: string, partitionId: string, candid
       throw error;
     }
   }
-  const rest: string[] = [];
-  let at = normalized;
-  let resolved = normalized;
-  for (;;) {
-    try {
-      resolved = path.join(realpathSync(at), ...rest.reverse());
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      const parent = path.dirname(at);
-      if (parent === at) break;
-      rest.push(path.basename(at));
-      at = parent;
-    }
-  }
+  const resolved = realPathThroughExisting(normalized);
   if (resolved !== root && !resolved.startsWith(root + path.sep)) {
     throw new ActionError("actions.forbidden", "Plugin storage access outside its partition", { text_key: "common.error.forbidden" });
   }

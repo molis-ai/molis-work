@@ -2,7 +2,7 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { readWorkbenchText } from "./ui-error-words.js";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { BUILTIN_LANGUAGE_SERVERS, languageServerSettings } from "@molis-ai/molis-work-service-agent-host";
+import { BUILTIN_LANGUAGE_SERVERS, languageServerSettings } from "@molis-ai/molis-work-service-code-intelligence";
 
 /**
  * The language servers the person configured for code intelligence, from `<Home>/language-servers.json`.
@@ -13,7 +13,7 @@ import { BUILTIN_LANGUAGE_SERVERS, languageServerSettings } from "@molis-ai/moli
  * visible at start, not leave a file type without intelligence forever.
  */
 export function codeIntelligenceConfig(homeDirectory: string | undefined): {
-  readonly servers: readonly import("@molis-ai/molis-work-service-agent-host").LanguageServerSpec[];
+  readonly servers: readonly import("@molis-ai/molis-work-service-code-intelligence").LanguageServerSpec[];
   readonly downloadsAllowed: boolean;
   readonly registry?: string;
   readonly toolsRoot: string;

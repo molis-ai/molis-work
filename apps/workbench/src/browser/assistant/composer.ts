@@ -225,7 +225,11 @@ export function createComposer({
       try {
         return await globalThis.molisWorkDiscussion!.send(sent.text);
       } catch (error) {
-        return { state: "failed", message: (error as Error)?.message || readText("workbench.discussion.request-failed") };
+        const coded = error as { text_key?: string; text_args?: Record<string, string | number> } | null;
+        return {
+          state: "failed",
+          message: coded?.text_key ? readText(coded.text_key, coded.text_args) : readText("workbench.discussion.request-failed"),
+        };
       } finally {
         editorState.sending -= 1;
         setTimeout(syncComposer, 0);

@@ -1,8 +1,9 @@
 import type { Runtime, ToolRunner } from "@prologue/sdk";
 import type { RoundTool } from "./prologue-action-tools.js";
 import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { createCodeIntelligence } from "../code-intelligence/index.js";
-import { FIND_SYMBOL_HOST_TOOL, SYMBOL_TOOL_PREFIX, unavailableSymbolIndex, withSymbolTool } from "../code-intelligence/symbol-tools.js";
+import { createCodeIntelligence } from "@molis-ai/molis-work-service-code-intelligence";
+import { isProtectedWorkspacePath } from "./prologue-protected-paths.js";
+import { FIND_SYMBOL_HOST_TOOL, SYMBOL_TOOL_PREFIX, symbolReplies, unavailableSymbolIndex, withSymbolTool } from "./prologue-symbol-tools.js";
 import type { PrologueNodeAdapterOptions, RoundState } from "./prologue-node-kit.js";
 import type { PrologueStartInput } from "./prologue.js";
 import { registerWriteChecks } from "./prologue-write-checks.js";
@@ -79,7 +80,8 @@ export const codeIntelligenceRoundExtension: RoundExtension = {
     const codeIntelligence = codeServers !== undefined
       ? createCodeIntelligence({
         servers: codeServers.servers,
-        selectPrompt: input.selectPrompt,
+        say: symbolReplies(input.selectPrompt),
+        protectedPath: isProtectedWorkspacePath,
         rootPath: input.root_path!,
         findProgram: codeServers.findProgram,
         // Q5: a server that is not installed is fetched into this Home's isolated tools root, only if the person allowed it.

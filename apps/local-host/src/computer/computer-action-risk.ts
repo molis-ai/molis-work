@@ -7,6 +7,7 @@ import { materialPrompt, promptRequest } from "../agent-definitions/instructions
 import { COMPUTER_ACTION_RISK } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, type HostTextGeneration, type HostTextGenerationResult, type HostTextRequestOptions } from "../host-complete-text.js";
 import { hostTextOrigin, observeHostTextUsage } from "../host-text-observation.js";
+import { readWorkbenchText } from "../ui-error-words.js";
 import { isRefused } from "./computer-errors.js";
 
 /**
@@ -44,8 +45,8 @@ const RISK_VERDICT_SCHEMA = {
   required: ["verdict", "reason"],
 } satisfies NonNullable<PrologueStructuredRequest["schema"]>;
 
-const FAIL_CLOSED_UNAVAILABLE = "未配置可用风险评估模型，按不可撤回处理并请用户确认";
-const FAIL_CLOSED_MALFORMED = "无法确认这一步是否存在风险，按不可撤回处理并请用户确认";
+const failClosedUnavailable = () => readWorkbenchText("workbench.computer.risk.model-unavailable");
+const failClosedMalformed = () => readWorkbenchText("workbench.computer.risk.uncertain");
 
 /**
  * Deterministic structural pre-classification before invoking AI (zero wordlists):
@@ -64,7 +65,7 @@ export function preAssessDesktopAction(action: HostSurfaceAction): DesktopAction
       return { irreversible: false, why: "" };
     case "upload":
     case "download":
-      return { irreversible: true, why: "交出或取出文件算对外发送" };
+      return { irreversible: true, why: readWorkbenchText("workbench.computer.risk.file-transfer") };
     case "pointer":
     case "menu":
     case "key":
@@ -77,14 +78,14 @@ export function preAssessDesktopAction(action: HostSurfaceAction): DesktopAction
 /** Only a checked verdict can clear C-08. */
 function desktopActionRisk(result: HostTextGenerationResult): DesktopActionRiskResult {
   if (result.kept || result.structured === undefined) {
-    return { irreversible: true, why: FAIL_CLOSED_MALFORMED, ...(result.value ? { raw_reply: result.value } : {}) };
+    return { irreversible: true, why: failClosedMalformed(), ...(result.value ? { raw_reply: result.value } : {}) };
   }
   const { verdict, reason } = result.structured as { verdict: string; reason: string };
   const why = reason.trim();
-  if (!why) return { irreversible: true, why: FAIL_CLOSED_MALFORMED };
+  if (!why) return { irreversible: true, why: failClosedMalformed() };
   if (verdict === "reversible") return { irreversible: false, why: "" };
   if (verdict === "irreversible" || verdict === "uncertain") return { irreversible: true, why };
-  return { irreversible: true, why: FAIL_CLOSED_MALFORMED };
+  return { irreversible: true, why: failClosedMalformed() };
 }
 
 function summarizeActionForModel(input: DesktopActionRiskInput): Record<string, unknown> {
@@ -165,7 +166,7 @@ export function createDesktopActionRiskAssessor(
 
     try {
       const generate = generation();
-      if (!generate) return { irreversible: true, why: FAIL_CLOSED_UNAVAILABLE };
+      if (!generate) return { irreversible: true, why: failClosedUnavailable() };
       const prompt = materialPrompt(homeDirectory, COMPUTER_ACTION_RISK, data);
       const onReceipt = observeHostTextUsage(homeDirectory, hostTextOrigin(), COMPUTER_ACTION_RISK.prompt_id);
       const request: HostTextRequestOptions = {
@@ -186,7 +187,7 @@ export function createDesktopActionRiskAssessor(
       if (signal.aborted || (authorityError && error === authorityError.cause) || isDesktopRiskWithdrawalError(error)) {
         throw error;
       }
-      return { irreversible: true, why: FAIL_CLOSED_MALFORMED };
+      return { irreversible: true, why: failClosedMalformed() };
     }
   };
 }

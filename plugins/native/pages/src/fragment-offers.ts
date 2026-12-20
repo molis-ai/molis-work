@@ -65,7 +65,7 @@ const choices: readonly FragmentOfferChoice[] = [
     hint_text: { key: "pages.offer.formal.hint" }, action: ai, granularities: [...passages] },
   { offer_id: "casual", title: "改得更口语", intent: "rewrite", apply: "replace", hint: "Rewrite in natural, conversational language.",
     hint_text: { key: "pages.offer.casual.hint" }, action: ai, granularities: [...passages] },
-  { offer_id: "translate", title: "翻译", intent: "rewrite", apply: "replace", hint: "Translate between Chinese and English.",
+  { offer_id: "translate", title: "翻译", intent: "rewrite", apply: "replace", hint: "Translate into another language.",
     hint_text: { key: "pages.offer.translate.hint" }, action: ai, granularities: [...text, "blocks"] },
   { offer_id: "compare", title: "比较异同", intent: "combine", apply: "result", hint: "Compare two or more passages or sources for agreements, differences and conflicts.",
     hint_text: { key: "pages.offer.compare.hint" }, action: ai, granularities: ["blocks", "objects"] },
@@ -102,7 +102,7 @@ export function preparePagesFragmentOffers(input: FragmentOffersInput, kind: str
   const roles = fragment.targets.map(target => target.role);
   const joined = fragment.granularity === "object" ? readDocumentText?.(fragment.object.id) ?? fragment.targets[0]?.text ?? ""
     : fragment.targets.length > 1
-      ? fragment.targets.map((target, index) => `【第 ${index + 1} 段】\n${target.text}`).join("\n\n")
+      ? fragment.targets.map((target, index) => `[Part ${index + 1}]\n${target.text}`).join("\n\n")
       : fragment.targets[0]?.text ?? "";
   if (!joined.trim()) return [];
   return PAGES_FRAGMENT_CHOICES.filter(choice => (!choice.granularities || choice.granularities.includes(fragment.granularity))

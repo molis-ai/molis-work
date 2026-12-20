@@ -1,3 +1,4 @@
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentMemoryMeta, AgentMemorySourceRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryApproval, MemoryBasis, MemoryEvidence, MemoryLedgerPort, MemoryMetaRecord, MemorySource, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
@@ -142,7 +143,12 @@ export class MemoryDuplicates {
     if (this.ports.isForgotten(one.scope, one.owner, "memory", one.entry.memory_id))
       throw memoryErrors.conflict("Duplicate target was forgotten", { key: "workbench.memory.error.forgotten" });
     const state = memoryDuplicateState(one.meta, this.ports.now());
-    return { outcome: "duplicate", reason: state === "expired" ? "这条记忆已经过期，请在原记忆上续期" : state === "disabled" ? "已经记着这一条（目前停用）" : "已经记着这一条了", applies_text: appliesText,
+    const reason = state === "expired"
+      ? tryUiText("workbench.memory.duplicate.expired") ?? "This memory has expired; renew it on the existing entry"
+      : state === "disabled"
+        ? tryUiText("workbench.memory.duplicate.disabled") ?? "Already saved (currently paused)"
+        : tryUiText("workbench.memory.duplicate.active") ?? "Already saved";
+    return { outcome: "duplicate", reason, applies_text: appliesText,
       memory: this.ports.scopes.item(one), candidate: null, change_id: null };
   }
 }

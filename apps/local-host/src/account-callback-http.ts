@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { accountErrors } from "@molis-ai/molis-work-service-account";
 import type { AccountHostBinding } from "./account-host.js";
+import { readWorkbenchText } from "./ui-error-words.js";
+import { resolveWebLocale } from "./web-locale.js";
 import { requestHost } from "./web-http.js";
 
 /** Navigation callback, after the loopback Host guard. State and the Host-held attempt replace page control proof here only. */
@@ -19,8 +21,14 @@ export async function handleAccountCallbackHttp(request: IncomingMessage, respon
       auth.callback(new URL(url.pathname + url.search, origin), request.headers.origin, control));
     response.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer",
       "content-security-policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'", "x-content-type-options": "nosniff" });
-    const label = "account" in result || "operationReady" in result ? "验证完成" : result.status === "FAILED" ? "验证失败" : "验证已取消";
-    response.end(`Molis Work\n\n${label}\n请回到 Molis Work，可关闭此窗口。\n`);
+    const locale = resolveWebLocale(request.headers["accept-language"]);
+    const statusText = "account" in result || "operationReady" in result
+      ? readWorkbenchText("workbench.account.callback.complete", locale)
+      : result.status === "FAILED"
+        ? readWorkbenchText("workbench.account.callback.failed", locale)
+        : readWorkbenchText("workbench.account.callback.cancelled", locale);
+    const promptText = readWorkbenchText("workbench.account.callback.return-prompt", locale);
+    response.end(`Molis Work\n\n${statusText}\n${promptText}\n`);
   } finally { response.off("close", disconnected); }
   return true;
 }

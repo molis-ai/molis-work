@@ -378,7 +378,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   let run, receipted = false;
   try { run = await start(history).catch(async error => {
     if (history !== "session" || !record.runtime_session_id || (error as { code?: string }).code !== "CONTEXT_BUDGET_EXCEEDED") throw error;
-    history = "digest"; historyReason = "完整的对话历史已放不进模型窗口";
+    history = "digest"; historyReason = { code: "context-budget-exceeded" };
     return start("digest");
   }); } catch (error) { follower.cancel(); throw error; }
   try {

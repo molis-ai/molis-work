@@ -9,7 +9,14 @@ import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AgentReviewQueue, PrologueApprovalBridge, surfacePermission, type ProloguePending, type ProloguePendingPort, type ProloguePendingState } from "@molis-ai/molis-work-service-agent-host";
+import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
+import {
+  PrologueApprovalBridge,
+  surfacePermission,
+  type ProloguePending,
+  type ProloguePendingPort,
+  type ProloguePendingState,
+} from "@molis-ai/molis-work-service-agent-host/testing";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const BOARD = "board-coding";

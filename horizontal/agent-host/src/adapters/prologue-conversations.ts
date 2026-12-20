@@ -3,7 +3,7 @@ import type { AgentConversationCapability, AgentForkOrigin } from "@molis-ai/mol
 import type { AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { goalObjective, goalOf } from "./prologue-goals.js";
-import type { RunDeps } from "./prologue-run.js";
+import type { RunDeps } from "./prologue-run-deps.js";
 import { acknowledgeWrites } from "./prologue-handoff.js";
 import { latestPlan, SESSION_INDEX_SCHEMA } from "./prologue-session-index.js";
 import { withoutQueuedReminders } from "./prologue-execution-reminders.js";

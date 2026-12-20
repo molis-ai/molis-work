@@ -1,11 +1,12 @@
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import type { AgentConversationBoardPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 
 const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
 const boardRef = (id: string) => ({ kind: "task-board", id, revision: 1 }) as ExactRef<"task-board">;
 const codeOf = (error: unknown) => (error as { code?: unknown } | undefined)?.code;
-const PART_BACK = "一个子任务交回了，其余的还在办";
+const partBackNote = () => tryUiText("workbench.agent-host.work.part-back") ?? "One subtask returned while the others are still running";
 
 /**
  * A work waits for its parts (specs/prologue-adoption §6.0n, specs/work-line/contract-design.md §9): its root waits, by the
@@ -41,7 +42,7 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
    */
   const unfinished = (graph: string) => runtime.boards.get(boardRef(graph)).nodes.filter(node => node.id !== root && node.assignee?.kind === "session" && !ENDED.includes(node.state)).map(node => node.id);
   const waitForParts = async (graph: string, step: { session: ExactRef<"session">; generation: number }, reason: string, only?: readonly string[]) => {
-    await cancelOwn(graph, "换成等现在没做完的子任务");
+    await cancelOwn(graph, tryUiText("workbench.agent-host.work.rewait-unfinished") ?? "Switched to waiting for currently unfinished subtasks");
     const on = unfinished(graph).filter(node => !only || only.includes(node)).map(node => ({ kind: "node" as const, board: graph, node }));
     if (!on.length) return;
     await runtime.waits.arm({ session: step.session, reason, by: "app", arrangement: {
@@ -60,7 +61,7 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
     const still = unfinished(graph);
     const wait = open(graph).find(one => one.by === "app" && partsOf(one).includes(node));
     if (!wait || !partsOf(wait).some(one => still.includes(one))) return;
-    await runtime.waits.continueEarly(wait.ref.id, PART_BACK).catch(error => { if (!NOT_NOW.includes(codeOf(error))) throw error; });
+    await runtime.waits.continueEarly(wait.ref.id, partBackNote()).catch(error => { if (!NOT_NOW.includes(codeOf(error))) throw error; });
   });
   /**
    * A round of the work is under way and the last thing its root waited for, by the Host, is over (taken up, given up, or

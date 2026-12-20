@@ -213,7 +213,7 @@ export function createReview(
                 .join("") +
               picked()
                 .filter((x) => x.error)
-                .map((x) => '<p class="cx-source-meta">' + globalThis.t.text(names[x.kind]) + ": " + esc(x.error) + "</p>")
+                .map((x) => '<p class="cx-source-meta">' + esc(globalThis.t.text("workbench.context-onboarding.source-error-item", { name: globalThis.t.text(names[x.kind]), error: x.error! })) + "</p>")
                 .join("") +
               picked().map(issues).join("") +
               "</div>",

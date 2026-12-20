@@ -11,7 +11,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { AgentHost, AgentReviewQueue, BUILTIN_LANGUAGE_SERVERS, connectLanguageServer, createCodeIntelligence, createPrologueNodeAdapter, documentSymbols, languageServersFrom } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { BUILTIN_LANGUAGE_SERVERS, connectLanguageServer, documentSymbols, createCodeIntelligence } from "@molis-ai/molis-work-service-code-intelligence";
+import { languageServersFrom } from "@molis-ai/molis-work-service-code-intelligence/testing";
+import { symbolReplies, isProtectedWorkspacePath } from "@molis-ai/molis-work-service-agent-host/testing";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -57,7 +60,7 @@ test("A4-1 语言服务器：配置写错了就拒，不静默跳过", () => {
 test("A4-1 语言服务器：帧体超过上限就拒绝，不无界等待", { timeout: 15_000 }, async () => {
   const home = workspace();
   try {
-    const intelligence = createCodeIntelligence({ findProgram, servers: languageServersFrom({ servers: [{ extensions: [".ts"], command: process.execPath, args: [overlong] }] }),
+    const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram, servers: languageServersFrom({ servers: [{ extensions: [".ts"], command: process.execPath, args: [overlong] }] }),
       rootPath: home.root, timeoutMs: 3_000 });
     await assert.rejects(intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never), error => {
       assert.ok(error instanceof Error && error.cause instanceof Error);
@@ -72,7 +75,7 @@ test("A4-1 语言服务器：帧体超过上限就拒绝，不无界等待", { t
 test("A4-1 查定义与引用：按文件类型起服务器，会话结束关掉它", { timeout: 30_000 }, async () => {
   const home = workspace();
   try {
-    const intelligence = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: home.root });
+    const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram, servers: servers(home.log), rootPath: home.root });
     const result = textOf(await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never));
     assert.match(result, /Definitions and references · greet · src\/a\.ts/);
     assert.match(result, /definition:/);
@@ -106,7 +109,7 @@ test("A4-1 查定义与引用：按文件类型起服务器，会话结束关掉
 test("A4-1 只读本轮的目录；没有登记的服务器就明确拒绝", { timeout: 30_000 }, async () => {
   const home = workspace();
   try {
-    const intelligence = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: home.root });
+    const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram, servers: servers(home.log), rootPath: home.root });
     // A real file next to the round's root: the check is about where it resolves, not about it not existing.
     const sibling = mkdtempSync(join(dirname(home.root), "molis-symbol-sibling-"));
     try {
@@ -159,7 +162,7 @@ test("A4-1 服务器崩溃重启后重新打开同一份文档", { timeout: 30_0
   const home = workspace();
   process.env.FAKE_LSP_EXIT_AFTER_DEFINITION = "1";
   try {
-    const intelligence = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: home.root });
+    const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram, servers: servers(home.log), rootPath: home.root });
     const first = textOf(await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never));
     assert.match(first, /Definitions and references · greet · src\/a\.ts/);
     for (let i = 0; i < 100 && !readFileSync(home.log, "utf8").includes("exited-after-definition"); i++) await new Promise((resolve) => setTimeout(resolve, 20));
@@ -177,7 +180,7 @@ test("A4-1 打开的文档有上限：超过 64 个关闭最旧的", { timeout: 
   process.env.FAKE_LSP_LOG = home.log;
   try {
     for (let index = 0; index < 66; index += 1) writeFileSync(join(home.root, "src", `f${index}.ts`), "export const greet = 1;\n");
-    const intelligence = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: home.root });
+    const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram, servers: servers(home.log), rootPath: home.root });
     for (let index = 0; index < 66; index += 1) await intelligence.symbolIndex({ args: { path: `src/f${index}.ts`, symbol: "greet" } } as never);
     assert.match(readFileSync(home.log, "utf8"), /textDocument\/didClose/, "the oldest open document must be closed past the cap");
     await intelligence.close();
@@ -190,7 +193,7 @@ test("A4-1 并发冷启动只起一个服务器；初始化途中关闭不留孤
     mkdirSync(join(home.root, "src/sub"), { recursive: true });
     writeFileSync(join(home.root, "src/sub/c.ts"), "export const greet = () => 'ok';\n");
     process.env.FAKE_LSP_DELAY_INIT_MS = "120";
-    const intelligence = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: home.root });
+    const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram, servers: servers(home.log), rootPath: home.root });
     const [first, second] = (await Promise.all([
       intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never),
       intelligence.symbolIndex({ args: { path: "src/sub/c.ts", symbol: "greet" } } as never),
@@ -204,7 +207,7 @@ test("A4-1 并发冷启动只起一个服务器；初始化途中关闭不留孤
     // Closing while initialize is still in flight rejects the call and closes the spawned server.
     const inflightLog = join(home.root, "inflight.log");
     process.env.FAKE_LSP_DELAY_INIT_MS = "250";
-    const closingDuringInit = createCodeIntelligence({ findProgram, servers: servers(inflightLog), rootPath: home.root });
+    const closingDuringInit = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram, servers: servers(inflightLog), rootPath: home.root });
     const pending = closingDuringInit.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never);
     await new Promise((resolve) => setTimeout(resolve, 40));
     await closingDuringInit.close();
@@ -213,7 +216,7 @@ test("A4-1 并发冷启动只起一个服务器；初始化途中关闭不留孤
     // Malformed LSP header poisons the client immediately and allows a subsequent call to spawn a fresh server.
     delete process.env.FAKE_LSP_DELAY_INIT_MS;
     const poisonLog = join(home.root, "poison.log");
-    const recoverable = createCodeIntelligence({ findProgram, servers: servers(poisonLog), rootPath: home.root, timeoutMs: 3_000 });
+    const recoverable = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram, servers: servers(poisonLog), rootPath: home.root, timeoutMs: 3_000 });
     process.env.FAKE_LSP_BAD_HEADER = "1";
     await assert.rejects(recoverable.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never), error => {
       assert.ok(error instanceof Error && error.cause instanceof Error);
@@ -223,7 +226,7 @@ test("A4-1 并发冷启动只起一个服务器；初始化途中关闭不留孤
     });
     delete process.env.FAKE_LSP_BAD_HEADER;
     // Wait briefly so the newly spawned process reads clean env if needed; env is inherited at spawn time, and startLanguageServer spawns fresh!
-    const recovered = createCodeIntelligence({ findProgram, servers: servers(poisonLog), rootPath: home.root });
+    const recovered = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram, servers: servers(poisonLog), rootPath: home.root });
     const ok = textOf(await recovered.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never));
     assert.match(ok, /src\/a\.ts:3:10/);
     await recoverable.close();
@@ -242,7 +245,7 @@ test("A4-1 软链根目录归一相对路径，目录外 URI 只报文件名不�
   const symlinkedRoot = join(aliasParent, "linked-work");
   symlinkSync(home.root, symlinkedRoot);
   try {
-    const intelligence = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: symlinkedRoot });
+    const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram, servers: servers(home.log), rootPath: symlinkedRoot });
     const inside = textOf(await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never));
     assert.match(inside, /src\/a\.ts:3:10/);
     assert.equal(inside.includes(home.root), false);
@@ -250,7 +253,7 @@ test("A4-1 软链根目录归一相对路径，目录外 URI 只报文件名不�
     await intelligence.close();
 
     process.env.FAKE_LSP_OVERRIDE_URI = "file:///Users/secret-host-account/private-repo/outside-target.ts";
-    const outsideCheck = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: home.root });
+    const outsideCheck = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram, servers: servers(home.log), rootPath: home.root });
     const outside = textOf(await outsideCheck.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never));
     assert.match(outside, /outside-target\.ts:3:10 \(outside this round's directory\)/);
     assert.equal(outside.includes("secret-host-account"), false, "outside location must never leak host path segments");
@@ -400,7 +403,7 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
 
 test("a symbol query returns every reference and top-level symbol across pages", async () => {
   const home = workspace(), file = "src/a.ts";
-  const intelligence = createCodeIntelligence({ rootPath: home.root, findProgram,
+  const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), rootPath: home.root, findProgram,
     servers: [{ command: process.execPath, args: [fake, "--many-results"], extensions: [".ts"] }] });
   const query = async (args: Record<string, unknown>) => JSON.parse(textOf(await intelligence.symbolIndex({ args: { path: file, ...args } } as never)));
   try {
@@ -494,7 +497,7 @@ test("M5 语言服务器：无默认 15s 请求墙钟，AbortSignal 仅取消在
   const nextDirect = makeReader(directGate);
 
   const spec = { extensions: [".ts"], command: process.execPath, args: [serverScript, mainGate, home.log], languageId: "typescript" } as const;
-  const intelligence = createCodeIntelligence({ findProgram, rootPath: home.root, servers: [spec] });
+  const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram, rootPath: home.root, servers: [spec] });
   const directChild = spawn(process.execPath, [serverScript, directGate, join(home.root, "direct.log")], { cwd: home.root, stdio: ["pipe", "pipe", "pipe"] });
   const directClient = connectLanguageServer(directChild);
 

@@ -203,7 +203,7 @@ export class CogniaStore {
       { key: "cognia.error.body-too-large", args: { limit: COGNIA_LIMITS.text_bytes / 1_000_000 } });
     const domain_id = this.domain(input.domain_id), id = copyId ?? randomUUID();
     return this.transaction(() => {
-      const source: Source = { id: "manual", name: "手动添加", locator: "manual", kind: "markdown", domain_id: null };
+      const source: Source = { id: "manual", name: "manual", locator: "manual", kind: "markdown", domain_id: null };
       this.db.run("INSERT OR IGNORE INTO cognia_sources VALUES (?,?)", [source.id, JSON.stringify(source)]);
       const path = id + (attachment?.extension ?? ".md"), body = input.body;
       const { bytes, mime } = attachment ? decodeFile({ path, data: attachment.data })

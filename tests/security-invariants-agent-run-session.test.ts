@@ -20,7 +20,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { actionDigest, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { actionDigest, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { revokeMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { grantGoalsMcp } from "./fixtures/goals-mcp-grants.js";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";

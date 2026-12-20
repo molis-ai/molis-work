@@ -61,9 +61,8 @@ const originalHeaders = (file: File): Record<string, string> => ({ "x-molis-work
 const note = (mark: HTMLElement | null | undefined, text: string) => { if (mark) { mark.textContent = text; mark.title = text; } };
 const importWarning = (saved: Imported) => saved.warnings[0] === undefined ? undefined : globalThis.say.text(saved.warnings[0]);
 function offerProblemText(problem: NonNullable<ArtifactDocumentSourceOffer["problem"]>): string {
-  if (problem.text_key === "common.error.forbidden") return uiText.text("common.error.forbidden");
-  if (problem.text_key === "common.error.unavailable") return uiText.text("common.error.unavailable");
-  return problem.reason;
+  if (problem.text_key) return uiText.text(problem.text_key);
+  return uiText.text("common.error.unavailable");
 }
 const FAILED = () => uiText.text("workbench.import.import-failed-check-file-link-document-permissions-connector");
 type ImportBatch = { kind: "files" | "online"; phase: "running" | "stopping" };

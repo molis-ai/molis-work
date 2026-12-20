@@ -146,7 +146,7 @@ export function createRecovery(selection: Selection, page: Page, { ready, docSta
     if (page.mrFilter === "all" || page.mrFilter === "attention") {
       for (const { s, h } of heldRows) {
         const namesList = h.preview_names;
-        const vars = namesList?.length ? namesList.join(", ") : globalThis.t.text("workbench.context-onboarding.mr-secret-content");
+        const vars = namesList?.length ? globalThis.format.list.text(namesList) : globalThis.t.text("workbench.context-onboarding.mr-secret-content");
         items.push(
           fileRow({
             cls: "is-issue",
@@ -241,7 +241,7 @@ export function createRecovery(selection: Selection, page: Page, { ready, docSta
                 skippedIgnored
                   ? globalThis.t.text("workbench.context-onboarding.mr-skipped-ignored", {
                       n: skippedIgnored,
-                      rules: [...ruleNames].join(", ") || "node_modules, .git, dist",
+                      rules: ruleNames.size ? globalThis.format.list.text([...ruleNames]) : globalThis.format.list.text(["node_modules", ".git", "dist"]),
                     })
                   : "",
                 skippedSecret ? globalThis.t.text("workbench.context-onboarding.mr-skipped-secret", { n: skippedSecret }) : "",
@@ -267,14 +267,14 @@ export function createRecovery(selection: Selection, page: Page, { ready, docSta
         kind: "add",
         glyph: "plus",
         title: globalThis.t.text("workbench.context-onboarding.delta-added", { n: d.added_count }),
-        detail: (d.added || []).slice(0, 3).join(", "),
+        detail: (d.added || []).length ? globalThis.format.list.text((d.added || []).slice(0, 3)) : "",
       });
     if (d?.removed_count)
       rows.push({
         kind: "rem",
         glyph: "x",
         title: globalThis.t.text("workbench.context-onboarding.delta-removed", { n: d.removed_count }),
-        detail: (d.removed || []).slice(0, 3).join(", "),
+        detail: (d.removed || []).length ? globalThis.format.list.text((d.removed || []).slice(0, 3)) : "",
       });
     const reused = d ? d.reused : journey.last_read_paths?.length || 0;
     if (reused > 0)

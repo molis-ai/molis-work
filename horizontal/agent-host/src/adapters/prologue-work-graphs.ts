@@ -1,5 +1,6 @@
 import { isTerminalEventType, type TerminalRunState, type ExactRef, type Runtime } from "@prologue/sdk";
 import type { AgentConversationBoardPort, AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
@@ -48,7 +49,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
           await runtime.boards.add({
             ref,
             expectedVersion: board.version,
-            nodes: [{ id: node.id, title: node.title || "工作", dependsOn: [], ...(node.parent ? { parent: node.parent } : {}), onFailure: "block-for-human", assignee: session }],
+            nodes: [{ id: node.id, title: node.title || (tryUiText("workbench.agent-host.work.default-title") ?? "Work"), dependsOn: [], ...(node.parent ? { parent: node.parent } : {}), onFailure: "block-for-human", assignee: session }],
           });
         } catch (error) {
           if (codeOf(error) !== "TASKBOARD_CONFLICT" || tries >= 2) {
@@ -130,7 +131,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
       if (!input.wait_reason) return add();
       // A step this hand-out adds is ended again when the work cannot wait for it; one that was there already stays as it was.
       const remove = runtime.boards.get(ref).nodes.some(node => node.id === input.node_id) ? undefined
-        : () => endStep({ taskboard_id: input.taskboard_id, node_id: input.node_id, note: "没能让这项工作等它，交出撤回" });
+        : () => endStep({ taskboard_id: input.taskboard_id, node_id: input.node_id, note: tryUiText("workbench.agent-host.work.handout-withdrawn") ?? "Could not wait for this task, so the hand-off was withdrawn" });
       await waits.handOut(input.taskboard_id, { node: input.node_id, add, remove }, input.wait_reason);
     },
     async read(graphId) { return runtime.boards.get(boardRef(graphId)).nodes.map(node => view(graphId, node)); },
@@ -171,10 +172,10 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
       if (!step) return at;
       // Ending the conversation (archive) cancelled the root; restoring it and starting a round goes on on the same board.
       if (step.state === "cancelled") await runtime.boards.retry({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: ROOT,
-        human: { kind: "human", id: actor }, note: "你重新开始了这项工作", atMs: now() });
+        human: { kind: "human", id: actor }, note: tryUiText("workbench.agent-host.work.restarted") ?? "You restarted this work", atMs: now() });
       else if (ENDED.includes(step.state)) return at;
       else if (step.state === "blocked") await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: ROOT, by: undefined,
-        human: { kind: "human", id: actor }, override: true, note: "你开始了这项工作的新一轮", atMs: now(), to: "ready" });
+        human: { kind: "human", id: actor }, override: true, note: tryUiText("workbench.agent-host.work.new-turn") ?? "You started a new turn for this work", atMs: now(), to: "ready" });
       else if (step.state === "needs-reconciliation") await runtime.boards.transition({ ref, nodeId: ROOT, to: "ready" });
       return { board: at.board, node: ROOT };
     },
@@ -182,7 +183,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     ended(run: ExactRef<"run">, type: TerminalRunState, assertCurrent?: () => void): void {
       const at = runtime.boards.attemptOf(run);
       if (!at || at.node === ROOT) return;
-      void isWorkGraph(at.board.id).then(work => work ? endAs(at.board.id, at.node, at.generation, type, `这一轮结束：${type}`, assertCurrent) : undefined)
+      void isWorkGraph(at.board.id).then(work => work ? endAs(at.board.id, at.node, at.generation, type, tryUiText("workbench.agent-host.work.turn-ended", { state: type }) ?? `This turn ended: ${type}`, assertCurrent) : undefined)
         .catch(error => { if (!NOT_OURS.includes(codeOf(error))) failed(error, at.board.id, at.node); });
     },
     /**
@@ -197,7 +198,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
           if (node.id === ROOT || ENDED.includes(node.state) || last?.state !== "settled" || !last.run || node.attempts.some(one => one.state === "running" || one.state === "dispatching")) continue;
           try {
             const type = await endOf(last.session, last.run);
-            if (type) await endAs(ref.id, node.id, node.generation, type, `这一轮结束：${type}（宿主重启后补记）`);
+            if (type) await endAs(ref.id, node.id, node.generation, type, tryUiText("workbench.agent-host.work.turn-ended-reconciled", { state: type }) ?? `This turn ended: ${type} (recorded after restart)`);
           } catch (error) { failed(error, ref.id, node.id); }
         }
       }

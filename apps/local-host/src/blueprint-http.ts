@@ -9,7 +9,7 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { LocalWebComposition } from "./web-composition.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
-import { readLocalWebBody, refuseLocalWebRequest, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { readLocalWebBody, refuseLocalWebRequest, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
 import { captureWebSessionAuthority, webManagementAuthenticated } from "./web-sessions.js";
 import { installedProjectPlugins, partitionReachesPlugin } from "./effective-plugin-manifests.js";
 import { isAvailableInstallState } from "./installed-release.js";
@@ -117,7 +117,7 @@ export async function handleBlueprintHttp(request: IncomingMessage, response: Se
           response.end();
         }
       }
-    } else writeLocalJson(response, 405, { error: "Method not allowed" });
+    } else sendMethodNotAllowed(response, ["GET", "POST"]);
   } catch (error) {
     if (!response.destroyed && !response.headersSent) sendLocalWebRefusal(response, error);
   }

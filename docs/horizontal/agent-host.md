@@ -50,7 +50,7 @@ Action lookup rereads the visible catalog on every page; continue with the same 
 
 | Adapter | Wired | Declared unsupported, and why |
 | --- | --- | --- |
-| Prologue (`adapters/prologue-node.ts`, `adapters/prologue-run.ts`) | Sessions; start, observe and control of runs; event stream projection; the Host review bridge, fixed command proposals and SDK durable receipt reads in the Node assembly | Writes without the review bridge; commands without a receipt-read port. Checkpoints, sub-agents and the rest are declared by what is really wired |
+| Prologue (`adapters/prologue-node.ts`, `adapters/prologue-run.ts` with its stages `prologue-round-setup.ts`, `prologue-round-children.ts`, `prologue-round-lifecycle.ts`) | Sessions; start, observe and control of runs; event stream projection; the Host review bridge, fixed command proposals and SDK durable receipt reads in the Node assembly | Writes without the review bridge; commands without a receipt-read port. Checkpoints, sub-agents and the rest are declared by what is really wired |
 
 The capability matrix comes from the real assembly: something unwired is never reported as supported, and something wired does not keep an old "unsupported" note.
 

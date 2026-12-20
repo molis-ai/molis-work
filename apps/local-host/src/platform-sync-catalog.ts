@@ -7,6 +7,7 @@ import { PARTITION_ENABLEMENT_SYNC_KIND } from "@molis-ai/molis-work-contracts/m
 export interface PlatformSyncCollection {
   readonly selection: SyncSelection;
   readonly title: string;
+  readonly title_key: string;
   readonly owner: "artifacts" | "publishing" | "characters" | "project-approvals" | "project-guidance" | "acceptance"
     | 'appearance' | 'surfaces' | 'home-layouts' | 'prompt-overrides' | 'blueprints' | 'judgment-rules' | 'person-settings' | 'attention';
   readonly store: "library" | "publishing" | "process" | "characters" | "approvals" | "guidance" | "acceptance"
@@ -25,29 +26,29 @@ export const publishingSyncSelection = { plugin_uuid: "system.publishing", colle
 /** The person's waiting list ("等你") and its history: the platform's own project collection, whichever plugin shows it (44B). */
 export const attentionSyncSelection = { plugin_uuid: "system.attention", collection_id: "attention" } satisfies SyncSelection;
 function personalConfiguration(owner: 'appearance' | 'surfaces' | 'home-layouts' | 'prompt-overrides' | 'blueprints' | 'judgment-rules' | 'person-settings',
-  id: string, title: string): PlatformSyncCollection {
-  return { owner, store: owner, title, selection: { plugin_uuid: 'system.' + owner, collection_id: id } };
+  id: string, title: string, title_key: string): PlatformSyncCollection {
+  return { owner, store: owner, title, title_key, selection: { plugin_uuid: 'system.' + owner, collection_id: id } };
 }
 export const PLATFORM_SYNC_COLLECTIONS: readonly PlatformSyncCollection[] = [
-  { owner: "artifacts", store: "library", title: "成果及固定版本", selection: { plugin_uuid: "system.artifacts", collection_id: "versions" } },
-  { owner: "artifacts", store: "process", title: "过程材料与固定版本", selection: { plugin_uuid: "system.artifacts", collection_id: "process_items" } },
-  // What went from the personal space to which project, and each project's references (batch 111-1). Not a choice of its own: it follows 成果及固定版本.
-  { owner: "publishing", store: "publishing", title: "发布与引用", selection: publishingSyncSelection },
-  { owner: "characters", store: "characters", title: "角色", selection: { plugin_uuid: CHARACTER_PLUGIN_ID, collection_id: "records" } },
-  { owner: "project-approvals", store: "approvals", title: "项目审批记录与规则", selection: projectApprovalSyncSelection },
+  { owner: "artifacts", store: "library", title: "Artifacts and pinned versions", title_key: "workbench.settings-sync.collection.artifacts-library", selection: { plugin_uuid: "system.artifacts", collection_id: "versions" } },
+  { owner: "artifacts", store: "process", title: "Working materials and pinned versions", title_key: "workbench.settings-sync.collection.artifacts-process", selection: { plugin_uuid: "system.artifacts", collection_id: "process_items" } },
+  // What went from the personal space to which project, and each project's references (batch 111-1). Not a choice of its own: it follows artifacts-library.
+  { owner: "publishing", store: "publishing", title: "Publications and references", title_key: "workbench.settings-sync.collection.publishing", selection: publishingSyncSelection },
+  { owner: "characters", store: "characters", title: "Roles", title_key: "workbench.settings-sync.collection.characters", selection: { plugin_uuid: CHARACTER_PLUGIN_ID, collection_id: "records" } },
+  { owner: "project-approvals", store: "approvals", title: "Project approval records and rules", title_key: "workbench.settings-sync.collection.project-approvals", selection: projectApprovalSyncSelection },
   // A project's guidance (contract-design §9): Goals carried it in `project_goals` until batch 44.
-  { owner: "project-guidance", store: "guidance", title: "项目长期说明", selection: { plugin_uuid: "system.project-guidance", collection_id: "guidance" } },
+  { owner: "project-guidance", store: "guidance", title: "Long-term project guidance", title_key: "workbench.settings-sync.collection.project-guidance", selection: { plugin_uuid: "system.project-guidance", collection_id: "guidance" } },
   // The platform's requirements and acceptance (contract-design §10.5): Goals carried a Goal's requirements in `project_goals` until batch 44.
   // It needs the approvals collection too: a decision made through the trusted-decision entry counts only once its record is here.
-  { owner: "acceptance", store: "acceptance", title: "要求与认可", selection: { plugin_uuid: "system.acceptance", collection_id: "acceptance" } },
-  personalConfiguration('appearance', 'appearance', '外观偏好'),
-  personalConfiguration('surfaces', 'surfaces', '呈现组合与布局'),
-  personalConfiguration('home-layouts', 'home_layouts', '我的首页排法'),
-  personalConfiguration('prompt-overrides', 'prompt_overrides', '我的提示词改写'),
-  personalConfiguration('blueprints', 'blueprints', '个人蓝图草稿'),
-  personalConfiguration('judgment-rules', 'judgment_rules', '个人判断规则'),
-  personalConfiguration('person-settings', 'person_settings', '插件里随本人走的偏好'),
-  { owner: 'attention', store: 'attention', title: '注意事项与处理历史', selection: attentionSyncSelection },
+  { owner: "acceptance", store: "acceptance", title: "Requirements and approvals", title_key: "workbench.settings-sync.collection.acceptance", selection: { plugin_uuid: "system.acceptance", collection_id: "acceptance" } },
+  personalConfiguration('appearance', 'appearance', 'Appearance preferences', 'workbench.settings-sync.collection.appearance'),
+  personalConfiguration('surfaces', 'surfaces', 'Surface compositions and layouts', 'workbench.settings-sync.collection.surfaces'),
+  personalConfiguration('home-layouts', 'home_layouts', 'My home layout', 'workbench.settings-sync.collection.home-layouts'),
+  personalConfiguration('prompt-overrides', 'prompt_overrides', 'My prompt overrides', 'workbench.settings-sync.collection.prompt-overrides'),
+  personalConfiguration('blueprints', 'blueprints', 'Personal blueprint drafts', 'workbench.settings-sync.collection.blueprints'),
+  personalConfiguration('judgment-rules', 'judgment_rules', 'Personal judgment rules', 'workbench.settings-sync.collection.judgment-rules'),
+  personalConfiguration('person-settings', 'person_settings', 'Portable plugin preferences', 'workbench.settings-sync.collection.person-settings'),
+  { owner: 'attention', store: 'attention', title: 'Attention items and history', title_key: 'workbench.settings-sync.collection.attention', selection: attentionSyncSelection },
 ];
 
 /** Authoritative grouping of sync collections: platform-owned stores and project catalog vs plugin collections. */

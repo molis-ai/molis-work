@@ -249,8 +249,8 @@ test("重开数据库后供应商还在，Base URL 末尾斜杠已归一", async
 });
 
 test("设置里配好的模型，能变成 Runtime 的启动配置", async () => {
-  const { createModelConfigurationPort, prologueModelConfiguration } =
-    await import("@molis-ai/molis-work-service-agent-host");
+  const { prologueModelConfiguration } = await import("@molis-ai/molis-work-service-agent-host");
+  const { createModelConfigurationPort } = await import("@molis-ai/molis-work-service-agent-host/testing");
   const item = await fixture();
   try {
     // 什么都没配时，端口返回 null —— adapter 会据此报 needs_setup，而不是拿空密钥去撞供应商

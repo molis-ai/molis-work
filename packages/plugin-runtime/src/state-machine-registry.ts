@@ -63,7 +63,7 @@ export function stateMachineActionProvider(readSources?: ReadSources): ActionPro
     return entries;
   };
   return {
-    provider: { provider_id: STATE_MACHINES_PROVIDER_ID, title: "状态机登记", title_text: { owner: "workbench", key: "workbench.provider.state-machines" }, kind: "system" },
+    provider: { provider_id: STATE_MACHINES_PROVIDER_ID, title: "State machine registry", title_text: { owner: "workbench", key: "workbench.provider.state-machines" }, kind: "system" },
     definitions: [stateMachineActions.list, stateMachineActions.get],
     handlers: [
       bindActionHandler(stateMachineActions.list, async (input, caller): Promise<StateMachineListResult> => {

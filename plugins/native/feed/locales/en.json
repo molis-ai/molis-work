@@ -637,6 +637,20 @@
     "feed.journal.item-ignore-undone": "The person undid ignoring the Feed Item; it is back where it was",
     "feed.journal.item-read": "The person opened the Feed Item’s details",
     "feed.journal.item-promoted": "The person promoted the Feed Item to a Goal",
-    "feed.journal.item-history-deleted": "The source’s local history was deleted"
+    "feed.journal.item-history-deleted": "The source’s local history was deleted",
+    "feed.source.web-query-name": "Web query: {query}",
+    "feed.source.web-query-description": "Fixed public web query; searches again on each manual sync.",
+    "feed.item.offer.restore": "Restore to Feed",
+    "feed.item.offer.inbox": "Add to Inbox",
+    "feed.item.offer.save": "Save as material",
+    "feed.item.offer.promote": "Create a goal",
+    "feed.item.offer.archive": "Dismiss",
+    "feed.preview.source": "Source: {source}",
+    "feed.preview.open-original": "Open original",
+    "feed.hand-in.workflow.name": "Workflows",
+    "feed.hand-in.workflow.description": "Items handed to Feed or Inbox by workflows",
+    "feed.hand-in.other.name": "Added items",
+    "feed.hand-in.other.description": "Items added to Feed or Inbox through placement, the floating bar, the assistant, or MCP",
+    "feed.notification.source-description": "Notifications sent by plugins"
   }
 }

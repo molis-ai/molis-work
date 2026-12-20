@@ -1,3 +1,4 @@
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { redactText, screenInbound } from "@prologue/sdk";
 
 /**
@@ -8,7 +9,7 @@ import { redactText, screenInbound } from "@prologue/sdk";
 export function screenModelMaterial(text: string): { text: string; notes: string[] } {
   const redacted = redactText(text);
   const notes: string[] = [];
-  if (redacted !== text) notes.push("去掉了形似密钥、凭据或本机路径的内容");
-  for (const reason of screenInbound(redacted).reasons) notes.push(`有像指令的文字（${reason.rule}），已作为数据处理`);
+  if (redacted !== text) notes.push(tryUiText("workbench.agent-host.screening.redacted") ?? "Removed content that looked like secrets, credentials, or local paths");
+  for (const reason of screenInbound(redacted).reasons) notes.push(tryUiText("workbench.agent-host.screening.instruction", { rule: reason.rule }) ?? `Text resembling instructions (${reason.rule}) was treated as data`);
   return { text: redacted, notes };
 }

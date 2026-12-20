@@ -1,5 +1,6 @@
 import { SCORE_LEVEL_SCHEMA } from "@molis-ai/molis-work-contracts/modules/functions";
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineConnectorUsagesAction } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { ACTION_REFERENCE_SCHEMA, bindActionHandler, type ActionSchema, type InferActionInput, type ActionDefinition, type ActionProviderRegistration, type ActionCallContext, type ActionReference, type ActionSceneReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_MCP_DESTINATION_ID, FUNCTIONS_PROVIDER_ID, RULE_FUNCTION_PREFIX, ruleFunctionKey, type JudgmentRuleRecord, JudgmentRuleSummary, JudgmentRuleDescribe, JudgmentRuleInvokeResult } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -109,7 +110,7 @@ export interface FunctionsActionPorts {
   read<T>(operation: (service: FunctionsService) => T): T;
   run<T>(operation: (service: FunctionsService) => Promise<T>): Promise<T>;
 }
-const provider = { provider_id: FUNCTIONS_PROVIDER_ID, title: "判断规则", kind: "system" as const };
+const provider = { provider_id: FUNCTIONS_PROVIDER_ID, title: "Judgment rules", kind: "system" as const };
 const credentialAvailability = (ports: Pick<FunctionsActionPorts, "credentialAvailable">) => ports.credentialAvailable()
   ? { available: true as const } : { available: false as const, code: "actions.connection_required", reason: "Judgment service connection required", text_key: "common.error.connection-required" };
 
@@ -120,7 +121,7 @@ export function functionsActionProvider(ports: FunctionsActionPorts): ActionProv
       const connection = ports.connectionStatus?.();
       if (!connection || connection.connection_id !== input.connection_id) return { usages: [] };
       return { usages: ports.read(service => service.summaries(caller.project_id ?? undefined)).map(record => ({ usage_id: record.function_key, title: record.name,
-        detail: `判断模型：${record.model}`, enabled: connection.available,
+        detail: tryUiText("workbench.judgment-rules.usage-model-detail", { model: record.model }) ?? `Judgment model: ${record.model}`, enabled: connection.available,
         actions: [{ action: ruleFunctionReference(record), input: {} }] })) };
     }),
     bindActionHandler(functionsActions.list, (_input, caller) => ports.read(service => ({ functions: service.summaries(caller.project_id ?? undefined) }))),

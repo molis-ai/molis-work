@@ -3,8 +3,17 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { DEFAULT_AGENT_EXECUTION_REMINDERS, type AgentExecutionReminderFacts, type AgentExecutionReminders } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { COORDINATION_PROMPTS, applyRunEvent, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
-import { executionReminders, projectReminder, supplementIdentity, withoutQueuedReminders, type SessionIndex } from "@molis-ai/molis-work-service-agent-host/testing";
+import { COORDINATION_PROMPTS } from "@molis-ai/molis-work-service-agent-host";
+import {
+  applyRunEvent,
+  emptyPrologueStreamState,
+  type PrologueEvent,
+  executionReminders,
+  projectReminder,
+  supplementIdentity,
+  withoutQueuedReminders,
+  type SessionIndex,
+} from "@molis-ai/molis-work-service-agent-host/testing";
 
 // 62-4B-1f: the platform's execution reminders judge only what the Host recorded of each write (path, length, SHA-256), with the
 // file's earlier bytes read back through the Host to tell an append from a rewrite. These tests stand in for the Host's ports with

@@ -13,7 +13,7 @@ import { resolveActionAccount } from "../apps/local-host/dist/connectors/action-
 import { materialOwner } from "../apps/local-host/dist/connectors/action-files.js";
 import { withConnectorProtocols } from "../apps/local-host/dist/connectors/store.js";
 import { attachConversationFile, readConversationAttachment } from "../apps/local-host/dist/material-attachments.js";
-import { actionToolReview } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
+import { actionToolReview } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { connectorControl } from "./fixtures/connector-control.js";

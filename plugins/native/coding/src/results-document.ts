@@ -1,4 +1,5 @@
 import { ActionError, bindActionHandler, defineErrorCodes, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { codingResultDocument, type CodingResultDocument } from "./contract.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -14,15 +15,48 @@ const literal = (value: string) => {
   const fence = "`".repeat(Math.max(3, ...(value.match(/`+/g) ?? []).map(item => item.length + 1)));
   return `${fence}\n${value}\n${fence}`;
 };
-const DECISIONS = { pending: "待审", approved: "已批准", rejected: "已拒绝", cancelled: "已取消" };
-const EXECUTIONS = { applied: "已执行", failed: "执行失败", unknown: "执行结果未知", "not-applied": "未执行" };
+const DECISION_KEYS = {
+  pending: "coding.result.change.decision.pending",
+  approved: "coding.result.change.decision.approved",
+  rejected: "coding.result.change.decision.rejected",
+  cancelled: "coding.result.change.decision.cancelled",
+} as const satisfies Record<CodingChangeSet["files"][number]["review"]["decision"], string>;
+const DECISION_FALLBACK: Record<keyof typeof DECISION_KEYS, string> = {
+  pending: "Pending review",
+  approved: "Approved",
+  rejected: "Rejected",
+  cancelled: "Cancelled",
+};
+const EXECUTION_KEYS = {
+  applied: "coding.result.change.execution.applied",
+  failed: "coding.result.change.execution.failed",
+  unknown: "coding.result.change.execution.unknown",
+  "not-applied": "coding.result.change.execution.not-applied",
+} as const satisfies Record<CodingChangeSet["files"][number]["review"]["execution"], string>;
+const EXECUTION_FALLBACK: Record<keyof typeof EXECUTION_KEYS, string> = {
+  applied: "Applied",
+  failed: "Failed",
+  unknown: "Outcome unknown",
+  "not-applied": "Not applied",
+};
 
 /** The change set's files, each with the reviewed text before and after it and what became of the write. */
 function codingChangeSetMarkdown(change: CodingChangeSet): string {
   return change.files.map((file, index) => {
     const review = file.review;
-    return `## 修改 ${index + 1} · ${file.path}\n\n批准决定：${DECISIONS[review.decision]}；保存时执行状态：${EXECUTIONS[review.execution]}\n原审查：${review.review_id}\n\n修改前${review.before_text === null ? "（文件不存在）" : ""}：\n${literal(review.before_text ?? "")}\n\n${file.kind === "deleted" ? "修改后：文件已删除" : `修改后：\n${literal(review.after_text)}`}`;
-  }).join("\n\n") + (change.files.length ? "" : "这一轮没有可读取的文本改动审查；命令及外部操作请查看下方执行记录。");
+    const heading = tryUiText("coding.result.change.heading", { index: index + 1, path: file.path }) ?? `## Change ${index + 1} · ${file.path}`;
+    const decision = tryUiText(DECISION_KEYS[review.decision]) ?? DECISION_FALLBACK[review.decision];
+    const execution = tryUiText(EXECUTION_KEYS[review.execution]) ?? EXECUTION_FALLBACK[review.execution];
+    const meta = tryUiText("coding.result.change.meta", { decision, execution }) ?? `Decision: ${decision}; execution status when saved: ${execution}`;
+    const reviewLine = tryUiText("coding.result.change.review-id", { id: review.review_id }) ?? `Original review: ${review.review_id}`;
+    const beforeLabel = review.before_text === null
+      ? (tryUiText("coding.result.change.before-missing") ?? "Before (file did not exist):")
+      : (tryUiText("coding.result.change.before") ?? "Before:");
+    const afterSection = file.kind === "deleted"
+      ? (tryUiText("coding.result.change.after-deleted") ?? "After: file deleted")
+      : `${tryUiText("coding.result.change.after") ?? "After:"}\n${literal(review.after_text)}`;
+    return `${heading}\n\n${meta}\n${reviewLine}\n\n${beforeLabel}\n${literal(review.before_text ?? "")}\n\n${afterSection}`;
+  }).join("\n\n") + (change.files.length ? "" : (tryUiText("coding.result.change.none") ?? "No readable text-edit reviews in this turn; check the execution record below for commands and external actions."));
 }
 
 /** The 成果库's record of a report Coding keeps itself; an archived or unavailable one is null, refused below in Coding's words. */

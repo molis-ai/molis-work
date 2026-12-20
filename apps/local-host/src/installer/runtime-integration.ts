@@ -1,4 +1,5 @@
 import { readTextOrNull, statOrNull } from "../file-reads.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { installerErrors, type InstallerFailure } from "./errors.js";
 import { randomUUID } from "node:crypto";
@@ -121,7 +122,7 @@ export class RuntimeIntegrationService {
         plan.plan_id,
         null,
         null,
-        `没有修改 ${plan.display_name}。${plan.alternative}`,
+        readWorkbenchText("workbench.installer.runtime.declined", undefined, textArgs({ tool: plan.display_name, alternative: plan.alternative })),
       );
     }
     if (plan.status === "unavailable") {
@@ -180,7 +181,7 @@ export class RuntimeIntegrationService {
       };
     }
     const credentialPresent = hasMcpClientCredential(this.homeDirectory, `runtime:${adapter.id}`);
-    if (configInspection.state === "current" && !credentialPresent) configInspection = { ...configInspection, state: "outdated", summary: "独立客户端连接凭据缺失，请重新接入" };
+    if (configInspection.state === "current" && !credentialPresent) configInspection = { ...configInspection, state: "outdated", summary: readWorkbenchText("workbench.installer.runtime.credential-missing") };
     return {
       adapter,
       executablePath,
@@ -263,13 +264,14 @@ export class RuntimeIntegrationService {
           plan.plan_id,
           null,
           this.receiptPath(plan.runtime_id),
-          `${plan.display_name} 已经接入，无重复写入。`,
+          readWorkbenchText("workbench.installer.runtime.already-connected", undefined, textArgs({ tool: plan.display_name })),
         );
       }
       return null;
     }
     if (current.configInspection.state === "absent" && !receipt) {
-      return integrationResult("already_removed", plan.runtime_id, plan.plan_id, null, null, `${plan.display_name} 接入已经移除。`);
+      return integrationResult("already_removed", plan.runtime_id, plan.plan_id, null, null,
+        readWorkbenchText("workbench.installer.runtime.already-removed", undefined, textArgs({ tool: plan.display_name })));
     }
     return null;
   }
@@ -318,11 +320,11 @@ function connectionStateFor(snapshot: RuntimeSnapshot): RuntimeConnectionState {
 }
 
 function detectionMessage(state: RuntimeConnectionState, displayName: string): string {
-  if (state === "not_detected") return `未检测到 ${displayName}`;
-  if (state === "molis_work_unavailable") return "Molis Work 本体安装不完整";
-  if (state === "not_connected") return `${displayName} 未接入`;
-  if (state === "needs_repair") return `${displayName} 接入需要修复`;
-  if (state === "connected") return `${displayName} 已接入`;
-  return `${displayName} 存在同名配置冲突`;
+  if (state === "not_detected") return readWorkbenchText("workbench.installer.detection.not-detected", undefined, textArgs({ tool: displayName }));
+  if (state === "molis_work_unavailable") return readWorkbenchText("workbench.installer.detection.unavailable");
+  if (state === "not_connected") return readWorkbenchText("workbench.installer.detection.not-connected", undefined, textArgs({ tool: displayName }));
+  if (state === "needs_repair") return readWorkbenchText("workbench.installer.detection.needs-repair", undefined, textArgs({ tool: displayName }));
+  if (state === "connected") return readWorkbenchText("workbench.installer.detection.connected", undefined, textArgs({ tool: displayName }));
+  return readWorkbenchText("workbench.installer.detection.conflict", undefined, textArgs({ tool: displayName }));
 }
 

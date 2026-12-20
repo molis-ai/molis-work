@@ -4,6 +4,7 @@ import { PROMPT_HASH_PATTERN, promptErrors, type PromptOverridesFile, type Promp
 import { compareChange, type DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isPromptEditBody, type PromptEditor, type PromptRegister } from "@molis-ai/molis-work-service-prompts";
+import { readWorkbenchText } from "../ui-error-words.js";
 import { promptEditor } from "./instructions.js";
 
 // The person's prompt edits taken out and brought back (specs/capability-pack/contract-design.md §4.9): a file of their own data, never a
@@ -27,14 +28,14 @@ const meta = { audiences: ["user"], subject_kinds: [], scope: "project", permiss
 
 export const promptOverrideActions = {
   export: { capability_id: "agent-definitions.prompt-overrides.export", operation: "query",
-    action: { ...meta, kind: "query", effect: "read", title: "导出提示词改写", title_text: { key: "workbench.prompt-overrides.export.title" },
-      description: "把本人改过的提示词写成一份文件：每条是哪个主人的哪段提示词、基于哪份默认正文（哈希）、改后的正文。不给 keys 就是全部改过的。只给本人。",
+    action: { ...meta, kind: "query", effect: "read", title: "Export prompt overrides", title_text: { key: "workbench.prompt-overrides.export.title" },
+      description: "Export the person's edited prompts as one file containing owner, prompt ID, default body hash, and edited body. Omit keys to export all overrides. User-only.",
       description_text: { key: "workbench.prompt-overrides.export.description" },
       input_schema: exportInput,
       output_schema: file } } as ActionDefinition<InferActionInput<typeof exportInput>, PromptOverridesFile>,
   preview: { capability_id: "agent-definitions.prompt-overrides.import.preview", operation: "query",
-    action: { ...meta, kind: "query", effect: "read", title: "预览导回提示词改写", title_text: { key: "workbench.prompt-overrides.import-preview.title" },
-      description: "读一份提示词改写文件，逐条和现在的提示词比：能套用、能套用但基于的默认正文已变、提示词已不在、和现在一样；给出差异。不写任何东西；预览只给发起的本人在这个项目里用一次。",
+    action: { ...meta, kind: "query", effect: "read", title: "Preview prompt override import", title_text: { key: "workbench.prompt-overrides.import-preview.title" },
+      description: "Compare each entry in a prompt override file with current prompts (applicable, default_changed, prompt_missing, or same) and return diffs without writing. Previews are single-use for the caller and project.",
       description_text: { key: "workbench.prompt-overrides.import-preview.description" },
       input_schema: previewInput,
       output_schema: { type: "object", required: ["preview_id", "rows"], properties: { preview_id: id, rows: { type: "array", items: {
@@ -42,8 +43,8 @@ export const promptOverrideActions = {
           row_id: id, owner_id: id, prompt_id: id, title: { type: "string" },
           status: { enum: ["applicable", "default_changed", "prompt_missing", "same"] }, diff: { type: "object" } } } } } } } } as ActionDefinition<InferActionInput<typeof previewInput>, { preview_id: string; rows: PreviewRow[] }>,
   confirm: { capability_id: "agent-definitions.prompt-overrides.import.confirm", operation: "command",
-    action: { ...meta, kind: "operation", effect: "local_write", title: "确认导回提示词改写", title_text: { key: "workbench.prompt-overrides.import-confirm.title" },
-      description: "把一次预览里选中的、能套用的行存成本人的改写，与在「提示词」编辑页保存同一条路；其余行不套用。只接受本人在界面上的操作。",
+    action: { ...meta, kind: "operation", effect: "local_write", title: "Confirm prompt override import", title_text: { key: "workbench.prompt-overrides.import-confirm.title" },
+      description: "Save selected applicable rows from a preview as the person's prompt overrides using the same path as the Prompts editor. Other rows are left untouched. Requires a direct user action.",
       description_text: { key: "workbench.prompt-overrides.import-confirm.description" },
       input_schema: confirmInput,
       output_schema: { type: "object", required: ["applied", "skipped"], properties: {
@@ -58,7 +59,7 @@ export const promptOverrideActions = {
  */
 export function promptOverrideHandlers(prompts: () => PromptRegister, permissions: () => UnifiedPermissionService | undefined, now = () => Date.now()): ActionHandlerBinding[] {
   const held = new Map<string, Held>();
-  const side = (key: string) => ({ workspace_id: "prompts", workspace_name: "提示词", path: key, source_plugin_id: key.slice(0, key.indexOf("/")), content_version: 1 });
+  const side = (key: string) => ({ workspace_id: "prompts", workspace_name: readWorkbenchText("workbench.prompt-overrides.workspace-name"), path: key, source_plugin_id: key.slice(0, key.indexOf("/")), content_version: 1 });
   const refuseInternal = (keys: readonly string[]) => {
     for (const key of keys) if (prompts().isInternal(key)) throw promptErrors.internal("Internal prompts cannot be imported", { key: "workbench.prompt-overrides.error.internal" }, { key });
   };

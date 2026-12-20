@@ -51,9 +51,17 @@ const ASSISTANT_ROLES = {
   "thread-reply": { name: "workbench.agent-assistant-role.thread-reply.name", purpose: "workbench.agent-assistant-role.thread-reply.purpose" },
 } as const;
 
+const PLUGIN_STUDIO_ROLES = {
+  "plugin-builder": { name: "workbench.agent-plugin-studio-role.plugin-builder.name", purpose: "workbench.agent-plugin-studio-role.plugin-builder.purpose" },
+  "plugin-reviewer": { name: "workbench.agent-plugin-studio-role.plugin-reviewer.name", purpose: "workbench.agent-plugin-studio-role.plugin-reviewer.purpose" },
+} as const;
+
 function words(source: DisplaySource, id: string, original: { name: string; purpose?: string }, locale?: string): Record<string, string> {
   const { reader, namespace } = source, selected = locale ? reader.pack(locale) : null, fallback = reader.pack(reader.default);
-  const role = namespace ? (namespace === "assistant" ? ASSISTANT_ROLES[id as keyof typeof ASSISTANT_ROLES] : undefined)
+  const role = namespace
+    ? namespace === "assistant" ? ASSISTANT_ROLES[id as keyof typeof ASSISTANT_ROLES]
+      : namespace === "plugin-studio" ? PLUGIN_STUDIO_ROLES[id as keyof typeof PLUGIN_STUDIO_ROLES]
+        : undefined
     : roleDisplayKeys(reader.textOwner.prefix, id);
   const result = { ...original };
   if (!role) return result;
@@ -153,14 +161,20 @@ const SOURCE_TITLES: Readonly<Record<string, string>> = {
   "agent-host": "workbench.agent-agent-host.source-title",
   assistant: "workbench.agent-assistant.source-title",
   "team-ai": "workbench.agent-team-ai.source-title",
+  "judgment-rules": "workbench.agent-judgment-rules.source-title",
+  characters: "workbench.agent-characters.source-title",
+  evaluation: "workbench.agent-evaluation.source-title",
+  projects: "workbench.agent-projects.source-title",
+  computer: "workbench.agent-computer.source-title",
+  "plugin-studio": "workbench.provider.plugin-studio",
 } as const;
 
 /** A platform owner's own name (`source.title`) in the reader's language: its `agent-<module>.source-title` words; a plugin's, or one without words, as registered. */
 export function agentSourceTitle(owner: AgentDefinitionRegistration, locale?: string): string {
   const source = [...owner.roles, ...owner.prompts].map(row => sources.get(row)).find(row => row && sameSource(row.source, owner.source));
-  if (!source?.namespace) return owner.source.title;
-  const { reader, namespace } = source, key = SOURCE_TITLES[namespace];
+  const key = source?.namespace ? SOURCE_TITLES[source.namespace] : owner.source.kind === "system" ? SOURCE_TITLES[owner.source.module] : undefined;
   if (!key) return owner.source.title;
+  const reader = source?.namespace ? source.reader : workbenchPlatformText;
   const message = (locale ? reader.pack(locale)?.messages[key] : undefined) ?? reader.pack(reader.default)?.messages[key];
   return typeof message === "string" && localeMessageArguments(message).length === 0 ? message : owner.source.title;
 }

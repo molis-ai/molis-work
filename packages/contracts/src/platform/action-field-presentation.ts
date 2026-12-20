@@ -28,11 +28,11 @@ const isCommonActionField = (key: string): key is CommonActionField => Object.ha
  * `title` always wins; this only covers the fields most business actions share.
  */
 const COMMON_FIELD_LABELS = {
-  title: "标题", name: "名称", text: "内容", body: "正文", content: "内容", notes: "备注", note: "备注", description: "说明", summary: "摘要",
-  kind: "类型", type: "类型", status: "状态", priority: "优先级", category_id: "分类", tags: "标签", url: "链接",
-  date: "日期", start_date: "开始日期", end_date: "结束日期", due_date: "截止日期", start_time: "开始时间", end_time: "结束时间", time_zone: "时区",
-  starts_at: "开始时间", ends_at: "结束时间", remind_at: "提醒时间", expected_revision: "基于的版本", expected_version: "基于的版本", id: "对象", item: "内容",
-  markdown: "正文", folder_id: "文件夹", project_id: "项目", starred: "加星标",
+  title: "Title", name: "Name", text: "Content", body: "Body", content: "Content", notes: "Notes", note: "Notes", description: "Description", summary: "Summary",
+  kind: "Type", type: "Type", status: "Status", priority: "Priority", category_id: "Category", tags: "Tags", url: "Link",
+  date: "Date", start_date: "Start date", end_date: "End date", due_date: "Due date", start_time: "Start time", end_time: "End time", time_zone: "Time zone",
+  starts_at: "Start time", ends_at: "End time", remind_at: "Reminder time", expected_revision: "Base version", expected_version: "Base version", id: "Item", item: "Content",
+  markdown: "Body", folder_id: "Folder", project_id: "Project", starred: "Starred",
 } as const satisfies Record<CommonActionField, string>;
 
 /** The stable `common.action-field.*` key for a common schema field name, or `undefined` when it is not a common field. */
@@ -139,6 +139,6 @@ export function actionFieldValue(key: string, value: unknown, declared?: unknown
       ?? new Intl.ListFormat(undefined, { style: "narrow" }).format(items);
   }
   return typeof value === "boolean"
-    ? (readText?.(value ? "common.generated.yes" : "common.generated.no") || (value ? "是" : "否"))
+    ? (readText?.(value ? "common.generated.yes" : "common.generated.no") || (value ? "Yes" : "No"))
     : typeof value === "number" ? String(value) : JSON.stringify(value, null, 2);
 }

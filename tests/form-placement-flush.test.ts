@@ -218,7 +218,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
         if (url.includes("/forms/f1/delete")) return { deleted: true };
         if (url.includes("/forms/f1")) {
           if (method === "POST") {
-            if (failSave) throw Object.assign(new Error("Payload too large"), { status: 413, code: "http.too_large", callId: "form-save-refusal" });
+            if (failSave) throw Object.assign(new Error(pageTextForPacks("zh", packs)("common.error.too-large")), { status: 413, code: "http.too_large", callId: "form-save-refusal" });
             if (holdSave) return await holdSave.promise;
             version += 1;
             return { form: { ...formA, title: String(init?.body?.title ?? formA.title), version } };
@@ -274,7 +274,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
     await settleMicro();
     assert.equal(attrsByPart.get(kept)?.has("data-draft-kept"), false, "saveError clears data-draft-kept");
     const note = parts.get("[data-form-note]")!;
-    assert.equal(note.textContent.trim(), "Payload too large");
+    assert.equal(note.textContent.trim(), pageTextForPacks("zh", packs)("common.error.too-large"));
     assert.ok(note.children.some(child => attrsByPart.get(child)?.get("data-molis-call-id") === "form-save-refusal"), "the save refusal carries its diagnostic ID");
 
     failSave = false;

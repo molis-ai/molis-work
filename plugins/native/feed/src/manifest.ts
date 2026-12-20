@@ -58,7 +58,7 @@ export const feedManifest: PluginManifest = {
     waiting: ["feed_item", "source_fault"],
   },
   // E2 (2026-12-10), S-71/S-97: the person binds each record's account to a source service in this Home's catalog.
-  connections: { slots: [{ binding: "per_record", service_kind: "source", reason: "读取你为这个来源选好的账号" }] },
+  connections: { slots: [{ binding: "per_record", service_kind: "source", reason: "Read the account you selected for this source" }] },
   action_scenes: [feedRuntimeCaptureScene],
   // The page's requests: each adapts one HTTP call to Feed's own actions (`createFeedRouteHandlers`), under /api/plugins/<plugin_id>/. The
   // project instance answers with data. Feed draws the page in its frame.

@@ -266,10 +266,6 @@ interface HeldSlots { readonly homeRoot: string; readonly rawRoot: string; reado
 const held = new Map<string, HeldSlots>();
 let nextSlotGeneration = 0;
 
-function canonicalPath(target: string): string {
-  return canonicalHomePath(target);
-}
-
 const versions = (db: DatabaseSync) => ({
   data: Number((db.prepare("PRAGMA data_version").get() as { data_version: number }).data_version),
   schema: Number((db.prepare("PRAGMA schema_version").get() as { schema_version: number }).schema_version),
@@ -315,7 +311,7 @@ function ensurePrepared(slots: HeldSlots, kind: "ro" | "rw", entry: Held, prepar
   catch (error) { dropSlot(slots, kind); throw error; }
 }
 function rememberSlot(home: string, storeName: string, kind: "ro" | "rw", db: DatabaseSync, prepare?: (db: DatabaseSync) => void, baseline?: SqliteBaseline): Held {
-  const homeRoot = canonicalPath(home), rawRoot = resolve(home), file = resolve(homeSqlitePath(homeRoot, storeName));
+  const homeRoot = canonicalHomePath(home), rawRoot = resolve(home), file = resolve(homeSqlitePath(homeRoot, storeName));
   const opened = identity(file);
   if (!opened) throw new Error("SQLite store disappeared while it was opened; retry");
   const cur = versions(db), space = spaceFileIdentity(homeRoot);
@@ -333,7 +329,7 @@ function rememberSlot(home: string, storeName: string, kind: "ro" | "rw", db: Da
 }
 
 export function heldHomeSqlite(home: string, storeName: string, baseline: SqliteBaseline, prepare?: (db: DatabaseSync) => void): DatabaseSync {
-  const homeRoot = canonicalPath(home), file = resolve(homeSqlitePath(homeRoot, storeName));
+  const homeRoot = canonicalHomePath(home), file = resolve(homeSqlitePath(homeRoot, storeName));
   const reused = stillHeldEntry(file, homeRoot, "rw");
   if (reused) {
     if (!reused.baselines.has(baseline)) {
@@ -354,7 +350,7 @@ export function heldHomeSqlite(home: string, storeName: string, baseline: Sqlite
  */
 export function readHomeSqliteSnapshot<T>(home: string, storeName: string, baseline: SqliteBaseline,
   read: (db: DatabaseSync, stamp: string) => T, { allowUnbound }: { allowUnbound: boolean }): T | undefined {
-  const homeRoot = canonicalPath(home), file = resolve(homeSqlitePath(homeRoot, storeName));
+  const homeRoot = canonicalHomePath(home), file = resolve(homeSqlitePath(homeRoot, storeName));
   const slots = held.get(file), entry = slots?.ro;
   if (slots && entry && sameFile(file, homeRoot, entry) && !entry.db.isTransaction) {
     const seen = versions(entry.db);
@@ -382,7 +378,7 @@ export function withHeldHomeSqlite<T>(home: string, storeName: string, baseline:
   options: { prepare?: (db: DatabaseSync) => void; existingOnly: true; allowUnbound?: boolean }): T | undefined;
 export function withHeldHomeSqlite<T>(home: string, storeName: string, baseline: SqliteBaseline, work: (db: DatabaseSync, stamp: string) => T,
   { prepare, existingOnly = false, allowUnbound = false }: { prepare?: (db: DatabaseSync) => void; existingOnly?: boolean; allowUnbound?: boolean }): T | undefined {
-  const homeRoot = canonicalPath(home), file = resolve(homeSqlitePath(homeRoot, storeName));
+  const homeRoot = canonicalHomePath(home), file = resolve(homeSqlitePath(homeRoot, storeName));
   const slots = held.get(file);
   if (existingOnly) {
     const stat = statSync(file, { throwIfNoEntry: false });
@@ -458,7 +454,7 @@ export function onHeldHomeSqliteReleased(listener: (covers: ReleasedHomes) => vo
 export function releaseHeldHomeSqlite(home: string): void {
   closeHomeLibraryPools(home);
   resetSecretStoreCache();
-  const roots = new Set([resolve(home), canonicalPath(home)]);
+  const roots = new Set([resolve(home), canonicalHomePath(home)]);
   const prefixes = [...roots].map(root => root + sep);
   const inside = (path: string) => roots.has(path) || prefixes.some(prefix => path.startsWith(prefix));
   for (const [file, slots] of held) {
@@ -468,7 +464,7 @@ export function releaseHeldHomeSqlite(home: string): void {
     closeHeld(slots.ro);
     closeHeld(slots.rw);
   }
-  const covers: ReleasedHomes = directory => inside(resolve(directory)) || inside(canonicalPath(directory));
+  const covers: ReleasedHomes = directory => inside(resolve(directory)) || inside(canonicalHomePath(directory));
   for (const listener of [...releaseListeners]) {
     try { listener(covers); } catch (error) {
       process.emitWarning(`a listener of releaseHeldHomeSqlite failed: ${error instanceof Error ? error.message : String(error)}`, { code: RELEASE_LISTENER_FAILED, detail: error instanceof Error ? error.stack : undefined });

@@ -2,6 +2,8 @@ import type { DelegationEvent } from "./assistant-inputs.js";
 import { workReference } from "./assistant-service-shared.js";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { roleKey } from "./assistant-characters.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "../ui-error-words.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentReportRange } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { partSteps } from "./assistant-subtask-binding.js";
@@ -164,7 +166,7 @@ export class AssistantDelegations {
         const node_id = `p-${randomUUID().slice(0, 12)}`;
         const originCharacter = parent.character ? { character_id: parent.character.character_id, title: parent.character.title } : undefined;
         const child = store.create({ actor_id: actorId, title: input.title, scope: parent.scope.project_id, ...(parent.scope_title ? { scope_title: parent.scope_title } : {}),
-          origin: { surface: "assistant", title: originCharacter ? `${originCharacter.title} · 「${parent.title}」委托` : `「${parent.title}」委托` }, project_ref: partition,
+          origin: { surface: "assistant", title: `${originCharacter ? `${originCharacter.title} · ` : ""}${readWorkbenchText("workbench.assistant.delegation-origin", undefined, textArgs({ title: parent.title }))}` }, project_ref: partition,
           delegated_by: { taskboard_id, node_id, title: parent.title, acceptance: input.acceptance, ...(listed.length ? { requirements: listed.length } : {}),
             ...(originCharacter ? { origin_character: originCharacter } : {}) },
           // Done for the event the round named; else, unless it is registered as an event of its own, for the event this work is (or is done for).
@@ -185,7 +187,7 @@ export class AssistantDelegations {
           await this.ports.dispatch(assigned, { source: "delegation", brief: input.brief, acceptance: input.acceptance, requirements: listed }, materials, "assistant", undefined, () => { assertCurrent(); return true; });
         } catch (error) {
           // A part that never started leaves no step behind on the graph.
-          await graphs.end({ taskboard_id, node_id, note: "子任务没能开始" }).catch(() => undefined);
+          await graphs.end({ taskboard_id, node_id, note: "Subtask failed to start" }).catch(() => undefined);
           store.discard(actorId, child.work_id); throw error;
         }
         return view(store.get(actorId, child.work_id), await graphs.read(taskboard_id), host);
@@ -222,11 +224,11 @@ export class AssistantDelegations {
         const followUpLimit = store.preferences.budgets(actorId).followUps;
         if (followUps(steps) >= followUpLimit) throw delegationError("limit", "delegateFollowUps", "Delegation follow-up limit reached", { key: "workbench.assistant.error.delegation-limit", args: { limit: followUpLimit } }, followUpLimit);
         // A follow-up is a step of its own beside the part, named after it: an ended step is never reopened. The work waits for it too.
-        const step = steps.length ? { taskboard_id, node_id: `${node_id}.f${followUps(steps) + 1}`, session_id: child.session_id, title: `追加：${cutHead(text.split("\n")[0]!, 60)}` }
+        const step = steps.length ? { taskboard_id, node_id: `${node_id}.f${followUps(steps) + 1}`, session_id: child.session_id, title: `Follow-up: ${cutHead(text.split("\n")[0]!, 60)}` }
           : { taskboard_id, node_id, session_id: child.session_id, title: child.title };
         await inAssistantWorkEffect(host.adapter(RUNTIME), { assertCurrent, beforeEffect: async () => assertCurrent() }, () => graphs.add({ ...step, wait_reason: WAITS_FOR_PARTS }));
         try { assertCurrent(); await this.ports.dispatch(child, { source: "delegation", brief: text }, [], "assistant", undefined, () => { assertCurrent(); return true; }); }
-        catch (error) { await graphs.end({ taskboard_id, node_id: step.node_id, note: "追加没能开始" }).catch(() => undefined); throw error; }
+        catch (error) { await graphs.end({ taskboard_id, node_id: step.node_id, note: "Follow-up failed to start" }).catch(() => undefined); throw error; }
         return view(store.get(actorId, child.work_id), await graphs.read(taskboard_id));
       },
       stop: async (workId, signal) => {

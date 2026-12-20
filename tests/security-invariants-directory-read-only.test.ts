@@ -17,7 +17,7 @@ import { agentHostCapabilities, type AgentRuntimeAdapter, type AgentSessionOwner
 import { ASSISTANT_STORE_NAME, AssistantStore, LocalProjectDatabase, MolisWorkLocalHost, characterNativeExecution, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { storedDirectoryAccess, writeDirectoryAccess } from "../apps/local-host/dist/directory-access.js";
 import { openHomeSqliteDatabase, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
-import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { callerPlugin, startPlugin, withReaderRole } from "./fixtures/plugin-callers.js";
 import { testWorktreePort } from "./fixtures/test-vcs.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";

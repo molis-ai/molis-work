@@ -14,7 +14,23 @@ import { isDeepStrictEqual } from 'node:util';
 import { declaresOnly, PLUGIN_PACKAGE_FILES, type PluginAgentBody, type PluginManifest, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { codePackageFiles, parsePluginManifest, readPackagedPrompts, readPackagedSkills, refuseDeclarations, svgIconToDataUri } from '@molis-ai/molis-work-plugin-sdk';
 import { assertPluginLocales, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
+import { workbenchPlatformText } from '@molis-ai/molis-work-app-workbench';
+import { createTextReader, matchLocale } from '@molis-ai/molis-work-plugin-sdk/ui';
 import { packagedMethodBodies } from './packaged-method-bodies.js';
+import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale, WEB_LOCALES, webLanguage } from './web-locale.js';
+
+// Keep code-package free of ui-text-provider/preinstalled-packages: build-builtin-plugins.mjs loads it before preinstalled.json exists.
+const codePackageReaders = new Map<string, ReturnType<typeof createTextReader>>();
+function readCodePackageText(key: string): string {
+  const locale = matchLocale(activeLocale() ?? pageLocale() ?? DEFAULT_WEB_LOCALE, WEB_LOCALES, workbenchPlatformText.default);
+  let reader = codePackageReaders.get(locale);
+  if (!reader) {
+    const packs = [...new Set([locale, workbenchPlatformText.default])].flatMap(tag => workbenchPlatformText.pack(tag) ?? []);
+    reader = createTextReader({ locale, packs, intlLocale: tag => webLanguage(tag)?.intl });
+    codePackageReaders.set(locale, reader);
+  }
+  return reader.text({ owner: workbenchPlatformText.owner, key });
+}
 
 export interface CodePackage {
   readonly manifest: PluginManifest;
@@ -78,7 +94,7 @@ export function readCodePackage(payload: PluginPackagePayload): CodePackage {
   const { icons: iconPaths, paths: wanted } = codePackageFiles(manifest);
   // A path is the publisher's text: each one is named, quoted and cut short, as every package refusal names a file.
   const outside = [...files.keys()].filter(path => !wanted.has(path));
-  if (outside.length) refuseProblems(outside.map(path => ({ path, reason: '插件包的格式里没有这个文件' })));
+  if (outside.length) refuseProblems(outside.map(path => ({ path, reason: readCodePackageText('workbench.code-package.problem.unexpected-file') })));
 
   const written = files.get(PLUGIN_PACKAGE_FILES.manifest) ?? refuse('Missing ' + PLUGIN_PACKAGE_FILES.manifest);
   const shipped = validated(PLUGIN_PACKAGE_FILES.manifest, () => JSON.parse(utf8(written)) as unknown);
@@ -97,17 +113,17 @@ export function readCodePackage(payload: PluginPackagePayload): CodePackage {
   for (const svgPath of iconPaths) {
     const bytes = files.get(svgPath);
     if (!bytes?.length) {
-      iconProblems.push({ path: svgPath, reason: '声明的 SVG 图标文件缺失或为空' });
+      iconProblems.push({ path: svgPath, reason: readCodePackageText('workbench.code-package.problem.svg-missing') });
       continue;
     }
     let rawSvg: string;
     try { rawSvg = utf8(bytes); } catch {
-      iconProblems.push({ path: svgPath, reason: 'SVG 图标必须是有效的 UTF-8 文字' });
+      iconProblems.push({ path: svgPath, reason: readCodePackageText('workbench.code-package.problem.svg-encoding') });
       continue;
     }
     const sanitizedUri = svgIconToDataUri(rawSvg);
     if (!sanitizedUri) {
-      iconProblems.push({ path: svgPath, reason: 'SVG 图标不合法或不包含安全的几何图形（C-05）' });
+      iconProblems.push({ path: svgPath, reason: readCodePackageText('workbench.code-package.problem.svg-invalid') });
       continue;
     }
     iconDataUris[svgPath] = sanitizedUri;

@@ -2,7 +2,7 @@
 // view, exactly as made, runs nothing, and keeps the record when the Run is read back after a restart.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { actionDigest } from "@molis-ai/molis-work-service-agent-host";
+import { actionDigest } from "@molis-ai/molis-work-service-agent-host/testing";
 import { NOTES_WRITE, refOf, reply, suggestRound, suggestTools } from "./fixtures/agent-suggest-round.js";
 
 test("D25 a round's suggestion is in its Run view with the exact frozen reference and input, runs nothing, and survives a restart", { timeout: 60_000 }, async t => {

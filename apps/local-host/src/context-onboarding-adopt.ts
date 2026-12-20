@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { textArgs, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "./ui-error-words.js";
 import { ActionError, objectLink, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import type { OnboardingDocumentsInput, OnboardingDraftBatch, OnboardingTakeResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
@@ -65,7 +66,7 @@ export async function importAdoptedMaterialsAndSummary(options: {
       // material is keyed by the session and its text, whichever round reads it (SRB-09).
       ref.parts = [...(await keepDocuments({ request_id: session ? "sessions:" + session : id + ":sources:" + ref.label, request_hash: session ?? id,
         title: `[${ref.label}] ${ref.title}`,
-        markdown: `原标题：${ref.title}\n\n来源：${ref.path} · 版本 ${ref.version}\n\n${await readStagedText(home, id, ref.text)}` })).parts];
+        markdown: `${readWorkbenchText("workbench.context-onboarding.adopted-source-header", undefined, textArgs({ title: ref.title, path: ref.path, version: String(ref.version) }))}\n\n${await readStagedText(home, id, ref.text)}` })).parts];
       ref.adopted = true;
       withContextJourneys(home, store => store.save(journey));
     } else {
@@ -74,7 +75,13 @@ export async function importAdoptedMaterialsAndSummary(options: {
     if (ref.artifact) handed.push({ version: ref.artifact, title: ref.title });
   }
   // C-05: brackets in a title are escaped so it stays one link's text; the title itself is kept as given.
-  const sources = refs.map(r => `[${r.label}] [${r.title.replace(/[\\[\]]/gu, "\\$&")}](${objectLink(journey.project_id, { surface: r.parts![0]!.open.surface, id: r.parts![0]!.open.id, title: r.title })}) · ${r.path} · 版本 ${r.version}`).join("\n\n");
+  const sources = refs.map(r => readWorkbenchText("workbench.context-onboarding.adopted-source-link", undefined, textArgs({
+    label: r.label,
+    title: r.title.replace(/[\\[\]]/gu, "\\$&"),
+    link: objectLink(journey.project_id, { surface: r.parts![0]!.open.surface, id: r.parts![0]!.open.id, title: r.title }),
+    path: r.path,
+    version: String(r.version),
+  }))).join("\n\n");
   const text = journey.adoption!.body + (sources ? "\n\n## " + uiText.text("workbench.context-onboarding-service.sources") + "\n\n" + sources : "");
   const summaryTitle = uiText.text("workbench.context-onboarding-service.title-work-summary", { title: journey.adoption!.title });
   // The accepted text and the fixed references identify an import across journeys. Draft selections are a separate write.

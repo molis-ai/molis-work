@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ActionError, defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
+import { containsSensitiveTeamKey, isSensitiveTeamKey } from '@molis-ai/molis-work-contracts/platform/sensitive-keys';
 import { TEAM_ID_HEADER } from '@molis-ai/molis-work-contracts/platform/storage';
 import { cloudServiceEndpoint } from './cloud-service-endpoint.js';
 import type { PersonalAccountLease } from './personal-auth.js';
@@ -30,53 +31,6 @@ const fields = new Map<string, readonly string[]>([
   ['retract', ['id', 'teamId']], ['unpublish', ['id', 'teamId']],
 ]);
 
-const SENSITIVE_UNKNOWN_EXACT = new Set([
-  'accesstoken', 'refreshtoken', 'idtoken', 'sessiontoken', 'authtoken',
-  'apikey', 'clientsecret', 'secretkey', 'privatekey', 'password', 'passwd',
-  'token', 'secret', 'authorization', 'authheader', 'cookie', 'setcookie',
-  'bearer', 'credential', 'credentials', 'secretref', 'passcode', 'otp', 'codeverifier',
-  'operationproof', 'resetproof', 'newidentityproof', 'verificationproof', 'initiatorproof', 'refreshproof',
-  // Identity / authority spoofing & attachment keys
-  'userid', 'actoruserid', 'owneruserid', 'subjectuserid', 'publisheruserid',
-  'reviewedby', 'createdby', 'updatedby', 'changedby', 'tenantid', 'spaceid',
-  'role', 'myrole', 'grants', 'permissions', 'attachments',
-  // Personal memory / local-asset reference keys (3C #5 / 3C #15)
-  'personalmemory', 'personalmemoryref', 'personalmemoryrefs', 'memory',
-  'memoryref', 'memoryrefs', 'personalasset', 'personalkey',
-  'directorygrant', 'localdirectorygrant', 'externalsession',
-  'directory', 'localpath', 'filepath', 'appearance', 'promptoverrides',
-  'blueprints', 'judgmentrules', 'personsettings', 'shelf', 'sourceref', 'sourcerefs',
-]);
-const SENSITIVE_UNKNOWN_SUBSTRINGS = [
-  'accesstoken', 'refreshtoken', 'idtoken', 'apikey', 'clientsecret',
-  'secretkey', 'privatekey', 'password', 'authorization',
-];
-const SENSITIVE_UNKNOWN_TOKENS = new Set([
-  'token', 'secret', 'password', 'passwd', 'authorization', 'privatekey',
-  'clientsecret', 'apikey', 'credential', 'credentials', 'cookie', 'bearer', 'passcode', 'otp',
-]);
-
-function isSensitiveUnknownKey(key: string): boolean {
-  const compact = key.toLowerCase().replace(/[^a-z0-9]/gu, '');
-  if (SENSITIVE_UNKNOWN_EXACT.has(compact) || compact.endsWith('proof')) return true;
-  if (SENSITIVE_UNKNOWN_SUBSTRINGS.some(needle => compact.includes(needle))) return true;
-  const tokens = key
-    .replace(/([a-z0-9])([A-Z])/gu, '$1 $2')
-    .replace(/([A-Z]+)([A-Z][a-z])/gu, '$1 $2')
-    .toLowerCase()
-    .split(/[^a-z0-9]+/gu);
-  return tokens.some(token => SENSITIVE_UNKNOWN_TOKENS.has(token));
-}
-
-function containsSensitiveUnknownKey(value: unknown, depth = 0, seen = new Set<object>()): boolean {
-  if (value === null || typeof value !== 'object') return false;
-  if (depth > 100 || seen.has(value)) return true; // R8: L5 physical recursion bound matching sync-journal depth cap.
-  seen.add(value);
-  if (Array.isArray(value)) return value.some(item => containsSensitiveUnknownKey(item, depth + 1, seen));
-  const record = value as Record<string, unknown>;
-  return Object.keys(record).some(key => isSensitiveUnknownKey(key) || containsSensitiveUnknownKey(record[key], depth + 1, seen));
-}
-
 // This client deliberately has no reference to personal memory or the local sync catalog.
 // Require explicit confirmation (C-08), block attached personal-memory/credential/spoofing keys,
 // tolerantly ignore ordinary unknown forward-compatible fields, and preserve user text verbatim
@@ -85,7 +39,7 @@ function validWrite(action: string, body: Record<string, unknown>, team: string)
   const expected = fields.get(action);
   if (!expected || body.teamId !== team || !expected.every(key => Object.hasOwn(body, key))) return null;
   for (const key of Object.keys(body)) {
-    if (!expected.includes(key) && (isSensitiveUnknownKey(key) || containsSensitiveUnknownKey(body[key]))) return null;
+    if (!expected.includes(key) && (isSensitiveTeamKey(key) || containsSensitiveTeamKey(body[key]))) return null;
   }
   if (action === 'publish' && body.confirmed !== true) return null;
   if ((action === 'publish' || action === 'retry') && (typeof body.clientId !== 'string'

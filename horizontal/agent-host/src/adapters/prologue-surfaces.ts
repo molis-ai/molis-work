@@ -101,7 +101,7 @@ export interface PrologueSurfaces {
 }
 
 export interface SurfaceReviewTarget extends ReviewDecisionControl {
-  describe(action: string, summary: string, typed?: string): Promise<SurfaceReviewDetail>;
+  describe(action: string, summary: string, typed?: string, uiProposal?: { readonly action: Readonly<Record<string, unknown>>; readonly irreversible?: string }): Promise<SurfaceReviewDetail>;
   appName(bundleId: string): Promise<string>;
   retainTextApproval(body: ExactRef<"resource">, focus: string): void;
 }
@@ -168,11 +168,11 @@ function surfaceReviewTarget(binding: SurfaceBinding, expected: UiExpectedTarget
       assertCurrent();
       if (identity !== expected.identity || scope !== expected.scope) throw agentErrors.review_not_permitted("Observed page or window changed", { key: "workbench.prologue.error.surface-changed" });
     }, expected),
-    async describe(action, summary, typed) {
+    async describe(action, summary, typed, uiProposal) {
       const describe = driver.kind === "desktop" ? describeDesktopAction : describeBrowserAction;
       const field = action === "text" && driver.focusedField
         ? await checked(() => driver.focusedField!(context, expected), expected) : undefined;
-      const detail = await describe(field ? { ...details, focusedField: async () => field } : details, action, summary, typed);
+      const detail = await describe(field ? { ...details, focusedField: async () => field } : details, action, summary, typed, uiProposal);
       assertCurrent();
       return field?.focus ? { ...detail, focus: field.focus } : detail;
     },
@@ -282,8 +282,9 @@ export const reversibleAppAction = (action: string, proposalKind: EffectKind): b
 export async function desktopActionCard(
   target: SurfaceReviewTarget | undefined,
   action: string, scope: string, label: string, typed: string | undefined, proposalKind: EffectKind,
+  uiProposal?: { readonly action: Readonly<Record<string, unknown>>; readonly irreversible?: string },
 ) {
-  const detail = target ? await target.describe(action, label, typed) : { words: [label], reviewable: false };
+  const detail = target ? await target.describe(action, label, typed, uiProposal) : { words: [label], reviewable: false };
   const appName = target ? await target.appName(scope) : scope;
   const reversible = detail.reviewable && reversibleAppAction(action, proposalKind), actionWords = surfaceActionWords(action, "desktop");
   const document: AgentToolOperationReviewDocument = { kind: "tool-operation", tool: "surface-act",

@@ -1,5 +1,5 @@
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { submittedOpening } from "./prologue-session-opening.js";
-import { modelIdleReason } from "./prologue-model-idle.js";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
@@ -49,7 +49,7 @@ export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number
   if (state.phase === "failed" && saved.stop_category === "model-idle") {
     state.phase = "stopped";
     state.stop_category = saved.stop_category;
-    state.stop_reason = modelIdleReason();
+    state.stop_reason = tryUiText("workbench.assistant-stop.model-idle") ?? "MODEL_STREAM_IDLE";
   }
   if (saved.timing) {
     const turns = new Map(saved.timing.turns.map(item => [item.turn_id, item.at]));

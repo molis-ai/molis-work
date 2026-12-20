@@ -48,7 +48,7 @@ export type PrologueEvent =
   | { type: "text-delta"; text: string }
   | { type: "reasoning-delta"; text: string }
   | { type: "tool-call"; call: { id: string; name: string; input?: Record<string, unknown> } }
-  | { type: "tool-result"; callId: string; name: string; text: string; outcome?: "returned" | "failed"; errorCode?: string }
+  | { type: "tool-result"; callId: string; name: string; text: string; outcome?: "returned" | "failed"; errorCode?: string; deniedBy?: "person" | "policy"; meta?: Readonly<{ desktopSurfaceIds?: readonly string[]; observationId?: string }> }
   | { type: "awaiting-approval"; effectRef: { kind: "effect"; id: string; revision: number }; pendingRef: { kind: "pending"; id: string; revision: number }; why: string; character?: string }
   | { type: "awaiting-input"; pendingRef: { id: string; revision?: number }; kind: string; why: string }
   | { type: "usage"; receipt: PrologueUsageReceipt }
@@ -76,7 +76,7 @@ export type PrologueEvent =
   | { type: "todo-changed"; items?: ReadonlyArray<{ id?: unknown; text?: unknown; state?: unknown }> }
   | { type: "run-recovered"; atMs: number; transcript: "durable-prefix"; questions?: ReadonlyArray<{ ref: { id: string; revision: number }; kind: string; prompt: string }>; operations: Array<{ summary: string; outcome: "completed" | "failed" | "not-dispatched" | "unknown" }> }
   | { type: "completed" }
-  | { type: "failed"; why?: string; error?: { code: string; safeMessage: string; status?: number; providerReason?: string; bodyRejected?: true; stop_category?: "model-idle" } }
+  | { type: "failed"; why?: string; error?: { code: string; safeMessage: string; status?: number; providerReason?: string; reason?: string; budgetKind?: "turns" | "duration" | "budget"; deniedBy?: "person" | "policy"; bodyRejected?: true; stop_category?: "model-idle" } }
   | { type: "cancelled" }
   | { type: string; [key: string]: unknown };
 
@@ -94,7 +94,7 @@ export interface PrologueApprovalWaiting {
  * gets). Read from the code. 兜底（决定 90）：只有 `*_BUDGET_EXCEEDED` 用完的是轮数、时长还是用量，运行时没有字段，只读它自己的英文原句判断，
  * 结果只决定怎么向人说明这次停止。
  */
-export function runtimeStopCategory(code: string, safeMessage = ""): AgentStopCategory | null {
+export function runtimeStopCategory(code: string, safeMessage = "", budgetKind?: "turns" | "duration" | "budget"): AgentStopCategory | null {
   switch (code) {
     case "EFFECT_RECONCILE_REQUIRED": case "EFFECT_PAUSED_FOR_RECONCILE": case "STORAGE_RECONCILE_REQUIRED": return "outcome-unknown";
     case "ROOT_PATH_PROTECTED": return "path-protected";
@@ -106,6 +106,9 @@ export function runtimeStopCategory(code: string, safeMessage = ""): AgentStopCa
     case "GUARDRAIL_FAILED": return "guardrail-error";
     case "CANCELLED": return "cancelled";
     case "AGENT_BUDGET_EXCEEDED": case "MODEL_BUDGET_EXCEEDED":
+      if (budgetKind === "turns") return "turn-limit";
+      if (budgetKind === "duration") return "time-limit";
+      if (budgetKind === "budget") return "budget";
       return /\bturns?\b|maxTurns/iu.test(safeMessage) ? "turn-limit" : /wall.?clock|duration|timed.?out/iu.test(safeMessage) ? "time-limit" : "budget";
     default: return code.startsWith("CONTEXT_COMPACTION") ? "compaction-failed" : null;
   }
@@ -339,20 +342,28 @@ export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, fr
   return state;
 }
 
-/** Surface ids from a surface-list result (`id — desktop, open`). Returns whether any desktop was listed. */
-function rememberDesktopSurfaces(state: PrologueStreamState, text: string): boolean {
+/** Surface ids from a surface-list result (structured `meta.desktopSurfaceIds`, falling back to legacy saved text). Returns whether any desktop was listed. */
+function rememberDesktopSurfaces(state: PrologueStreamState, event: Extract<PrologueEvent, { type: "tool-result" }>): boolean {
+  if (event.meta?.desktopSurfaceIds) {
+    for (const id of event.meta.desktopSurfaceIds) remember(desktopSurfaces, state, id);
+    return event.meta.desktopSurfaceIds.length > 0;
+  }
   const pattern = /^(\S+) — desktop,/gm;
   let found = false;
-  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+  for (let match = pattern.exec(event.text); match; match = pattern.exec(event.text)) {
     remember(desktopSurfaces, state, match[1]!);
     found = true;
   }
   return found;
 }
 
-/** An observation produced by looking at a desktop surface, so the later action on it is a desktop step. */
-function rememberDesktopObservation(state: PrologueStreamState, text: string): void {
-  const match = /^observation (\S+) /m.exec(text);
+/** An observation produced by looking at a desktop surface (structured `meta.observationId`, falling back to legacy saved text). */
+function rememberDesktopObservation(state: PrologueStreamState, event: Extract<PrologueEvent, { type: "tool-result" }>): void {
+  if (event.meta?.observationId) {
+    remember(desktopObservations, state, event.meta.observationId);
+    return;
+  }
+  const match = /^observation (\S+) /m.exec(event.text);
   if (match?.[1]) remember(desktopObservations, state, match[1]);
 }
 
@@ -441,8 +452,8 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   const prior = state.activity[index]!;
   if (event.name === SUBMIT_RESULT_TOOL && state.submission?.call_id === event.callId)
     state.submission.accepted = event.outcome === "returned" && !event.errorCode;
-  const listed = event.name === "surface-list" && rememberDesktopSurfaces(state, event.text);
-  if (event.name === "surface-observe" && prior.surface === "desktop") rememberDesktopObservation(state, event.text);
+  const listed = event.name === "surface-list" && rememberDesktopSurfaces(state, event);
+  if (event.name === "surface-observe" && prior.surface === "desktop") rememberDesktopObservation(state, event);
   if (event.name.startsWith(SUGGEST_TOOL_PREFIX) && event.outcome === "returned") rememberOffer(state, event.text);
   const { sequence } = prior;
   const skill = sequence === undefined ? undefined : state.skill_read_calls.get(sequence);
@@ -491,7 +502,9 @@ const PERSON_DECLINED = "EFFECT_NOT_AUTHORIZED: This effect is denied;";
  */
 function failureOf(event: Extract<PrologueEvent, { type: "tool-result" }>): Pick<AgentToolActivity, "error_code" | "ended_by"> {
   const code = event.errorCode;
-  const declined = event.errorCode === "EFFECT_NOT_AUTHORIZED" && event.text.startsWith(PERSON_DECLINED);
+  const declined = event.deniedBy !== undefined
+    ? event.deniedBy === "person"
+    : event.errorCode === "EFFECT_NOT_AUTHORIZED" && event.text.startsWith(PERSON_DECLINED);
   return { ...(code ? { error_code: code } : {}), ...(declined ? { ended_by: "person-declined" as const } : {}) };
 }
 
@@ -795,7 +808,7 @@ function applyFailed(state: PrologueStreamState, event: PrologueEvent, _at: stri
   const failed = event as Extract<PrologueEvent, { type: "failed"; why?: string }>;
   const error = failed.error, code = error?.code;
   if (code) state.error_code = code;
-  if (error?.stop_category === "model-idle") return endRound(state, "stopped", error.safeMessage, readCall, "model-idle");
+  if (error?.stop_category === "model-idle" || error?.reason === "idle-timeout") return endRound(state, "stopped", error.safeMessage, readCall, "model-idle");
   // What the run gives for developers: the runtime's code and English message, never the person's words (`stop_category` is).
   const said = error ? `${error.code}: ${error.safeMessage}` : failed.why ?? "The runtime reported a failure without a reason";
   // The provider failed the model call: the same reason, words and next step a single call gets, from the runtime's fields.
@@ -804,7 +817,7 @@ function applyFailed(state: PrologueStreamState, event: PrologueEvent, _at: stri
     state.model_failure = reason;
     return endRound(state, "failed", said, readCall, "model-failed");
   }
-  return endRound(state, "failed", said, readCall, (error ? runtimeStopCategory(error.code, error.safeMessage) : null) ?? "model-error");
+  return endRound(state, "failed", said, readCall, (error ? runtimeStopCategory(error.code, error.safeMessage, error.budgetKind) : null) ?? "model-error");
 }
 
 /**

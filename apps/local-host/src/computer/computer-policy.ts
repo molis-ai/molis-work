@@ -72,7 +72,7 @@ export function refuseCapture(facts: CaptureFacts) {
   if (included.some(pid => pid !== facts.targetPid)) return refused("outside-target", "Capture includes another app", { key: "workbench.computer.error.capture-other" });
   const covered = facts.coveredFields ?? 0;
   const password = facts.passwordFields ?? covered;
-  if (password > covered) return refused("outside-target", "Unmasked password field in capture", { key: "workbench.computer.error.capture-password" });
+  if (password > covered) return refused("capture-password", "Unmasked password field in capture", { key: "workbench.computer.error.capture-password" });
   return null;
 }
 

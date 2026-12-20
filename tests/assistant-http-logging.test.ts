@@ -370,12 +370,15 @@ test("CUI-17: question drafts never consume chat drafts, even with a matching re
     assert.equal(initial.status, 200);
     const revision = (await initial.json()).work.draft_revision;
     const values = { n0: "60", t1: "讨论本周周报" };
-    const mixed = await f.request(q.path + "/question-draft", { ...original, values, draft_revision: revision });
-    assert.equal(mixed.status, 400);
-    assert.equal((await mixed.json()).code, "assistant.invalid");
     const read = () => f.store.get(LOCAL_PERSON_ACTOR_ID, q.work.work_id);
-    assert.equal(read().draft, "会后写纪要");
-    assert.deepEqual(read().question_drafts?.[q.pending.pending_id], { n0: "60" });
+    for (const draft_revision of [0, revision]) {
+      const mixed = await f.request(q.path + "/question-draft", { ...original, values, draft_revision });
+      assert.equal(mixed.status, 400);
+      assert.equal((await mixed.json()).code, "assistant.invalid");
+      assert.equal(read().draft, "会后写纪要");
+      assert.equal(read().draft_revision, revision);
+      assert.deepEqual(read().question_drafts?.[q.pending.pending_id], { n0: "60" });
+    }
     const savedCard = await f.request(q.path + "/question-draft", { ...original, values });
     assert.equal(savedCard.status, 200, await savedCard.clone().text());
     assert.deepEqual(await savedCard.json(), { ok: true });

@@ -1,6 +1,6 @@
 {
   "revision": "bc96d0d3f12172f3b9eadfa57215702a033dc773",
-  "generatedAt": "2026-12-20T14:16:02Z",
+  "generatedAt": "2026-12-20T14:17:50Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -10003,6 +10003,10 @@
     {
       "number": 3565,
       "title": "feat(workbench): 从标签和左侧目录拖拽分屏，按落点预览布局"
+    },
+    {
+      "number": 3566,
+      "title": "fix(workbench): 保留贴底窗格的三边阴影与下沿渐隐"
     }
   ]
 }

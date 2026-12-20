@@ -131,10 +131,13 @@ export const PAGES_COMMENT_STYLES = `
       > header { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
       .pages-comment-document svg, .pages-comment-empty p { display: none; }
       .mw-toggle-group > button { padding-inline: 7px; flex: auto; }
+      [data-comment-anchor] { display: flex; align-items: start; gap: 6px; margin-block: 5px; }
+      [data-comment-anchor] figcaption { flex: none; max-width: 40%; }
       [data-comment-scope] { max-height: 2lh; overflow: auto; padding: 0; }
       .pages-comment-composer {
         display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 4px 5px 4px 8px;
         [data-comment-replying] { grid-column: 1 / -1; }
+        [data-comment-draft] { max-height: 2lh; }
         footer { margin-top: 0; gap: 3px; }
         [data-comment-shortcut]:not([data-waiting=true]) { display: none; }
       }

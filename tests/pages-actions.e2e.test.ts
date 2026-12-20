@@ -123,14 +123,32 @@ test("Pages: a meeting template opens in the editor, pins a version and shares i
   assert.equal(await page.evaluate("document.querySelector('[data-pages-artifact-bar]').textContent"), "存为固定版本");
   await page.click("[data-pages-artifact-bar]");
   await page.waitFor("document.querySelector('[data-pages-rows] [data-mw-state=saved]')?.textContent === '固定版本 v1'");
-  const { items: [doc] } = await browser.web.get<{ items: { title: string; fixed_ordinal: number }[] }>(
+  const { items: [doc] } = await browser.web.get<{ items: { id: string; title: string; fixed_ordinal: number }[] }>(
     `/projects/${browser.projectId}/api/plugins/${id}/pages`);
   assert.ok(doc);
   assert.equal(doc.fixed_ordinal, 1);
-  await page.click("[data-pages-comments-open]");
-  await comments.waitFor(`document.querySelector('[data-comment-title]')?.textContent === ${JSON.stringify(doc.title)}`);
-  await comments.click("[data-comment-mode=notes]");
-  await comments.waitFor("document.querySelector('[data-comment-mode=notes]').getAttribute('aria-pressed') === 'true'");
+  // Make the first real thread list arrive after the person has selected Notes.
+  await browser.evaluate(`(() => {
+    const original = window.fetch, path = "/projects/${browser.projectId}/api/plugins/${id}/pages/${doc.id}/comments";
+    const hold = new Promise(resolve => { window.releaseComments = () => { window.fetch = original; resolve(); }; });
+    window.fetch = async (input, init) => {
+      if (new URL(input instanceof Request ? input.url : input, location.href).pathname === path) {
+        window.commentReadPending = true;
+        await hold;
+      }
+      return original.call(window, input, init);
+    };
+  })()`);
+  try {
+    await page.click("[data-pages-comments-open]");
+    await comments.waitFor(`document.querySelector('[data-comment-title]')?.textContent === ${JSON.stringify(doc.title)}`);
+    await browser.waitFor("window.commentReadPending === true");
+    await comments.click("[data-comment-mode=notes]");
+    await comments.waitFor("document.querySelector('[data-comment-mode=notes]').getAttribute('aria-pressed') === 'true'");
+  } finally { await browser.evaluate("window.releaseComments()"); }
+  await comments.waitFor("document.querySelector('[data-comment-draft]')?.disabled === false");
+  assert.equal(await comments.evaluate("document.querySelector('[data-comment-notes]').hidden"), false,
+    "a late response cannot take focus back from Notes");
   await comments.click("[data-comment-mode=comments]");
   await comments.waitFor("document.querySelector('[data-comment-discussion]:not([hidden]) [data-comment-new]')?.checkVisibility()");
   await comments.click("[data-comment-new]");

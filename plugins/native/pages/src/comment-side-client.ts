@@ -208,11 +208,15 @@ export function mountComments(host: CommentSideHost): void {
     q('discussion').scrollTop = 0;
     paint();
   };
-  const applyOpening=()=>{
-    if(!opening||opening.open_id===lastOpening||opening.page_id!==loaded||opening.page_id!==context?.object_ref.id)return;
-    const value=opening;lastOpening=value.open_id;opening=null;mode='comments';paintMode();
-    const thread=value.mark_id&&threads.find(t=>t.anchor.mark_id===value.mark_id);
-    if(thread)choose(thread.thread_id);else fresh(value.mark_id,value.excerpt);
+  const applyOpening = () => {
+    if (!opening || opening.page_id !== loaded || opening.page_id !== context?.object_ref.id) return;
+    const { mark_id, excerpt } = opening;
+    opening = null;
+    mode = 'comments';
+    paintMode();
+    const thread = mark_id && threads.find(t => t.anchor.mark_id === mark_id);
+    if (thread) choose(thread.thread_id);
+    else fresh(mark_id, excerpt);
     q('draft').focus();
   };
   const load=async(signal?: AbortSignal)=>{
@@ -370,6 +374,8 @@ export function mountComments(host: CommentSideHost): void {
   };
   for (const node of root.querySelectorAll<HTMLElement>('[data-comment-mode]')) node.addEventListener('click', () => {
     if (mode === node.dataset.commentMode) return;
+    // A manual choice wins over an editor opening still waiting for its thread list.
+    opening = null;
     mode = node.dataset.commentMode!;
     paintMode();
     error('');
@@ -406,8 +412,12 @@ export function mountComments(host: CommentSideHost): void {
       else if(context){paintDraft();applyOpening();for(const [request_id,waiting] of commands)if(waiting.stale&&waiting.page===context.object_ref.id)ask(request_id,waiting);
         if(mode==='notes'&&!context.unsaved&&revision!==context.revision)void notes(undefined,true);}
     }else if(data?.type==='molis:side-shown'&&data.target){
-      opening=data.target;
-      if(opening.page_id===context?.object_ref.id&&loaded!==opening.page_id)void load();else applyOpening();
+      // The shell republishes the same target with later context updates.
+      if (data.target.open_id === lastOpening) return;
+      opening = data.target;
+      lastOpening = opening.open_id;
+      if (opening.page_id === context?.object_ref.id && loaded !== opening.page_id) void load();
+      else applyOpening();
     }
     else if(data?.type==='molis:side-context-result'){
       const waiting=commands.get(data.request_id);if(!waiting||waiting.page!==data.object_id)return;

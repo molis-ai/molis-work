@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { accessFailures, cursor, definite_failures, deliverMutation, segment, str } from "../action-helpers.js";
+import { authAndRateFailures, cursor, deliverMutation, segment, str } from "../action-helpers.js";
 
 const count = { type: "integer", minimum: 0 } as const;
 const issue = objectSchema({ number: count, title: str, html_url: str, state: str });
@@ -66,7 +66,7 @@ const readFile = serviceAction("github.file.read", {
   return { path: filename, sha, content, encoding };
 });
 
-const send = { method: "POST", path: "/graphql", definite_failures: accessFailures } as const;
+const send = { method: "POST", path: "/graphql", definite_failures: authAndRateFailures } as const;
 const receipt = objectSchema({ id: str });
 const response = objectSchema({ data: objectSchema({ result: objectSchema({ record: receipt }) }) });
 
@@ -93,7 +93,7 @@ const postComment = serviceAction("github.issue.comment", {
 }, deliver);
 
 const close = { method: "PATCH", path: "/repos/{owner}/{repository}/issues/{number}",
-  definite_failures: { ...definite_failures, 422: "invalid" } } as const;
+  definite_failures: { ...authAndRateFailures, 404: "not_found", 422: "invalid" } } as const;
 const closeIssue = serviceAction("github.issue.close", {
   title: "GitHub · Close issue", description: "Close a GitHub issue by repository and issue number.",
   title_text: { key: "github.issue.close" }, description_text: { key: "github.issue.close.help" },

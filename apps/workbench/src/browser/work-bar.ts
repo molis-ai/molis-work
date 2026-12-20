@@ -157,7 +157,7 @@ type InfoTab = "info" | WorkListId;
  * scrolls, whichever list is open (WLN-37). A list can be parked beside the work (the pin): it stays there, drawn from the same read.
  * Keys (WLN-17): ← → move between the tabs, ↑ ↓ between the rows, Enter is the row's own press, Esc goes back to 信息.
  */
-function installLists({ line, state, column, tabs, lists, body, sources, heading, dialog }: ListParts, read: ListReads) {
+export function installLists({ line, state, column, tabs, lists, body, sources, heading, dialog }: ListParts, read: ListReads) {
   let open: InfoTab = "info", earlier = false, lastHtml = "";
   const counted = new Map<WorkListId, number>(), place = column.querySelector<HTMLElement>("[data-info-place]"), foot = lists.querySelector<HTMLElement>("[data-work-lists-foot]")!;
   const baseKey = `molis.work-line.parked-lists:${document.body.dataset.projectId ?? ""}`;
@@ -272,7 +272,7 @@ function installLists({ line, state, column, tabs, lists, body, sources, heading
     // A press on the list's own tab while it shows goes back to 信息 (POLISH-68).
     if (tab) show(tab.dataset.infoTab === open ? "info" : tab.dataset.infoTab as InfoTab, tab.dataset.infoTab === open);
     else if (target?.closest("[data-place-list]")) show(target.closest<HTMLElement>("[data-place-list]")!.dataset.placeList as WorkListId, true);
-    else if (target?.closest("[data-work-lists-earlier]")) { earlier = true; draw(); rowsShown()[EARLIER_AFTER]?.focus(); }
+    else if (target?.closest("[data-work-lists-earlier]")) { earlier = true; scheduleDraw(); rowsShown()[EARLIER_AFTER]?.focus(); }
     else if (target?.closest("[data-work-lists-pin]") && open !== "info") {
       // Parked: the list stays in the side panel, the column goes back to what is known about the thing in front.
       if (!parked.includes(open)) parked = [...parked, open];
@@ -330,7 +330,18 @@ function installLists({ line, state, column, tabs, lists, body, sources, heading
     } else show(open);
   }).observe(dialog, { attributes: true, attributeFilter: ["hidden"] });
   line.toggleAttribute("data-dialog-open", !dialog.hidden);
-  return { draw: (fresh?: (event: WorkLineEvent) => boolean) => read.settled(() => draw(fresh)), show, shown: () => open, setParkedItem, rows: (id: WorkListId) => read.wing(id).length || id === "now" && read.unplaced() ? rowsOf(id, false, () => false) : "" };
+  let pendingFresh: ((event: WorkLineEvent) => boolean) | undefined;
+  const settledDraw = () => {
+    const fresh = pendingFresh;
+    pendingFresh = undefined;
+    draw(fresh);
+  };
+  const scheduleDraw = (fresh?: (event: WorkLineEvent) => boolean) => {
+    const prior = pendingFresh;
+    pendingFresh = fresh ? (prior ? event => prior(event) || fresh(event) : fresh) : undefined;
+    read.settled(settledDraw);
+  };
+  return { draw: scheduleDraw, show, shown: () => open, setParkedItem, rows: (id: WorkListId) => read.wing(id).length || id === "now" && read.unplaced() ? rowsOf(id, false, () => false) : "" };
 }
 
 /** Semantic selector for restoring focus across a card stack redraw when button positions shift (e.g. `more` drops to 0). */
@@ -351,7 +362,7 @@ interface StackItem { readonly id: string; draw(more: number): string }
  * of what is under way, next and done — at once when nothing waits, else behind one line. A card the person is on is not swapped
  * under them (POLISH-42).
  */
-function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> & { readonly stack: HTMLElement; readonly pop: HTMLElement; readonly overview: HTMLElement }, read: { settled(draw: () => void): void; waiting(): StackItem[]; counted(): void; checking(): string; running(): number; groups(): Parameters<typeof renderWorkOverview>[0]; issues(): string }) {
+export function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> & { readonly stack: HTMLElement; readonly pop: HTMLElement; readonly overview: HTMLElement }, read: { settled(draw: () => void): void; waiting(): StackItem[]; counted(): void; checking(): string; running(): number; groups(): Parameters<typeof renderWorkOverview>[0]; issues(): string }) {
   let front = "", all = false;
   const close = (give = false) => {
     if (pop.hidden) return;
@@ -385,10 +396,20 @@ function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> 
     drawIfChanged(stack, item.draw(waiting.length - 1));
     if (focusSelector && !stack.contains(document.activeElement)) (stack.querySelector<HTMLElement>(focusSelector) ?? stack.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
   };
+  let pendingPrefer: string | undefined;
+  const settledPaint = () => {
+    const prefer = pendingPrefer;
+    pendingPrefer = undefined;
+    paint(prefer);
+  };
+  const schedulePaint = (prefer?: string) => {
+    pendingPrefer = prefer;
+    read.settled(settledPaint);
+  };
   const open = () => {
     pop.hidden = false;
     state.setAttribute("aria-expanded", "true");
-    paint();
+    schedulePaint();
     (pop.querySelector<HTMLElement>("button") ?? pop).focus({ preventScroll: true });
   };
   state.addEventListener("click", () => { if (pop.hidden) open(); else close(); });
@@ -396,9 +417,9 @@ function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> 
     const target = event.target as Element;
     if (target.closest("[data-work-stack-next]")) {
       const waiting = read.waiting(), at = waiting.findIndex(one => one.id === front);
-      front = waiting[(at + 1) % waiting.length]?.id ?? ""; paint(); stack.querySelector<HTMLElement>("[data-work-stack-next]")?.focus();
+      front = waiting[(at + 1) % waiting.length]?.id ?? ""; schedulePaint(); stack.querySelector<HTMLElement>("[data-work-stack-next]")?.focus();
     } else if (target.closest("[data-work-overview-open]")) {
-      all = true; paint(); overview.querySelector<HTMLElement>("button")?.focus();
+      all = true; schedulePaint(); overview.querySelector<HTMLElement>("button")?.focus();
     }
   });
   // ↑ ↓ move between the rows, as in the information column's lists.
@@ -421,7 +442,7 @@ function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> 
   document.addEventListener("molis-work:place-changed", () => close());
   window.addEventListener("molis:surface-interaction", () => close());
   window.addEventListener("blur", () => close());
-  return { paint: (prefer?: string) => read.settled(() => paint(prefer)), close, open };
+  return { paint: schedulePaint, close, open };
 }
 
 export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {

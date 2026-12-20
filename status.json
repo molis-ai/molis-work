@@ -1,6 +1,6 @@
 {
   "revision": "bc96d0d3f12172f3b9eadfa57215702a033dc773",
-  "generatedAt": "2026-12-20T14:28:11Z",
+  "generatedAt": "2026-12-20T14:38:13Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10015,6 +10015,10 @@
     {
       "number": 3567,
       "title": "fix(agent-host,contracts): emit structured value_text for oneOf/anyOf choices in gateway reviews"
+    },
+    {
+      "number": 3569,
+      "title": "fix(local-host): record BYOK team-ai attempt usage even on post-dispatch failure"
     }
   ]
 }

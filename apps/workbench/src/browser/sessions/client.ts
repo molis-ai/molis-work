@@ -255,6 +255,7 @@ async function searchSurfaceTool(ctx: SurfaceCtx): Promise<void> {
   ctx.listRead?.controller.abort();
   const read: NonNullable<SurfaceCtx["listRead"]> = { controller: new AbortController(), state: "loading" };
   ctx.listRead = read;
+  paintSurfaceList(ctx);
   try {
     const result = await sessionsApi.toolSearch({ entry_id: source.entry_id, location_key: source.location_key, query }, read.controller.signal);
     if (ctx.listRead !== read) return;
@@ -268,7 +269,7 @@ async function searchSurfaceTool(ctx: SurfaceCtx): Promise<void> {
     read.state = "failed";
     read.error = error;
     read.retry = () => { if (ctx.listRead === read) void searchSurfaceTool(ctx); };
-    showError(error);
+    if (ctx.rows.length) showError(error);
   } finally {
     if (ctx.listRead === read) {
       paintSurfaceList(ctx);
@@ -381,7 +382,10 @@ export function mountSessionsSurface(
     stepHit: direction => void stepHit(ctx, direction).catch(showError),
     loadList: (w) => loadSurfaceList(ctx, w),
     refresh: () => { void recheck(true); },
-    retryList: () => loadSurfaceScopeMeta(ctx).then(() => loadSurfaceList(ctx)),
+    retryList: async () => {
+      if (ctx.scope && ctx.listRead?.retry) return ctx.listRead.retry();
+      if (await loadSurfaceScopeMeta(ctx)) await loadSurfaceList(ctx);
+    },
     paintList: () => paintSurfaceList(ctx),
     loadPage: async (page, fromReader) => {
       const before = ctx.pageCursors, seq = ctx.detailSeq;

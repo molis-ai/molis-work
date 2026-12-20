@@ -544,10 +544,16 @@ test("QEA-32: cloud scope A to B to save and off sends one account and reuses ow
   assert.equal(await evaluate("window.__extraDiscovery"), 0, "scopeSet already schedules widened sources; UI must not rescan all sources");
 });
 
-for (const change of ["scope", "query"] as const) {
-  test(`QEA-30 QEA-31: a real late Droid search receipt cannot survive ${change} change`, { timeout: 120_000 }, async t => {
-    const ctx = await setupSessionsBrowser(t, { ports: { commands: { run: async () => ({ exit_code: 0, stderr: "",
-      stdout: JSON.stringify([{ id: "droid-private", title: "Droid withdrawn hit", updated_at: "2026-11-12T12:00:00Z" }]) }) } } });
+for (const change of ["scope", "query", "retry"] as const) {
+  const scenario = change === "retry" ? "SRB-19: retry a failed Droid search with the original tool and query"
+    : `QEA-30 QEA-31: a real late Droid search receipt cannot survive ${change} change`;
+  test(scenario, { timeout: 120_000 }, async t => {
+    let searches = 0;
+    const ctx = await setupSessionsBrowser(t, { ports: { commands: { run: async (entry, argv) => {
+      if (entry === "droid" && argv.includes("private body phrase")) searches++;
+      return { exit_code: 0, stderr: "",
+        stdout: JSON.stringify([{ id: "droid-private", title: "Droid withdrawn hit", updated_at: "2026-11-12T12:00:00Z" }]) };
+    } } } });
     if (!ctx) return;
     const { home, alpha, evaluate, waitFor, goto } = ctx;
     assert.equal((await home.request("/api/sessions/scope", { method: "POST", body: { sources: ["claude-code", "droid"].map(entry_id => ({ entry_id, allowed: true, directories: { mode: "all" } })) } })).status, 200);
@@ -565,6 +571,7 @@ for (const change of ["scope", "query"] as const) {
         if (new URL(input instanceof Request ? input.url : String(input), location.href).pathname.endsWith('/api/sessions/tool-search')) {
           window.fetch = original;
           if (!response.ok) throw new Error('Expected successful actual tool search');
+          if (${change === "retry"}) return Response.json({ call_id: 'droid-503' }, { status: 503 });
           const body = await response.text();
           window.__droidReceived = true;
           await new Promise(resolve => { window.__releaseDroid = resolve; });
@@ -575,6 +582,15 @@ for (const change of ["scope", "query"] as const) {
     })()`);
     await waitFor("document.querySelector('[data-sessions-droid-bar]').hidden === false");
     await evaluate("document.querySelector('[data-sessions-droid-run]').click()");
+    if (change === "retry") {
+      await waitFor("document.querySelector('[data-sessions-retry]')?.checkVisibility()");
+      assert.equal(searches, 1);
+      await evaluate("document.querySelector('[data-sessions-retry]').click()");
+      await waitFor("document.querySelector('[data-sessions-body] [data-session-key], [data-sessions-body] [data-sessions-clear]')?.checkVisibility()");
+      assert.equal(searches, 2);
+      assert.equal(await evaluate("document.querySelector('[data-sessions-body] [data-session-key]')?.textContent.includes('Droid withdrawn hit')"), true);
+      return;
+    }
     await waitFor("window.__droidReceived === true");
     if (change === "scope") {
       await evaluate(`document.querySelector('[data-work-surface="sessions"] [data-sessions-open-scope="tools"]').click()`);

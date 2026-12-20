@@ -33,7 +33,6 @@ export function retainComposer(c: Composer, state: Kept) {
     },
     recover(saved: EditorSnapshot) {
       state.items = saved.items; state.delivery = saved.delivery; state.requestId = saved.requestId;
-      saved.restoreTarget?.();
       const current = state.current;
       if (!current) {
         state.recoveredText = saved.text;

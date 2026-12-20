@@ -362,26 +362,33 @@ test("An HTTP answer returning late keeps the newer question draft from another 
   } finally { finish.resolve(); await q.close(); await f.close(); }
 });
 
-test("CUI-17: a delayed move into an answered card cannot consume the original composer draft", { timeout: 60_000 }, async t => {
+test("CUI-17: question drafts never consume chat drafts, even with a matching revision or a late save", { timeout: 60_000 }, async t => {
   const f = await httpFixture(t), q = await questionnaire(t, f, true);
   try {
     const original = { run_id: q.run.ref.run_id, pending_id: q.pending.pending_id, pending_revision: q.pending.pending_revision };
     const initial = await f.request(q.path + "/draft", { draft: "会后写纪要" });
     assert.equal(initial.status, 200);
-    const moved = await f.request(q.path + "/question-draft", {
-      ...original, values: { n0: "60", t1: "会后写纪要" }, draft_revision: (await initial.json()).work.draft_revision,
-    });
-    assert.equal(moved.status, 200, await moved.clone().text());
-    const stored = f.store.get(LOCAL_PERSON_ACTOR_ID, q.work.work_id);
-    assert.equal(stored.draft, "");
-    assert.deepEqual(stored.question_drafts?.[q.pending.pending_id], { n0: "60", t1: "会后写纪要" });
+    const revision = (await initial.json()).work.draft_revision;
+    const values = { n0: "60", t1: "讨论本周周报" };
+    const mixed = await f.request(q.path + "/question-draft", { ...original, values, draft_revision: revision });
+    assert.equal(mixed.status, 400);
+    assert.equal((await mixed.json()).code, "assistant.invalid");
+    const read = () => f.store.get(LOCAL_PERSON_ACTOR_ID, q.work.work_id);
+    assert.equal(read().draft, "会后写纪要");
+    assert.deepEqual(read().question_drafts?.[q.pending.pending_id], { n0: "60" });
+    const savedCard = await f.request(q.path + "/question-draft", { ...original, values });
+    assert.equal(savedCard.status, 200, await savedCard.clone().text());
+    assert.deepEqual(await savedCard.json(), { ok: true });
+    assert.equal(read().draft, "会后写纪要");
+    assert.equal(read().draft_revision, revision);
+    assert.deepEqual(read().question_drafts?.[q.pending.pending_id], values);
     const draft = "给另一份议程留出 75 分钟。";
     const saved = await f.request(q.path + "/draft", { draft });
     assert.equal(saved.status, 200);
     const { work } = await saved.json();
-    const move = { ...original, values: { n0: "60", t1: draft }, draft_revision: work.draft_revision };
+    const edit = { ...original, values: { n0: "75", t1: "另一窗口的问卷草稿" } };
     for (const changed of [{ run_id: "other" }, { pending_revision: original.pending_revision! + 1 }]) {
-      const response = await f.request(q.path + "/question-draft", { ...move, ...changed });
+      const response = await f.request(q.path + "/question-draft", { ...edit, ...changed });
       assert.equal(response.status, 409);
       assert.equal((await response.json()).code, "assistant.stale");
       assert.equal(f.store.get(LOCAL_PERSON_ACTOR_ID, q.work.work_id).draft, draft);
@@ -394,7 +401,7 @@ test("CUI-17: a delayed move into an answered card cannot consume the original c
     const asked = review.rounds[0]!.activity.find(step => step.verb === "ask");
     assert.equal(asked?.target, "时长\n备注");
     assert.equal(asked?.answer, "45\n本次只排一项");
-    const late = await f.request(q.path + "/question-draft", move);
+    const late = await f.request(q.path + "/question-draft", edit);
     const after = f.store.get(LOCAL_PERSON_ACTOR_ID, q.work.work_id);
     assert.equal(after.draft, draft);
     assert.equal(after.draft_revision, work.draft_revision);

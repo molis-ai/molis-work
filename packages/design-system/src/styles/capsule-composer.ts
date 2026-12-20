@@ -183,12 +183,6 @@ export const CAPSULE_COMPOSER_STYLES = `
   @container mw-composer (max-width: 480px) {
     ${ASSISTANT} .mw-composer__end [data-composer-mode] > [data-slot=button-label] { color: var(--ink); }
   }
-  /* The receipt chip above the words (specs/ai-input-receipts §4.1): shown only while a question waits; its words are what the next Send does and one click switches it. */
-  .assistant-composer > .assistant-answer {
-    display: inline-flex; align-items: center; max-width: calc(100% - 24px); height: 27px; margin: 10px 12px 0; padding: 0 10px; border: 0; border-radius: 99px; background: var(--control-fill-hover); color: var(--ink-soft);
-    font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    &[hidden] { display: none; } &:hover { background: var(--nav-active); color: var(--ink); } &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
-  }
   /* How things stand, at its start: amber while something waits for the person, the accent while work is under way. */
   .mw-capsule__state { position: absolute; z-index: 2; left: var(--capsule-pad); bottom: var(--capsule-pad);
     &[data-state="wait"] { background: color-mix(in srgb, var(--amber) 11%, var(--paper)); color: var(--amber); } &[data-state="run"] { background: var(--accent-soft); color: var(--accent); }
@@ -206,7 +200,6 @@ export const CAPSULE_COMPOSER_STYLES = `
     /* The receiver and its reset are two distinct touch targets. Neither may reach into the words. */
     ${IN} .mw-composer__to .mw-tag:has([data-composer-receiver]):has([data-tag-remove]) { min-width: calc(2 * var(--capsule-h)); }
     ${IN} > .mw-composer__context { --context-h: 44px; }
-    .assistant-composer > .assistant-answer { height: 44px; border-radius: 22px; }
   }
   /* Leave the whole line for a draft. The receiver and More sit together above the bottom row,
      where the circle, conversation key, attachment and split send keep their own touch targets. */

@@ -348,39 +348,28 @@ test("AC-21, AC-23: a reply's views and cards are drawn wherever it carries them
   assert.equal((single.card as AssistantCard & { html?: string }).html, "<drawn>", "a reply that carries one card gets it drawn");
 });
 
-// specs/ai-interaction-experience D34: the Host says once which waiting question words from the composer answer; the page only reads the mark.
-test("AC-27-5, D34: a question in words, or a questionnaire's one text question, is marked from_composer; anything else is not", () => {
-  const text = (index: number) => ({ index, prompt: "标题", type: "text" as const, required: true, options: [], multiple: false, allow_other: false });
-  const marked = (awaiting: AgentPendingQuestion[]) => {
-    const waiting = view("awaiting-input"); waiting.rounds[0]!.awaiting_input = structuredClone(awaiting);
-    drawAssistantReply(waiting, { say, drafts: () => ({}), card: () => "" });
-    return waiting.rounds[0]!.awaiting_input.map(item => (item as { from_composer?: boolean }).from_composer === true);
-  };
+test("AC-03: standalone and mixed text questions restore only their own card drafts", () => {
+  const text = (index: number) => ({ index, prompt: "补充要求", type: "text" as const, required: true, options: [], multiple: false, allow_other: false });
   const words: AgentPendingQuestion = { pending_id: "w", kind: "question", prompt: "哪里坏了？", options: [], allows_free_text: true };
-  const oneText: AgentPendingQuestion = { ...questionnaire, pending_id: "t", questions: [text(0)] };
-  assert.deepEqual(marked([words]), [true], "a question in words");
-  assert.deepEqual(marked([oneText]), [true], "a questionnaire whose one question asks for words");
-  assert.deepEqual(marked([questionnaire]), [false], "choice questions stay on the card");
-  assert.deepEqual(marked([{ ...oneText, questions: [text(0), { ...text(1), type: "number" }] }]), [false], "two questions stay on the card");
-  assert.deepEqual(marked([words, oneText]), [false, false], "with two waiting, the composer cannot tell which one it answers");
+  const single = { ...questionnaire, pending_id: "t", questions: [text(0)] };
+  const mixed = { ...questionnaire, pending_id: "m", questions: [...questionnaire.questions!, text(2)] };
+  const drafts = { w: { text: "标签栏" }, t: { t0: "写个标题" }, m: { t2: "只读周报" } };
+  for (const pending of [[words], [single], [mixed], [words, single, mixed]]) {
+    const waiting = view("awaiting-input");
+    waiting.work.draft = "尚未发送的消息";
+    waiting.rounds[0]!.awaiting_input = structuredClone(pending);
+    drawAssistantReply(waiting, { say, drafts: () => drafts, card: () => "" });
+    for (const question of waiting.rounds[0]!.awaiting_input) {
+      assert.ok("html" in question && typeof question.html === "string");
+      const html = question.html;
+      for (const [id, draft] of Object.entries(drafts)) {
+        assert.equal(html.includes(Object.values(draft)[0]!), question.pending_id === id);
+      }
+      assert.equal(html.includes(waiting.work.draft), false);
+      assert.equal("from_composer" in question || "draft_from_composer" in question, false);
+    }
+  }
 });
-
-// R4 (D14): a questionnaire whose one text question sits among others takes the composer's words into that field's draft, never as the answer.
-test("AC-03, R4: among other questions, a questionnaire's one text question is marked draft_from_composer with its field; never both marks", () => {
-  const text = (index: number) => ({ index, prompt: "补充要求", type: "text" as const, required: false, options: [], multiple: false, allow_other: false });
-  const marks = (awaiting: AgentPendingQuestion[]) => {
-    const waiting = view("awaiting-input"); waiting.rounds[0]!.awaiting_input = structuredClone(awaiting);
-    drawAssistantReply(waiting, { say, drafts: () => ({}), card: () => "" });
-    return waiting.rounds[0]!.awaiting_input.map(item => { const { from_composer, draft_from_composer } = item as { from_composer?: true; draft_from_composer?: string }; return { from_composer, draft_from_composer }; });
-  };
-  const mixed: AgentPendingQuestion = { ...questionnaire, pending_id: "m", questions: [...questionnaire.questions!, text(questionnaire.questions!.length)] };
-  const field = `t${questionnaire.questions!.length}`;
-  assert.deepEqual(marks([mixed]), [{ from_composer: undefined, draft_from_composer: field }], "the words go into that field's draft");
-  assert.deepEqual(marks([{ ...mixed, questions: [...mixed.questions!, text(9)] }]), [{ from_composer: undefined, draft_from_composer: undefined }], "two text questions: the composer cannot tell which field");
-  assert.deepEqual(marks([mixed, mixed]), [{ from_composer: undefined, draft_from_composer: undefined }, { from_composer: undefined, draft_from_composer: undefined }], "two waiting: neither");
-  assert.deepEqual(marks([{ ...mixed, questions: [text(0)] }]), [{ from_composer: true, draft_from_composer: undefined }], "one text question alone is answered from the composer (D34)");
-});
-
 
 // PAS-15: direct reads and long-poll/send envelopes project the latest raw words; stored facts do not acquire HTML.
 test("PAS-15: reply projection redraws text and reviews in direct and wrapped views without trusting supplied HTML", () => {

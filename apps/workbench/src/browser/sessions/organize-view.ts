@@ -38,7 +38,7 @@ export const pickLabel = (count: number) => t.text("workbench.sessions.organize-
 export function pickChoices(rows: ExternalSessionRow[], selected: Set<string>) {
   return rows.map(row => `<label class="mw-check-row so-pick">
     <input class="mw-check" type="checkbox" data-org="${esc(row.session_key)}"${selected.has(row.session_key) ? " checked" : ""}>
-    ${sessionMark(row.tool.entry_id)}<span>${esc(row.title?.trim() || row.tool.display_name)}<small>${esc(row.tool.display_name)}</small></span>
+    ${sessionMark(row.tool)}<span>${esc(row.title?.trim() || row.tool.display_name)}<small>${esc(row.tool.display_name)}</small></span>
     <time>${esc(formatActivityTime(row.last_activity_at))}</time></label>`).join("");
 }
 

@@ -1,5 +1,6 @@
 import { announceSessionWrite } from "./changes.js";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
+import type { ExternalToolEntry } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {
   ExternalSessionAttributionInput,
@@ -22,6 +23,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/sessions";
 
 export interface SessionToolMeta {
+  readonly session_feature?: ExternalToolEntry["session_feature"];
   readonly id: string;
   readonly display_name: string;
   readonly vendor: string;

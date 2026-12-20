@@ -45,9 +45,9 @@ export const SESSIONS_SURFACE_STYLES = organizeStyles + `
 .sessions-tool,.sessions-row-head small,.sessions-row time,.sessions-unfiled-note{font-size:12px;color:var(--muted)}
 .sessions-tool{display:inline-flex;align-items:center;gap:7px;min-width:0;color:var(--ink-soft);font-size:13px}
 .sessions-mark{display:inline-block;width:16px;height:16px;flex:none;color:var(--ink)}
-.sessions-mark[data-tool="claude-code"]{color:var(--orange,#d9633d)}
-.sessions-mark[data-tool="gemini-cli"]{color:var(--blue,#526af0)}
-.sessions-mark[data-tool^="qoder"]{color:var(--purple,#7756b5)}
+.sessions-mark[data-mark="burst"]{color:var(--orange,#d9633d)}
+.sessions-mark[data-mark="sparkle"]{color:var(--blue,#526af0)}
+.sessions-mark[data-mark="magnifier"]{color:var(--purple,#7756b5)}
 .sessions-row time{text-align:right;font-variant-numeric:tabular-nums}
 .sessions-empty-card{display:grid;justify-items:start;margin-block:32px;gap:8px;font-size:13px;color:var(--muted)}
 .sessions-empty-card strong{color:var(--ink);font-size:15px}

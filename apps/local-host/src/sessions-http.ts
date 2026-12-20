@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { EXTERNAL_TOOLS, type ExternalToolGap, type ExternalToolRegion, type ExternalToolSurface } from "@molis-ai/molis-work-contracts/platform/external-tools";
+import { EXTERNAL_TOOLS, externalTool, type ExternalToolEntry, type ExternalToolGap, type ExternalToolRegion, type ExternalToolSurface } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import {
   sessionsActions,
   type ExternalSessionHistoryInput,
@@ -33,6 +33,7 @@ function invokeBody<Input, Output>(client: BoundActionClient, definition: Action
 }
 
 export interface SessionToolMetaEntry {
+  readonly session_feature?: ExternalToolEntry["session_feature"];
   readonly id: string;
   readonly display_name: string;
   readonly vendor: string;
@@ -70,6 +71,7 @@ export function buildSessionToolMeta(sources: readonly ExternalSessionScopeSourc
     return {
       id: tool.id,
       display_name: localizedToolName(tool.id, tool.display_name),
+      session_feature: tool.session_feature,
       vendor: tool.vendor,
       surface: tool.surface,
       region: tool.region,
@@ -84,7 +86,9 @@ export function buildSessionToolMeta(sources: readonly ExternalSessionScopeSourc
 
 function localizeSessionRow<Row extends { tool: { entry_id: string; display_name: string } }>(row: Row): Row {
   const displayName = localizedToolName(row.tool.entry_id, row.tool.display_name);
-  return displayName === row.tool.display_name ? row : { ...row, tool: { ...row.tool, display_name: displayName } };
+  const feature = externalTool(row.tool.entry_id)?.session_feature;
+  return !feature && displayName === row.tool.display_name ? row
+    : { ...row, tool: { ...row.tool, display_name: displayName, session_feature: feature } };
 }
 
 function withToolMeta(view: ExternalSessionScopeView) {

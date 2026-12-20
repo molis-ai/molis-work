@@ -120,7 +120,7 @@ function prepareTranscript(container: HTMLElement, state: DetailViewState) {
       node.replaceChildren(fold);
     }
     node.querySelector('[data-kind="ai"]')?.remove();
-    if (entry.role !== "you") node.querySelector(".mw-turn__head")?.insertAdjacentHTML("afterbegin", sessionMark(state.row.tool.entry_id));
+    if (entry.role !== "you") node.querySelector(".mw-turn__head")?.insertAdjacentHTML("afterbegin", sessionMark(state.row.tool));
   });
   if (state.query) {
     container.querySelector<HTMLInputElement>("[data-detail-query]")?.focus({ preventScroll: true });
@@ -193,7 +193,7 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
       ${iconButton("dismiss", "x", uiText("common.control.close"))}
     </div>
     <h2 class="sessions-detail-title">${escapeHtml(title)}</h2>
-    <div class="sessions-detail-meta"><button type="button" data-detail-origin>${sessionMark(row.tool.entry_id)}${escapeHtml(row.tool.display_name)}</button> ·
+    <div class="sessions-detail-meta"><button type="button" data-detail-origin>${sessionMark(row.tool)}${escapeHtml(row.tool.display_name)}</button> ·
       <button type="button" data-detail-change-attr>${escapeHtml(attributionLabel(row))}${icon("chevron-down")}</button> ·
       <time>${escapeHtml(formatActivityTime(row.last_activity_at))}</time> · <span title="${uiText("workbench.sessions.readonly-notice")}">${icon("lock")}${uiText("workbench.sessions.read-only")}</span>
     </div>

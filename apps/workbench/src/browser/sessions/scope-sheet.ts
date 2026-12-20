@@ -31,7 +31,7 @@ function renderConnectedRow(meta: SessionToolMeta, src: ExternalSessionScopeSour
       : `<select class="mw-select" data-${first ? "first" : "scope"}-conn="${id}" aria-label="${escapeHtml(meta.display_name)}">${conns.map((c) =>
         `<option value="${escapeHtml(c.connection_id)}"${c.connection_id === chosenConn ? " selected" : ""}>${escapeHtml(c.account_label ? `${c.display_name} (${c.account_label})` : c.display_name)}</option>`).join("")}</select>`
     : "";
-  if (first) return `<div class="sessions-first-tool"><label>${sessionMark(meta.id)}<strong>${escapeHtml(meta.display_name)}</strong><small>${escapeHtml(meta.vendor)}</small>
+  if (first) return `<div class="sessions-first-tool"><label>${sessionMark(meta)}<strong>${escapeHtml(meta.display_name)}</strong><small>${escapeHtml(meta.vendor)}</small>
     <input type="checkbox" class="mw-check" data-first-allow="${id}"${noConn ? " disabled" : ""}></label>${side}</div>`;
   return `<div class="sessions-tool-row" data-scope-tool="${id}"><label class="sessions-tool-main"><input class="mw-check" type="checkbox" data-scope-allow="${id}"${checked ? " checked" : ""}${noConn ? " disabled" : ""}><span class="sessions-tool-copy"><strong>${escapeHtml(meta.display_name)}</strong><small>${escapeHtml(meta.vendor)} · ${uiText(isCloud ? "workbench.sessions.surface-cloud" : "workbench.sessions.surface-local")}</small></span></label><div class="sessions-tool-side">${side}</div></div>`;
 }
@@ -47,10 +47,9 @@ function selectedToolSources(scope: SessionScopeWithMeta): Map<string, ExternalS
 
 export function firstTools(scope: SessionScopeWithMeta): string {
   const byId = selectedToolSources(scope);
-  const featured = ["claude-code", "codex", "gemini-cli", "kimi-code", "qoder-cn"];
   const connected = scope.tool_meta.filter(m => m.group === "connected");
-  const primary = featured.flatMap(id => connected.filter(meta => meta.id === id));
-  const more = connected.filter(meta => !featured.includes(meta.id));
+  const primary = connected.filter(tool => tool.session_feature).sort((a, b) => a.session_feature!.rank - b.session_feature!.rank);
+  const more = connected.filter(tool => !tool.session_feature);
   const rows = (tools: SessionToolMeta[]) => tools.map(meta => renderConnectedRow(meta, byId.get(meta.id), true)).join("");
   return rows(primary) + (more.length ? `<details class="sessions-more-tools"><summary>${uiText("workbench.sessions.more-tools", { count: more.length })}</summary>${rows(more)}</details>` : "");
 }

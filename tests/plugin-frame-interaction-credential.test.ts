@@ -1375,6 +1375,24 @@ test("C-05 S-47 P1-3: cross-project home link requires a live visible gesture cr
   storage.clear();
   sendProjectLink("http://127.0.0.1:4100/projects/other/", validCred);
   assert.deepEqual(assigned, ["/projects/personal/"], "replayed credential must be refused");
-  assert.deepEqual(settingsOpened, []);
+
+  // 7. Clicking a non-privileged link (whose parent handler does not consume the credential) followed by
+  //    a cross-project link within the TTL window supersedes the unconsumed bound claim cleanly without stockpiling.
+  storage.clear();
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
+  const unconsumedCred = wallet.take();
+  assert.equal(typeof unconsumedCred, "string");
+  sendProjectLink("http://127.0.0.1:4100/projects/personal/?openSurface=settings", unconsumedCred);
+  assert.deepEqual(assigned, ["/projects/personal/"], "refused link shape must not navigate");
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
+  const nextCred = wallet.take();
+  assert.equal(typeof nextCred, "string");
+  assert.notEqual(nextCred, unconsumedCred);
+  // Prior unconsumed credential is immediately superseded (anti-stockpiling), while the fresh click succeeds.
+  sendProjectLink("http://127.0.0.1:4100/projects/other/", unconsumedCred);
+  assert.deepEqual(assigned, ["/projects/personal/"], "superseded credential must be refused");
+  sendProjectLink("http://127.0.0.1:4100/projects/other/", nextCred);
+  assert.deepEqual(assigned, ["/projects/personal/", "/projects/other/"], "fresh trusted click after an unconsumed link must navigate");
+  assert.deepEqual(settingsOpened, ["http://127.0.0.1:4100/projects/personal/?openSurface=settings"]);
   assert.deepEqual(notices, []);
 });

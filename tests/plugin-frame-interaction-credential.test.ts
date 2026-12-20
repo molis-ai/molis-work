@@ -18,6 +18,7 @@ import { frameContext, pageCharacterRun, type ContextDown, type ContextUp } from
 import { childContext } from "../apps/workbench/src/browser/plugin-frame/context-child.js";
 import { childProjectReview, pageProjectReview } from "../apps/workbench/src/browser/plugin-frame/project-review.js";
 import { childOpenRecords, pageOpenRecords } from "../apps/workbench/src/browser/plugin-frame/open-record.js";
+import { navigate } from "../apps/workbench/src/browser/plugin-frame/parent.js";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 import type { FrameDown, FramePack, FrameScope, FrameUp } from "../apps/workbench/src/browser/plugin-frame/types.js";
 
@@ -1247,4 +1248,133 @@ test("PR-49 S4-1-P1-02: pageCharacterRun mirrors target declaration and relays s
   setTarget(true);
   parentScope.dispose();
   assert.equal(attrs.has("data-character-run-target"), false);
+});
+
+test("C-05 S-47 P1-3: cross-project home link requires a live visible gesture credential and refuses missing, forged, hidden, and replayed links", t => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevNavigator = globalThis.navigator;
+  const prevLocation = globalThis.location;
+  const prevSessionStorage = globalThis.sessionStorage;
+
+  const assigned: string[] = [];
+  const notices: string[] = [];
+  const settingsOpened: string[] = [];
+  const storage = new Map<string, string>();
+  const fakeLocation = {
+    origin: "http://127.0.0.1:4100",
+    pathname: "/projects/work/",
+    assign(path: string) { assigned.push(path); },
+  };
+  const parentWindow = Object.assign(new FakeEventTarget(), {
+    location: fakeLocation,
+    top: null as unknown,
+  });
+  parentWindow.top = parentWindow;
+  const childWindow = new FakeEventTarget();
+  const fakeDocument = Object.assign(new FakeEventTarget(), { activeElement: null as unknown });
+  const frame = Object.assign(new FakeEventTarget(), { hidden: false, isConnected: true }) as unknown as HTMLIFrameElement & FakeEventTarget & { hidden: boolean; isConnected: boolean };
+  fakeDocument.activeElement = frame;
+  const root = { closest: () => null, isConnected: true } as unknown as HTMLElement;
+
+  Object.defineProperty(globalThis, "window", { value: parentWindow, configurable: true });
+  Object.defineProperty(globalThis, "document", { value: fakeDocument, configurable: true });
+  Object.defineProperty(globalThis, "location", { value: fakeLocation, configurable: true });
+  Object.defineProperty(globalThis, "navigator", { value: { userActivation: { isActive: true } }, configurable: true });
+  Object.defineProperty(globalThis, "sessionStorage", {
+    value: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => { storage.set(key, value); },
+      removeItem: (key: string) => { storage.delete(key); },
+    },
+    configurable: true,
+  });
+
+  const [parentPort, childPort] = makePortPair();
+  const parentScope = makeScope(true);
+  const childScope = makeScope(true);
+  t.after(() => {
+    parentScope.dispose();
+    childScope.dispose();
+    parentPort.close();
+    childPort.close();
+    Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true });
+    Object.defineProperty(globalThis, "document", { value: prevDocument, configurable: true });
+    Object.defineProperty(globalThis, "location", { value: prevLocation, configurable: true });
+    Object.defineProperty(globalThis, "navigator", { value: prevNavigator, configurable: true });
+    Object.defineProperty(globalThis, "sessionStorage", { value: prevSessionStorage, configurable: true });
+  });
+
+  let clock = 20_000;
+  const gate = createFrameInteractionGate({
+    frame,
+    port: parentPort,
+    scope: parentScope,
+    now: () => clock,
+    targetWindow: parentWindow as unknown as EventTarget,
+  });
+  hardenFramePort(childPort);
+  const wallet = installChildInteractionWallet(childPort, childScope, {
+    now: () => clock,
+    targetWindow: childWindow as unknown as EventTarget,
+    claimSecret: gate.claimSecret,
+  });
+  parentPort.addEventListener("message", (event: Event) => {
+    const data = (event as MessageEvent<FrameUp>).data;
+    if (data.type === "interaction-claim") gate.onClaim(data.secret, data.claimId);
+  });
+
+  const sendProjectLink = (url: string, credential?: unknown) => {
+    navigate(
+      root,
+      { type: "link", url, download: false, ...(credential !== undefined ? { credential: credential as string } : {}) },
+      "/projects/work",
+      target => settingsOpened.push(target.href),
+      text => notices.push(text),
+      gate.consume,
+    );
+  };
+
+  // 1. Missing credential (even with active userActivation) must NOT navigate to another project home.
+  sendProjectLink("http://127.0.0.1:4100/projects/personal/");
+  assert.deepEqual(assigned, [], "cross-project link without credential must be refused");
+
+  // 2. Forged credential must NOT navigate.
+  sendProjectLink("http://127.0.0.1:4100/projects/personal/", "forged-credential");
+  assert.deepEqual(assigned, [], "cross-project link with forged credential must be refused");
+
+  // 3. Hidden iframe must NOT navigate even with a freshly minted credential.
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
+  const hiddenCred = wallet.take();
+  assert.equal(typeof hiddenCred, "string");
+  frame.hidden = true;
+  sendProjectLink("http://127.0.0.1:4100/projects/personal/", hiddenCred);
+  assert.deepEqual(assigned, [], "hidden frame must not hijack top-level navigation");
+  frame.hidden = false;
+
+  // 4. Becoming invisible revokes unconsumed credentials and refuses navigation.
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
+  const invisibleCred = wallet.take();
+  assert.equal(typeof invisibleCred, "string");
+  parentScope.setVisible(false);
+  sendProjectLink("http://127.0.0.1:4100/projects/personal/", invisibleCred);
+  assert.deepEqual(assigned, [], "invisible frame must not navigate");
+  parentScope.setVisible(true);
+  sendProjectLink("http://127.0.0.1:4100/projects/personal/", invisibleCred);
+  assert.deepEqual(assigned, [], "credential revoked when frame hid must stay refused");
+
+  // 5. Genuine trusted click on visible focused frame succeeds once.
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
+  const validCred = wallet.take();
+  assert.equal(typeof validCred, "string");
+  sendProjectLink("http://127.0.0.1:4100/projects/personal/", validCred);
+  assert.deepEqual(assigned, ["/projects/personal/"], "genuine user gesture must navigate to another project home");
+
+  // 6. Replaying the spent credential (even with cooldown cleared) must be refused.
+  storage.clear();
+  sendProjectLink("http://127.0.0.1:4100/projects/other/", validCred);
+  assert.deepEqual(assigned, ["/projects/personal/"], "replayed credential must be refused");
+  assert.deepEqual(settingsOpened, []);
+  assert.deepEqual(notices, []);
 });

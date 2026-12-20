@@ -1,6 +1,6 @@
 {
   "revision": "216ab6eb25c3e44f8443aa12b0f7a47cb7e80e97",
-  "generatedAt": "2026-12-20T07:58:10Z",
+  "generatedAt": "2026-12-20T08:00:29Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 0,
@@ -9992,6 +9992,10 @@
     {
       "number": 3533,
       "title": "fix(assistant): map composer material failure_kind instead of common.error.internal"
+    },
+    {
+      "number": 3534,
+      "title": "fix(coding,workbench): preserve framed composer state across session switch & close 91-4 CUI gaps"
     }
   ]
 }

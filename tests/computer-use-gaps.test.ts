@@ -15,7 +15,8 @@ import test, { after } from "node:test";
 import { runInNewContext } from "node:vm";
 import { pageText } from "./fixtures/page-text.js";
 
-import { AgentHost, surfaceRules } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { surfaceRules } from "@molis-ai/molis-work-service-agent-host/testing";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";

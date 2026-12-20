@@ -4,6 +4,8 @@ import {
   EXTERNAL_SESSION_HISTORY_MAX, EXTERNAL_SESSION_LIST_MAX, sessionsActions,
   type ExternalSessionEntry, type ExternalSessionHistoryOutput, type ExternalSessionListOutput, type ExternalSessionRow, type ExternalSessionRowSummary,
 } from "@molis-ai/molis-work-contracts/services/sessions";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "./ui-error-words.js";
 import { contextFailure, type ContextFailure } from "./context-onboarding-errors.js";
 import type { ImportFile } from "./context-onboarding-store.js";
 
@@ -23,11 +25,27 @@ export function sessionKeyOf(path: string): string | null {
   return match ? match[1]! : null;
 }
 
-const ROLE: Record<ExternalSessionEntry["role"], string> = { you: "你", tool: "工具", tool_step: "工具步骤", note: "说明" };
+const ROLE_KEYS: Record<ExternalSessionEntry["role"], string> = {
+  you: "workbench.context-onboarding.sessions-md.role-you",
+  tool: "workbench.context-onboarding.sessions-md.role-tool",
+  tool_step: "workbench.context-onboarding.sessions-md.role-tool-step",
+  note: "workbench.context-onboarding.sessions-md.role-note",
+};
 
 function entryText(entry: ExternalSessionEntry): string {
-  const head = [ROLE[entry.role], entry.step ? `${entry.step.name}（${entry.step.status === "ok" ? "成功" : entry.step.status === "failed" ? "失败" : "结果未知"}）` : "", entry.at ?? "时间未知"].filter(Boolean).join(" · ");
-  return `### ${head}\n\n${entry.text}${entry.truncated ? "\n\n（这一条只读到一部分）" : ""}`;
+  const stepStatus = entry.step
+    ? readWorkbenchText(entry.step.status === "ok"
+      ? "workbench.context-onboarding.sessions-md.step-ok"
+      : entry.step.status === "failed"
+        ? "workbench.context-onboarding.sessions-md.step-failed"
+        : "workbench.context-onboarding.sessions-md.step-unknown")
+    : "";
+  const head = [
+    readWorkbenchText(ROLE_KEYS[entry.role]),
+    entry.step ? readWorkbenchText("workbench.context-onboarding.sessions-md.step-label", undefined, textArgs({ name: entry.step.name, status: stepStatus })) : "",
+    entry.at ?? readWorkbenchText("workbench.context-onboarding.sessions-md.time-unknown"),
+  ].filter(Boolean).join(" · ");
+  return `### ${head}\n\n${entry.text}${entry.truncated ? `\n\n${readWorkbenchText("workbench.context-onboarding.sessions-md.entry-truncated")}` : ""}`;
 }
 
 /**
@@ -51,18 +69,21 @@ function joinParts(entries: readonly ExternalSessionEntry[]): ExternalSessionEnt
 }
 
 /** What the material is called: the tool's own title (untrusted, and redacted for the AI), else the tool's name. */
-const sessionTitle = (row: ExternalSessionRow | ExternalSessionRowSummary) => row.title?.trim() || `${row.tool.display_name} 会话`;
+const sessionTitle = (row: ExternalSessionRow | ExternalSessionRowSummary) => row.title?.trim() || readWorkbenchText("workbench.context-onboarding.sessions-md.title-fallback", undefined, textArgs({ tool: row.tool.display_name }));
 
 function sessionMarkdown(row: ExternalSessionRow | ExternalSessionRowSummary, entries: readonly ExternalSessionEntry[], partial: boolean, older: boolean): string {
   const title = sessionTitle(row);
+  const meta = row.directory
+    ? readWorkbenchText("workbench.context-onboarding.sessions-md.meta-with-dir", undefined, textArgs({ tool: row.tool.display_name, directory: row.directory, at: row.last_activity_at }))
+    : readWorkbenchText("workbench.context-onboarding.sessions-md.meta", undefined, textArgs({ tool: row.tool.display_name, at: row.last_activity_at }));
   const lines = [
     `# ${title}`,
     "",
-    `工具：${row.tool.display_name}${row.directory ? ` · 目录：${row.directory}` : ""} · 最后活动：${row.last_activity_at}`,
+    meta,
     "",
-    "以下是这个工具记下的原文，照原样排：「你」是本人说的，「工具」是工具的回复，「工具步骤」是工具执行的回执。时间是当时发生的时间。",
-    older ? "\n更早的记录没有读进来，这里只有最近的部分。" : "",
-    partial ? "\n这次只读到一部分，没读到的不在这里。" : "",
+    readWorkbenchText("workbench.context-onboarding.sessions-md.intro"),
+    older ? `\n${readWorkbenchText("workbench.context-onboarding.sessions-md.older-omitted")}` : "",
+    partial ? `\n${readWorkbenchText("workbench.context-onboarding.sessions-md.partial-read")}` : "",
   ];
   return lines.filter(line => line !== "").join("\n") + "\n\n" + entries.map(entryText).join("\n\n") + "\n";
 }
@@ -146,5 +167,5 @@ export async function readOnboardingSessions(client: BoundActionClient, signal?:
       : { code: "actions.missing", text_key: "workbench.context-onboarding.error.session-empty" } });
     if (notice) break;
   }
-  return { name: "外部会话", locator: "sessions", files, titles, notice };
+  return { name: readWorkbenchText("workbench.context-onboarding.sessions-md.source-name"), locator: "sessions", files, titles, notice };
 }

@@ -18,6 +18,7 @@ import { extractionNote, extractionText, markdownFromExtract, resultNameForExtra
 import { diskName, uniqueName } from "./item-names.js";
 import { ocrMarkdown } from "./ocr.js";
 import { SHELF_BUTTONS } from "./buttons.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { normalizeShelfSettings, shortcutOutputName } from "./settings.js";
 
 export const noAi: Extract<ShelfAiStatus, { available: false }> = {
@@ -124,7 +125,9 @@ export async function stageJob(
     option_id: optionId,
     runtime: spec.requires_agent ? "prologue" : localActor(items[0].kind),
     result_item_id: null,
-    isolation: spec.requires_agent ? "仅发送所选材料，无终端或文件写入工具" : "本机抽字，不调用模型",
+    isolation: spec.requires_agent
+      ? (tryUiText("shelf.jobs.isolation-agent") ?? "Selected materials only; no terminal or file-writing tools")
+      : (tryUiText("shelf.jobs.isolation-local") ?? "On-device extraction; no model call"),
     error: null,
     created_at: now(),
     finished_at: null,
@@ -142,7 +145,7 @@ export async function stageJob(
       workNames.push(name);
     }
     freezeReadOnly(writer, inputRoot);
-    appendEvent(writer, jobRoot, "复制到只读 input/");
+    appendEvent(writer, jobRoot, tryUiText("shelf.jobs.event-copied-input") ?? "Copied to read-only input/");
     writer.replaceFileAtomic(`${jobRoot}/manifest.json`, Buffer.from(`${JSON.stringify({
       id: jobId,
       recipe: spec.recipe,

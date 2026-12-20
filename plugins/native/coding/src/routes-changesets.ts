@@ -117,7 +117,7 @@ const ROUTES: RouteMaker[] = [
       if (saved) return { ...saved, output: context.services!.outputs!.reference("changeset") };
       const result = context.services!.processItems!.record({ artifact_id: codingChangeSetLine(record.session_id, runId), version: 1, artifact_type_id: CODING_CHANGESET_TYPE, schema_version: 1,
         content: { kind: "inline", payload: JSON.parse(JSON.stringify(change)) },
-        metadata: { title: `${sessionTitleFor(record)} · 第 ${snapshot.runs.indexOf(ref) + 1} 轮固定变更`, session_id: record.session_id, run_id: runId } });
+        metadata: { title: codingText("coding.server.round-fixed-change-title", { title: sessionTitleFor(record), round: snapshot.runs.indexOf(ref) + 1 }), session_id: record.session_id, run_id: runId } });
       return { change, reference: { version_uuid: result.artifact.version_uuid }, version: result.artifact.version, saved_at: result.artifact.created_at, output: context.services!.outputs!.reference("changeset") };
     }));
   },
@@ -137,7 +137,7 @@ const ROUTES: RouteMaker[] = [
       const record = selected(a, request, execution), runId = text(request.params.runId, "coding.field.run");
       const saved = readCodingChangeSet(context, record.session_id, runId);
       if (!saved) throw codingErrors.invalid("Line comments require a fixed change set", { key: "coding.server.change-save-for-notes" });
-      const source = `${sessionTitleFor(record)} · 固定变更 v${saved.version} · ${saved.saved_at}`;
+      const source = `${sessionTitleFor(record)} · fixed change set v${saved.version} · ${saved.saved_at}`;
       return { task: codingChangeFeedback(saved.change, source, bodyOf(request).comments), reference: saved.reference };
     });
   },

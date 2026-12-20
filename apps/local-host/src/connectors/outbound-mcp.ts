@@ -646,7 +646,7 @@ export function describeProjectMcpStatus(home: string, owner: AgentSkillOwner, s
     actions: actions.filter(view => view.provider.provider_id === projectMcpProviderId(owner, server.id)),
   });
   if (caller.project_id !== owner.project_id) {
-    status.authorization.work = { state: "blocked", missing_permissions: [], source: "current-project", note: "请在连接所属项目中核对当前调用权限" };
+    status.authorization.work = { state: "blocked", missing_permissions: [], source: "current-project", note: readWorkbenchText("workbench.connectors.status.other-project") };
     if (server.tools.length) status.capabilities.state = "blocked";
   }
   return status;

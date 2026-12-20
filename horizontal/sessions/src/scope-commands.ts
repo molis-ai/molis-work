@@ -1,4 +1,5 @@
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { ConnectorUsage, ConnectorUsagesInput } from "@molis-ai/molis-work-contracts/services/connector-host";
 import {
@@ -492,10 +493,13 @@ export async function runConnectorUsages(
   for (const scope of store.decisions.readScopes()) {
     if (scope.connection_id !== input.connection_id) continue;
     const tool = findTopLevelTool(scope.entry_id);
+    const name = tool?.display_name ?? scope.entry_id;
     usages.push({
       usage_id: `sessions-scope:${scope.entry_id}:${scope.location_key}`,
-      title: `外部会话读取范围：${tool?.display_name ?? scope.entry_id}`,
-      detail: scope.allowed ? "当前允许读取" : "已记录（当前未允许读取）",
+      title: tryUiText("workbench.sessions.usage.title", { tool: name }) ?? `External session read scope: ${name}`,
+      detail: scope.allowed
+        ? tryUiText("workbench.sessions.usage.allowed") ?? "Currently allowed to read"
+        : tryUiText("workbench.sessions.usage.blocked") ?? "Recorded (not currently allowed to read)",
       enabled: scope.allowed,
       actions: [
         {

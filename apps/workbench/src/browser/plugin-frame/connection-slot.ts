@@ -62,10 +62,12 @@ export function pageConnectionSlot(port: MessagePort, scope: FrameScope, frame: 
   scope.observe(new MutationObserver(() => { if (frame.hidden) cancel(); }), frame, { attributes: true, attributeFilter: ["hidden"] });
   const receive = async (message: Extract<FrameUp, { type: "connection-slot" }>): Promise<void> => {
     cancel();
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const controller = new AbortController(); let popup: HTMLDialogElement | undefined, settled = false;
     const finish = (value: UiConnectionSlotChoice | null, error?: string, need?: true) => {
       if (settled) return; settled = true; controller.abort(); popup?.remove();
       if (current === request) current = null;
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
       if (scope.alive) port.postMessage({ type: "connection-slot", id: message.id, value, ...(error ? { error } : {}), ...(need ? { need } : {}) } satisfies FrameDown);
     };
     const request = { id: message.id, finish }; current = request;
@@ -90,9 +92,15 @@ export function pageConnectionSlot(port: MessagePort, scope: FrameScope, frame: 
       popup = document.createElement("dialog"); popup.className = "mw-dialog mw-dialog--form"; popup.setAttribute("aria-label", uiText.text("common.connection-slot.choose-account-connection"));
       const area = document.createElement("div"); area.className = "mw-dialog__body"; area.style.cssText = "display:grid;gap:8px;overflow:auto"; popup.append(area);
       popup.addEventListener("cancel", event => { event.preventDefault(); finish(null); });
+      const authLabel = (method: string) => {
+        if (method === "oauth") return uiText.text("common.connection-slot.auth-oauth");
+        if (method === "api_key") return uiText.text("common.connection-slot.auth-api-key");
+        if (method === "token") return uiText.text("common.connection-slot.auth-token");
+        return uiText.text("common.connection-slot.auth-other");
+      };
       for (const account of accounts) {
         const button = document.createElement("button"); button.type = "button"; button.className = "mw-btn mw-btn--ghost";
-        button.textContent = (account.account_label || account.display_name) + " · " + account.auth_method + " · " + uiText.text(account.state === "connected" ? "common.connection-slot.available" : account.state === "reauth_required" ? "common.connection-slot.reauthorization-required" : "common.connection-slot.disconnected");
+        button.textContent = (account.account_label || account.display_name) + " · " + authLabel(account.auth_method) + " · " + uiText.text(account.state === "connected" ? "common.connection-slot.available" : account.state === "reauth_required" ? "common.connection-slot.reauthorization-required" : "common.connection-slot.disconnected");
         button.disabled = account.state !== "connected";
         button.style.cssText = "max-width:100%;white-space:normal;text-align:left";
         button.addEventListener("click", () => {

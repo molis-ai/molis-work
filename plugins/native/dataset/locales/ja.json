@@ -177,6 +177,7 @@
     "dataset.permission.dataset-read.reason": "現在のプロジェクトのデータテーブル・列・行・履歴バージョンを読み取ります",
     "dataset.permission.dataset-write.reason": "データテーブルの作成・編集・インポート・削除や、履歴バージョンの保存・復元を行います",
     "dataset.permission.model-invoke.reason": "AI による列名提案を明示的に実行したとき、設定済みのテキストモデルを呼び出します",
-    "dataset.permission.storage-private.reason": "現在のプロジェクトのデータテーブルと履歴バージョンをこのパソコンに保存します"
+    "dataset.permission.storage-private.reason": "現在のプロジェクトのデータテーブルと履歴バージョンをこのパソコンに保存します",
+    "dataset.search.columns": "列：{columns}"
   }
 }

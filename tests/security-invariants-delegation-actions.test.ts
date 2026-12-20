@@ -7,7 +7,8 @@ import { subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permission
 import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { AgentActionDelegationScope, AgentDelegationScope, AgentDelegationState, AgentDelegationSubject } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
-import { WorkDelegationStore, reviewProposalVersion, type WorkDelegationStorage, type ReviewDecisionControl } from "@molis-ai/molis-work-service-agent-host";
+import { WorkDelegationStore, reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
+import { type WorkDelegationStorage, type ReviewDecisionControl } from "@molis-ai/molis-work-service-agent-host/testing";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { createPagesActionHandlers, ownPagesStores, pagesActions, pagesManifest, PagesStore, PAGES_DATABASE, PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
 

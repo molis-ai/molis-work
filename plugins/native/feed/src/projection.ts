@@ -65,21 +65,21 @@ export function feedItemContext(item: FeedItemRecord): string {
   // Every material the item has: none is dropped for how many there are (spec slimming §5.4, "feed 5+ 资料丢弃").
   const materials = item.materials
     .map((material, index) => {
-      const location = material.canonical_url ? `\n   链接：${material.canonical_url}` : "";
-      const preview = material.preview ? `\n   摘要：${material.preview.trim()}` : "";
-      const content = material.content ? `\n   正文：${material.content.trim()}` : "";
+      const location = material.canonical_url ? `\n   URL: ${material.canonical_url}` : "";
+      const preview = material.preview ? `\n   Summary: ${material.preview.trim()}` : "";
+      const content = material.content ? `\n   Body: ${material.content.trim()}` : "";
       return `${index + 1}. ${material.title || material.source_name}${location}${preview}${content}`;
     })
     .join("\n");
   return redactSecrets([
-    "来源类型：Feed",
-    `来源：${item.source_label || item.source_kind}`,
-    item.author ? `作者/发送者：${item.author}` : "",
-    item.url ? `原链接：${item.url}` : "",
-    `标题：${item.title}`,
-    item.summary ? `摘要：${item.summary.trim()}` : "",
-    item.body ? `正文：\n${item.body.trim()}` : "",
-    materials ? `可引用资料：\n${materials}` : "",
+    "Source type: Feed",
+    `Source: ${item.source_label || item.source_kind}`,
+    item.author ? `Author/sender: ${item.author}` : "",
+    item.url ? `Original URL: ${item.url}` : "",
+    `Title: ${item.title}`,
+    item.summary ? `Summary: ${item.summary.trim()}` : "",
+    item.body ? `Body:\n${item.body.trim()}` : "",
+    materials ? `Referenced materials:\n${materials}` : "",
   ].filter(Boolean).join("\n\n"));
 }
 

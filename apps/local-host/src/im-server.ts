@@ -10,6 +10,7 @@ import type { MolisWorkLocalHost } from "./project-host.js";
 import { discussionSurfaces, type DiscussionProjectLookup } from "./im-discussion-surfaces.js";
 import { platformChanged } from "./platform-changes.js";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { readWorkbenchText } from "./ui-error-words.js";
 import { sendLocalWebRefusal } from "./web-http.js";
 
 const imErrors = defineErrorCodes("im", { stopping: "unavailable" });
@@ -82,7 +83,7 @@ export function createLocalImServer(homeDirectory: string, projectFor?: Discussi
           // The persisted project owner is the authority; no browser-supplied ID/name is accepted.
           if (!session?.member_id && stored) {
             const {code} = current.identity.code('bootstrap', stored.id);
-            session = current.identity.connect({code, display_name: stored.display_name, device_label: '本机工作台'}, request, response, false);
+            session = current.identity.connect({code, display_name: stored.display_name, device_label: readWorkbenchText("workbench.discussion.local-device-label")}, request, response, false);
           }
           if (session?.member_id) {
             const member = current.identity.requireMember(session);

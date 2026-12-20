@@ -83,11 +83,13 @@ export function historyViews(
     return dialog;
   };
   const historyKey = (key: string, compact: boolean | string = false) => {
-    const label = node("code", "", key);
+    const labelText = typeof compact === "string" && compact.trim() ? compact : key;
+    const isCompact = Boolean(compact);
+    const label = node(typeof compact === "string" && compact.trim() ? "span" : "code", "", labelText);
     label.style.cssText =
       "overflow-wrap:anywhere;min-width:0" +
-      (compact ? ";white-space:nowrap;overflow:hidden;text-overflow:ellipsis" : "");
-    if (compact) label.title = key;
+      (isCompact ? ";white-space:nowrap;overflow:hidden;text-overflow:ellipsis" : "");
+    if (isCompact) label.title = labelText;
     return label;
   };
   const cloudHistory = (collection: Collection) => {

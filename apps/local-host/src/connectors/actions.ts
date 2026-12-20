@@ -45,7 +45,7 @@ const connectionId = { type: "string", minLength: 1, maxLength: 160 } as const;
 const switchInput = { type: "object", properties: { from_connection_id: connectionId, to_connection_id: connectionId }, required: ["from_connection_id", "to_connection_id"] } as const;
 export const connectorUsagesSwitchAction: ActionDefinition<InferActionInput<typeof switchInput>, ConnectorUsagesSwitchReport> = {
   capability_id: "connectors.usages.switch", operation: "command", action: {
-    title: "换用同一服务的另一个账号", description: "把用到一个账号的模型、插件连接槽等，换成同一服务的另一个已连通账号；逐个使用方办理，换过去的与没换的分开列出。两个账号本身都不动。",
+    title: "Switch to another account for the same service", description: "Switch models, plugin connection slots, and other consumers from one account to another connected account of the same service, reporting switched and refused usages separately. Both accounts remain unchanged.",
     kind: "operation", effect: "local_write", scope: "home", scheduling: "concurrent", audiences: ["user"], permissions: ["connectors:management:write"], subject_kinds: ["connector"],
     input_schema: switchInput,
     output_schema: { type: "object", properties: {
@@ -220,7 +220,7 @@ export const connectorManagementActions: {
     kind: "operation", effect: "destructive", scheduling: "concurrent", permissions: [CONNECTOR_MANAGEMENT_WRITE],
     input_schema: connectionInput, output_schema: output } },
   availability: { capability_id: "connectors.connection.availability", operation: "query", action: { ...offered, audiences: ["plugin"],
-    title: "读取连接此刻是否可用", description: "只回答一条绑定给本插件的连接现在能不能被使用：已保存、已启用且授权没有断开。不联网检查，不返回账号、名称、服务或凭据；不存在或没有绑定给本插件的连接也只答不可用。给订阅了连接变化事件的插件用。",
+    title: "Check whether a connection is currently available", description: "Report only whether a connection bound to this plugin is currently usable (saved, enabled, and authorized). Performs no network check and returns no account, name, service, or credential; unbound or missing connections report unavailable.",
     kind: "query", effect: "read", permissions: [HOST_CONNECTIONS_OBSERVE_PERMISSION],
     input_schema: connectionInput,
     output_schema: { type: "object", properties: { connection_id: { type: "string" }, available: { type: "boolean" } }, required: ["connection_id", "available"] } } },
@@ -488,22 +488,22 @@ export const connectorPluginSlotActions: {
   bindRecord: ActionDefinition<InferActionInput<typeof recordBindInput>, { connection: ConnectorConnectionView | null }>;
 } = {
   read: { capability_id: "connectors.plugin_slot.read", operation: "query", action: { ...pluginSlotActionMetadata,
-    title: "查看插件连接槽的账号", description: "读取一个插件安装的连接槽当前绑定的账号；没有绑定时插件的请求不带凭据。不返回凭据。",
+    title: "Read plugin connection slot account", description: "Read the account currently bound to a plugin installation's connection slot; unbound slots send requests without credentials. Never returns credentials.",
     kind: "query", effect: "read", permissions: [CONNECTOR_MANAGEMENT_READ],
     input_schema: slotInput,
     output_schema: { type: "object", properties: { connection: { type: ["object", "null"] } }, required: ["connection"] } } },
   bind: { capability_id: "connectors.plugin_slot.bind", operation: "command", action: { ...pluginSlotActionMetadata,
-    title: "为插件连接槽选择账号", description: "把本人的一条已连通的服务连接绑定到插件安装的连接槽，或传 connection_id: null 解除绑定。插件只能经平台向该服务的固定地址发请求，看不到凭据。",
+    title: "Select account for plugin connection slot", description: "Bind a connected service account to a plugin installation's connection slot, or pass connection_id: null to unbind. Plugins send requests through the platform to fixed origins and never see credentials.",
     kind: "operation", effect: "local_write", permissions: [CONNECTOR_MANAGEMENT_WRITE],
     input_schema: slotBindInput,
     output_schema: { type: "object", properties: { connection: { type: ["object", "null"] } }, required: ["connection"] } } },
   readRecord: { capability_id: "connectors.plugin_slot.record.read", operation: "query", action: { ...pluginSlotActionMetadata, scope: "project",
-    title: "查看插件记录的账号", description: "读取本项目里一个插件安装按记录绑定的连接槽上，某条记录绑定的账号；没有绑定时插件为这条记录发的请求不带凭据。不返回凭据。",
+    title: "Read plugin record account", description: "Read the account bound to a record in a per_record connection slot in this project; unbound records send requests without credentials. Never returns credentials.",
     kind: "query", effect: "read", permissions: [CONNECTOR_MANAGEMENT_READ],
     input_schema: recordInput,
     output_schema: result } },
   bindRecord: { capability_id: "connectors.plugin_slot.record.bind", operation: "command", action: { ...pluginSlotActionMetadata, scope: "project",
-    title: "为插件的一条记录选择账号", description: "在本项目里，把本人的一条已连通的服务连接绑定到插件安装按记录绑定的连接槽上的一条记录，或传 connection_id: null 解除绑定。只认这个项目（或 Home）里安装、在 Manifest 里声明为 per_record 的槽。插件看不到凭据。",
+    title: "Select account for plugin record", description: "Bind a connected service account to a record in a per_record connection slot declared by an installation in this project or Home, or pass connection_id: null to unbind. Plugins never see credentials.",
     kind: "operation", effect: "local_write", permissions: [CONNECTOR_MANAGEMENT_WRITE],
     input_schema: recordBindInput,
     output_schema: result } },
@@ -625,7 +625,9 @@ export function connectorPluginSlotUsagesHandler(home: string, directory: Plugin
       const slot = matchPluginConnectionSlot(manifest?.connections, use.slot_id);
       const project = use.project_id === undefined ? undefined : (await names).get(use.project_id) ?? use.project_id;
       return { usage_id: use.usage_id, title: `${manifest?.name ?? use.plugin_id} · ${slot?.reason ?? use.slot_id}`, enabled: found.connected, actions: [],
-        detail: project === undefined ? "插件这个安装发出的请求都用这个账号" : `项目「${project}」里 ${use.scopes.length} 条记录用这个账号` };
+        detail: project === undefined
+          ? readWorkbenchText("workbench.connectors.usage.installation")
+          : readWorkbenchText("workbench.connectors.usage.records", undefined, textArgs({ project, count: String(use.scopes.length) })) };
     }));
     return { usages };
   });
@@ -637,7 +639,7 @@ export function connectorPluginSlotUsagesHandler(home: string, directory: Plugin
  * `per_record` use is switched only in the caller's own project, which comes from the call, never from the input. A use that does not pass is
  * refused alone; the account the use already has stays. Nothing is written before `beforeEffect`, and a use whose binding changed meanwhile is left.
  */
-export const connectorPluginSlotSwitch = defineConnectorUsagesSwitchAction("connectors.plugin_slot.switch", "换用插件连接槽的账号", [CONNECTOR_MANAGEMENT_WRITE], "home");
+export const connectorPluginSlotSwitch = defineConnectorUsagesSwitchAction("connectors.plugin_slot.switch", "Switch plugin connection slot account", [CONNECTOR_MANAGEMENT_WRITE], "home");
 
 export function connectorPluginSlotSwitchHandler(home: string, directory: PluginSlotDirectory = noInstallations): ActionHandlerBinding {
   return bindActionHandler(connectorPluginSlotSwitch, async (input, caller) => {

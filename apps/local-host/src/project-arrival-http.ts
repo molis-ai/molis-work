@@ -155,7 +155,7 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
     const context = guidance.ok ? guidance.value.entries.find(entry => entry.active && entry.kind === "context") : undefined;
     const input: ProjectBriefInput = {
       project_id: project.project_id,
-      name: project.display_name,
+      name: personal ? uiText.text("workbench.project-arrival-http.personal-space") : project.display_name,
       personal,
       demo: false,
       opened_at: remembered?.last_opened_at ?? null,

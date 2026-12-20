@@ -260,6 +260,9 @@
     "cognia.confirm.delete-domain-action": "Delete domain",
     "cognia.confirm.delete-source-action": "Delete source",
     "cognia.ai.structure-invalid": "The reply didn’t match the requested format. The full text is preserved below.",
-    "cognia.error.model-empty-reply": "The model returned no body, so no draft was saved. Please try again."
+    "cognia.error.model-empty-reply": "The model returned no body, so no draft was saved. Please try again.",
+    "cognia.source.manual": "Added manually",
+    "cognia.source.knowledge": "Knowledge base",
+    "cognia.source.local-folder": "Local folder"
   }
 }

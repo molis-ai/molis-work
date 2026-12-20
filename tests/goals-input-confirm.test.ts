@@ -280,7 +280,7 @@ test("AC-T4-01 AC-T4-02 AC-T4-03 AC-T4-04 AC-T4-05 a Goal's source change is dec
   assert.equal((await stored()).snapshot_digest, `sha256:${latest}`);
   const savedReason = (await stored()).reason;
   assert.match(savedReason, /^人工已复核来源变更/);
-  assert.ok(savedReason.endsWith("：" + note), "the decision stores the entire review note");
+  assert.ok(savedReason.endsWith(": " + note), "the decision stores the entire review note");
 
   const final = await write("Fourth version");
   await assert.rejects(review(original, final), { code: "actions.conflict" });

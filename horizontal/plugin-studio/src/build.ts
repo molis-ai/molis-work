@@ -6,8 +6,9 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath } from "node:url";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { manifestAdvisories, manifestSvgIconPaths, parseJson, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { build, type Message, type Plugin } from "esbuild";
 import { studioErrors } from "./errors.js";
 
@@ -39,7 +40,7 @@ export type StudioBuildCode =
   | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "path_escape" | "draft_changed" | "draft_unreadable";
 
 /** `file` is relative to the draft (or `<platform package>/…` for a platform package's file); no message carries an absolute path. */
-export interface StudioBuildMessage { code: StudioBuildCode; file?: string; line?: number; text: string }
+export interface StudioBuildMessage { code: StudioBuildCode; file?: string; line?: number; text: string; message?: OwnedTextRef }
 
 /** Refusals in the saved report have no rendered text. The build action resolves them in the caller's language. */
 type StudioBuildFailure = Omit<StudioBuildMessage, "text"> & { text_key: string; text_args?: TextArgs };
@@ -184,13 +185,21 @@ async function packageNotes(root: string): Promise<StudioBuildMessage[]> {
   const text = await readFile(join(root, "package.json"), "utf8").catch(() => null);
   if (text === null) return [];
   let parsed: unknown;
-  try { parsed = JSON.parse(text); } catch { return [{ code: "package_json_invalid", file: "package.json", text: "package.json 不是合法的 JSON，构建没有用到它" }]; }
+  try { parsed = JSON.parse(text); } catch {
+    return [{ code: "package_json_invalid", file: "package.json",
+      text: "package.json is not valid JSON and was ignored during build",
+      message: { owner: "workbench", key: "workbench.plugin-studio.warning.package-json-invalid" } }];
+  }
   const scripts = (parsed as { scripts?: unknown } | null)?.scripts;
   if (scripts === undefined) return [];
   const keys = scripts && typeof scripts === "object" ? Object.keys(scripts) : [];
   // One note per script, so no list is joined into a sentence.
-  return (keys.length ? keys : [undefined]).map(key => ({ code: "package_scripts_not_run" as const, file: "package.json",
-    text: (key === undefined ? "scripts" : `scripts.${key}`) + " 不会被执行，安装包里也不带 package.json" }));
+  return (keys.length ? keys : [undefined]).map(key => {
+    const script = key === undefined ? "scripts" : `scripts.${key}`;
+    return { code: "package_scripts_not_run" as const, file: "package.json",
+      text: `${script} will not be executed, and package.json is not included in the built package`,
+      message: { owner: "workbench", key: "workbench.plugin-studio.warning.package-scripts-not-run", args: textArgs({ script }) } };
+  });
 }
 
 /** The real directories of the platform packages, found from the Studio's own installation: their files may import each other. */
@@ -322,7 +331,9 @@ function localPaths(pairs: readonly [string, string][]): (text: string) => strin
 async function bundle(root: string, out: string, platforms: readonly { name: string; root: string }[], signal?: AbortSignal): Promise<StudioBuildResult> {
   const notes = await packageNotes(root);
   const ignored: StudioBuildMessage[] = (await lstat(join(root, "tsconfig.json")).catch(() => null))
-    ? [{ code: "tsconfig_ignored", file: "tsconfig.json", text: "构建不读 tsconfig.json，按平台的固定设置编译" }] : [];
+    ? [{ code: "tsconfig_ignored", file: "tsconfig.json",
+      text: "Build ignores tsconfig.json and compiles with the platform settings",
+      message: { owner: "workbench", key: "workbench.plugin-studio.warning.tsconfig-ignored" } }] : [];
   const result: StudioBuildResult = { ok: true, outputs: [], errors: [], warnings: [...notes, ...ignored] };
   // esbuild names files relative to the copy; a platform package's file comes out as `../…`, named here by its package instead.
   const fileOf = (file: string): string | undefined => {

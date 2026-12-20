@@ -180,6 +180,7 @@ test("organizing the spec example: BP todo unverified candidates listed and unse
 });
 
 test("applying choices: added with sources and waiting state, linked by dependency, ignored remembered; the same mail again brings nothing back; undo removes it all", async t => {
+  t.after(inChinese());
   const f = fixture(t, () => exampleAnswer());
   const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });
   const [send, wait, nudge, unverified] = batch.candidates;
@@ -203,6 +204,11 @@ test("applying choices: added with sources and waiting state, linked by dependen
 
   const again = await f.me.invoke(organize.extract, { materials: [MAIL] });
   assert.deepEqual(again.batch.candidates, [], "处理过和忽略过的不再列出");
+  assert.equal(again.batch.title, "", "unnamed batch stores empty title instead of baked locale text");
+  assert.deepEqual(again.batch.note_entries, [
+    { kind: "ignored_again", count: 2 },
+    { kind: "handled_again", count: 2 },
+  ]);
   assert.ok(again.batch.notes.includes("你之前忽略过的 2 条没有再列出"));
   assert.ok(again.batch.notes.includes("已经在待办里的 2 条没有再列出"));
 
@@ -397,6 +403,7 @@ test("a batch saved before request ids were kept per caller holds the raw id: it
 });
 
 test("organizing needs a model, replays a request, and keeps a project's batches in that project", async t => {
+  t.after(inChinese());
   const none = fixture(t, null);
   const directory = await none.me.discover();
   assert.equal(directory.find(view => view.capability_id === "todo.organize.extract")!.availability.available, false);

@@ -71,7 +71,7 @@ export function createFeedContentHandlers(feed: FeedApplication, board: string, 
     const source = feed.sources.list(board).find(source => source.source_id === input.subject_id);
     if (!source) throw new ActionError("actions.subject_unavailable", "Source not found", { text_key: "feed.error.source-not-found" });
     return subjectContextPage({ subject: { kind: "source", id: source.source_id }, revision: source.updated_at,
-      title: source.name, content: [source.description, `状态：${source.status}`, source.last_error_code].filter(Boolean).join("\n"),
+      title: source.name, content: [source.description, `Status: ${source.status}`, source.last_error_code].filter(Boolean).join("\n"),
       open: { surface: "source-workbench", id: source.source_id } }, input, caller);
   })];
 }

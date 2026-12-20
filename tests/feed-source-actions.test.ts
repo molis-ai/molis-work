@@ -43,7 +43,7 @@ test("Feed sources are managed through registered actions; the Feed page route f
     assert.deepEqual([addressed.config.input.repository, addressed.config.values.repository], [typedAddress, "molis-ai/research-notes"]);
     const query = "AI   agent\n news 😀 ".repeat(40) + "最后";
     const queried = (await actions.invoke(s.register, { kind: "web_query", query: `  ${query}  ` })).source as unknown as { name: string; config: { input: Record<string, string>; values: Record<string, string>; [key: string]: unknown } };
-    assert.deepEqual([queried.config.query, queried.name], [query, `网页查询：${query}`]);
+    assert.deepEqual([queried.config.query, queried.name], [query, `Web query: ${query}`]);
     const typedFeed = "https://EXAMPLE.com/typed-feed.xml";
     const custom = (await actions.invoke(s.register, { kind: "configured", integration_id: "custom-rss", values: { feed_url: `  ${typedFeed}  ` } })).source as unknown as { source_id: string; config: { input: Record<string, string>; values: Record<string, string>; [key: string]: unknown } };
     assert.equal(custom.config.input.feed_url, typedFeed, "the address is kept as typed");

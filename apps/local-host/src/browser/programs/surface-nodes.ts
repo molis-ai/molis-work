@@ -68,5 +68,5 @@ export function resolve(this: CapturedOutline, index: number, currentDocument: D
   const el = this.elements[index]?.element;
   if (this.document !== currentDocument || !el || el.ownerDocument !== currentDocument || !el.isConnected || el.matches(":disabled") || el.getAttribute("aria-disabled") === "true" || el.closest("[inert]")) return null;
   const point = pointOf(el);
-  return point ? { ...point, label: nameOf(el) || "无名称的 " + (el.getAttribute("role") || el.localName) } : null;
+  return point ? { ...point, label: nameOf(el) || "Unnamed " + (el.getAttribute("role") || el.localName) } : null;
 }

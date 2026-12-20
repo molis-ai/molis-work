@@ -8,6 +8,7 @@ import { nodesToMarkdown } from "./to-markdown.js";
 import { blocksFromMarkdown } from "./paste-markdown.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PagesRecord } from "./contract.js";
+import { readPagesText as localized } from "./ui-text-safe.js";
 
 const content = defineWorkflowContentActions({ id: "pages", title: "Pages", icon: "note", create: { title: "文档", title_text: { key: "pages.create.kind-title" } }, subject_kind: PAGES_SUBJECT_KIND,
   read_permissions: ["pages:read"], write_permissions: ["pages:write"] });
@@ -47,7 +48,11 @@ export function createPagesContentHandlers(actions: BoundActionClient) {
     },
     create: async ({ title, request_id }, caller) => ref((await invoke(pagesActions.create, { title, ...(request_id ? { request_id } : {}) }, caller)).document),
     receive: async (input, caller) => {
-      const source = input.url && !input.body.includes(input.url) ? `\n来源：${input.source ?? ""} ${input.url}`.replace("： ", "：") : "";
+      const source = input.url && !input.body.includes(input.url)
+        ? `\n${input.source
+          ? localized("pages.content.source-named", "Source: {source} {url}", { source: input.source, url: input.url })
+          : localized("pages.content.source-url", "Source: {url}", { url: input.url })}`
+        : "";
       const markdown = [input.body, source].filter(Boolean).join("\n");
       const blocks = blocksFromMarkdown(markdown);
       const body = { type: "doc" as const, content: blocks ? blocks.map(pagesNodeJSON)

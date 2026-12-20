@@ -1,7 +1,7 @@
 import { isAbort, setHtmlIfChanged, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { liveMarks } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { renderNote } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { TodoItem } from "../contract.js";
+import { TODO_PLUGIN_ID, type TodoItem } from "../contract.js";
 import { paintDraft } from "./detail-head.js";
 import { installWorks, renderHistory, renderLinks, renderSources, renderWorks } from "./detail-panels.js";
 import { installPops } from "./detail-pops.js";
@@ -24,9 +24,13 @@ function todoMaterial(page: TodoPage, item: TodoItem) {
       item.planned_date ? field("todo.field.planned-date-long", item.planned_date) : "",
       item.waiting ? field("todo.field.waiting-who", item.waiting.what ? uiText.text("todo.material.waiting", { who: item.waiting.who, what: item.waiting.what }) : item.waiting.who) : "",
       item.notes ? field("todo.field.notes", item.notes) : "",
-      ...item.sources.filter((source) => !source.manually_entered).map((source) =>
-        field("todo.source.title", source.title + (source.reason ? uiText.text("common.punctuation.in-parens", { value: source.reason }) : ""))
-        + (source.excerpt ? `\n${uiText.text("common.punctuation.quoted", { value: source.excerpt })}` : "")),
+      ...item.sources.filter((source) => !source.manually_entered).map((source) => {
+        const sourceTitle = source.title || (source.plugin_id === TODO_PLUGIN_ID && "key" in source.label_ref && source.label_ref.key === "todo.source.assistant"
+          ? uiText.text("todo.source.created-by-assistant")
+          : globalThis.say.text(source.label_ref));
+        return field("todo.source.title", sourceTitle + (source.reason ? uiText.text("common.punctuation.in-parens", { value: source.reason }) : ""))
+          + (source.excerpt ? `\n${uiText.text("common.punctuation.quoted", { value: source.excerpt })}` : "");
+      }),
       ...item.links.map((link) => field("todo.link.title", link.title)),
     ].filter(Boolean).join("\n"),
   };

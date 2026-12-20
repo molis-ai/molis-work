@@ -3,6 +3,7 @@ import { bookmarkLabel, safePagesBookmarkTitle, safePagesHref, safePagesImageSrc
 import { safePagesLanguage } from "./code-language.js";
 import { cardText } from "./card-content.js";
 import { safePagesHeadingLevel } from "./schema.js";
+import { readPagesText as localized } from "./ui-text-safe.js";
 
 function inlineToMarkdown(node: Node): string {
   if (node.isText) {
@@ -20,7 +21,7 @@ function inlineToMarkdown(node: Node): string {
     return text;
   }
   if (node.type.name === "hard_break") return "\n";
-  if (node.type.name === "page_mention") return "@" + String(node.attrs.title || "文档引用");
+  if (node.type.name === "page_mention") return "@" + String(node.attrs.title || localized("pages.media.mention-fallback", "Document reference"));
   let out = "";
   node.forEach((child) => {
     out += inlineToMarkdown(child);
@@ -69,12 +70,12 @@ function blockToMarkdown(node: Node, indent: number): string {
   if (name === "horizontal_rule") return indentLines("---", indent);
   if (name === "image") {
     const src = safePagesImageSrc(node.attrs.src);
-    const alt = String(node.attrs.alt || "图片");
+    const alt = String(node.attrs.alt || localized("pages.media.image", "Image"));
     return indentLines(!src || src.startsWith("data:") ? `![${alt}]` : `![${alt}](${src})`, indent);
   }
   if (name === "bookmark") {
     const href = safePagesHref(node.attrs.href);
-    const title = safePagesBookmarkTitle(node.attrs.title) || bookmarkLabel(href) || href || "链接";
+    const title = safePagesBookmarkTitle(node.attrs.title) || bookmarkLabel(href) || href || localized("pages.media.link", "Link");
     return indentLines(href ? `[${title}](${href})` : title, indent);
   }
   if (name === "table") return indentLines(tableToMarkdown(node), indent);

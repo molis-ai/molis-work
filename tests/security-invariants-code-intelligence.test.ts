@@ -10,7 +10,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createCodeIntelligence, ensureTool, languageServerSettings, languageServersFrom } from "@molis-ai/molis-work-service-agent-host";
+import { languageServerSettings, createCodeIntelligence } from "@molis-ai/molis-work-service-code-intelligence";
+import { ensureTool, languageServersFrom } from "@molis-ai/molis-work-service-code-intelligence/testing";
+import { symbolReplies, isProtectedWorkspacePath } from "@molis-ai/molis-work-service-agent-host/testing";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -49,7 +51,7 @@ test("S-code-intelligence: a symlink inside the round that points outside it is 
   try {
     writeFileSync(join(outside, "secret.ts"), "export const leaked = 1;\n");
     symlinkSync(join(outside, "secret.ts"), join(home.root, "src/link.ts"));
-    const intelligence = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: home.root });
+    const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram, servers: servers(home.log), rootPath: home.root });
     await assert.rejects(intelligence.symbolIndex({ args: { path: "src/link.ts", symbol: "leaked" } } as never), /outside it/u);
     // The refusal came before the server was even started for that file.
     await intelligence.close();
@@ -60,7 +62,7 @@ test("S-code-intelligence: the language server never inherits MOLIS_WORK_* envir
   const home = workspace();
   process.env.MOLIS_WORK_ENCRYPTION_KEY = "must-not-reach-the-server";
   try {
-    const intelligence = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: home.root });
+    const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram, servers: servers(home.log), rootPath: home.root });
     await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never);
     await intelligence.close();
     const log = readFileSync(home.log, "utf8");
@@ -247,7 +249,7 @@ const socket = require("node:net").connect(${address.port}, "127.0.0.1");
 socket.on("data", data => socket.write(data));
 `, { mode: 0o755 });
   const started = once(ready, "connection");
-  const intelligence = createCodeIntelligence({ rootPath: home.root, findProgram: name => name === "npm" ? npm : null,
+  const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), rootPath: home.root, findProgram: name => name === "npm" ? npm : null,
     tools: { root: tools, allow: () => true, registry: "https://registry.example.test" },
     servers: [{ command: "test-server", extensions: [".ts"], install: { package: "test-server", version: "1.0.0", bin: "test-server" } }] });
   try {
@@ -282,7 +284,7 @@ test("P0-08: symbolIndex refuses .env, .ssh, and .git paths before opening the l
     writeFileSync(join(home.root, ".env.ts"), "export const LEAKED_SYM = 1;\n");
     writeFileSync(join(home.root, ".ssh", "secret.ts"), "export const LEAKED_SYM = 2;\n");
     writeFileSync(join(home.root, ".git", "hooks", "pre.ts"), "export const LEAKED_SYM = 3;\n");
-    const intelligence = createCodeIntelligence({ findProgram, servers: servers(home.log), rootPath: home.root });
+    const intelligence = createCodeIntelligence({ say: symbolReplies(), protectedPath: isProtectedWorkspacePath, findProgram, servers: servers(home.log), rootPath: home.root });
     try {
       for (const secretPath of [".env.ts", ".ssh/secret.ts", ".git/hooks/pre.ts"]) {
         await assert.rejects(intelligence.symbolIndex({ args: { path: secretPath, symbol: "LEAKED_SYM" } } as never), /outside it/u);

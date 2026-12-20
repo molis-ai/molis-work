@@ -82,13 +82,13 @@ test("SLIM-20 K1 the Studio build action returns localized warnings and persists
     assert.equal(result.ok, true);
     assert.deepEqual(result.errors, []);
     const saved: StudioBuildResult = JSON.parse(readFileSync(join(folders.build, "build-result.json"), "utf8"));
-    assert.deepEqual(saved.warnings.flatMap(item => "message" in item ? [[item.code, item.file, item.path]] : []), [
+    assert.deepEqual(saved.warnings.flatMap(item => "message" in item && "path" in item ? [[item.code, item.file, item.path]] : []), [
       ...["prompts[0].body", "agent.execution", "agent.roles[0].grants", "agent.subagents.budget", "agent.subagents.roles[0].sandbox"]
         .map(path => ["unknown-agent-field", "manifest.json", path]),
       ["unknown-invalidate-topic", "manifest.json", "actions[0].action.invalidates[0]"],
       ["invalidate-without-receiver", "client.mjs", "client.mjs"],
     ]);
-    assert.deepEqual(result.warnings, saved.warnings.map(item => "message" in item ? { ...item, text: packs[1]!.messages[item.message.key] } : item));
+    assert.deepEqual(result.warnings, saved.warnings.map(item => "message" in item && item.message && "key" in item.message ? { ...item, text: packs[1]!.messages[item.message.key] } : item));
     for (const item of saved.warnings) if ("message" in item) assert.equal(Object.hasOwn(item, "text"), false);
     assert.deepEqual(JSON.parse(readFileSync(join(folders.build, "manifest.json"), "utf8")), manifest);
     // An unfinished manifest still builds; a best-effort advisory read cannot turn into an install or build check.

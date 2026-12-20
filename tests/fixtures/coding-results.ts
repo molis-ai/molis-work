@@ -67,10 +67,10 @@ export const CHANGE_SET: CodingChangeSet = {
 
 /** The change set of the fixtures as Markdown, written out: what a person reading the copy sees after Shelf's heading. */
 export const CHANGE_SET_MARKDOWN = [
-  "## 修改 1 · src/a.ts\n\n批准决定：已批准；保存时执行状态：已执行\n原审查：review-1\n\n修改前：\n```\nconst a = 1;\n\n```\n\n修改后：\n```\nconst a = 2; // `tick`\n\n```",
-  "## 修改 2 · src/b.md\n\n批准决定：已批准；保存时执行状态：已执行\n原审查：review-2\n\n修改前（文件不存在）：\n```\n\n```\n\n修改后：\n````\n# B\n```ts\nlet b;\n```\n\n````",
-  "## 修改 3 · src/c.ts\n\n批准决定：已拒绝；保存时执行状态：未执行\n原审查：review-3\n\n修改前：\n```\n\n```\n\n修改后：\n```\nc\n```",
-  "## 修改 4 · src/d.ts\n\n批准决定：已批准；保存时执行状态：执行结果未知\n原审查：review-4\n\n修改前：\n```\nd\n```\n\n修改后：\n```\ndd\n```",
+  "## Change 1 · src/a.ts\n\nDecision: Approved; execution status when saved: Applied\nOriginal review: review-1\n\nBefore:\n```\nconst a = 1;\n\n```\n\nAfter:\n```\nconst a = 2; // `tick`\n\n```",
+  "## Change 2 · src/b.md\n\nDecision: Approved; execution status when saved: Applied\nOriginal review: review-2\n\nBefore (file did not exist):\n```\n\n```\n\nAfter:\n````\n# B\n```ts\nlet b;\n```\n\n````",
+  "## Change 3 · src/c.ts\n\nDecision: Rejected; execution status when saved: Not applied\nOriginal review: review-3\n\nBefore:\n```\n\n```\n\nAfter:\n```\nc\n```",
+  "## Change 4 · src/d.ts\n\nDecision: Approved; execution status when saved: Outcome unknown\nOriginal review: review-4\n\nBefore:\n```\nd\n```\n\nAfter:\n```\ndd\n```",
 ].join("\n\n");
 
 /** A Coding change set as its process-item store holds it (exchange data, not a 成果). */

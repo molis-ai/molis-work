@@ -308,7 +308,7 @@ export class ImagesService {
     return this.options.files.write(async writer => {
       let created: string | undefined;
       try {
-        return await this.write(control, store => store.saveCopy(id, { prompt: "image", size: "", aspect_ratio: "" }, () => {
+        return await this.write(control, store => store.saveCopy(id, { prompt: "", size: "", aspect_ratio: "" }, () => {
           const imageId = randomUUID(), filename = imageId + "." + imageExtensions[picture.mime];
           const path = IMAGES_ASSETS + "/" + filename;
           writer.writeFile(path, picture.bytes, "create");

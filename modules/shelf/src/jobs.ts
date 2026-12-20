@@ -11,6 +11,7 @@ import type {
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { now, publicItem, saveCatalog, sha256, type CatalogFile, type ShelfCatalogAccess, type StoredItem } from "./catalog.js";
 import { newId } from "./ids.js";
 import { assertOriginsUntouched, contentHash } from "./copy-checks.js";
@@ -123,7 +124,7 @@ export class ShelfJobs {
       assertRunning(catalog, staged.jobId);
       if (!reuse) {
         writer.replaceFileAtomic(staged.outputFile, Buffer.from(output));
-        appendEvent(writer, staged.jobRoot, "写入 output/");
+        appendEvent(writer, staged.jobRoot, tryUiText("shelf.jobs.event-wrote-output") ?? "Wrote output/");
       } else if (!readShelfCopy(writer, staged.outputFile).equals(Buffer.from(output))) {
         throw shelfErrors.hash_changed("Output changed before registration", { key: "workbench.shelf.error.output-changed" });
       }

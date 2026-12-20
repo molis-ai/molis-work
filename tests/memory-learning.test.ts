@@ -54,7 +54,7 @@ test("a wish said once is only suggested; a second independent original is kept 
   assert.deepEqual(first.map(item => item.outcome), ["candidate"], "once is not repeated: it waits for the person");
   const [waiting] = await service.candidates(person, { scope: "project" });
   assert.equal(waiting!.basis, "explicit");
-  assert.match(waiting!.hold_reason!, /只有一份原始表态/);
+  assert.match(waiting!.hold_reason!, /appeared in only one message/);
   assert.equal((await service.list(person)).items.length, 0, "nothing kept yet");
 
   // A different original input, with the same complete meaning. A work label alone is never evidence.
@@ -69,7 +69,7 @@ test("a wish said once is only suggested; a second independent original is kept 
   assert.deepEqual((await service.candidates(person, { scope: "project" })).map(item => [item.candidate_id, item.state]), [[waiting!.candidate_id, "pending"]], "the original single-source suggestion retains its real pending state");
   const [change] = (await service.changes(person, { scope: "project" }));
   assert.equal(change!.kind, "auto_kept");
-  assert.match(change!.reason!, /两份独立的本人原始表态/);
+  assert.match(change!.reason!, /Two independent statements from you/);
   assert.ok((await service.recall(inWork("work-3", "周报 10/7"), { query: "写周报" })).items.some(item => item.memory_id === kept!.memory_id));
 
   // Undo: gone from the store, never recalled again.
@@ -95,7 +95,7 @@ test("only once, only inferred, a background fact, words the person never said, 
   const factCandidate = (await service.candidates(person, { scope: "project" })).find(item => item.kind === "fact")!;
   const repeated = await learn(inWork("work-4", "预算"), { said: ["记住这个预算约束", fact.text], sources: [sources.add("budget-2", fact.text)], proposals: [{ ...fact, quote: fact.text, same_as: factCandidate.candidate_id }] });
   assert.equal(repeated[0]!.outcome, "candidate");
-  assert.match(repeated[0]!.reason, /背景事实以原资料为准/);
+  assert.match(repeated[0]!.reason, /Background facts follow their original source/);
   assert.equal((await service.list(person)).items.length, 0);
 
   // “Don't remember this”: nothing is formed at all.
@@ -118,12 +118,12 @@ test("an experience repeated in independent originals remains pending until the 
   const proposal = { text: "记住预热缓存后发布告警通常更少", kind: "experience" as const, scope: "project" as const, basis: "explicit" as const, quote: "记住预热缓存后发布告警通常更少" };
   const first = await learn(inWork("experience-1", "首次复盘"), { said: [proposal.text], sources: [sources.add("experience-1", proposal.text)], proposals: [proposal] });
   assert.equal(first[0]!.outcome, "candidate");
-  assert.match(first[0]!.reason, /经验.*认可/);
-  assert.doesNotMatch(first[0]!.reason, /会自动记住/);
+  assert.match(first[0]!.reason, /This experience.*approval/);
+  assert.doesNotMatch(first[0]!.reason, /automatically/);
   const second = await learn(inWork("experience-2", "第二次复盘"), { said: [proposal.text], sources: [sources.add("experience-2", proposal.text)], proposals: [proposal] });
   assert.equal(second[0]!.outcome, "candidate");
   assert.notEqual(second[0]!.candidate_id, first[0]!.candidate_id, "a combined-source candidate cannot mutate the first original");
-  assert.match(second[0]!.reason, /经验.*认可/);
+  assert.match(second[0]!.reason, /review whether this experience applies/i);
   assert.deepEqual((await service.list(person, { scope: "project" })).items, []);
   const waiting = await service.candidates(person, { scope: "project" });
   assert.equal(waiting.length, 2);
@@ -188,7 +188,7 @@ test("a personal wish learned in a project's works never names those works: not 
   assert.deepEqual(second.map(item => item.outcome), ["written"]);
   const [kept] = (await service.list(person, { scope: "personal" })).items;
   assert.equal(kept!.scope, "personal");
-  assert.match(kept!.origin, /两份独立的原始输入/);
+  assert.match(kept!.origin, /Requested in two independent messages/);
   assert.doesNotMatch(kept!.origin, /差旅费用|内容预算|18600|275000/);
   const [change] = (await service.changes(person, { scope: "personal" }));
   assert.doesNotMatch(change!.reason ?? "", /差旅费用|内容预算/);
@@ -533,7 +533,7 @@ test("MEM-FORM receipt source check cannot register the old version after a real
   assert.equal((await fixture.settled(first.task.key)).state, "done", "the person's own decision is not a failure of the learning");
   assert.ok(closed);
   assert.deepEqual(fixture.outcomes.map(item => item.learned.map(one => [one.outcome, one.candidate_id, one.reason])),
-    [[["skipped", closed, "这份建议在登记前已有变化，以现在的为准"]]]);
+    [[["skipped", closed, "This suggestion changed before it was recorded; the current version stands"]]]);
   assert.deepEqual(fixture.notes(), [], "the old pending version is never saved over the current canonical decision");
   assert.deepEqual(await fixture.adapter.memory!.withCaller({ ...person, current_scene: "common", purpose: "management" }).candidates.list("project", "project-q4"), [],
     "the person's decision stands: the suggestion is no longer pending");
@@ -769,7 +769,7 @@ test("113-6 ③ B7 a memory the person edits while the model answers does not re
   const outcome = await learning;
   assert.deepEqual(seen, ["汇报里的金额统一用万元做单位"], "the round really read the memory the person then edited");
   assert.equal(outcome.recording_error, undefined); assert.equal(outcome.formation.outcome, "completed");
-  const note = "提炼期间这里的记忆或建议有变化，请核对后再认可";
+  const note = "Memories or suggestions here changed during extraction; please review before approving";
   assert.deepEqual(outcome.learned.map(item => [item.outcome, item.reason]), [["candidate", note]]);
   const [waiting] = await service.candidates(person, { scope: "project" });
   assert.equal(waiting!.text, text); assert.equal(waiting!.state, "pending"); assert.equal(waiting!.hold_reason, note);
@@ -794,8 +794,8 @@ test("the same suggestion formed again in another work is not registered twice, 
   assert.deepEqual(first.map(item => item.outcome), ["candidate"]);
   const [waiting] = await service.candidates(person, { scope: "project" });
   assert.equal(waiting!.basis, "inferred", "a sentence out of a longer message is not their whole words");
-  assert.equal(waiting!.hold_reason, "摘自你说的话，需要你认可才会生效");
-  assert.equal(waiting!.why, "摘自你在这次工作里说的话");
+  assert.equal(waiting!.hold_reason, "Quoted from what you said, so it needs your approval before taking effect");
+  assert.equal(waiting!.why, "Quoted from what you said in this work");
   const second = await learn(inWork("twin-2", "周报 2"), { said: [message], proposals: [{ ...riskFirst, text, quote: text }] });
   assert.deepEqual(second.map(item => [item.outcome, item.candidate_id]), [["skipped", waiting!.candidate_id]]);
   assert.equal((await service.candidates(person, { scope: "project" })).length, 1, "still one suggestion waiting");

@@ -4,8 +4,9 @@ import { ONBOARDING_OWNER } from "./agent-definitions/system-prompts.js";
 import { openConfiguredModels, selectConfiguredTextModel } from "./configured-models.js";
 import { hostTextGeneration, type HostTextCommitResult, type HostTextRequestOptions } from "./host-complete-text.js";
 import { hostTextOrigin, observeHostTextUsage } from "./host-text-observation.js";
+import { readWorkbenchText } from "./ui-error-words.js";
 
-export const ONBOARDING_TEXT_MODEL_MISSING = "材料已保存。请在设置中连接文字模型，再回来继续整理。";
+export const onboardingTextModelMissing = () => readWorkbenchText("workbench.context-onboarding.text-model-missing");
 
 export type OnboardingModelAnswer = HostTextCommitResult;
 
@@ -21,7 +22,7 @@ export async function onboardingTextModel(homeDirectory: string, injected?: (hom
   const catalog = openConfiguredModels(homeDirectory);
   try {
     const selected = catalog && selectConfiguredTextModel(homeDirectory, catalog.store);
-    if (!selected) return { unavailableReason: ONBOARDING_TEXT_MODEL_MISSING };
+    if (!selected) return { unavailableReason: onboardingTextModelMissing() };
     const complete = hostTextGeneration({ homeDirectory, selection: { provider_id: selected.provider.provider_id, model_id: selected.model.model_id } });
     return { runtimeLabel: `Prologue · ${selected.provider.display_name} · ${selected.model.model_id}`,
       ...(complete ? { completeText: (prompt, request) => {

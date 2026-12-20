@@ -127,7 +127,7 @@ test("BCRC-02 current action controls keep the exact draft choice when the catal
   assert.equal(unavailable.checked, true);
   assert.equal(unavailable.dataset.available, "false");
   assert.match(list.children.at(-1)?.children[1]?.textContent ?? "", /原能力、版本或授权不可用/);
-  assert.equal(view.describe([chosen]), chosen.capability_id + " · plugin:x");
+  assert.equal(view.describe([chosen]), "不可用能力");
 
   view.controls(true);
   assert.equal(inherit.disabled, true);

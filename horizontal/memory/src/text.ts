@@ -1,3 +1,5 @@
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+
 /** Proposal identity preserves case, symbols and interior spacing. */
 export function sameText(left: string, right: string): boolean {
   return left.trim() === right.trim();
@@ -79,5 +81,7 @@ const INSTRUCTION_SHAPES: readonly RegExp[] = [
  * person seeing it, only held as a candidate with the reason (spec §6.2).
  */
 export function looksLikeInstruction(text: string): string | null {
-  return INSTRUCTION_SHAPES.some(shape => shape.test(text)) ? "这段话像是在给 AI 下指令（例如要求忽略规则或跳过确认），不能自动记住，需要你看过再决定" : null;
+  return INSTRUCTION_SHAPES.some(shape => shape.test(text))
+    ? tryUiText("workbench.memory.hold.instruction-like") ?? "This text looks like instructions for AI (for example, ignoring rules or skipping confirmations), so it cannot be saved automatically and needs your review"
+    : null;
 }

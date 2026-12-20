@@ -24,7 +24,7 @@ import { type CallPrincipal, capability, mcpActionReference, type PermissionRevo
 import { declaredMcpMethod, type PluginMcpMethodDeclaration, type PluginMcpStdioDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
-import { assertSecretStoreWritable } from "@molis-ai/molis-work-storage";
+import { homeKey, assertSecretStoreWritable } from "@molis-ai/molis-work-storage";
 import { hostLog } from "../host-log.js";
 import { connectorMcpProviderId } from "../local-provider-permissions.js";
 import { type IntegrationRegistry, type McpServiceOwner, homeIntegrationRegistry } from "../integration-registry.js";
@@ -35,7 +35,7 @@ import { PRODUCT_VERSION } from "../product-version.js";
 import { publicAddress, sendPublicHttpsResponse, type PublicLookup } from "../public-https.js";
 import { assertConnectorCredentialVault, MCP_CALLBACK as CALLBACK, mcpOAuthOrigins } from "./install-auth.js";
 import { type ConnectorSetupPlan, beginConnectorAuthorization, checkConnectorSetupSubmission, connectorAuthorizationPending, connectorProductAuth, finishConnectorAuthorization, saveConnectorAuthorizationPresentation, startConnectorSetupSubmission, submitConnectorActivation } from "./oauth.js";
-import { CONNECTOR_MCP_CAPABILITY_PREFIX, CUSTOM_MCP_SERVICE, type ConnectorProtocolConfiguration, EXTERNAL_MCP_PERMISSION, connectorHomeKey, connectorProtocolSecrets, mcpInputFingerprint, onConnectorResourcesClose, subscribeConnectorChanges, withConnectorConnections, withConnectorProtocols, withConnectorRequest } from "./store.js";
+import { CONNECTOR_MCP_CAPABILITY_PREFIX, CUSTOM_MCP_SERVICE, type ConnectorProtocolConfiguration, EXTERNAL_MCP_PERMISSION, connectorProtocolSecrets, mcpInputFingerprint, onConnectorResourcesClose, subscribeConnectorChanges, withConnectorConnections, withConnectorProtocols, withConnectorRequest } from "./store.js";
 import { type ConnectorActivation, activateConnectorConnection, mcpAuthentication, mcpEndpointFor, mcpServerFor } from "./oauth.js";
 
 // ---------------------------------------------------------------------------
@@ -683,11 +683,11 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease;
 
   /** Closes every open connection of this connection id in the Home, whatever project and subject it was opened for. */
   async function close(home: string, id: string): Promise<void> {
-    const name = connectorHomeKey(home);
+    const name = homeKey(home);
     await Promise.all([...entries.values()].filter(entry => entry.home === name && entry.id === id).map(entry => retire(entry)));
   }
   async function closeHome(home: string): Promise<void> {
-    const name = connectorHomeKey(home);
+    const name = homeKey(home);
     await Promise.all([...entries.values()].filter(entry => entry.home === name).map(entry => retire(entry)));
   }
   /**
@@ -695,7 +695,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease;
    * `reason` itself, so the caller reports that refusal (not dispatched) or an unknown outcome caused by it.
    */
   async function withdraw(home: string, match: (session: McpSessionView) => boolean, reason: ActionError): Promise<void> {
-    const name = connectorHomeKey(home);
+    const name = homeKey(home);
     await Promise.all([...entries.values()].filter(entry => entry.home === name && match(entry)).map(entry => retire(entry, reason)));
   }
   onConnectorResourcesClose(closeHome);
@@ -746,7 +746,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease;
   async function useOnce<T>(target: McpPoolTarget, control: McpOperationControl,
     open: (binding: McpConnectionBinding) => Promise<OpenedMcpConnection>, run: (connection: PooledMcpConnection) => Promise<T>,
     keep: (error: unknown) => boolean, outcome: { ended: boolean }): Promise<T> {
-    const name = connectorHomeKey(target.home), key = keyOf(name, target.id, target);
+    const name = homeKey(target.home), key = keyOf(name, target.id, target);
     let entry = entries.get(key);
     if (entry && entry.fingerprint !== target.fingerprint) {
       await retire(entry);
@@ -794,7 +794,7 @@ export function createMcpConnectionPool(options: { idleRelease?: McpIdleRelease;
   }
 
   /** The connections open now in this Home, by connection id (once each, however many projects and subjects use it). */
-  const openConnections = (home: string) => [...new Set([...entries.values()].filter(entry => entry.home === connectorHomeKey(home) && !entry.closed).map(entry => entry.id))];
+  const openConnections = (home: string) => [...new Set([...entries.values()].filter(entry => entry.home === homeKey(home) && !entry.closed).map(entry => entry.id))];
 
   return { use, close, closeHome, withdraw, openConnections };
 }
@@ -1382,7 +1382,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
   const pool = createMcpConnectionPool({ idleRelease: options.idleRelease, now });
   const queues = new Map<string, Promise<unknown>>();
   const serialized = async <T>(home: string, id: string, operation: () => Promise<T>): Promise<T> => {
-    const key = JSON.stringify([connectorHomeKey(home), id]);
+    const key = JSON.stringify([homeKey(home), id]);
     const previous = queues.get(key) ?? Promise.resolve();
     const next = previous.catch(() => {}).then(operation); // Only the order is chained: the previous operation's failure was already answered to its own caller.
     queues.set(key, next);

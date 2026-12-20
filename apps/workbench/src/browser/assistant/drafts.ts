@@ -91,7 +91,7 @@ export function createDrafts({ newDraftKey, workAddress, store, host, api, sessi
             const edit = text ? crypto.randomUUID() : undefined;
             saved = text ? JSON.stringify({ edit, text }) : null;
             store.set(key, saved);
-            if (store.get(key) !== saved) throw new Error("Assistant draft storage rejected the edit");
+            if (store.get(key) !== saved) throw Object.assign(new Error("Assistant draft storage rejected the edit"), { text_key: "workbench.assistant.draft-save-failed" });
             this.savedEdit = edit;
           },
           async sent() { if (saved && saved === store.get(key)) store.set(key, null); },

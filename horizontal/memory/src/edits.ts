@@ -1,3 +1,4 @@
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isDeepStrictEqual } from "node:util";
 import { MEMORY_FORMAL_KINDS, type MemoryChangeRequest, type MemoryChangeResult, type MemoryChangeRecord, type MemoryLedgerPort, type MemoryMetaRecord } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemoryBackendPort } from "./backend.js";
@@ -78,7 +79,9 @@ export class MemoryEdits {
           this.ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
           this.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "restored", by, at });
           if (!undoing) disableEarlierContentUndo(this.ports.ledger, entry.memory_id, entry.version);
-          return this.ports.record(caller, { kind: "restored", scope, owner, project_id: project ?? null, memory_id: entry.memory_id, text: entry.text, by, rule: null, reason: `回到第 ${revision.version} 版`, applied_version: entry.version,
+          return this.ports.record(caller, { kind: "restored", scope, owner, project_id: project ?? null, memory_id: entry.memory_id, text: entry.text, by, rule: null,
+            reason: tryUiText("workbench.memory.change.restored", { version: revision.version }) ?? `Restored to version ${revision.version}`,
+            applied_version: entry.version,
             undo: undoing ? null : { action: "restore", version: baseVersion } });
         });
         return { memory: this.ports.scopes.item({ scope, owner, project, entry, meta: fromEntryMeta({ ...entry, scope, owner })! }), change: changeView(change) };
@@ -106,7 +109,8 @@ export class MemoryEdits {
       this.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by: memoryActor(caller), at });
       disableEarlierContentUndo(this.ports.ledger, entry.memory_id, entry.version);
       return this.ports.record(caller, { kind: "edited", scope: located.scope, owner: located.owner, project_id: located.project ?? null, memory_id: entry.memory_id,
-        text: entry.text, by: memoryActor(caller), rule: null, reason: `续期至 ${expiry}`, undo: null });
+        text: entry.text, by: memoryActor(caller), rule: null,
+        reason: tryUiText("workbench.memory.change.renewed", { expiry }) ?? `Renewed until ${expiry}`, undo: null });
     });
     return { memory: this.ports.scopes.item({ ...located, entry, meta: facts }), change: changeView(change) };
   }

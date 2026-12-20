@@ -1,6 +1,3 @@
-import { extname } from "node:path";
-import type { SelectPrompt } from "../model-dispatch.js";
-import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
 /**
  * The official coding pack's symbol tool, added to the round's own pack.
  *
@@ -10,8 +7,13 @@ import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
  */
 
 import { PAGE_REQUEST_PROPERTIES } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { noSymbolServer, type SaySymbol, type SymbolWord } from "@molis-ai/molis-work-service-code-intelligence";
+import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { CODING_TOOLS, type ToolRunner } from "@prologue/sdk";
-import type { RoundTool } from "../adapters/prologue-action-tools.js";
+import type { SelectPrompt } from "../model-dispatch.js";
+import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
+import type { RoundTool } from "./prologue-action-tools.js";
 
 /** The Host tool name a role declares; `prologueToolName` maps it to the pack tool below. */
 export const FIND_SYMBOL_HOST_TOOL = "find-symbol";
@@ -43,14 +45,24 @@ export function withSymbolTool(input: {
   };
 }
 
-/** Keep the file type as data. The path and the Host's configuration diagnostics stay out of the refusal. */
-export function noSymbolServer(file: unknown, select?: SelectPrompt): string {
-  const extension = typeof file === "string" ? extname(file) : "";
-  return `${toolReply(TOOL_PROMPTS.symbolNoServer, select)} ${JSON.stringify({ extension: extension || null })}`;
+/** The registered prompt behind each sentence a lookup can answer with. */
+const SYMBOL_REPLIES: Readonly<Record<SymbolWord, OwnedPrompt>> = {
+  path: TOOL_PROMPTS.symbolPath, outside: TOOL_PROMPTS.symbolOutside, noFile: TOOL_PROMPTS.symbolNoFile, name: TOOL_PROMPTS.symbolName,
+  size: TOOL_PROMPTS.symbolSize, noServer: TOOL_PROMPTS.symbolNoServer, missing: TOOL_PROMPTS.symbolMissing, failed: TOOL_PROMPTS.symbolFailed,
+  closed: TOOL_PROMPTS.symbolClosed, list: TOOL_PROMPTS.symbolList, locations: TOOL_PROMPTS.symbolLocations, none: TOOL_PROMPTS.symbolNone,
+  external: TOOL_PROMPTS.symbolExternal, unknown: TOOL_PROMPTS.symbolUnknown, invalidPage: TOOL_PROMPTS.symbolInvalidPage,
+};
+
+/** Says a lookup's answer in the round's registered prompts, counting each one used in the send it belongs to. */
+export function symbolReplies(select?: SelectPrompt): SaySymbol {
+  return (word, values) => {
+    const text = toolReply(SYMBOL_REPLIES[word], select);
+    return values ? fillPrompt(text, values) : text;
+  };
 }
 
 export function unavailableSymbolIndex(reason: "no-server" | "settings", select?: SelectPrompt): ToolRunner {
   return async call => {
-    throw new Error(reason === "settings" ? toolReply(TOOL_PROMPTS.symbolSettings, select) : noSymbolServer(call.args.path, select));
+    throw new Error(reason === "settings" ? toolReply(TOOL_PROMPTS.symbolSettings, select) : noSymbolServer(call.args.path, symbolReplies(select)));
   };
 }

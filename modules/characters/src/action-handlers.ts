@@ -4,6 +4,7 @@ import { characterErrors, type CharacterDefaultSelection, type CharacterMemberAd
   type CharacterMemberSaveInput, type CharacterMemberSectionInput, type CharacterMemberStateInput, type CharacterRoleReadInput,
   type CharacterRoleResolveInput, type CharacterTemplateAdoptionInput, type PluginRoleTemplate, type PluginRoleTemplateRef, type CharacterContentReadInput } from "@molis-ai/molis-work-contracts/modules/characters";
 import { pageCaller, searchEntriesPage, subjectContextPage, inspectCharacterTemplateAdoption } from "@molis-ai/molis-work-plugin-sdk";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentActionCatalog, type CharactersAgentCatalog } from "./agent-actions.js";
 import { characterBrowserPreview, characterFilePreview, characterSnapshotPreview } from "./import-preview.js";
 import type { CharacterLaunchControl, CharactersImportPorts } from "./imports.js";
@@ -40,7 +41,7 @@ export interface CharactersActionRuntime {
 function recordHandlers(drafts: CharactersService) {
   return {
     searchEntries: (input: SearchEntriesInput, caller: ActionCallContext) => searchEntriesPage(drafts.list().filter(draft => draft.state !== "tombstoned").map(draft => ({
-      subject: { kind: "character", id: draft.character_id }, revision: draft.updated_at, title: draft.title || "未命名角色", summary: "",
+      subject: { kind: "character", id: draft.character_id }, revision: draft.updated_at, title: draft.title || tryUiText("workbench.characters.untitled") || "Untitled role", summary: "",
       updated_at: draft.updated_at, content: "context" as const, open: { surface: "characters", id: draft.character_id } })), input, pageCaller(caller)),
     subject: (input: SubjectContextRequest, caller: ActionCallContext) => {
       // S-15: plugins may list or resolve roles, never read full character instructions via subject context.
@@ -49,7 +50,7 @@ function recordHandlers(drafts: CharactersService) {
       }
       const draft = drafts.get(input.subject_id);
       if (!draft || draft.state === "tombstoned") throw new ActionError("characters.not_found", "Character deleted", { text_key: "workbench.characters.error.deleted" });
-      return subjectContextPage({ subject: { kind: "character", id: draft.character_id }, revision: draft.updated_at, title: draft.title || "未命名角色",
+      return subjectContextPage({ subject: { kind: "character", id: draft.character_id }, revision: draft.updated_at, title: draft.title || tryUiText("workbench.characters.untitled") || "Untitled role",
         content: draft.instructions, open: { surface: "characters", id: draft.character_id } }, input, caller);
     },
   };

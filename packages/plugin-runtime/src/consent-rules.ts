@@ -2,6 +2,7 @@ import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConsentGrant, PluginConsentKind, PluginConsentRecord, PluginDeclarationNeedingConsent } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // The declarations of a Manifest that need consent (ac-trust T1, specs/archive/repository-anti-corruption/slices/ac-trust-install.md §2–§3).
 // Pure rules: the install, the supervisor, the install preview and the tests read the same ones.
@@ -21,15 +22,33 @@ export const consentSubject = {
 /** A declaration of a Manifest that asks for consent. The subject identifies the complete declaration. */
 interface DeclaredConsent { readonly kind: PluginConsentGrant["kind"]; readonly subject: string; readonly source?: string; readonly summary: string }
 
-function declaredConsents(manifest: PluginManifest): DeclaredConsent[] {
+function declaredConsents(manifest: PluginManifest, resolvePluginName?: (pluginId: string) => string | undefined): DeclaredConsent[] {
   const declared: DeclaredConsent[] = [];
   for (const input of manifest.ports?.inputs ?? []) {
     const source = input.default_source;
-    if (source) declared.push({ kind: "default_wiring", subject: consentSubject.defaultWiring(input.port, source), source: source.plugin_id,
-      summary: `端口「${input.port}」默认读取 ${source.plugin_id} 的「${source.port}」` });
+    if (source) {
+      const system = systemOutputSource(source.plugin_id);
+      const sourceLabel = system
+        ? tryUiText("workbench.provider.materials") ?? system.name
+        : resolvePluginName?.(source.plugin_id) ?? source.plugin_id;
+      declared.push({
+        kind: "default_wiring",
+        subject: consentSubject.defaultWiring(input.port, source),
+        source: source.plugin_id,
+        summary: tryUiText("workbench.plugin-runtime.consent.default-wiring", { port: input.port, source: sourceLabel, source_port: source.port })
+          ?? `Port "${input.port}" reads "${source.port}" from ${sourceLabel} by default`,
+      });
+    }
   }
   for (const group of manifest.ports?.input_groups ?? []) {
-    if (group.default === true) declared.push({ kind: "default_group", subject: consentSubject.defaultGroup(group.group_id), summary: `默认使用输入组「${group.title}」` });
+    if (group.default === true) {
+      declared.push({
+        kind: "default_group",
+        subject: consentSubject.defaultGroup(group.group_id),
+        summary: tryUiText("workbench.plugin-runtime.consent.default-group", { title: group.title })
+          ?? `Use input group "${group.title}" by default`,
+      });
+    }
   }
   return declared;
 }
@@ -37,8 +56,8 @@ function declaredConsents(manifest: PluginManifest): DeclaredConsent[] {
 /**
  * The exact effects the install preview offers.
  */
-export function declarationsNeedingConsent(manifest: PluginManifest): PluginDeclarationNeedingConsent[] {
-  return declaredConsents(manifest).map(({ kind, subject, summary }) => ({ kind, subject, summary }));
+export function declarationsNeedingConsent(manifest: PluginManifest, resolvePluginName?: (pluginId: string) => string | undefined): PluginDeclarationNeedingConsent[] {
+  return declaredConsents(manifest, resolvePluginName).map(({ kind, subject, summary }) => ({ kind, subject, summary }));
 }
 
 /**

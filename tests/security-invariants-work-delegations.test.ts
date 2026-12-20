@@ -9,7 +9,8 @@ import { subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permission
 import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
-import { WorkDelegationStore, actionDelegationMatches, createPrologueNodeAdapter, delegationScopesNarrow, workDelegationKey, type WorkDelegationStorage } from "@molis-ai/molis-work-service-agent-host";
+import { WorkDelegationStore, createPrologueNodeAdapter, workDelegationKey } from "@molis-ai/molis-work-service-agent-host";
+import { actionDelegationMatches, delegationScopesNarrow, type WorkDelegationStorage } from "@molis-ai/molis-work-service-agent-host/testing";
 import type { AgentActionDelegationScope, AgentDelegationState, AgentDelegationSubject, AgentDelegationTargetOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 

@@ -160,6 +160,7 @@ export const WORKSPACE_PACKAGES = [
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-module-sync-replication",
       "@molis-ai/molis-work-service-prompts",
+      "@molis-ai/molis-work-service-code-intelligence",
       "@molis-ai/molis-work-sync-journal",
       "@molis-ai/molis-work-module-local-collab",
       // The platform's plugin studio (47-1 C): its workflow, drafts and the surface the Host serves.
@@ -412,12 +413,18 @@ export const WORKSPACE_PACKAGES = [
     ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-service-code-intelligence",
       "@molis-ai/molis-work-service-prompts",
       "@molis-ai/molis-work-storage"
     ],
     extraDependencies: {
       "@prologue/sdk": "file:../../vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz"
     }
+  }),
+  // Language servers for one folder. The Agent Host gives a round its lookups and write checks; the Host reads a file's symbols for the `@` picker.
+  entry("horizontal/code-intelligence", "@molis-ai/molis-work-contracts/services/agent-host", {
+    maturity: "production",
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"]
   }),
   entry("horizontal/runtime-host", "@molis-ai/molis-work-contracts/services/runtime-host", {
     maturity: "slice",

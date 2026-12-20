@@ -1,4 +1,5 @@
 import { objectSchema as closed, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { FEED_PLUGIN_ID } from "./identity.js";
 import { modelReadsAction, bindActionHandler, retainActionAuthority, ActionError, WORK_ITEM_PROMOTION_PROTOCOL, defineSubjectOffersAction, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type InferActionInput, type ActionSchema, type ActionView, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
@@ -68,13 +69,13 @@ export function createFeedItemHandlers(feed: FeedApplication, board: string, por
       let current: FeedItemRecord;
       try { current = feed.getFeedItem(board, input.subject.id); } catch { throw new ActionError("actions.subject_unavailable", "Feed item not found", { text_key: "feed.error.item-not-found" }); }
       const at = { item_id: current.item_id };
-      if (current.disposition === "archived") return { offers: [{ offer_id: "feed.restore", title: model ? "Restore to Feed" : "恢复到 Feed", action: ref(feedItemActions.restore), input: at }] };
+      if (current.disposition === "archived") return { offers: [{ offer_id: "feed.restore", title: model ? "Restore to Feed" : (tryUiText("feed.item.offer.restore") ?? "Restore to Feed"), action: ref(feedItemActions.restore), input: at }] };
       const offers: SubjectActionOffer[] = [];
-      if (!ports.inboxActive(current.item_id)) offers.push({ offer_id: "feed.inbox", title: model ? "Add to Inbox" : "加入 Inbox", action: ref(feedItemActions.inbox), input: at });
-      if (current.disposition !== "saved") offers.push({ offer_id: "feed.save", title: model ? "Save as material" : "保存为资料", action: ref(feedItemActions.disposition), input: { ...at, disposition: "saved" } });
+      if (!ports.inboxActive(current.item_id)) offers.push({ offer_id: "feed.inbox", title: model ? "Add to Inbox" : (tryUiText("feed.item.offer.inbox") ?? "Add to Inbox"), action: ref(feedItemActions.inbox), input: at });
+      if (current.disposition !== "saved") offers.push({ offer_id: "feed.save", title: model ? "Save as material" : (tryUiText("feed.item.offer.save") ?? "Save as material"), action: ref(feedItemActions.disposition), input: { ...at, disposition: "saved" } });
       // The entry follows the action behind it: where Goals cannot be written through for this caller, promotion is not offered.
-      if (!current.linked_goal_id && ports.promote && await ports.promoteAvailable?.(caller) !== false) offers.push({ offer_id: "feed.promote", title: model ? "Create a goal" : "转为目标", action: ref(feedItemActions.promote), input: at });
-      offers.push({ offer_id: "feed.archive", title: model ? "Dismiss" : "忽略", action: ref(feedItemActions.disposition), input: { ...at, disposition: "archived" } });
+      if (!current.linked_goal_id && ports.promote && await ports.promoteAvailable?.(caller) !== false) offers.push({ offer_id: "feed.promote", title: model ? "Create a goal" : (tryUiText("feed.item.offer.promote") ?? "Create a goal"), action: ref(feedItemActions.promote), input: at });
+      offers.push({ offer_id: "feed.archive", title: model ? "Dismiss" : (tryUiText("feed.item.offer.archive") ?? "Dismiss"), action: ref(feedItemActions.disposition), input: { ...at, disposition: "archived" } });
       return { offers };
     }),
     bindActionHandler(feedItemActions.read, input => ({ item: feed.markRead(board, input.item_id) })),

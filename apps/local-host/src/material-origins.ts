@@ -7,6 +7,7 @@ import { PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions, type ProjectDir
 import { parseWorkspaceFileSubjectId, resolveWorkspaceFileSubject, workspaceReadActions, WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { MATERIAL_ORIGIN_NOTES, MATERIAL_ORIGINS_COMPARE, type MaterialOrigin, type MaterialOriginAnswer, type MaterialOriginQuery, type MaterialPin } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { createInFlightCoalescer } from "@molis-ai/molis-work-plugin-sdk";
+import { readWorkbenchText } from "./ui-error-words.js";
 import type { WorkspaceFileCheck } from "./workspace-files.js";
 
 /** How long one read of origins waits, all its comparisons and object reads together (spec §2): past it, what is not done says `unchecked`. */
@@ -16,7 +17,7 @@ export const MATERIAL_ORIGINS_PARALLEL = 4;
 const HEX_REVISION = /^[0-9a-f]{64}$/;
 const SIZE_REVISION = /^size:(\d+)$/;
 /** Who owns a project's own files on the person's disk, for display. */
-const DIRECTORY_OWNER: MaterialOrigin["owner"] = { kind: "system", id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目目录" };
+const directoryOwner = (): MaterialOrigin["owner"] => ({ kind: "system", id: PROJECT_WORKSPACE_PROVIDER_ID, title: readWorkbenchText("workbench.materials.origin.directory") });
 
 export interface ProjectFolders { directories: ProjectDirectories; default_output_id: string }
 
@@ -101,7 +102,7 @@ function readableFolders(reading: OriginReading): Promise<ProjectFolders | null>
 }
 
 async function fileOrigin(reading: OriginReading, subject: ActionSubject, pin: MaterialPin | null, hash: boolean): Promise<MaterialOrigin> {
-  const base = { source: "directory" as const, owner: DIRECTORY_OWNER };
+  const base = { source: "directory" as const, owner: directoryOwner() };
   const folders = await readableFolders(reading);
   if (!folders) return { ...base, state: "forbidden" };
   const directories = folders.directories;

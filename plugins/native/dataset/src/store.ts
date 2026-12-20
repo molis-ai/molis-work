@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { allPages, cursorParts, pageOf, pageSize } from "./pagination.js";
 import { isRecord, mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   DatasetColumn,
@@ -256,7 +257,7 @@ export class DatasetStore {
 
   generateColumn(id: string, prompt: string): DatasetRecord {
     const current = this.get(id);
-    const name = prompt.trim() || `列 ${current.columns.length + 1}`;
+    const name = prompt.trim() || defaultColumnName(current.columns.length + 1);
     const column: DatasetColumn = {
       id: crypto.randomUUID(),
       name,
@@ -406,7 +407,7 @@ export function parseCsv(text: string): { columns: DatasetColumn[]; rows: Datase
 function rowsFromTable(headers: string[], data: string[][], ids?: string[]) {
   const columns = headers.map((name, index) => ({
     id: ids?.[index] ?? `col-${index + 1}`,
-    name: name.trim() || `列 ${index + 1}`,
+    name: name.trim() || defaultColumnName(index + 1),
     type: "text" as DatasetColumnType,
     order: index + 1,
   }));
@@ -584,8 +585,12 @@ function mergeRows(current: readonly DatasetRow[], input: readonly DatasetRowInp
   return stampItems(current, fitted, version, sameRow);
 }
 
+function defaultColumnName(n: number): string {
+  return tryUiText("dataset.column.default-name", { n }) ?? `Column ${n}`;
+}
+
 function normalizeColumnName(value: string | undefined, index: number): string {
-  return String(value ?? "").trim() || `列 ${index + 1}`;
+  return String(value ?? "").trim() || defaultColumnName(index + 1);
 }
 
 function normalizeRows(rows: readonly DatasetRowInput[], columns: readonly DatasetColumn[]): DatasetRow[] {

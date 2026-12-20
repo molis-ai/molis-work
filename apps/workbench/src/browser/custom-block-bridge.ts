@@ -33,7 +33,15 @@ export function installBlockBridge(cfg: { challenge: string; assetId: string; or
         if (msg.ok) waiter.resolve(msg.result);
         else {
           const err = new Error(msg.message || "Action failed");
-          Object.assign(err, { code: msg.code || "actions.execution_failed" });
+          Object.assign(err, {
+            code: msg.code || "actions.execution_failed",
+            ...(typeof msg.status === "number" ? { status: msg.status } : {}),
+            ...(typeof msg.callId === "string" ? { callId: msg.callId } : {}),
+            ...(msg.recovery !== undefined ? { recovery: msg.recovery } : {}),
+            ...(typeof msg.text_key === "string" ? { text_key: msg.text_key } : {}),
+            ...(msg.text_args && typeof msg.text_args === "object" ? { text_args: msg.text_args } : {}),
+            ...(typeof msg.text_owner === "string" ? { text_owner: msg.text_owner } : {}),
+          });
           waiter.reject(err);
         }
       } else if (msg.type === "refresh") {

@@ -8,7 +8,7 @@ import {
   toolAvailability,
   type CodingSessionEntry,
 } from "@molis-ai/molis-work-plugin-coding";
-import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 
 /** C3 的投影层：分组、筛选，以及「哪几页是真的能用」。 */
 

@@ -260,6 +260,9 @@
     "cognia.confirm.delete-domain-action": "删除领域",
     "cognia.confirm.delete-source-action": "删除来源",
     "cognia.ai.structure-invalid": "模型没有按要求的格式回答，已保留完整原文。",
-    "cognia.error.model-empty-reply": "模型没有返回正文，未保存草稿；请重试。"
+    "cognia.error.model-empty-reply": "模型没有返回正文，未保存草稿；请重试。",
+    "cognia.source.manual": "手动添加",
+    "cognia.source.knowledge": "知识库",
+    "cognia.source.local-folder": "本机目录"
   }
 }

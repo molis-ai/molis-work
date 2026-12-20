@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { AgentReviewQueue, PrologueApprovalBridge, createPrologueNodeAdapter, createPrologueSurfaces, type ProloguePending, type ReviewDecisionControl } from "@molis-ai/molis-work-service-agent-host";
+import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import {
+  PrologueApprovalBridge,
+  createPrologueSurfaces,
+  type ProloguePending,
+  type ReviewDecisionControl,
+} from "@molis-ai/molis-work-service-agent-host/testing";
 import type { HostSurfaceContext, HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { ComputerDriver, type DeskContext, type DesktopActionRiskAssessor } from "@molis-ai/molis-work-app-local-host";
 import { desktopState } from "./fixtures/surface-target.js";

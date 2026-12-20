@@ -15,7 +15,7 @@ import { createCodingTimeline } from "../plugins/native/coding/dist/page/timelin
 import { type CodingUiPrimitives } from "../plugins/native/coding/dist/page/session-rows.js";
 import type { PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 

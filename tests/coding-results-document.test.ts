@@ -47,7 +47,7 @@ test("W5-01-CODING-03 a fixed change set is answered as each file's reviewed tex
   assert.deepEqual(await ask(platform, CHANGESET_REFERENCE), { reference: CHANGESET_REFERENCE, title: "这一轮的固定变更", saved_at: "2026-10-20T08:30:00.000Z", markdown: CHANGE_SET_MARKDOWN });
   const empty = changeSetRecord({ payload: { scope: "run-frozen", run_id: "run-1", applied: false, coverage: "text-reviews", files: [], origin: { session_id: "session-a", runtime_session_id: "r", workspace_id: "w", workspace_name: "n" } } });
   const none = await ask(fakePlatform({ processItems: [empty] }, CODING_TYPES), CHANGESET_REFERENCE) as { markdown: string };
-  assert.equal(none.markdown, "这一轮没有可读取的文本改动审查；命令及外部操作请查看下方执行记录。");
+  assert.equal(none.markdown, "No readable text-edit reviews in this turn; check the execution record below for commands and external actions.");
 });
 
 // DEL-08 (batch 99; handed on by 44B when Shelf stopped reading change sets through the project test rig): a file a confirmed subtask
@@ -59,7 +59,7 @@ test("DEL-08 a deleted file in a fixed change set reads as deleted, with its tex
   const change = changeSetRecord({ payload: { scope: "run-frozen", run_id: "run-1", applied: true, coverage: "text-reviews",
     origin: { session_id: "session-a", runtime_session_id: "runtime-1", workspace_id: "workspace-1", workspace_name: "demo" }, files: [deleted] } });
   const { markdown } = await ask(fakePlatform({ processItems: [change] }, CODING_TYPES), CHANGESET_REFERENCE) as { markdown: string };
-  assert.equal(markdown, "## 修改 1 · src/gone.ts\n\n批准决定：已批准；保存时执行状态：已执行\n原审查：review-gone\n\n修改前：\n```\nwas\nhere\n\n```\n\n修改后：文件已删除");
+  assert.equal(markdown, "## Change 1 · src/gone.ts\n\nDecision: Approved; execution status when saved: Applied\nOriginal review: review-gone\n\nBefore:\n```\nwas\nhere\n\n```\n\nAfter: file deleted");
 });
 
 test("W5-01-CODING-04 archived, other-project, other-kind, forged and unavailable versions are refused in Coding's own code", async () => {

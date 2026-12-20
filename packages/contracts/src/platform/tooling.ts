@@ -1,4 +1,3 @@
-/** Generated as the F2 contract-only workspace boundary. */
 import type { PluginInstanceRecord } from "./plugin.js";
 import type { ArtifactVersionRecord } from "../modules/artifacts.js";
 import type { ConnectorHealth, ConnectorPollResult } from "../services/connector-host.js";

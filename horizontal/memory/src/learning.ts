@@ -5,6 +5,7 @@ import type { MemoryCaller, MemoryService } from "./service.js";
 import type { MemoryOperations } from "./operations.js";
 import type { MemoryScopeCommands } from "./scope-commands.js";
 import { formationContext, formationPending, formationSlots, formationSources, formedRecord, type FormationSnapshot } from "./formation.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { memoryErrors } from "./errors.js";
 import { callerClassAllowed, callerClassReadPossible } from "./class-restrictions.js";
 import { newMemoryClassification } from "./classification.js";
@@ -43,9 +44,9 @@ interface LearningPorts {
   isForgotten: MemoryService["isForgotten"];
   now?: () => Date;
 }
-const TWIN_WAITING = "同样的建议已经在等你认可";
-const CONTEXT_CHANGED = "提炼期间这里的记忆或建议有变化，请核对后再认可";
-const CHANGED_MEANWHILE = "这份建议在登记前已有变化，以现在的为准";
+const twinWaitingText = () => tryUiText("workbench.memory.learning.twin-waiting") ?? "A matching suggestion is already waiting for your approval";
+const contextChangedText = () => tryUiText("workbench.memory.learning.context-changed") ?? "Memories or suggestions here changed during extraction; please review before approving";
+const changedMeanwhileText = () => tryUiText("workbench.memory.learning.changed-meanwhile") ?? "This suggestion changed before it was recorded; the current version stands";
 const placeKey = (where: { scope: string; owner: string }) => JSON.stringify([where.scope, where.owner]);
 
 /** Product admission and promotion surround the SDK's sole automatic formation owner. */
@@ -205,14 +206,15 @@ export class MemoryLearning {
         }
         if (!entry && saved) {
           // A replay after the decision: the SDK no longer lists it as a suggestion, the ledger says what happened.
-          learned.push({ text: saved.text, outcome: saved.memory_id ? "duplicate" : "skipped", reason: "这份候选已有决定",
+          learned.push({ text: saved.text, outcome: saved.memory_id ? "duplicate" : "skipped",
+            reason: tryUiText("workbench.memory.learning.already-decided") ?? "This suggestion has already been decided",
             candidate_id: saved.candidate_id, memory_id: saved.memory_id ?? null });
           continue;
         }
         if (entry?.sources?.some(source => !sources.refs.some(ref => ref.event_id === source.event_id && ref.version === source.version)))
           throw memoryErrors.conflict("Formation receipt references an unrelated source", { key: "common.error.conflict" });
         // A suggestion the person changed or decided on before it was registered stays as they left it; only that one is passed over.
-        const changedMeanwhile = () => learned.push({ text: entry?.text ?? saved?.text ?? "", outcome: "skipped", reason: CHANGED_MEANWHILE,
+        const changedMeanwhile = () => learned.push({ text: entry?.text ?? saved?.text ?? "", outcome: "skipped", reason: changedMeanwhileText(),
           candidate_id: lookup.candidate_id, memory_id: saved?.memory_id ?? null });
         if (!entry || entry.version !== item.candidate.version) { changedMeanwhile(); continue; }
         if (this.ports.beforeEffect) {
@@ -227,20 +229,20 @@ export class MemoryLearning {
         // What this formation read in the suggestion's place changed meanwhile: it is kept, and waits for the person with a note.
         const stale = !saved && changed.has(placeKey(slot));
         const planned = saved ?? formedRecord(caller, slot, entry, snapshot, sources, input.said);
-        const record = stale ? { ...planned, hold_reason: looksLikeInstruction(entry.text) ?? CONTEXT_CHANGED } : planned;
+        const record = stale ? { ...planned, hold_reason: looksLikeInstruction(entry.text) ?? contextChangedText() } : planned;
         // Another work already suggested the same thing and it is still waiting: unless this one adds an independent original (repeated), one suggestion is enough.
         const twin = !saved && record.basis !== "repeated" ? this.ports.ledger.candidates(caller.actor_id).find(note => note.scope === slot.scope && note.owner === slot.owner
           && note.state === "pending" && note.kind === record.kind && sameText(note.text, entry.text) && Date.parse(note.created_at) > this.nowMs() - CANDIDATE_TTL_MS
           && !this.ports.isForgotten(note.scope, note.owner, "memory-candidate", note.candidate_id)) : undefined;
         if (twin) {
           // The App does not register it (the SDK's own copy is left to its 14-day expiry: a learning caller may not decline a suggestion).
-          learned.push({ text: entry.text, outcome: "skipped", reason: TWIN_WAITING, candidate_id: twin.candidate_id, memory_id: null });
+          learned.push({ text: entry.text, outcome: "skipped", reason: twinWaitingText(), candidate_id: twin.candidate_id, memory_id: null });
           continue;
         }
         if (!saved) this.ports.ledger.saveCandidate(record);
         // Preserve every confirmed candidate even when the same extraction later stopped; do not add a new write after cancellation/unknown.
         if (formation.outcome !== "completed" || record.basis !== "repeated" || stale) {
-          learned.push({ text: entry.text, outcome: "candidate", reason: record.hold_reason ?? "等你认可", candidate_id: entry.candidate_id, memory_id: null });
+          learned.push({ text: entry.text, outcome: "candidate", reason: record.hold_reason ?? tryUiText("workbench.memory.hold.pending") ?? "Waiting for your approval", candidate_id: entry.candidate_id, memory_id: null });
           continue;
         }
         const evidence: MemoryEvidenceInput[] = (entry.sources ?? []).map(source => ({ kind: "said", ref: { kind: "memory-source", id: source.event_id, revision: source.version },

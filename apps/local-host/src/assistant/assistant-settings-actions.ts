@@ -13,9 +13,9 @@ import { REPORT_SCHEDULE_KEY, reportScheduleSchema } from "./assistant-report-pr
 export const assistantSettingActions = defineSettingsActions({
   scope: "home",
   read: { capability_id: "assistant.preferences.read", 
-    title: "读取助理偏好", description: "Let the person inspect their assistant preferences, their effective source and current revision.", permissions: [] },
+    title: "Read assistant preferences", description: "Let the person inspect their assistant preferences, their effective source and current revision.", permissions: [] },
   write: { capability_id: "assistant.preferences.write", effect: "local_write",
-    title: "修改助理偏好", description: "Set or reset assistant preferences against the revision the person last viewed.", permissions: [] },
+    title: "Update assistant preferences", description: "Set or reset assistant preferences using the revision viewed by the person.", permissions: [] },
 });
 const declaration: SettingsDeclaration = {
   entries: [
@@ -54,6 +54,6 @@ export function assistantSettingsProvider(store: () => AssistantStore): ActionPr
   const handlers: ActionHandlerBinding[] = Object.values(bound).map(binding => ({
     ...binding, availability, handle(caller, input) { if (!availability(caller).available) throw refusal; return binding.handle(caller, input); },
   }));
-  return { provider: { provider_id: assistantSettingOwner.provider_id, kind: "system", title: "助理偏好", title_text: { owner: "workbench", key: "workbench.provider.assistant-settings" } },
+  return { provider: { provider_id: assistantSettingOwner.provider_id, kind: "system", title: "Assistant preferences", title_text: { owner: "workbench", key: "workbench.provider.assistant-settings" } },
     definitions: Object.values(assistantSettingActions), handlers };
 }

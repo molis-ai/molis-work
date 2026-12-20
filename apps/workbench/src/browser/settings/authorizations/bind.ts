@@ -123,7 +123,7 @@ function mount(root: HTMLElement) {
       : "";
   const DIR_BY: Record<string, string> = {
     person: ui("workbench.settings-local-directories.page"),
-    agent: "Agent",
+    agent: ui("workbench.settings-local-directories.agent"),
     workflow: ui("workbench.settings-local-directories.workflow"),
     mcp: ui("workbench.settings-local-directories.external-client-mcp"),
     background: ui("workbench.settings-local-directories.background-scheduled-task"),
@@ -329,10 +329,14 @@ function mount(root: HTMLElement) {
             const details = el("details", "local-directory-reads");
             details.append(el("summary", "", ui("workbench.settings-local-directories.recent-reads")));
             const reads = el("ul", "settings-list");
-            for (const read of g.reads)
+            for (const read of g.reads) {
+              const outcomeText = read.outcome === "allowed" ? ui("workbench.settings-local-directories.outcome-allowed")
+                : read.outcome === "denied" ? ui("workbench.settings-local-directories.outcome-denied")
+                : ui("workbench.settings-local-directories.outcome-other");
               reads.append(
-                el("li", "", dirWhen(read.at) + " · " + (DIR_BY[read.origin] || read.origin) + " · " + read.outcome),
+                el("li", "", dirWhen(read.at) + " · " + (DIR_BY[read.origin] || ui("workbench.settings-local-directories.origin-other")) + " · " + outcomeText),
               );
+            }
             details.append(reads);
             copy.append(details);
           }
@@ -484,7 +488,7 @@ function mount(root: HTMLElement) {
   const ruleName = (r: Rule) =>
     r.scope.kind === "project_default"
       ? r.owner_title || ui("workbench.authorization.project-default")
-      : [scopeName(r.scope.kind), r.owner_title, r.scope.subject?.id].filter(Boolean).join(" · ");
+      : [scopeName(r.scope.kind), r.owner_title || ui("workbench.authorization.object-rule")].filter(Boolean).join(" · ");
 
   function paintRules() {
     const pid = activeProjectId();
@@ -594,7 +598,16 @@ function mount(root: HTMLElement) {
           el(
             "span",
             "up-grant-hint",
-            [projectLabelOf(item.project_id), item.decision, item.source || who(item.person), date(item.at)]
+            [
+              projectLabelOf(item.project_id),
+              item.decision === "approved" || item.decision === "approve" || item.decision === "allow"
+                ? ui("workbench.authorization.review-approved")
+                : item.decision === "rejected" || item.decision === "reject" || item.decision === "deny"
+                  ? ui("workbench.authorization.review-rejected")
+                  : ui("workbench.authorization.review-other"),
+              item.source || who(item.person),
+              date(item.at),
+            ]
               .filter(Boolean)
               .join(" · "),
           ),

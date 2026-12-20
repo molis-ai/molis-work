@@ -16,6 +16,7 @@ import { projectPluginPlatform, projectPluginProblem, type ProjectPluginState } 
 import { describePluginTablesRefusal } from "./home-unavailable-owners.js";
 import { installedManifestMatches, runningInstallationMatches, installedStageIdentity, installedStagePath } from "./installed-stage-identity.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { pluginDisplayName } from "./ui-text-provider.js";
 
 /**
  * A shown plugin's stage: the Manifest it runs with. Its page is framed from its package (`/plugins/<id>`, 129-6 ④a), preinstalled or
@@ -74,6 +75,7 @@ function runtimeStage(state: ProjectPluginState, store: LocalProjectDatabase, en
   options: StagePlacementOptions, prepared: PreparedStageView | null | undefined): ReturnType<typeof renderStagePage> | UnavailablePluginStage {
   const { homeDirectory, drawn } = options;
   const pluginId = entry.manifest.plugin_uuid;
+  const stageLabel = options.directory?.find(item => item.plugin_id === pluginId)?.name ?? pluginDisplayName(entry.manifest, null);
   const platform = projectPluginPlatform(state, pluginId), contribution = platform?.supervisor.contribution(pluginId);
   if (!contribution) {
     const active = platform?.supervisor.state(pluginId);
@@ -85,24 +87,24 @@ function runtimeStage(state: ProjectPluginState, store: LocalProjectDatabase, en
     const details = partitionFailure?.details ?? active?.details;
     const upgradeRefusal = code ? { code, ...(details ? { details } : {}) } : undefined;
     const upgrade = homeDirectory && upgradeRefusal ? describePluginTablesRefusal(homeDirectory, pluginId, store.path, upgradeRefusal) : undefined;
-    if (upgrade) return { ...unavailableStage(state, entry, ""), restart: null,
-      upgrade: { title: entry.manifest.name, reason: upgrade.reason, diagnostic_id: upgrade.diagnostic_id, reload_href: partitionCode && upgrade.reason === "structure_mismatch" ? objectLinkAt(options.routePrefix ?? ".", { surface: entry.manifest.plugin_uuid }) : null } };
+    if (upgrade) return { ...unavailableStage(state, entry, "", stageLabel), restart: null,
+      upgrade: { title: stageLabel, reason: upgrade.reason, diagnostic_id: upgrade.diagnostic_id, reload_href: partitionCode && upgrade.reason === "structure_mismatch" ? objectLinkAt(options.routePrefix ?? ".", { surface: entry.manifest.plugin_uuid }) : null } };
     return unavailableStage(state, entry, projectPluginProblem(state, store, pluginId)?.reason
       ?? uiText.text(active?.status === "starting" ? "workbench.project-plugin-stages.starting" : running
-        ? "workbench.project-plugin-stages.plugin-running-but-has-not-provided-page" : "workbench.project-plugin-stages.plugin-not-running"));
+        ? "workbench.project-plugin-stages.plugin-running-but-has-not-provided-page" : "workbench.project-plugin-stages.plugin-not-running"), stageLabel);
   }
   const owner = options.views ? undefined : captureRuntimeStageOwner(platform, "project", entry);
   const view = prepared ?? (owner && preparedStageView(owner));
-  if (!view) return unavailableStage(state, entry, uiText.text("workbench.project-plugin-stages.plugin-page-not-registered"));
+  if (!view) return unavailableStage(state, entry, uiText.text("workbench.project-plugin-stages.plugin-page-not-registered"), stageLabel);
   try {
     return renderStagePage(owner?.entry.manifest ?? entry.manifest, view, {
       rendered: drawn, page_owner: options.page_owner, stage_request: options.stage_request, stage_data: options.stage_data,
       producer: view.producer, projection: view.projection,
-      title: options.directory?.find(item => item.plugin_id === pluginId)?.name,
+      title: stageLabel,
     });
   } catch (error) {
     hostLog.warn("plugins", "project_stage_failed", error, { plugin_id: pluginId });
-    return unavailableStage(state, entry, uiText.text("workbench.project-plugin-stages.plugin-page-could-not-be-loaded"));
+    return unavailableStage(state, entry, uiText.text("workbench.project-plugin-stages.plugin-page-could-not-be-loaded"), stageLabel);
   }
 }
 
@@ -110,9 +112,9 @@ function runtimeStage(state: ProjectPluginState, store: LocalProjectDatabase, en
  * The placeholder says why (the supervisor's status, code and message) and, when the person can do something about it, offers it
  * (W5-06 余项 3, BL-430). The Host decides the offer from the instance, never from the page: the shell's button only names it.
  */
-function unavailableStage(state: ProjectPluginState, entry: StageEntry, reason: string): UnavailablePluginStage {
+function unavailableStage(state: ProjectPluginState, entry: StageEntry, reason: string, label = pluginDisplayName(entry.manifest, null)): UnavailablePluginStage {
   const pluginId = entry.manifest.plugin_uuid, platform = projectPluginPlatform(state, pluginId), active = platform?.supervisor.state(pluginId);
-  return { surface: entry.manifest.plugin_uuid, label: entry.manifest.name, reason, scope: "project", plugin_id: pluginId,
+  return { surface: entry.manifest.plugin_uuid, label, reason, scope: "project", plugin_id: pluginId,
     ...(active && active.status !== "running" && active.code !== "plugin.revoked" ? { status: active.status, code: active.code } : {}), restart: restartOffer(platform, active) };
 }
 

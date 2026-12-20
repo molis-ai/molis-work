@@ -11,7 +11,7 @@ import { invokeAuthorizationManagement, type AuthorizationManagementPorts } from
 import type { WebRequestContext } from "./web-route-table.js";
 import { molisWorkHostProjectReference } from "./project-host.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
-import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
 import { projectRulesFromSettings } from "./project-review-entry.js";
 
 const historyPageSize = 100;
@@ -42,7 +42,7 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
     const projects = new Map(list.map(project => [project.project_id, molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path })]));
     const projectId = url.searchParams.get("project") || null;
     if (tier) {
-      if (request.method !== "GET" && request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
+      if (request.method !== "GET" && request.method !== "POST") { sendMethodNotAllowed(response, ["GET", "POST"]); return true; }
       if (!projectId) throw new ActionError("actions.project_required", "Missing permission space", { text_key: "workbench.authorization.error.space-required" });
       const permissions = host.permissions?.service;
       if (!permissions) throw new ActionError("actions.service_unavailable", "Permission service unavailable", { text_key: "workbench.authorization.failed" });
@@ -56,7 +56,7 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
     }
     if (projectId && !projects.has(projectId)) throw new ActionError("actions.missing", "Grant project not found", { text_key: "workbench.mcp-access.project-gone" });
     if (rules) {
-      if (request.method !== "GET" && request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
+      if (request.method !== "GET" && request.method !== "POST") { sendMethodNotAllowed(response, ["GET", "POST"]); return true; }
       const project = projectId ? projects.get(projectId) : undefined;
       if (!project) throw new ActionError("actions.project_required", "Project selection required", { text_key: "workbench.authorization.error.project-required" });
       const id = url.searchParams.get("before_id"), order = url.searchParams.get("before_order");
@@ -77,7 +77,7 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
       return true;
     }
     if (history) {
-      if (request.method !== "GET") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
+      if (request.method !== "GET") { sendMethodNotAllowed(response, ["GET"]); return true; }
       await context.agentReady();
       const historyLimit = Number(url.searchParams.get("take") ?? historyPageSize);
       if (!Number.isSafeInteger(historyLimit) || historyLimit <= 0) throw new ActionError("actions.input_invalid", "Invalid approval record limit", { text_key: "common.error.invalid" });
@@ -123,7 +123,7 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
       const owners = url.searchParams.getAll("owner"), client = url.searchParams.get("client");
       await run(agentAuthorizationActions.list, { ...(owners.length ? { owners } : {}), ...(client ? { client_id: client } : {}),
         ...(url.searchParams.has("project") ? { project_id: projectId } : {}) });
-    } else { writeLocalJson(response, 405, { error: "Method not allowed" }); }
+    } else { sendMethodNotAllowed(response, ["GET", "POST"]); }
   } catch (error) {
     if (!response.destroyed) sendLocalWebRefusal(response, error);
   }

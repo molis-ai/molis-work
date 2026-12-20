@@ -260,6 +260,9 @@
     "cognia.confirm.delete-domain-action": "分野を削除",
     "cognia.confirm.delete-source-action": "取り込み元を削除",
     "cognia.ai.structure-invalid": "回答が指定の形式と異なるため、原文をそのまま保存しました。",
-    "cognia.error.model-empty-reply": "モデルから本文が返されなかったため、下書きは保存されませんでした。もう一度お試しください。"
+    "cognia.error.model-empty-reply": "モデルから本文が返されなかったため、下書きは保存されませんでした。もう一度お試しください。",
+    "cognia.source.manual": "手動で追加",
+    "cognia.source.knowledge": "ナレッジベース",
+    "cognia.source.local-folder": "ローカルフォルダー"
   }
 }

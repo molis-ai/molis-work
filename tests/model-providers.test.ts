@@ -94,7 +94,7 @@ test("供应商状态分清「没填密钥」「关掉了」「没启用模型�
   assert.equal(providerHealth(provider({ enabled: false }), true).status, "disabled");
   assert.equal(providerHealth(provider({ models: [] }), true).status, "no-models");
   // 密钥是问密钥库要的，不是记录里存的——记录说有而实际没有会导致显示一个跑不了的供应商
-  assert.equal(providerHealth(provider(), false).detail, "还没有填 API Key");
+  assert.equal(providerHealth(provider(), false).detail, "API key not configured");
 });
 
 test("模型设置只选择连接，不渲染密钥，并保留失效引用", () => {

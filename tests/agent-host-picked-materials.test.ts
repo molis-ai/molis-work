@@ -8,8 +8,21 @@ import { AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, agentHostCapabilities, ag
   type AgentPickedMaterial, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, type KnowledgeReadRequest, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { AgentHost, assertPinnedMaterialResult, emptyCapabilityMatrix, pickedTextMaterial, pickedTextMaterials, pinnedMaterialRevisions, readPickedMaterials, registerAgentHostCapabilities,
-  withPickedMaterials, withPinnedKnowledgeRevision, type AgentMaterialReaders } from "@molis-ai/molis-work-service-agent-host";
+import {
+  AgentHost,
+  pickedTextMaterial,
+  readPickedMaterials,
+  registerAgentHostCapabilities,
+  type AgentMaterialReaders,
+} from "@molis-ai/molis-work-service-agent-host";
+import {
+  assertPinnedMaterialResult,
+  emptyCapabilityMatrix,
+  pickedTextMaterials,
+  pinnedMaterialRevisions,
+  withPickedMaterials,
+  withPinnedKnowledgeRevision,
+} from "@molis-ai/molis-work-service-agent-host/testing";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { pickEnvelope, requestData, requestEnvelope } from "./coding-request-data.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";

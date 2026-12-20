@@ -492,7 +492,7 @@ test("admission actions wait for the Inbox next-step judgment beside the project
       const entry = feed.getInboxEntry(reference.project_id, attentionEntryOfKey((handed as { subject: { id: string } }).subject.id)!.entry_id);
       assert.equal(entry.detail?.added_by, "web_user");
       const item = feed.getFeedItem(reference.project_id, entry.subject_id);
-      assert.equal(item.source_label, "放进来的内容");
+      assert.equal(item.source_label, "Added items");
     });
   } finally { gate.resolve(); await host.close(); await rm(home, { recursive: true, force: true }); }
 });

@@ -20,17 +20,17 @@ export class GovernanceProvenance implements GovernanceProvenanceApi {
     // field is the mark; the proposal shows it as "未给来源" / "未给理由" next to the item (BP goals proposal provenance).
     const reason = typeof input.reason === "string" ? input.reason.trim() : "";
     if (!Number.isFinite(input.confidence) || input.confidence < 0 || input.confidence > 1) {
-      add("confidence", "goals.goal_tree_proposal.confidence_invalid", `第 ${index + 1} 个条目的置信度必须在 0 到 1 之间`, "0 到 1 的数字");
+      add("confidence", "goals.goal_tree_proposal.confidence_invalid", `Item ${index + 1} confidence must be between 0 and 1`, "number between 0 and 1");
     }
     if (input.requires_user_confirmation !== undefined && input.requires_user_confirmation !== true) {
       add("requires_user_confirmation", "goals.goal_tree_proposal.user_confirmation_required",
-        "Goal Tree 提案的每个条目都必须等待用户确认，不能提前物化为正式事实", "省略或 true");
+        "Every Goal Tree proposal item must wait for user confirmation and cannot be materialized early", "omit or true");
     }
     if (issues.length) {
       const first = issues[0]!;
       throw proposalErrors[first.code](`Invalid proposal provenance at ${first.path}`, proposalIssueText(first.code, index), {
         path: first.path, issues,
-        recovery: "修正列出的字段后重试 goals.tree.submit；失败调用不会创建提案，无需切换接口。",
+        recovery: "Fix the listed fields and retry goals.tree.submit; a failed call does not create a proposal.",
       });
     }
     return { source_refs: sourceRefs, reason, confidence: input.confidence, requires_user_confirmation: true };

@@ -71,7 +71,7 @@ export const CHANGE = {
 export const day = (iso: string | null) => {
   if (!iso) return "";
   const date = new Date(iso);
-  return isNaN(date.getTime()) ? "" : date.getMonth() + 1 + "/" + date.getDate();
+  return isNaN(date.getTime()) ? "" : globalThis.format.date(date.toISOString(), "month-day");
 };
 
 export function actorText(by: MemoryActor) {
@@ -88,13 +88,13 @@ export function actorText(by: MemoryActor) {
   }
   switch (by.kind) {
     case "plugin":
-      return readText("workbench.settings-memory.actor-plugin", { id: by.plugin_uuid });
+      return readText("workbench.settings-memory.actor-plugin-generic");
     case "mcp_client":
-      return readText("workbench.settings-memory.actor-mcp", { id: by.client_id });
+      return readText("workbench.settings-memory.actor-mcp-generic");
     case "workflow":
-      return readText("workbench.settings-memory.actor-workflow", { id: by.workflow_id });
+      return readText("workbench.settings-memory.actor-workflow-generic");
     case "scheduled_task":
-      return readText("workbench.settings-memory.actor-schedule", { id: by.task_id });
+      return readText("workbench.settings-memory.actor-schedule-generic");
     default:
       return readText("workbench.settings-memory.actor-unknown");
   }
@@ -127,7 +127,7 @@ export function memoryLabels({ data, scope }: Pick<MemoryState, "data" | "scope"
   const appliesText = (applies: MemoryApplies, itemScope: MemoryScope, classification: Classification) => {
     const parts = classification?.lifecycle === "session" ? [readText("workbench.settings-memory.within-session")] : [];
     if (applies?.plugin_ids?.length)
-      parts.push(readText("workbench.settings-memory.plugins-list", { list: globalThis.listArg(applies.plugin_ids) }));
+      parts.push(readText("workbench.settings-memory.plugins-count", { count: applies.plugin_ids.length }));
     if (applies?.object_kinds?.length)
       parts.push(readText("workbench.settings-memory.object-list", { list: globalThis.listArg(applies.object_kinds) }));
     // Associated objects: by name where their owner can still read them (labelled with the owner); the rest by plugin/kind:id.

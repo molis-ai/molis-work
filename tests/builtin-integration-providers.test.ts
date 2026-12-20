@@ -433,3 +433,46 @@ test("RAC-2862 Gmail's 401 without refresh material is not retried, and a refuse
     assert.equal(oauth.sent.filter(call => call.grant === "refresh_token").length, 1);
   });
 });
+
+test("P1-82 non-source catalog services report live capabilities without false unfulfilled rows", async () => {
+  await withIntegrationHome(async home => {
+    const registry = await homeIntegrationRegistry(home.directory);
+    const directory = connectorDirectory(registry);
+    for (const id of ["feishu", "lark", "figma", "loom", "adobe", "linkedin"]) {
+      const card = directory.find(entry => entry.connector_id === id);
+      assert.ok(card, id);
+      assert.equal(card.capabilities.some(cap => cap.fulfillment !== "live"), false, `${id} has non-live capability: ${JSON.stringify(card.capabilities)}`);
+      assert.ok(card.capabilities.length >= 1, id);
+      if (id === "feishu" || id === "lark") {
+        assert.doesNotMatch(card.capabilities[0]!.label, /Feed/u, id);
+      }
+      if (id === "adobe" || id === "linkedin") {
+        assert.equal(card.capabilities.length, 1, `${id} should not duplicate check-current-account`);
+      }
+    }
+  });
+});
+
+test("P1-83 in_app guide hints surface via oauth.note/cli.note and zero dead guide note keys remain", async () => {
+  await withIntegrationHome(async home => {
+    const registry = await homeIntegrationRegistry(home.directory);
+    const directory = connectorDirectory(registry);
+    for (const [id, expected] of [
+      ["github", /Device Flow/u],
+      ["gmail", /Google Cloud/u],
+      ["notion", /Public connection/u],
+    ] as const) {
+      const oauth = directory.find(entry => entry.connector_id === id)?.method_options?.find(m => m.kind === "oauth");
+      assert.ok(oauth?.oauth?.note && expected.test(oauth.oauth.note), `${id} oauth.note missing hint: ${oauth?.oauth?.note}`);
+    }
+    const feishuCli = directory.find(entry => entry.connector_id === "feishu")?.method_options?.find(m => m.kind === "cli");
+    assert.ok(feishuCli?.cli?.note && /lark-cli config init/u.test(feishuCli.cli.note) && /CLI/u.test(feishuCli.cli.note) && feishuCli.cli.note.length > 60, `feishu cli.note missing merged hint: ${feishuCli?.cli?.note}`);
+    for (const service of registry.connectionServices()) {
+      for (const guide of service.declaration.guides ?? []) {
+        if (guide.support === "in_app") {
+          assert.equal(guide.note, undefined, `${service.declaration.service_id} ${guide.kind} should not keep swallowed guide.note`);
+        }
+      }
+    }
+  });
+});

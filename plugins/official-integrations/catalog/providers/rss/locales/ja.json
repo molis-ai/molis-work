@@ -8,7 +8,6 @@
     "rss.error.address-invalid": "公開フィードの HTTPS アドレスを入力してください。ユーザー名、パスワード、独自のポート番号は含めないでください。",
     "rss.error.address-too-long": "フィードのアドレスが {limit} 文字を超えています。短いアドレスをお使いください。",
     "rss.error.use-channel": "「YouTube 公開チャンネル」からこのチャンネルを追加してください。",
-    "rss.error.reddit-unsupported": "カスタムフィードでは Reddit のリンクは使えません。",
     "rss.error.channel-invalid": "YouTube の公開チャンネルの完全なリンクか、UC で始まるチャンネル番号を入力してください。",
     "rss.permission.pages.reason": "公開動画の字幕と公開投稿の画像を読み取ります",
     "rss.permission.images.reason": "公開投稿の画像からテキストを抽出します",
@@ -79,6 +78,16 @@
     "rss.source.title": "RSS / Atom",
     "rss.source.address": "HTTPS フィード URL",
     "rss.channel.title": "YouTube 公開チャンネル",
-    "rss.channel.address": "チャンネル ID または公開 URL"
+    "rss.channel.address": "チャンネル ID または公開 URL",
+    "rss.material.error.page-unreadable": "公開ページを読み込めませんでした。リンクは残っています。本文を貼り付けるか、ファイルをアップロードしてください。",
+    "rss.material.error.note-mismatch": "リンク先のメモとページの内容が一致しません。他のメモは読み込んでいません。リンクを確認してください。",
+    "rss.material.extract-failed": "読み取れませんでした",
+    "rss.material.error.note-empty": "メモの本文を読み取れませんでした。リンクは残っています。本文を貼り付けて続けられます。",
+    "rss.material.error.video-unreadable": "動画の公開情報を読み込めませんでした。リンクは残っています。字幕を貼り付けて続けられます。",
+    "rss.material.error.video-redirect": "短縮リンクから動画を開けませんでした。動画ページのリンクを直接貼り付けてください。",
+    "rss.material.image-file": "素材.{ext}",
+    "rss.material.topics": "トピック：{tags}",
+    "rss.material.image-heading": "[画像 {index}]",
+    "rss.material.subtitle-line": "[{start}–{end} 秒] {text}"
   }
 }

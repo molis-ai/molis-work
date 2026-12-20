@@ -118,7 +118,7 @@ function renderFeedStageToolbar(model: FeedUiModel, count: number): string {
   const sourceLabels = [...new Set((model.facets?.map(row => row.label) ?? model.entries.map((entry) => entry.source_label)).filter(Boolean))]
     .sort((left, right) => left.localeCompare(right));
   const sourceOptions: readonly (readonly [string, string])[] = [["all", uiText.text("feed.ui.all-sources")], ...sourceLabels.map((label) => [label, label] as const)];
-  const typeOptions = [["all", uiText.text("feed.ui.all-types")], ["github", "GitHub"], ["gmail", "Gmail"], ["subscription", uiText.text("feed.source.artifact")], ["other", uiText.text("feed.ui.other-types")]] as const;
+  const typeOptions = [["all", uiText.text("feed.ui.all-types")], ["github", "GitHub"], ["gmail", "Gmail"], ["connector", uiText.text("feed.add-source.other-account")], ["subscription", uiText.text("feed.source.artifact")], ["other", uiText.text("feed.ui.other-types")]] as const;
   const timeOptions = [["all", uiText.text("feed.ui.any-time")], ["day", uiText.text("feed.ui.last-24-hours")], ["week", uiText.text("feed.ui.last-7-days")], ["month", uiText.text("feed.ui.last-30-days")]] as const;
   const statusOptions = [["active", uiText.text("feed.ui.not-ignored")], ["all", uiText.text("feed.ui.all-states")], ["feed", uiText.text("feed.ui.feed-only")], ["saved", uiText.text("feed.ui.saved")], ["promoted", uiText.text("feed.ui.promoted")], ["archived", uiText.text("feed.ui.ignored")]] as const;
   const sortOptions = [["newest", uiText.text("feed.ui.newest-first")], ["oldest", uiText.text("feed.ui.oldest-first")], ["source", uiText.text("feed.ui.source-2")], ["title", uiText.text("feed.ui.title")]] as const;
@@ -301,9 +301,9 @@ function renderFeedSetupPanel(model: FeedUiModel): string {
     const inputs = fields.map(field => `<label><span>${p.escape(field.label)}</span><input data-feed-field="${p.escape(field.key)}" type="${"url_field" in target && target.url_field === field.key ? "url" : "text"}" value="${p.escape(field.default ?? "")}" required></label>`).join("");
     const first = presets?.find(preset => !preset.limitations?.length);
     const options = presets?.map(item => `<option value="${p.escape(item.id)}"${item === first ? " selected" : ""}>${p.escape([item.group, item.label, ...item.limitations ?? []].filter(Boolean).join(" · "))}</option>`).join("");
-    const directory = options ? `<label data-feed-setup-kind="preset:${id}" hidden><span>${uiText("feed.ui.choose-feed")}</span><select class="mw-select" data-feed-preset-id required>${first ? "" : `<option value="" disabled selected>${uiText("feed.ui.choose-feed")}</option>`}${options}</select></label>` : "";
+    const directory = options ? `<label data-feed-setup-kind="preset:${p.escape(id)}" hidden><span>${uiText("feed.ui.choose-feed")}</span><select class="mw-select" data-feed-preset-id required>${first ? "" : `<option value="" disabled selected>${uiText("feed.ui.choose-feed")}</option>`}${options}</select></label>` : "";
     return { id, name: p.escape(name), hint: p.escape(fields.map(field => field.label).join(" · ")), directory,
-      form: `<div data-feed-setup-kind="source:${id}" hidden>${inputs}</div>${directory}` };
+      form: `<div data-feed-setup-kind="source:${p.escape(id)}" hidden>${inputs}</div>${directory}` };
   });
   const connectorLabel = (status: FeedUiConnectorStatus, kind: "github" | "gmail") => status.bound
     ? uiText.text(kind === "gmail" ? "feed.ui.credentials-saved" : "feed.ui.connected") : uiText.text("feed.ui.disconnected");
@@ -320,7 +320,7 @@ function renderFeedSetupPanel(model: FeedUiModel): string {
     ["gmail", "message", uiText("feed.add-source.gmail"), uiText("feed.add-source.mail-scope")],
     ...(others.length ? [["account", "link", uiText("feed.add-source.other-account"), uiText("feed.add-source.other-account-hint")] as const] : []),
   ];
-  const sourceChoiceRows = choices.map(([kind, icon, title, hint]) => `<button type="button" class="feed-source-choice" data-feed-choose-kind="${kind}"><span class="feed-source-choice__mark" aria-hidden="true">${p.icon(icon)}</span><strong>${title}</strong><small>${hint}</small></button>`).join("");
+  const sourceChoiceRows = choices.map(([kind, icon, title, hint]) => `<button type="button" class="feed-source-choice" data-feed-choose-kind="${p.escape(kind)}"><span class="feed-source-choice__mark" aria-hidden="true">${p.icon(icon)}</span><strong>${title}</strong><small>${hint}</small></button>`).join("");
   const taskPanels = renderTaskConfigPanels(model);
   return `<section class="feed-setup-panel" data-feed-sources-dialog aria-labelledby="feed-source-dialog-title" hidden><div class="feed-task-dialog-shell mw-form">
     <header class="mw-form__header"><div><h2 id="feed-source-dialog-title">${uiText("feed.ui.add-source")}</h2><p data-feed-setup-description>${uiText("feed.ui.choose-source-2")}</p></div><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-feed-sources-close aria-label="${uiText("feed.ui.close")}">${p.icon("x")}</button></header>

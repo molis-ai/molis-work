@@ -1,5 +1,4 @@
-import type { PluginContribution, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { objectSchema, pollingSource, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
+import { objectSchema, pollingSource, serviceAction, type PluginContribution, type PluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 
 const note = objectSchema({ title: { type: "string" } });
 export const readNotes = serviceAction("probe.account.read", {

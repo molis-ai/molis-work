@@ -31,11 +31,13 @@ export const bringIn = (page: FormPage, read: FormRecord, form: FormRecord, sent
 export const rereadForm = async (page: FormPage): Promise<boolean> => {
   clearTimeout(page.saveTimer);
   if (page.savePromise) await page.savePromise.catch(() => {});
+  const seq = page.editorSeq;
   if (hasUnsaved(page) && !await ask(page, uiText.text("form.dialog.reload-confirm"), uiText.text("form.action.reload"))) return false;
-  const id = page.sel!.id, edits = page.editRev;
+  if (!page.sel || page.editorSeq !== seq) return false;
+  const id = page.sel.id, edits = page.editRev;
   const payload = await page.request<FormAnswer>("GET", "/" + encodeURIComponent(id));
   // Typed on, or moved to another form, while it was being read: that stays.
-  if (page.sel?.id !== id || page.editRev !== edits) return false;
+  if (page.sel?.id !== id || page.editRev !== edits || page.editorSeq !== seq) return false;
   fillEditor(page, payload.form);
   await loadList(page);
   if (page.tab === "results") await loadResults(page);

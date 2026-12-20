@@ -1,3 +1,4 @@
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { clock, syncClock } from "./clock.js";
 import { required, showFailure, showMessage } from "./dom.js";
 import type { SchedulePage } from "./page.js";
@@ -109,12 +110,14 @@ async function submit(page: SchedulePage): Promise<void> {
       time: String(data.get("time") ?? ""),
       notify_important: data.get("notify_important") === "on",
     }, uiText.text("schedule.error.save"), page.scope);
+    page.editingTaskId = result.task.task_id;
     if (await refreshStage(page, result.task.task_id, "task")) {
       form.reset();
       page.editingTaskId = "";
     }
   } catch (error) {
-    showFailure(page.errorEl, error, uiText.text("schedule.error.create"), { retry: () => void submit(page), retry_save: () => void submit(page), check_result: () => void refreshStage(page) });
+    const fallback = page.editingTaskId ? uiText.text("schedule.error.save") : uiText.text("schedule.error.create");
+    showFailure(page.errorEl, error, fallback, { retry: () => void submit(page), retry_save: () => void submit(page), check_result: () => void refreshStage(page) });
   } finally {
     setCreating(page, false);
   }
@@ -131,6 +134,8 @@ export function wireForm(page: SchedulePage): void {
   document.addEventListener("molis-work:model-ready", () => { if (!pane.hidden && !page.editingTaskId) void readHints(page, ++page.hinting); }, { signal });
   workbench.querySelector("[data-schedule-new]")?.addEventListener("click", () => openNew(page), { signal });
   workbench.querySelectorAll("[data-schedule-create-close]").forEach(button => button.addEventListener("click", () => leave(page), { signal }));
-  form.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); leave(page); } }, { signal });
+  const ime = createImeGuard();
+  ime.bind(form, signal);
+  form.addEventListener("keydown", event => { if (event.key === "Escape" && !ime.isActive(event)) { event.preventDefault(); leave(page); } }, { signal });
   form.addEventListener("submit", event => { event.preventDefault(); void submit(page); }, { signal });
 }

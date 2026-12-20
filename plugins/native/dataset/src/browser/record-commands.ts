@@ -12,11 +12,14 @@ const urlOf = (page: DatasetPage, id: string, tail = "") => `${page.api}/${encod
 /** Stores the open table before another takes its place. When it can't be stored the person decides; false when they stay. */
 async function leaveEditing(page: DatasetPage): Promise<boolean> {
   if (!page.s.selected) return true;
+  // Don't retry an already-failed save when the user hasn't typed again since it failed; ask directly.
+  if (page.s.saveError && !page.s.saveRun) {
+    return page.ask(uiText.text("dataset.dialog.discard-confirm"), uiText.text("dataset.dialog.discard"));
+  }
   try { await page.save(); return true; }
   catch (error) {
-    if (await page.ask(uiText.text("dataset.dialog.discard-confirm"), uiText.text("dataset.dialog.discard"))) return true;
     page.showSaveFailure(error);
-    return false;
+    return page.ask(uiText.text("dataset.dialog.discard-confirm"), uiText.text("dataset.dialog.discard"));
   }
 }
 

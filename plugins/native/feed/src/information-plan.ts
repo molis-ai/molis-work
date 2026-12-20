@@ -163,6 +163,10 @@ export function createFeedInformationPlanHandler(feed: FeedApplication, projectI
       await caller.beforeEffect();
       reply.validateResult();
     }
-    return plan;
+    return {
+      ...plan,
+      ...(reply.json_invalid ? { json_invalid: true as const } : {}),
+      ...(reply.truncated ? { truncated: true as const } : {}),
+    };
   }, { availability: () => ports.model?.availability() ?? NO_TEXT_MODEL });
 }

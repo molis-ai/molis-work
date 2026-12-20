@@ -15,7 +15,6 @@
     "sharepoint.connection.summary": "サイトとドキュメントライブラリ。",
     "sharepoint.connection.token-label": "Microsoft Graph アクセストークン（Sites.Read.All）",
     "sharepoint.guide.cli-link": "Microsoft Graph PowerShell を見る",
-    "sharepoint.guide.cli-note": "Connect-MgGraph でログインして Graph を呼び出せますが、Molis Work は PowerShell セッションを読み取りません。",
     "sharepoint.guide.mcp-link": "Microsoft Work IQ MCP",
     "sharepoint.guide.mcp-note": "テナント管理者が Work IQ プレビュー、Copilot ライセンス、Entra アプリ権限を有効にする必要があります。",
     "sharepoint.guide.oauth-link": "Microsoft Entra アプリを登録",

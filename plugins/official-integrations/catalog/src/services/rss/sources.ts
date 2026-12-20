@@ -33,7 +33,7 @@ function reader(conditional: boolean): IntegrationProviderPort {
       const budget = { ...limits, providerCalls: 1, bytes: 0 };
       const failure = (error_code: string) => {
         const failed = conditional ? withRssHttpFailure(cursor) : undefined;
-        const configuration = ["feed_parse_failed", "provider_protocol_invalid", "plan_invalid"].includes(error_code);
+        const configuration = ["feed_parse_failed", "feed_not_rss", "provider_protocol_invalid", "plan_invalid"].includes(error_code);
         return { ok: false, mode: "live", failure: configuration ? "configuration" : "provider", message: error_code,
           httpStatus: receipt?.status, cursor: failed?.cursor,
           details: { outcome: "failed", requirement_met: false, error_code, receipts: receipts(), budget, warnings: [],
@@ -50,7 +50,7 @@ function reader(conditional: boolean): IntegrationProviderPort {
         if (status !== 304) {
           if (status < 200 || status >= 300) return failure("provider_unavailable");
           const classification = classifyFeedBody(body, content_type ?? null);
-          if (classification.class !== "rss_xml") return failure(classification.class === "empty" ? "feed_unavailable" : "feed_parse_failed");
+          if (classification.class !== "rss_xml") return failure(classification.class === "empty" ? "feed_unavailable" : classification.errorCode ?? "feed_parse_failed");
           const parsed = await createDefaultFeedParser().parse({ xml: body, url: final_url });
           Object.assign(receipt, extractRssDocumentMetadata(body, final_url));
           const seen = new Set<string>();

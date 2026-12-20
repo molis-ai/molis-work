@@ -17,7 +17,7 @@ export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh
   /** The Manifest identity this page runs under, and a path under it in the current project. */
   readonly pluginId: string;
   readonly pluginRoute: CodingHost["pluginRoute"];
-  readonly confirm: CodingHost["confirm"];
+  readonly confirm: UiPluginClientHost["confirm"];
   readonly interaction: CodingHost["interaction"];
   readonly receipts: CodingHost["receipts"];
   readonly openItem?: (plugin: string, id: string, title?: string) => void;

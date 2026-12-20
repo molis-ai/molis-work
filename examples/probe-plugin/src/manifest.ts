@@ -1,5 +1,5 @@
-import { ATTENTION_SYNC_COLLECTION, ATTENTION_TABLE_SQL, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
+import { ATTENTION_SYNC_COLLECTION, ATTENTION_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { localizeManifestActions, localizeManifestPermissions, type PluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { PROBE_PLUGIN_ID, PROBE_ACTIONS, PROBE_KEEP_JOB, PROBE_READ, PROBE_SUBJECT_KIND, PROBE_WRITE, probeActions, settings } from "./actions.js";
 import { readNotes, service } from "./service.js";
 import { probeMethods, probePrompt } from "./methods.js";
@@ -10,29 +10,43 @@ export const CREATED = { event_type_id: PROBE_PLUGIN_ID + ".created", type_versi
 export const NOTE_TYPE = { artifact_type_id: "26793f64-d1a0-409f-b944-899415a9fc08", schema_version: 1 };
 export const attention = { subjects: [{ type: PROBE_SUBJECT_KIND, object_kind: PROBE_SUBJECT_KIND, reasons: [{ id: "shared" }] }] };
 
+const actionKeys = Object.fromEntries(PROBE_ACTIONS.map(({ capability_id: id }) => [id, [id, `${id}.description`] as const]));
+
 export const probeManifest: PluginManifest = {
   plugin_uuid: PROBE_PLUGIN_ID,
   name: "Probe",
   name_text: { key: "probe.name" },
-  summary: "在项目里记下、搜索和分享笔记。",
+  summary: "Capture, search, and share notes in a project.",
+  summary_text: { key: "probe.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   market: { category: "write" },
-  permissions: [
-    { permission: "connections:use", reason: "读取所选账号的笔记、文档和邮件", reason_text: { key: "probe.read" } },
-    { permission: "materials:fetch", reason: "读取公开笔记正文", reason_text: { key: "probe.read" } },
-    { permission: "sources:pull_public_feed", reason: "读取你选择的公开笔记", reason_text: { key: "probe.read" } },
-    { permission: "storage:private", reason: "保存笔记和设置" },
-    { permission: PROBE_READ, reason: "读取笔记" },
-    { permission: PROBE_WRITE, reason: "记下或删掉笔记" },
-    { permission: "artifact:read", reason: "预览笔记" },
-    { permission: "artifact:write", reason: "固定一版笔记" },
-    { permission: "attention:write", reason: "标记分享的笔记" },
-    { permission: "notifications:write", reason: "通知你查看笔记" },
-  ],
+  permissions: localizeManifestPermissions([
+    { permission: "connections:use", reason: "Read notes, documents, and mail from the selected account" },
+    { permission: "materials:fetch", reason: "Fetch public note content" },
+    { permission: "sources:pull_public_feed", reason: "Read the public notes you choose" },
+    { permission: "storage:private", reason: "Save notes and settings" },
+    { permission: PROBE_READ, reason: "Read notes" },
+    { permission: PROBE_WRITE, reason: "Create or delete notes" },
+    { permission: "artifact:read", reason: "Preview notes" },
+    { permission: "artifact:write", reason: "Fix a version of a note" },
+    { permission: "attention:write", reason: "Mark shared notes" },
+    { permission: "notifications:write", reason: "Notify you about shared notes" },
+  ], {
+    "connections:use": { reason: "Read notes, documents, and mail from the selected account", key: "probe.permission.connections-use" },
+    "materials:fetch": { reason: "Fetch public note content", key: "probe.permission.materials-fetch" },
+    "sources:pull_public_feed": { reason: "Read the public notes you choose", key: "probe.permission.sources-public-feed" },
+    "storage:private": { reason: "Save notes and settings", key: "probe.permission.storage-private" },
+    [PROBE_READ]: { reason: "Read notes", key: "probe.permission.probe-read" },
+    [PROBE_WRITE]: { reason: "Create or delete notes", key: "probe.permission.probe-write" },
+    "artifact:read": { reason: "Preview notes", key: "probe.permission.artifact-read" },
+    "artifact:write": { reason: "Fix a version of a note", key: "probe.permission.artifact-write" },
+    "attention:write": { reason: "Mark shared notes", key: "probe.permission.attention-write" },
+    "notifications:write": { reason: "Notify you about shared notes", key: "probe.permission.notifications-write" },
+  }),
   ...service,
   capabilities: { provides: [] },
-  actions: [readNotes.definition, ...localizeManifestActions(PROBE_ACTIONS, Object.fromEntries(PROBE_ACTIONS.map(({ capability_id: id }) => [id, [id, id]])))],
+  actions: [readNotes.definition, ...localizeManifestActions(PROBE_ACTIONS, actionKeys)],
   artifacts: { produces: [{ ...NOTE_TYPE, title: "探针笔记", preview: { capability_id: probeActions.preview.capability_id } }], consumes: [NOTE_TYPE] },
   ports: { outputs: [{ port: "shared", ...NOTE_TYPE }], inputs: [{ port: "received", ...NOTE_TYPE }] },
   events: { publishes: [CREATED], subscribes: [{ ...CREATED, from_plugin_ids: [PROBE_PLUGIN_ID] }] },
@@ -40,15 +54,15 @@ export const probeManifest: PluginManifest = {
     { route_id: probeActions.list.capability_id, method: "GET", path: "/notes" },
     { route_id: probeActions.create.capability_id, method: "POST", path: "/notes", max_body_bytes: 16_384 },
   ],
-  background: { jobs: [{ job_id: PROBE_KEEP_JOB, reason: "等待笔记更新", permissions: ["storage:private", PROBE_READ] }] },
+  background: { jobs: [{ job_id: PROBE_KEEP_JOB, reason: "Wait for note updates", permissions: ["storage:private", PROBE_READ] }] },
   databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private",
     schema: "CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);\n" + ATTENTION_TABLE_SQL } },
-  sync: { protocol_version: 1, collections: [{ id: "notes", title: "探针笔记", schema_version: 1, requires: [],
+  sync: { protocol_version: 1, collections: [{ id: "notes", title: "Probe notes", schema_version: 1, requires: [],
     adapter: { projection: "declared", conflict: "keep-both" },
     aggregates: [{ kind: PROBE_SUBJECT_KIND, table: "notes", columns: ["id", "title", "created_at", "updated_at"], children: [] }] }, ATTENTION_SYNC_COLLECTION] },
   attention,
   methods: probeMethods.map(({ body: _body, ...method }) => ({ ...method, body: `skills/${method.skill_id}/SKILL.md` })),
-  agent: { roles: [{ role_id: "reader", name: "读笔记", prompts: [probePrompt.prompt_id] }] },
+  agent: { roles: [{ role_id: "reader", name: "Note reader", prompts: [probePrompt.prompt_id] }] },
   prompts: [probePrompt],
   settings_entries: {
     entries: [{ key: "notebook", title: { key: "probe.notebook" }, layers: ["project", "personal"], schema: { type: "string" } }],

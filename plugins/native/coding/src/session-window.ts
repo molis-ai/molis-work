@@ -5,6 +5,8 @@ import { submittedPlan } from "./plan-content.js";
 import { codingManifest } from "./manifest.js";
 import { roundTask, type CodingRunView } from "./rounds.js";
 import { shownActivity } from "./shown-round.js";
+import { createInFlightCoalescer, type InFlightCaller } from "@molis-ai/molis-work-plugin-sdk";
+import { isCancelledOrDenied } from "./errors.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 /**
@@ -48,17 +50,36 @@ export function codingRunSummary(run: CodingRunView): CodingRunSummary {
   };
 }
 
-/** Even a settled round can receive late usage. Share only concurrent reads, never a previous snapshot. */
+/** Even a settled round can receive late usage. Share only concurrent reads via `createInFlightCoalescer`, never a previous snapshot. */
 export function summaryCache() {
-  const loading = new Map<string, Promise<CodingRunSummary>>();
+  const coalescer = createInFlightCoalescer<CodingRunSummary>();
   return {
-    async read(session: string, refs: ReadonlyArray<AgentRunView["ref"]>, load: (ref: AgentRunView["ref"]) => Promise<CodingRunView>): Promise<CodingRunSummary[]> {
-      return Promise.all(refs.map(ref => {
-        const key = JSON.stringify([session, ref.run_id]), known = loading.get(key);
-        if (known) return known;
-        const current = load(ref).then(codingRunSummary).finally(() => loading.delete(key));
-        loading.set(key, current);
-        return current;
+    async read(
+      session: string,
+      refs: ReadonlyArray<AgentRunView["ref"]>,
+      load: (ref: AgentRunView["ref"], signal: AbortSignal) => Promise<CodingRunView>,
+      caller?: InFlightCaller,
+    ): Promise<CodingRunSummary[]> {
+      return Promise.all(refs.map(async ref => {
+        const key = JSON.stringify([session, ref.run_id]);
+        for (;;) {
+          let led = false;
+          try {
+            return await coalescer.run(
+              key,
+              signal => {
+                led = true;
+                return load(ref, signal).then(codingRunSummary);
+              },
+              caller,
+            );
+          } catch (error) {
+            if (led || !caller || caller.signal?.aborted) throw error;
+            caller.assertCurrent?.();
+            await caller.beforeReturn?.();
+            if (!isCancelledOrDenied(error)) throw error;
+          }
+        }
       }));
     },
   };

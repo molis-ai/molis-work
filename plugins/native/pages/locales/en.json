@@ -273,6 +273,8 @@
     "pages.editor.underline": "Underline",
     "pages.editor.upload": "Upload",
     "pages.editor.what-you-had-selected-has-changed-select-it-again": "What you selected has changed. Select it again and try once more.",
+    "pages.editor.proofread-no-text": "This document has no body text to proofread.",
+    "pages.editor.proofread-structure-mismatch": "The proofread result has a different number of blocks than the original. Nothing was overwritten so formatting and images stay safe. Restore the block breaks to apply, or copy edits manually.",
     "pages.editor.working": "Working",
     "pages.editor.write": "Write",
     "pages.editor.yellow": "Yellow",

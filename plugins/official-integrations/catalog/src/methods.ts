@@ -6,72 +6,72 @@ export const OFFICIAL_CONNECTOR_METHODS: Readonly<Record<string, readonly Integr
   "google-calendar": [
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "google-calendar.guide.oauth-link" }, url: "https://console.cloud.google.com/apis/credentials" }] },
     { kind: "token", support: "paste", note: { key: "google-calendar.guide.token-note" }, links: [setupLinksFor("google-calendar")[2]!] },
-    { kind: "mcp", support: "external", note: { key: "google-calendar.guide.mcp-note" }, connected_note: { key: "google-calendar.guide.mcp-connected-note" }, links: [{ label: { key: "google-calendar.guide.mcp-link" }, url: "https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server" }] },
+    { kind: "mcp", support: "external", connected_note: { key: "google-calendar.guide.mcp-connected-note" }, links: [{ label: { key: "google-calendar.guide.mcp-link" }, url: "https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server" }] },
   ],
   outlook: [
     { kind: "mcp", support: "external", note: { key: "outlook.guide.mcp-note" }, connected_note: { key: "outlook.guide.mcp-note" }, links: [{ label: { key: "outlook.guide.mcp-link" }, url: "https://learn.microsoft.com/en-us/microsoft-agent-365/tooling-servers-overview" }] },
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "outlook.guide.oauth-link" }, url: "https://learn.microsoft.com/en-us/graph/auth-register-app-v2" }] },
-    { kind: "cli", support: "external", note: { key: "outlook.guide.cli-note" }, links: [{ label: { key: "outlook.guide.cli-link" }, url: "https://learn.microsoft.com/powershell/microsoftgraph/authentication-commands" }] },
+    { kind: "cli", support: "external", links: [{ label: { key: "outlook.guide.cli-link" }, url: "https://learn.microsoft.com/powershell/microsoftgraph/authentication-commands" }] },
     { kind: "token", support: "paste", note: { key: "outlook.guide.token-note" }, links: [setupLinksFor("outlook")[0]!] },
   ],
   "google-drive": [
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "google-drive.guide.oauth-link" }, url: "https://console.cloud.google.com/apis/credentials" }] },
     { kind: "token", support: "paste", note: { key: "google-drive.guide.token-note" }, links: [setupLinksFor("google-drive")[2]!] },
-    { kind: "mcp", support: "external", note: { key: "google-drive.guide.mcp-note" }, connected_note: { key: "google-drive.guide.mcp-connected-note" }, links: [{ label: { key: "google-drive.guide.mcp-link" }, url: "https://developers.google.com/workspace/drive/api/guides/configure-mcp-server" }] },
+    { kind: "mcp", support: "external", connected_note: { key: "google-drive.guide.mcp-connected-note" }, links: [{ label: { key: "google-drive.guide.mcp-link" }, url: "https://developers.google.com/workspace/drive/api/guides/configure-mcp-server" }] },
   ],
   onedrive: [
     { kind: "mcp", support: "external", note: { key: "onedrive.guide.mcp-note" }, connected_note: { key: "onedrive.guide.mcp-note" }, links: [{ label: { key: "onedrive.guide.mcp-link" }, url: "https://learn.microsoft.com/en-us/microsoft-agent-365/tooling-servers-overview" }] },
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "onedrive.guide.oauth-link" }, url: "https://learn.microsoft.com/en-us/graph/auth-register-app-v2" }] },
-    { kind: "cli", support: "external", note: { key: "onedrive.guide.cli-note" }, links: [{ label: { key: "onedrive.guide.cli-link" }, url: "https://learn.microsoft.com/powershell/microsoftgraph/authentication-commands" }] },
+    { kind: "cli", support: "external", links: [{ label: { key: "onedrive.guide.cli-link" }, url: "https://learn.microsoft.com/powershell/microsoftgraph/authentication-commands" }] },
     { kind: "token", support: "paste", note: { key: "onedrive.guide.token-note" }, links: [setupLinksFor("onedrive")[0]!] },
   ],
   sharepoint: [
     { kind: "mcp", support: "external", note: { key: "sharepoint.guide.mcp-note" }, connected_note: { key: "sharepoint.guide.mcp-note" }, links: [{ label: { key: "sharepoint.guide.mcp-link" }, url: "https://learn.microsoft.com/en-us/microsoft-agent-365/tooling-servers-overview" }] },
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "sharepoint.guide.oauth-link" }, url: "https://learn.microsoft.com/en-us/graph/auth-register-app-v2" }] },
-    { kind: "cli", support: "external", note: { key: "sharepoint.guide.cli-note" }, links: [{ label: { key: "sharepoint.guide.cli-link" }, url: "https://learn.microsoft.com/powershell/microsoftgraph/authentication-commands" }] },
+    { kind: "cli", support: "external", links: [{ label: { key: "sharepoint.guide.cli-link" }, url: "https://learn.microsoft.com/powershell/microsoftgraph/authentication-commands" }] },
     { kind: "token", support: "paste", note: { key: "sharepoint.guide.token-note" }, links: [setupLinksFor("sharepoint")[0]!] },
   ],
   dropbox: [
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "dropbox.guide.oauth-link" }, url: "https://developers.dropbox.com/oauth-guide" }] },
     { kind: "token", support: "paste", note: { key: "dropbox.guide.token-note" }, links: [setupLinksFor("dropbox")[0]!] },
-    { kind: "mcp", support: "external", note: { key: "dropbox.guide.mcp-note" }, connected_note: { key: "dropbox.guide.mcp-connected-note" }, links: [{ label: { key: "dropbox.guide.mcp-link" }, url: "https://help.dropbox.com/integrations/connect-dropbox-mcp-server" }] },
+    { kind: "mcp", support: "external", connected_note: { key: "dropbox.guide.mcp-connected-note" }, links: [{ label: { key: "dropbox.guide.mcp-link" }, url: "https://help.dropbox.com/integrations/connect-dropbox-mcp-server" }] },
   ],
   box: [
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "box.guide.oauth-link" }, url: "https://developer.box.com/guides/authentication/oauth2/" }] },
     { kind: "cli", support: "external", note: { key: "common.connector.cli-external" }, links: [{ label: { key: "box.guide.cli-link" }, url: "https://developer.box.com/guides/cli/" }] },
     { kind: "token", support: "paste", note: { key: "box.guide.token-note" }, links: [setupLinksFor("box")[0]!] },
-    { kind: "mcp", support: "external", note: { key: "box.guide.mcp-note" }, connected_note: { key: "box.guide.mcp-connected-note" }, links: [{ label: { key: "box.guide.mcp-link" }, url: "https://developer.box.com/guides/box-mcp/" }] },
+    { kind: "mcp", support: "external", connected_note: { key: "box.guide.mcp-connected-note" }, links: [{ label: { key: "box.guide.mcp-link" }, url: "https://developer.box.com/guides/box-mcp/" }] },
   ],
   notion: [
-    { kind: "oauth", support: "in_app", note: { key: "notion.guide.oauth-note" }, links: [{ label: { key: "notion.guide.oauth-link" }, url: "https://developers.notion.com/guides/get-started/authorization" }] },
-    { kind: "cli", support: "external", note: { key: "notion.guide.cli-note" }, links: [{ label: { key: "notion.guide.cli-link" }, url: "https://developers.notion.com/cli/get-started/overview" }] },
+    { kind: "oauth", support: "in_app", links: [{ label: { key: "notion.guide.oauth-link" }, url: "https://developers.notion.com/guides/get-started/authorization" }] },
+    { kind: "cli", support: "external", links: [{ label: { key: "notion.guide.cli-link" }, url: "https://developers.notion.com/cli/get-started/overview" }] },
     { kind: "token", support: "paste", note: { key: "notion.guide.token-note" }, links: [setupLinksFor("notion")[0]!] },
-    { kind: "mcp", support: "external", note: { key: "notion.guide.mcp-note" }, connected_note: { key: "notion.guide.mcp-connected-note" }, links: [{ label: { key: "notion.guide.mcp-link" }, url: "https://developers.notion.com/guides/mcp/get-started-with-mcp" }] },
+    { kind: "mcp", support: "external", connected_note: { key: "notion.guide.mcp-connected-note" }, links: [{ label: { key: "notion.guide.mcp-link" }, url: "https://developers.notion.com/guides/mcp/get-started-with-mcp" }] },
   ],
   slack: [
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "slack.guide.oauth-link" }, url: "https://api.slack.com/apps" }] },
     { kind: "token", support: "paste", note: { key: "slack.guide.token-note" }, links: [setupLinksFor("slack")[0]!] },
-    { kind: "mcp", support: "external", note: { key: "slack.guide.mcp-note" }, connected_note: { key: "slack.guide.mcp-connected-note" }, links: [{ label: { key: "slack.guide.mcp-link" }, url: "https://docs.slack.dev/ai/slack-mcp-server/" }] },
+    { kind: "mcp", support: "external", connected_note: { key: "slack.guide.mcp-connected-note" }, links: [{ label: { key: "slack.guide.mcp-link" }, url: "https://docs.slack.dev/ai/slack-mcp-server/" }] },
   ],
   teams: [
     { kind: "mcp", support: "external", note: { key: "teams.guide.mcp-note" }, connected_note: { key: "teams.guide.mcp-note" }, links: [{ label: { key: "teams.guide.mcp-link" }, url: "https://learn.microsoft.com/en-us/microsoft-agent-365/tooling-servers-overview" }] },
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "teams.guide.oauth-link" }, url: "https://learn.microsoft.com/en-us/graph/auth-register-app-v2" }] },
-    { kind: "cli", support: "external", note: { key: "teams.guide.cli-note" }, links: [{ label: { key: "teams.guide.cli-link" }, url: "https://learn.microsoft.com/powershell/microsoftgraph/authentication-commands" }] },
+    { kind: "cli", support: "external", links: [{ label: { key: "teams.guide.cli-link" }, url: "https://learn.microsoft.com/powershell/microsoftgraph/authentication-commands" }] },
     { kind: "token", support: "paste", note: { key: "teams.guide.token-note" }, links: [setupLinksFor("teams")[0]!] },
   ],
   discord: [
-    { kind: "oauth", support: "external", note: { key: "discord.guide.oauth-note" }, links: [{ label: { key: "discord.guide.oauth-link" }, url: "https://discord.com/developers/docs/topics/oauth2" }] },
+    { kind: "oauth", support: "external", links: [{ label: { key: "discord.guide.oauth-link" }, url: "https://discord.com/developers/docs/topics/oauth2" }] },
     { kind: "token", support: "paste", note: { key: "discord.guide.token-note" }, links: [setupLinksFor("discord")[0]!] },
   ],
   feishu: [
-    { kind: "oauth", support: "external", note: { key: "feishu.guide.oauth-note" }, links: [{ label: { key: "feishu.guide.oauth-link" }, url: "https://open.feishu.cn/document/authentication-management/access-token/get-user-access-token" }] },
-    { kind: "cli", support: "in_app", note: { key: "feishu.guide.cli-note" }, links: [{ label: { key: "feishu.guide.cli-link" }, url: "https://github.com/larksuite/cli" }] },
+    { kind: "oauth", support: "external", links: [{ label: { key: "feishu.guide.oauth-link" }, url: "https://open.feishu.cn/document/authentication-management/access-token/get-user-access-token" }] },
+    { kind: "cli", support: "in_app", links: [{ label: { key: "feishu.guide.cli-link" }, url: "https://github.com/larksuite/cli" }] },
     { kind: "token", support: "paste", note: { key: "feishu.guide.token-note" }, links: [setupLinksFor("feishu")[0]!] },
     { kind: "mcp", support: "external", note: { key: "common.connector.mcp-external" }, links: [{ label: { key: "feishu.guide.mcp-link" }, url: "https://github.com/larksuite/lark-openapi-mcp" }] },
   ],
   lark: [
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "lark.guide.oauth-link" }, url: "https://open.larksuite.com/document/server-docs/authentication-management/access-token/get-user-access-token" }] },
-    { kind: "cli", support: "external", note: { key: "lark.guide.cli-note" }, links: [{ label: { key: "lark.guide.cli-link" }, url: "https://github.com/larksuite/cli" }] },
+    { kind: "cli", support: "external", links: [{ label: { key: "lark.guide.cli-link" }, url: "https://github.com/larksuite/cli" }] },
     { kind: "token", support: "paste", note: { key: "lark.guide.token-note" }, links: [setupLinksFor("lark")[0]!] },
     { kind: "mcp", support: "external", note: { key: "common.connector.mcp-external" }, links: [{ label: { key: "lark.guide.mcp-link" }, url: "https://github.com/larksuite/lark-openapi-mcp" }] },
   ],
@@ -87,18 +87,18 @@ export const OFFICIAL_CONNECTOR_METHODS: Readonly<Record<string, readonly Integr
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "gitlab.guide.oauth-link" }, url: "https://docs.gitlab.com/integration/oauth_provider/" }] },
     { kind: "cli", support: "external", note: { key: "common.connector.cli-external" }, links: [{ label: { key: "gitlab.guide.cli-link" }, url: "https://docs.gitlab.com/cli/" }] },
     { kind: "token", support: "paste", note: { key: "gitlab.guide.token-note" }, links: [setupLinksFor("gitlab")[0]!] },
-    { kind: "mcp", support: "external", note: { key: "gitlab.guide.mcp-note" }, connected_note: { key: "gitlab.guide.mcp-connected-note" }, links: [{ label: { key: "gitlab.guide.mcp-link" }, url: "https://docs.gitlab.com/user/model_context_protocol/mcp_server/" }] },
+    { kind: "mcp", support: "external", connected_note: { key: "gitlab.guide.mcp-connected-note" }, links: [{ label: { key: "gitlab.guide.mcp-link" }, url: "https://docs.gitlab.com/user/model_context_protocol/mcp_server/" }] },
   ],
   bitbucket: [
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "bitbucket.guide.oauth-link" }, url: "https://developer.atlassian.com/cloud/bitbucket/rest/intro/#authentication" }] },
     { kind: "token", support: "paste", note: { key: "bitbucket.guide.token-note" }, links: [setupLinksFor("bitbucket")[0]!] },
-    { kind: "mcp", support: "external", note: { key: "bitbucket.guide.mcp-note" }, connected_note: { key: "bitbucket.guide.mcp-connected-note" }, links: [{ label: { key: "bitbucket.guide.mcp-link" }, url: "https://developer.atlassian.com/cloud/rovo-mcp/" }] },
+    { kind: "mcp", support: "external", connected_note: { key: "bitbucket.guide.mcp-connected-note" }, links: [{ label: { key: "bitbucket.guide.mcp-link" }, url: "https://developer.atlassian.com/cloud/rovo-mcp/" }] },
   ],
   vercel: [
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "vercel.guide.oauth-link" }, url: "https://vercel.com/docs/integrations/create-integration/vercel-api-integrations" }] },
     { kind: "cli", support: "external", note: { key: "common.connector.cli-external" }, links: [{ label: { key: "vercel.guide.cli-link" }, url: "https://vercel.com/docs/cli" }] },
     { kind: "token", support: "paste", note: { key: "common.connector.paste-token" }, links: [setupLinksFor("vercel")[0]!] },
-    { kind: "mcp", support: "external", note: { key: "vercel.guide.mcp-note" }, connected_note: { key: "vercel.guide.mcp-connected-note" }, links: [{ label: { key: "vercel.guide.mcp-link" }, url: "https://vercel.com/docs/agent-resources/vercel-mcp" }] },
+    { kind: "mcp", support: "external", connected_note: { key: "vercel.guide.mcp-connected-note" }, links: [{ label: { key: "vercel.guide.mcp-link" }, url: "https://vercel.com/docs/agent-resources/vercel-mcp" }] },
   ],
   cloudflare: [
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "cloudflare.guide.oauth-link" }, url: "https://developers.cloudflare.com/fundamentals/oauth/" }] },
@@ -143,12 +143,12 @@ export const OFFICIAL_CONNECTOR_METHODS: Readonly<Record<string, readonly Integr
   asana: [
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "asana.guide.oauth-link" }, url: "https://developers.asana.com/docs/oauth" }] },
     { kind: "token", support: "paste", note: { key: "common.connector.paste-token" }, links: [setupLinksFor("asana")[0]!] },
-    { kind: "mcp", support: "external", note: { key: "asana.guide.mcp-note" }, connected_note: { key: "asana.guide.mcp-connected-note" }, links: [{ label: { key: "asana.guide.mcp-link" }, url: "https://developers.asana.com/docs/integrating-with-asanas-mcp-server" }] },
+    { kind: "mcp", support: "external", connected_note: { key: "asana.guide.mcp-connected-note" }, links: [{ label: { key: "asana.guide.mcp-link" }, url: "https://developers.asana.com/docs/integrating-with-asanas-mcp-server" }] },
   ],
   clickup: [
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "clickup.guide.oauth-link" }, url: "https://developer.clickup.com/docs/authentication" }] },
     { kind: "token", support: "paste", note: { key: "common.connector.paste-token" }, links: [setupLinksFor("clickup")[0]!] },
-    { kind: "mcp", support: "external", note: { key: "clickup.guide.mcp-note" }, connected_note: { key: "clickup.guide.mcp-connected-note" }, links: [{ label: { key: "clickup.guide.mcp-link" }, url: "https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server" }] },
+    { kind: "mcp", support: "external", connected_note: { key: "clickup.guide.mcp-connected-note" }, links: [{ label: { key: "clickup.guide.mcp-link" }, url: "https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server" }] },
   ],
   monday: [
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "monday.guide.oauth-link" }, url: "https://developer.monday.com/apps/docs/oauth" }] },
@@ -179,9 +179,9 @@ export const OFFICIAL_CONNECTOR_METHODS: Readonly<Record<string, readonly Integr
   ],
   salesforce: [
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "salesforce.guide.oauth-link" }, url: "https://help.salesforce.com/s/articleView?id=sf.remoteaccess_oauth_flows.htm" }] },
-    { kind: "cli", support: "external", note: { key: "salesforce.guide.cli-note" }, links: [{ label: { key: "salesforce.guide.cli-link" }, url: "https://developer.salesforce.com/docs/platform/salesforce-cli-reference/guide/cli_reference_org_login_web.html" }] },
+    { kind: "cli", support: "external", links: [{ label: { key: "salesforce.guide.cli-link" }, url: "https://developer.salesforce.com/docs/platform/salesforce-cli-reference/guide/cli_reference_org_login_web.html" }] },
     { kind: "token", support: "paste", note: { key: "salesforce.guide.token-note" }, links: [setupLinksFor("salesforce")[0]!] },
-    { kind: "mcp", support: "external", note: { key: "salesforce.guide.mcp-note" }, connected_note: { key: "salesforce.guide.mcp-connected-note" }, links: [{ label: { key: "salesforce.guide.mcp-link" }, url: "https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/hosted-mcp-servers-overview.html" }] },
+    { kind: "mcp", support: "external", connected_note: { key: "salesforce.guide.mcp-connected-note" }, links: [{ label: { key: "salesforce.guide.mcp-link" }, url: "https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/hosted-mcp-servers-overview.html" }] },
   ],
   hubspot: [
     { kind: "cli", support: "external", note: { key: "common.connector.cli-external" }, links: [{ label: { key: "hubspot.guide.cli-link" }, url: "https://developers.hubspot.com/docs/developer-tooling/local-development/agent-cli/guide" }] },
@@ -192,7 +192,7 @@ export const OFFICIAL_CONNECTOR_METHODS: Readonly<Record<string, readonly Integr
   intercom: [
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "intercom.guide.oauth-link" }, url: "https://developers.intercom.com/docs/build-an-integration/learn-more/authentication/setting-up-oauth" }] },
     { kind: "token", support: "paste", note: { key: "intercom.guide.token-note" }, links: [setupLinksFor("intercom")[0]!] },
-    { kind: "mcp", support: "external", note: { key: "intercom.guide.mcp-note" }, connected_note: { key: "intercom.guide.mcp-connected-note" }, links: [{ label: { key: "intercom.guide.mcp-link" }, url: "https://developers.intercom.com/docs/guides/mcp" }] },
+    { kind: "mcp", support: "external", connected_note: { key: "intercom.guide.mcp-connected-note" }, links: [{ label: { key: "intercom.guide.mcp-link" }, url: "https://developers.intercom.com/docs/guides/mcp" }] },
   ],
   stripe: [
     { kind: "oauth", support: "external", note: { key: "common.connector.oauth-external" }, links: [{ label: { key: "stripe.guide.oauth-link" }, url: "https://docs.stripe.com/connect/oauth-reference" }] },
@@ -203,7 +203,7 @@ export const OFFICIAL_CONNECTOR_METHODS: Readonly<Record<string, readonly Integr
   x: [
     { kind: "mcp", support: "external", note: { key: "common.connector.mcp-external" }, links: [{ label: { key: "x.guide.mcp-link" }, url: "https://github.com/xdevplatform/xurl" }] },
     { kind: "cli", support: "external", note: { key: "common.connector.cli-external" }, links: [{ label: { key: "x.guide.cli-link" }, url: "https://github.com/xdevplatform/xurl" }] },
-    { kind: "oauth", support: "external", note: { key: "x.guide.oauth-note" }, links: [{ label: { key: "x.guide.oauth-link" }, url: "https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code" }] },
+    { kind: "oauth", support: "external", links: [{ label: { key: "x.guide.oauth-link" }, url: "https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code" }] },
     { kind: "token", support: "paste", note: { key: "x.guide.token-note" }, links: [setupLinksFor("x")[0]!] },
   ],
   linkedin: [

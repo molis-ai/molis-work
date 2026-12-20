@@ -105,3 +105,63 @@ test("F-plugins-rest-01: Schedule sync counts Unicode code points and a long loc
     assert.equal(b.db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM schedule_conversation_turns WHERE task_id='task-1'").get()?.n, 0);
   } finally { a.close(); b.close(); }
 });
+
+test("Decision 105: Schedule keeps unknown extra fields across round-trip, local edits, held conflicts and deletion", () => {
+  const a = fixture(), b = fixture();
+  try {
+    task(a.db, 0, null);
+    const first = a.replica.next();
+    assert.ok(first);
+    const wire = (value: unknown) => JSON.parse(JSON.stringify(value)) as {
+      format: number; spaceId: string; project: Record<string, unknown>; task: Record<string, unknown>;
+    } & Record<string, unknown>;
+    const injected = wire(first.value);
+    const raw = JSON.stringify(injected.task).slice(1);
+    const withUnknown = JSON.parse(
+      JSON.stringify({ envelope_note: "newer", ...injected, project: { ...injected.project, project_badge: "v2" }, task: "@" })
+        .replace('"task":"@"', `"task":{"future_flag":true,"__proto__":{"polluted":true},${raw}`),
+    ) as typeof injected;
+
+    a.replica.receive({ ...first, revision: 1 });
+    b.replica.receive({ ...first, value: withUnknown, revision: 1 });
+    assert.deepEqual(b.replica.conflicts(), []);
+    assert.equal(({} as Record<string, unknown>).polluted, undefined, "__proto__ stays data, never a prototype");
+    const columns = (b.db.prepare("PRAGMA table_info(schedule_conversation_tasks)").all() as { name: string }[]).map(c => c.name);
+    assert.ok(!columns.includes("future_flag") && !columns.includes("__proto__"));
+
+    b.db.prepare("UPDATE schedule_conversation_tasks SET title=? WHERE task_id=?").run("本机修改", "task-1");
+    const up = b.replica.next();
+    assert.ok(up);
+    const sent = wire(up.value);
+    assert.equal(sent.task.title, "本机修改");
+    assert.equal(sent.envelope_note, "newer");
+    assert.equal(sent.project.project_badge, "v2");
+    assert.equal(sent.task.future_flag, true);
+    assert.deepEqual(Object.getOwnPropertyDescriptor(sent.task, "__proto__")?.value, { polluted: true });
+
+    // Acknowledge B's outbound edit before testing remote deletion on B.
+    b.replica.acknowledge(up.key, up.operationId, 2);
+
+    // Held conflict keeps unknown fields via readReceived and applies them when remote wins.
+    const conflictRemote = wire(up.value);
+    conflictRemote.task.title = "远端修订";
+    conflictRemote.task.future_flag = "from-conflict";
+    a.db.prepare("UPDATE schedule_conversation_tasks SET title=? WHERE task_id=?").run("A 本地", "task-1");
+    a.replica.receive({ ...up, operationId: "conflict-op", revision: 2, value: conflictRemote });
+    assert.equal(a.replica.counts().conflicts, 1);
+    a.replica.resolve(key, "remote");
+    a.db.prepare("UPDATE schedule_conversation_tasks SET title=? WHERE task_id=?").run("A 再改", "task-1");
+    const afterResolve = a.replica.next();
+    assert.ok(afterResolve);
+    const afterWire = wire(afterResolve.value);
+    assert.equal(afterWire.task.title, "A 再改");
+    assert.equal(afterWire.task.future_flag, "from-conflict");
+    assert.equal(afterWire.envelope_note, "newer");
+
+    // Remote deletion clears kept extras.
+    const extrasTable = (b.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%_replica_extras'").get() as { name: string }).name;
+    assert.equal((b.db.prepare(`SELECT COUNT(*) AS n FROM ${extrasTable}`).get() as { n: number }).n, 1);
+    b.replica.receive({ ...afterResolve, operationId: "delete-op", revision: 3, value: null });
+    assert.equal((b.db.prepare(`SELECT COUNT(*) AS n FROM ${extrasTable}`).get() as { n: number }).n, 0);
+  } finally { a.close(); b.close(); }
+});

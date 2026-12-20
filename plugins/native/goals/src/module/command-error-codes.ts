@@ -2,12 +2,12 @@ import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/action
 import { storedRecordErrors } from "../stored-json.js";
 
 const goals_board = defineErrorCodes("goals.board", {
-  exists: "invalid",
-  not_found: "invalid",
+  exists: "conflict",
+  not_found: "not_found",
 });
 
 const goals_event = defineErrorCodes("goals.event", {
-  not_found: "invalid",
+  not_found: "not_found",
 });
 
 const goals_goal = defineErrorCodes("goals.goal", {
@@ -29,13 +29,13 @@ const goals_goal_tree_proposal = defineErrorCodes("goals.goal_tree_proposal", {
 });
 
 const goalErrors = defineErrorCodes("goals", {
-  not_found: "invalid",
+  not_found: "not_found",
 });
 
 const goals_relation = defineErrorCodes("goals.relation", {
-  already_exists: "invalid",
+  already_exists: "conflict",
   not_active: "invalid",
-  not_found: "invalid",
+  not_found: "not_found",
   self_reference: "invalid",
 });
 

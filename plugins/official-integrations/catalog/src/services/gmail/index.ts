@@ -3,6 +3,7 @@ import { gmailRecentMail } from "./recent-mail.js";
 import { accountFetch } from "../../account-fetch.js";
 import gmailActions from "./actions.js";
 import { gmailHealthResponse } from "./health-response.js";
+import { classifyGmailHttpBoundaryFailure } from "./errors.js";
 import { GMAIL_HOST, PROFILE_PATH } from "./provider-sync.js";
 import { connectionGuide, connectionLinks } from "./connection-guide.js";
 import type {
@@ -67,6 +68,7 @@ export const gmailIntegrationManifest = {
       callback: { path: "/api/feed/connectors/gmail/oauth/callback", project: true },
       token_url: "https://oauth2.googleapis.com/token", scopes: ["openid", "email", "https://www.googleapis.com/auth/gmail.readonly"], pkce: "S256",
       parameters: { access_type: "offline", prompt: "consent" },
+      note: { key: "gmail.oauth.note" },
       identity: { url: "{account}/v1/userinfo", account_id: [["identity:/sub"]], label: ["identity:/email", "identity:/name", "identity:/sub"] },
     }, { kind: "mcp", endpoint: "https://gmailmcp.googleapis.com/mcp/v1", auth: "either", registration: "manual" }] },
     capabilities: [
@@ -87,6 +89,18 @@ export const gmailIntegrationManifest = {
 const gmailAccountReader: PluginAccountReader = {
   async identity(control) {
     const response = await accountFetch(control)(`https://${GMAIL_HOST}${PROFILE_PATH}`);
+    if (!response.ok) {
+      const boundary = await classifyGmailHttpBoundaryFailure(response, "profile");
+      if (boundary) {
+        return {
+          ok: false,
+          failure: boundary.failure,
+          http_status: response.status,
+          message: boundary.message,
+          ...(boundary.retryAfterAt ? { retryAfterAt: boundary.retryAfterAt } : {}),
+        };
+      }
+    }
     const health = await gmailHealthResponse(response);
     return health.ok && health.account ? { ok: true, login: health.account.login }
       : { ok: false, failure: health.failure ?? "provider", http_status: response.status, message: health.message, retryAfterAt: health.retryAfterAt };

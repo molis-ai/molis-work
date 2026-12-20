@@ -3,7 +3,7 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { readTextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { shelfPreferenceKey, type ShelfPreferenceKey } from "./preference-keys.js";
 import type { ShelfClipboardRecord, ShelfDeviceSettings, ShelfItemRecord, ShelfJobRecord } from './contract.js';
-import { defaultShelfDeviceSettings, isCurrentShelfSettings } from './settings.js';
+import { defaultShelfDeviceSettings, normalizeShelfSettings } from './settings.js';
 import { shelfErrors } from './errors.js';
 
 export const CATALOG_VERSION = 1;
@@ -32,7 +32,7 @@ export interface CatalogFile {
 export function emptyShelfCatalog(): CatalogFile {
   return { version: CATALOG_VERSION, seeded_sample: false, items: [], jobs: [], clipboard: [], current_clip_id: null, settings: defaultShelfDeviceSettings(), preferences: { layers: {}, receipts: {} } };
 }
-function validReceipt(receipt: unknown) {
+function validReceipt(receipt: unknown): receipt is SettingsWriteReceipt {
   if (!isRecord(receipt) || !isRecord(receipt.request) || !isRecord(receipt.result)) return false;
   const { key, layer, request_id, expected_revision, change } = receipt.request;
   const values = receipt.result.values;
@@ -44,11 +44,24 @@ function validReceipt(receipt: unknown) {
   return isRecord(saved) && saved.key === key && saved.state === "ok" && typeof saved.revision === "string"
     && (saved.source === "personal" || saved.source === "provider_default") && Object.hasOwn(saved, "value");
 }
-function validPreferences(value: unknown): boolean {
-  return isRecord(value) && Object.keys(value).length === 2 && isRecord(value.layers) && isRecord(value.receipts)
-    && Object.entries(value.layers).every(([key, layer]) => shelfPreferenceKey(key) && isRecord(layer) && typeof layer.explicit === "boolean"
-      && typeof layer.revision === "number" && Number.isSafeInteger(layer.revision) && layer.revision >= 0)
-    && Object.values(value.receipts).every(validReceipt);
+function sanitizePreferences(value: unknown): CatalogFile["preferences"] {
+  const layers: CatalogFile["preferences"]["layers"] = {};
+  const receipts: CatalogFile["preferences"]["receipts"] = {};
+  if (!isRecord(value)) return { layers, receipts };
+  if (isRecord(value.layers)) {
+    for (const [key, layer] of Object.entries(value.layers)) {
+      if (shelfPreferenceKey(key) && isRecord(layer) && typeof layer.explicit === "boolean"
+        && typeof layer.revision === "number" && Number.isSafeInteger(layer.revision) && layer.revision >= 0) {
+        layers[key] = { explicit: layer.explicit, revision: layer.revision };
+      }
+    }
+  }
+  if (isRecord(value.receipts)) {
+    for (const [key, receipt] of Object.entries(value.receipts)) {
+      if (validReceipt(receipt)) receipts[key] = receipt;
+    }
+  }
+  return { layers, receipts };
 }
 function validFailure(value: unknown): boolean {
   return value === null || (isRecord(value) && typeof value.code === "string"
@@ -56,27 +69,63 @@ function validFailure(value: unknown): boolean {
     && (value.text_args === undefined || (isRecord(value.text_args)
       && Object.keys(readTextArgs(value.text_args) ?? {}).length === Object.keys(value.text_args).length)));
 }
+function validItem(value: unknown): value is StoredItem {
+  if (!isRecord(value) || typeof value.item_id !== "string" || !value.item_id) return false;
+  const item = value as Partial<StoredItem>;
+  return Array.isArray(item.source_item_ids) && Array.isArray(item.children)
+    && (item.status === "done" || item.status === "failed") && validFailure(item.failure_reason)
+    && typeof item.relative_path === "string" && typeof item.copy_hash === "string" && /^(?:[a-f0-9]{64})?$/.test(item.copy_hash)
+    && (item.retained_paths === undefined || (Array.isArray(item.retained_paths) && item.retained_paths.every((p: unknown) =>
+      typeof p === "string" && p.startsWith("files/" + item.item_id + "/") && p.split("/").every(part => part && part !== "." && part !== ".."))))
+    && (item.origin_realpath === null || typeof item.origin_realpath === "string")
+    && (item.sensitive === undefined || typeof item.sensitive === "boolean")
+    && (item.artifact_source === undefined || isUuid(item.artifact_source?.reference?.version_uuid))
+    && (item.reference_only === undefined || typeof item.reference_only === "boolean");
+}
+function validJob(value: unknown): value is ShelfJobRecord {
+  if (!isRecord(value) || typeof value.job_id !== "string" || !value.job_id) return false;
+  const job = value as Partial<ShelfJobRecord>;
+  return validFailure(job.error) && Array.isArray(job.item_ids)
+    && (job.option_id === null || typeof job.option_id === "string") && typeof job.runtime === "string";
+}
+function validClip(value: unknown): value is ShelfClipboardRecord {
+  if (!isRecord(value)) return false;
+  const clip = value as Partial<ShelfClipboardRecord>;
+  return typeof clip.clip_id === "string" && (clip.kind === "url" || clip.kind === "text")
+    && typeof clip.body === "string" && typeof clip.created_at === "string" && typeof clip.fingerprint === "string";
+}
+function isolateUnique<T>(raw: unknown, check: (entry: unknown) => entry is T, keyOf: (entry: T) => string): T[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const kept: T[] = [];
+  for (const entry of raw) {
+    if (!check(entry)) continue;
+    const key = keyOf(entry);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push(entry);
+  }
+  return kept;
+}
+/**
+ * Reads a current-version catalog leniently (D-59 / 3C #53): unknown top-level keys are ignored, missing top-level
+ * fields fall back to defaults, and single corrupted or duplicate item/job/clipboard/preference entries are isolated
+ * and skipped so one bad row cannot brick the whole Shelf. A non-object or foreign `version` is still refused so
+ * writes never clobber a newer build's file (C-11).
+ */
 export function readCurrentCatalog(value: unknown): CatalogFile {
-  const raw = value as Partial<CatalogFile> | null;
-  const keys = Object.keys(emptyShelfCatalog());
-  if (!raw || raw.version !== CATALOG_VERSION || Object.keys(raw).some(key=>!keys.includes(key)) || keys.some(key=>!Object.hasOwn(raw,key))
-    || !validPreferences(raw.preferences) || typeof raw.seeded_sample !== 'boolean' || !Array.isArray(raw.items) || !Array.isArray(raw.jobs) || !Array.isArray(raw.clipboard)
-    || !(raw.current_clip_id === null || typeof raw.current_clip_id === 'string') || !isCurrentShelfSettings(raw.settings)
-    || raw.items.some(item => !item || !Array.isArray(item.source_item_ids) || !Array.isArray(item.children)
-      || !['done', 'failed'].includes(item.status) || !validFailure(item.failure_reason)
-      || typeof item.relative_path!=='string' || typeof item.copy_hash!=='string' || !/^(?:[a-f0-9]{64})?$/.test(item.copy_hash)
-      || (item.retained_paths !== undefined && (!Array.isArray(item.retained_paths) || item.retained_paths.some((p: unknown) =>
-        typeof p !== "string" || !p.startsWith("files/" + item.item_id + "/") || p.split("/").some(part => !part || part === "." || part === ".."))))
-      || !(item.origin_realpath===null||typeof item.origin_realpath==='string')
-      || !(item.sensitive === undefined || typeof item.sensitive === 'boolean')
-      || (item.artifact_source !== undefined && !isUuid(item.artifact_source?.reference?.version_uuid))
-      || !(item.reference_only === undefined || typeof item.reference_only === 'boolean'))
-    || new Set(raw.items.map(item=>item.item_id)).size!==raw.items.length
-    || raw.jobs.some(job => !job || !validFailure(job.error) || !Array.isArray(job.item_ids) || !(job.option_id === null || typeof job.option_id === 'string') || typeof job.runtime !== 'string')
-    || new Set(raw.jobs.map(job=>job.job_id)).size!==raw.jobs.length
-    || raw.clipboard.some(clip => !clip || typeof clip.clip_id !== 'string' || !['url', 'text'].includes(clip.kind)
-      || typeof clip.body !== 'string' || typeof clip.created_at !== 'string' || typeof clip.fingerprint !== 'string')) {
+  if (!isRecord(value) || value.version !== CATALOG_VERSION) {
     throw shelfErrors.invalid_file(`Invalid Shelf catalog, expected version ${CATALOG_VERSION}`, { key: "common.error.invalid" });
   }
-  return raw as CatalogFile;
+  const raw = value as Partial<CatalogFile>;
+  return {
+    version: CATALOG_VERSION,
+    seeded_sample: typeof raw.seeded_sample === "boolean" ? raw.seeded_sample : false,
+    items: isolateUnique(raw.items, validItem, item => item.item_id),
+    jobs: isolateUnique(raw.jobs, validJob, job => job.job_id),
+    clipboard: isolateUnique(raw.clipboard, validClip, clip => clip.clip_id),
+    current_clip_id: typeof raw.current_clip_id === "string" ? raw.current_clip_id : null,
+    settings: normalizeShelfSettings(raw.settings),
+    preferences: sanitizePreferences(raw.preferences),
+  };
 }

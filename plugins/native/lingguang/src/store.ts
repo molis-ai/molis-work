@@ -440,7 +440,7 @@ function carriedSpark(record: PlacementRecord): { title: string; body: string; s
     try { talk = JSON.parse(text) as typeof talk; } catch { throw invalid(); }
     if (!talk || typeof talk.id !== "string" || !talk.id || typeof talk.created_at !== "string" || typeof talk.updated_at !== "string" || !Array.isArray(talk.messages)) throw invalid();
     const messages = (talk.messages as Array<Record<string, unknown>>).map(message => {
-      if (!message || typeof message.id !== "string" || !["user", "assistant", "stub"].includes(message.role as string) || typeof message.body !== "string"
+      if (!message || typeof message.id !== "string" || (message.role !== "user" && message.role !== "assistant") || typeof message.body !== "string"
         || typeof message.created_at !== "string" || (message.truncated !== undefined && (message.truncated !== true || message.role !== "assistant"))) throw invalid();
       return { id: message.id, role: message.role as LingguangMessageRole, body: message.body,
         ...(message.truncated ? { truncated: true as const } : {}), created_at: message.created_at };

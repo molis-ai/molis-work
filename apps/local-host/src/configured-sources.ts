@@ -85,13 +85,12 @@ export function configuredSources(options: {
     async pullConfigured(request, run) {
       const { source, url, route, current: active, ceilings, title } = await resolve(request, run.retainProvider, request.record_key, run.authorize);
       const limits = { ...request.limits };
-      for (const key of ["deadline_ms", "max_bytes", "max_items"] as const) {
+      for (const key of ["max_bytes", "max_items"] as const) {
         const ceiling = ceilings?.[key];
         if (ceiling !== undefined) limits[key] = Math.min(limits[key] ?? ceiling, ceiling);
       }
-      const controller = new AbortController();
-      const signal = AbortSignal.any([run.signal, controller.signal]);
-      const timer = limits.deadline_ms && limits.deadline_ms <= 2147483647 ? setTimeout(() => controller.abort(), limits.deadline_ms) : undefined;
+      // Pulls stop on the caller's AbortSignal, never on a wall-clock timer (D8 / 3C #44).
+      const signal = run.signal;
       const current = () => { signal.throwIfAborted(); run.current(); active(); };
       const beforeEffect = async () => { current(); await run.beforeEffect(); current(); };
       const driver = source.connector_driver, started_at = new Date().toISOString();
@@ -131,8 +130,7 @@ export function configuredSources(options: {
           const details = result.details;
           const capped = details?.outcome === "partial" && result.events.length === ceilings?.max_items
             && (request.limits?.max_items ?? Infinity) > result.events.length;
-          const shorter = request.limits?.deadline_ms !== undefined && limits.deadline_ms! < request.limits.deadline_ms;
-          if (details && (capped || shorter) && !details.warnings.includes("provider_limit_applied")) {
+          if (details && capped && !details.warnings.includes("provider_limit_applied")) {
             result.details = { ...details, warnings: [...details.warnings, "provider_limit_applied"] };
           }
           for (const event of result.events) {
@@ -158,8 +156,6 @@ export function configuredSources(options: {
         }
         return { receipt_id: "connector-receipt-" + randomUUID(), driver_id: driver.driver_id, started_at, completed_at: new Date().toISOString(), result };
       } finally {
-        clearTimeout(timer);
-        controller.abort();
         await repository?.close();
       }
     },

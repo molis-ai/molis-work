@@ -1,6 +1,7 @@
 export const WORKFLOWS_STYLES = `
   [data-workflows="workbench"] {
     --plugin-tint: var(--ink-soft);
+    --station-tint: var(--muted);
     --wf-hover: var(--dur-hover, 130ms) var(--ease-quint);
     --wf-row: var(--dur-move, 250ms) var(--ease-quint);
     --wf-edge: var(--dur-hover, 130ms) var(--ease-quint);
@@ -109,7 +110,7 @@ export const WORKFLOWS_STYLES = `
 
   [data-workflows="workbench"] .wf-station__tools {
     position: absolute; left: 50%; top: calc(100% + 4px); transform: translate(-50%, 0); display: flex; gap: 4px; padding: 4px;
-    border: 1px solid var(--line); border-radius: 8px; background: var(--paper); box-shadow: var(--shadow-raised);
+    border: 0; border-radius: 8px; background: var(--paper); box-shadow: var(--shadow-raised);
     transition: opacity var(--wf-edge), transform var(--wf-edge); z-index: 2;
   }
   @media (hover: hover) and (pointer: fine) {
@@ -184,7 +185,7 @@ export const WORKFLOWS_STYLES = `
   /* Popover: link editor and plugin picker */
   [data-workflows="workbench"] .wf-pop {
     position: fixed; inset: auto; margin: 0; width: min(360px, calc(100vw - 24px)); max-height: min(560px, calc(100dvh - 24px)); overflow: auto;
-    padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-surface, 12px); background: var(--paper); color: var(--ink);
+    padding: 12px; border: 0; border-radius: var(--radius-surface, 12px); background: var(--paper); color: var(--ink);
     box-shadow: var(--shadow-raised);
   }
   [data-workflows="workbench"] .wf-pop:popover-open { display: grid; gap: 12px; animation: craft-drop var(--dur-move) var(--ease-quint) both; }
@@ -404,7 +405,7 @@ export const WORKFLOWS_STYLES = `
   @media (pointer: coarse) {
     [data-workflows="workbench"] .wf-kbd-hint { display: none; }
     [data-workflows="workbench"] .wf-add { opacity: 1; }
-    [data-workflows="workbench"] .wf-tool, [data-workflows="workbench"] .wf-add { min-width: 32px; min-height: 32px; }
+    [data-workflows="workbench"] .wf-tool, [data-workflows="workbench"] .wf-add { min-width: 44px; min-height: 44px; }
   }
   /* The platform's loading marks keep their own 250ms wait; reduced motion only drops their fade. */
   @media (prefers-reduced-motion: reduce) {

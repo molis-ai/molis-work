@@ -21,7 +21,8 @@ import type { CodingSessionStore } from "./store.js";
 const rawCodingWorkEventsAction = defineWorkEventsAction("coding.events", ["coding_session", "coding_run", "artifact"], "Coding 事件", ["artifact:read"], ["round-finished", "artifact-delivered"]);
 export const codingWorkEventsAction = { ...rawCodingWorkEventsAction, action: { ...rawCodingWorkEventsAction.action, owner_only: true as const, title_text: { key: "coding.action.events.title" }, description: "Read this project's Coding session activity within a time window for the mainline.", description_text: { key: "coding.action.events.description" } } };
 
-/** The sessions that ended in the window, newest first, are many in a busy project; the line shows the latest of them. */
+/** The sessions that ended in the window, newest first; bounded to one mainline digest slice (results remain readable in full via session list). */
+// R8 mainline digest window cap (returns the latest ended items without blocking full session history).
 const MAX_ENDED = 20;
 
 export function codingWorkEvents(sessions: CodingSessionStore, projectId: string, window: WorkEventWindow): WorkEvent[] {

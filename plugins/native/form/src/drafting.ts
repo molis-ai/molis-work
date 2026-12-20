@@ -10,7 +10,7 @@ import { questionAnswer, questionProblems, questionSetFlaw } from "@molis-ai/mol
 import type { PluginModelRequest, PluginModelResult, PluginModelRetry, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { formErrors } from "./error.js";
 
-interface RawReply { raw_reply: string; json_invalid: true; truncated?: true }
+interface RawReply { raw_reply: string; json_invalid: true }
 
 /**
  * For 「AI 生成题目」(specs/ai-interaction-experience S1), the model drafts questions from the person's request or first
@@ -20,7 +20,7 @@ interface RawReply { raw_reply: string; json_invalid: true; truncated?: true }
  * The request lasts for this plugin run, up to one day. A form edited meanwhile still gets the paid draft, added to its
  * latest version.
  */
-export type FormDraftResult = ({ status: "done"; form: FormRecord } & Partial<RawReply>) | { status: "needs_input"; interaction: InteractionRequest };
+export type FormDraftResult = ({ status: "done"; form: FormRecord; truncated?: true } & Partial<RawReply>) | { status: "needs_input"; interaction: InteractionRequest; truncated?: true };
 
 const string = { type: "string" }, bool = { type: "boolean" }, index = { type: "integer", minimum: 0 };
 const askedQuestion = { type: "object", properties: { index, id: string, prompt: string, type: { const: "choice" }, required: bool, multiple: bool, allow_other: bool,
@@ -30,7 +30,7 @@ const askedQuestion = { type: "object", properties: { index, id: string, prompt:
 export const formDraftOutputSchema = (record: Record<string, unknown>) => ({ type: "object", properties: { status: { enum: ["done", "needs_input"] }, form: record, raw_reply: string, json_invalid: bool, truncated: bool,
   interaction: { type: "object", properties: { interaction_id: string, why: string, note: string, questions: { type: "array", items: askedQuestion } },
     required: ["interaction_id", "why", "questions"] } }, required: ["status"] });
-const LIFETIME_MS = 24 * 60 * 60 * 1000;
+const MAX_KEPT_DRAFTS = 200;
 const TYPES: readonly FormQuestionType[] = ["text", "singleChoice", "multiChoice", "dropdown", "rating", "date"];
 /** A question it drafted, in Form's terms. A missing title gets the form's own "question n"; options are for the choice types. */
 const replyDrafted = { type: "object", properties: { title: string, type: { enum: TYPES }, required: bool, options: { type: "array", items: string } }, required: ["type"] };
@@ -48,7 +48,7 @@ export const FORM_DRAFT_REPLY_SCHEMA = { type: "object", anyOf: [
 interface DraftedRow { title?: string; type: FormQuestionType; required?: boolean; options?: string[] }
 interface AskedRow { id?: string; prompt: string; required?: boolean; multiple?: boolean; allow_other?: boolean; options: Array<{ label: string; description?: string; recommended?: boolean }> }
 type FormDraftReply = { status: "done"; questions: DraftedRow[] } | { status: "needs_input"; why?: string; questions: AskedRow[] };
-interface Drafted { status: "drafted"; questions: FormQuestionInput[]; raw?: RawReply }
+interface Drafted { status: "drafted"; questions: FormQuestionInput[]; raw?: RawReply; truncated?: true }
 interface Asked {
   form_id: string; project_id: string; prompt: string; questions: AgentQuestion[]; at: number; earlier: Heard[];
   actor: string;
@@ -58,29 +58,37 @@ interface Asked {
 type Heard = ReturnType<typeof heard>[number];
 
 /**
- * The questions it drafted, in Form's own shape, as many as it wrote (B-F1: no count or length cap). They are paid for, so each one Form
- * can hold is kept as written, and one it cannot is kept as a text question for the person to finish: a choice with fewer than two
- * options becomes text; no title gets the form's own "question n" (the store's). Only a row with nothing in it is left out.
+ * The questions it drafted, in Form's own shape, as many as it wrote (B-F1: no count or length cap). Every non-empty row keeps its
+ * declared type and options verbatim (including single-option choice questions, so the person decides whether to add options or
+ * change the type — 3C #56). Missing titles get the form's own "question n" (the store's). Only a row with nothing in it is left out.
  */
-function drafted(rows: readonly DraftedRow[]): FormQuestionInput[] {
+function drafted(rows: readonly DraftedRow[], truncated?: boolean): FormQuestionInput[] {
   const questions = rows.flatMap((item): FormQuestionInput[] => {
     const title = item.title?.trim() ?? "", options = (item.options ?? []).filter(label => label.trim()).map(label => ({ label: label.trim() }));
     if (!title && !options.length) return [];
-    const choices = item.type === "singleChoice" || item.type === "multiChoice" || item.type === "dropdown", choice = choices && options.length >= 2;
-    return [{ type: choice || !choices ? item.type : "text", title, required: item.required === true, ...(choice ? { options } : {}) }];
+    const choices = item.type === "singleChoice" || item.type === "multiChoice" || item.type === "dropdown";
+    return [{ type: item.type, title, required: item.required === true, ...(choices ? { options } : {}) }];
   });
-  if (!questions.length) throw formErrors.invalid("The model drafted no usable questions", { key: "form.error.no-questions" });
+  if (!questions.length) throw formErrors.invalid(
+    truncated ? "The draft reached the model output limit." : "The model drafted no usable questions",
+    { key: truncated ? "common.error.model-output-truncated" : "form.error.no-questions" },
+    truncated ? { truncated: true } : undefined,
+  );
   return questions;
 }
 
 /** What it asks first, as questions the shared card draws: choice questions only, numbered in order and well formed. */
-function asked(rows: readonly AskedRow[]): AgentQuestion[] {
+function asked(rows: readonly AskedRow[], truncated?: boolean): AgentQuestion[] {
   const questions: AgentQuestion[] = rows.map((item, index) => ({ index, prompt: item.prompt.trim(), type: "choice",
     required: item.required !== false, ...(item.id !== undefined ? { id: item.id } : {}), multiple: item.multiple === true, allow_other: item.allow_other === true,
     options: item.options.map((option, at) => ({ index: at, label: option.label.trim(),
       ...(option.description?.trim() ? { description: option.description.trim() } : {}), ...(option.recommended === true ? { recommended: true } : {}) })) }));
   if (!questions.length || questions.some(question => !question.prompt || question.options.some(option => !option.label)) || questionSetFlaw(questions)) {
-    throw formErrors.invalid("The model returned incomplete follow-up questions", { key: "form.error.follow-up-incomplete" });
+    throw formErrors.invalid(
+      truncated ? "The draft reached the model output limit." : "The model returned incomplete follow-up questions",
+      { key: truncated ? "common.error.model-output-truncated" : "form.error.follow-up-incomplete" },
+      truncated ? { truncated: true } : undefined,
+    );
   }
   return questions;
 }
@@ -113,15 +121,20 @@ export function createFormDrafting(ports: FormDraftPorts) {
     kept.delete(id);
   };
   const expire = () => {
-    const cutoff = now() - LIFETIME_MS;
-    for (const [id, row] of kept) {
-      if (row.at >= cutoff) break;
-      forget(id);
+    while (kept.size > MAX_KEPT_DRAFTS) {
+      const oldest = kept.keys().next().value;
+      if (oldest === undefined) break;
+      forget(oldest);
     }
   };
   /** The questions asked before, answered: refused with each field's reason, or when they no longer fit the form. */
   const answered = (input: FormDraftRequest, form: FormRecord, actor: string) => {
-    const row = kept.get(input.interaction!.interaction_id);
+    const id = input.interaction!.interaction_id;
+    const row = kept.get(id);
+    if (row) {
+      kept.delete(id);
+      kept.set(id, row);
+    }
     if (!row || row.actor !== actor || row.form_id !== form.id || row.project_id !== form.project_id || row.prompt !== input.prompt.trim())
       throw formErrors.invalid("Follow-up questions expired or do not match the request", { key: "form.error.follow-up-expired" });
     if (row.refusal) throw new ActionError(row.refusal.code, "Model configuration changed while drafting questions",
@@ -178,12 +191,17 @@ export function createFormDrafting(ports: FormDraftPorts) {
         const reply = answer.value as FormDraftReply;
         let result: Drafted;
         if (answer.json_invalid) {
-          if (!answer.text.trim()) throw formErrors.invalid("The model returned an empty draft", { key: "form.error.no-questions" });
+          if (!answer.text.trim()) throw formErrors.invalid(
+            answer.truncated ? "The draft reached the model output limit." : "The model returned an empty draft",
+            { key: answer.truncated ? "common.error.model-output-truncated" : "form.error.no-questions" },
+            { json_invalid: true, ...(answer.truncated ? { truncated: true } : {}) },
+          );
           // P1-07: keep the whole answer as an editable draft even when it missed the requested structure.
           result = { status: "drafted", questions: [{ type: "text", title: answer.text, required: false }],
-            raw: { raw_reply: answer.text, json_invalid: true, ...(answer.truncated ? { truncated: true } : {}) } };
+            raw: { raw_reply: answer.text, json_invalid: true },
+            ...(answer.truncated ? { truncated: true as const } : {}) };
         } else if (reply.status === "needs_input") {
-          const questions = asked(reply.questions), interaction_id = `draft-${crypto.randomUUID()}`;
+          const questions = asked(reply.questions, answer.truncated), interaction_id = `draft-${crypto.randomUUID()}`;
           // A page can supply a title and footer in the reader's language. A tool receives the model's words.
           const page = call.audience === "user";
           const why = reply.why?.trim() || (page && tryUiText("form.ai.ask-title")) || questions[0]!.prompt;
@@ -191,8 +209,11 @@ export function createFormDrafting(ports: FormDraftPorts) {
           forget(id);
           kept.set(interaction_id, { form_id: form.id, project_id: form.project_id, actor: call.actor_id,
             prompt: request, questions, at: now(), earlier: answers });
-          return { status: "needs_input", interaction: { interaction_id, why, questions, ...(note ? { note } : {}) } };
-        } else result = { status: "drafted", questions: drafted(reply.questions) };
+          expire();
+          return { status: "needs_input", interaction: { interaction_id, why, questions, ...(note ? { note } : {}) },
+            ...(answer.truncated ? { truncated: true as const } : {}) };
+        } else result = { status: "drafted", questions: drafted(reply.questions, answer.truncated),
+          ...(answer.truncated ? { truncated: true as const } : {}) };
         if (prior) {
           if (!answer.retry) throw new ActionError("actions.unavailable", "Cannot recheck the draft answer before saving", { text_key: "common.error.unavailable" });
           prior.row.pending = { answers, result, retry: answer.retry };

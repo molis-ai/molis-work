@@ -18,9 +18,7 @@
     "gmail.error.resync": "Sync can’t pick up where it left off. Start a full sync manually.",
     "gmail.guide.mcp-connected-note": "Access to the Google Workspace Developer Preview is required.",
     "gmail.guide.mcp-link": "View the official Gmail MCP (Developer Preview)",
-    "gmail.guide.mcp-note": "Access to the Google Workspace Developer Preview is required. Molis Work hasn’t integrated this service yet.",
     "gmail.guide.oauth-link": "Create Google OAuth client",
-    "gmail.guide.oauth-note": "Set up your Google Cloud client and local callback. The initial connection is read-only. Saving drafts and sending mail require extra permission.",
     "gmail.guide.token-note": "Get a gmail.readonly user access token from OAuth Playground and paste it here. Replace it when it expires.",
     "gmail.setup.create-oauth-client": "Create an OAuth client",
     "gmail.setup.enable-the-gmail-api": "Enable the Gmail API",
@@ -31,9 +29,9 @@
     "gmail.permission.secret.reason": "Use your Gmail connection credentials stored separately per account",
     "gmail.mail.no-body": "No readable email body; attachments aren’t read.",
     "gmail.mail.no-subject": "Untitled email",
-    "gmail.mail.from": "From: ",
-    "gmail.mail.date": "Date: ",
-    "gmail.mail.original": "Original email: ",
+    "gmail.mail.from": "From: {from}",
+    "gmail.mail.date": "Date: {date}",
+    "gmail.mail.original": "Original email: {url}",
     "gmail.scope.unread-inbox": "Unread inbox",
     "gmail.scope.unread-inbox-description": "Reads only mail still in the inbox and unread",
     "gmail.scope.inbox": "Whole inbox",
@@ -45,6 +43,7 @@
     "gmail.message.send": "Send a Gmail message",
     "gmail.message.send.description": "Send a plain-text email to the listed recipients, with optional Cc.",
     "gmail.message.reply": "Reply in Gmail",
-    "gmail.message.reply.description": "Use the original subject, threadId and the message_id header as in_reply_to for a plain-text reply."
+    "gmail.message.reply.description": "Use the original subject, threadId and the message_id header as in_reply_to for a plain-text reply.",
+    "gmail.oauth.note": "Set up your Google Cloud client and local callback. The initial connection is read-only. Saving drafts and sending mail require extra permission."
   }
 }

@@ -70,6 +70,7 @@ export const connectorReadErrors = defineErrorCodes("connector.read", { refused:
 export function connectorReadFailure(result: { failure?: string; retryAfterAt?: string; http_status?: number; httpStatus?: number }): ActionError {
   const retry_at = boundedRetryAt(result.retryAfterAt);
   if (result.failure === "rate_limited") return connectorCheckErrors.rate_limited("Service rate-limited the connector read", { key: "common.service.rate-limited" }, retry_at ? { retry_at } : undefined);
+  if (result.failure === "configuration") return connectorErrors["connector.connection.invalid"]("Account read is not configured", { key: "workbench.connectors.error.configuration" });
   const status = result.http_status ?? result.httpStatus;
   const reason = status !== undefined && status >= 400
     ? status === 401 || status === 403 ? "refused" : status >= 500 ? "unreachable" : "answered"

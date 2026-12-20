@@ -140,7 +140,7 @@ test("a full capped RSS batch keeps usable evidence without claiming the feed en
     `<item><guid>https://example.com/posts/${index}</guid><title>Story ${index}</title><link>https://example.com/posts/${index}</link><description>Read the whole story numbered ${index}.</description></item>`).join("");
   const { connector } = createTestSourcePull({ home, content, fetch: async () =>
     new Response(`<rss version="2.0"><channel><title>Research</title><link>https://example.com/</link>${items}</channel></rss>`, { headers: { "content-type": "application/rss+xml" } }) });
-  const pull = async (limits?: { max_items: number; deadline_ms: number }) => {
+  const pull = async (limits?: { max_items: number }) => {
     const { result } = await connector.pull({ integration_id: "custom-rss", record_key: "research", operation_id: crypto.randomUUID(),
       preset_id: rss.id, values: rss.values, cursor: {}, limits });
     assert.ok(result.ok);
@@ -148,13 +148,13 @@ test("a full capped RSS batch keeps usable evidence without claiming the feed en
     assert.match(content.read(result.events.at(-1)!.evidence!.content_ref), /Read the whole story/);
     return result;
   };
-  for (const limits of [undefined, { max_items: ceiling.max_items + 1, deadline_ms: ceiling.deadline_ms + 1 }]) {
+  for (const limits of [undefined, { max_items: ceiling.max_items + 1 }]) {
     const result = await pull(limits);
     assert.equal(result.details?.outcome, "partial");
     assert.ok(result.details.warnings.includes("provider_limit_applied"));
     assert.equal(result.events.length, result.details.budget.max_items);
   }
-  const smaller = await pull({ max_items: 1, deadline_ms: ceiling.deadline_ms });
+  const smaller = await pull({ max_items: 1 });
   assert.equal(smaller.details?.outcome, "partial");
   assert.deepEqual(smaller.details.warnings, ["budget_exhausted"]);
 });

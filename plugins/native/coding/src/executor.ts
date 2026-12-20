@@ -3,6 +3,7 @@ import { projectDirectories } from "./project-folders.js";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, type AgentMcpToolRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
@@ -97,7 +98,7 @@ export function codingExecutor(a: CodingActivation): void {
     const { runtime } = projectRuntime(await runtimeDirectory(actions, api));
     return { modes: CODING_EXECUTOR_MODES.map(id => ({ id, title: t.text(MODE_WORD[id]) })), default_mode: DEFAULT_MODE, images: false, workspace_id: workspace?.workspace_id ?? null,
       workspaces: workspaces.map(row => ({ workspace_id: row.workspace_id, path: row.canonical_path,
-        name: (row.display_name || row.canonical_path.split("/").filter(Boolean).at(-1) || row.canonical_path).slice(0, 200) })),
+        name: cutHead(row.display_name || row.canonical_path.split("/").filter(Boolean).at(-1) || row.canonical_path, 200) })),
       mcp: runtime && supports(runtime, "mcp") ? await actions.invoke(agent.listMcp, [runtime.runtime_id]) : [] };
   });
   action(codingExecutorActions["session.open"], async (input, call) => {
@@ -113,7 +114,7 @@ export function codingExecutor(a: CodingActivation): void {
     return { session_id: read.session.session_id, title: read.session.title, mode: read.configuration?.intent ?? null, runs: read.runs,
       runtime_session_id: read.session.runtime_session_id ?? null,
       ...(read.session.queued_inputs ? { queued_inputs: read.session.queued_inputs } : {}),
-      recovery: read.recovery_required ? { message: (read.error || "这个会话的执行记录要先在 Coding 页面核对").slice(0, 2000) } : null,
+      recovery: read.recovery_required ? { message: cutHead(read.error || "这个会话的执行记录要先在 Coding 页面核对", 2000) } : null,
       workspace_id: read.configuration?.workspace_id ?? null, mcp_tools: read.mcp_tools ?? [] };
   });
   action(codingExecutorActions["session.update"], async (input, call) => {

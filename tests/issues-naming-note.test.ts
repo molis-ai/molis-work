@@ -14,4 +14,8 @@ test("104-1b the Issues page note keeps a refused reply's facts and names the pl
   const invalid = invalidNamingNote({ body: { code: "issues.model_reply_invalid", error: "", details: { json_invalid: true, text } } });
   assert.deepEqual(invalid, { reply: text, json_invalid: true });
   assert.equal(issueNoteText(invalid), "[issues.naming.incomplete-answer]");
+  const validCutText = '{"status":"named","title":"Half cut","type":"bug"}';
+  const validCut = invalidNamingNote({ body: { code: "issues.model_reply_invalid", error: "", details: { json_invalid: false, text: validCutText, truncated: true } } });
+  assert.deepEqual(validCut, { reply: validCutText, truncated: true });
+  assert.equal(issueNoteText(validCut), "[common.model.answer-truncated]");
 });

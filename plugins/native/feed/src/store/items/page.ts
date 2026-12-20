@@ -11,7 +11,8 @@ export function feedPageSelection(page: FeedItemPage): { where: string; values: 
   if (page.after_id) add("item_id > ?", page.after_id);
   if (page.status === "active") add("disposition <> ?", "archived");
   else if (page.status && page.status !== "all") add("disposition = ?", page.status);
-  if (page.unread) clauses.push("read_at IS NULL");
+  if (page.unread === true) clauses.push("read_at IS NULL");
+  else if (page.unread === false) clauses.push("read_at IS NOT NULL");
   if (page.since) add("coalesce(source_updated_at, source_created_at, imported_at) >= ?", new Date(page.since).toISOString());
   if (page.provider) add("provider = ?", page.provider);
   if (page.source_label) add("COALESCE(NULLIF(source_label, ''), source_kind) = ?", page.source_label);

@@ -48,7 +48,7 @@ export function installList(page: LingguangPage): void {
     for (let start = 0; start < pending.length && page.life.alive; start += 8) {
       await Promise.all(pending.slice(start, start + 8).map(async record => {
         try { s.fates.set(record.id, fateLabel(await request<PlacementDescription>("POST", "/api/placement/describe", { object: { kind: "lingguang_spark", id: record.id, project_id: record.project_id } }))); }
-        catch { s.fates.set(record.id, ""); }
+        catch { /* Transient failure or abort must not cache an empty fate forever. */ }
       }));
     }
     if (!page.life.alive) return;
@@ -103,8 +103,12 @@ export function installList(page: LingguangPage): void {
   const patchPreview = (record: SparkSummary) => {
     const row = el.rowsEl.querySelector(`[data-lingguang-id="${CSS.escape(record.id)}"]`);
     if (!row) return;
-    const title = row.querySelector("[data-lingguang-preview]");
-    if (title) title.textContent = record.title;
+    const title = row.querySelector<HTMLElement>("[data-lingguang-preview]");
+    if (title) {
+      const displayTitle = record.title || uiText.text("lingguang.untitled");
+      title.textContent = displayTitle;
+      title.title = displayTitle;
+    }
     const preview = row.querySelector("[data-lingguang-snippet]");
     if (preview) preview.textContent = previewOf(record);
   };
@@ -125,7 +129,7 @@ export function installList(page: LingguangPage): void {
     else s.records.unshift(row);
     if (s.selected?.id === record.id && s.editorBase === base) {
       s.selected = record;
-      el.titleEl.textContent = record.title;
+      el.titleEl.textContent = record.title || uiText.text("lingguang.untitled");
     }
     page.renderList();
     patchPreview(row);

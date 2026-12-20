@@ -18,9 +18,7 @@
     "gmail.error.resync": "无法从上次的进度继续。请手动启动一次完整同步。",
     "gmail.guide.mcp-connected-note": "需要 Google Workspace 开发者预览资格。",
     "gmail.guide.mcp-link": "查看 Gmail 官方 MCP（开发者预览）",
-    "gmail.guide.mcp-note": "需要 Google Workspace 开发者预览资格；Molis Work 暂未接入。",
     "gmail.guide.oauth-link": "创建 Google OAuth 客户端",
-    "gmail.guide.oauth-note": "配置 Google Cloud 客户端和本机回调。初次连接只读，保存草稿或发送邮件时另行授权。",
     "gmail.guide.token-note": "在 OAuth Playground 获取 gmail.readonly 访问令牌后粘贴到这里；到期后需要更新。",
     "gmail.setup.create-oauth-client": "创建 OAuth 客户端",
     "gmail.setup.enable-the-gmail-api": "启用 Gmail API",
@@ -29,11 +27,11 @@
     "gmail.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "gmail.source.endpoint": "gmail.googleapis.com · gmail.readonly",
     "gmail.permission.secret.reason": "使用按账号隔离保存的 Gmail 连接凭据",
-    "gmail.mail.no-body": "没有可读取的邮件正文，附件未读取",
+    "gmail.mail.no-body": "没有可读取的邮件正文，附件未读取。",
     "gmail.mail.no-subject": "无主题邮件",
-    "gmail.mail.from": "发件人：",
-    "gmail.mail.date": "时间：",
-    "gmail.mail.original": "原邮件：",
+    "gmail.mail.from": "发件人：{from}",
+    "gmail.mail.date": "时间：{date}",
+    "gmail.mail.original": "原邮件：{url}",
     "gmail.scope.unread-inbox": "未读收件箱",
     "gmail.scope.unread-inbox-description": "只读取仍在收件箱且未读的邮件",
     "gmail.scope.inbox": "全部收件箱",
@@ -45,6 +43,7 @@
     "gmail.message.send": "发送 Gmail 邮件",
     "gmail.message.send.description": "向指定收件人发送纯文本邮件，可填写抄送人。",
     "gmail.message.reply": "回复 Gmail 邮件",
-    "gmail.message.reply.description": "用原主题和 threadId 回复纯文本邮件，将原邮件头的 message_id 填入 in_reply_to。"
+    "gmail.message.reply.description": "用原主题和 threadId 回复纯文本邮件，将原邮件头的 message_id 填入 in_reply_to。",
+    "gmail.oauth.note": "配置 Google Cloud 客户端和本机回调。初次连接只读，保存草稿或发送邮件时另行授权。"
   }
 }

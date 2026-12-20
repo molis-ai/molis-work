@@ -1,7 +1,6 @@
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { resolveConfiguredHome } from "./product-home.js";
 import { assertVersionedFileWritable, type VersionedFile } from "@molis-ai/molis-work-storage";
 import { readVersionedFileOr } from "./versioned-file-read.js";
@@ -30,7 +29,7 @@ interface ProjectArrivalState {
 const EMPTY: ProjectArrivalState = Object.freeze({ schema_version: PROJECT_ARRIVAL_SCHEMA_VERSION, last_project_id: null, projects: {} });
 /** A reload of the project page is not a new visit: opens closer together than this keep the first stamp. */
 const REOPEN_WINDOW_MS = 5_000;
-const MAX_DESCRIPTION = 240;
+// R8 max number of project entries kept in local chooser presentation memory (not a text truncation cap).
 const MAX_PROJECTS = 2_000;
 
 function statePath(homeDirectory?: string): string {
@@ -49,7 +48,7 @@ function normalize(value: unknown): ProjectArrivalState {
     for (const [id, entry] of Object.entries(record.projects as Record<string, unknown>).slice(0, MAX_PROJECTS)) {
       if (!entry || typeof entry !== "object") continue;
       const item = entry as Record<string, unknown>;
-      const description = typeof item.description === "string" && item.description.trim() ? item.description.trim().slice(0, MAX_DESCRIPTION) : null;
+      const description = typeof item.description === "string" && item.description.trim() ? item.description.trim() : null;
       projects[id] = { last_opened_at: instant(item.last_opened_at), description };
     }
   }
@@ -95,7 +94,7 @@ export function descriptionFromSummary(summary: string): string | null {
       .replace(/\s+/gu, " ").trim())
     .find(part => part.length > 0);
   if (!paragraph) return null;
-  return paragraph.length > MAX_DESCRIPTION ? `${cutHead(paragraph, MAX_DESCRIPTION - 1).trimEnd()}…` : paragraph;
+  return paragraph;
 }
 
 /** The sentence that introduces a project, kept when its summary is accepted. Best effort, like the rest. */
@@ -103,7 +102,7 @@ export function setProjectDescription(homeDirectory: string | undefined, project
   try {
     const state = readProjectArrival(homeDirectory);
     const previous = state.projects[projectId];
-    state.projects[projectId] = { last_opened_at: previous?.last_opened_at ?? null, description: description?.trim() ? cutHead(description.trim(), MAX_DESCRIPTION) : null };
+    state.projects[projectId] = { last_opened_at: previous?.last_opened_at ?? null, description: description?.trim() ? description.trim() : null };
     write(homeDirectory, state);
   } catch {
     // Presentation memory only.

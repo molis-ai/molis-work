@@ -54,7 +54,7 @@ export function inboxClient(host: InboxHost): void {
   const storageKey = "molis-inbox-compose:" + host.route("/");
   let draft: ComposeDraft = { entry_keys: [], title: "", instructions: "", request_id: "" };
   try { draft = { ...draft, ...JSON.parse(sessionStorage.getItem(storageKey) || "{}") }; } catch { /* No saved compose draft. */ }
-  const saveDraft = () => sessionStorage.setItem(storageKey, JSON.stringify(draft));
+  const saveDraft = () => { try { sessionStorage.setItem(storageKey, JSON.stringify(draft)); } catch { /* Storage full or blocked: keep draft in memory. */ } };
   const remember = (editedRequirements = false) => {
     const form = q<HTMLFormElement>("[data-inbox-compose] form");
     if (!form) return;

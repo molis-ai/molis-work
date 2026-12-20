@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionError, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -134,12 +135,37 @@ export class JudgmentQueue {
   }
 }
 
+interface JudgmentCommitWaiter {
+  readonly promise: Promise<void>;
+  commit(): void;
+  rollback(): void;
+}
+const activeJudgmentCommit = new AsyncLocalStorage<JudgmentCommitWaiter>();
+
 /**
- * Judging starts after the step that queued the work has ended. A Runtime Feed runs that step inside the commit that writes it, and what it
- * calls to judge (the scene, the action directory) must not start inside that commit: its first call would read through the commit's
- * transaction. One tick is enough: the commit finishes in the same synchronous run, and the queued work is read afterwards, committed.
+ * Defers queued judgments scheduled inside `body` until the enclosing transaction commits.
+ * If the transaction rolls back (or fails before commit), the gate rejects and queued judgments never run.
  */
-const afterTheStep = (): Promise<void> => Promise.resolve();
+export function runWithJudgmentCommitGate<T>(body: (gate: { commit(): void; rollback(): void }) => T): T {
+  let settled = false;
+  let resolve!: () => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<void>((res, rej) => { resolve = res; reject = rej; });
+  // Avoid unhandled rejections when a caller handles the transaction error and drops the handle's promise.
+  promise.catch(() => {});
+  const waiter: JudgmentCommitWaiter = {
+    promise,
+    commit: () => { if (!settled) { settled = true; resolve(); } },
+    rollback: () => { if (!settled) { settled = true; reject(new ActionError("actions.cancelled", "Transaction rolled back", { text_key: "common.error.cancelled" })); } },
+  };
+  return activeJudgmentCommit.run(waiter, () => body(waiter));
+}
+
+/**
+ * Judging starts after the step that queued the work has ended. When running inside a transaction commit gate
+ * (`createFeedWriter`), judging waits for that commit to succeed and is skipped if the transaction rolls back.
+ */
+const afterTheStep = (): Promise<void> => activeJudgmentCommit.getStore()?.promise ?? Promise.resolve();
 
 /**
  * Judge every subject taken off the queue, in order, even when one before it fails: the queue no longer holds them, so

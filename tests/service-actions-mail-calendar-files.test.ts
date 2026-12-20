@@ -317,9 +317,26 @@ test("Gmail encodes only reviewed plain fields and preserves the original reply 
   assert.equal(response.threadId, reply.threadId);
   const raw = Buffer.from(response.raw, "base64url").toString();
   assert.ok(raw.includes("In-Reply-To: " + message_id + "\r\nReferences: " + message_id + "\r\n"));
+  answer({ ...receipt, threadId: "t2" });
+  assert.deepEqual(await call("gmail.message.reply", reply), { id: "m", threadId: "t2" });
   answer({}, 503);
   await assert.rejects(call(id, message), { code: "actions.outcome_unknown" });
-  assert.equal(sent.length, 4);
+  assert.equal(sent.length, 5);
+});
+
+test("P1-76: Google Calendar and SharePoint reject path traversal and slashes before sending requests", async t => {
+  const calendar = await worker(t, "google-calendar");
+  await calendar.grant("https://www.googleapis.com/auth/calendar.events.owned");
+  for (const bad of ["..", ".", "a/b"]) {
+    await assert.rejects(calendar.call("google-calendar.event.read", { eventId: bad }), { code: "actions.input_invalid" });
+    await assert.rejects(calendar.call("google-calendar.event.update", { eventId: bad, location: "Room A" }), { code: "actions.input_invalid" });
+  }
+  assert.deepEqual(calendar.sent, []);
+  const sharepoint = await worker(t, "sharepoint");
+  for (const bad of ["..", ".", "a/b"]) {
+    await assert.rejects(sharepoint.call("sharepoint.file.search", { siteId: bad, query: "plan" }), { code: "actions.input_invalid" });
+  }
+  assert.deepEqual(sharepoint.sent, []);
 });
 
 test("Dropbox search paginates separately and file arguments travel beside the selected bytes", async t => {

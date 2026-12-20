@@ -388,6 +388,35 @@ for (const stop of ["max_tokens", "end_turn"] as const) test(`Dataset keeps an i
   assert.equal(requests.length, 1);
 });
 
+test("P1-91: Dataset surfaces truncated: true and refuses to add a column when a max_tokens reply is valid JSON", async t => {
+  const raw = JSON.stringify({ name: "截止" });
+  const home = await mkdtemp(join(tmpdir(), "dataset-truncated-"));
+  const store = openDatasetStore(home, "a");
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const created = store.create({ title: "Project" });
+  let writes = 0;
+  const generateAi = createDatasetActionHandlers({
+    read: run => run(store),
+    write: async (_caller, run) => { writes++; return run(store); },
+    modelAvailability: () => ({ available: true }),
+    complete: async () => ({ text: raw, value: { name: "截止" }, truncated: true }),
+  }).find(binding => binding.capability_id === actions.generateAi.capability_id)!;
+  const caller = {
+    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS,
+    beforeEffect: async () => {},
+  } as ActionCallContext & { beforeEffect(): Promise<void> };
+  await assert.rejects(() => Promise.resolve(generateAi.handle(caller as never, { id: created.id, prompt: "Project deadline" })), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "dataset.invalid");
+    assert.equal(error.text_key, "common.error.model-output-truncated");
+    assert.deepEqual(error.details, { truncated: true, text: raw });
+    return true;
+  });
+  assert.equal(writes, 0);
+  assert.deepEqual(store.get(created.id), created);
+});
+
 for (const mode of ["cancel", "revoke", "stop"] as const) test(`Dataset ${mode} during inference prevents a late column write`, { timeout: 30_000 }, async t => {
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const { home, host, space, client, caller, requests, dataset } = await modelTable(t, async () => {
@@ -694,7 +723,14 @@ class DatasetDomNode {
   set textContent(v: string) {
     for (const c of this.childNodes) c.parentNode = null;
     this.childNodes.length = 0;
-    this._text = String(v ?? "");
+    this._text = "";
+    const text = String(v ?? "");
+    if (text) {
+      const node = new DatasetDomNode("#TEXT");
+      node._text = text;
+      node.parentNode = this;
+      this.childNodes.push(node);
+    }
   }
   get innerHTML(): string { return ""; }
   set innerHTML(html: string) { this.replaceChildren(...parseDatasetHtml(html)); }
@@ -792,9 +828,12 @@ async function mountDatasetClient(
   t: test.TestContext,
   options: {
     intercept?: (url: string, init: Record<string, unknown>, next: () => Promise<unknown>) => Promise<unknown>;
+    modelAnswer?: Parameters<typeof recordingTextModel>[2];
+    acceptLanguage?: string;
   } = {},
 ) {
-  const testHome = await openTestHome(t, { host: { completeText: null }, catalogPolicy: true });
+  const testHome = await openTestHome(t, { host: { completeText: options.modelAnswer ? undefined : null }, catalogPolicy: true });
+  if (options.modelAnswer) await recordingTextModel(t, testHome.home, options.modelAnswer, testHome.withCatalog);
   const project = await testHome.createProject("Dataset client state", [builtinPluginUuid("dataset")]);
   const store = openDatasetStore(testHome.home, project.project_id);
   const a = store.importCsv(store.create({ title: "表 A" }).id, "名称\nA 原内容");
@@ -834,6 +873,7 @@ async function mountDatasetClient(
     headers.delete("x-molis-work-page-session");
     headers.set("origin", testHome.origin);
     headers.set("x-molis-work-control-token", testHome.controlToken);
+    if (options.acceptLanguage) headers.set("accept-language", options.acceptLanguage);
     return fetch(url, { ...init, headers });
   };
   const uiRequest = createUiRequest({
@@ -868,11 +908,17 @@ async function mountDatasetClient(
     document: fakeDocument,
     ...winTarget,
     molisWorkRequest,
+    // The platform's save line, without its timers: it says what the page's own write came to.
+    molisAutosave: (_line: unknown, save: () => Promise<unknown>, { onStateChange }: { onStateChange(state: string): void }) => ({
+      markDirty: () => onStateChange("dirty"),
+      dispose() {},
+      flush: () => save().then(() => onStateChange("saved"), () => onStateChange("error")),
+    }),
     CustomEvent: class { constructor(public type: string, init?: { detail?: unknown }) { this.detail = init?.detail; } detail: unknown; },
     Event: class { constructor(public type: string) {} },
     CSS: { escape: (v: string) => v },
     IntersectionObserver: class { observe() {} disconnect() {} },
-    URL, URLSearchParams, AbortController, AbortSignal, DOMException, TextEncoder,
+    URL, URLSearchParams, AbortController, AbortSignal, DOMException, TextEncoder, crypto: globalThis.crypto,
     Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean, Math, Date,
     // Keep autosave debounce fast without any >=500ms sleep.
     setTimeout: (fn: () => void, ms?: number) => {
@@ -927,6 +973,150 @@ async function mountDatasetClient(
   await wait(() => Boolean(bench.querySelector(`[data-dataset-id="${a.id}"]`)), "initial dataset list");
   return { testHome, project, prefix, bench, a, b, readStored, wait, winTarget, docTarget };
 }
+
+test("P1-68: save failure does not trap the user on back, switch, new or delete", { timeout: 45_000 }, async t => {
+  const zhWords = pageTextForPacks("zh", chinesePagePacks("dataset"));
+  let failSave = false;
+  const savePosts: string[] = [];
+  const createPosts: string[] = [];
+  const deletePosts: string[] = [];
+  let targetId = "";
+  const f = await mountDatasetClient(t, {
+    intercept: async (url, init, next) => {
+      const path = new URL(url, "http://localhost").pathname;
+      if (init.method === "POST" && path.endsWith("/datasets")) createPosts.push(path);
+      if (init.method === "POST" && targetId && path.endsWith(`/datasets/${targetId}`)) {
+        savePosts.push(path);
+        if (failSave) {
+          throw Object.assign(new Error(zhWords("dataset.error.too-large")), {
+            code: "dataset.too_large", status: 413, callId: "dataset-save-413",
+            body: { code: "dataset.too_large", error: zhWords("dataset.error.too-large"), call_id: "dataset-save-413" },
+          });
+        }
+      }
+      if (init.method === "POST" && path.endsWith("/delete")) deletePosts.push(path);
+      return next();
+    },
+  });
+  targetId = f.a.id;
+
+  const titleInput = f.bench.querySelector("[data-dataset-title]")!;
+  const workspace = f.bench.querySelector("[data-dataset-stage-workspace]")!;
+  const confirmBox = f.bench.querySelector("[data-dataset-confirm]")!;
+  const confirmText = () => confirmBox.querySelector("[data-confirm-text]")!.textContent;
+  const note = f.bench.querySelector("[data-dataset-note]")!;
+  const statusEl = f.bench.querySelector("[data-dataset-editor-status]")!;
+  const rowA = () => f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!;
+  const rowB = () => f.bench.querySelector(`[data-dataset-id="${f.b.id}"]`)!;
+
+  const triggerSaveFailure = async (draft: string) => {
+    failSave = true;
+    titleInput.value = draft;
+    titleInput.dispatchEvent({ type: "input" });
+    await f.wait(() => statusEl.dataset.mwState === "failed", "save failure status");
+    savePosts.length = 0;
+  };
+
+  // 1. Open A and trigger a 413 save failure -> back asks discard-confirm without calling save() again.
+  rowA().click();
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 A", "open A");
+  await triggerSaveFailure("超长未保存标题");
+  f.bench.querySelector("[data-dataset-back]")!.click();
+  await f.wait(() => confirmBox.open, "discard confirm on back");
+  assert.equal(confirmText(), zhWords("dataset.dialog.discard-confirm"));
+  assert.equal(savePosts.length, 0, "back must not retry failed save");
+  confirmBox.close("cancel");
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false", "cancel back settles");
+  assert.equal(workspace.hidden, false, "cancelling discard keeps editor open");
+  assert.equal(titleInput.value, "超长未保存标题");
+  f.bench.querySelector("[data-dataset-back]")!.click();
+  await f.wait(() => confirmBox.open, "discard confirm on second back");
+  confirmBox.close("ok");
+  await f.wait(() => workspace.hidden && f.bench.getAttribute("aria-busy") === "false", "back exits after confirm");
+  assert.equal(savePosts.length, 0);
+
+  // 2. Switching to B after save failure skips redundant save() and allows cancel or switch.
+  rowA().click();
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 A", "reopen A for switch");
+  await triggerSaveFailure("切表前草稿");
+  rowB().click();
+  await f.wait(() => confirmBox.open, "discard confirm on switch");
+  assert.equal(confirmText(), zhWords("dataset.dialog.discard-confirm"));
+  assert.equal(savePosts.length, 0, "switch must not retry failed save");
+  confirmBox.close("cancel");
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false", "cancel switch settles");
+  assert.equal(titleInput.value, "切表前草稿");
+  rowB().click();
+  await f.wait(() => confirmBox.open, "discard confirm on second switch");
+  confirmBox.close("ok");
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 B", "switch to B succeeds");
+  assert.equal(savePosts.length, 0);
+
+  // 3. New table after save failure skips redundant save() and allows cancel or create.
+  rowA().click();
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 A", "reopen A for new");
+  await triggerSaveFailure("新建前草稿");
+  createPosts.length = 0;
+  f.bench.querySelector("[data-dataset-new]")!.click();
+  await f.wait(() => confirmBox.open, "discard confirm on new");
+  assert.equal(confirmText(), zhWords("dataset.dialog.discard-confirm"));
+  assert.equal(savePosts.length, 0, "new must not retry failed save");
+  confirmBox.close("cancel");
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false", "cancel new settles");
+  assert.equal(createPosts.length, 0);
+  assert.equal(titleInput.value, "新建前草稿");
+  f.bench.querySelector("[data-dataset-new]")!.click();
+  await f.wait(() => confirmBox.open, "discard confirm on second new");
+  confirmBox.close("ok");
+  await f.wait(() => createPosts.length === 1 && f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "", "new table opens");
+  assert.equal(savePosts.length, 0);
+
+  // 4. First failing save triggered directly by Back shows failure note and opens discard-confirm.
+  rowA().click();
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 A", "reopen A for immediate back");
+  failSave = true;
+  savePosts.length = 0;
+  titleInput.value = "立即返回触发 413";
+  titleInput.dispatchEvent({ type: "input" });
+  f.bench.querySelector("[data-dataset-back]")!.click();
+  await f.wait(() => confirmBox.open, "discard confirm after back triggers failing save");
+  assert.equal(confirmText(), zhWords("dataset.dialog.discard-confirm"));
+  assert.equal(savePosts.length, 1);
+  assert.ok(note.querySelector('[data-molis-call-id="dataset-save-413"]'), "failure note surfaces diagnostic ID");
+  confirmBox.close("cancel");
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false", "cancel immediate back settles");
+
+  // 5. Delete after save failure sends POST /delete directly without calling save() first.
+  savePosts.length = 0;
+  deletePosts.length = 0;
+  f.bench.querySelector("[data-dataset-delete]")!.click();
+  await f.wait(() => confirmBox.open, "delete confirm opens");
+  assert.equal(confirmText(), zhWords("dataset.dialog.delete-confirm", { title: "立即返回触发 413" }));
+  confirmBox.close("ok");
+  await f.wait(() => deletePosts.length === 1 && workspace.hidden && f.bench.getAttribute("aria-busy") === "false", "delete completes");
+  assert.equal(savePosts.length, 0, "delete must not call save before /delete");
+  assert.equal(f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`), null);
+});
+
+test("P1-91: Dataset client renders truncated AI reply via showFailure with its diagnostic callId", { timeout: 45_000 }, async t => {
+  const raw = JSON.stringify({ name: "截止" });
+  const zhWords = pageTextForPacks("zh", chinesePagePacks("dataset"));
+  const f = await mountDatasetClient(t, { modelAnswer: () => cut(raw), acceptLanguage: "zh" });
+  const titleInput = f.bench.querySelector("[data-dataset-title]")!;
+  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 A", "open A");
+  const promptInput = f.bench.querySelector("[data-dataset-ai-prompt]")!;
+  const aiButton = f.bench.querySelector("[data-dataset-generate-ai]")!;
+  assert.equal(aiButton.disabled, false, "AI button is enabled when model service is configured");
+  promptInput.value = "Project deadline";
+  aiButton.click();
+  const note = f.bench.querySelector("[data-dataset-note]")!;
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && !note.hidden, "truncated AI error note");
+  assert.ok(note.textContent.startsWith(zhWords("common.error.model-output-truncated")), "uses platform truncated error text");
+  assert.ok(note.querySelector("[data-molis-call-id]"), "preserves diagnostic callId button via showFailure");
+  assert.equal(note.querySelector(".dataset-ai-reply")?.textContent, raw, "keeps full raw model reply visible");
+  assert.deepEqual(f.readStored(f.a.id).columns, f.a.columns, "truncated reply adds no column");
+});
 
 test("F-plugins-rest-w2-13: a delayed autosave response after placement move does not resurrect the moved dataset", { timeout: 45_000 }, async t => {
   let heldAutosave = false;

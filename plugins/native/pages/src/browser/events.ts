@@ -21,7 +21,7 @@ function bindFields(page: PagesPage) {
     const input = beforeTitle !== undefined && event.isTrusted
       ? { before: beforeTitle.value, start: beforeTitle.start, end: titleInput.selectionEnd ?? titleInput.value.length, inserted: event instanceof InputEvent ? event.data : null } : undefined;
     beforeTitle = undefined;
-    if (titleEl) titleEl.textContent = titleInput.value || uiText.text("pages.doc.name");
+    if (titleEl) titleEl.textContent = titleInput.value || uiText.text("pages.doc.untitled");
     if (page.editor && page.host.realtime) page.Editor.publishTitle(page.editor, titleInput.value, input);
     queueSave(page);
   });
@@ -93,6 +93,7 @@ function bindDrag(page: PagesPage) {
 
 /** A press outside an open menu closes it; Escape closes the open menus when no dialog has the key. */
 function bindMenus(page: PagesPage) {
+  const opts = page.lifetime?.signal ? { signal: page.lifetime.signal } : undefined;
   document.addEventListener("pointerdown", (event) => {
     const hit = event.target as Node | null;
     const target = hit && hit.nodeType === 1 ? hit as HTMLElement : hit && hit.parentElement;
@@ -101,7 +102,7 @@ function bindMenus(page: PagesPage) {
     if (moreMenu && !moreMenu.hidden && !moreMenu.contains(target) && !moreButton?.contains(target)) closeMore(page);
     if (createMenu && !createMenu.hidden && !createMenu.contains(target) && !createMore?.contains(target)) closeCreate(page);
     if (moveMenu && !moveMenu.hidden && !moveMenu.contains(target) && !target.closest("[data-pages-move]")) closeMove(page);
-  });
+  }, opts);
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
     if (document.querySelector("dialog[open]")) return;
@@ -121,7 +122,7 @@ function bindMenus(page: PagesPage) {
       handled = true;
     }
     if (handled) event.preventDefault();
-  });
+  }, opts);
 }
 
 /** Wires every listener of the page and reads the list and the goals. */

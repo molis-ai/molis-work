@@ -10,9 +10,9 @@ import { actionErrorKind } from "./errors.js";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 
 /** Retries name the same project copy. Starting again from the library without a request id creates a new one. */
-export function publishedCopyId(projectId: string | null, versionUuid: string, requestId?: string): string {
+export function publishedCopyId(projectId: string | null, _versionUuid: string, requestId?: string): string {
   return requestId ? uuidFromDigest(createHash("sha256")
-    .update(JSON.stringify([projectId, versionUuid, requestId])).digest("hex")) : randomUUID();
+    .update(JSON.stringify([projectId, requestId])).digest("hex")) : randomUUID();
 }
 
 /** One JSON snapshot, shared by the pin and the comparison. Only the owner knows what belongs in it. */
@@ -47,6 +47,8 @@ export function definePublishedKind<T extends { title: string }>(spec: {
       save(snapshot: T, caller: ActionExecutionContext, copyId: string): Promise<ArtifactContinueResult["open"]>;
     }): ActionHandlerBinding[] {
       const readJson = (uuid: string) => fixed.readJson(uuid, type);
+      // Track request_id -> version_uuid per bind instance so reusing a request_id for another version fails with 409 (matching dataset/form).
+      const requests = new Map<string, { readonly versionUuid: string; active: number; settled: boolean }>();
       return [
         bindActionHandler(pin, async ({ subject_id }, caller) => {
           const json = await owner.snapshot(subject_id, caller);
@@ -69,9 +71,29 @@ export function definePublishedKind<T extends { title: string }>(spec: {
           if (!current) return { state: "missing" };
           return { state: fixed.matchesJson(artifact.version_uuid, type, current) ? "same" : "changed" };
         }),
-        bindArtifactContinue(resume, [type], (artifact, caller, value, requestId) => {
+        bindArtifactContinue(resume, [type], async (artifact, caller, value, requestId) => {
           if (!isFixedArtifact(artifact)) throw new ActionError("actions.input_invalid", "Expected a fixed version", { text_key: "common.error.invalid" });
-          return owner.save(value as T, caller, publishedCopyId(caller.project_id, artifact.version_uuid, requestId));
+          const copyId = publishedCopyId(caller.project_id, artifact.version_uuid, requestId);
+          if (!requestId) return owner.save(value as T, caller, copyId);
+          const key = JSON.stringify([caller.project_id ?? null, requestId]);
+          let claim = requests.get(key);
+          if (claim) {
+            if (claim.versionUuid !== artifact.version_uuid) {
+              throw new ActionError("actions.conflict", "The copy request was already used for a different version", { text_key: "common.error.conflict" });
+            }
+            claim.active += 1;
+          } else {
+            claim = { versionUuid: artifact.version_uuid, active: 1, settled: false };
+            requests.set(key, claim);
+          }
+          try {
+            const opened = await owner.save(value as T, caller, copyId);
+            claim.settled = true;
+            return opened;
+          } finally {
+            claim.active -= 1;
+            if (!claim.settled && claim.active === 0 && requests.get(key) === claim) requests.delete(key);
+          }
         }, readJson),
       ];
     },

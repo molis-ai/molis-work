@@ -1,11 +1,11 @@
 import { type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, collectPages } from "@molis-ai/molis-work-plugin-sdk";
+import { collectPages } from "@molis-ai/molis-work-plugin-sdk";
 import { type ActionDefinition, type ActionView, type BoundActionClient, type WorkflowContentBinding,
   type WorkflowContentRole, type WorkflowItemRef, type WorkflowPayload, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { WorkflowStepItem, WorkflowStationInfo } from "./model.js";
 import type { WorkflowContentPorts } from "./actions.js";
-import { refusalReason, workflowsErrors } from "./error.js";
+import { asCodedError, refusalReason, workflowsErrors } from "./error.js";
 
 const ROLE_KEYS: Record<WorkflowContentRole, string> = {
   list: "workflows.content-client.role-list",
@@ -120,7 +120,7 @@ export function createWorkflowContentPorts(actions: BoundActionClient): Workflow
           if (unavailable && !unavailable.availability.available) throw workflowsErrors.unavailable("Required station action is unavailable", { key: "workflows.content-client.station-unavailable" });
           return info;
         } catch (error) {
-          return { ...info, supported: false, reason: refusalReason(error instanceof ActionError ? error : undefined, "workflows.content-client.station-unavailable") };
+          return { ...info, supported: false, reason: refusalReason(asCodedError(error), "workflows.content-client.station-unavailable") };
         }
       });
     },

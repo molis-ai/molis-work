@@ -121,3 +121,21 @@ test("P1-23 Lingguang persists empty title instead of localized placeholder and 
   const blankMoved = other.putRecord(blankCarried.record, "carry-blank", blank.id);
   assert.equal(blankMoved.title, "", "empty title survives placement export/import");
 });
+
+test("P1-105 putRecord refuses a carried conversation message with removed role stub", t => {
+  const store = fixture(t), other = store.in("Q");
+  const spark = store.create({ title: "Idea", body: "Body" });
+  const talk = store.openConversation([spark.id]).conversation;
+  const carried = store.exportRecord(spark.id);
+  const withStub = {
+    ...carried.record,
+    conversations: [JSON.stringify({
+      id: talk.id,
+      created_at: talk.created_at,
+      updated_at: talk.updated_at,
+      messages: [{ id: "legacy", role: "stub", body: "Old local record", created_at: talk.created_at }],
+    })],
+  };
+  assert.throws(() => other.putRecord(withStub, "carry-stub", spark.id), { code: "lingguang.invalid" });
+  assert.deepEqual(other.list(), []);
+});

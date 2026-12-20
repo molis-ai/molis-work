@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../service-actions.js";
-import { accessFailures, cursor, str } from "./action-helpers.js";
+import { accessFailures, cursor, segment, str } from "./action-helpers.js";
 
 const text = { type: "string" } as const;
 const code = { type: "integer" } as const;
@@ -11,18 +11,24 @@ const receipt = objectSchema({ message_id: str });
 const document = objectSchema({ document_id: str });
 const fields = { msg_type: { type: "string", const: "text" }, content: str } as const;
 const headers = { "content-type": "application/json" };
-const definite_failures = { ...accessFailures, 99991672: "scope_required" } as const;
+const definite_failures = { ...accessFailures, 99991661: "reauth_required", 99991663: "reauth_required", 99991672: "scope_required", 99991679: "forbidden" } as const;
 const send = { method: "POST", path: "/open-apis/im/v1/messages?receive_id_type=chat_id", definite_failures } as const;
 const reply = { method: "POST", path: "/open-apis/im/v1/messages/{message_id}/reply", definite_failures } as const;
 const create = { method: "POST", path: "/open-apis/docx/v1/documents", definite_failures } as const;
 const scopes = ["im:message:send_as_bot"];
+
+function readFailure(status: number) {
+  if (status === 99991672) return "scope_required";
+  if (status === 99991661 || status === 99991663) return "reauth_required";
+  return "upstream";
+}
 
 async function list<S extends typeof chat | typeof message>(path: string, params: URLSearchParams, item: S, { request, cursor, refuse }: ServiceCall) {
   const position = cursor.read();
   if (position) params.set("page_token", position);
   const page = objectSchema({ items: arraySchema(item), has_more: { type: "boolean" }, page_token: text }, ["items", "has_more"]);
   const { data } = await request(params.size ? path + "?" + params : path, { response: objectSchema({ code, data: page }, ["code"]) });
-  if (data.code !== 0 || !data.data) return refuse(data.code === 99991672 ? "scope_required" : "upstream");
+  if (data.code !== 0 || !data.data) return refuse(readFailure(data.code));
   const { items, page_token, has_more } = data.data;
   if (has_more && !page_token) return refuse("upstream");
   return { items, next_cursor: has_more && page_token ? cursor.next(page_token) : null };
@@ -54,11 +60,11 @@ export function chatAndDocs(service_id: "feishu" | "lark", createScope: string,
 
   const read = serviceAction(service_id + ".document.read", {
     ...words.read, account, effect: "read",
-    input: objectSchema({ document_id: str }), output: content,
+    input: objectSchema({ document_id: segment }), output: content,
   }, async ({ document_id }, { request, refuse }) => {
     const { data } = await request(`/open-apis/docx/v1/documents/${encodeURIComponent(document_id)}/raw_content`,
       { response: objectSchema({ code, data: content }, ["code"]) });
-    if (data.code !== 0 || !data.data) return refuse(data.code === 99991672 ? "scope_required" : "upstream");
+    if (data.code !== 0 || !data.data) return refuse(readFailure(data.code));
     return { content: data.data.content };
   });
 
@@ -69,7 +75,7 @@ export function chatAndDocs(service_id: "feishu" | "lark", createScope: string,
 
   const respond = serviceAction(service_id + ".message.reply", {
     ...words.reply, account: { ...account, scopes, send: reply }, effect: "external_send",
-    input: objectSchema({ message_id: str, ...fields }), output: receipt,
+    input: objectSchema({ message_id: segment, ...fields }), output: receipt,
   }, ({ message_id, ...input }, call) => deliver(reply.path, input, call));
 
   const add = serviceAction(service_id + ".document.create", {

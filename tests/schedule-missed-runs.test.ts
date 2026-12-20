@@ -4,7 +4,7 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { SCHEDULE_JOBS_SCHEMA_SQL as SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-schedule";
 import {
   bindScheduleConversationJob, createScheduleActionPorts, createScheduleConversationTask, createScheduleReminderManagement, getScheduleConversationTask, createScheduleReminders, decideMissedRun, deliverScheduleReminder, getScheduleReminder,
-  noteMissedWakeup, registerConversationJob, rescheduleEnabledConversationTasks, scheduleRunsOverview, SCHEDULE_PLUGIN_ID, SCHEDULE_DATABASE, SCHEDULE_REMINDER_WAKEUP,
+  createScheduledOperationManagement, getScheduledOperation, listScheduledOperationOccurrences, noteMissedWakeup, prepareScheduledOperation, reconcileScheduledOperations, registerConversationJob, rescheduleEnabledConversationTasks, runScheduledOperation, saveScheduledOperation, scheduleRunsOverview, settleMissedScheduleJobs, SCHEDULE_OPERATION_WAKEUP, SCHEDULE_PLUGIN_ID, SCHEDULE_DATABASE, SCHEDULE_REMINDER_WAKEUP,
   REMINDERS_PER_INSTALLATION, SCHEDULE_TASK_WAKEUP_CAPABILITY, syncScheduleRunRows, writeScheduleRunRows,
 } from "@molis-ai/molis-work-plugin-schedule";
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
@@ -334,4 +334,174 @@ test("syncScheduleRunRows writes zero rows on idle reconcile and updates only ch
   h.clock.now += 10_000;
   syncScheduleRunRows(tx as never, rows, h.db, h.schedule.list(), h.clock.now);
   assert.equal(writeCount, 0, "subsequent idle pass after removal performs zero writes");
+});
+
+function operationHarness(t: TestContext) {
+  const db = openTestSqlite(":memory:"), clock = { now: Date.parse(at) };
+  db.exec(SCHEDULER_SCHEMA_SQL);
+  db.exec(SCHEDULE_DATABASE.schema);
+  const write = async (operation: () => void) => { db.transaction(operation).immediate(); };
+  let calls = 0, pluginRunning = true;
+  let nextOutcome: { state: "succeeded" | "failed" | "unknown"; value: unknown } = { state: "unknown", value: "response lost" };
+  const wake = wakeupInstallation(SCHEDULE_PLUGIN_ID);
+  wake.action(SCHEDULE_OPERATION_WAKEUP, async (input, control) => {
+    const missed = await noteMissedWakeup(db, input, clock.now, write);
+    if (missed) return missed;
+    await write(() => prepareScheduledOperation(db, input));
+    return runScheduledOperation(db, input, control, {
+      write,
+      now: () => new Date(clock.now),
+      currentInstallation: () => pluginRunning,
+      executor: () => ({
+        signal: control.signal,
+        beforeEffect() {},
+        async invoke() { calls += 1; return nextOutcome; },
+      }),
+      deliver() {},
+    });
+  });
+  const base = wake.scheduler(db, { now: () => new Date(clock.now) });
+  t.after(async () => { await base.close(); db.close(); });
+  const schedule = {
+    ...base,
+    async tick() {
+      const result = await base.tick();
+      db.transaction(() => reconcileScheduledOperations(db, base)).immediate();
+      return result;
+    },
+  };
+  const manage = createScheduledOperationManagement({
+    db,
+    schedule: base,
+    now: () => new Date(clock.now),
+    currentInstallation: () => ({ installationId: identity.installationId, title: "笔记", publisher: "me", operations: [{ id: "summarize", description: "汇总" }] }),
+  });
+  const addOperation = (id: string, repeat: "none" | "daily", dueAt = at) => {
+    const job = base.register({
+      plugin_id: SCHEDULE_PLUGIN_ID,
+      capability_id: SCHEDULE_OPERATION_WAKEUP,
+      object_ref: `${projectId}|${id}`,
+      title: "笔记：汇总",
+      due_at: dueAt,
+      recurrence: repeat === "none" ? { kind: "once" } : { kind: "interval", interval_ms: DAY },
+    });
+    saveScheduledOperation(db, {
+      id, projectId, pluginId: identity.pluginId, installationId: identity.installationId,
+      pluginTitle: "笔记", operationId: "summarize", operationTitle: "汇总", input: {}, inbox: false, link: "/n",
+      jobId: job.job_id, jobOwner: job.plugin_id, repeat, at: dueAt, state: "enabled", detail: null,
+    });
+    return { id, jobId: job.job_id };
+  };
+  const settle = () => db.transaction(() => {
+    const changed = settleMissedScheduleJobs(db, base, clock.now);
+    reconcileScheduledOperations(db, base);
+    return changed;
+  }).immediate();
+  const missedRows = () => db.prepare("SELECT run_id, kind, ref, due_at, decision FROM schedule_missed_runs ORDER BY due_at").all() as Array<{ run_id: string; kind: string; ref: string; due_at: string; decision: string }>;
+  return {
+    db, clock, base, schedule, manage, addOperation, settle, missedRows,
+    calls: () => calls,
+    setOutcome: (outcome: typeof nextOutcome) => { nextOutcome = outcome; },
+    setPluginRunning: (running: boolean) => { pluginRunning = running; },
+  };
+}
+
+test("P1-70 explicit retry_chosen runs past the 10-minute missed grace for one-time and repeating operations", async t => {
+  const h = operationHarness(t);
+  const once = h.addOperation("op-once", "none");
+  h.setOutcome({ state: "unknown", value: "response lost" });
+  await h.schedule.tick();
+  assert.equal(h.calls(), 1);
+  assert.equal(getScheduledOperation(h.db, once.id)?.state, "needs_review");
+
+  h.clock.now = Date.parse(at) + RUN_MISSED_GRACE_MS + MINUTE;
+  h.manage.recover({ operation_id: once.id, decision: "retry" });
+  assert.equal(h.settle(), false, "settleMissedScheduleJobs exempts retry_chosen past grace");
+  assert.equal(getScheduledOperation(h.db, once.id)?.state, "enabled");
+  assert.equal(listScheduledOperationOccurrences(h.db, once.id)[0]?.state, "pending");
+  assert.equal(listScheduledOperationOccurrences(h.db, once.id)[0]?.detail?.code, "retry_chosen");
+  assert.equal(h.base.get(once.jobId)?.enabled, true);
+  assert.equal(h.missedRows().length, 0);
+
+  h.setOutcome({ state: "succeeded", value: "retried ok" });
+  await h.schedule.tick();
+  assert.equal(h.calls(), 2, "noteMissedWakeup lets retry_chosen execute past grace");
+  assert.equal(getScheduledOperation(h.db, once.id)?.state, "completed");
+  assert.equal(listScheduledOperationOccurrences(h.db, once.id)[0]?.state, "succeeded");
+  assert.equal(h.missedRows().length, 0);
+
+  const dailyDue = new Date(Date.parse(at) + 2 * DAY).toISOString();
+  const daily = h.addOperation("op-daily", "daily", dailyDue);
+  h.clock.now = Date.parse(dailyDue);
+  h.setOutcome({ state: "unknown", value: "timeout" });
+  await h.schedule.tick();
+  assert.equal(getScheduledOperation(h.db, daily.id)?.state, "needs_review");
+
+  h.clock.now = Date.parse(dailyDue) + RUN_MISSED_GRACE_MS + 5 * MINUTE;
+  h.manage.recover({ operation_id: daily.id, decision: "retry" });
+  h.setPluginRunning(false);
+  await h.schedule.tick();
+  assert.equal(h.calls(), 3, "retry_chosen waits when target plugin is unavailable");
+  assert.equal(h.settle(), false, "settleMissedScheduleJobs keeps unavailable retry_chosen pending");
+  assert.equal(h.base.get(daily.jobId)?.enabled, true);
+  assert.equal(h.base.get(daily.jobId)?.next_due_at, dailyDue);
+  assert.equal(listScheduledOperationOccurrences(h.db, daily.id)[0]?.state, "pending");
+
+  h.setPluginRunning(true);
+  h.setOutcome({ state: "succeeded", value: "daily retry ok" });
+  await h.schedule.tick();
+  assert.equal(h.calls(), 4, "retry_chosen runs once the target plugin returns");
+  const expectedNext = new Date(Date.parse(dailyDue) + DAY).toISOString();
+  assert.equal(listScheduledOperationOccurrences(h.db, daily.id)[0]?.state, "succeeded");
+  assert.equal(h.base.get(daily.jobId)?.next_due_at, expectedNext, "reconcile does not roll next_due_at back after retry");
+  assert.equal(h.settle(), false);
+  assert.equal(h.missedRows().length, 0);
+});
+
+test("P1-70 non-retry expired pending operations settle to missed_skipped and do not ping-pong next_due_at", async t => {
+  const w = operationHarness(t);
+  const dailyWake = w.addOperation("op-wake-pending", "daily");
+  w.setPluginRunning(false);
+  await w.schedule.tick();
+  assert.equal(listScheduledOperationOccurrences(w.db, dailyWake.id)[0]?.state, "pending");
+  assert.equal(w.calls(), 0);
+
+  w.clock.now = Date.parse(at) + RUN_MISSED_GRACE_MS + MINUTE;
+  await w.schedule.tick();
+  const nextDaily = new Date(Date.parse(at) + DAY).toISOString();
+  const settledWake = listScheduledOperationOccurrences(w.db, dailyWake.id)[0]!;
+  assert.deepEqual([settledWake.state, settledWake.detail?.code], ["skipped", "missed_skipped"]);
+  assert.ok(settledWake.finishedAt);
+  assert.equal(w.base.get(dailyWake.jobId)?.next_due_at, nextDaily, "noteMissedWakeup settles pending so reconcile keeps next_due_at in the future");
+  assert.equal(w.missedRows().length, 1);
+  assert.equal(w.calls(), 0);
+  await w.schedule.tick();
+  assert.equal(w.base.get(dailyWake.jobId)?.next_due_at, nextDaily);
+  assert.equal(w.missedRows().length, 1);
+
+  const s = operationHarness(t);
+  const dailySettle = s.addOperation("op-settle-pending", "daily");
+  s.setPluginRunning(false);
+  await s.schedule.tick();
+  assert.equal(listScheduledOperationOccurrences(s.db, dailySettle.id)[0]?.state, "pending");
+  s.clock.now = Date.parse(at) + RUN_MISSED_GRACE_MS + MINUTE;
+  assert.equal(s.settle(), true);
+  const settledDaily = listScheduledOperationOccurrences(s.db, dailySettle.id)[0]!;
+  assert.deepEqual([settledDaily.state, settledDaily.detail?.code], ["skipped", "missed_skipped"]);
+  assert.ok(settledDaily.finishedAt);
+  assert.equal(s.base.get(dailySettle.jobId)?.next_due_at, nextDaily);
+  assert.equal(s.settle(), false, "subsequent reconcile pass performs no repeated settlement loop");
+
+  const o = operationHarness(t);
+  const onceSettle = o.addOperation("op-once-pending", "none");
+  o.setPluginRunning(false);
+  await o.schedule.tick();
+  assert.equal(listScheduledOperationOccurrences(o.db, onceSettle.id)[0]?.state, "pending");
+  o.clock.now = Date.parse(at) + RUN_MISSED_GRACE_MS + MINUTE;
+  assert.equal(o.settle(), true);
+  assert.deepEqual(listScheduledOperationOccurrences(o.db, onceSettle.id)[0]?.detail, { code: "missed_skipped" });
+  assert.equal(listScheduledOperationOccurrences(o.db, onceSettle.id)[0]?.state, "skipped");
+  assert.equal(getScheduledOperation(o.db, onceSettle.id)?.state, "completed");
+  assert.deepEqual(getScheduledOperation(o.db, onceSettle.id)?.detail, { code: "missed_skipped" });
+  assert.equal(o.base.get(onceSettle.jobId)?.enabled, false);
 });

@@ -89,6 +89,9 @@ export function installList(page: IssuesPage): void {
         state.rows = [...result.items];
         state.next = result.next_cursor;
         state.pending = state.pending.filter(item => !item.restored || !state.rows.some(saved => saved.id === item.id));
+        const listError = page.$("list-error");
+        listError.hidden = true;
+        listError.replaceChildren();
         page.render();
         return;
       }
@@ -132,6 +135,15 @@ export function installList(page: IssuesPage): void {
   }).catch((error: unknown) => {
     if (signal.aborted || !scope.alive || isAbort(error)) return;
     el.list.removeAttribute("aria-busy");
+    const listError = page.$("list-error");
+    if (state.pending.length || state.rows.length) {
+      page.render();
+      molisWorkRequest.show(listError, error, t.text("issues.list.read-failed"), { retry: () => void page.refreshList(scope.signal) });
+      listError.hidden = false;
+      return;
+    }
+    listError.hidden = true;
+    listError.replaceChildren();
     const line = document.createElement("li");
     line.className = "issues-empty";
     molisWorkRequest.show(line, error, t.text("issues.list.read-failed"), { retry: () => void page.refreshList(scope.signal) });

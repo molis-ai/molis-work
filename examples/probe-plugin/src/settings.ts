@@ -1,6 +1,5 @@
-import type { PluginPrivateStorage } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SettingLayers } from "@molis-ai/molis-work-contracts/platform/settings";
-import { bindSettingsHandlers, defineErrorCodes, type SettingsWriteReceipt } from "@molis-ai/molis-work-plugin-sdk";
+import { bindSettingsHandlers, defineErrorCodes, type PluginPrivateStorage, type SettingsWriteReceipt } from "@molis-ai/molis-work-plugin-sdk";
 import { settings } from "./actions.js";
 import { probeManifest } from "./manifest.js";
 

@@ -18,7 +18,7 @@ export const lingguangAggregates:readonly SyncAggregateDefinition[] = [
     children:[{table:'messages',parent:'conversation_id',columns:['id','conversation_id','role','body','truncated','created_at'],orderBy:'rowid'}],
     validate({record:r,children}){
       base(r);const ids=sparkIds(r);check(ids.join(',')===r.spark_key&&[...ids].sort().join(',')===r.spark_key);
-      for(const m of children.messages!)check(['user','assistant','stub'].includes(String(m.role))&&typeof m.body==='string'
+      for(const m of children.messages!)check(['user','assistant'].includes(String(m.role))&&typeof m.body==='string'
         &&(m.truncated===0||m.truncated===1&&m.role==='assistant')&&typeof m.created_at==='string'&&Number.isFinite(Date.parse(m.created_at)));
     },
     // The library is one partition's, so every spark here is that partition's.

@@ -65,10 +65,11 @@ export function createJellyPlugin(): PluginDefinition {
           return result;
         },
       };
+      if (!services.fixedVersions) throw new ActionError("actions.unredeemed", "The host did not provide fixed versions for Jelly", { text_key: "common.error.unavailable" });
       return {
 
         views: [jellyUiContribution],
-        actions: [...createJellyActionHandlers(stores, ui), ...publicationHandlers(services.fixedVersions!, stores)],
+        actions: [...createJellyActionHandlers(stores, ui), ...publicationHandlers(services.fixedVersions, stores)],
         onDue: async (entry, delivery) => {
           if (entry.source === "plugin" && entry.entry_key === OVERVIEW_REFRESH_ENTRY_KEY) {
             const deliveredAt = entry.delivered_at ? Date.parse(entry.delivered_at) : Number.NaN;

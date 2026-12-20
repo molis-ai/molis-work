@@ -179,7 +179,8 @@ export function bindContext(page: PagesPage) {
     const sizes = new ResizeObserver(moved);
     for (const part of [page.rowsEl, page.listNote]) if (part) sizes.observe(part);
   }
-  document.addEventListener?.("scroll", () => { if (page.picked.size) reportFocus(page); }, true);
+  const scrollListener = () => { if (page.picked.size) reportFocus(page); };
+  document.addEventListener?.("scroll", scrollListener, { capture: true, ...(page.lifetime?.signal ? { signal: page.lifetime.signal } : {}) });
   bench.addEventListener("molis:context-tool-invoke", (event) => {
     const picked = (event as CustomEvent<{ context_id: string; id: string }>).detail;
     if (page.editor && picked && page.focusShown && picked.context_id === page.focusShown.context_id) page.editor.runTool(picked.id);

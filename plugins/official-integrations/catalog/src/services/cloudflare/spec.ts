@@ -1,3 +1,4 @@
+import { catalogFallback } from "../../fallback-text.js";
 import { asRecord, bearer, CatalogLiveError, text } from "../../http.js";
 import { item, mapList, get, spec } from "../../catalog-entry.js";
 
@@ -16,12 +17,12 @@ export default spec("cloudflare", "Cloudflare", "code", { key: "cloudflare.conne
   },
   feed: {
     request: (ctx) => get("https://api.cloudflare.com/client/v4/zones?per_page=20", bearer(ctx)),
-    read: (json) => {
+    read: (json, ctx) => {
       const zones = asRecord(json);
       if (zones?.success !== true || !Array.isArray(zones.result)) throw new CatalogLiveError("provider", 200, "Invalid Cloudflare zone list");
       return mapList(zones.result, "cloudflare", (row) => item({
         externalId: `cloudflare-${text(row.id)}`,
-        title: text(row.name) || "Cloudflare Zone",
+        title: text(row.name) || catalogFallback("catalog.fallback.cloudflare-zone", undefined, ctx.locale),
         summary: text(row.status),
       }));
     },

@@ -53,7 +53,7 @@ const spark = (id: string, title: string, body = ""): Spark => ({ id, project_id
 
 async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Spark; /** Runs after the Host has answered a read: someone else writes to the spark before the page's next call. */ afterGet?: (store: Map<string, Spark>) => void;
   history?: readonly { role: string; body: string }[];
-  discard?: () => Response | null; /** What the Host answers to a save; null saves it. */ update?: () => Response | null; /** What the Host answers when a file or a link is read. */ reading?: { text: string; title?: string } } = {}) {
+  discard?: () => Response | null; /** What the Host answers to a save; null saves it. */ update?: () => Response | null; /** What the Host answers when a file or a link is read. */ reading?: { text: string; title?: string }; describe?: () => Response | null } = {}) {
   const store = new Map<string, Spark>(initial.map(item => [item.id, item]));
   const calls: Array<{ method: string; path: string; body: Record<string, unknown>; keepalive?: boolean; stored_updated_at?: Record<string, string> }> = [];
   let created = 0, clock = 0;
@@ -88,7 +88,7 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
     const parsed = new URL(url, "http://lingguang.test"), method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
     calls.push({ method, path: parsed.pathname, body, keepalive: init?.keepalive });
-    if (parsed.pathname === "/api/placement/describe") return json({ associations: [] });
+    if (parsed.pathname === "/api/placement/describe") return options.describe?.() ?? json({ associations: [] });
     if (parsed.pathname === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks") {
       if (method === "GET") return json({ items: [...store.values()].filter(item => item.status === "inbox"), next_cursor: null });
       created += 1;
@@ -202,7 +202,7 @@ test("The page hands off the selected spark and recent discussion as sourced mat
   const recent = Array.from({ length: 6 }, (_, index) => ({
     role: index % 2 ? "assistant" : "user", body: "Turn #" + index + "\n  記録を残す。",
   }));
-  const page = await mounted([selected], { history: [{ role: "user", body: "Earlier turn" }, ...recent, { role: "stub", body: "Local record" }] });
+  const page = await mounted([selected], { history: [{ role: "user", body: "Earlier turn" }, ...recent] });
   try {
     await page.workbenchSelects(selected.id);
     await page.fire(click(BRAINSTORM));
@@ -218,7 +218,7 @@ test("The page hands off the selected spark and recent discussion as sourced mat
       const [idea, discussion] = offer.materials!;
       assert.equal(idea!.text, selected.title + "\n" + selected.body);
       for (const turn of recent) assert.ok(discussion!.text.includes(turn.body));
-      assert.ok(!discussion!.text.includes("Earlier turn") && !discussion!.text.includes("Local record"));
+      assert.ok(!discussion!.text.includes("Earlier turn"));
     }
   } finally { page.restore(); }
 });
@@ -709,5 +709,105 @@ test("RAC-1844 a file's reading with no title of its own is kept under the file'
   const page = await mounted([], { reading: { text: "正文" } });
   try {
     assert.equal(await titleKeptFrom(page, "a".repeat(79) + "🟢尾尾尾.md"), "a".repeat(79) + "🟢尾尾尾", "the whole name");
+  } finally { page.restore(); }
+});
+
+test("P1-73 brainstorm labels user messages with handover.me instead of action.capture", async () => {
+  const selected = spark("S1", "Window", "Light");
+  const page = await mounted([selected], { history: [{ role: "user", body: "My thought" }, { role: "assistant", body: "Model reply" }] });
+  try {
+    await page.workbenchSelects(selected.id);
+    await page.fire(click(BRAINSTORM));
+    const messages = page.part("[data-lingguang-messages]").children;
+    assert.equal(messages.length, 2);
+    assert.equal(messages[0]!.children[0]!.textContent, "我");
+    assert.equal(messages[1]!.children[0]!.textContent, "灵光");
+  } finally { page.restore(); }
+});
+
+test("P1-73 ask form catches save rejection without unhandled promise or handover", async () => {
+  const page = await mounted([spark("S1", "Title", "Body")]);
+  const savedFetch = globalThis.fetch;
+  const savedRequest = (globalThis as { molisWorkRequest?: unknown }).molisWorkRequest;
+  try {
+    await page.workbenchSelects("S1");
+    await page.write({ body: "Unsaved edit" });
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      const parsed = new URL(url, "http://lingguang.test");
+      if (init?.method === "POST" && parsed.pathname.endsWith("/sparks/S1")) return json({ error: "Save failed" }, 500);
+      return savedFetch(url, init);
+    }) as typeof fetch;
+    (globalThis as { molisWorkRequest?: unknown }).molisWorkRequest = {
+      show(target: { textContent: string }, _error: unknown, fallback: string) { target.textContent = fallback; },
+    };
+    page.part("[data-lingguang-ask-input]").value = "Summarize this";
+    await page.part("[data-lingguang-ask]").listeners.submit!({ preventDefault() {} });
+    assert.equal(page.offers.length, 0);
+    assert.equal(page.part("[data-lingguang-note]").hidden, false);
+    assert.equal(page.part("[data-lingguang-note]").textContent, "保存失败");
+  } finally {
+    (globalThis as { molisWorkRequest?: unknown }).molisWorkRequest = savedRequest;
+    page.restore();
+  }
+});
+
+test("P1-73 pressing Escape on the ask form hides it and resets aria-expanded to false", async () => {
+  const page = await mounted([spark("S1", "Title", "Body")]);
+  try {
+    const toggle = page.part("[data-lingguang-ask-toggle]");
+    const aria = new Map<string, string>();
+    toggle.setAttribute = (name?: string, value?: string) => { if (name !== undefined && value !== undefined) aria.set(name, value); };
+    page.part("[data-lingguang-ask]").hidden = true;
+    await page.fire(click("[data-lingguang-ask-toggle]"));
+    assert.equal(page.part("[data-lingguang-ask]").hidden, false);
+    assert.equal(aria.get("aria-expanded"), "true");
+    await page.part("[data-lingguang-ask]").listeners.keydown!({ key: "Escape" });
+    assert.equal(page.part("[data-lingguang-ask]").hidden, true);
+    assert.equal(aria.get("aria-expanded"), "false");
+  } finally { page.restore(); }
+});
+
+test("P1-73 saving an empty title keeps the untitled fallback in editor header and list row", async () => {
+  const page = await mounted([spark("S1", "原标题", "正文")]);
+  try {
+    const rowsEl = page.part("[data-lingguang-rows]");
+    rowsEl.querySelector = (selector?: string) => {
+      if (selector !== '[data-lingguang-id="S1"]') return null;
+      const row = rowsEl.children[0]?.children[0];
+      if (!row) return null;
+      row.querySelector = (inner?: string) => inner === "[data-lingguang-preview]" ? row.children[0]?.children[0] ?? null : null;
+      return row;
+    };
+    await page.workbenchSelects("S1");
+    await page.write({ title: "", body: "" });
+    await page.saveNow();
+    assert.equal(page.store.get("S1")?.title, "");
+    assert.equal(page.part("[data-lingguang-editor-title]").textContent, "未命名灵光");
+    const preview = rowsEl.children[0]?.children[0]?.children[0]?.children[0];
+    assert.equal(preview?.textContent, "未命名灵光");
+    assert.equal(preview?.title, "未命名灵光");
+  } finally { page.restore(); }
+});
+
+test("P1-73 annotateFates retries after a transient describe failure instead of caching empty", async () => {
+  let describeCalls = 0;
+  const page = await mounted([spark("S1", "Idea", "Body")], {
+    describe: () => {
+      describeCalls += 1;
+      return describeCalls === 1
+        ? json({ error: "transient" }, 500)
+        : json({ associations: [{ type: "derived_into", target: { kind: "object", plugin: { title: "Pages" } } }] });
+    },
+  });
+  try {
+    assert.equal(describeCalls, 1);
+    const rowsEl = page.part("[data-lingguang-rows]");
+    rowsEl.querySelectorAll = (selector?: string) => selector === "[data-lingguang-fate]" ? rowsEl.children.map(item => item.children[0]!.children[2]!) : [];
+    await page.refresh();
+    await page.elapse();
+    assert.equal(describeCalls, 2);
+    const fate = rowsEl.children[0]!.children[0]!.children[2]!;
+    assert.equal(fate.textContent, "已转到 Pages");
+    assert.equal(fate.hidden, false);
   } finally { page.restore(); }
 });

@@ -66,6 +66,7 @@ interface Dialog {
   assignments: Map<string, Draft>;
   /** Feedback belongs only to this page's requested target; historic receipts reconcile silently. */
   removal?: string;
+  removalOperations: Map<string, string>;
 }
 
 const draftKey = (state: Dialog) => "molis-coding-writer-draft:" + state.owner + ":" + state.parent;
@@ -132,13 +133,18 @@ function directoryRow(state: Dialog, directory: WriterDirectory) {
   lifetime.listen(remove, "click", async () => {
     if (state.busy) return;
     state.busy = true; remove.disabled = true;
+    let operationId = state.removalOperations.get(id);
+    if (!operationId) {
+      operationId = crypto.randomUUID();
+      state.removalOperations.set(id, operationId);
+    }
     try {
-      await state.ports.api(path(state) + "/" + encodeURIComponent(id) + "/remove", "POST", { operation_id: crypto.randomUUID() });
+      await state.ports.api(path(state) + "/" + encodeURIComponent(id) + "/remove", "POST", { operation_id: operationId });
+      state.removalOperations.delete(id);
       state.removal = id;
       state.dialog.close();
+      state.ports.status(uiText.text("coding.worktrees.review-removal"));
       await state.ports.reviews(state.ports.q("[data-coding-writer-directory-reviews]"), state.parent);
-      state.message.textContent = uiText.text("coding.worktrees.review-removal");
-      await refresh(state);
     } catch (error) { if (lifetime.alive) showFailure(state.message, error); }
     finally { state.busy = false; remove.disabled = false; }
   });
@@ -332,7 +338,7 @@ export function writerDirectories(ports: WriterPorts): WriterDirectories {
   const create = q<HTMLButtonElement>("[data-coding-writer-directories-create]");
   const state: Dialog = {
     ports, dialog: q<HTMLDialogElement>("[data-coding-writer-directories-dialog]"), list: q("[data-coding-writer-directories-list]"), message: q("[data-coding-writer-directories-status]"),
-    parent: "", owner: "", operation: "", busy: false, reading: false, ticket: 0, renderKey: "", assignments: new Map(),
+    parent: "", owner: "", operation: "", busy: false, reading: false, ticket: 0, renderKey: "", assignments: new Map(), removalOperations: new Map(),
   };
   lifetime.listen(q("[data-coding-writer-directories-open]"), "click", () => open(state));
   const save = q<HTMLButtonElement>("[data-coding-writer-assignments-save]");

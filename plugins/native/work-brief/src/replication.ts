@@ -5,7 +5,7 @@ import type { PluginSyncCollectionDefinition, SyncPortableRow, SyncTrackedTable 
 import { workBriefErrors } from "./error.js";
 import { WORK_BRIEF_PLUGIN_ID } from "./identity.js";
 import { briefSyncId, writeBriefOverview } from "./store.js";
-import { checkProducer, id, list, object, parse, portableBody, requireBriefSync, stamp, text, version } from "./replication-content.js";
+import { checkProducer, id, list, object, parse, portableBody, requireBriefSync, splitObject, stamp, text, version } from "./replication-content.js";
 
 const collection = "briefs";
 const root = ["id", "scope", "title", "current_version", "created_at", "updated_at"];
@@ -41,56 +41,121 @@ const briefClaims = (raw: unknown): { text: string }[] => (object(parse(raw)).cl
 
 const inScope = (row: Record<string, unknown>): boolean => row.scope === "topic" || row.scope === "home";
 
+const childIdentity = {
+  brief_versions: "edition_id",
+  brief_edits: "id",
+  brief_proposals: "id",
+  brief_next_marks: "option_id",
+} as const satisfies Record<keyof typeof children, string>;
+type BriefExtras = {
+  envelope?: Record<string, unknown>;
+  brief?: Record<string, unknown>;
+  children?: Record<string, unknown>;
+  rows?: Partial<Record<keyof typeof children, Record<string, Record<string, unknown>>>>;
+};
+function put(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+}
+function mergeOwn(extras: Record<string, unknown> | undefined, known: Record<string, unknown>): Record<string, unknown> {
+  if (!extras) return known;
+  const out: Record<string, unknown> = {};
+  for (const [entryKey, value] of Object.entries(extras)) put(out, entryKey, value);
+  for (const [entryKey, value] of Object.entries(known)) put(out, entryKey, value);
+  return out;
+}
+function withExtras(
+  value: { spaceId: string; brief: Record<string, unknown>; children: Record<keyof typeof children, Record<string, unknown>[]> },
+  extras: BriefExtras | undefined,
+) {
+  if (!extras) return value;
+  const mergedChildren: Record<string, unknown> = {};
+  if (extras.children) for (const [name, extraTable] of Object.entries(extras.children)) put(mergedChildren, name, extraTable);
+  for (const table of childTables) {
+    const kept = extras.rows && Object.hasOwn(extras.rows, table) ? extras.rows[table] : undefined;
+    const identityColumn = childIdentity[table];
+    put(mergedChildren, table, value.children[table].map(row => {
+      const rowId = String(row[identityColumn]);
+      return mergeOwn(kept && Object.hasOwn(kept, rowId) ? kept[rowId] : undefined, row);
+    }));
+  }
+  return mergeOwn(extras.envelope, {
+    spaceId: value.spaceId,
+    brief: mergeOwn(extras.brief, value.brief),
+    children: mergedChildren,
+  });
+}
+
 function portableRoot(value: unknown, key: BriefKey) {
-  const row = object(value, root, []);
+  const { fields: row, rest } = splitObject(value, root);
   requireBriefSync(id(row.id) && row.id !== "home" && inScope(row) && text(row.title)
     && briefSyncId(String(row.scope), row.id) === key.briefId
     && version(row.current_version, 0) && stamp(row.created_at) && stamp(row.updated_at));
-  return row as SyncPortableRow;
+  return { row: row as SyncPortableRow, rest };
 }
 
 function portableChildren(value: unknown, fromLocal: boolean) {
-  const data = object(value, childTables, []);
-  const versions = list(data.brief_versions).map(value => {
-    const row = object(value, children.brief_versions, []);
+  const dataSplit = splitObject(value, childTables);
+  const data = dataSplit.fields;
+  const rowExtras: NonNullable<BriefExtras["rows"]> = {};
+  const recordExtra = (table: keyof typeof children, rowId: string, rest: Record<string, unknown>) => {
+    if (!Object.keys(rest).length) return;
+    const bucket = rowExtras[table] ?? (rowExtras[table] = {});
+    put(bucket, rowId, rest);
+  };
+  const versions = list(data.brief_versions).map(entry => {
+    const { fields: row, rest } = splitObject(entry, children.brief_versions);
     requireBriefSync(version(row.version) && isUuid(row.edition_id) && (row.base_version === null || (version(row.base_version) && Number(row.base_version) < Number(row.version)))
       && stamp(row.created_at) && stamp(row.as_of));
     checkProducer(parse(row.produced_by_json));
+    recordExtra("brief_versions", String(row.edition_id), rest);
     return { ...row, body_json: portableBody(row.body_json, fromLocal) } as SyncPortableRow;
   });
-  const edits = list(data.brief_edits).map(value => {
-    const row = object(value, children.brief_edits, []);
+  const edits = list(data.brief_edits).map(entry => {
+    const { fields: row, rest } = splitObject(entry, children.brief_edits);
     requireBriefSync(id(row.id) && id(row.claim_id) && id(row.actor_id) && stamp(row.at) && version(row.base_version)
       && (row.text === null || text(row.text)));
+    recordExtra("brief_edits", String(row.id), rest);
     return row as SyncPortableRow;
   });
-  const proposals = list(data.brief_proposals, 1).map(value => {
-    const row = object(value, children.brief_proposals, []);
+  const proposals = list(data.brief_proposals, 1).map(entry => {
+    const { fields: row, rest } = splitObject(entry, children.brief_proposals);
     requireBriefSync(id(row.id) && version(row.base_version) && stamp(row.created_at));
     checkProducer(parse(row.produced_by_json));
-    for (const value of list(parse(row.conflicts_json))) {
-      const { claim_id, mine, theirs } = object(value, ["claim_id", "mine", "theirs"], []);
+    for (const conflict of list(parse(row.conflicts_json))) {
+      const { claim_id, mine, theirs } = object(conflict, ["claim_id", "mine", "theirs"]);
       requireBriefSync(id(claim_id) && (mine === null || text(mine)) && (theirs === null || text(theirs)));
     }
+    recordExtra("brief_proposals", String(row.id), rest);
     return { ...row, body_json: portableBody(row.body_json, fromLocal) } as SyncPortableRow;
   });
-  const marks = list(data.brief_next_marks).map(value => {
-    const row = object(value, children.brief_next_marks, []);
+  const marks = list(data.brief_next_marks).map(entry => {
+    const { fields: row, rest } = splitObject(entry, children.brief_next_marks);
     requireBriefSync(id(row.option_id) && id(row.actor_id) && stamp(row.at) && ["later", "handed", "done", "failed", "stale"].includes(String(row.state)));
+    recordExtra("brief_next_marks", String(row.option_id), rest);
     return row as SyncPortableRow;
   });
-  return { brief_versions: versions, brief_edits: edits, brief_proposals: proposals, brief_next_marks: marks };
+  return {
+    rows: { brief_versions: versions, brief_edits: edits, brief_proposals: proposals, brief_next_marks: marks },
+    tableExtras: dataSplit.rest,
+    rowExtras,
+  };
 }
 
 function portable(value: unknown, key: BriefKey, spaceId: string, fromLocal = false) {
-  const wire = object(value, ["spaceId", "brief", "children"], []);
+  const wireSplit = splitObject(value, ["spaceId", "brief", "children"]);
+  const wire = wireSplit.fields;
   requireBriefSync(wire.spaceId === spaceId);
-  const record = portableRoot(wire.brief, key);
-  const rows = portableChildren(wire.children, fromLocal);
+  const { row: record, rest: briefRest } = portableRoot(wire.brief, key);
+  const { rows, tableExtras, rowExtras } = portableChildren(wire.children, fromLocal);
   const kept = new Set(rows.brief_versions.map(row => row.version));
   requireBriefSync(new Set(rows.brief_versions.map(row => row.edition_id)).size === rows.brief_versions.length);
   requireBriefSync(kept.size === rows.brief_versions.length && (record.current_version === 0 ? !kept.size : kept.has(record.current_version!)));
-  return { record, rows };
+  const extras: BriefExtras = {};
+  if (Object.keys(wireSplit.rest).length) extras.envelope = wireSplit.rest;
+  if (Object.keys(briefRest).length) extras.brief = briefRest;
+  if (Object.keys(tableExtras).length) extras.children = tableExtras;
+  if (Object.keys(rowExtras).length) extras.rows = rowExtras;
+  return { record, rows, extras: Object.keys(extras).length ? extras : undefined };
 }
 
 /** The briefs of one partition's library: a key naming another partition is refused before anything is read or written. */
@@ -130,6 +195,17 @@ export const briefCollection = (partition: string): PluginSyncCollectionDefiniti
       }));
       const value = portable({ spaceId: context.spaceId, brief, children: data }, selected, context.spaceId, true);
       return { spaceId: context.spaceId, brief: value.record, children: value.rows };
+    },
+    readReceived(key, value) {
+      const selected = decode(key);
+      const { record, rows, extras } = portable(value, selected, context.spaceId);
+      return withExtras({ spaceId: context.spaceId, brief: record, children: rows }, extras);
+    },
+    extractExtras(key, value) {
+      return portable(value, decode(key), context.spaceId).extras as Record<string, unknown> | undefined;
+    },
+    mergeExtras(_key, value, extras) {
+      return withExtras(value as { spaceId: string; brief: Record<string, unknown>; children: Record<keyof typeof children, Record<string, unknown>[]> }, extras as BriefExtras);
     },
     apply(key, value) {
       const selected = decode(key), { row, high } = owner(selected);

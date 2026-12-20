@@ -106,7 +106,8 @@ export function preparePagesFragmentOffers(input: FragmentOffersInput, kind: str
       : fragment.targets[0]?.text ?? "";
   if (!joined.trim()) return [];
   return PAGES_FRAGMENT_CHOICES.filter(choice => (!choice.granularities || choice.granularities.includes(fragment.granularity))
-    && (!choice.roles || fragment.granularity === "object" || roles.some(role => role && choice.roles!.includes(role))))
+    && (!choice.roles || fragment.granularity === "object" || roles.some(role => role && choice.roles!.includes(role)))
+    && (choice.offer_id !== "synthesize" || fragment.targets.some(target => target.ref)))
     .map(choice => ({
       offer_id: choice.offer_id,
       title: localized(OFFER_TITLE_KEYS[choice.offer_id]!, choice.title),
@@ -127,11 +128,15 @@ function objectsSummary(offerId: string, targets: FragmentOffersInput["fragment"
 
 /** `pages.generate` input for several selected documents: their current text as snapshots, one stable request per selection. */
 function synthesizeInput(input: FragmentOffersInput): PagesGenerate {
-  const inputs = input.fragment.targets.filter(target => target.ref).map(target => ({
-    entry_plugin_uuid: PAGES_PLUGIN_ID, entry_id: target.ref!.id, item_id: target.ref!.id, revision: Number(target.ref!.version) || 0, title: target.ref!.title ?? "",
-    body: target.text, url: null, source_label: "Pages", captured_at: new Date(0).toISOString(),
-    provenance: [{ kind: target.ref!.kind, id: target.ref!.id, version: target.ref!.version ?? null, selected_as: "context-actions", snapshot_scope: "selection" }],
-  }));
+  const inputs = input.fragment.targets.filter(target => target.ref).slice(0, 20).map(target => {
+    const parsedVersion = Number(target.ref!.version);
+    const revision = Number.isInteger(parsedVersion) && parsedVersion >= 1 ? parsedVersion : 1;
+    return {
+      entry_plugin_uuid: PAGES_PLUGIN_ID, entry_id: target.ref!.id, item_id: target.ref!.id, revision, title: target.ref!.title ?? "",
+      body: target.text, url: null, source_label: "Pages", captured_at: new Date(0).toISOString(),
+      provenance: [{ kind: target.ref!.kind, id: target.ref!.id, version: target.ref!.version ?? null, selected_as: "context-actions", snapshot_scope: "selection" }],
+    };
+  });
   const titles = inputs.map(item => item.title).filter(Boolean);
   const title = titles.length
     ? uiText.text("pages.offer.synthesize-title", { titles: listArg(titles.slice(0, 3)) })

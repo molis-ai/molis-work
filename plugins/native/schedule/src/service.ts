@@ -86,7 +86,7 @@ export function createScheduleActionPorts(options: {
       options.db.transaction(() => {
         const task = updateScheduleConversationTask(options.db, taskId, input, now);
         if (task.enabled) {
-          const job = registerConversationJob(options.schedule, task, now());
+          const job = registerConversationJob(options.schedule, task, now(), { preserveRunning: true });
           bindScheduleConversationJob(options.db, task.task_id, job.job_id, now);
         }
       }).immediate();

@@ -193,6 +193,15 @@ export interface PluginSyncCollectionOwner {
   authorizeKey(key:string,value?:unknown):void;
   read(key: string): unknown | null;
   apply(key: string, value: unknown | null): void;
+  /**
+   * Another device's copy as this version reads it, checked: a fresh value with the fields this version names and, kept as they came,
+   * the ones it does not (decision 105), so a held conflict keeps them and choosing it applies them again.
+   */
+  readReceived?(key: string, value: unknown): unknown;
+  /** Extract unknown portable fields from an accepted incoming copy so the Host persists them in `replica_extras`. */
+  extractExtras?(key: string, value: unknown): Record<string, unknown> | undefined;
+  /** Reattach previously kept unknown fields onto this device's `read(key)` value; declared fields win. */
+  mergeExtras?(key: string, value: unknown, extras: Record<string, unknown>): unknown;
   canUpload?(key: string): boolean;
   belongsToProject?(key: string, projectId: string, retained: () => readonly import('./sync-transport.js').SyncMutation[]): boolean;
   locate?(key: string): string | null;

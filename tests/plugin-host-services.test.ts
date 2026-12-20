@@ -442,7 +442,7 @@ test("a 成果 port carries a pinned version by selection: exact identity, no co
   } finally { rig.close(); }
 });
 
-test("W5-01-D1-06: a process item port keeps its own version sequence: selecting an older version guards stale choices and never rewinds generation", async () => {
+test("W5-01-D1-06: a process item port keeps its own version sequence: selecting an older version uses LWW and never rewinds generation", async () => {
   const rig = harness(() => []);
   try {
     const producer = manifestFor({ id: PRODUCER, outputs: ["payload"] });
@@ -459,8 +459,8 @@ test("W5-01-D1-06: a process item port keeps its own version sequence: selecting
     assert.equal(rig.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, first), null, "port values never land in the 成果库");
     const second = outputs.publish({ port: "payload", content: { kind: "inline", payload: { note: "下一版" } } }).artifact;
     assert.equal(second.version, 2);
-    assert.throws(() => outputs.select({ port: "payload", reference: first, expected_reference: first }), { code: "plugin.port_binding_invalid", text_key: "workbench.plugin-runtime.error.output-changed" });
-    outputs.select({ port: "payload", reference: first, expected_reference: second });
+    assert.deepEqual(outputs.select({ port: "payload", reference: first, expected_reference: first }), { version_uuid: first.version_uuid });
+    outputs.select({ port: "payload", reference: first });
     await rig.wiring.drain();
     assert.deepEqual(rig.services[CONSUMER]!.inputs!.reference("payload"), { version_uuid: first.version_uuid });
     const third = outputs.publish({ port: "payload", content: { kind: "inline", payload: { note: "第三版" } } }).artifact;

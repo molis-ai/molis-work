@@ -48,7 +48,7 @@ function candidates(home: string, caller: ActionCallContext, use: ActionAccount,
       const granted = protocol?.protocol === method && protocol.serviceId === use.service_id ? protocol.grantedScopes : undefined;
       const upgraded = granted?.some(scope => service.declaration.additional_scopes?.includes(scope)) ?? false;
       const unknownScopes = method === "token" && granted === undefined;
-      const missing = unknownScopes && use.send ? [] : use.scopes?.filter(scope => !granted?.includes(scope)) ?? [];
+      const missing = unknownScopes ? [] : use.scopes?.filter(scope => !granted?.includes(scope)) ?? [];
       const label = row.account_label && row.account_label !== row.display_name ? `${row.display_name} · ${row.account_label}` : row.display_name;
       return [{ row, uses, problem, missing, unknownScopes, upgraded, origin: use.send?.origin ?? use.post?.origin ?? store.targetOrigin(row.connection_id) ?? profile.origins[0],
         choice: { account: row.connection_id, label, method } }];

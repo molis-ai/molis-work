@@ -3,12 +3,12 @@ import { externalDocumentErrors, record, string, type DocumentRequests, type Doc
 
 async function googleDocument(id: string, reader: DocumentRequests) {
   const page = await reader.json(`https://www.googleapis.com/drive/v3/files/${id}?fields=id,name,mimeType,capabilities(canDownload)&supportsAllDrives=true`);
-  if (page.id !== id || page.mimeType !== "application/vnd.google-apps.document") throw externalDocumentErrors.unsupported_document("Drive file does not match a Google document", { key: "workbench.import.error.unsupported" });
-  if (record(page.capabilities).canDownload === false) throw externalDocumentErrors.permission_denied("Document owner disabled downloads", { key: "workbench.import.error.download-disabled" });
+  if (page.id !== id || page.mimeType !== "application/vnd.google-apps.document") throw externalDocumentErrors.unsupported_document("Drive file does not match a Google document", { key: "google-drive.import.error.unsupported" });
+  if (record(page.capabilities).canDownload === false) throw externalDocumentErrors.permission_denied("Document owner disabled downloads", { key: "google-drive.import.error.download-disabled" });
   const content = await reader.text(`https://www.googleapis.com/drive/v3/files/${id}/export?mimeType=text%2Fplain`);
   return {
     title: string(page.name).trim() || catalogFallback("catalog.fallback.google-document"), content, format: "text" as const,
-    warnings: [{ key: "workbench.import.warning-google-docs-snapshot" }],
+    warnings: [{ key: "common.import.warning-google-docs-snapshot" }],
   };
 }
 

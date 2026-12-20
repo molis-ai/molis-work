@@ -11,5 +11,5 @@ export const workBriefErrors = defineErrorCodes("work_brief", {
   /** The object of a next step moved on, or its action is no longer offered: the old card does not run. */
   option_stale: "conflict",
   /** The service this needs (the Home library, the artifact store, the action directory) is not given here. */
-  unavailable: "conflict",
+  unavailable: "unavailable",
 });

@@ -1,0 +1,13 @@
+{
+  "format_version": 1,
+  "owner": "8d799bc6-28ff-4709-879d-e8b8f6207a51",
+  "locale": "zh",
+  "messages": {
+    "syncnotes.name": "个人同步笔记样例",
+    "syncnotes.permission.storage-private": "保存笔记和原子同步日志",
+    "syncnotes.action.read.title": "读取个人笔记",
+    "syncnotes.action.read.description": "读取当前用户个人空间中的完整笔记与附件。",
+    "syncnotes.action.change.title": "保存个人笔记",
+    "syncnotes.action.change.description": "保存或删除个人笔记，并与同步日志原子提交。"
+  }
+}

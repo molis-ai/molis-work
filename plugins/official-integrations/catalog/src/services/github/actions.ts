@@ -93,7 +93,7 @@ const postComment = serviceAction("github.issue.comment", {
 }, deliver);
 
 const close = { method: "PATCH", path: "/repos/{owner}/{repository}/issues/{number}",
-  definite_failures: { ...authAndRateFailures, "404": "not_found", "422": "invalid" } } as const;
+  definite_failures: { ...authAndRateFailures, 404: "not_found", 422: "invalid" } } as const;
 const closeIssue = serviceAction("github.issue.close", {
   title: "GitHub · Close issue", description: "Close a GitHub issue by repository and issue number.",
   title_text: { key: "github.issue.close" }, description_text: { key: "github.issue.close.help" },

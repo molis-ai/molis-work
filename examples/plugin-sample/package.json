@@ -12,6 +12,9 @@
     "prompts",
     "README.md"
   ],
+  "scripts": {
+    "build": "node build.mjs"
+  },
   "dependencies": {
     "@molis-ai/molis-work-plugin-sdk": "0.0.0"
   }

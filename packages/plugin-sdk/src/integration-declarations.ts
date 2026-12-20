@@ -264,7 +264,7 @@ function serviceProblems(value: unknown, seen: Map<string, ReadonlySet<string>>,
     const kinds = new Set<string>();
     if (!Array.isArray(value.guides) || value.guides.some(guide => {
       if (!isRecord(guide) || typeof guide.kind !== "string" || !METHOD_KINDS.has(guide.kind) || kinds.has(guide.kind)
-        || !["external", "in_app", "paste"].includes(String(guide.support)) || !word(guide.note)
+        || !["external", "in_app", "paste"].includes(String(guide.support)) || (guide.note !== undefined && !word(guide.note))
         || (guide.connected_note !== undefined && !word(guide.connected_note)) || linkProblems(id, guide.links, word).length) return true;
       kinds.add(guide.kind);
       return false;

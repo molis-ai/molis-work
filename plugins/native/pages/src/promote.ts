@@ -17,8 +17,8 @@ export interface PagesPinResult {
 
 /**
  * Fixes a document as it reads now (batch 111): Pages reads it, `services.fixedVersions` keeps the version (bytes first, its record second)
- * and tells the 成果库. The document's own row is never written for the pin. Handing it to a Goal (`goalId`) is the document's own change and
- * is saved first, as an ordinary edit.
+ * and tells the 成果库. The document's own row is never written for the pin. Handing it to a Goal (`goalId`) is excluded from the fixed
+ * content and is saved only after `fixed.fix` commits, so a failed, cancelled or revoked fix never leaves `goal_id` dirty.
  */
 /** The document's fixed content without room-local collab checkpoint metadata. */
 export function fixedPagesContent(record: Pick<PagesRecord, "title" | "body">): PagesFixedContent {
@@ -29,14 +29,19 @@ export function fixedPagesContent(record: Pick<PagesRecord, "title" | "body">): 
 export async function promotePagesDocument(stores: PagesStores, fixed: PluginFixedVersionsClient, id: string, caller: ActionExecutionContext,
   goalId?: string): Promise<PagesPinResult> {
   const goal = goalId === undefined ? undefined : normalizeGoalId(goalId);
-  const current = goal !== undefined && stores.read(store => store.get(id)).goal_id !== goal
-    ? await stores.write(caller, store => store.update(id, { goal_id: goal }))
-    : stores.read(store => store.get(id));
+  const current = stores.read(store => store.get(id));
   // Where this device stands in a shared room is not what the document says: kept, the same text would pin again each time someone typed.
   const content = fixedPagesContent(current);
   const pinned = await fixed.fix({ object_kind: PAGES_SUBJECT_KIND, object_id: id, artifact_type_id: PAGES_ARTIFACT_TYPE_ID,
     schema_version: PAGES_ARTIFACT_SCHEMA_VERSION, title: current.title, content: { json: content }, source_revision: String(current.version) });
-  return { document: { ...current, fixed_ordinal: pinned.version.ordinal }, artifact: { version_uuid: pinned.version.version_uuid },
+  // Attach goal_id only after the fixed version commits so a failed/cancelled/revoked fix leaves the document untouched.
+  const saved = goal !== undefined && current.goal_id !== goal
+    ? await stores.write(caller, store => {
+      const latest = store.get(id);
+      return latest.goal_id === goal ? latest : store.update(id, { goal_id: goal });
+    })
+    : current;
+  return { document: { ...saved, fixed_ordinal: pinned.version.ordinal }, artifact: { version_uuid: pinned.version.version_uuid },
     ordinal: pinned.version.ordinal, recovered: !pinned.created };
 }
 

@@ -6,7 +6,7 @@ const connectionLinks = [
 
 export { connectionLinks };
 export const connectionGuide = [
-  { kind: "oauth", support: "in_app", note: { key: "gmail.guide.oauth-note" }, links: [{ label: { key: "gmail.guide.oauth-link" }, url: "https://console.cloud.google.com/apis/credentials" }] },
+  { kind: "oauth", support: "in_app", links: [{ label: { key: "gmail.guide.oauth-link" }, url: "https://console.cloud.google.com/apis/credentials" }] },
   { kind: "token", support: "paste", note: { key: "gmail.guide.token-note" }, links: [connectionLinks[2]] },
-  { kind: "mcp", support: "external", note: { key: "gmail.guide.mcp-note" }, connected_note: { key: "gmail.guide.mcp-connected-note" }, links: [{ label: { key: "gmail.guide.mcp-link" }, url: "https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server" }] },
+  { kind: "mcp", support: "external", connected_note: { key: "gmail.guide.mcp-connected-note" }, links: [{ label: { key: "gmail.guide.mcp-link" }, url: "https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server" }] },
 ] as const;

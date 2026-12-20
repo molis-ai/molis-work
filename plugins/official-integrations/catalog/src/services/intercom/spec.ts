@@ -16,7 +16,7 @@ export default spec("intercom", "Intercom", "crm", { key: "intercom.connection.s
     read: (json, ctx) => mapList(asRecord(json)?.conversations, "intercom", (row) => item({
       externalId: `intercom-${text(row.id)}`,
       title: text(nestedText(asRecord(row.source), ["subject"]), nestedText(asRecord(row.source), ["body"])) || catalogFallback("catalog.fallback.intercom-conversation", undefined, ctx.locale),
-      occurredAt: typeof row.updated_at === "number" ? new Date(row.updated_at * 1000).toISOString() : text(row.updated_at),
+      occurredAt: typeof row.updated_at === "number" && Number.isFinite(row.updated_at * 1000) ? new Date(row.updated_at * 1000).toISOString() : text(row.updated_at),
       kind: "message",
     })),
   },

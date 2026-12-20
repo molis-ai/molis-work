@@ -1,0 +1,13 @@
+{
+  "format_version": 1,
+  "owner": "8d799bc6-28ff-4709-879d-e8b8f6207a51",
+  "locale": "en",
+  "messages": {
+    "syncnotes.name": "Personal sync notes sample",
+    "syncnotes.permission.storage-private": "Save notes and atomic sync logs",
+    "syncnotes.action.read.title": "Read personal note",
+    "syncnotes.action.read.description": "Read a complete note and attachment from your personal space.",
+    "syncnotes.action.change.title": "Save personal note",
+    "syncnotes.action.change.description": "Save or delete a personal note and commit the change to the sync log."
+  }
+}

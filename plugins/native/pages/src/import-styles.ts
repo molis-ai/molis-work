@@ -17,7 +17,7 @@ export const PAGES_IMPORT_STYLES = `
   .pages-import-drop:has(input:disabled) { opacity: .6; cursor: default; }
   .pages-import-status { font-size: 13px; color: var(--muted); }
   .pages-import-status:empty { display: none; }
-  .pages-import-status.is-error { color: var(--danger, #b23c31); }
+  .pages-import-status.is-error { color: var(--red); }
   .pages-import-options { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; font-size: 13px; }
   .pages-import-options .pages-import-field { max-width: 70%; }
   .pages-import-documents { border-top: 1px solid var(--line); }

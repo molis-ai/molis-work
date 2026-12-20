@@ -22,9 +22,12 @@ export default spec("clickup", "ClickUp", "work", { key: "clickup.connection.sum
         externalId: `clickup-${text(row.id)}`,
         title: text(row.name) || catalogFallback("catalog.fallback.clickup-task", undefined, ctx.locale),
         url: text(row.url) || undefined,
-        occurredAt: typeof row.date_updated === "string" || typeof row.date_updated === "number"
-          ? new Date(Number(row.date_updated)).toISOString()
-          : undefined,
+        occurredAt: (() => {
+          const raw = row.date_updated;
+          if (typeof raw !== "number" && (typeof raw !== "string" || !raw.trim())) return undefined;
+          const ms = Number(raw);
+          return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
+        })(),
       }));
     },
   },

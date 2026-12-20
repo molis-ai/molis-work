@@ -8,7 +8,6 @@
     "rss.error.address-invalid": "请输入公开的 HTTPS 订阅地址，不要在链接中包含账号、密码或自定义端口。",
     "rss.error.address-too-long": "订阅地址超过了 {limit} 个字符，请换用短一些的地址。",
     "rss.error.use-channel": "请在「YouTube 公开频道」里添加这个频道。",
-    "rss.error.reddit-unsupported": "自定义订阅暂不支持 Reddit 链接。",
     "rss.error.channel-invalid": "请输入 YouTube 公开频道的完整链接，或以 UC 开头的频道编号。",
     "rss.permission.pages.reason": "读取公开视频字幕和笔记中的图片",
     "rss.permission.images.reason": "从公开笔记中的图片提取文字",
@@ -79,6 +78,16 @@
     "rss.source.title": "RSS / Atom",
     "rss.source.address": "HTTPS 订阅地址",
     "rss.channel.title": "YouTube 公开频道",
-    "rss.channel.address": "频道 ID 或公开频道地址"
+    "rss.channel.address": "频道 ID 或公开频道地址",
+    "rss.material.error.page-unreadable": "读不到公开网页的内容，原链接已保留。可以粘贴原文或上传文件。",
+    "rss.material.error.note-mismatch": "页面和链接指向的笔记不一致，未读取其他笔记。请核对链接。",
+    "rss.material.extract-failed": "提取失败",
+    "rss.material.error.note-empty": "笔记里没读到正文，原链接已保留。可以粘贴正文继续。",
+    "rss.material.error.video-unreadable": "读不到这个视频的公开内容，原链接已保留。可以粘贴字幕继续。",
+    "rss.material.error.video-redirect": "这个短链接没有打开视频页。请直接粘贴视频页的链接。",
+    "rss.material.image-file": "来源素材.{ext}",
+    "rss.material.topics": "话题：{tags}",
+    "rss.material.image-heading": "[图片 {index}]",
+    "rss.material.subtitle-line": "[{start}–{end} 秒] {text}"
   }
 }

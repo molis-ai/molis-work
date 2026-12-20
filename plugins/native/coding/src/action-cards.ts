@@ -3,6 +3,7 @@ import { defineErrorCodes, type ActionView } from "@molis-ai/molis-work-contract
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, agentOfferActions, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { draftActionCard, type ActionCard, type ActionCardPorts, type ActionCardRefusal, type CardStore } from "@molis-ai/molis-work-plugin-sdk";
+import { rethrowIfCancelledOrDenied } from "./errors.js";
 import { codingActions, codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
 import type { CodingSessionRecord } from "./store.js";
 
@@ -98,14 +99,18 @@ export async function landRoundOffers(context: PluginStartContext, record: Codin
   const offers = runs.flatMap(run => (run.offers ?? []).filter(offer => !known.has(offer.offer_id)).map(offer => ({ offer, run_id: run.ref.run_id })));
   if (!offers.length) return held;
   let views: readonly ActionView[];
-  try { views = await codingActions(context, beforeWrite).invoke(agent.listActions, [record.runtime_id]); } catch { return held; /* Nothing offered to this round now: nothing lands. */ }
+  try { views = await codingActions(context, beforeWrite).invoke(agent.listActions, [record.runtime_id]); }
+  catch (error) { rethrowIfCancelledOrDenied(error); return held; /* Nothing offered to this round now: nothing lands. */ }
   const drafted: CodingActionCard[] = [];
   for (const { offer, run_id } of offers) {
     try {
       const card = await draftActionCard(`card-${offer.offer_id}`, offer, views, { readSubject: async () => null, now: () => new Date(offer.offered_at), check: () => {},
         refuse: refuseCard });
       drafted.push({ ...card, offer_id: offer.offer_id, run_id });
-    } catch { /* Not offered now (revoked or switched off): this suggestion lands no card. */ }
+    } catch (error) {
+      // `coding.card_revoked` means this individual suggestion is no longer offered; still rethrow caller cancel/denial.
+      if ((error as { code?: unknown } | undefined)?.code !== "coding.card_revoked") rethrowIfCancelledOrDenied(error);
+    }
   }
   if (!drafted.length) return held;
   await beforeWrite();

@@ -14,6 +14,7 @@ const channel = objectSchema({ id: str, name: str });
 const post = objectSchema({ ts: str, text: { type: "string" }, user: str }, ["ts", "text"]);
 const match = objectSchema({ ...post.properties, channel: objectSchema({ id: str }), permalink: str }, ["ts", "text", "channel", "permalink"]);
 const metadata = objectSchema({ next_cursor: { type: "string" } }, []);
+const channelReadScopes = ["channels:read", "groups:read"];
 const historyScopes = ["channels:history", "groups:history"];
 const searchScopes = ["search:read"];
 
@@ -39,7 +40,7 @@ const search = serviceAction("slack.message.search", {
 const channels = serviceAction("slack.channel.list", {
   title: "List Slack channels", description: "List visible public and private Slack channels.",
   title_text: { key: "slack.channel.list" }, description_text: { key: "slack.channel.list.description" },
-  account: { ...account, scopes: ["channels:read", "groups:read"] }, effect: "read",
+  account: { ...account, scopes: channelReadScopes }, effect: "read",
   input: objectSchema({ cursor }, []), output: objectSchema({ items: arraySchema(channel), next_cursor: cursor }),
 }, async (_, { request, cursor, refuse }) => {
   const params = new URLSearchParams({ types: "public_channel,private_channel" });
@@ -88,4 +89,4 @@ const message = serviceAction("slack.message.send", {
 });
 
 export default { actions: [search, channels, history, message],
-  additional_scopes: [...scopes, ...historyScopes, ...searchScopes], scope_upgrade: "incremental" } satisfies ServiceActions;
+  additional_scopes: [...scopes, ...channelReadScopes, ...historyScopes, ...searchScopes], scope_upgrade: "incremental" } satisfies ServiceActions;

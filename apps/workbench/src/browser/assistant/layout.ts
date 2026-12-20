@@ -21,42 +21,52 @@ const GAP = 10, SIDE_MAX = 304, SIDE_MIN = 240;
  * conversation when asked for.
  */
 export function createLayout({ signal, changed, paintStrip, syncComposer, side, sideToggle, display, island, panel }: Options) {
-  let beside = false, fullWidth = false;
+  const expandMenu = island.querySelector<HTMLElement>("[data-assistant-expand-menu]");
+  let beside = false, fullWidth = false, folded = false, maximized = false, previousDrawer = false;
   const spacious = () => beside;
-  const sideOpen = () => beside || display.drawerOpen;
+  const sideOpen = () => beside ? !maximized || !folded : display.drawerOpen;
   const paintLayout = () => {
     if (!panel) return;
     const box = island.getBoundingClientRect(), phone = window.innerWidth <= 760;
     const blocks = document.body.dataset.sideOpen === "true" && !phone ? document.getElementById("side-panel") : null;
     const end = (blocks?.getBoundingClientRect().left ?? window.innerWidth) - GAP;
-    const room = blocks || phone ? 0 : Math.min(SIDE_MAX, Math.floor(end - box.right - GAP));
-    // A narrow board can still fit on a laptop. Only reopen the saved work list when the full column fits.
-    const was = beside, wasFull = fullWidth;
-    fullWidth = room >= SIDE_MAX;
-    beside = room >= SIDE_MIN;
-    if (was !== beside) display.drawerOpen = false;
+    const was = beside, wasFull = fullWidth, wasMax = maximized;
+    maximized = panel.hasAttribute("data-max");
+    const room = maximized ? Math.min(SIDE_MAX, Math.round(window.innerWidth * .23))
+      : blocks || phone ? 0 : Math.min(SIDE_MAX, Math.floor(end - box.right - GAP));
+    // The floating list preference belongs to the floating sheet alone.
+    fullWidth = !maximized && room >= SIDE_MAX;
+    beside = maximized ? window.innerWidth >= 940 : room >= SIDE_MIN;
+    if (!wasMax && maximized) previousDrawer = display.drawerOpen;
+    if (was !== beside || wasMax !== maximized) display.drawerOpen = wasMax && !maximized && !beside && previousDrawer;
+    if (expandMenu) expandMenu.hidden = maximized || beside;
     const width = Math.min(box.width, end - box.left);
     panel.style.setProperty("--assistant-side-w", `${room}px`);
     panel.style.setProperty("--assistant-w", `${Math.round(beside ? width + GAP + room : width)}px`);
     panel.dataset.layout = beside ? "split" : "drawer";
     panel.dataset.side = sideOpen() ? "open" : "closed";
     sideToggle?.setAttribute("aria-expanded", String(sideOpen()));
+    if (maximized) document.querySelector("[data-assistant-info-toggle]")?.setAttribute("aria-expanded", String(sideOpen()));
     island.toggleAttribute("data-side-shown", !panel.hidden && sideOpen());
     lift();
     paintStrip(); syncComposer();
-    if (was !== beside || wasFull !== fullWidth) changed();
+    if (was !== beside || wasFull !== fullWidth || wasMax !== maximized) changed();
   };
   // On a phone the right column is a sheet over the page's foot, where the conversation opens too: while both are, the sheet stands above it.
   const lift = () => {
-    const both = window.innerWidth <= 760 && !panel.hidden && document.body.dataset.sideOpen === "true";
+    const both = !maximized && window.innerWidth <= 760 && !panel.hidden && document.body.dataset.sideOpen === "true";
     document.body.toggleAttribute("data-side-lifted", both);
     if (both) document.body.style.setProperty("--side-lift", `${Math.round(window.innerHeight - island.getBoundingClientRect().top + panel.offsetHeight + GAP * 2)}px`);
   };
   const liftObserver = new ResizeObserver(lift);
   if (panel) liftObserver.observe(panel);
-  sideToggle?.addEventListener("click", () => {
-    display.drawerOpen = !display.drawerOpen;
+  const setSide = (open: boolean) => {
+    if (maximized && beside) folded = !open;
+    else display.drawerOpen = open;
     paintLayout();
+  };
+  sideToggle?.addEventListener("click", () => {
+    setSide(!sideOpen());
     if (sideOpen()) side?.querySelector<HTMLElement>("[role=tab][aria-selected=true], button")?.focus();
   }, { signal });
   // The window, the input and the right column change what there is room for; only an open conversation shows it.
@@ -78,5 +88,5 @@ export function createLayout({ signal, changed, paintStrip, syncComposer, side, 
     display.drawerOpen = false;
     paintLayout();
   }, { capture: true, signal });
-  return { spacious, canRestoreList: () => fullWidth, paintLayout, sideOpen };
+  return { spacious, canRestoreList: () => fullWidth, paintLayout, sideOpen, setSide };
 }

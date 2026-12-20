@@ -660,10 +660,32 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
         retainedAssertCurrent,
       });
       if (thread) return thread;
+      // The search text stays out of URLs. Page exactly the same partition-filtered lists as the directory.
+      if (method === "POST" && pathname === "/api/assistant/works/search") {
+        if (pluginPageRequest(request)) throw assistantErrors.scope("Only the workbench can search conversations", { key: "common.error.forbidden" });
+        if (typeof body.query !== "string" || !body.query.trim() || typeof body.archived !== "boolean"
+          || (body.cursor != null && typeof body.cursor !== "string")) throw assistantErrors.invalid("Invalid search", { key: "common.error.invalid" });
+        markSyncUnchanged(response);
+        policyControl.assertCurrent();
+        const query = body.query.trim().toLocaleLowerCase();
+        const page = store.workPage(WEB_ACTOR, { archived: body.archived, cursor: body.cursor ?? null, page_size: 12 });
+        const allowed = readableWorkPartitions(ports, page.items);
+        const matches = [];
+        for (const work of page.items) {
+          if (!allowed.has(work.scope.project_id)) continue;
+          const match = await withAssistantWork(response, ports, store, work.work_id, work.scope.project_id,
+            policyControl.assertCurrent, service.continuations.signal, "read",
+            control => service.reads.matchesConversation(work, query, service.dispatcher, control.assertCurrent));
+          if (match) matches.push(work);
+        }
+        policyControl.assertCurrent();
+        const visible = readableWorkPartitions(ports, matches);
+        return { status: 200, body: { items: matches.filter(work => visible.has(work.scope.project_id)).map(work => work.work_id), next_cursor: page.next_cursor } };
+      }
       if (method === "GET" && parts.length === 1 && parts[0] === "works") {
         const size = url.searchParams.get("page_size");
         policyControl.assertCurrent();
-        const page = await service.workPage({ cursor: url.searchParams.get("cursor"), ...(size !== null ? { page_size: Number(size) } : {}) },
+        const page = await service.workPage({ archived: url.searchParams.get("archived") === "true", cursor: url.searchParams.get("cursor"), ...(size !== null ? { page_size: Number(size) } : {}) },
           rows => readableWorkPartitions(ports, rows));
         policyControl.assertCurrent();
         return { status: 200, body: page };

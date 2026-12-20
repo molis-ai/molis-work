@@ -1075,6 +1075,7 @@ export function createTabWorkspace(host: TabHost) {
     titlebarStrip.addEventListener("click", (event) => strip.handleStripClick(titlebarStrip.dataset.chromePane!, event));
     titlebarStrip.addEventListener("keydown", (event) => strip.handleStripKey(titlebarStrip.dataset.chromePane!, event));
   }
+  document.addEventListener("molis:assistant-directory", places.syncHistoryButtons);
   document.querySelector<HTMLButtonElement>(".workspace-history")?.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-workspace-history]");
     if (!button || button.disabled) return;
@@ -1086,7 +1087,7 @@ export function createTabWorkspace(host: TabHost) {
   const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
   document.addEventListener("keydown", (event) => {
     const delta = places.historyStep(event);
-    if (!delta || document.querySelector<HTMLElement>("dialog[open]")) return;
+    if (!delta || document.body.hasAttribute("data-assistant-max") || document.querySelector<HTMLElement>("dialog[open]")) return;
     event.preventDefault();
     places.goHistory(delta);
   });
@@ -1099,6 +1100,7 @@ export function createTabWorkspace(host: TabHost) {
     const close = event.key.toLowerCase() === "w",
       n = /^Digit[1-9]$/.test(event.code) ? Number(event.code.slice(5)) : 0;
     if (!close && !n) return;
+    if (close && document.body.hasAttribute("data-assistant-max")) return;
     if (
       state.exclusive ||
       column === "side" ||

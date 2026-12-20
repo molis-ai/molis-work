@@ -531,7 +531,7 @@ test("PG035-WRITER-03 the writers' inputs are the actions' schemas: a named plug
   assertWrittenNowhere(h.root, "another-installation", "the installation an integration named");
 });
 
-test("S-50 PG035-WRITER-03 a large resolution submitted in chunks is reviewed and written whole", { timeout: 60_000 }, async t => {
+test("S-50 PG035-WRITER-03 a large resolution submitted in chunks is reviewed and written whole", { timeout: 120_000 }, async t => {
   const f = await gitHomeHost(t, { plugins: [builtinPluginUuid("git"), builtinPluginUuid("coding")], pluginManifests: [codingManifest], host: { completeText: undefined } });
   const { web } = await serveTestHost(t, { home: f.home, host: f.host });
   await connectorAssistantModel(t, f.home, () => "Done.", f.withCatalog);

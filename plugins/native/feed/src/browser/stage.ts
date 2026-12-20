@@ -217,14 +217,28 @@ export function feedStage(page: FeedPage) {
     if (list && window.molisReflow && !still()) window.molisReflow(list, change); else change();
     if (list) await waitForMotion(list);
   };
+  const unignoring = new Set<string>();
   /** Undo puts the message back where it was (in Feed, saved, made a Goal, waiting in the Inbox), and the keyboard back on it. */
   const unignore = async (itemId: string) => {
+    if (!host.scope.alive || unignoring.has(itemId)) return;
+    const check = page.guard();
+    try { check(); } catch { return; }
+    unignoring.add(itemId);
     try {
       await page.api("/items/" + encodeURIComponent(itemId) + "/undo-ignore", "POST", {});
+      if (!host.scope.alive) return;
+      check();
       await page.refreshSubject("feed_item", itemId);
+      if (!host.scope.alive) return;
+      check();
       const back = rowOf(itemId);
-      if (back && shown(back)) { back.tabIndex = 0; back.focus({ preventScroll: true }); back.scrollIntoView({ block: "nearest" }); if (!still()) window.molisCraft?.land(back); }
-    } catch (error) { page.error(error); }
+      if (back && shown(back) && page.panel === "messages") { back.tabIndex = 0; back.focus({ preventScroll: true }); back.scrollIntoView({ block: "nearest" }); if (!still()) window.molisCraft?.land(back); }
+    } catch (error) {
+      if (!host.scope.alive) return;
+      try { check(); page.error(error); } catch { /* Old selection or unmounted view. */ }
+    } finally {
+      unignoring.delete(itemId);
+    }
   };
   /**
    * 「忽略」 (UXP-09): it takes effect at once and is undone from the workbench's toast, with no confirmation first. Where the list
@@ -232,18 +246,26 @@ export function feedStage(page: FeedPage) {
    * whatever it was: kept in Feed, saved, made a Goal, or waiting in the Inbox.
    */
   const ignore = async (action: HTMLButtonElement) => {
+    if (!host.scope.alive) return;
     const itemId = action.dataset.feedItemId!, detail = action.closest<HTMLElement>("[data-feed-detail]");
     const title = action.dataset.feedItemTitle ?? "";
-    const check = page.guard(); action.disabled = true;
+    const panel = page.panel, selection = page.selection;
+    const check = page.guard();
+    try { check(); } catch { return; }
+    action.disabled = true;
     const release = page.pending(() => { if (action.isConnected) action.disabled = false; });
     try { await page.api("/items/" + encodeURIComponent(itemId) + "/archive", "POST", {}); check(); }
     catch (error) { try { check(); release(); page.error(error, q("[data-feed-action-status]", detail || host.root)); } catch { /* Old selection. */ } return; }
+    if (!host.scope.alive || page.panel !== panel || page.selection !== selection) { if (host.scope.alive) release(); return; }
     // A read of the list begun before Feed had the change (the article's read mark, say) would draw the row back: it is let go,
     // and the list is read again below.
     page.change();
+    const afterChange = page.guard();
     // The list may have been drawn again while Feed answered: the row is the one on the page now.
     const status = quick === "saved" ? "saved" : value("status-filter", "active"), current = rowOf(itemId);
     if (current && shown(current) && !focusedItem && status !== "all" && status !== "archived") await stepOut(current);
+    if (!host.scope.alive || page.panel !== panel || page.selection !== selection) return;
+    try { afterChange(); } catch { return; }
     host.showToast(uiText.text("feed.stage.ignored-title", { title }), { undo: () => void unignore(itemId) });
     release();
     await page.refreshSubject("feed_item", itemId);

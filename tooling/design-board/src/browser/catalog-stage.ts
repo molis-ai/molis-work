@@ -1,14 +1,9 @@
 /// <reference lib="dom" />
 // The board's live specimens for a list and its open item: the stage at its three widths, the bar for several selected rows,
 // and rows that change places. Presentation only: nothing here is the product's own wiring.
+import { reflow } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { bindListboxSelection } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogBrowserSay as say } from "./catalog-say.js";
-
-type Reflow = (list: Element, change: () => void) => void;
-const reflow = (list: Element, change: () => void) => {
-  const run = (globalThis as typeof globalThis & { molisReflow?: Reflow }).molisReflow;
-  if (run) run(list, change); else change();
-};
 
 function wireStages(): void {
   for (const demo of document.querySelectorAll<HTMLElement>("[data-stage-demo]")) {
@@ -53,23 +48,13 @@ function wireSelection(): void {
     const rows = [...list.querySelectorAll<HTMLElement>('[role="option"]')];
     const keyOf = (row: HTMLElement) => row.dataset.selectKey!;
     const selected = new Set(rows.filter(row => row.getAttribute("aria-selected") === "true").map(keyOf));
-    const refresh = bindListboxSelection(list, {
-      selected, keyOf,
+    bindListboxSelection(list, {
+      selected, keyOf, bar, clearSelector: "[data-selection-clear]",
       onChange(picked) {
         for (const row of rows) row.classList.toggle("is-selected", selected.has(keyOf(row)));
         if (count && picked.length) count.textContent = say("workbench.catalog-board.st.select-count", { n: picked.length });
         bar.hidden = !picked.length;
       },
-    });
-    const clear = () => {
-      const first = rows.find(row => selected.has(keyOf(row)));
-      selected.clear();
-      refresh();
-      first?.focus();
-    };
-    bar.querySelector("[data-selection-clear]")?.addEventListener("click", clear);
-    bar.addEventListener("keydown", event => {
-      if (event.key === "Escape") { event.preventDefault(); clear(); }
     });
   }
 }

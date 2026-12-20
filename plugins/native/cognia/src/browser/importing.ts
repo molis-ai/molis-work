@@ -3,7 +3,7 @@ import { escapeHtml as esc, icon, renderButton, renderStateRing } from "@molis-a
 import { cancelButton, dialogFailure, draw } from "./dialog.js";
 import { SKIP_REASON_KEY, STATUS_KEY } from "./labels.js";
 import { clearFilters, domainOptions, reload } from "./list.js";
-import { filterValue, part, q, type CogniaPage } from "./page.js";
+import { filterValue, noticeFailure, part, q, type CogniaPage } from "./page.js";
 import { fold } from "./reading.js";
 import { grantDirectory } from "./request.js";
 import { droppedFolder, uploadFiles, type UploadedFile } from "./upload.js";
@@ -136,11 +136,11 @@ export function showOnly(page: CogniaPage, status: string): void {
 /** Says whether a dropped folder is the one that came before, and looks again at what that does. */
 export async function importAs(page: CogniaPage, update: boolean): Promise<void> {
   const { dropped, preview } = now;
-  if (!dropped || dropped.update === update) return;
+  if (!dropped || !preview || dropped.update === update) return;
   dropped.update = update;
   now.only = "";
-  if (preview) await discard(page, preview);
   now.preview = null;
+  void discard(page, preview);
   await look(page, uiText.text("cognia.import.named", { name: dropped.name }), signal => sendDropped(page, dropped, signal));
 }
 
@@ -152,15 +152,23 @@ export async function importAgain(page: CogniaPage): Promise<void> {
   if (preview) await discard(page, preview);
 }
 
-/** Third step: the preview comes in exactly as it was shown, and the dialog says what came of it. */
+/**
+ * Third step: the preview comes in exactly as it was shown, and the dialog says what came of it. Once sent it is no longer the
+ * dialog's to let go: closed or begun again meanwhile, the dialog stays as the person left it and a message says it came in.
+ */
 export async function commitImport(page: CogniaPage, button: HTMLButtonElement): Promise<void> {
-  const { preview } = now;
+  const turn = now, { preview } = turn;
   if (!preview) return;
+  turn.preview = null;
   try {
     const { receipt } = await page.work.press(button, () => page.api<{ receipt: Receipt }>("/import/commit", { preview_id: preview.id }));
-    now.preview = null;
     const told = ([["new", receipt.added], ["update", receipt.updated], ["kept", receipt.kept], ["skipped", receipt.skipped], ["unchanged", receipt.unchanged]] as const)
       .filter(([, count]) => count).map(([status, count]) => uiText.text("cognia.import.result-part", { status: uiText.text(STATUS_KEY[status]), count }));
+    if (now !== turn) {
+      page.host.showToast([uiText.text("cognia.import.done"), ...told].join(" · "), { tone: "success" });
+      await reload(page);
+      return;
+    }
     const rest = receipt.entries.filter(entry => entry.status === "skipped" || entry.status === "kept");
     draw(page, {
       title: uiText.text("cognia.import.done"), note: told.join(" · "), wide: rest.length > 0, body: rest.length ? fileList(rest, "") : "",
@@ -168,7 +176,9 @@ export async function commitImport(page: CogniaPage, button: HTMLButtonElement):
     });
     await reload(page);
   } catch (error) {
-    if (page.dialog.open) dialogFailure(page, error, { retry: () => void commitImport(page, button), check_result: () => { page.dialog.close(); void reload(page); } });
+    if (now !== turn) { noticeFailure(page, error, { check_result: () => void reload(page) }); return; }
+    turn.preview = preview;
+    dialogFailure(page, error, { retry: () => void commitImport(page, button), check_result: () => { page.dialog.close(); void reload(page); } });
   }
 }
 

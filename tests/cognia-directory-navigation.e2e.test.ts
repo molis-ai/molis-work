@@ -283,3 +283,72 @@ test("words not saved yet survive leaving by the directory and a reload, and go 
   assert.equal(await frame.evaluate(value), first.body);
   assert.equal((await browser.web.get<{ material: Material }>(`${library}/materials/${first.id}`)).material.revision, first.revision);
 });
+
+test("a sheet being written on is never taken by a read under way, saves once however often it is asked, and goes on with the words typed meanwhile", { timeout: 90_000 }, async t => {
+  const { browser, library, create, enter } = await libraryPage(t);
+  const slow = await create("Hillside");
+  const frame = await enter();
+  await frame.waitFor(visible(row(slow)));
+  // Holds each answer whose address ends so until it is let go, and counts them.
+  const hold = (ending: string) => frame.evaluate(`{
+    const request = window.held?.request ?? window.molisWorkRequest;
+    const held = window.held = { request, count: 0, release: undefined };
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const result = await request(url, init);
+      if (!String(url).endsWith(${JSON.stringify(ending)})) return result;
+      held.count++;
+      await new Promise(resolve => held.release = resolve);
+      return result;
+    }, request);
+  }`);
+  const released = "typeof window.held.release === 'function'";
+  const title = "[data-cognia-editor] textarea[name=title]", save = "[data-cognia-save]";
+  const value = (selector: string) => `document.querySelector('${selector}')?.value`;
+  const type = async (selector: string, text: string) => { await frame.click(selector); await frame.frameCommand("Input.insertText", { text }); };
+
+  await hold(`/materials/${slow.id}`);
+  await frame.click(row(slow));
+  await frame.waitFor(released);
+  await frame.click("[data-cognia-action=add]");
+  await frame.waitFor(visible(title));
+  await type(title, "Ferry times");
+  await frame.evaluate("window.held.release()");
+  await type(body, "First boat at six.");
+  assert.deepEqual(await frame.evaluate(`[${value(title)}, ${value(body)}, ${visible(body)}]`), ["Ferry times", "First boat at six.", true]);
+
+  await hold("/library/materials");
+  await frame.click(save);
+  await frame.waitFor(released);
+  await frame.frameCommand("Input.insertText", { text: " Last one at nine." });
+  assert.equal(await frame.evaluate(`document.querySelector('${save}').disabled`), true, "one save at a time");
+  for (const kind of ["rawKeyDown", "keyUp"]) await frame.frameCommand("Input.dispatchKeyEvent", { type: kind, key: "s", code: "KeyS", windowsVirtualKeyCode: 83, modifiers: 4 });
+  await frame.evaluate("window.held.release()");
+  await frame.waitFor(`!document.querySelector('${save}').disabled`);
+  const { items } = await browser.web.get<{ items: Material[] }>(library);
+  const ferry = items.filter(item => item.title === "Ferry times");
+  assert.deepEqual([await frame.evaluate("window.held.count"), ferry.length], [1, 1]);
+  const [made] = ferry as [Material];
+  assert.equal((await browser.web.get<{ material: Material }>(`${library}/materials/${made.id}`)).material.body, "First boat at six.");
+  const whole = "First boat at six. Last one at nine.";
+  assert.equal(await frame.evaluate(value(body)), whole);
+
+  // The rest belongs to the material now: it is not on the next new sheet, and it is back on this one.
+  await browser.click("[data-directory-toggle]");
+  await browser.waitFor(visible(entry(slow)));
+  await browser.click(entry(slow));
+  await frame.waitFor(shown(slow));
+  await frame.click(back);
+  await frame.click("[data-cognia-action=add]");
+  await frame.waitFor(visible(body));
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.deepEqual(await frame.evaluate(`[${value(title)}, ${value(body)}]`), ["", ""]);
+  await frame.click("[data-cognia-bar=editor] [data-cognia-action=back]");
+  await frame.waitFor(visible(row(made)));
+  await frame.click(row(made));
+  await frame.waitFor(shown(made));
+  await frame.click(edit);
+  await frame.waitFor(`${value(body)} === ${JSON.stringify(whole)}`);
+  await frame.click(save);
+  await frame.waitFor(shown({ ...made, revision: made.revision + 1 }));
+  assert.ok((await frame.evaluate<string>(reading)).includes(whole));
+});

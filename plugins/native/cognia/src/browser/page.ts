@@ -13,7 +13,7 @@ export function cogniaPage(host: CogniaClientHost, root: HTMLElement): CogniaPag
   return {
     host, root, api: cogniaApi(host), work: createPageWork(root), drafts: new DraftStore(host.drafts), dialog: part<HTMLDialogElement>(root, "[data-cognia-dialog]"),
     state: { materials: [], domains: [], sources: [], drafts: [], ai_available: false, ai_unavailable_reason: null },
-    picks: new Set(), paintPicks: () => {}, cur: null, draft: null, editing: null, trail: [], asks: [], modelReady: false, loaded: false, seq: 0, nextCursor: null, filterKey: "",
+    picks: new Set(), paintPicks: () => {}, cur: null, drawn: "", draft: null, editing: null, trail: [], asks: [], modelReady: false, loaded: false, listFailed: false, seq: 0, nextCursor: null, filterKey: "",
     timer: undefined, listScroll: 0, listFocus: null,
   };
 }
@@ -27,9 +27,10 @@ export function part<T extends HTMLElement = HTMLElement>(root: ParentNode, sele
 /** A required element of the mounted page. */
 export const q = <T extends HTMLElement = HTMLElement>(page: Pick<CogniaPage, "root">, selector: string): T => part<T>(page.root, selector);
 
-/** One line at the foot of the page. Nothing clears it. */
+/** One line at the foot of the page. An empty one clears it: the person's next step does, not what the page reads by itself. */
 export function notice(page: CogniaPage, message: string): void {
   const el = q(page, "[data-cognia-notice]");
+  page.listFailed = false;
   el.hidden = !message;
   el.textContent = message;
 }
@@ -37,6 +38,7 @@ export function notice(page: CogniaPage, message: string): void {
 export function noticeFailure(page: CogniaPage, error: unknown, steps?: UiFailureSteps): void {
   if (!page.host.scope.alive || isAbort(error)) return;
   const el = q(page, "[data-cognia-notice]");
+  page.listFailed = false;
   el.hidden = false;
   molisWorkRequest.show(el, error, undefined, steps);
 }

@@ -34,8 +34,13 @@ export type AskInput = { readonly mode: "query"; readonly question: string; read
  */
 export interface Ask { readonly title: string; readonly input: AskInput; readonly key: string; readonly row: HTMLElement; control: AbortController | null }
 
-/** The sheet being written on: a material of the library (`id`), or a new one. */
-export interface Editing { readonly id: string | null; readonly kept: FormDraft; readonly base: { title: string; body: string; domain: string }; readonly text: boolean }
+/** What a sheet holds. */
+export interface Words { readonly title: string; readonly body: string; readonly domain: string }
+/**
+ * The sheet being written on: a material of the library (`id`), or a new one until its first save. `base` is what the library holds,
+ * `left` what the sheet held when it was put away. One save is out at a time (`saving`).
+ */
+export interface Editing { id: string | null; kept: FormDraft; base: Words; left?: Words; saving: boolean }
 
 /** The page's state and the few things every part of it needs. The parts (list, reader, editor, dialogs, asks) each own their DOM. */
 export interface CogniaPage {
@@ -52,6 +57,8 @@ export interface CogniaPage {
   /** The material open in the reader, and what came with it. */
   cur: Detail | null;
   fixedRevision?: number;
+  /** The reader's markup as last drawn: a refresh that finds the same leaves the page alone. */
+  drawn: string;
   /** The draft open in the reader. */
   draft: Draft | null;
   editing: Editing | null;
@@ -61,6 +68,8 @@ export interface CogniaPage {
   modelReady: boolean;
   /** True after the list loaded at least once. */
   loaded: boolean;
+  /** The line at the foot of the page is about a list load that failed: the next one that works takes it away. */
+  listFailed: boolean;
   /** Counts the list loads; an answer that is not the latest is dropped. */
   seq: number;
   nextCursor: string | null;

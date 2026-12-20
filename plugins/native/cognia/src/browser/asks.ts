@@ -20,6 +20,12 @@ function write(page: CogniaPage, text: string): void {
   window.molisFit?.(box);
 }
 
+/** Gives the question back to the box it was asked in, to change it or ask it again. */
+function giveBack(page: CogniaPage, question: string): void {
+  write(page, question);
+  void reload(page);
+}
+
 function drawRunning(ask: Ask): void {
   ask.row.innerHTML = `${renderStateRing({ state: "running", size: 14 })}<span class="cognia-name"><strong title="${esc(ask.title)}">${esc(ask.title)}</strong></span>`
     + `<span class="cognia-ask-say" role="status">${uiText(ask.input.mode === "query" ? "cognia.ask.looking" : "cognia.ask.reading")}</span>`
@@ -28,6 +34,7 @@ function drawRunning(ask: Ask): void {
 
 /** The ask did not give a draft: why, in the platform's words, what the model said when it said something, and what can be done. */
 function drawFailed(page: CogniaPage, ask: Ask, error: unknown): void {
+  const held = ask.row.contains(document.activeElement);
   const details = (error as { body?: { details?: { json_invalid?: unknown; truncated?: unknown; text?: unknown } } })?.body?.details;
   const answered = codeOf(error) === "cognia.model_invalid" && (details?.truncated === true || details?.json_invalid === true) && typeof details.text === "string" ? details.text : "";
   ask.row.innerHTML = `${renderStateRing({ state: "failed", size: 14 })}<span class="cognia-name"><strong title="${esc(ask.title)}">${esc(ask.title)}</strong></span>`
@@ -39,6 +46,8 @@ function drawFailed(page: CogniaPage, ask: Ask, error: unknown): void {
   if (details?.truncated === true) why.textContent = uiText.text("common.model.answer-truncated");
   // Whether the draft was written is not known: the list shows it if it was. Once looked at, the next ask is a new one.
   else molisWorkRequest.show(why, error, undefined, { retry: () => void run(page, ask), check_result: () => { drop(page, ask); void reload(page); } });
+  // The button that had the focus is gone with the wait.
+  if (held) ask.row.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
 }
 
 function drop(page: CogniaPage, ask: Ask): void {
@@ -54,11 +63,13 @@ async function run(page: CogniaPage, ask: Ask): Promise<void> {
   try {
     const { draft } = await page.api<{ draft: Draft }>("/ai", ask.input, AbortSignal.any([control.signal, page.host.scope.signal]), ask.key);
     if (ask.control !== control || !page.asks.includes(ask)) { await reload(page); return; }
+    const held = ask.row.contains(document.activeElement);
     ask.control = null;
     page.asks = page.asks.filter(item => item !== ask);
     await reload(page);
     const row = q(page, "[data-cognia-drafts]").querySelector<HTMLElement>(`[data-id="${CSS.escape(draft.id)}"]`);
     row?.setAttribute("data-fresh", "");
+    if (held) row?.focus({ preventScroll: true });
     if (page.root.dataset.expanded === "true" || !row) page.host.showToast(uiText.text("cognia.ask.ready", { title: draft.title }), { tone: "success" });
   } catch (error) {
     if (isAbort(error) || control.signal.aborted || !page.host.scope.alive) return;
@@ -68,21 +79,23 @@ async function run(page: CogniaPage, ask: Ask): Promise<void> {
   }
 }
 
-function start(page: CogniaPage, title: string, input: AskInput): void {
+function start(page: CogniaPage, title: string, input: AskInput): Ask {
   const row = document.createElement("div");
   row.className = "mw-stage-entry cognia-row cognia-running";
+  row.tabIndex = -1;
   const ask: Ask = { title, input, key: crypto.randomUUID(), row, control: null };
   row.addEventListener("click", event => {
     const pressed = (event.target as Element | null)?.closest("button");
-    if (pressed?.matches("[data-cognia-ask-stop], [data-cognia-ask-drop]")) drop(page, ask);
-    if (!pressed?.matches("[data-cognia-ask-reword]")) return;
+    if (!pressed?.matches("[data-cognia-ask-stop], [data-cognia-ask-drop], [data-cognia-ask-reword]")) return;
     drop(page, ask);
-    write(page, input.question);
-    searchBox(page).focus();
-    void reload(page);
+    // A question stopped is usually asked again in other words, so it is back in the box unless something else is being typed there.
+    const again = pressed.matches("[data-cognia-ask-reword]") || pressed.matches("[data-cognia-ask-stop]") && input.mode === "query" && !searchBox(page).value;
+    if (again) giveBack(page, input.question);
+    searchBox(page).focus({ preventScroll: true });
   });
   page.asks = [ask, ...page.asks];
   void run(page, ask);
+  return ask;
 }
 
 /** Asks the words in the search box, as they are, of the domain the list shows. The box is free for the next search at once. */
@@ -98,11 +111,14 @@ export function askQuestion(page: CogniaPage): void {
 
 /* ---- putting a few materials together ---- */
 
-export const closeSynthesis = (page: CogniaPage): boolean => {
-  const form = q(page, "[data-cognia-synthesis]"), open = !form.hidden;
+/** Puts the direction's box away; `back` returns the focus to the button it came from. False when it was not open. */
+export function closeSynthesis(page: CogniaPage, back = false): boolean {
+  const form = q(page, "[data-cognia-synthesis]");
+  if (form.hidden) return false;
   form.hidden = true;
-  return open;
-};
+  if (back) form.parentElement?.querySelector<HTMLElement>("[data-cognia-action=synthesize], [data-cognia-more] > summary")?.focus({ preventScroll: true });
+  return true;
+}
 let chosen: readonly { readonly id: string; readonly revision: number; readonly title: string }[] = [];
 
 /** Asks which way to put the chosen materials together, right at the button: the direction may stay empty. */
@@ -122,13 +138,15 @@ export function openSynthesis(page: CogniaPage, anchor: HTMLElement, current: bo
 
 function synthesize(page: CogniaPage, form: HTMLFormElement): void {
   const question = String(new FormData(form).get("question") ?? "").trim();
-  closeSynthesis(page);
-  start(page, question || uiText.text("common.generated.formatted", { value: listArg(chosen.map(material => material.title)) }),
+  const reading = page.root.dataset.expanded === "true";
+  closeSynthesis(page, reading);
+  const ask = start(page, question || uiText.text("common.generated.formatted", { value: listArg(chosen.map(material => material.title)) }),
     { mode: "synthesize", question, material_refs: chosen.map(({ id, revision }) => ({ id, revision })) });
-  if (page.root.dataset.expanded === "true") { page.host.showToast(uiText.text("cognia.ask.started")); return; }
+  if (reading) { page.host.showToast(uiText.text("cognia.ask.started")); return; }
   page.picks.clear();
   page.paintPicks();
   q(page, "[data-cognia=directory]").scrollTop = 0;
+  ask.row.focus({ preventScroll: true });
 }
 
 /**

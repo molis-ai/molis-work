@@ -5,7 +5,7 @@ import { installEditor } from "./editor.js";
 import { installDrop, stopImport } from "./importing.js";
 import { bindRows, load, reload } from "./list.js";
 import { installManage } from "./manage.js";
-import { cogniaPage, noticeFailure, q } from "./page.js";
+import { cogniaPage, notice, noticeFailure, q } from "./page.js";
 import { fold, openMaterial } from "./reading.js";
 import { mountCogniaWorkbench } from "./workbench.js";
 import type { CogniaClientHost } from "./types.js";
@@ -19,7 +19,10 @@ export function cogniaClient(host: CogniaClientHost): void {
   const { root } = host;
   mountCogniaWorkbench(root);
   const page = cogniaPage(host, root);
-  const open = (id: string) => void openMaterial(page, id).catch((error: unknown) => noticeFailure(page, error, { retry: () => open(id) }));
+  const open = (id: string) => {
+    notice(page, "");
+    void openMaterial(page, id).catch((error: unknown) => noticeFailure(page, error, { retry: () => open(id) }));
+  };
   bindRows(page, open);
   installActions(page);
   installEditor(page);
@@ -37,7 +40,8 @@ export function cogniaClient(host: CogniaClientHost): void {
     }
     if (typeof id !== "string" || !id) return;
     event.preventDefault();
-    if (page.dialog.open) return;
+    // The material being written on is already the one open.
+    if (page.dialog.open || page.editing?.id === id) return;
     if (!page.opening && !page.editing && page.cur?.material.id === id && page.fixedRevision === undefined && root.dataset.expanded === "true") return;
     void openMaterial(page, id, undefined, { quiet: detail.quiet }).catch((error: unknown) => {
       const status = statusOf(error);
@@ -50,10 +54,11 @@ export function cogniaClient(host: CogniaClientHost): void {
 
   if (host.onRefresh) host.scope.own(host.onRefresh(async ({ signal }) => {
     const open = page.cur;
-    await load(page, signal);
-    // What is being written, or read in a fixed version, is left as it is.
-    if (!open || signal.aborted || page.cur !== open || page.opening || page.editing || page.fixedRevision !== undefined) return;
-    try { await openMaterial(page, open.material.id, undefined, { refresh: signal }); }
+    // The list is read to its end even when the next refresh is already asked for: this read took the place of the one typing started.
+    await load(page);
+    // What is being written is left as it is. A fixed version stays that version, and says so once the library has a newer one.
+    if (!open || signal.aborted || page.cur !== open || page.opening || page.editing) return;
+    try { await openMaterial(page, open.material.id, page.fixedRevision, { refresh: signal }); }
     catch (error) {
       if (page.cur === open && !page.opening && !signal.aborted && !page.editing && statusOf(error) === 404) fold(page);
       else throw error;

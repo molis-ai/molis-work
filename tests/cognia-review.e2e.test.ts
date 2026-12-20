@@ -128,11 +128,12 @@ test("an ask runs beside the list, stops the model when stopped, and answers as 
   };
   await ask("How wide?");
   assert.equal(await evaluate(`document.querySelector('${row}').checkVisibility()`), true, "the library is there to use while the model looks");
-  await waitFor("true");
   for (let tries = 0; !gate.open && tries < 200; tries++) await new Promise(resolve => setTimeout(resolve, 25));
   assert.ok(gate.open, "the model was asked");
   await click("[data-cognia-ask-stop]");
   await waitFor("!document.querySelector('[data-cognia-ask-stop]')");
+  assert.deepEqual(await evaluate(`[document.querySelector('${search}').value, document.activeElement.matches('${search}')]`), ["How wide?", true], "a stopped question is back where it was asked");
+  await frameCommand("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   for (let tries = 0; !signals[0]?.aborted && tries < 200; tries++) await new Promise(resolve => setTimeout(resolve, 25));
   assert.equal(signals[0]?.aborted, true, "stopping reaches the model call under way");
   assert.deepEqual((await browser.web.get<{ drafts: Draft[] }>(path)).drafts, []);
@@ -140,12 +141,14 @@ test("an ask runs beside the list, stops the model when stopped, and answers as 
   hold = false;
   await ask("How wide is it?").catch(error => { if (!String(error).includes("ask-stop")) throw error; });
   await waitFor("document.querySelector('[data-cognia-action=draft]')?.checkVisibility()", 20_000);
-  await browser.web.post(`${path}/materials/${material.id}/update`, { title: "Fire rules", body: "The exit is 1.6 metres wide.", domain_id: null });
   await click("[data-cognia-action=draft]");
   const cite = ".cognia-body [data-cite='1']";
   await waitFor(`document.querySelector("${cite}")?.checkVisibility()`);
   assert.equal(await evaluate(`document.querySelector("${cite}").dataset.revision`), "1");
   await click(cite);
+  await waitFor("document.querySelector('[data-cognia-action=edit-material]').checkVisibility()");
+  // The library moves on while the cited version is read: that version stays, and says there is a newer one.
+  await browser.web.post(`${path}/materials/${material.id}/update`, { title: "Fire rules", body: "The exit is 1.6 metres wide.", domain_id: null });
   await waitFor("document.querySelector('[data-cognia-action=current]')?.checkVisibility()");
   assert.ok((await evaluate<string>("document.querySelector('[data-cognia-reading]').innerText")).includes("1.4 metres"), "the cited version is the one read");
   assert.equal(await evaluate("document.querySelector('[data-cognia-action=edit-material]').checkVisibility()"), false);
@@ -251,17 +254,34 @@ test("a folder dropped on the page is looked at before it comes in, one of the s
   await waitFor("document.querySelector('.cognia-files li')?.dataset.status === 'new'");
   await click("[data-cognia-action=import-as][data-update=true]");
   await waitFor("document.querySelector('.cognia-files li')?.dataset.status === 'update'");
+  // Closing the dialog once the folder is on its way in neither takes it back nor brings the dialog up again: a message says it came.
+  await evaluate(`{
+    const request = window.molisWorkRequest;
+    window.importCalls = [];
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const call = /\\/import\\/(\\w+)$/.exec(String(url))?.[1];
+      if (!call) return request(url, init);
+      window.importCalls.push(call);
+      if (call === "commit") await new Promise(resolve => window.releaseImport = resolve);
+      return request(url, init);
+    }, request);
+  }`);
   await click("[data-cognia-action=import-commit]");
-  await waitFor("document.querySelector('[data-cognia-action=see-source]')?.checkVisibility()");
-  const [material] = (await library()).items;
-  assert.equal((await library()).items.length, 1);
-  assert.equal(material!.revision, 2);
+  await waitFor("typeof window.releaseImport === 'function'");
+  await click("[data-cognia-dialog] [data-cognia-action=close]");
+  await evaluate("window.releaseImport()");
+  for (let tries = 0; (await library()).items[0]?.revision !== 2 && tries < 100; tries++) await new Promise(resolve => setTimeout(resolve, 50));
+  const { items } = await library();
+  assert.deepEqual(items.map(item => item.revision), [2]);
+  await click("[data-cognia-action=manage]");
+  assert.deepEqual(await evaluate("[window.importCalls, Boolean(document.querySelector('[data-cognia-action=see-source]'))]"), [["commit"], false]);
   await click("[data-cognia-dialog] [data-cognia-action=close]");
 
   await click("[data-cognia-action=manage]");
   const enter = async () => { for (const type of ["rawKeyDown", "keyUp"]) await frameCommand("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }); };
   await click("[data-cognia-new-domain]");
   await frameCommand("Input.insertText", { text: "Rules" });
+  await enter();
   await enter();
   await waitFor("document.querySelector('[data-cognia-rename=domains]')?.value === 'Rules' && document.activeElement?.matches('[data-cognia-new-domain]')");
   await click("[data-cognia-rename=domains]");

@@ -59,7 +59,7 @@ export function excerptOf(material: Pick<Material, "title" | "body" | "frontmatt
   if (first < 0) return "";
   const line = texts[first]!, at = line.toLocaleLowerCase().indexOf(term);
   let start = 0;
-  for (const end of line.slice(0, at).matchAll(SENTENCE_END)) start = end.index + 1;
+  for (const end of line.matchAll(SENTENCE_END)) if (end.index < at) start = end.index + 1;
   const far = at - start > 60, from = far ? at - 30 : start;
   let text = line.slice(from).trim();
   for (let next = first + 1; next < lines.length && text.length < 120; next++) if (texts[next]) text += " " + texts[next]!;

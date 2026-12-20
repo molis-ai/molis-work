@@ -12,6 +12,8 @@ export const MAX_SELECTED = 5;
 /** The library's own word for "in no domain", in the domain filter. */
 const UNFILED = "unclassified";
 
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+
 const option = (value: string, label: string): string => `<option value="${esc(value)}">${esc(label)}</option>`;
 /** The domains to put a material in; the first choice is none. */
 export const domainOptions = (domains: readonly Domain[]): string => option("", uiText.text("cognia.domain.unfiled")) + domains.map(domain => option(domain.id, domain.name)).join("");
@@ -20,8 +22,8 @@ const filtering = (page: CogniaPage): boolean => Boolean(filterValue(page, "sear
 
 /** Text with the first searched word set apart. */
 function marked(text: string, query: string): string {
-  const term = query.trim().split(/\s+/u)[0] ?? "", at = term ? text.toLocaleLowerCase().indexOf(term.toLocaleLowerCase()) : -1;
-  return at < 0 ? esc(text) : `${esc(text.slice(0, at))}<mark>${esc(text.slice(at, at + term.length))}</mark>${esc(text.slice(at + term.length))}`;
+  const term = query.trim().split(/\s+/u)[0] ?? "", found = term ? new RegExp(term.replace(/[$()*+.?[\\\]^{|}]/gu, "\\$&"), "iu").exec(text) : null;
+  return found ? `${esc(text.slice(0, found.index))}<mark>${esc(found[0])}</mark>${esc(text.slice(found.index + found[0].length))}` : esc(text);
 }
 
 function materialRow(page: CogniaPage, material: Summary, query: string): string {
@@ -46,14 +48,14 @@ const draftRow = (page: CogniaPage, draft: DraftSummary): string => `<button typ
 /** The asks under way and the drafts nobody has decided on, above the library whatever it is filtered to. Words in the search box are for materials, so they put the drafts aside. */
 export function renderDrafts(page: CogniaPage): void {
   const slot = q(page, "[data-cognia-drafts]"), drafts = filterValue(page, "search").trim() ? [] : page.state.drafts.filter(draft => !draft.saved_id);
-  const focused = document.activeElement instanceof HTMLElement && slot.contains(document.activeElement) ? document.activeElement.dataset.id : undefined;
+  const focused = document.activeElement instanceof HTMLElement && slot.contains(document.activeElement) ? document.activeElement : null;
   slot.hidden = !drafts.length && !page.asks.length;
   if (slot.hidden) { slot.replaceChildren(); return; }
   slot.innerHTML = `<h2 class="cognia-group">${uiText("cognia.draft.group")}${drafts.length ? `<span>${drafts.length}</span>` : ""}</h2><div class="cognia-rows" data-cognia-asks></div>`
     + `<div class="cognia-rows">${drafts.map(draft => draftRow(page, draft)).join("")}</div>${page.state.materials.length ? `<h2 class="cognia-group">${uiText("cognia.list.label")}</h2>` : ""}`;
   // An ask keeps its own row, with the failure the platform drew in it.
   part(slot, "[data-cognia-asks]").append(...page.asks.map(ask => ask.row));
-  if (focused) slot.querySelector<HTMLElement>(`[data-id="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+  if (focused) (slot.contains(focused) ? focused : slot.querySelector<HTMLElement>(`[data-id="${CSS.escape(focused.dataset.id ?? "")}"]`))?.focus({ preventScroll: true });
 }
 
 /** What the search box offers for the words in it: an answer out of the chosen domain, or where to get the model it needs. */
@@ -65,7 +67,7 @@ export function renderAskLine(page: CogniaPage): void {
     : domain === UNFILED ? uiText.text("cognia.ask.unfiled") : uiText.text("cognia.ask.domain", { name: domainName(page, domain) });
   const note = state.ai_available ? uiText.text(page.modelReady ? "cognia.ask.model-ready" : "cognia.ask.hint") : state.ai_unavailable_reason || uiText.text("cognia.model.none");
   const markup = `<button type="button" class="cognia-ask" data-cognia-action="${state.ai_available ? "query" : "model-settings"}">${icon("sparkles")}<span><strong>${esc(title)}</strong><small>${esc(note)}</small></span>${
-    state.ai_available ? '<kbd class="mw-kbd" aria-hidden="true">⌘↵</kbd>' : `<em>${uiText("cognia.model.settings")}</em>`}</button>`;
+    state.ai_available ? '<kbd class="mw-kbd" aria-hidden="true">' + (MAC ? "⌘↵" : "Ctrl+↵") + "</kbd>" : `<em>${uiText("cognia.model.settings")}</em>`}</button>`;
   // Typing on keeps the same button, so it neither blinks nor loses the press.
   if (slot.dataset.drawn === markup && slot.firstElementChild) return;
   slot.dataset.drawn = markup;
@@ -141,7 +143,6 @@ export async function load(page: CogniaPage, signal?: AbortSignal, more = false)
   const query = new URLSearchParams({ q: filterValue(page, "search").trim(), domain_id: filterValue(page, "domain"), source_id: filterValue(page, "source") });
   const filterKey = query.toString();
   const filterChanged = page.loaded && filterKey !== page.filterKey;
-  if (filterChanged) page.picks.clear();
   const append = more && filterKey === page.filterKey && page.nextCursor !== null;
   const previous = page.state;
   const materials = append ? [...previous.materials] : [], domains = append ? [...previous.domains] : [];
@@ -169,14 +170,14 @@ export async function load(page: CogniaPage, signal?: AbortSignal, more = false)
   page.loaded = true;
   paintFilters(page);
   renderRows(page);
-  notice(page, "");
+  if (page.listFailed) notice(page, "");
 }
 
 /** A load that tells the person when it fails: where the list is when there is none yet, otherwise at the foot of the page. */
 export const reload = (page: CogniaPage): Promise<void> => load(page).catch((error: unknown) => {
   if (isAbort(error) || !page.host.scope.alive) return;
   const steps = { retry: () => void reload(page) };
-  if (page.loaded) { noticeFailure(page, error, steps); return; }
+  if (page.loaded) { noticeFailure(page, error, steps); page.listFailed = true; return; }
   const slot = q(page, "[data-cognia-empty]");
   slot.innerHTML = `<div class="mw-empty mw-empty--error" role="alert"><span class="mw-empty__mark">${icon("circle-alert")}</span><strong>${uiText("cognia.list.failed")}</strong><p></p></div>`;
   molisWorkRequest.show(part(slot, "p"), error, undefined, steps);

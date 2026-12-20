@@ -4,7 +4,7 @@ import { leaveEditor, openEditor, unsaved } from "./editor.js";
 import { chooseFolder, commitImport, importAgain, importAs, openImport, seeSource, showOnly } from "./importing.js";
 import { clearFilters, load, reload, renderAskLine, renderDrafts } from "./list.js";
 import { deleteDomain, deleteSource, openManage } from "./manage.js";
-import { domainName, noticeFailure, q, type CogniaPage } from "./page.js";
+import { domainName, notice, noticeFailure, q, type CogniaPage } from "./page.js";
 import { fold, openDraft, openMaterial, placeNow, stepBack, toggleRaw } from "./reading.js";
 
 const uiText = globalThis.t;
@@ -87,6 +87,7 @@ async function press(page: CogniaPage, element: HTMLElement): Promise<void> {
   // A pressed menu item has been answered: its menu closes.
   const menu = element.closest(".plugin-stage-more-actions")?.parentElement as HTMLDetailsElement | null | undefined;
   if (menu) menu.open = false;
+  notice(page, "");
   // A wait shows on the button that saves; a row, a link or a window has no waiting look.
   const waits = element.matches("[data-cognia-action=save-draft], [data-cognia-action=more]") && element instanceof HTMLButtonElement ? element : null;
   try { await page.work.press(waits, async () => { await handler(page, element); }); }
@@ -121,7 +122,8 @@ export function installActions(page: CogniaPage): void {
     if (composing(event)) return;
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      if (event.metaKey || event.ctrlKey) askQuestion(page);
+      // The line under the box says what this does now: it asks, or goes for the model that is missing.
+      if (event.metaKey || event.ctrlKey) q(page, "[data-cognia-ask-slot]").querySelector<HTMLElement>("button")?.click();
       else q(page, "[data-cognia-rows]").querySelector<HTMLElement>("[role=option]")?.focus();
     } else if (event.key === "Escape" && search.value) {
       event.preventDefault();
@@ -131,7 +133,7 @@ export function installActions(page: CogniaPage): void {
   });
   root.addEventListener("keydown", event => {
     if (event.key !== "Escape" || event.defaultPrevented || composing(event) || page.dialog.open) return;
-    if (closeSynthesis(page)) { event.preventDefault(); event.stopPropagation(); return; }
+    if (closeSynthesis(page, true)) { event.preventDefault(); event.stopPropagation(); return; }
     // Escape goes back from reading. From a sheet with words not saved yet only Cancel does.
     if (root.dataset.expanded === "true" && !unsaved(page)) { event.preventDefault(); void press(page, q(page, "[data-cognia-action=back]")); }
   });

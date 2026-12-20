@@ -25,7 +25,8 @@ export function openSheet(page: CogniaPage, bar: Bar, heading: string): void {
   const directory = q(page, "[data-cognia=directory]");
   if (page.root.dataset.expanded !== "true") {
     const active = document.activeElement;
-    page.listFocus = active && directory.contains(active) ? active.closest<HTMLElement>("[data-cognia-id], [data-id]")?.dataset.cogniaId ?? null : null;
+    const row = active && directory.contains(active) ? active.closest<HTMLElement>("[data-cognia-id], [data-id]")?.dataset : undefined;
+    page.listFocus = row?.cogniaId ?? row?.id ?? null;
     page.listScroll = directory.scrollTop;
   }
   page.root.dataset.expanded = "true";
@@ -40,7 +41,7 @@ export function openSheet(page: CogniaPage, bar: Bar, heading: string): void {
 /** Closes the sheet and gives the list back its place; focus goes to the row the person came from. */
 export function fold(page: CogniaPage): void {
   page.opening?.abort();
-  const id = page.cur?.material.id ?? page.listFocus;
+  const id = page.cur?.material.id ?? page.draft?.id ?? null;
   if (page.root.dataset.expanded !== "true" && !page.cur && !page.draft && !page.editing) return;
   closeEditor(page);
   page.cur = null;
@@ -52,7 +53,7 @@ export function fold(page: CogniaPage): void {
   q(page, "[data-cognia-workspace]").hidden = true;
   const directory = q(page, "[data-cognia=directory]");
   directory.scrollTop = page.listScroll;
-  const row = [page.listFocus, id].flatMap(key => key ? directory.querySelector<HTMLElement>(`[data-cognia-id="${CSS.escape(key)}"]`) ?? [] : [])[0];
+  const row = [page.listFocus, id].flatMap(key => key ? directory.querySelector<HTMLElement>(`[data-cognia-id="${CSS.escape(key)}"], [data-id="${CSS.escape(key)}"]`) ?? [] : [])[0];
   (row ?? q(page, "[data-cognia-search]")).focus({ preventScroll: true });
 }
 
@@ -129,21 +130,25 @@ export async function openMaterial(page: CogniaPage, id: string, revision?: numb
       document.removeEventListener("keydown", stop, true);
     }
   }
-  if (signal.aborted) return;
+  // What the page reads by itself never takes a sheet that was being written on since.
+  if (signal.aborted || page.editing && (refresh || quiet)) return;
   if (refresh) { showMaterial(page, data, revision, true); return; }
   page.trail = from ? [...page.trail, from] : [];
   showMaterial(page, data, revision);
 }
 
 export function showMaterial(page: CogniaPage, data: Detail, revision?: number, refresh = false): void {
-  const { material } = data;
+  const { material } = data, html = materialHtml(page, data, revision);
+  // Nothing to see has changed: the selection, the open menu and the place being read stay as they are.
+  if (refresh && html === page.drawn && page.cur?.material.revision === material.revision) { page.cur = data; return; }
   // What was typed and not saved is kept for the next time that material is edited.
   closeEditor(page);
   page.draft = null;
   page.fixedRevision = revision;
   page.cur = data;
   publishContext(page);
-  openSheet(page, "material", material.title);
+  if (refresh) q(page, "[data-cognia-heading]").textContent = material.title;
+  else openSheet(page, "material", material.title);
   const fixed = revision !== undefined && data.current_revision !== revision, text = material.role !== "attachment";
   q<HTMLAnchorElement>(page, "[data-cognia-download]").href = downloadUrl(page, material);
   q(page, "[data-cognia-action=edit-material]").hidden = fixed || !canEditMaterial(material);
@@ -151,8 +156,10 @@ export function showMaterial(page: CogniaPage, data: Detail, revision?: number, 
   q(page, "[data-cognia-action=synthesize-current]").hidden = !text;
   const raw = q(page, "[data-cognia-action=raw]");
   raw.hidden = !text || Boolean(data.json_invalid);
+  const asWritten = refresh && !raw.hidden && raw.getAttribute("aria-pressed") === "true";
   raw.setAttribute("aria-pressed", "false");
-  paint(page, materialHtml(page, data, revision), refresh);
+  paint(page, html, refresh);
+  if (asWritten) toggleRaw(page);
 }
 
 /** The text as it was written, Markdown marks and all, in the place of the one drawn from it; the same press goes back. */
@@ -187,9 +194,10 @@ export async function openDraft(page: CogniaPage, id: string, from?: Place[]): P
 }
 
 function paint(page: CogniaPage, html: string, refresh: boolean): void {
-  const reading = q(page, "[data-cognia-reading]");
+  const reading = q(page, "[data-cognia-reading]"), held = reading.contains(document.activeElement);
   reading.innerHTML = html;
-  if (refresh) return;
+  page.drawn = html;
+  if (refresh) { if (held) q(page, "[data-cognia-heading]").focus({ preventScroll: true }); return; }
   reading.scrollTop = 0;
   if (document.hasFocus()) q(page, "[data-cognia-heading]").focus();
 }

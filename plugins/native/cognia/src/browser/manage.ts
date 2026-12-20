@@ -59,7 +59,10 @@ export function installManage(page: CogniaPage): void {
     if (!field.matches("[data-cognia-new-domain]")) return;
     event.preventDefault();
     const name = field.value.trim();
-    if (name) void change(page, () => page.api("/domains", { name }), () => openManage(page, "[data-cognia-new-domain]"));
+    // One press adds one domain: the field takes the next name once this one is in.
+    if (!name || field.readOnly) return;
+    field.readOnly = true;
+    void change(page, () => page.api("/domains", { name }), () => openManage(page, "[data-cognia-new-domain]")).finally(() => { field.readOnly = false; });
   });
   page.dialog.addEventListener("change", event => {
     const field = event.target;

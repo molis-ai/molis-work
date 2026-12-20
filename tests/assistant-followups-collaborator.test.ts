@@ -245,7 +245,7 @@ for (const stage of ["while the queue takes it", "once the queue took it"] as co
       // One request: it lives on the person's permission as it was when the request came in.
       const save = (signal = new AbortController().signal) => {
         const withdrawn = permissions.revocationSignal(key);
-        const assertCurrent = () => { signal.throwIfAborted(); if (withdrawn.aborted) throw new ActionError("actions.forbidden", "withdrawn"); };
+        const assertCurrent = () => { signal.throwIfAborted(); if (withdrawn.aborted) throw new ActionError("actions.forbidden", "withdrawn", { text_key: "" }); };
         return h.followUps.save({ work_id: "w1", text: "检查进展", at: "2026-10-15T09:00:00.000Z", label: "一小时后检查" },
           { beforeEffect: async () => assertCurrent(), assertCurrent });
       };

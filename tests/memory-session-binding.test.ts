@@ -56,7 +56,7 @@ test("A4-M binding: Assistant's own session is single-assignment without freezin
 test("global Assistant memory settings redirect only the person's work to its stored partition", async t => {
   const f = await serveHomeRuntime(t), personal = await f.personal(), project = await f.project("Atlas");
   const store = f.host.assistantStore!();
-  const get = (id: string, credential = f.token) => fetch(f.origin + "/settings/memory?" + new URLSearchParams({
+  const get = (id: string, credential: string = f.token) => fetch(f.origin + "/settings/memory?" + new URLSearchParams({
     memory_session_kind: "assistant", memory_session_id: id, project: "ignored",
   }), { redirect: "manual", headers: { "x-molis-work-control-token": credential } });
   for (const space of [personal, project]) {

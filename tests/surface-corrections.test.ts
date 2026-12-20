@@ -94,7 +94,7 @@ test("SCS-10 single-user corrections advance revision without CAS refusal while 
     let authorized = true;
     await assert.rejects(store.correct(choose(slot, "2"), {
       ...active,
-      current: () => { if (!authorized) throw new ActionError("actions.forbidden", "Authority was revoked"); },
+      current: () => { if (!authorized) throw new ActionError("actions.forbidden", "Authority was revoked", { text_key: "" }); },
     }, () => { authorized = false; return now(); }), { code: "actions.forbidden" });
     assert.deepEqual(store.read(slot), {
       revision: "2", corrections: [{ correction: "form", form: "card", position: null }],
@@ -129,7 +129,7 @@ test("IUI-06 resets the current object's choices or the whole position without r
     let valid = true;
     const fence = Promise.withResolvers<void>();
     const refused = store.correct({ slot, expected_revision: "7", correction: "reset", subject }, { ...active, beforeEffect: () => fence.promise,
-      current: () => { if (!valid) throw new ActionError("actions.forbidden", "Authority was revoked"); } }, now);
+      current: () => { if (!valid) throw new ActionError("actions.forbidden", "Authority was revoked", { text_key: "" }); } }, now);
     valid = false; fence.resolve();
     await assert.rejects(refused, { code: "actions.forbidden" });
     assert.deepEqual(store.read(slot), { revision: "7", corrections: [{ subject, correction: "remove", form: null, position: null }] });

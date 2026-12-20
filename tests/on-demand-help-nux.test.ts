@@ -684,7 +684,7 @@ test("project-home computes starting from visible [data-first-run] rather than m
     });
     realm.globalThis = realm;
     const { mountHome } = browserModule("project-home", realm) as {
-      mountHome(host: Record<string, unknown>): { sync(): Promise<void>; dispose(): void };
+      mountHome(host: Record<string, unknown>): { sync(invalidate?: boolean): Promise<void>; dispose(): void };
     };
     const emptyDisplay = { groups: [], display: { rows: [], owners: {} }, layout: { layout: null, can_undo: false } };
     const home = mountHome({

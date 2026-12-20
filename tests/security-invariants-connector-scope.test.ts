@@ -153,7 +153,7 @@ else process.exit(3);`);
   assert.equal(await status(interrupted), "failed", "a request left mid-check reads as failed at the next start");
   assert.equal(await status(untouched), "prepared", "a request that had not started stays as it was");
   writeFileSync(join(cli.state, "release"), "");
-  await assert.rejects(checking, Error, "the interrupted check ends without connecting");
+  await assert.rejects(checking, (error: unknown) => error instanceof Error && (Boolean((error as { code?: string }).code) || /interrupted|cancelled|abort|failed|ended|exit/i.test(error.message)), "the interrupted check ends without connecting");
   assert.equal(await status(interrupted), "failed");
   assert.deepEqual(withConnectorConnections(home.home, store => store.list()), [], "nothing was connected by the interrupted check");
   writeFileSync(join(cli.state, "identity"), "local-account", { mode: 0o600 });

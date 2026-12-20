@@ -17,9 +17,9 @@ test("createStoredServiceAllows ends partition running entries when Home revokes
   let projOverrideKilled = 0;
   let homeKilled = 0;
 
-  allows.whileAllowed(PLUGIN_A, "proj-a", "terminal:run", "execute", () => { projAKilled += 1; });
-  allows.whileAllowed(PLUGIN_A, "proj-override", "terminal:run", "execute", () => { projOverrideKilled += 1; });
-  allows.whileAllowed(PLUGIN_A, null, "terminal:run", "execute", () => { homeKilled += 1; });
+  allows.whileAllowed(PLUGIN_A, "proj-a", "terminal:run", "exec", () => { projAKilled += 1; });
+  allows.whileAllowed(PLUGIN_A, "proj-override", "terminal:run", "exec", () => { projOverrideKilled += 1; });
+  allows.whileAllowed(PLUGIN_A, null, "terminal:run", "exec", () => { homeKilled += 1; });
 
   homeAllowed = false;
   const event: PermissionRevokedEvent = {
@@ -27,7 +27,6 @@ test("createStoredServiceAllows ends partition running entries when Home revokes
     scopeKey: "home",
     subjectKey: pluginSubjectKey(PLUGIN_A),
     capability: capability.service("terminal:run"),
-    at: "2026-12-19T00:00:00.000Z",
   };
   allows.end(event);
 
@@ -47,29 +46,27 @@ test("createStoredServiceAllows partition revocation only ends that partition an
   let projAKilled = 0;
   let projBKilled = 0;
 
-  allows.whileAllowed(PLUGIN_A, "proj-a", "vcs:run", "execute", () => { projAKilled += 1; });
-  allows.whileAllowed(PLUGIN_A, "proj-b", "vcs:run", "execute", () => { projBKilled += 1; });
+  allows.whileAllowed(PLUGIN_A, "proj-a", "vcs:run", "exec", () => { projAKilled += 1; });
+  allows.whileAllowed(PLUGIN_A, "proj-b", "vcs:run", "exec", () => { projBKilled += 1; });
 
   allows.end({
     grantId: "g-a",
     scopeKey: permissionScopeKey({ kind: "partition", partitionId: "proj-a" }),
     subjectKey: pluginSubjectKey(PLUGIN_A),
     capability: capability.service("vcs:run"),
-    at: "2026-12-19T00:00:00.000Z",
   });
 
   assert.equal(projAKilled, 1);
   assert.equal(projBKilled, 0);
 
   allows.close();
-  assert.throws(() => allows.whileAllowed(PLUGIN_A, "proj-b", "vcs:run", "execute", () => undefined), { code: "plugin.grant_denied" });
+  assert.throws(() => allows.whileAllowed(PLUGIN_A, "proj-b", "vcs:run", "exec", () => undefined), { code: "plugin.grant_denied" });
   // After close, running map is cleared so subsequent end() is a no-op.
   allows.end({
     grantId: "g-b",
     scopeKey: permissionScopeKey({ kind: "partition", partitionId: "proj-b" }),
     subjectKey: pluginSubjectKey(PLUGIN_A),
     capability: capability.service("vcs:run"),
-    at: "2026-12-19T00:00:00.000Z",
   });
   assert.equal(projBKilled, 0);
 });

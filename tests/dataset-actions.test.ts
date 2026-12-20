@@ -1080,7 +1080,7 @@ test("PR-41 / P0-31: Dataset generateAi invokes reply.validateResult inside writ
   const store = openDatasetStore(home, "p1");
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
   const read = <T>(fn: (s: typeof store) => T) => fn(store);
-  const write = <T>(_caller: unknown, fn: (s: typeof store) => T) => fn(store);
+  const write = async <T>(_caller: unknown, fn: (s: typeof store) => T): Promise<T> => fn(store);
   const { dataset } = { dataset: store.create({ title: "T" }) };
   const initialColumns = dataset.columns.length;
   let validated = 0;
@@ -1094,13 +1094,13 @@ test("PR-41 / P0-31: Dataset generateAi invokes reply.validateResult inside writ
       text: "",
       validateResult: () => {
         validated += 1;
-        if (stale) throw new ActionError("actions.configuration_changed", "model changed");
+        if (stale) throw new ActionError("actions.configuration_changed", "model changed", { text_key: "common.error.conflict" });
       },
     }),
   });
   const generateAi = handlers.find(h => h.capability_id === actions.generateAi.capability_id)!;
   await assert.rejects(
-    () => generateAi.handle(
+    async () => generateAi.handle(
       { actor_id: "alice", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS, beforeEffect: async () => {} },
       { id: dataset.id, prompt: "col" },
     ),

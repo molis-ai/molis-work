@@ -22,7 +22,7 @@ function fixture(t: import('node:test').TestContext) {
   }, authorize,authorizeKey(){}, initial: () => ({}), validate(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value) || Object.values(value).some(item => typeof item !== 'string')) throw new Error('INVALID_NOTES');
     return value as Record<string, string>;
-  }, observe: data => new Map(Object.entries(data)), read(data,key){if(unavailable&&key==='note')throw errors.unavailable('PRIVATE_ORIGINAL_PATH');return data[key]??null;},
+  }, observe: data => new Map(Object.entries(data)), read(data,key){if(unavailable&&key==='note')throw errors.unavailable('PRIVATE_ORIGINAL_PATH', { key: "" });return data[key]??null;},
   apply(data, key, value) { if (value === null) delete data[key]; else if (typeof value === 'string') data[key] = value; else throw new Error('INVALID_NOTE'); } });
   document.update(data => { data.note = 'local original'; });
   const registration = (): SyncRegistration => ({ selection: selection(), title: '运行实例笔记', available: () => enabled,

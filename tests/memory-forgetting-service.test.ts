@@ -246,6 +246,8 @@ test("MEM-40: a linked candidate changing while the final formal read waits must
   const retained = (await f.raw().candidates.list(where.scope, where.owner)).find(one => one.candidate_id === candidate.candidate_id);
   t.diagnostic(JSON.stringify({ first, retry, decisions: persisted.length, selectedVersion: persisted[0]?.candidates[0]?.version,
     currentVersion: retained?.version }));
+  assert.equal(first.outcome, "rejected", "stale remove must be rejected");
+  assert.equal(retry.outcome, "rejected", "retried stale remove must remain rejected");
   assert.deepEqual(persisted, [], "a stale fixed candidate version must not become a durable deletion decision");
 });
 

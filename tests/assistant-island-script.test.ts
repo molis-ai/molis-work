@@ -532,14 +532,14 @@ class MiniElement {
   constructor(tag = "div") { this.tagName = tag.toUpperCase(); }
   get isConnected() { return this.parentElement !== null; }
   get firstElementChild() { return this.children[0] ?? null; }
-  get lastElementChild() { return this.children.at(-1) ?? null; }
+  get lastElementChild(): MiniElement | null { return this.children.at(-1) ?? null; }
   get childElementCount() { return this.children.length; }
-  get nextElementSibling() {
+  get nextElementSibling(): MiniElement | null {
     if (!this.parentElement) return null;
     const index = this.parentElement.children.indexOf(this);
     return index >= 0 ? (this.parentElement.children[index + 1] ?? null) : null;
   }
-  get previousElementSibling() {
+  get previousElementSibling(): MiniElement | null {
     if (!this.parentElement) return null;
     const index = this.parentElement.children.indexOf(this);
     return index > 0 ? (this.parentElement.children[index - 1] ?? null) : null;
@@ -696,7 +696,7 @@ test("91-3: conversation re-render keeps the fold button right after its user su
     showWorkError: noop, connection: { reset: noop, connectionCard: noop }, api: async () => ({}), readText: t.text,
     redoWithSkills: noop, when: () => "now", getWork: () => work, host: { route: String, interaction: () => ({ read: () => ({}), destroy: noop }) },
     receipts: {
-      line(_thread: unknown, node: MiniElement, put: (el: MiniElement) => void, turn: { turn_id: string; steer?: unknown }) {
+      line(_thread: unknown, _node: MiniElement, put: (el: MiniElement) => void, turn: { turn_id: string; steer?: unknown }) {
         if (!turn.steer) return;
         receiptNode.dataset.entry = "receipt:" + turn.turn_id;
         put(receiptNode);

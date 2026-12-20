@@ -65,7 +65,7 @@ export async function suggestRound(t: TestContext, budgets: Partial<typeof DEFAU
       discover: async () => available,
       check: async (_ref: ExactActionReference, input: unknown) => {
         counts.checked++;
-        if (typeof (input as { text?: unknown } | null)?.text !== "string") throw new ActionError("actions.input_invalid", "text must be a string");
+        if (typeof (input as { text?: unknown } | null)?.text !== "string") throw new ActionError("actions.input_invalid", "text must be a string", { text_key: "" });
       },
       invoke: async () => { counts.invoked++; return { saved: "ran" }; },
     }) });

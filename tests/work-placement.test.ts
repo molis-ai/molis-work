@@ -82,7 +82,7 @@ function notesPlugin(actions: ActionService, notes: Map<string, Note>, projects:
   const copies = new Map<string, string>();
   const get = (id: string, project: string | null) => {
     const note = notes.get(id);
-    if (!note || note.project !== project) throw new ActionError("notes.not_found", "笔记不存在");
+    if (!note || note.project !== project) throw new ActionError("notes.not_found", "笔记不存在", { text_key: "" });
     return note;
   };
   for (const project of projects) {
@@ -139,7 +139,7 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
   let clips = new Map<string, string>([["clip-1", "竞品定价表"]]);
   actions.registerProvider({ provider: { provider_id: CLIPS_PLUGIN_ID, plugin_id: CLIPS_PLUGIN_ID, title: "剪藏", kind: "plugin", project_id: "personal" }, definitions: [clipReader],
     handlers: [{ ...clipReader, handle: (_caller, input) => { const id = (input as { subject_id: string }).subject_id; const title = clips.get(id);
-      if (!title) throw new ActionError("clips.not_found", "已删除"); return subjectContext({ subject: { kind: "clip", id }, revision: "1", title, content: title, open: { surface: CLIPS_PLUGIN_ID, id } }); } }] });
+      if (!title) throw new ActionError("clips.not_found", "已删除", { text_key: "" }); return subjectContext({ subject: { kind: "clip", id }, revision: "1", title, content: title, open: { surface: CLIPS_PLUGIN_ID, id } }); } }] });
   const db = new DatabaseSync(":memory:");
   createContextLedgerSchema(ledgerDatabase(db));
   const ledger = createContextLedger(ledgerDatabase(db), { authorize: access => access.actor_id === PLACEMENT_LEDGER_ACCESS.actor_id });
@@ -166,7 +166,7 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
   let dead = false;
   const open = async (projectId: string) => {
     await hooks?.beforeRead?.();
-    if (removed.has(projectId)) throw new ActionError("placement.project_missing", "找不到这个项目");
+    if (removed.has(projectId)) throw new ActionError("placement.project_missing", "找不到这个项目", { text_key: "" });
     return { client: actions, caller: owner(projectId) };
   };
   const service = new PlacementService({
@@ -351,7 +351,7 @@ test("S-placement-conversion-source: caller URLs cannot bind a conversion to ano
     provider: { provider_id: formManifest.plugin_uuid, plugin_id: formManifest.plugin_uuid, title: formManifest.name, kind: "plugin", project_id: "q4" },
     definitions: [formRead],
     handlers: [bindActionHandler(formRead, ({ subject_id: id }) => {
-      if (id !== "form-A/问卷") throw new ActionError("form.not_found", "问卷不存在");
+      if (id !== "form-A/问卷") throw new ActionError("form.not_found", "问卷不存在", { text_key: "" });
       return subjectContext({ subject: { kind: "form", id }, revision: "1", title: "问卷 A", content: "" });
     })],
   });
@@ -410,7 +410,7 @@ test("an object keeps showing the Goals it serves after it moves out of their pr
       definitions: [...Object.values(goalsInputActions), ...goalsAttachActions, goalReader],
       handlers: [...goalsAttachHandlers(createGoalsInputActionHandlers(project, inputs, id => id === project + "-goal", windows)),
         { ...goalReader, handle: (_caller, input) => { const id = (input as { subject_id: string }).subject_id;
-          if (id !== project + "-goal") throw new ActionError("goals.not_found", "目标不存在");
+          if (id !== project + "-goal") throw new ActionError("goals.not_found", "目标不存在", { text_key: "" });
           return subjectContext({ subject: { kind: "goal", id }, revision: "1", title: project === "q4" ? "Q4 发布评审" : "整理访谈", content: "", attached_to: [{ kind: "goal", id }], open: { surface: builtinPluginUuid("goals"), id } }); } }] });
   }
   f.notes.set("n1", { id: "n1", project: "q4", title: "发布说明", body: "", version: 1 });
@@ -510,7 +510,7 @@ test("the person finds what is in their personal space from any project; a proje
       handlers: [bindSearchEntriesHandler(entries, () => [...notes].filter(([, note]) => note.project === project).map(([id, note]) => ({ subject: { kind: "note", id }, revision: "1",
         title: note.title, summary: "", updated_at: null, content: "context" as const, open: { surface: NOTES_PLUGIN_ID, id } }))),
         { ...reader, handle: (_caller, input) => { const id = (input as { subject_id: string }).subject_id; const note = notes.get(id);
-          if (!note || note.project !== project) throw new ActionError("notes.not_found", "笔记不存在");
+          if (!note || note.project !== project) throw new ActionError("notes.not_found", "笔记不存在", { text_key: "" });
           return subjectContext({ subject: { kind: "note", id }, revision: "1", title: note.title, content: note.body, open: { surface: NOTES_PLUGIN_ID, id } }); } }] });
   }
   const search = new SearchService({ index, budgetMs: 5_000, personalSpace: "personal", indexer: async project_id => ({ client: actions, caller: owner(project_id) }) });

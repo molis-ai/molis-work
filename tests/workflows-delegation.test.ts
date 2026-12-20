@@ -40,8 +40,6 @@ const ADMIN = desk("admin", ["delegate:admin"]);
 const ERASE_SAVED = desk("erase", ["model:invoke"]);
 const irreversible = (effect: "destructive" | "external_send"): ActionDefinition => ({ ...ERASE_SAVED, action: { ...ERASE_SAVED.action, effect } });
 const ERASE = irreversible("destructive");
-/** The kernel's own refusal when called directly as a workflow. */
-const STOPS_AT_DELETE = "这一步是删除类操作，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手删除。";
 /**
  * The Host's own provider (`HOST_PROVIDER_ID`), where the person holds what each action asks (PG-007 stage 4): a made-up host provider
  * would give the person nothing, so the page could not reach NOTE or SETTINGS for a reason this file does not test.
@@ -124,7 +122,7 @@ test("W5-01-WORKFLOWS-01 the Manifest asks for the permissions the plugin needs,
   const directory: PluginActionDirectory = { discoverOne: async () => undefined, discover: async () => [], invoke: async () => { throw new Error("nothing is reached while starting"); }, check: async () => {} };
   const contextWith = (grants: readonly string[], services: PluginStartContext["services"]): PluginStartContext => ({ install_id: "workflows-test", installation_generation: "1", plugin_id: WORKFLOWS_PLUGIN_ID, provider_id: WORKFLOWS_PLUGIN_ID,
     deployment: "local", grants: [...grants], project_id: "p", services,
-    requireGrant: permission => { if (!grants.includes(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`); } });
+    requireGrant: permission => { if (!grants.includes(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`, { key: "" }); } });
   const unused = async (): Promise<never> => { throw new Error("unused"); };
   const services: NonNullable<PluginStartContext["services"]> = { database, actions: { directory, availability: () => ({ available: false, code: "actions.unavailable", reason: "unused" }), discoverOne: async () => undefined, discover: async () => [], invoke: unused, invokeQuery: unused },
     ui: { register: () => {}, unregister: () => {}, invalidate: () => {} } };

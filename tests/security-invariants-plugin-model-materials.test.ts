@@ -122,7 +122,7 @@ for (const change of ["unchanged", "vision", "connection", "disabled", "revoke",
       f.probe.contexts.at(-1)!.services!.storage!.set("committed", result.text);
       return result.text;
     }, { validate_authority: async () => { if (finalWait) { entered.resolve(); await release.promise; } },
-      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "original caller revoked"); } });
+      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "original caller revoked", { text_key: "" }); } });
     const outcome = pending.then(value => ({ value }), error => ({ error }));
     try {
       await entered.promise;

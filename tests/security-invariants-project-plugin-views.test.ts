@@ -96,10 +96,11 @@ test("S-47 a cold project link reads only declared parameters and refuses reads 
     page_routes: [{ route_id: "notes", path: "/notes/:item" },
       { route_id: "overlap", path: "/api/board", query: ["item"] }] };
   const inputs: string[] = [];
-  const fixture: PluginDefinition = { manifest, start() {
-    return { actions: [{ capability_id: read.capability_id, version: 1, handle(_caller, input: { item: string }) {
-      inputs.push(input.item);
-      return [{ id: input.item, text: "owner" }];
+  const fixture: PluginDefinition = { manifest, async start() {
+    return { actions: [{ capability_id: read.capability_id, handle(_caller, input) {
+      const { item } = input as { item: string };
+      inputs.push(item);
+      return [{ id: item, text: "owner" }];
     } }], views: [{
       descriptor: { contribution_id, kind: "primary-page", label: "Notes", slots: [],
         surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] },
@@ -139,7 +140,7 @@ test("S-47 a side-only view grants its own live contribution and loses it when t
   manifest.actions = [];
   manifest.permissions = [];
   manifest.ui = { contributions: [contribution], views: [{ view_id: "beside", slot: "side", title: "Notes", contribution_id: contribution }] };
-  const fixture: PluginDefinition = { manifest, start() {
+  const fixture: PluginDefinition = { manifest, async start() {
     return { views: [{ descriptor: { contribution_id: contribution, kind: "primary-page", label: "Notes", slots: [],
       surfaces: [{ surface_id: "capture", target_slot_id: "workbench.side", format: "declarative-html" }] } }] };
   } };
@@ -175,7 +176,8 @@ test("S-47 side documents use the resolved partition view and frame, including a
       return { projection: "/projects/p/plugins/" + plugin + "?side=aside",
         mount: { contribution_id: plugin + ".capture", surface: "capture", target_slot_id: "workbench.side" } };
     } }));
-  assert.ok(html?.includes('data-plugin-owner="' + plugin + '"'));
+  assert.ok(html !== null);
+  assert.ok(html.includes('data-plugin-owner="' + plugin + '"'));
   assert.ok(html.includes('data-plugin-surface="capture"'));
   assert.ok(html.includes('data-plugin-page-source="/projects/p/plugins/' + plugin + '?side=aside"'));
   assert.equal(runWithLocale("en", () => renderer.renderSideViewDocument({ ...input, projectPluginId: plugin, viewId: "aside",
@@ -185,7 +187,8 @@ test("S-47 side documents use the resolved partition view and frame, including a
   const bundled = runWithLocale("en", () => renderer.renderSideViewDocument({ ...input, projectPluginId: builtinPluginUuid("issues"), viewId: "capture", enabled: [builtinPluginUuid("issues")],
     directory: pagePluginDirectory(), resolve(view) { return { producer: "test-activation", projection: "/projects/p/plugins/" + view.plugin_id + "?side=capture",
       mount: { contribution_id: view.contribution_id, surface: "capture", target_slot_id: "workbench.side" } }; } }));
-  assert.ok(bundled?.includes('data-plugin-surface="capture"'));
+  assert.ok(bundled !== null);
+  assert.ok(bundled.includes('data-plugin-surface="capture"'));
   assert.ok(!bundled.includes("data-plugin-document"));
   assert.ok(!bundled.includes("data-platform-content"));
   assert.ok(bundled.includes("data-plugin-initial"));

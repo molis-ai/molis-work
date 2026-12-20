@@ -49,7 +49,7 @@ for (const shared of [false, true]) test(`drafts follow each caller across resta
       async completeTextResult(request: import("@molis-ai/molis-work-service-agent-host").PrologueTextInput) {
         await request.beforeDispatch?.();
         return { value: request.system!, configuredModel: "draft", state: "completed",
-          run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] } as const;
+          run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [], attempts: [] } as const;
       },
       completeText: unexpected, generateImages: unexpected, evaluateTypeSafe: unexpected, probeModel: unexpected,
     }) };
@@ -132,7 +132,7 @@ test("OUTT-02 draft-text keeps a cut reply and its status for plain and structur
   const options = { homeDirectory, env: { MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: "https://model.example", MOLIS_WORK_TEXT_MODEL: "draft" },
     resolveInference: async () => ({
       async completeTextResult() { return { value: text, kept: "truncated", configuredModel: "draft", state: "completed",
-        run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] } as const; },
+        run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [], attempts: [] } as const; },
       completeText: unexpected, generateImages: unexpected, evaluateTypeSafe: unexpected, probeModel: unexpected,
     }) };
   const input = { prompt: probe.instruction.prompt_id, material: "Release notes" };

@@ -63,6 +63,8 @@ function rig(t: TestContext) {
     withdrawVersion: (_partition, _owner, id, at) => { state.versions.find(item => item.id === id)!.withdrawn_at ??= at; },
     target: partition => (libraries.has(partition) ? { archived: state.archived.has(partition), pluginEnabled: () => !state.off.has(partition) } : null),
     enablePlugin: async partition => { if (state.cannotEnable.has(partition)) throw Object.assign(new Error("busy"), { code: "x" }); state.off.delete(partition); },
+    content: async () => { throw new Error("unexpected content read"); },
+    derived: () => {},
     changed: () => {}, published: (_caller, _publication, projects) => { state.told.push(projects.filter(item => item.finished).map(item => item.partition_id)); state.unfinished.push(...projects.filter(item => !item.finished).map(item => item.partition_id)); },
     now: () => new Date(Date.UTC(2026, 11, 12, 0, 0, state.clock++)),
   };

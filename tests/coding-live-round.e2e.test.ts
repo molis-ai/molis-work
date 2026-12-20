@@ -106,7 +106,7 @@ test("CUI-05: scrolling back through 200 rounds keeps what is being read in plac
   const rounds = Array.from({ length: 200 }, (_, index) => ({ ...real, ref: { ...real.ref, run_id: `round-${index}` }, fingerprint: `f${index}`,
     ...(index % 4 === 1 ? { frozen: { ...real.frozen, image_materials: [{ material_id: "shot", title: "shot.png", media_type: "image/png" }] } } : {}),
     turns: real.turns.map(turn => ({ ...turn, turn_id: `${turn.turn_id}-${index}`, text: turn.kind === "assistant" ? `第 ${index + 1} 轮。\n\n${index % 3 === 2 ? "```\n" + code(index) + "\n```" : replies[index % 3]}` : turn.text })) }));
-  const light = (round: RunRead) => ({ light: true, ref: round.ref, phase: round.phase, task: "", frozen: round.frozen, usage: round.usage, command_outputs: [] });
+  const light = (round: { ref: AgentRunRef; phase: AgentRunView["phase"]; frozen: unknown; usage: AgentRunView["usage"] }) => ({ light: true, ref: round.ref, phase: round.phase, task: "", frozen: round.frozen, usage: round.usage, command_outputs: [] });
   const pages = [];
   for (let end = rounds.length - SESSION_WINDOW; end > 0; end -= SESSION_PAGE) pages.push({ method: "GET", path: `/runs?before=${end}&`, body: { runs: rounds.slice(Math.max(0, end - SESSION_PAGE), end), runs_offset: Math.max(0, end - SESSION_PAGE), run_count: rounds.length, subagents: [], round_plans: [] } });
   await page.evaluate(`fakes.push(...${JSON.stringify([...pages, { method: "GET", path: `?window=${SESSION_WINDOW}`, body: { ...read, runs: rounds.slice(-SESSION_WINDOW), runs_offset: rounds.length - SESSION_WINDOW, run_count: rounds.length, earlier: rounds.slice(0, -SESSION_WINDOW).map(light), earlier_fingerprint: "e" } }])})`);

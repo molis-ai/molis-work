@@ -85,7 +85,7 @@ async function harness(model: ReturnType<typeof modelDouble> | null) {
       sent.on("error", reject); sent.end(JSON.stringify(input));
     });
     const body = JSON.parse(text) as Result | { error: string; code: string; details?: unknown };
-    if (body && typeof body === "object" && "code" in body) throw new ActionError(body.code, body.error, { details: body.details as never });
+    if (body && typeof body === "object" && "code" in body) throw new ActionError(body.code, body.error, { text_key: "", details: body.details as never });
     return body as Result;
   };
   const save = (input: SkillAuthoredSaveRequest) => post<SkillAuthoredSaveResult>("skills/authored/save", input);
@@ -155,7 +155,7 @@ test("SKP-11 S-skill-authoring saving takes effect at once; the known answers st
         [skillWorkshopActions.runTrial, { scope: "project", skill_id: first.skill_id, fields: fields("周报整理"), case: KNOWN }],
         [skillWorkshopActions.revise, { scope: "project", fields: fields("周报整理"), instruction: "改一下" }],
       ] as const) {
-        await assert.rejects(h.call(other, action, input), (error: unknown) => error instanceof ActionError, `${action.capability_id} must be refused for ${audience}`);
+        await assert.rejects(h.call(other, action, input), { code: audience === "plugin" ? "host.plugin_caller_invalid" : "actions.forbidden" }, `${action.capability_id} must be refused for ${audience}`);
       }
     }
     assert.equal(model.calls.length, 0, "a refused try or revise calls no model");
@@ -263,7 +263,7 @@ test("PWA-16 a try's results come back whole; a judge that fails leaves them unj
     // C-09: a cancel ends the try; nothing of it comes back.
     judgeFails = "cancel"; cancel = new AbortController();
     await assert.rejects(h.call({ ...h.person, signal: cancel.signal }, skillWorkshopActions.runTrial, { scope: "project", fields: fields("周报整理"), case: KNOWN }),
-      (error: unknown) => error instanceof Error, "a cancelled try returns nothing");
+      { name: "Error", message: "cancelled by the person" }, "a cancelled try returns nothing");
   } finally { await h.close(); }
 });
 
@@ -291,13 +291,14 @@ test("PWA-17 one cell that fails or runs out of time keeps the other cells' resu
 
     // No cell answered: there is no result to keep, and the try fails.
     everyCell = true;
-    await assert.rejects(h.call(h.person, skillWorkshopActions.runTrial, { scope: "project", fields: both, case: KNOWN }), (error: unknown) => error instanceof Error);
+    await assert.rejects(h.call(h.person, skillWorkshopActions.runTrial, { scope: "project", fields: both, case: KNOWN }),
+      { name: "Error", message: "the model ran out of time" });
     everyCell = false;
 
     // C-09: a cancel in any cell ends the whole try; the other cell's result does not come back.
     coding = "cancel"; cancel = new AbortController(); model.calls.length = 0;
     await assert.rejects(h.call({ ...h.person, signal: cancel.signal }, skillWorkshopActions.runTrial, { scope: "project", fields: both, case: KNOWN }),
-      (error: unknown) => error instanceof Error, "a cancelled try returns nothing");
+      { name: "Error", message: "cancelled by the person" }, "a cancelled try returns nothing");
     assert.equal(model.calls.filter(call => call.judging).length, 0, "a cancelled try is not judged");
   } finally { await h.close(); }
 });
@@ -365,7 +366,7 @@ test("QEA-107 a known answer is written only while its Skill is still there: the
     const store = homeAgentDefinitions(h.home).skillCases, owner = `skill:${DEMO_PROJECT_ID}/${first.skill_id}`;
     // A removal through the settings door waits for a write already under way (the action service runs them one at a time); the store
     // still checks the owner in the same transaction as the write, so a Skill gone by then leaves nothing behind.
-    assert.throws(() => store.putCase(owner, KNOWN, undefined, () => { throw new ActionError("skills.authored_unknown", "gone"); }), refused("skills.authored_unknown"));
+    assert.throws(() => store.putCase(owner, KNOWN, undefined, () => { throw new ActionError("skills.authored_unknown", "gone", { text_key: "" }); }), refused("skills.authored_unknown"));
     assert.deepEqual(store.cases(owner), [], "nothing is written when the owner is gone");
     await h.mine();
     await h.post("skills/authored/remove", { scope: "project", skill_id: first.skill_id });

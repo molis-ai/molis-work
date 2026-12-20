@@ -430,8 +430,8 @@ test("matrix-11 P0-02 C-09: Home explicit deny blocks holdsService in partition 
   });
   const subjectKey = pluginSubjectKey(PLUGIN_A);
   const cases = [
-    { permission: "terminal:run", effect: "execute" as const },
-    { permission: "vcs:run", effect: "execute" as const },
+    { permission: "terminal:run", effect: "exec" as const },
+    { permission: "vcs:run", effect: "exec" as const },
     { permission: "model:invoke", effect: "external_send" as const },
     { permission: "connections:use", effect: "external_send" as const },
     { permission: "connections:use", effect: "external_send" as const, use: "read" as const },
@@ -461,5 +461,5 @@ test("matrix-11 P0-02 C-09: Home explicit deny blocks holdsService in partition 
   }
   await service.patchToggle(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: cap.service("terminal:run"), enabled: true });
   disabledInPartition = true;
-  assert.equal(service.holdsService({ plugin_uuid: PLUGIN_A, space: "proj-a", permission: "terminal:run", effect: "execute" }), false);
+  assert.equal(service.holdsService({ plugin_uuid: PLUGIN_A, space: "proj-a", permission: "terminal:run", effect: "exec" }), false);
 });

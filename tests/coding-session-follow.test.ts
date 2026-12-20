@@ -26,7 +26,7 @@ import { continuationEvents } from "./fixtures/continuation-ready.js";
 for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "revoke-receipt"] as const) test(`Coding background follower ${mode}${mode === "stop" ? " (W5-01-CODING-21: a stopped follower writes no state)" : mode.endsWith("-receipt") ? " (W5-01-CODING-19: a refused caller saves no running state)" : ""}`, { timeout: 30_000 }, async t => {
   const stop = mode === "stop", interruptedReceipt = mode === "cancel-receipt" || mode === "revoke-receipt";
   const controller = new AbortController(); let valid = true;
-  const assertCurrent = () => { controller.signal.throwIfAborted(); if (!valid) throw new ActionError("actions.forbidden", "original call revoked"); };
+  const assertCurrent = () => { controller.signal.throwIfAborted(); if (!valid) throw new ActionError("actions.forbidden", "original call revoked", { text_key: "" }); };
   const root = mkdtempSync(join(tmpdir(), "coding-follow-")), dbPath = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
   const sessions = codingSessions(root, DEMO_PROJECT_ID);
@@ -69,7 +69,7 @@ for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "r
     } as Output;
     if (definition.capability_id === agent.startRun.capability_id) {
       acceptedTasks.push((args as unknown as [string, { task: string }])[1].task);
-      if (mode === "cancel-receipt") controller.abort(new ActionError("actions.cancelled", "original call cancelled after Run acceptance"));
+      if (mode === "cancel-receipt") controller.abort(new ActionError("actions.cancelled", "original call cancelled after Run acceptance", { text_key: "" }));
       return { ref: { session_id: "sdk", run_id: "r1" }, frozen: {} } as Output;
     }
     if (definition.capability_id === agent.readMessages.capability_id) {
@@ -234,7 +234,7 @@ for (const refused of [false, true]) test(`a caller ${refused ? "refused after i
   const jobs = await codingJobs();
   try {
     let valid = true;
-    const assertCurrent = () => { if (!valid) throw new ActionError("actions.forbidden", "original call revoked"); };
+    const assertCurrent = () => { if (!valid) throw new ActionError("actions.forbidden", "original call revoked", { text_key: "" }); };
     // Refused at the receipt, once the Run was accepted (User 2026-12-08 A2 ruling: strict C-09 zero-write).
     if (refused) jobs.on.readMessages = () => { valid = false; };
     const result = await jobs.send(refused ? { signal: new AbortController().signal, beforeEffect: async () => assertCurrent(), assert_authority_current: assertCurrent } : jobs.accepted());

@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
-import { WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/platform/actions";
+import { WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BackgroundTasksReadResult, WaitingReadResult, WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
@@ -98,7 +98,7 @@ test("Recent uses persisted rounds: starting again and editing a session preserv
   const first = await settle(await start()); assert.ok(first.ended_at);
   const window = { from: new Date(Date.parse(first.ended_at!) - 1).toISOString(), now: new Date(Date.parse(first.ended_at!) + 1).toISOString(), to: new Date(Date.parse(first.ended_at!) + 60_000).toISOString() };
   const caller = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["artifact:read"] };
-  const events = async (range = window) => (await f.service.invoke(caller, codingWorkEventsAction, range)).events;
+  const events = async (range = window) => (await f.service.invoke(caller, codingWorkEventsAction, range) as WorkEventCollection).events;
   const before = (await events()).filter(event => event.event_kind === "round-finished");
   assert.equal(before.length, 1); assert.equal(before[0]!.occurred_at, first.ended_at); assert.ok(before[0]!.event_id.includes(first.ref.run_id));
   const later = new Date(Date.parse(first.ended_at!) + 10_000).toISOString();

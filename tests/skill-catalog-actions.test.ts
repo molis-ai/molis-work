@@ -284,9 +284,9 @@ test("SKC-09: a resource is named by its reference and a path under the Skill's 
 });
 
 test("the refusals are declared once under the skills owner, with a kind each", () => {
-  const raised = [skillErrors.not_found("x"), skillErrors.read_refused("x", undefined, { reason: "not_named" }), skillErrors.settings_locked("x"),
-    skillErrors.resource_undeclared("x"), skillErrors.scope_mismatch("x"), skillErrors.import_preview_unknown("x"), skillErrors.import_skill_unknown("x"), skillErrors.import_source_unavailable("x")];
+  const raised = [skillErrors.not_found("x", { key: "" }), skillErrors.read_refused("x", { key: "" }, { reason: "not_named" }), skillErrors.settings_locked("x", { key: "" }),
+    skillErrors.resource_undeclared("x", { key: "" }), skillErrors.scope_mismatch("x", { key: "" }), skillErrors.import_preview_unknown("x", { key: "" }), skillErrors.import_skill_unknown("x", { key: "" }), skillErrors.import_source_unavailable("x", { key: "" })];
   for (const error of raised) assert.ok(error instanceof ActionError && error.code.startsWith("skills.") && error.kind, error.code);
-  assert.equal(skillErrors.settings_locked("x").kind, "conflict");
-  assert.equal(skillErrors.read_refused("x").kind, "forbidden");
+  assert.equal(skillErrors.settings_locked("x", { key: "" }).kind, "conflict");
+  assert.equal(skillErrors.read_refused("x", { key: "" }).kind, "forbidden");
 });

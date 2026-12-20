@@ -239,7 +239,7 @@ test("PR-09 / P0-15: directory access change checks second-stage beforeEffect an
   let failWrite = false;
   const unbind = bindHomeDirectoryAccess(home, {
     directoryAccess: () => undefined,
-    setDirectoryAccess: async (_caller, _pid, workspaceId, mode) => {
+    setDirectoryAccess: async (_caller: unknown, _pid: string, workspaceId: string, mode: string) => {
       if (failWrite) throw new Error("DISK_WRITE_FAILED");
       storedCalls.push(`${workspaceId}:${mode}`);
     },
@@ -272,7 +272,7 @@ test("PR-09 / P0-15: directory access change checks second-stage beforeEffect an
     },
   };
   await assert.rejects(
-    () => addBinding.handle(abortingCaller as never, { workspace_path: folderA, access: "read" } as never),
+    async () => await addBinding.handle(abortingCaller as never, { workspace_path: folderA, access: "read" } as never),
     (error: Error) => error.name === "AbortError" || /REVOKED_BEFORE_ACCESS_WRITE/.test(error.message),
   );
   assert.deepEqual(storedCalls, [], "home.db permission switch was not written");
@@ -284,7 +284,7 @@ test("PR-09 / P0-15: directory access change checks second-stage beforeEffect an
   failWrite = true;
   const healthyCaller = { ...abortingCaller, signal: new AbortController().signal, beforeEffect: async () => {} };
   await assert.rejects(
-    () => addBinding.handle(healthyCaller as never, { workspace_path: folderB, access: "read" } as never),
+    async () => await addBinding.handle(healthyCaller as never, { workspace_path: folderB, access: "read" } as never),
     /DISK_WRITE_FAILED/,
   );
   const afterFail = await withCatalog({ homeDirectory: home }, c => c.projectDirectories(project.project_id).directories);
@@ -299,7 +299,7 @@ test("PR-09 / P0-15: directory access change checks second-stage beforeEffect an
   let setBefore = 0;
   const setAbort = new AbortController();
   await assert.rejects(
-    () => setAccessBinding.handle({
+    async () => await setAccessBinding.handle({
       ...healthyCaller, signal: setAbort.signal,
       beforeEffect: async () => { setBefore += 1; if (setBefore === 3) { setAbort.abort(); throw new Error("SET_ACCESS_REVOKED"); } },
     } as never, { workspace_id: targetId, access: "read" } as never),

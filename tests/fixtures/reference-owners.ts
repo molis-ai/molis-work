@@ -33,8 +33,8 @@ function owner(rows: Map<string, Doc>, kind: string, reader: typeof goalReader, 
         summary: "", updated_at: null, content: "context", open: { surface: `${kind}s`, id: row.id } }))),
       bindActionHandler(reader, (input, caller) => {
         const row = rows.get(input.subject_id);
-        if (!row) throw new ActionError("actions.subject_unavailable", "已删除");
-        if (row.refuse) throw new ActionError(`${kind}s.locked`, "已锁定");
+        if (!row) throw new ActionError("actions.subject_unavailable", "已删除", { text_key: "" });
+        if (row.refuse) throw new ActionError(`${kind}s.locked`, "已锁定", { text_key: "" });
         return subjectContextPage({ subject: { kind, id: row.id }, revision: String(row.version), title: row.title, content: row.body, truncated: row.truncated },
           paged ? { page_size: 32_000, ...input } : {}, caller);
       }),

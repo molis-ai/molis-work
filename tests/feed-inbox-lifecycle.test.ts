@@ -353,7 +353,7 @@ test("RAC-1214 a scheduled pull that fails judging after it committed spends its
         return completedSourcePull(client, request, options, [COMMITTED_MATERIAL]);
       });
     };
-    const feedOptions = { captureJudgment: async () => { throw new ActionError("actions.execution_failed", "判断失败"); } };
+    const feedOptions = { captureJudgment: async () => { throw new ActionError("actions.execution_failed", "判断失败", { text_key: "" }); } };
     const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now, feedOptions);
     const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
     service.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 15 });

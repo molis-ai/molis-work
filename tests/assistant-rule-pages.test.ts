@@ -163,7 +163,7 @@ test("the settings page's rule is checked by the action's own schema: a field of
 for (const change of ["the request is closed", "its account signs out"] as const) {
   test(`C-09 a rule from the settings page is not saved once ${change} while the pages are read`, async t => {
     let accountCurrent = true;
-    const { home } = await setup(t, { assertAccountCurrent: () => { if (!accountCurrent) throw new ActionError("actions.forbidden", "signed out"); } });
+    const { home } = await setup(t, { assertAccountCurrent: () => { if (!accountCurrent) throw new ActionError("actions.forbidden", "signed out", { text_key: "" }); } });
     await home.web.get("/api/assistant/rules");
     const { service } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home } as Parameters<typeof assistantServiceFor>[0]);
     const ports = service.followUps["ports"], pages = ports.pages, reading = Promise.withResolvers<void>(), read = Promise.withResolvers<void>();

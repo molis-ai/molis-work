@@ -138,7 +138,7 @@ test("every owner code answers, through the Host's real edge, the status its del
     try {
       for (const [reason, status] of Object.entries(spec.status)) {
         // The exit shows dictionary words, never the raise's message: the words of the kind this code declares, in the person's language.
-        const text_key = ACTION_ERROR_TEXT_KEYS[actionErrorKind(declared[reason]!(`${owner} ${reason}`, { key: "common.error.invalid" }))];
+        const text_key: string = ACTION_ERROR_TEXT_KEYS[actionErrorKind(declared[reason]!(`${owner} ${reason}`, { key: "common.error.invalid" }))];
         const answer = await edge.fail(declared[reason]!(`${owner} ${reason}`, { key: text_key }));
         const recovery = owner === "feed" && reason === "connector_needs_auth" ? { recovery: "reconnect" } : {};
         assert.deepEqual([answer.status, answer.body], [status, { error: pageText("zh")(text_key), code: `${spec.prefix}.${reason}`, text_key, ...recovery }], `${owner}.${reason}`);
@@ -223,13 +223,13 @@ test("the Feed classifies a thrown failure by its new code, and a connector fail
 
 test("FAS-01: Attention maps only its current declared refusals at the Feed edge", () => {
   const cases = [
-    [attentionContracts.attentionErrors.revision_conflict("版本已变化"), "feed.revision_conflict", "common.error.conflict", 409],
-    [attentionContracts.attentionErrors.invalid_reference("无效引用"), "feed.invalid_transition", "common.error.invalid", 400],
-    [attentionContracts.attentionErrors.invalid_transition("无效状态"), "feed.invalid_transition", "common.error.invalid", 400],
+    [attentionContracts.attentionErrors.revision_conflict("版本已变化", { key: "" }), "feed.revision_conflict", "common.error.conflict", 409],
+    [attentionContracts.attentionErrors.invalid_reference("无效引用", { key: "" }), "feed.invalid_transition", "common.error.invalid", 400],
+    [attentionContracts.attentionErrors.invalid_transition("无效状态", { key: "" }), "feed.invalid_transition", "common.error.invalid", 400],
   ] as const;
   for (const [failure, code, key, status] of cases) assert.throws(() => feedPlugin.callAttention(() => { throw failure; }), (error: unknown) =>
     error instanceof ActionError && error.code === code && error.text_key === key && error.message !== failure.message && actionHttpStatus(error) === status);
-  for (const failure of [new ActionError("attention.unlisted", "外部原因"), new ActionError("actions.forbidden", "外部拒绝")]) {
+  for (const failure of [new ActionError("attention.unlisted", "外部原因", { text_key: "" }), new ActionError("actions.forbidden", "外部拒绝", { text_key: "" })]) {
     assert.throws(() => feedPlugin.callAttention(() => { throw failure; }), (error: unknown) => error === failure);
   }
 });

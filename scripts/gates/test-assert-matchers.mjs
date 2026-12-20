@@ -2,12 +2,13 @@
 // reason, so a C-01..C-12 refusal test written that way proves nothing:
 //   - one argument, `assert.throws(fn)` / `assert.rejects(p)`: ANY error passes (a TypeError from a typo, a SyntaxError, a missing
 //     fixture), so the call states nothing about the refusal it claims to test;
-//   - a string (or undefined) second argument, `assert.throws(fn, "message")`: Node's 2nd argument is `validateError`, and a
-//     string there is a failure message used ONLY when nothing is thrown, so again any error passes;
-//   - a tautological second argument (`() => true`, `(_) => { return true; }`, `Boolean`, `Object`, `{}`, `/.*/`): every error passes
-//     without inspecting code, type, or message.
+//   - a string, null, or undefined second argument, `assert.throws(fn, "message")` / `assert.throws(fn, undefined, "msg")` / `assert.throws(fn, null)`:
+//     Node's 2nd argument is `validateError`, and a string/undefined/null there accepts ANY error;
+//   - a tautological or overly broad second argument (`() => true`, `(_) => { return true; }`, `Boolean`, `Object`, `{}`, `/.*/`, `/.+/`,
+//     `/[\s\S]*/`, `/./u`, `new RegExp(".*")`, `e => Boolean(e)`, `e => !!e`, `e => typeof e.code === "string"`, bare `Error`, bare `ActionError`,
+//     `e => e instanceof Error`, `e => e instanceof ActionError`, or a block ending in `return true` that inspects no error property/assertion).
 // The matcher must say what is expected: an object such as `{ code: "…" }` (preferred: codes are the public contract, message
-// text is not), a non-trivial RegExp, an Error class, or a validation function that actually checks the error. An absolute refusal
+// text is not), a non-trivial RegExp, a specific Error subclass, or a validation function that actually checks the error. An absolute refusal
 // in scripts/check-health-gates.mjs over every tracked test file across the workspace (113-2 kept it out of the retired
 // scripts/gates/source-counts.mjs).
 import ts from "typescript";
@@ -17,7 +18,10 @@ const ARCHIVED_SPEC_FILE = /^specs\/archive\//;
 const ASSERT_RECEIVER = /^(?:assert|strict|nodeAssert)$/;
 const ASSERT_MODULE = /^(?:node:)?assert(?:\/strict)?$/;
 const REFUSAL_METHODS = new Set(["throws", "rejects"]);
-const TAUTOLOGICAL_REGEX = /^\/(?:\.\*|\^|\$|(?:\.\*\?))\/[a-z]*$/;
+const TAUTOLOGICAL_REGEX = /^\/(?:\^?(?:\.\*|\.\+|\.\*\?|\[\\s\\S\]\*|\[\\s\\S\]\+|\[\^\]\*|\.)\$?)\/[a-z]*$/;
+const TAUTOLOGICAL_REGEX_BODY = /^\^?(?:\.\*|\.\+|\.\*\?|\[\\s\\S\]\*|\[\\s\\S\]\+|\[\^\]\*|\.)\$?$/;
+const BARE_ERROR_CLASSES = new Set(["Error", "ActionError"]);
+const POSITIVE_ERROR_CHECK = /\.code\b|\.text_key\b|\.name\b|\.errcode\b|\.status\b|\.statusCode\b|\.kind\b|\.details\b|\.stderr\b|\.stdout\b|\.message\b|\bassert\.(?:equal|strictEqual|deepEqual|deepStrictEqual|match|throws|rejects)\b/;
 
 function isTestSourceFile(file) {
   return typeof file === "string" && !ARCHIVED_SPEC_FILE.test(file) && !file.endsWith(".d.ts") && TEST_SOURCE_FILE.test(file);
@@ -33,6 +37,7 @@ function unwrapTypeNodes(node) {
 function isStringOrUndefinedMatcher(expression) {
   const node = unwrapTypeNodes(expression);
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node)) return true;
+  if (node.kind === ts.SyntaxKind.NullKeyword) return true;
   if (ts.isIdentifier(node) && node.text === "undefined") return true;
   if (ts.isVoidExpression(node)) return true;
   if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
@@ -51,19 +56,71 @@ function isAlwaysTrueExpression(expression) {
   return node.kind === ts.SyntaxKind.TrueKeyword;
 }
 
+function isBareErrorInstanceOf(expression) {
+  const node = unwrapTypeNodes(expression);
+  return ts.isBinaryExpression(node)
+    && node.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword
+    && ts.isIdentifier(unwrapTypeNodes(node.right))
+    && BARE_ERROR_CLASSES.has(unwrapTypeNodes(node.right).text);
+}
+
+function isBooleanCoercion(expression) {
+  const node = unwrapTypeNodes(expression);
+  if (ts.isCallExpression(node) && ts.isIdentifier(unwrapTypeNodes(node.expression)) && unwrapTypeNodes(node.expression).text === "Boolean") {
+    return node.arguments.length === 1 && !POSITIVE_ERROR_CHECK.test(node.arguments[0].getText());
+  }
+  if (ts.isPrefixUnaryExpression(node)
+    && node.operator === ts.SyntaxKind.ExclamationToken
+    && ts.isPrefixUnaryExpression(unwrapTypeNodes(node.operand))
+    && unwrapTypeNodes(node.operand).operator === ts.SyntaxKind.ExclamationToken) {
+    return !POSITIVE_ERROR_CHECK.test(unwrapTypeNodes(node.operand).operand.getText());
+  }
+  return false;
+}
+
+function isTypeofCodeStringCheck(expression) {
+  const node = unwrapTypeNodes(expression);
+  if (!ts.isBinaryExpression(node) || (node.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsEqualsToken && node.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsToken)) return false;
+  const check = (a, b) => {
+    const left = unwrapTypeNodes(a), right = unwrapTypeNodes(b);
+    if (!ts.isTypeOfExpression(left) || !ts.isStringLiteral(right) || right.text !== "string") return false;
+    const inner = unwrapTypeNodes(left.expression);
+    return ts.isPropertyAccessExpression(inner) && inner.name.text === "code";
+  };
+  return check(node.left, node.right) || check(node.right, node.left);
+}
+
+function isWeakPredicateReturnExpression(expression) {
+  return isAlwaysTrueExpression(expression)
+    || isBooleanCoercion(expression)
+    || isBareErrorInstanceOf(expression)
+    || isTypeofCodeStringCheck(expression);
+}
+
 function isTautologicalMatcher(expression) {
   const node = unwrapTypeNodes(expression);
   if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) {
     const body = node.body;
-    if (!ts.isBlock(body)) return isAlwaysTrueExpression(body);
+    if (!ts.isBlock(body)) return isWeakPredicateReturnExpression(body);
     if (body.statements.length === 1 && ts.isReturnStatement(body.statements[0]) && body.statements[0].expression) {
-      return isAlwaysTrueExpression(body.statements[0].expression);
+      return isWeakPredicateReturnExpression(body.statements[0].expression);
+    }
+    if (body.statements.length > 1) {
+      const last = body.statements[body.statements.length - 1];
+      if (ts.isReturnStatement(last) && last.expression && isAlwaysTrueExpression(last.expression)) {
+        const priorText = body.statements.slice(0, -1).map(stmt => stmt.getText()).join("\n");
+        return !POSITIVE_ERROR_CHECK.test(priorText);
+      }
     }
     return false;
   }
-  if (ts.isIdentifier(node) && (node.text === "Boolean" || node.text === "Object")) return true;
+  if (ts.isIdentifier(node) && (node.text === "Boolean" || node.text === "Object" || BARE_ERROR_CLASSES.has(node.text))) return true;
   if (ts.isObjectLiteralExpression(node) && node.properties.length === 0) return true;
   if (ts.isRegularExpressionLiteral(node) && TAUTOLOGICAL_REGEX.test(node.text)) return true;
+  if (ts.isNewExpression(node) && ts.isIdentifier(unwrapTypeNodes(node.expression)) && unwrapTypeNodes(node.expression).text === "RegExp" && node.arguments?.length) {
+    const pat = unwrapTypeNodes(node.arguments[0]);
+    if (ts.isStringLiteralLike(pat) && TAUTOLOGICAL_REGEX_BODY.test(pat.text)) return true;
+  }
   return false;
 }
 
@@ -136,8 +193,8 @@ function scanRefusalAssertions(file, text, onCall) {
  */
 export function findStringAssertMatchers(file, text) {
   return scanRefusalAssertions(file, text, (method, args) => (
-    args.length === 2 && isStringOrUndefinedMatcher(args[1])
-      ? `assert.${method}() with 2 arguments passes a string or undefined as validateError; pass an error matcher (RegExp, Error constructor, object, or predicate) as argument 2 and move the message to argument 3`
+    args.length >= 2 && isStringOrUndefinedMatcher(args[1])
+      ? `assert.${method}() passes a string, null, or undefined as validateError (argument 2); pass an error matcher (preferred: { code: "…" }, non-trivial RegExp, specific Error subclass, or predicate checking error fields) as argument 2 and move the message to argument 3`
       : null
   ));
 }

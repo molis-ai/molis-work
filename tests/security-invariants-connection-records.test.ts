@@ -67,12 +67,12 @@ async function bound(t: TestContext) {
 function rig(port: PluginConnectionsPort, instance: { project_id?: string; plugin_id?: string; install_id?: string } = {}, connections = manifest.connections) {
   const install_id = instance.install_id ?? INSTALL;
   const state = { active: true, granted: true, allowed: true, abort: new AbortController(), beforeEffect: async (): Promise<void> => {
-    if (!state.allowed) throw new ActionError("actions.forbidden", "调用已撤销");
+    if (!state.allowed) throw new ActionError("actions.forbidden", "调用已撤销", { text_key: "" });
   } };
   const client = createPluginConnectionsClient({ ...manifest, connections, plugin_uuid: instance.plugin_id ?? PLUGIN }, port, { install_id, installation_generation: "g1",
     ...(instance.project_id ? { project_id: instance.project_id } : {}),
-    assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止"); },
-    requireGrant: () => { if (!state.granted) throw new ActionError("actions.forbidden", "连接授权已撤销"); } });
+    assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止", { text_key: "" }); },
+    requireGrant: () => { if (!state.granted) throw new ActionError("actions.forbidden", "连接授权已撤销", { text_key: "" }); } });
   const action = (kind: "query" | "command"): ActionDefinition => ({ capability_id: "example.records.fetch", operation: kind, action: {
     title: "fetch", description: "probe", scope: "project", kind: kind === "query" ? "query" : "operation", effect: kind === "query" ? "read" : "local_write", subject_kinds: [], audiences: ["user"],
     permissions: ["connections:use"], scheduling: "concurrent", input_schema: { type: "object" } } });
@@ -263,7 +263,7 @@ test("S-71 RAC-348 only the person binds a record's account, in the project they
   const scope = (project_id: string) => pluginBindingScope({ install_id: install.install_id, project_id, record_key: "src-1" });
   const stored = (project_id: string) => withConnectorConnections(f.home, store => store.binding(scope(project_id), records.id, "github"))?.connection_id ?? null;
   for (const audience of ["agent", "mcp", "plugin", "workflow"] as const) {
-    await assert.rejects(client.invoke({ ...inOne, audience }, connectorPluginSlotActions.bindRecord, input), ActionError, audience);
+    await assert.rejects(client.invoke({ ...inOne, audience }, connectorPluginSlotActions.bindRecord, input), { code: audience === "plugin" ? "host.plugin_caller_invalid" : "actions.forbidden" }, audience);
   }
   // Not an installation of that plugin, a slot it does not declare, an installation slot, another service, a record key of another form.
   await assert.rejects(client.invoke(inOne, connectorPluginSlotActions.bindRecord, { ...input, install_id: plainInstall.install_id }), code("connector.plugin_slots.installation_missing"));
@@ -271,7 +271,7 @@ test("S-71 RAC-348 only the person binds a record's account, in the project they
   await assert.rejects(client.invoke(inOne, connectorPluginSlotActions.bindRecord, { ...input, slot_id: "other" }), code("connector.plugin_slots.slot_undeclared"));
   await assert.rejects(client.invoke(inOne, connectorPluginSlotActions.bindRecord, { ...input, install_id: plainInstall.install_id, plugin_id: plain.id }), code("connector.plugin_slots.slot_undeclared"));
   await assert.rejects(client.invoke(inOne, connectorPluginSlotActions.bindRecord, { ...input, service_id: "gmail" }), code("connector.plugin_slots.slot_undeclared"));
-  for (const record_key of ["a/b", "a:b", "x".repeat(129)]) await assert.rejects(client.invoke(inOne, connectorPluginSlotActions.bindRecord, { ...input, record_key }), ActionError, record_key);
+  for (const record_key of ["a/b", "a:b", "x".repeat(129)]) await assert.rejects(client.invoke(inOne, connectorPluginSlotActions.bindRecord, { ...input, record_key }), { code: "actions.input_invalid" }, record_key);
   assert.deepEqual([stored(one.project_id), stored(two.project_id)], [null, null], "nothing was bound");
   // The person, in project one: bound there, and not in project two; the answer names no credential.
   const answer = await client.invoke(inOne, connectorPluginSlotActions.bindRecord, input) as { connection: { connection_id: string } | null };

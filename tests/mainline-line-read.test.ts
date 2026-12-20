@@ -81,7 +81,7 @@ test("WLN-37 a registrant that is off says nothing, one that cannot answer or an
   assert.equal(plugin.state.eventCalls.length, before, "a registrant that is off is not called");
 
   const issuesOf = async () => (await client.invoke(me, mainlineActions.line, WINDOW)).issues.map(issue => [issue.source.capability_id, issue.code]);
-  plugin.state.events = () => { throw new ActionError("homebg.broken", "secret detail the registrant wrote"); };
+  plugin.state.events = () => { throw new ActionError("homebg.broken", "secret detail the registrant wrote", { text_key: "" }); };
   const failed = await client.invoke(me, mainlineActions.line, WINDOW);
   assert.deepEqual(failed.events, []);
   assert.deepEqual(failed.issues.map(issue => [issue.source.capability_id, issue.code]), [["homebg.events", "homebg.broken"]]);

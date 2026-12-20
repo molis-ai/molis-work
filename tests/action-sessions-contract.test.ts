@@ -120,7 +120,7 @@ test("SRB-06: no input carries a trusted identity, a native id or a path", () =>
 
 test("SRB-13: a session key is the fixed form and a read takes nothing else", () => {
   assert.match(KEY, new RegExp(EXTERNAL_SESSION_KEY_PATTERN, "u"));
-  for (const session_key of ["xs_short", `xs_${"A".repeat(32)}`, "0190-abc", `--dangerously-${"a".repeat(32)}`]) assert.throws(() => assertActionInput(sessionsActions.historyRead.action.input_schema, { session_key }), Error, session_key);
+  for (const session_key of ["xs_short", `xs_${"A".repeat(32)}`, "0190-abc", `--dangerously-${"a".repeat(32)}`]) assert.throws(() => assertActionInput(sessionsActions.historyRead.action.input_schema, { session_key }), { code: "actions.input_invalid" }, session_key);
 });
 
 test("SRB-13: a location tells two data roots and two connections apart, and holds no path or account name", () => {
@@ -261,13 +261,13 @@ test("SRB-14, SRB-15: a decision is one session's, made by the person, on a revi
   // Only a project decision can be the suggestion taken: the mark belongs to that kind alone and is taken nowhere else.
   for (const decision of [{ kind: "leave_unfiled" }, { kind: "clear" }]) {
     for (const accepted of [true, false]) {
-      assert.throws(() => assertActionInput(input, { ...base, decision: { ...decision, suggestion_accepted: accepted } }), Error, `accepted a suggestion with ${decision.kind}`);
+      assert.throws(() => assertActionInput(input, { ...base, decision: { ...decision, suggestion_accepted: accepted } }), { code: "actions.input_invalid" }, `accepted a suggestion with ${decision.kind}`);
     }
   }
   // W1-b: the mark beside the decision is not the decision's, so it is dropped: what is kept is the decision without it.
   assert.deepEqual(assertActionInput(input, { ...base, suggestion_accepted: true, decision: { kind: "project", project_id: "p1" } }), { ...base, decision: { kind: "project", project_id: "p1" } }, "the mark beside the decision");
-  assert.throws(() => assertActionInput(input, { ...base, decision: { kind: "project", project_id: "p1", suggestion_accepted: "yes" } }), Error, "a mark that is not a boolean");
-  for (const decision of [{ kind: "project" }, { kind: "clear", project_id: "p1" }, { kind: "directory" }]) assert.throws(() => assertActionInput(input, { ...base, decision }), Error, JSON.stringify(decision));
+  assert.throws(() => assertActionInput(input, { ...base, decision: { kind: "project", project_id: "p1", suggestion_accepted: "yes" } }), { code: "actions.input_invalid" }, "a mark that is not a boolean");
+  for (const decision of [{ kind: "project" }, { kind: "clear", project_id: "p1" }, { kind: "directory" }]) assert.throws(() => assertActionInput(input, { ...base, decision }), { code: "actions.input_invalid" }, JSON.stringify(decision));
   assert.deepEqual(assertActionInput(input, { ...base, decision: { kind: "project", project_id: "p1", actor_id: "a" } }), { ...base, decision: { kind: "project", project_id: "p1" } }, "who decides is never the input's");
   assert.deepEqual(assertActionInput(input, { session_key: KEY, decision: { kind: "clear" } }), { session_key: KEY, decision: { kind: "clear" } }, "Decision 70 / P1-05: single-user decision succeeds without expected_revision");
   const decided = row({ state: "confirmed", project: PROJECT, basis: "suggestion_accepted", decided_at: "2026-11-07T00:00:00Z" });
@@ -319,7 +319,7 @@ test("SRB-02, SRB-06: a tool's own search names a source, not a path, and only t
   for (const query of ["登录页", "a-b", "  词", "词".repeat(201) + "句尾"]) {
     assert.deepEqual(assertActionInput(input, { ...base, query }), { ...base, query });
   }
-  for (const query of ["-rf", "--dangerously-skip", "  -x", "   "]) assert.throws(() => assertActionInput(input, { ...base, query }), Error, query);
+  for (const query of ["-rf", "--dangerously-skip", "  -x", "   "]) assert.throws(() => assertActionInput(input, { ...base, query }), { code: "actions.input_invalid" }, query);
   assert.throws(() => assertActionInput(input, { ...base, location_key: "/Users/me/.codex", query: "词" }), { code: "actions.input_invalid" });
   assert.deepEqual(assertActionInput(input, { ...base, native_id: "0190-abc", query: "词" }), { ...base, query: "词" }, "a native id is dropped (W1-b)");
   const schema = output(sessionsActions.toolSearch), found = row({ state: "unfiled", reason: "no_relation", candidates: [], suggestion: null });
@@ -331,7 +331,7 @@ test("SRB-02, SRB-06: a tool's own search names a source, not a path, and only t
 });
 
 test("SRB-13: the refusals are distinct codes of the sessions owner, none of them an empty list", () => {
-  const raised = Object.entries(sessionsErrors).map(([reason, raise]) => { const error = raise("x"); return [reason, error.code, error.kind]; });
+  const raised = Object.entries(sessionsErrors).map(([reason, raise]) => { const error = raise("x", { key: "" }); return [reason, error.code, error.kind]; });
   assert.deepEqual(raised, [
     ["not_found", "sessions.not_found", "not_found"], ["not_allowed", "sessions.not_allowed", "forbidden"], ["scope_changed", "sessions.scope_changed", "forbidden"],
     ["project_ai_read_off", "sessions.project_ai_read_off", "forbidden"], ["scope_conflict", "sessions.scope_conflict", "conflict"], ["needs_login", "sessions.needs_login", "unavailable"],
@@ -341,6 +341,6 @@ test("SRB-13: the refusals are distinct codes of the sessions owner, none of the
     ["cursor_invalid", "sessions.cursor_invalid", "invalid"], ["too_many_groups", "sessions.too_many_groups", "too_large"],
     ["material_too_large", "sessions.material_too_large", "too_large"],
   ]);
-  const { details } = sessionsErrors.project_ai_read_off("这个项目的 AI 读取许可关着", undefined, { next_step: "open_project_ai_read" });
+  const { details } = sessionsErrors.project_ai_read_off("这个项目的 AI 读取许可关着", { key: "" }, { next_step: "open_project_ai_read" });
   assert.deepEqual(details, { next_step: "open_project_ai_read" });
 });

@@ -361,6 +361,11 @@ test("105-1: only the person switches a space's command tier; the read shows the
   // The page shows whatever the runtime reports now, not a guess of its own: a runtime that reports the other answer is read so.
   const runtime = agents.agentHost.adapter("prologue");
   assert.equal(runtime.commandSandbox?.(), reported);
-  t.mock.method(runtime, "commandSandbox", () => !reported);
+  const sandboxDescriptor = Object.getOwnPropertyDescriptor(runtime, "commandSandbox");
+  Object.defineProperty(runtime, "commandSandbox", { value: () => !reported, configurable: true });
+  t.after(() => {
+    if (sandboxDescriptor) Object.defineProperty(runtime, "commandSandbox", sandboxDescriptor);
+    else Reflect.deleteProperty(runtime, "commandSandbox");
+  });
   assert.equal((await read(project.project_id)).sandbox, !reported);
 });

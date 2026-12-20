@@ -184,10 +184,10 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
     }) } : {}),
     worktrees: async () => [{ worktree_id: "writer-0", canonical_path: writer }],
     // The plugin instance that started the round: the real one throws this once the instance stops (apps/local-host/src/plugin-host-services.ts).
-    beforeDispatch: async () => { calls.roundChecks++; if (!switches.pluginActive) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开"); },
+    beforeDispatch: async () => { calls.roundChecks++; if (!switches.pluginActive) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开", { text_key: "" }); },
     actions: async (_runtime, validate) => {
       const client = local.actionClient(project);
-      const current = async () => { if (!switches.actionsGranted) throw new ActionError("actions.forbidden", "动作授权已收回"); await validate?.(); };
+      const current = async () => { if (!switches.actionsGranted) throw new ActionError("actions.forbidden", "动作授权已收回", { text_key: "" }); await validate?.(); };
       return { discover: async () => { calls.discovers++; await current(); return client.discover(caller); },
         invoke: async (reference, input) => { await current(); return client.invoke(caller, reference, input); } };
     } };

@@ -1119,7 +1119,7 @@ for (const choice of ['catalog-failure', 'disable', 'disable-enable'] as const)
     } finally { release.resolve(); await releaseBoard(store, DEMO_PROJECT_ID); store.close(); await closeHomeExtensionHost(home); await rm(home, { recursive: true, force: true }); }
   });
 
-test("S-71 SLIM-03 RAC-865 the creator host's uninstall preserves the plugin's installation slot and record bindings across uninstall and reinstall until explicitly unbound", sandboxTimeout, async () => {
+test("S-71 SLIM-03 the creator host's uninstall preserves the plugin's installation slot and record bindings across uninstall and reinstall until explicitly unbound", sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-connection-bindings-'));
   const fixture = await publishedFixture(home, 'first'), copy = join(home, 'second.sqlite');
   await copyFile(fixture.databasePath, copy);
@@ -1311,7 +1311,7 @@ test('RAC-1152 disabling an installation whose stop fails reports the failure in
   const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
   try {
     const installed = await rig.control(), runtime = installed.platformFor(fixture.release.pluginId).runtime, stop = runtime.stop.bind(runtime);
-    runtime.stop = async () => { throw new ActionError('plugin.executor_failed', '停止钩子失败'); };
+    runtime.stop = async () => { throw new ActionError('plugin.executor_failed', '停止钩子失败', { text_key: "" }); };
     await assert.rejects(installed.lifecycle('disable', fixture.release), (error: unknown) => error instanceof ActionError && error.code === 'plugin.executor_failed');
     runtime.stop = stop;
     assert.ok(await rig.generated() > 0, 'a disable that did not stop it leaves its actions offered');
@@ -1334,7 +1334,7 @@ test('RAC-1151 an exposure failure keeps its own error when the installation cra
       if (armed && registration.definitions.some(definition => definition.capability_id.startsWith('installedfixture.'))) {
         armed = false; crash = runtime?.reportCrash(fixture.install.install_id).then(() => undefined, (error: unknown) => error);
         // What a registry refuses with: a structured error the Runtime passes on (an opaque one it reduces to a generic start failure).
-        throw new ActionError('actions.execution_failed', 'controlled exposure failure');
+        throw new ActionError('actions.execution_failed', 'controlled exposure failure', { text_key: "" });
       }
       return register(registration);
     });

@@ -110,7 +110,7 @@ test("streaming text-delta does not resend unchanged fact collections or empty l
     });
   t.after(async () => { grant.life.abort(); await adapter.close(); });
   const directory = { canonical_path: "/tmp/stream-patch-stability", realpath_verified: true };
-  const created = await adapter.createSession({ ...owner, directory, title: "Stability" });
+  const created = await adapter.createSession({ ...owner, title: "Stability" });
   await adapter.start({
     ...owner,
     session: created,

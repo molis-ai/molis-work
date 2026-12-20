@@ -61,7 +61,7 @@ test("VUX-37 a read that fails inside a directory is not kept for the actions af
 const authority = { asked: 0, named: 0, refuse: 0 };
 const asking: ActionCallContext = { ...context, assert_authority_current: reference => {
   if (reference) authority.named++; else authority.asked++;
-  if (authority.refuse > 0) { authority.refuse--; throw new ActionError("actions.forbidden", "授权已撤销"); }
+  if (authority.refuse > 0) { authority.refuse--; throw new ActionError("actions.forbidden", "授权已撤销", { text_key: "" }); }
 } };
 const askingService = (rows: number, naming = false) => {
   const service = new ActionService(), definitions = Array.from({ length: rows }, (_, n) => action(n + 1));
@@ -340,7 +340,7 @@ test("discoverAsync drains already-created rejected async availability promises 
       definitions: asyncDefs,
       handlers: asyncDefs.map(definition => {
         const avail = () => ({ available: true as const });
-        attachNonBlockingCall(avail, async () => { throw new ActionError("actions.forbidden", "revoked"); });
+        attachNonBlockingCall(avail, async () => { throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); });
         return { capability_id: definition.capability_id, handle: () => ({ ok: true }), availability: avail };
       }),
     });
@@ -349,7 +349,7 @@ test("discoverAsync drains already-created rejected async availability promises 
       definitions: [syncDef],
       handlers: [{
         capability_id: syncDef.capability_id, handle: () => ({ ok: true }),
-        availability: () => { throw new ActionError("actions.forbidden", "sync revoked"); },
+        availability: () => { throw new ActionError("actions.forbidden", "sync revoked", { text_key: "" }); },
       }],
     });
     await assert.rejects(service.discoverAsync(context), (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden");

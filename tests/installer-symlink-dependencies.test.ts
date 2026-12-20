@@ -74,6 +74,7 @@ test("PR-07 / P1-02: createRelease rejects two-hop relative, broken, and nested 
         version: "1.0.0",
         license: "MIT",
         contentDigest: "sha256:test",
+        bundledNodePath: null,
         removedDependencies: [],
         runtimeDependencies: [{ name: "dep", version: "1.0.0", directory: depDir }],
       },

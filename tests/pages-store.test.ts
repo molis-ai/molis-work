@@ -16,7 +16,7 @@ import { openPagesStore, partitionLibraryFile } from "./fixtures/plugin-home-sto
 import { openPagesStore as openSyncPagesStore } from "./fixtures/plugin-sync-stores.js";
 import { servePages } from "./fixtures/pages-runtime.js";
 
-const body = (text: string): PagesBody => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
+const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 const caller = (beforeEffect: () => Promise<void> = async () => {}): ActionExecutionContext =>
   ({ actor_id: "test", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect });
 
@@ -45,7 +45,7 @@ test("113-6 Pages sends only the committed document or discussion, including acr
   assert.deepEqual(observed.splice(0), [{ target: { topics: ["self", "search"], subjects }, documents: 2, threads: 0 }]);
   await pages.bound.invoke(pagesActions.importDocuments, request);
   const first = documents[0]!;
-  const unchanged = await pages.bound.invoke(pagesActions.update, { id: first.id, title: first.title, body: first.body, read_version: first.version });
+  const unchanged = await pages.bound.invoke(pagesActions.update, { id: first.id, title: first.title, body: { type: first.body.type, ...(first.body.room_checkpoint === undefined ? {} : { room_checkpoint: first.body.room_checkpoint }), ...(first.body.content === undefined ? {} : { content: [...first.body.content] }) }, read_version: first.version });
   assert.equal(unchanged.document.version, first.version);
   assert.equal(observed.length, 0, "neither a receipt replay nor an identical save invalidates the readers");
 

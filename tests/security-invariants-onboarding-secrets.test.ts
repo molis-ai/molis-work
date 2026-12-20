@@ -379,7 +379,7 @@ test("S-onboarding-secret-hold rejected beforeEffect leaves zero staged text fil
             await caller.validate_authority?.(target);
             if (checkCount >= 2) {
               revokedInBeforeEffect = true;
-              throw new ActionError("actions.forbidden", "caller_revoked_before_effect");
+              throw new ActionError("actions.forbidden", "caller_revoked_before_effect", { text_key: "" });
             }
           },
         }, ref, input);
@@ -500,7 +500,7 @@ test("S-onboarding-secret-hold C-09 a decision whose call ends while its text is
       return inner.invoke({ ...caller, signal: cancel.signal,
         validate_authority: async target => { checks += 1; await caller.validate_authority?.(target); },
         assert_authority_current: (target, required) => {
-          if (session !== original) throw new ActionError("actions.forbidden", "call_ended");
+          if (session !== original) throw new ActionError("actions.forbidden", "call_ended", { text_key: "" });
           caller.assert_authority_current?.(target, required);
           if (checks >= 2) queueMicrotask(end);
         } }, ref, input);

@@ -392,7 +392,7 @@ test("UPP-21 P1-12 P2-4 host projectPluginMembershipActionProvider partitions.pl
   aborted.abort();
   await assert.rejects(
     client.invoke({ ...caller, signal: aborted.signal }, setPart, { changes: [{ plugin_id: builtinPluginUuid("schedule"), enabled: false }], expected_revision: initial.revision }),
-    (error: unknown) => error instanceof Error,
+    (error: unknown) => error instanceof Error && (error.name === "AbortError" || (error as { code?: string }).code === "actions.cancelled"),
     "aborted caller is refused before writing",
   );
   assert.deepEqual(await client.invoke(caller, getPart, {}), initial, "cancelled call leaves partition membership untouched");
@@ -403,7 +403,7 @@ test("UPP-21 P1-12 P2-4 host projectPluginMembershipActionProvider partitions.pl
   const realCommit = catalog.commit;
   t.mock.method(catalog, "commit", <T>(write: () => T, check?: () => Promise<void>) => realCommit(write, async () => {
     await check?.();
-    if (revoked) throw new ActionError("actions.forbidden", "调用授权已撤销");
+    if (revoked) throw new ActionError("actions.forbidden", "调用授权已撤销", { text_key: "" });
   }));
   revoked = true;
   await assert.rejects(

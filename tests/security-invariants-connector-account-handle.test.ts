@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { EXTERNAL_TOOLS } from "@molis-ai/molis-work-contracts/platform/external-tools";
-import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { connectorManagementActions, connectorRecordActions, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { connectorAccountActions } from "../apps/local-host/dist/connectors/actions.js";
@@ -100,7 +100,7 @@ test("S-connector-account-handle an installed service checks, previews and reads
     { ...await tokenCard(home.home, serviceId), display_name: "Probe", token: "private-key-A" });
   const { connection_id } = answer.connection, input = { connection_id }, client = home.host.homeActionClient();
   assert.deepEqual(keys, ["Bearer private-key-A"]);
-  const account = await client.invoke(caller, connectorAccountActions.read, input);
+  const account = await client.invoke(caller, connectorAccountActions.read, input) as { login: string };
   assert.equal(account.login, "Ada");
   await client.invoke(caller, connectorManagementActions.check, input);
   const preview = await home.web.post<{ items: unknown[] }>(`/api/settings/connectors/connections/${connection_id}/preview`, {});
@@ -189,7 +189,7 @@ test("S-connector-account-handle a cancelled check keeps no key and a reflected 
   await entered.promise;
   controller.abort(new Error("cancelled")); finish.resolve(); await stopped;
   delayed = false;
-  await assert.rejects(checkCandidateKey(home.home, { serviceId: "github", token: key }), error => error.code === "connector.read.unreachable" && !String(error).includes(key));
+  await assert.rejects(checkCandidateKey(home.home, { serviceId: "github", token: key }), error => error instanceof ActionError && error.code === "connector.read.unreachable" && !String(error).includes(key));
   assert.deepEqual(withConnectorConnections(home.home, store => store.list()), []);
 });
 

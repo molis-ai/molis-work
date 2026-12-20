@@ -80,7 +80,7 @@ for (const entry of ["plugin model", "Host session suggestion"]) test(`${entry} 
   t.after(stop);
   const port = createPluginModelPort(platform, () => pluginPrompts(probe.definition));
   const suggest = createHostSessionsSuggester(home, () => async (data, options) => ({
-    value: await send(data, options), configuredModel: "test", state: "completed", reportedModels: [], usage: [],
+    value: await send(data, options), configuredModel: "test", state: "completed", reportedModels: [], usage: [], attempts: [],
     run_ref: { kind: "run", id: "fixture", revision: 1 }, validateResult() {},
   }))()!;
   const call = () => {

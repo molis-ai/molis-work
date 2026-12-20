@@ -284,9 +284,9 @@ test("owner exit before commit and loss of authority at the storage fence leave 
   t.after(() => f.queue.close());
   f.admit(a); f.admit(d); f.queue.request(b); f.queue.request(c);
   let current = true, delivered = false;
-  f.queue.registerDecisionHandler("B", async () => { throw new ActionError("agent.pending_not_open", "Owner left"); });
+  f.queue.registerDecisionHandler("B", async () => { throw new ActionError("agent.pending_not_open", "Owner left", { text_key: "" }); });
   f.queue.registerDecisionHandler("C", async (_input, commit) => {
-    const receipt = await commit(() => { if (!current) throw new ActionError("agent.review_not_permitted", "Authority ended"); });
+    const receipt = await commit(() => { if (!current) throw new ActionError("agent.review_not_permitted", "Authority ended", { text_key: "" }); });
     delivered = true; return receipt;
   });
   f.hooks.beforeCreate = async () => { current = false; };

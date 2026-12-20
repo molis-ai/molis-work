@@ -279,6 +279,26 @@ test("the dev desktop requires local sign-in and rejects a different environment
   await assert.rejects(create(workSettings("test", undefined, { publicOnly: true, installed: true }).account), /account configuration does not match/u);
   for (const sync of ["https://sync.molis.example", devDistribution.account.authOrigin])
     await assert.rejects(create(devDistribution.account, sync), /sync origin does not match/u);
+  for (const [env, profile] of [["prod", "release"], ["test", "test"]] as const) {
+    const account = workSettings(env, undefined, { publicOnly: true, installed: true }).account;
+    for (const sync of [
+      "https://10.0.0.1",
+      "https://192.168.1.1",
+      "https://172.16.0.1",
+      "https://169.254.169.254",
+      "https://0.0.0.0",
+      "https://127.0.0.2",
+      "https://100.64.0.1",
+      "https://[fd00::1]",
+      "https://[fe80::1]",
+      "https://[::ffff:169.254.169.254]",
+    ]) {
+      await assert.rejects(createMolisWorkRuntimePayload({
+        sourceDirectory: join(directory, "unread-source"), destinationDirectory: join(directory, "payload"),
+        nodeExecutablePath: process.execPath, desktopDistribution: { profile, account, syncOrigin: sync },
+      }), /sync origin does not match/u, `${profile} must refuse non-public IP syncOrigin ${sync}`);
+    }
+  }
   assert.equal(await exists(join(directory, "payload")), false);
 });
 

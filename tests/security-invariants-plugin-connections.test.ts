@@ -148,7 +148,7 @@ test("S-57 only the person binds a slot; a bound account that is no longer usabl
   // The person binds it in the project the installation runs in (its slot's account is the installation's, every project's).
   const bind = { ...slot, service_id: "github", connection_id: connection.connection_id }, client = inProject;
   for (const audience of ["agent", "mcp", "plugin", "workflow"] as const) {
-    await assert.rejects(client.invoke({ ...as(MANAGEMENT), audience }, connectorPluginSlotActions.bind, bind), ActionError, audience);
+    await assert.rejects(client.invoke({ ...as(MANAGEMENT), audience }, connectorPluginSlotActions.bind, bind), { code: audience === "plugin" ? "host.plugin_caller_invalid" : "actions.forbidden" }, audience);
   }
   assert.equal(withConnectorConnections(home, store => store.binding(pluginSlotScope(install.install_id), probe.id, "github")), null, "nothing was bound");
   const bound = await client.invoke(as(MANAGEMENT), connectorPluginSlotActions.bind, bind) as { connection: { connection_id: string } | null };
@@ -162,10 +162,10 @@ test("S-57 only the person binds a slot; a bound account that is no longer usabl
   assert.equal(unbound.connection, null);
 });
 
-// BL-350 (RAC-652): binding an installation slot reads the installation's Manifest, as binding a record's does (S-71). A slot the plugin
+// BL-350: binding an installation slot reads the installation's Manifest, as binding a record's does (S-71). A slot the plugin
 // declares per_record, one it does not declare, another service, another plugin's installation, an installation that is not there:
 // each is refused and nothing is bound. Unbinding asks nothing, so a binding a plugin no longer declares can still be taken away.
-test("S-57 RAC-652 the person binds an installation slot only where an installation here declares it, for its service", async t => {
+test("S-57 the person binds an installation slot only where an installation here declares it, for its service", async t => {
   const probe = connectionsProbe("connectionsdeclared"), records = connectionsProbe("connectionsdeclaredrecords", { binding: "per_record" });
   const { host, home, space, client, as } = await serve(t, [probe.definition, records.definition]);
   const { install } = await grantConnections(host, space, probe), { install: recordsInstall } = await grantConnections(host, space, records);
@@ -258,8 +258,8 @@ test("S-57 a request whose call lost its authority after DNS never leaves", asyn
   const port: PluginConnectionsPort = { async request(_target, dispatch) { atDns?.(); await dispatch.beforeEffect(); sent += 1; return { status: 200, headers: {}, body: "", authenticated: false }; }, describe: () => ({ bound: false } as never), release: () => {} };
   probe.behavior.send = async context => {
     const service = createPluginConnectionsClient(probe.definition.manifest, port, { install_id: context.install_id, installation_generation: context.installation_generation,
-      assertActive: () => { if (!active) throw new ActionError("actions.forbidden", "实例已停止"); },
-      requireGrant: permission => { if (!granted) throw new ActionError("actions.forbidden", `没有 ${permission}`); } });
+      assertActive: () => { if (!active) throw new ActionError("actions.forbidden", "实例已停止", { text_key: "" }); },
+      requireGrant: permission => { if (!granted) throw new ActionError("actions.forbidden", `没有 ${permission}`, { text_key: "" }); } });
     const first = await service.request("github", { url: "https://api.github.com/user" });
     atDns = () => { granted = false; };
     await assert.rejects(service.request("github", { url: "https://api.github.com/user" }), code("actions.forbidden"));

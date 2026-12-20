@@ -327,7 +327,7 @@ test("MLC-11 MLC-14 placing a task into an item, into another, or into none chan
   assert.deepEqual((await typedActionClient(client).invoke(person(projectId), mainlineActions.tasks, {})).tasks.map(row => [row.subject.id, row.state]), [["t1", "running"]]);
   await assert.rejects(place({ kind: "item" }), code("actions.input_invalid"));
   await assert.rejects(place({ kind: "item", item_id: "nope" }), code("mainline.item_missing"));
-  await assert.rejects(me.invoke(mainlineActions.place, { task: { kind: "homebg_task", id: "not-on-my-table" }, item: { kind: "none" } } as never), (error: unknown) => error instanceof ActionError);
+  await assert.rejects(me.invoke(mainlineActions.place, { task: { kind: "homebg_task", id: "not-on-my-table" }, item: { kind: "none" } } as never), { code: "homebg.task_missing" });
   // MLC-14: an item as a subject reads by its name; one an object became, by the object's title as the caller reads it.
   assert.equal((await me.invoke(mainlineItemActions.subject, { subject_id: one.item_id })).title, "第一件");
   assert.equal((await me.invoke(mainlineItemActions.subject, { subject_id: two.item_id })).title, "笔记一");
@@ -348,14 +348,14 @@ test("B36F-06 S-mainline-own-line: failed or unauthorized task placement retains
   await assert.rejects(onlyEvent.invoke(mainlineActions.place, { task: T1, to: { kind: "none" }, item: { kind: "none" } }), code("actions.forbidden"));
   assert.deepEqual(background.state.serves.get(T1.id), [N1], "the denied combined request never changes the task owner's relation");
   const withdrawn = as(person(projectId, { validate_permissions: permissions => {
-    if (permissions.includes(MAINLINE_ARRANGE_PERMISSION)) throw new ActionError("actions.forbidden", "withdrawn");
+    if (permissions.includes(MAINLINE_ARRANGE_PERMISSION)) throw new ActionError("actions.forbidden", "withdrawn", { text_key: "" });
   } }));
   await assert.rejects(withdrawn.invoke(mainlineActions.place, { task: T1, item: { kind: "none" } }), code("actions.forbidden"));
   const combined = { task: T1, to: { kind: "none" }, item: { kind: "none" } } as const;
   await assert.rejects(withdrawn.invoke(mainlineActions.place, combined), code("actions.forbidden"));
   const withdrawnAtOwner = as(person(projectId, { assert_authority_current: (ref, permissions) => {
     if (ref?.capability_id === "homebg.serves.release" && permissions?.includes(MAINLINE_ARRANGE_PERMISSION)) {
-      throw new ActionError("actions.forbidden", "withdrawn at owner");
+      throw new ActionError("actions.forbidden", "withdrawn at owner", { text_key: "" });
     }
   } }));
   await assert.rejects(withdrawnAtOwner.invoke(mainlineActions.place, combined), code("actions.forbidden"));
@@ -501,7 +501,7 @@ test("MLC-13 after a refusal or a lost answer, restart without the note provider
   const refused = (await me.invoke(mainlineItemActions.create, { name: "被拒绝" })).item.item_id;
   const uncertain = (await me.invoke(mainlineItemActions.create, { name: "已写入笔记" })).item.item_id;
   const blocked = as(person(projectId, { validate_authority: target => {
-    if (target.capability_id === "goals.items.create") throw new ActionError("actions.forbidden", "Creation refused before dispatch");
+    if (target.capability_id === "goals.items.create") throw new ActionError("actions.forbidden", "Creation refused before dispatch", { text_key: "" });
   } }));
   await assert.rejects(blocked.invoke(mainlineItemActions.convert, { item_id: refused, kind: "goal" }), code("actions.forbidden"));
   assert.equal((await me.invoke(goalsActions.list, {})).goals.length, 0);
@@ -511,7 +511,7 @@ test("MLC-13 after a refusal or a lost answer, restart without the note provider
   let dispatched = false;
   const revoked = as(person(projectId, { validate_authority: target => {
     if (target.capability_id === "goals.items.create") dispatched = true;
-    if (dispatched && target.capability_id === "mainline.items.convert") throw new ActionError("actions.forbidden", "Final mainline write refused");
+    if (dispatched && target.capability_id === "mainline.items.convert") throw new ActionError("actions.forbidden", "Final mainline write refused", { text_key: "" });
   } }));
   await assert.rejects(revoked.invoke(mainlineItemActions.convert, { item_id: confirmed, kind: "goal" }), code("actions.forbidden"));
   const saved = (await me.invoke(goalsActions.list, {})).goals;
@@ -552,7 +552,7 @@ test("MLC-13 a later refusal cannot erase a lost receipt, and a replay cannot ov
   await assert.rejects(me.invoke(mainlineItemActions.convert, convert), code("notes.lost"));
   const original = notes.state.creates[0]!;
   const denied = as(person(projectId, { validate_authority: target => {
-    if (target.capability_id === "notes.items.create") throw new ActionError("actions.forbidden", "Retry refused before dispatch");
+    if (target.capability_id === "notes.items.create") throw new ActionError("actions.forbidden", "Retry refused before dispatch", { text_key: "" });
   } }));
   await assert.rejects(denied.invoke(mainlineItemActions.convert, convert), code("actions.forbidden"));
   await me.invoke(mainlineItemActions.rename, { item_id, name: "保留这个名字" });

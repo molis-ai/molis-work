@@ -384,14 +384,14 @@ test("S-97 FI-C-02 RAC-1085: a cancelled refresh keeps only the rotated credenti
     const id = started.connection_id, secrets = connectorProtocolSecrets(directory, id);
     const target = { install_id: "fixture-api-refusal", plugin_id: "8d807b2e-4809-449a-a7e0-20851a2f7ca2", slot_id: "account", service_id: "asana" };
     withConnectorConnections(directory, store => store.bind({ scopeId: pluginBindingScope(target), pluginId: target.plugin_id, slotId: target.slot_id, serviceId: target.service_id, connectionId: id }));
-    const port = createPluginConnectionsPort(directory), state = () => port.describe(target).state;
+    const port = createPluginConnectionsPort(directory), state = async () => (await port.describe(target)).state;
     oauthNetwork(t, async () => {
       if (first) { first = false; return json({ error: "invalid_grant" }, 400); }
       entered(); await wait;
       return priorRefusal ? json({ access_token: "late-access", refresh_token: "late-refresh", expires_in: 3600 }) : json({ error: "invalid_grant" }, 400);
     });
     if (priorRefusal) await assert.rejects(resolveApiConnection(directory, id, connectorControl(), "asana", true), { status: 400 });
-    assert.equal(state(), priorRefusal ? "reauth_required" : "connected");
+    assert.equal(await state(), priorRefusal ? "reauth_required" : "connected");
     const before = Object.fromEntries(["access", "oauth", "expires", "client"].map(key => [key, secrets.get(key)]));
     const protocol = withConnectorProtocols(directory, store => store.get(id));
     const connection = withConnectorConnections(directory, store => store.require(id));
@@ -408,7 +408,7 @@ test("S-97 FI-C-02 RAC-1085: a cancelled refresh keeps only the rotated credenti
     } else assert.deepEqual(after, before);
     assert.deepEqual(withConnectorProtocols(directory, store => store.get(id)), protocol);
     assert.equal(withConnectorConnections(directory, store => store.require(id)).updated_at, connection.updated_at);
-    assert.equal(state(), priorRefusal ? "reauth_required" : "connected", "a cancelled call neither sets nor clears the refusal mark");
+    assert.equal(await state(), priorRefusal ? "reauth_required" : "connected", "a cancelled call neither sets nor clears the refusal mark");
   });
 });
 

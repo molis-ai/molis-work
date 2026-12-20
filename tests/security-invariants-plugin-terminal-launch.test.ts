@@ -1096,7 +1096,7 @@ test("TERM-CATALOG-04 terminal list preserves ActionError identity and refuses a
     if (held) { held.entered.resolve(); await held.release.promise; if (held.error) throw held.error; }
     return f.withCatalog(options, read);
   });
-  const sentinel = new ActionError("actions.conflict", "controlled catalog refusal", { kind: "conflict" });
+  const sentinel = new ActionError("actions.conflict", "controlled catalog refusal", { text_key: "", kind: "conflict" });
   let observed: unknown;
   const rejected = await run(f, probe, "project", "query", async own => {
     fault = sentinel;

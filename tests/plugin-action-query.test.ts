@@ -107,7 +107,7 @@ for (const [mutation, expected] of [["source-stop", { code: "actions.plugin_unav
     const registration = { provider: { provider_id: "query-provider", title: "Query provider", kind: "system" as const }, definitions: [target], handlers: [{ ...target, handle: async () => { entered.resolve(); await release.promise; return "late content"; } }] };
     let remove = s.host.actionRegistry(s.project.reference).registerProvider(registration), active = true;
     const abort = new AbortController();
-    const pending = s.read({ ...s.caller, signal: abort.signal, assert_authority_current: () => { if (!active) throw new ActionError("actions.forbidden", "Origin revoked"); } });
+    const pending = s.read({ ...s.caller, signal: abort.signal, assert_authority_current: () => { if (!active) throw new ActionError("actions.forbidden", "Origin revoked", { text_key: "" }); } });
     const rejected = assert.rejects(pending, expected);
     try {
       await Promise.race([entered.promise, pending.then(() => { throw new Error("Missed query wait"); })]);

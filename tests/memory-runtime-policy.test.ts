@@ -139,10 +139,10 @@ test("MEM-20 with form off the assistant still turns a memory off; turning it on
   prefs({ form: false });
   const disabled = await memory.disable({ ...at(first), operation_id: "off-disable", reason: "assistant" });
   assert.ok(disabled.disabled);
-  await assert.rejects(memory.resume({ ...at(disabled), operation_id: "off-resume" }), Error, "turning it on again is not forgetting");
-  await assert.rejects(memory.update({ ...at(third), operation_id: "off-update", change: { text: "Rewritten convention" } }), Error, "an edit still needs form");
+  await assert.rejects(memory.resume({ ...at(disabled), operation_id: "off-resume" }), (error: unknown) => error instanceof Error && /form|disabled|denied|policy|not allowed|MEMORY_/i.test(String((error as { code?: string }).code ?? error.message)), "turning it on again is not forgetting");
+  await assert.rejects(memory.update({ ...at(third), operation_id: "off-update", change: { text: "Rewritten convention" } }), (error: unknown) => error instanceof Error && /form|disabled|denied|policy|not allowed|MEMORY_/i.test(String((error as { code?: string }).code ?? error.message)), "an edit still needs form");
   prefs({ form: false, consumers: { ...defaultPrefs("project", "reviewed").consumers, assistant: false } });
-  await assert.rejects(memory.disable({ ...at(third), operation_id: "off-revoked", reason: "assistant" }), Error, "the consumer's own grant still applies");
+  await assert.rejects(memory.disable({ ...at(third), operation_id: "off-revoked", reason: "assistant" }), (error: unknown) => error instanceof Error && /consumer|grant|denied|policy|not allowed|MEMORY_/i.test(String((error as { code?: string }).code ?? error.message)), "the consumer's own grant still applies");
   // The same refused calls pass once form and the grant are back: what refused them was the switch, nothing else.
   prefs({ form: true, consumers: { ...defaultPrefs("project", "reviewed").consumers, assistant: true } });
   assert.equal((await memory.resume({ ...at(disabled), operation_id: "on-resume" })).disabled, undefined);

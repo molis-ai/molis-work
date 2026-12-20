@@ -69,8 +69,8 @@ function searchProbe(name: string, extraPermissions: readonly string[] = []) {
           ...action,
           async handle(_caller, raw) {
             const input = raw as ProbeInput;
-            const actions = context.services.actions?.directory;
-            if (!actions) throw new ActionError("actions.unavailable", "missing action directory");
+            const actions = context.services?.actions?.directory;
+            if (!actions) throw new ActionError("actions.unavailable", "missing action directory", { text_key: "common.error.unavailable" });
             if (input.op === "query") {
               return await actions.invoke(SEARCH_REF, { query: MARKER, scope: "project" });
             }

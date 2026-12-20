@@ -98,7 +98,7 @@ test("search pending-doc retry backs off within RETRY_MS and recovers full conte
   actions.registerProvider({
     provider: { provider_id: "notes", plugin_id: "notes", title: "Notes", kind: "plugin", project_id: projectId },
     definitions: [
-      { ...listDef, action: { ...listDef.action, search_source: { ...listDef.action.search_source!, refresh: { on_events: ["notes.changed"] } } } },
+      { ...listDef, action: { ...listDef.action, search_source: { ...listDef.action.search_source!, refresh: { triggers: ["notes.changed"] } } } },
       readDef,
     ],
     handlers: [

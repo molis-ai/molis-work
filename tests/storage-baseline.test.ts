@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { canonicalHomePath, createEvidenceContentStore, createFileSecretStore, derivedIndex, describeSqliteSchema, ensureStorageSpace, evidenceContentRef, homeSqlitePath, isPathInsideRoot, LocalSqliteJournal, LocalSqliteStorage, LOCAL_JOURNAL_SCHEMA_SQL, onEventAppended, openBaselineHomeSqlite, openExistingBaselineHomeSqlite, openExistingHomeBlockDatabase, openHomeBlockDatabase, openHomeSqliteDatabase, openReadOnlyHomeSqlite, openSearchStoreDatabase, readHomeSqliteSnapshot, releaseHeldHomeSqlite, runLibraryTransaction, runWithMolisWorkHome, heldHomeSqlite, onHeldHomeSqliteReleased, TEXT_SEARCH_STORE, withHeldHomeSqlite, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { canonicalHomePath, createEvidenceContentStore, createFileSecretStore, derivedIndex, describeSqliteSchema, ensureStorageSpace, evidenceContentRef, homeSqlitePath, isPathInsideRoot, LocalSqliteStorage, LOCAL_JOURNAL_SCHEMA_SQL, onEventAppended, openBaselineHomeSqlite, openExistingBaselineHomeSqlite, openExistingHomeBlockDatabase, openHomeBlockDatabase, openHomeSqliteDatabase, openReadOnlyHomeSqlite, openSearchStoreDatabase, readHomeSqliteSnapshot, releaseHeldHomeSqlite, runLibraryTransaction, runWithMolisWorkHome, heldHomeSqlite, onHeldHomeSqliteReleased, TEXT_SEARCH_STORE, withHeldHomeSqlite, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 import { openOverviewIndex, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 
@@ -530,7 +530,8 @@ test("PR-06 / P0-06: Home SQLite, block stores, search store, evidence blobs, an
       put: () => {},
       delete: () => {},
       createIfAbsent: () => true,
-      backendInfo: () => ({ kind: "aes-gcm-file", label: "test", masterKeyExternal: false }),
+      deleteIfPresent: () => false,
+      backend: () => ({ kind: "aes-gcm-file", label: "test", masterKeyExternal: false, formatVersion: 1 }),
     },
   });
   assert.throws(() => evidenceStore.read(ref), /link|escapes/iu);

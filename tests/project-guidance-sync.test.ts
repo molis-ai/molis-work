@@ -32,7 +32,7 @@ test("PEQ-01 the guidance collection carries entries and revisions, refuses a re
   const sender = projectGuidanceReplica(from.db, "p1", "same-space", () => undefined);
   let revoke = false;
   const receiver = projectGuidanceReplica(to.db, "p1", "same-space", () => {
-    if (revoke) throw new ActionError("actions.forbidden", "sync selection revoked");
+    if (revoke) throw new ActionError("actions.forbidden", "sync selection revoked", { text_key: "" });
   });
 
   const added = from.guidance.add("p1", "person", { ...write, kind: "constraint", content: "保留源文件。", source_refs: [], idempotency_key: "add" });

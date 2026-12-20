@@ -110,7 +110,7 @@ test("ASC-54 D5-05: the built-in source answers with one AnySearch search and th
     assert.deepEqual(answer.results, [{ title: "Interview research", url: "https://research.example/interviews", snippet: "Original evidence" }]);
     assert.equal((await search.settings()).last_use?.source_id, WEB_SEARCH_BUILTIN_SOURCE);
     // A call whose authority is gone is refused as it is, before anything is sent, not reported as AnySearch failing.
-    await assert.rejects(search.query({ query: "interview evidence" }, "agent", () => { throw new ActionError("actions.forbidden", "withdrawn"); }), { code: "actions.forbidden" });
+    await assert.rejects(search.query({ query: "interview evidence" }, "agent", () => { throw new ActionError("actions.forbidden", "withdrawn", { text_key: "" }); }), { code: "actions.forbidden" });
     assert.deepEqual(seen.calls, ["search"], "nothing more was sent");
   } finally {
     await host.close();
@@ -377,7 +377,7 @@ test("ASC-54 SCAF-07: a chosen Tavily account answers the search and the result 
     assert.equal((await search.settings()).default_source, id);
     // A search cancelled or no longer allowed by the time the answer comes writes nothing: the last use stays the earlier one.
     const asked = seen.length;
-    const stopped = () => { if (seen.length > asked) throw new ActionError("actions.cancelled", "cancelled"); };
+    const stopped = () => { if (seen.length > asked) throw new ActionError("actions.cancelled", "cancelled", { text_key: "" }); };
     await assert.rejects(search.query({ query: "molis again" }, "user", stopped), { code: "actions.cancelled" }, "said as stopped, not as a network failure");
     const kept = (await search.settings()).last_use;
     assert.equal(seen.length, asked + 1, "the service answered before the call was stopped");
@@ -494,7 +494,7 @@ test("P2: resolveApiConnection failure propagates actions.forbidden instead of m
       search.query({ query: "molis" }, "agent", () => {
         checks += 1;
         if (checks >= 2) {
-          throw new ActionError("actions.forbidden", "revoked during credential resolution");
+          throw new ActionError("actions.forbidden", "revoked during credential resolution", { text_key: "" });
         }
       }),
       (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
@@ -567,7 +567,7 @@ test("SLIM-09: a built-in search whose authority is withdrawn while AnySearch is
   for (const [name, status] of [["AnySearch then fails", 503], ["AnySearch then answers", 200]] as const) {
     await t.test(name, async t => withBuiltin(t, { hold: true }, async (seen, search) => {
       let withdrawn = false;
-      const outcome = search.query({ query: "interview evidence" }, "agent", () => { if (withdrawn) throw new ActionError("actions.forbidden", "withdrawn"); })
+      const outcome = search.query({ query: "interview evidence" }, "agent", () => { if (withdrawn) throw new ActionError("actions.forbidden", "withdrawn", { text_key: "" }); })
         .then(() => "answered", (error: unknown) => error);
       await seen.sent;
       withdrawn = true;

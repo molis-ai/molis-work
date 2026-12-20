@@ -9,7 +9,7 @@
   "vcs": { "enabled": false },
   "formatter": { "enabled": false },
   "assist": { "enabled": false },
-  "files": { "includes": ["**/*.{ts,mts,mjs}", "!**/*.d.ts", "!**/node_modules", "!**/dist", "!!**/gates/lint/ci", "!**/tests", "!**/*.test.*", "!**/fixtures"], "maxSize": 4000000 },
+  "files": { "includes": ["**/*.{ts,mts,mjs,js,cjs}", "!**/*.d.ts", "!**/node_modules", "!**/dist", "!!**/gates/lint/ci", "!**/tests", "!**/*.test.*", "!**/fixtures"], "maxSize": 4000000 },
   "plugins": ["../no-window-dialog.grit", "../no-compat-name.grit", "../no-hardcoded-locale-format.grit", "../no-handwritten-action-input.grit", "../no-hand-joined-ui-list.grit"],
-  "linter": { "enabled": true, "rules": { "preset": "none" } }
+  "linter": { "enabled": true, "rules": { "preset": "none", "suspicious": { "noAlert": "error" } } }
 }

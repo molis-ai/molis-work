@@ -82,7 +82,7 @@ test("a valid list and an empty quarantine file have no problems; a repository w
   assert.deepEqual(plan.problems, []);
 });
 
-test("CIP-20 a file runs alone only by its own header line; mentioning the words elsewhere or leaving out the reason does not count", () => {
+test("product subset rule 20: a file runs alone only by its own header line; mentioning the words elsewhere or leaving out the reason does not count", () => {
   const plan = readPlan(scratch({ files: {
     "tests/flow-a.test.ts": '// first line\n// @runs-alone: starts four child processes at once\nimport test from "node:test";\ntest("ok", () => {});\n',
     "tests/flow-b.test.ts": 'import test from "node:test";\n// a comment that says @runs-alone in passing\n// @runs-alone:\ntest("ok", () => {});\n',

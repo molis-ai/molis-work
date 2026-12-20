@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { COGNIA_DATABASE, COGNIA_PLUGIN_ID, CogniaStore, cogniaActions as actions, createCogniaActionHandlers, generateCogniaDraft, ownCogniaStores, type CogniaAiPorts } from "@molis-ai/molis-work-plugin-cognia";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { emptyFixedVersions } from "./fixtures/published-object.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -191,7 +192,9 @@ test("Cognia stops after a cancelled selection and checks authority before stori
     },
   };
   const id = COGNIA_PLUGIN_ID;
-  const { boundActions } = createIsolatedPluginHarness({ plugins: [{
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: actions.query.action.permissions },
+    plugins: [{
     id, actions: [{ ...actions.query, provider: { provider_id: id, kind: "plugin", title: "Cognia" }, availability: { available: true } }],
     invoke: (reference, input, caller, runtime) => {
       const handlers = createCogniaActionHandlers({ ...stores, fixedVersions: emptyFixedVersions, actions: runtime.actions, model: () => ai,
@@ -201,7 +204,8 @@ test("Cognia stops after a cancelled selection and checks authority before stori
       const query = handlers.find(item => item.capability_id === reference.capability_id)!;
       return query.handle({ ...caller, beforeEffect: async () => { throw new Error("grant revoked"); } }, input);
     },
-  }] });
+  }],
+  });
   const ask = () => boundActions.invoke(actions.query, { question: "Where is the evidence?" });
   await assert.rejects(ask(), { code: "cognia.cancelled" });
   assert.deepEqual(asked, ["cognia.pick"]);
@@ -215,7 +219,7 @@ test("Cognia stops after a cancelled selection and checks authority before stori
 test("PR-41 / P0-31: Cognia rechecks reply.validateResult before writing drafts or selecting sources, and guards null pick reply.value", async t => {
   const { store, stores } = fixture(t);
   const source = store.createMaterial({ title: "Guide", body: "Evidence text" });
-  const staleError = new ActionError("actions.configuration_changed", "model changed");
+  const staleError = new ActionError("actions.configuration_changed", "model changed", { text_key: "common.error.conflict" });
   let stale = false;
 
   // Draft synthesis rechecks validateResult inside stores.write before inserting.

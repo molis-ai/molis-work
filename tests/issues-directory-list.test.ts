@@ -3,6 +3,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { issueActionHandlers, issuesActions as actions, issuesManifest as manifest } from "@molis-ai/molis-work-plugin-issues";
 import { openIssuesSyncStore } from "./fixtures/plugin-sync-stores.js";
@@ -13,10 +14,13 @@ test("the directory follows creation order across issue pages and leaves out del
   t.after(async () => { owner.close(); await rm(home, { recursive: true, force: true }); });
   const handlers = issueActionHandlers(owner.store);
   const id = manifest.plugin_uuid;
-  const { boundActions } = createIsolatedPluginHarness({ plugins: [{
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...new Set(manifest.actions!.flatMap(action => action.action.permissions))] },
+    plugins: [{
     id, actions: manifest.actions!.map(action => ({ ...action, provider: { kind: "plugin", title: "issues", provider_id: id }, availability: { available: true } })),
     invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input),
-  }] });
+  }],
+  });
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 8, 10) });
   const create = (title: string) => boundActions.invoke(actions.create, { title, description: "Details", type: "bug" });
   for (let i = 0; i < 49; i++) await create("Earlier " + i);

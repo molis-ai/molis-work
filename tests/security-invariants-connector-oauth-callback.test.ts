@@ -8,16 +8,17 @@ import { join } from "node:path";
 import test, { describe } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 
-import { completeApiOAuth, connectorAuthorizationStatus, connectorProtocolSecrets, homeIntegrationRegistry, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, pluginInstallActions, resolveApiOAuthToken, startApiOAuth, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type OAuthOwners, type OAuthServiceOwner } from "@molis-ai/molis-work-app-local-host";
+import { completeApiOAuth, connectorAuthorizationStatus, connectorProtocolSecrets, homeIntegrationRegistry, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, pluginInstallActions, pluginInstallProvider, resolveApiOAuthToken, startApiOAuth, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type OAuthOwners, type OAuthServiceOwner } from "@molis-ai/molis-work-app-local-host";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { PluginInstanceRecord, PluginContribution, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { createAgentConnectorPorts } from "../apps/local-host/dist/agent-connector-ports.js";
 import { withConnectorsStore } from "../apps/local-host/dist/connectors/store.js";
 import { createConnectorMcpHost } from "../apps/local-host/dist/connectors/mcp-transport.js";
 import { controlConnectorConnection } from "../apps/local-host/dist/connectors/actions.js";
-import type { PluginInstallPreviewInput, PluginInstallPreviewResult, PluginInstallConfirmInput } from "../apps/local-host/dist/plugin-install-service.js";
+import type { PluginInstallPreviewResult } from "../apps/local-host/dist/plugin-install-service.js";
 import { forgetInstallationRecords } from "../apps/local-host/dist/plugin-installation-cleanup.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { packageAuthor } from "./fixtures/code-package.js";
@@ -400,19 +401,19 @@ describe("Decision 92 installed connector authorization", () => {
         registry.attach(instance);
       },
     });
-    const installed = { provider_id: "plugin-install", title: "Install", kind: "system" as const };
-    const h = createIsolatedPluginHarness({ defaultCaller: { actor_id: "person", principal: { kind: "human", entry: "workbench" },
-      project_id, audience: "user", permissions: PLUGIN_INSTALL_PERMISSIONS },
-    plugins: [{ id: installed.provider_id, actions: [pluginInstallActions.preview, pluginInstallActions.confirm].map(action => ({
-      ...action, provider_id: installed.provider_id, provider: installed, availability: { available: true } })),
-    invoke: (action, input, caller) => {
-      const who = { actor_id: caller.actor_id, project_id: caller.project_id! };
-      return action.capability_id === pluginInstallActions.preview.capability_id
-        ? installService.preview(input as PluginInstallPreviewInput, who) : installService.confirm(input as PluginInstallConfirmInput, who);
-    } }] });
-    const preview = (bundle: PluginPackageBundle) => h.boundActions.invoke(pluginInstallActions.preview, { bundle }) as Promise<PluginInstallPreviewResult>;
+    const actions = new ActionService();
+    actions.registerProvider(pluginInstallProvider(installService));
+    const person: ActionCallContext = {
+      actor_id: "person",
+      principal: { kind: "human", entry: "workbench" },
+      project_id,
+      audience: "user",
+      permissions: [...PLUGIN_INSTALL_PERMISSIONS],
+      user_action: { source: "management", conversation_ref: "test", message_ref: "connector-oauth" },
+    };
+    const preview = (bundle: PluginPackageBundle) => actions.invoke(person, pluginInstallActions.preview, { bundle }) as Promise<PluginInstallPreviewResult>;
     const confirm = (shown: PluginInstallPreviewResult, consent: boolean) =>
-      h.boundActions.invoke(pluginInstallActions.confirm, { preview_id: shown.preview_id, consent });
+      actions.invoke(person, pluginInstallActions.confirm, { preview_id: shown.preview_id, consent });
     return { home, project_id, registry, preview, confirm, async install(bundle: PluginPackageBundle) {
       const shown = await preview(bundle);
       await confirm(shown, true);

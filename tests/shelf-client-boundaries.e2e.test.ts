@@ -373,7 +373,7 @@ test("Shelf keeps the latest snapshot and releases global handlers across hide, 
   delayed.release(); await pause(100);
   assert.equal(await evaluate("document.querySelector('[data-shelf-list=materials]').textContent.includes('更新后的材料')"), true, "late earlier snapshot cannot erase a later read");
   await evaluate("window.shelfRoot=document.querySelector('[data-shelf=workbench]');window.shelfParent=shelfRoot.parentElement;shelfRoot.hidden=true");
-  const hiddenReads = reads(); await pause(800); assert.equal(reads(), hiddenReads);
+  const hiddenReads = reads(); await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"); await pause(200); assert.equal(reads(), hiddenReads);
   await evaluate("shelfRoot.hidden=false");
   for (let n = 0; n < 100 && reads() === hiddenReads; n++) await pause(20);
   assert.equal(reads(), hiddenReads + 1, "returning reads authoritative data once");

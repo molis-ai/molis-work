@@ -192,7 +192,7 @@ test("PREP-108-01/03: a command cancelled, revoked or disabled before its handle
     assert.deepEqual([homeRefusal.actor_id, homeRefusal.project_id, homeRefusal.capability_id, homeRefusal.code, homeRefusal.refused], ["home-person", null, s.register.capability_id, undefined, true]);
     assert.equal(opened, 0);
     assert.ok(!lines(home).some(line => line.includes("private preparation reason") || line.includes(register.query)), "a preparation refusal records no reason or input content");
-    await operation(revoked, () => client.invoke({ ...caller, validate_authority: () => { throw new ActionError("actions.revoked", "授权已撤销"); } }, s.register, register), { code: "actions.revoked" });
+    await operation(revoked, () => client.invoke({ ...caller, validate_authority: () => { throw new ActionError("actions.revoked", "授权已撤销", { text_key: "" }); } }, s.register, register), { code: "actions.revoked" });
     availability = { available: false, code: "actions.plugin_disabled", reason: "插件已停用" };
     await operation(disabled, () => client.invoke(caller, s.register, register), { code: "actions.plugin_disabled" });
     availability = { available: true };
@@ -250,7 +250,7 @@ test("PREP-108-01/02: cancellation, open failure or Host close during Runtime pr
     const definition = areaAction("28d842eb-60e0-4d33-9e81-72252ae36d76." + stage);
     host.actionRegistry().registerProvider({ provider: { provider_id: "28d842eb-60e0-4d33-9e81-72252ae36d76", title: "Preparation", kind: "system" }, definitions: [definition],
       handlers: [{ ...definition, handle: () => { effects++; return "done"; } }] });
-    const signal = new AbortController(), reason = stage === "cancel" ? new ActionError("actions.cancelled", "stopped while opening") : new Error("private startup failure");
+    const signal = new AbortController(), reason = stage === "cancel" ? new ActionError("actions.cancelled", "stopped while opening", { text_key: "" }) : new Error("private startup failure");
     const caller = callBy(PROJECT, { actor_id: stage + "-person", call_id: idOf(stage === "cancel" ? 9007 : stage === "close" ? 9008 : 9009), signal: signal.signal });
     let closing: Promise<void> | undefined;
     try {

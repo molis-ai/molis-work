@@ -133,7 +133,7 @@ test("模型设置经正式 HTTP 保存、验证、重开与隔离，凭据不�
   }
 });
 
-test("PR-08 / P0-14: model settings write routes refuse revoked account authority via webEffectControl", async t => {
+test("PR-08 / P0-14: model settings write routes refuse revoked account authority via webEffectControl", async () => {
   const { handleModelSettingsHttp } = await import("../apps/local-host/dist/web-model-settings.js");
   const { ActionError } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const { Readable } = await import("node:stream");
@@ -162,7 +162,7 @@ test("PR-08 / P0-14: model settings write routes refuse revoked account authorit
     const origEnd = res.end.bind(res);
     res.end = ((chunk?: unknown, ...rest: unknown[]) => {
       if (chunk) chunks.push(Buffer.from(chunk as string | Buffer));
-      return (origEnd as (...args: unknown[]) => ServerResponse)(chunk, ...rest);
+      return (origEnd as (...args: unknown[]) => InstanceType<typeof ServerResponse>)(chunk, ...rest);
     }) as typeof res.end;
     return { req, res, bodyText: () => Buffer.concat(chunks).toString("utf8") };
   };

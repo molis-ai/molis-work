@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { NetworkForwarder } from "../apps/local-host/dist/extension-host/network-forwarder.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { type ChildProcess, execFile } from "node:child_process";
 import { channel } from "node:diagnostics_channel";
@@ -959,7 +960,7 @@ async function reachable<T>(body: (port: number) => Promise<T>): Promise<{ resul
 
 test("SEC: C-03/C-04/C-06 plugin code reads only code roots, and cannot write or start a program", async () => {
   const { definition } = await load(`import fs from "node:fs";
-  const tryIt = async body => { try { await body(); return "allowed"; } catch (error) { return "refused"; } };
+  const tryIt = async body => { try { await body(); return "allowed"; } catch (error) { return error?.code ?? error?.cause?.code ?? error?.name ?? String(error); } };
   export default {
     async probe(outside, ssh) {
       return {
@@ -971,7 +972,13 @@ test("SEC: C-03/C-04/C-06 plugin code reads only code roots, and cannot write or
       };
     },
   };`);
-  assert.deepEqual(await definition.probe(outside, join(homedir(), ".ssh")), { read: "refused", ssh: "refused", write: "refused", spawn: "refused", env: 0 });
+  assert.deepEqual(await definition.probe(outside, join(homedir(), ".ssh")), {
+    read: "ERR_ACCESS_DENIED",
+    ssh: "ERR_ACCESS_DENIED",
+    write: "ERR_ACCESS_DENIED",
+    spawn: "ERR_ACCESS_DENIED",
+    env: 0,
+  });
 });
 
 test("SEC: C-04 plugin code in the ExtensionHost cannot open a connection", mac, async () => {
@@ -989,7 +996,7 @@ test("SEC: C-03/C-04 the Seatbelt around the ExtensionHost refuses reads outside
   const node = launch.args[launch.args.indexOf("-p") + 2]!;
   // Node with no permission model of its own: whatever is refused here, Seatbelt refused.
   const script = `const fs = require("node:fs");
-  const tryIt = async body => { try { await body(); return "allowed"; } catch { return "refused"; } };
+  const tryIt = async body => { try { await body(); return "allowed"; } catch (error) { return error?.code ?? error?.cause?.code ?? error?.name ?? String(error); } };
   (async () => console.log(JSON.stringify({
     read: await tryIt(() => fs.readFileSync(process.argv[1])),
     write: await tryIt(() => fs.writeFileSync(process.argv[2], "x")),
@@ -1001,7 +1008,7 @@ test("SEC: C-03/C-04 the Seatbelt around the ExtensionHost refuses reads outside
     execFile(launch.command, ["-p", profile, node, "-e", script, outside, join(home, "plugin-packages", "written.txt"), String(port), join(home, "plugin-packages")],
       { cwd: launch.cwd, env: {} }, (error, stdout) => error ? reject(error) : resolve(stdout));
   }));
-  assert.deepEqual(JSON.parse(result), { read: "refused", write: "refused", network: "refused", root: "allowed" });
+  assert.deepEqual(JSON.parse(result), { read: "EPERM", write: "EPERM", network: "EPERM", root: "allowed" });
   assert.equal(reached, 0);
 });
 
@@ -1074,7 +1081,7 @@ async function database() {
   const declaration = { version: 1, read_permission: "notes:read", write_permission: "notes:write", schema: "" } satisfies PluginDatabaseDeclaration;
   const authorize = (permission: string) => {
     grants.asked.push(permission);
-    if (grants.revoked) throw new ActionError("actions.forbidden", "revoked");
+    if (grants.revoked) throw new ActionError("actions.forbidden", "revoked", { text_key: "" });
   };
   const client = pluginDatabaseClient({ reader, writer, inTransaction: () => writer.isTransaction }, declaration, authorize, {} as PluginInstance, () => false);
   const count = () => Number((writer.prepare("SELECT count(*) AS n FROM notes").get() as { n: number }).n);
@@ -2287,8 +2294,11 @@ export default definePlugin({
   };
   assert.equal(granted.wrote_external, true, `expected granted local:files to write external file, got: ${JSON.stringify(granted)}`);
   assert.equal(await readFile(extFile, "utf8"), "written-by-plugin");
+  assert.notEqual(granted.home_secret_error, "ALLOWED", "C-03: Home files must never be readable even with granted local:files");
   if (process.platform === "darwin") {
     assert.equal(granted.home_secret_error, "EPERM", "C-03: Home files remain EPERM-denied even with granted local:files");
+  } else if (process.platform === "linux") {
+    assert.equal(granted.home_secret_error, "ENOENT", "C-03: Linux bwrap --tmpfs hides Home files even with granted local:files");
   }
 
   // Revoke `local:files` via UPS. The next call must load a worker on the confined tier.
@@ -2358,7 +2368,7 @@ test("P2 homeExtensionHost recovers automatically after the cached network forwa
   assert.ok(first.forwarder, "network tier starts with a live forwarder");
   const firstPort = first.forwarder.port;
   // Simulate forwarder death/exit
-  await (first.forwarder as { close(): Promise<void> }).close();
+  await (first.forwarder as NetworkForwarder).close();
   // Next acquisition must evict the dead forwarder AND the stale network-tier host, spawning fresh live instances.
   const second = await homeExtensionHost(crashHome, { network: true });
   assert.ok(second.forwarder, "fresh forwarder started after crash");

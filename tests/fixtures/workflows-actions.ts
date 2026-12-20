@@ -26,7 +26,7 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
     actions: caller => ({ discover: async () => service.discover(asWorkflow(caller)), invoke: (reference, input) => service.invoke(asWorkflow(caller), reference, input),
       check: async (reference, input) => {
         const view = (await service.discover(asWorkflow(caller))).find(row => row.capability_id === reference.capability_id);
-        if (!view) throw new ActionError("actions.dependency_missing", "这项动作不可用");
+        if (!view) throw new ActionError("actions.dependency_missing", "这项动作不可用", { text_key: "" });
         assertActionInput(view.action.input_schema, input);
       } }),
     textModel: () => options.textModel ?? noWorkflowModel,

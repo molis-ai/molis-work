@@ -88,9 +88,9 @@ test("44B approval outcomes name declared section tables and columns, one subjec
     [{ ...outcomes[0]!, table: "goals_elsewhere" }], [{ ...outcomes[0]!, decision_column: "secret" }], [{ ...outcomes[0]!, section: "governance" }],
     [{ ...outcomes[0]!, subjects: { ...outcomes[0]!.subjects, column: "nope" } }], [outcomes[0]!, { ...outcomes[1]!, subject_kind: "goal" }],
     [{ ...outcomes[0]!, sql: "1=1" }], [],
-  ]) assert.throws(() => parsePluginSyncDeclaration({ ...declaration, collections: [{ ...collection, approval_outcomes: bad }] }), ActionError, JSON.stringify(bad));
+  ]) assert.throws(() => parsePluginSyncDeclaration({ ...declaration, collections: [{ ...collection, approval_outcomes: bad }] }), (error: unknown) => error instanceof ActionError && (error.code.startsWith("plugin.") || error.code.startsWith("sync.")), JSON.stringify(bad));
   const { sections: _sections, ...bare } = collection;
-  assert.throws(() => parsePluginSyncDeclaration({ ...declaration, collections: [bare] }), ActionError, "outcomes need the collection's sections");
+  assert.throws(() => parsePluginSyncDeclaration({ ...declaration, collections: [bare] }), (error: unknown) => error instanceof ActionError && (error.code.startsWith("plugin.") || error.code.startsWith("sync.")), "outcomes need the collection's sections");
   // The same rows give the same digest from the library and from synced facts; row order does not change it, a missing row does.
   const db = new DatabaseSync(":memory:");
   // Since batch 109-1 the table has no partition column: the library's one `project_root` row says which partition it holds.
@@ -105,8 +105,8 @@ test("44B approval outcomes name declared section tables and columns, one subjec
   assert.deepEqual(approvalOutcomesFromFacts(collection, facts).get("decision"), read);
   assert.notEqual(approvalOutcomesFromFacts(collection, { ...facts, governance: { goal_tree_item_effects: [row("e1", "a")] } }).get("decision")!.digest, read.digest);
   assert.equal(readApprovalOutcome(db, collection, "p", "other", { kind: "goal-tree-proposal", id: "tree" }), null);
-  assert.throws(() => readApprovalOutcome(db, collection, "p", "decision", { kind: "goal-tree-proposal", id: "another" }), ActionError);
-  assert.throws(() => readApprovalOutcome(db, collection, "p", "decision", { kind: "undeclared", id: "tree" }), ActionError);
+  assert.throws(() => readApprovalOutcome(db, collection, "p", "decision", { kind: "goal-tree-proposal", id: "another" }), (error: unknown) => error instanceof ActionError && (error.code.startsWith("plugin.") || error.code.startsWith("sync.") || error.code.startsWith("actions.")));
+  assert.throws(() => readApprovalOutcome(db, collection, "p", "decision", { kind: "undeclared", id: "tree" }), (error: unknown) => error instanceof ActionError && (error.code.startsWith("plugin.") || error.code.startsWith("sync.") || error.code.startsWith("actions.")));
   db.close();
 });
 

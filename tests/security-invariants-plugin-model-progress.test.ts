@@ -93,7 +93,7 @@ for (const [invalidation, expected] of [["action-cancel", { name: "AbortError" }
       } finally { over.resolve(); }
     };
     const pending = client.invoke({ ...caller, signal: actionAbort.signal,
-      assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "caller permission withdrawn"); },
+      assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "caller permission withdrawn", { text_key: "" }); },
     }, probe.ask, {});
     const refused = assert.rejects(pending, expected);
     try {

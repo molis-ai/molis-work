@@ -19,7 +19,7 @@ type ListenerEntry = {
 
 class FakeClassList {
   private readonly items = new Set<string>();
-  constructor(private readonly owner: FakeElement) {}
+  constructor() {}
   setFrom(value: string) {
     this.items.clear();
     for (const part of value.split(/\s+/u)) if (part) this.items.add(part);
@@ -73,7 +73,7 @@ class FakeElement {
   constructor(tag: string, ownerDoc: FakeDocument) {
     this.tagName = tag.toUpperCase();
     this._ownerDoc = ownerDoc;
-    this.classList = new FakeClassList(this);
+    this.classList = new FakeClassList();
     this.dataset = new Proxy({} as Record<string, string>, {
       get: (_target, prop) => typeof prop === "string" ? this.attrs.get("data-" + toKebab(prop)) : undefined,
       set: (_target, prop, value) => {

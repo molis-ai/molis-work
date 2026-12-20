@@ -51,7 +51,7 @@ const sampleBudgets = (overrides: Record<string, unknown> = {}) => ({
 const installed = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
 // A preinstalled package the fixture build lists, with its page files (129-6 ④a): measured from its folder, not asked of the host.
 const PACKAGE = "7a1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", DIGEST = "d".repeat(64);
-type FakePackage = { uuid: string; files: Record<string, string> };
+type FakePackage = { uuid: string; files: Record<string, string | undefined> };
 const SOURCE_ROUTES = (routes: string[]) => `${routes.map(route => `if (pathname === "${route}") { /* */ }`).join("\n")}\nconst packs = /^\\/assets\\/molis-work-plugins\\/([a-z0-9.-]+)\\.(js|css)$/;\n`;
 const fakeHost = (root: string, { routes, packs, packages = [] as FakePackage[], unserved = [] as string[], withPty = false }: { routes: string[]; packs: Array<{ plugin_uuid: string; platformClient?: string }>; packages?: FakePackage[]; unserved?: string[]; withPty?: boolean }) => {
   put("package.json", '{ "type": "module" }\n', root);
@@ -97,7 +97,7 @@ export const renderMolisWorkSettingsStylesheet = () => text("settings.css");
   put("apps/workbench/dist/host-surfaces.js", `export const HOST_FRAMED_SURFACES = ${JSON.stringify(packs)};\n`, root);
   put("apps/workbench/dist/plugin-workbench.js", "export const pluginWorkbenchPacks = surfaces => surfaces;\nexport const pluginFrameServedStylesheet = () => null;\n", root);
   put("apps/local-host/dist/preinstalled-plugins/preinstalled.json", JSON.stringify({ plugins: packages.map(({ uuid }) => ({ plugin_uuid: uuid, package_digest: DIGEST })) }), root);
-  for (const { uuid, files } of packages) for (const [file, text] of Object.entries(files)) put(`apps/local-host/dist/preinstalled-plugins/${uuid}/${DIGEST}/${file}`, text, root);
+  for (const { uuid, files } of packages) for (const [file, text] of Object.entries(files)) if (text !== undefined) put(`apps/local-host/dist/preinstalled-plugins/${uuid}/${DIGEST}/${file}`, text, root);
   for (const [name, text] of Object.entries({ "workbench.css": "a".repeat(100), "workbench.js": "b".repeat(200), "arrival.css": "c".repeat(300), "settings.css": "d".repeat(400) })) put(name, text, root);
   writeFileSync(path.join(root, "font.woff2"), Buffer.alloc(77, 1));
   if (withPty) put("dist/web/pty-client.js", "p".repeat(55), root);

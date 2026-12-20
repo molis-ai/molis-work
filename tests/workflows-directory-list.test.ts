@@ -3,6 +3,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { directHandoffLink, holdInstance, manualLink, newStation, workflowsActions, workflowsManifest as manifest,
   type WorkflowLink } from "@molis-ai/molis-work-plugin-workflows";
@@ -15,10 +16,13 @@ test("the directory follows workflow edits and prioritizes a request for review 
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
   const handlers = createWorkflowsSearchHandlers(store.partition, run => run(store));
   const id = manifest.plugin_uuid;
-  const { boundActions } = createIsolatedPluginHarness({ plugins: [{
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...new Set(manifest.actions!.flatMap(action => action.action.permissions))] },
+    plugins: [{
     id, actions: manifest.actions!.map(action => ({ ...action, provider: { kind: "plugin", title: "workflows", provider_id: id }, availability: { available: true } })),
     invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input),
-  }] });
+  }],
+  });
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 8, 10) });
   const stations = [newStation("notes"), newStation("drafts")];
   const create = (title: string, link: WorkflowLink) => {
@@ -32,7 +36,7 @@ test("the directory follows workflow edits and prioritizes a request for review 
   const review = create("Review", { ...manualLink(), kind: "judgment", judgment: { capability_id: "review", provider_id: "judge" }, pass: ["ok"] });
   store.startInstance(manual, item);
   const held = store.startInstance(review, item);
-  store.saveInstance(held, holdInstance(held, held.current, { at: held.created_at, reason: "Review",
+  store.saveInstance(held, holdInstance(held, held.current, { at: held.created_at, reason: "judgment",
     verdict: { status: "needs_review", passed: false, choice: null, confidence: null, function_key: "review" } }));
   store.startInstance(review, item);
   store.startInstance(live, item);

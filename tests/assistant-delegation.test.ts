@@ -947,7 +947,7 @@ for (const scenario of ["live observer", "restore read fails", "natural finish a
     const parent = await f.service.send({ text: "委托起草", request_id: "stop-late-parent" }, { project_ref: f.project });
     const child = await until(async () => {
       const view = await f.service.read(parent.work.work_id);
-      return view.rounds.length === 2 && view.work.state === "completed" && view.delegated?.[0]?.state === "completed" && view.delegated[0];
+      return view.rounds.length === 2 && view.work.state === "completed" && view.delegated?.[0]?.state === "completed" ? view.delegated[0] : undefined;
     });
     const work_id = child.work_id;
     const more = async (id: string) => {
@@ -1037,7 +1037,7 @@ for (const scenario of ["live observer", "restore read fails", "natural finish a
       assert.equal(stops, 0);
       assert.equal((await f.service.read(work_id)).work.state, "running", "the work is still running when stop never reached the executor");
       if (beforeCommit) {
-        const refused = new ActionError("assistant.scope", "The page lost permission");
+        const refused = new ActionError("assistant.scope", "The page lost permission", { text_key: "" });
         await assert.rejects(f.service.subtaskReports.checkStop(work_id, left, {
           beforeEffect() { throw refused; }, assertCurrent() {},
         }), error => error === refused);
@@ -1078,7 +1078,7 @@ for (const scenario of ["live observer", "restore read fails", "natural finish a
     assert.equal((await f.service.read(work_id)).work.state, "needs-check");
     const settled = await until(async () => {
       const view = await read(run);
-      return (view.phase === "stopped" || view.phase === "cancelled") && view;
+      return view.phase === "stopped" || view.phase === "cancelled" ? view : undefined;
     });
     hidden = false;
     if (outage) {
@@ -1087,7 +1087,7 @@ for (const scenario of ["live observer", "restore read fails", "natural finish a
       await assert.rejects(f.service.dispatcher.handover(work_id, { to: { kind: "plugin", plugin_id: "test-executor" } }), { code: "assistant.state" });
       assert.equal(f.store.get("web-user", work_id).executor.kind, "assistant");
       assert.equal((await f.service.subtaskReports.checkStop(parent.work.work_id, request_id, guard)).state, "unknown");
-      const revoked = new ActionError("assistant.scope", "Permission was withdrawn");
+      const revoked = new ActionError("assistant.scope", "Permission was withdrawn", { text_key: "" });
       await assert.rejects(f.service.subtaskReports.checkStop(work_id, request_id, { ...guard, assertCurrent() { throw revoked; } }), error => error === revoked);
       assert.equal(f.store.requests.read("web-user", request_id).state, "unknown");
       assert.equal((await f.service.subtaskReports.checkStop(work_id, request_id, guard)).state, "applied");

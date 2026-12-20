@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import test from "node:test";
 import { openServerDatabase } from "@molis-ai/molis-work-module-local-collab";
+import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ImMessage, ImMessagePage, ImRoom, ImSearchPage, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
@@ -51,7 +52,7 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
   t.after(() => db.close());
   db.db.prepare("INSERT INTO mw_access VALUES (?,?,'editor')").run(project.project_id, guest.id);
   const searchQuery = "Find the full project  note\n".repeat(14) + "last line";
-  const searchCall = t.mock.method(f.host, "surfaceSearch", async (_reference, query) => {
+  const searchCall = t.mock.method(f.host, "surfaceSearch", async (_reference: LocalHostProjectReference, query: string) => {
     assert.equal(query, searchQuery);
     return [];
   });

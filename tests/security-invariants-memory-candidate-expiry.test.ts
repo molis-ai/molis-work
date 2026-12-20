@@ -99,7 +99,7 @@ test(`QEA-51/QEA-52 · read-only actions and abandoned Assistant reads never set
   let revoked = false;
   // One authority, as a real caller holds it: revoking it is seen by the asynchronous check and the synchronous one before the commit alike.
   const authority = (reference?: { capability_id: string }) => {
-    if (revoked && reference?.capability_id === memoryActions.upkeep.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked");
+    if (revoked && reference?.capability_id === memoryActions.upkeep.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked", { text_key: "" });
   };
   const upkeep = client.invoke({ ...person, signal: writeController.signal, validate_authority: async (reference?: { capability_id: string }) => authority(reference),
     assert_authority_current: (reference?: { capability_id: string }) => authority(reference) }, memoryActions.upkeep, {});

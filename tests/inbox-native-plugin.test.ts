@@ -91,7 +91,7 @@ test("Workbench registers the Inbox UI Contribution through the generic UI Host"
     (error) => error instanceof ActionError && error.code === "ui_host.contribution_conflict",
   );
 
-  assert.deepEqual(host.list()[0]!.surfaces.map(surface => surface.target_slot_id), ["workbench.main"]);
+  assert.deepEqual(host.list()[0]!.surfaces!.map(surface => surface.target_slot_id), ["workbench.main"]);
   const workbench = renderInboxWorkbench(model());
   assert.match(workbench, /data-inbox-list/);
   assert.match(workbench, /现在没有需要你介入的事项/);

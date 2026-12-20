@@ -131,12 +131,12 @@ for (const stop of ["cancel", "revoke", "close"] as const) {
       if (++checks !== 2) return;
       entered.resolve();
       await release.promise;
-      if (revoked) throw new ActionError("actions.forbidden", "Revoked");
+      if (revoked) throw new ActionError("actions.forbidden", "Revoked", { text_key: "" });
     } }).invoke(actions.apply, restore);
     t.after(() => release.resolve());
     await Promise.race([entered.promise, delayed.then(() => { throw new Error("action did not wait at beforeEffect"); })]);
     const refusal = assert.rejects(delayed, { code: { cancel: "actions.cancelled", revoke: "actions.forbidden", close: "actions.host_closed" }[stop] });
-    if (stop === "cancel") abort.abort(new ActionError("actions.cancelled", "Cancelled"));
+    if (stop === "cancel") abort.abort(new ActionError("actions.cancelled", "Cancelled", { text_key: "" }));
     if (stop === "revoke") revoked = true;
     if (stop === "close") setup.owner.close();
     release.resolve();
@@ -265,7 +265,7 @@ test("F-horiz-runtime-33 C-09 a personal-space write keeps ActionError and Abort
   let revokeChecks = 0;
   await assert.rejects(invokeApply(baseCaller({
     assert_authority_current() {
-      if (++revokeChecks >= 2) throw new ActionError("actions.forbidden", "授权已撤销");
+      if (++revokeChecks >= 2) throw new ActionError("actions.forbidden", "授权已撤销", { text_key: "" });
     },
   }), restore), { code: "actions.forbidden" });
   assert.deepEqual(JSON.parse(storedRow(setup.database)!.selection_json!), pinned);

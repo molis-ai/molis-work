@@ -149,7 +149,7 @@ test("Artifact subject reads retain the Action gate for current permissions, pro
   const discovered = f.actions.discover(caller).find(view => view.capability_id === "artifacts.subject.read")!;
   await assert.rejects(f.actions.invoke({ ...caller, validate_authority: actual => {
     assert.deepEqual(actual, { capability_id: discovered.capability_id, provider_id: ARTIFACTS_PROVIDER_ID });
-    throw new ActionError("authority.revoked", "撤权");
+    throw new ActionError("authority.revoked", "撤权", { text_key: "" });
   } }, { capability_id: discovered.capability_id, provider_id: ARTIFACTS_PROVIDER_ID }, { subject_id: subject().id }), { code: "authority.revoked" });
   const controller = new AbortController(); controller.abort();
   await assert.rejects(invoke({ ...caller, signal: controller.signal }), { name: "AbortError" });

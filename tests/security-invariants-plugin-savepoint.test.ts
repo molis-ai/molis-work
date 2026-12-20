@@ -131,8 +131,8 @@ function caller(permission: string) {
   const context: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [permission], signal: abort.signal,
     assert_authority_current: () => { if (refusal) throw refusal; } };
   return { context, cancel: () => abort.abort(),
-    revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked"); },
-    replace: () => { refusal = new ActionError("actions.provider_changed", "the caller's provider changed"); } };
+    revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked", { text_key: "" }); },
+    replace: () => { refusal = new ActionError("actions.provider_changed", "the caller's provider changed", { text_key: "" }); } };
 }
 const codeOf = (failure: (typeof FAILURES)[number]) => failure === "revoke" ? "actions.forbidden" : "actions.provider_changed";
 

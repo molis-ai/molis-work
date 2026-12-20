@@ -38,7 +38,7 @@ test("QEA-29: real HTTP scope withdrawal during Host model preparation refuses d
     await request.beforeDispatch();
     dispatched++;
     return { value: "{}", structured: { items: [{ group: 0, project: 0, alternatives: [], reason: "Fixture match", evidence: [] }] },
-      run_ref: { kind: "run", id: "fixture", revision: 1 } as never, state: "completed", configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} };
+      run_ref: { kind: "run", id: "fixture", revision: 1 } as never, state: "completed", configuredModel: "fixture", reportedModels: [], usage: [], attempts: [], validateResult() {} };
   } } } });
   await home.createProject("Suggestion candidate");
   try {
@@ -78,7 +78,7 @@ test("Sessions reuses only a suggestion generated with the prompt in force, incl
     requests.push(JSON.stringify(request.system));
     return { value: "{}", structured: { items: [{ group: 0, project: 0, alternatives: [], reason: `Match ${requests.length}`, evidence: [] }] },
       run_ref: { kind: "run", id: `fixture-${requests.length}`, revision: 1 } as never, state: "completed", configuredModel: "fixture",
-      reportedModels: [], usage: [], validateResult() {} };
+      reportedModels: [], usage: [], attempts: [], validateResult() {} };
   } } } });
   await home.createProject("Milestones");
   await home.web.post("/api/sessions/scope", { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
@@ -114,7 +114,7 @@ test("decision 70: a suggestion that came back out of shape, cut off or in prose
     await request?.beforeDispatch?.();
     sizing = [(request as { timeoutMs?: unknown } | undefined)?.timeoutMs, request?.maxOutputTokens];
     return { value: reply, kept: "structure_invalid", run_ref: { kind: "run", id: "fixture", revision: 1 } as never, state: "completed",
-      configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} };
+      configuredModel: "fixture", reportedModels: [], usage: [], attempts: [], validateResult() {} };
   } } } });
   await home.createProject("Kept candidate");
   await home.web.post<ScopeHttpView>("/api/sessions/scope", { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
@@ -199,7 +199,6 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
   const ready1 = await home.web.get<SessionsListReadiness>(`/projects/${alpha.project_id}/api/sessions/readiness`);
   assert.deepEqual(ready1, { ready: false, has_allowed_source: true, project_ai_read_allowed: false, next_step: "open_project_ai_read" });
 
-  const alphaPermit0 = scope1.project_ai_reads.find((r) => r.project.project_id === alpha.project_id)!;
   await home.web.post<ExternalSessionProjectAiRead>(
     `/projects/${alpha.project_id}/api/sessions/project-ai-read`,
     { allowed: true },
@@ -240,7 +239,6 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
   assert.equal(betaList.sessions[0]!.attribution.state, "confirmed");
 
   // 6. Cross-project AI read toggle succeeds without single-user CAS blocking (Decision 70 / P1-05).
-  const betaPermitRow = scope1.project_ai_reads.find((r) => r.project.project_id === beta.project_id)!;
   const toggledOn = await home.web.post<ExternalSessionProjectAiRead>(
     `/projects/${beta.project_id}/api/sessions/project-ai-read`,
     { allowed: true },

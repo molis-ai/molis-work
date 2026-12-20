@@ -8,10 +8,19 @@
 language js(typescript);
 
 pattern asserts($input) {
-  contains or {
-    TsAsExpression(expression = or { $input, `($input)` }),
-    TsTypeAssertionExpression(expression = or { $input, `($input)` })
-  } as $cast where { reports($cast) }
+  or {
+    contains or {
+      TsAsExpression(expression = or { $input, `($input)` }),
+      TsTypeAssertionExpression(expression = or { $input, `($input)` })
+    } as $cast where { reports($cast) },
+    and {
+      contains JsVariableDeclarator(id = $alias, initializer = JsInitializerClause(expression = or { $input, `($input)` })),
+      contains or {
+        TsAsExpression(expression = or { $alias, `($alias)` }),
+        TsTypeAssertionExpression(expression = or { $alias, `($alias)` })
+      } as $cast where { reports($cast) }
+    }
+  }
 }
 
 pattern inferred() {
@@ -69,10 +78,31 @@ or {
   },
   or {
     JsCallExpression(callee = r"(?:[\w.]+\.)?createActionDefinition", type_arguments = TsTypeArguments(ts_type_argument_list = [$type, ...])),
-    TsAsExpression(ty = defines($type)),
-    TsSatisfiesExpression(ty = defines($type)),
-    TsTypeAssertionExpression(ty = defines($type)),
-    JsVariableDeclarator(variable_annotation = TsTypeAnnotation(ty = defines($type)))
+    TsAsExpression(ty = or { defines($type), TsArrayType(element_type = defines($type)) }),
+    TsSatisfiesExpression(ty = or { defines($type), TsArrayType(element_type = defines($type)) }),
+    TsTypeAssertionExpression(ty = or { defines($type), TsArrayType(element_type = defines($type)) }),
+    JsVariableDeclarator(variable_annotation = TsTypeAnnotation(ty = or { defines($type), TsArrayType(element_type = defines($type)), TsTypeOperatorType(ty = TsArrayType(element_type = defines($type))) })),
+    TsReturnTypeAnnotation(ty = or { defines($type), TsArrayType(element_type = defines($type)), TsTypeOperatorType(ty = TsArrayType(element_type = defines($type))) }) where {
+      // Allow generic pass-through helpers such as `<I, O>(def: ActionDefinition<I, O>): ActionDefinition<I, O>` (or `Readonly<I>`).
+      $type <: not or {
+        $param where {
+          $param <: within or {
+            JsArrowFunctionExpression(type_parameters = TsTypeParameters(items = some TsTypeParameter(name = $param))),
+            JsFunctionExpression(type_parameters = TsTypeParameters(items = some TsTypeParameter(name = $param))),
+            JsFunctionDeclaration(type_parameters = TsTypeParameters(items = some TsTypeParameter(name = $param))),
+            JsMethodClassMember(type_parameters = TsTypeParameters(items = some TsTypeParameter(name = $param)))
+          }
+        },
+        TsReferenceType(name = "Readonly", type_arguments = TsTypeArguments(ts_type_argument_list = [$param])) where {
+          $param <: within or {
+            JsArrowFunctionExpression(type_parameters = TsTypeParameters(items = some TsTypeParameter(name = $param))),
+            JsFunctionExpression(type_parameters = TsTypeParameters(items = some TsTypeParameter(name = $param))),
+            JsFunctionDeclaration(type_parameters = TsTypeParameters(items = some TsTypeParameter(name = $param))),
+            JsMethodClassMember(type_parameters = TsTypeParameters(items = some TsTypeParameter(name = $param)))
+          }
+        }
+      }
+    }
   } as $at where {
     $type <: not or { `never`, inferred() },
     reports($at)

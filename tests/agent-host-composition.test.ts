@@ -691,6 +691,7 @@ test("S-15 a plugin with agent:run and without feed:read cannot discover or read
     assert.ok(gateway);
     await assert.rejects(gateway.invoke(read, input), { kind: "forbidden" });
     assert.ok(!(await w.found(gateway)).some(view => view.capability_id === read.capability_id && view.availability.available));
+    assert.ok(gateway.discoverOne);
     assert.ok(!(await gateway.discoverOne(read))?.availability.available);
     await w.localHost.permissions!.service.patchToggle(w.person(round.project.project_id), {
       scope: { kind: "partition", partitionId: round.project.project_id }, subjectKey: "plugin:" + ROUND_PLUGIN,
@@ -710,6 +711,7 @@ test("S-15 turning off the originating plugin's feed:read during an Agent read p
   let refusedAtDelivery = false;
   const run = round.run({}, async gateway => {
     assert.ok(gateway);
+    assert.ok(gateway.discoverOne);
     assert.equal((await gateway.discoverOne(read))?.availability.available, true);
     assert.equal((await gateway.invoke(read, input) as { body: string }).body, body);
     hold = true;
@@ -837,7 +839,7 @@ test("S-task-grant-subjects a read-only callback inside the report command canno
   const report = { capability_id: "probe.round.report", provider_id: "provider-1" };
   const definition = { capability_id: report.capability_id, operation: "command" } as unknown as ActionDefinition;
   const caller = { actor_id: "agent:prologue", project_id: "p1", permissions: [], query_only: true, plugin_round_report: report,
-    current_action: { capability_id: report.capability_id, provider_id: report.provider_id } } as unknown as ActionCallContext;
+    current_action: { capability_id: report.capability_id, provider_id: report.provider_id }, beforeEffect: async () => {} } as unknown as ActionExecutionContext;
 
   runInPluginAction({ install_id: instance.install_id, installation_generation: instance.installation_generation, activation: instance, definition, caller },
     () => assert.doesNotThrow(() => assertPluginActionCurrent(instance, "private-storage"), "the report command writes its own storage"));

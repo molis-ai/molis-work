@@ -63,7 +63,7 @@ test("C-09: the MCP store rechecks the enclosing operation after the saving acti
     () => library.save(owner, input, { beforeDispatch: gate.wait }));
   await gate.reached(pending);
   current = false; gate.release();
-  await assert.rejects(pending, Error);
+  await assert.rejects(pending, { code: "agent.mcp_refused", message: /STORAGE_UNAVAILABLE/ });
   assert.equal(refused, true, "the collection checked the enclosing run again before commit");
   assert.deepEqual(await library.list(owner), []);
 });
@@ -140,7 +140,7 @@ test("C-09: withdrawal during MCP account resolution prevents the handshake and 
   const remove = library.control(owner, saved.id, "remove", control);
   await disconnecting.reached(remove);
   current = false; disconnecting.release();
-  await assert.rejects(remove, Error);
+  await assert.rejects(remove, { code: "agent.mcp_refused", message: /STORAGE_UNAVAILABLE/ });
   assert.equal(refused, true, "removal checked the caller again after disconnect");
   assert.equal((await library.list(owner))[0]?.version, saved.version);
 });

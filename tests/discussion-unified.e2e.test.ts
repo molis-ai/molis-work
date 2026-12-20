@@ -381,7 +381,7 @@ test("project discussion restores attached objects, then reads their cards from 
   const add = async () => {
     await page.click("[data-im-add-object]");
     await page.fill("[data-discussion-object-query]", title);
-    await page.wait("document.querySelector('[data-im-object-choices] button')?.textContent.includes('Spring field study')", 20_000);
+    await page.wait("document.querySelector('[data-im-object-choices] button')?.textContent.includes('Spring field study')", { timeoutMs: 20_000 });
     await page.click("[data-im-object-choices] button");
     await page.wait("document.querySelector('[data-im-draft-objects] button svg')");
   };
@@ -436,11 +436,11 @@ test("project discussion restores attached objects, then reads their cards from 
   await page.click("[data-discussion-dock-topics-toggle]");
   await page.click("[data-discussion-dock-send]");
   const card = "document.querySelector('[data-discussion-dock-messages] [data-message] [data-im-object-part=message]')";
-  await page.wait(`${card}?.textContent.includes('Spring field study')`, 20_000);
+  await page.wait(`${card}?.textContent.includes('Spring field study')`, { timeoutMs: 20_000 });
   assert.equal(await page.evaluate("discussionDraft()"), "");
   assert.ok(await page.evaluate(`${draft}.hidden`));
   await reload();
-  await page.wait(`${card}?.textContent.includes('Spring field study')`, 20_000);
+  await page.wait(`${card}?.textContent.includes('Spring field study')`, { timeoutMs: 20_000 });
   assert.equal(await page.evaluate("readMessages().then(rows => rows.filter(text => text === 'Review the goal').length)"), 1);
   assert.ok(await page.evaluate(`${draft}.hidden`));
   for (const width of [320, 390, 480, 600]) {

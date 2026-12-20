@@ -6,8 +6,8 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { pageText } from "./fixtures/page-text.js";
 
 test("Jelly changes calendar mode and restores a saved note after reopening the page", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"] });
-  assert.ok(browser);
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"], requireChrome: true });
+  assert.ok(browser, "A dedicated Chrome is required");
   const { navigate, command, sessionId, projectId, origin } = browser;
   const stage = await pluginFrameBrowser(t, browser, id);
   await browser.setViewport(1440, 900);

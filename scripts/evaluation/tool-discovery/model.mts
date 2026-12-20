@@ -1,7 +1,9 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { matches, ref, type Fields, type Path, type Sample } from "./fixtures.mts";
 import { payload, wire, type Body } from "./wire.mts";
 
@@ -40,7 +42,7 @@ export function live() {
         return;
       }
       response.writeHead(upstream.status, { "content-type": upstream.headers.get("content-type") ?? "text/event-stream" });
-      await pipeline(upstream.body, response);
+      await pipeline(Readable.fromWeb(upstream.body as NodeReadableStream<Uint8Array>), response);
     }) };
 }
 

@@ -166,7 +166,7 @@ for (const operation of ["link", "convert"] as const) for (const stop of ["cance
         return subjectContext({ subject: { kind: "fixture-clip", id: "original" }, revision: "1", title: "Fixed source", content: "original body" }); } }] });
     const controller = new AbortController(), definition = placementActions[operation];
     const caller: ActionCallContext = { actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [...definition.action.permissions], signal: controller.signal,
-      validate_authority: reference => { if (!valid && reference.capability_id === definition.capability_id) throw new ActionError("actions.forbidden", "fixture grant revoked"); } };
+      validate_authority: reference => { if (!valid && reference.capability_id === definition.capability_id) throw new ActionError("actions.forbidden", "fixture grant revoked", { text_key: "" }); } };
     const object = { kind: "fixture-clip", id: "original", project_id: source.project_id };
     const input = operation === "link" ? { object, project_id: project.project_id } : { source: object, to: { station: "pages" }, to_project_id: project.project_id, request_id: randomUUID() };
     const pending = host.homeActionClient().invoke(caller, definition, input), rejected = assert.rejects(pending, { code: "placement.unavailable" });

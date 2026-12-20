@@ -99,7 +99,7 @@ for (const scenario of ["live", "parked", "stop parent", "refused take-back"] as
     await resumeStarted.promise;
     const missing = t.mock.method(ActionService.prototype, "invoke", async function (this: ActionService, ...args: Parameters<ActionService["invoke"]>) {
       if ((args[2] as { session_id?: string } | undefined)?.session_id === original.binding.executor_session_id)
-        throw new ActionError("assistant.executor_unavailable", "The original plugin is no longer enabled.");
+        throw new ActionError("assistant.executor_unavailable", "The original plugin is no longer enabled.", { text_key: "" });
       return invoke.apply(this, args);
     });
     await call(parentPath + "/control", { kind: "stop" }).finally(nextReply.resolve);

@@ -77,8 +77,16 @@ test("D85 isolated plugin harness allows explicit boundary stubs without loading
     ],
     stubs: [
       {
-        view: makeView("system.clock.now", 1, "system"),
-        invoke: () => "2026-12-06T00:00:00Z",
+        view: {
+          ...makeView("system.clock.now", 1, "system"),
+          action: { ...makeView("system.clock.now", 1, "system").action, audiences: ["plugin"], output_schema: { type: "string" } },
+        },
+        invoke: (_input, caller) => {
+          assert.equal(caller.audience, "plugin");
+          assert.deepEqual(caller.principal, { kind: "plugin", plugin_uuid: "plugin-alpha" });
+          assert.equal(caller.delegated_by, "plugin-alpha");
+          return "2026-12-06T00:00:00Z";
+        },
       },
     ],
   });
@@ -93,13 +101,19 @@ test("P1-15 isolated plugin harness resolves real ActionView.provider.provider_i
     plugins: [
       {
         id: "plugin-alpha",
-        actions: [makeView("shared.read", 1, "provider-alpha")],
+        actions: [{
+          ...makeView("shared.read", 1, "provider-alpha"),
+          action: { ...makeView("shared.read", 1, "provider-alpha").action, output_schema: { type: "string" } },
+        }],
         invoke: async () => "from-alpha",
       },
     ],
     stubs: [
       {
-        view: makeView("shared.read", 1, "system.stub"),
+        view: {
+          ...makeView("shared.read", 1, "system.stub"),
+          action: { ...makeView("shared.read", 1, "system.stub").action, output_schema: { type: "string" } },
+        },
         invoke: () => "from-stub",
       },
     ],
@@ -118,5 +132,100 @@ test("P1-15 isolated plugin harness resolves real ActionView.provider.provider_i
   await assert.rejects(
     () => harness.boundActions.invoke({ capability_id: "shared.read", provider_id: "unmounted-provider" }, {}),
     (error) => error instanceof IsolatedHostBoundaryError && error.code === "ISOLATED_HOST_CROSS_PLUGIN_DENIED",
+  );
+});
+
+test("3C #49 isolated plugin harness enforces availability, audiences, permissions, owner_only, schemas, duplicates, and plugin principal by default", async () => {
+  assert.throws(
+    () => createIsolatedPluginHarness({
+      plugins: [{
+        id: "dup-plugin",
+        actions: [makeView("dup.read", 1, "dup-plugin"), makeView("dup.read", 1, "dup-plugin")],
+        invoke: async () => ({}),
+      }],
+    }),
+    /Duplicate isolated action view: dup-plugin:dup\.read/,
+  );
+
+  const strict = createIsolatedPluginHarness({
+    ownerActorId: "owner-person",
+    plugins: [{
+      id: "plugin-strict",
+      actions: [
+        {
+          ...makeView("strict.unavailable", 1, "plugin-strict"),
+          availability: { available: false, code: "fixture.offline", reason: "Offline", text_key: "common.error.unavailable" },
+        },
+        {
+          ...makeView("strict.perm", 1, "plugin-strict"),
+          action: {
+            ...makeView("strict.perm", 1, "plugin-strict").action,
+            permissions: ["notes:write"],
+            input_schema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
+            output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
+          },
+        },
+        {
+          ...makeView("strict.owner", 1, "plugin-strict"),
+          action: { ...makeView("strict.owner", 1, "plugin-strict").action, owner_only: true },
+        },
+        {
+          ...makeView("strict.bad-output", 1, "plugin-strict"),
+          action: { ...makeView("strict.bad-output", 1, "plugin-strict").action, output_schema: { type: "object", required: ["ok"] } },
+        },
+        {
+          ...makeView("strict.escalate", 1, "plugin-strict"),
+          action: { ...makeView("strict.escalate", 1, "plugin-strict").action, audiences: ["user"] },
+        },
+      ],
+      invoke: async (ref, _input, _caller, runtime) => {
+        if (ref.capability_id === "strict.escalate") {
+          return await runtime.actions.invoke({ capability_id: "strict.owner" }, {});
+        }
+        if (ref.capability_id === "strict.bad-output") return {};
+        return { ok: true };
+      },
+    }],
+  });
+
+  const baseCaller = {
+    actor_id: "owner-person",
+    principal: { kind: "human", entry: "workbench" },
+    project_id: "isolated-test-project",
+    audience: "user",
+    permissions: [],
+  };
+
+  await assert.rejects(
+    () => strict.actions.invoke(baseCaller, { capability_id: "strict.unavailable" }, {}),
+    { code: "fixture.offline" },
+  );
+  await assert.rejects(
+    () => strict.actions.invoke({ ...baseCaller, audience: "mcp" }, { capability_id: "strict.owner" }, {}),
+    { code: "actions.forbidden" },
+  );
+  await assert.rejects(
+    () => strict.actions.invoke(baseCaller, { capability_id: "strict.perm" }, { name: "x" }),
+    { code: "actions.forbidden" },
+  );
+  await assert.rejects(
+    () => strict.actions.invoke({ ...baseCaller, permissions: ["notes:write"] }, { capability_id: "strict.perm" }, {}),
+    { code: "actions.input_invalid" },
+  );
+  assert.deepEqual(
+    await strict.actions.invoke({ ...baseCaller, permissions: ["notes:write"] }, { capability_id: "strict.perm" }, { name: "ok" }),
+    { ok: true },
+  );
+  await assert.rejects(
+    () => strict.actions.invoke({ ...baseCaller, actor_id: "intruder" }, { capability_id: "strict.owner" }, {}),
+    { code: "actions.owner_mismatch" },
+  );
+  await assert.rejects(
+    () => strict.actions.invoke(baseCaller, { capability_id: "strict.bad-output" }, {}),
+    { code: "actions.output_invalid" },
+  );
+  await assert.rejects(
+    () => strict.actions.invoke(baseCaller, { capability_id: "strict.escalate" }, {}),
+    { code: "actions.forbidden" },
   );
 });

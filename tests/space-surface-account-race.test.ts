@@ -409,7 +409,7 @@ test('WUA-35 event reconnect refuses missing, forged and departed page bindings 
 });
 
 
-test('WAS-10 installation page survives old Home revocation but its proof never authorizes business or another login',async t=>{
+test('unified-account v2 regression 10: installation page survives old Home revocation but its proof never authorizes business or another login',async t=>{
  const f=await accountRefreshFixture(t,home=>accountProbeCore(home));
  try{
   await f.login('alice');const nonce=await f.begin('bob');

@@ -2485,7 +2485,6 @@ test("63-2a: evaluationJudge resolves explicit question.model lazily even when n
     return judgeAnswer(asked, (point, text) => text.includes(point.requirement));
   });
   t.after(() => server.close());
-  const now = new Date().toISOString();
   await testHome.withCatalog({ homeDirectory: testHome.home }, catalog => {
     catalog.models.upsert({
       provider_id: "explicit-judge-provider",
@@ -2498,8 +2497,6 @@ test("63-2a: evaluationJudge resolves explicit question.model lazily even when n
       prompt_cache: "off",
       thinking: "off",
       models: [{ model_id: "judge-explicit-1", enabled: true }],
-      created_at: now,
-      updated_at: now,
     });
   });
 

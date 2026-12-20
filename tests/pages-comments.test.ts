@@ -104,7 +104,7 @@ test("RAC-1632: a comment, its quote and a block note are kept as typed, however
   const long = `第一行  两个空格\n\n${"🟢评".repeat(30000)}\n最后一行`;
   try {
     const page = store.create({ title: "长评论", body: body(false) });
-    const input = { page_id: page.id, thread_id: "wide", request_id: "send-1", body: "  " + long + "\n", anchor: { kind: "text", mark_id: "gone", excerpt: long } };
+    const input = { page_id: page.id, thread_id: "wide", request_id: "send-1", body: "  " + long + "\n", anchor: { kind: "text" as const, mark_id: "gone", excerpt: long } };
     const { thread } = await service.invoke(caller, pagesCommentActions.append, input) as { thread: PagesCommentThread };
     assert.equal(thread.messages.at(-1)!.body, long, "only the blank ends are dropped");
     assert.equal(thread.anchor.excerpt, long, "the quoted words are kept whole");

@@ -1246,7 +1246,7 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
     // Stopping A afterwards must genuinely execute A's stop() hook and close its resources (not skipped by shutdownStops).
     await instanceA.stop();
     assert.deepEqual(stopped, [b, a], "A's stop hook genuinely ran after B had already stopped");
-    await assert.rejects(actionsA.client.invoke(callerFor(a), ref, { id: "a-after-stop" }), (error: unknown) => error instanceof ActionError);
+    await assert.rejects(actionsA.client.invoke(callerFor(a), ref, { id: "a-after-stop" }), { code: "actions.missing" });
 
     // Direct check on createPluginPlatform: invokeOwnedAction in A stays alive after B stops, and B's DB still has only its own row.
     const storageA = new SqlitePluginPrivateStorage(storeA.db), storageB = new SqlitePluginPrivateStorage(storeB.db);
@@ -1326,12 +1326,12 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
     rmSync(holderA, { recursive: true, force: true });
     symlinkSync(holderB, holderA);
 
-    await assert.rejects(projA.platform.runtime.start(recA.install_id), (error: unknown) => error instanceof ActionError);
+    await assert.rejects(projA.platform.runtime.start(recA.install_id), { code: "plugin.executor_failed" });
     assert.equal(projA.platform.runtime.get(recA.install_id).last_error_code, "actions.forbidden", "sandboxOwnerFilesFor refuses symlink into partition B before mkdirSync/open");
 
     await assert.rejects(
       projA.platform.runtime.uninstall(recA.install_id, { retain_private_data: false }),
-      { code: pluginErrors.declaration_invalid("x").code },
+      { code: pluginErrors.declaration_invalid("x", { key: "" }).code },
       "removing the uninstalled plugin's files (removePluginOwnerFiles) refuses to follow partition A's symlink into partition B",
     );
     assert.equal(readFileSync(fileB, "utf8"), "from-B", "partition B's owner files are completely untouched");
@@ -1835,7 +1835,7 @@ test("PR-09 / P0-17: query-only or aborted plugin calls cannot mutate due entrie
     title: "read", description: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "object" },
   });
-  const cmdDef = createActionDefinition("pr09.write", "command", {
+  const cmdDef = createActionDefinition("pr09.write", "local_write", {
     title: "write", description: "write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "object" },
   });

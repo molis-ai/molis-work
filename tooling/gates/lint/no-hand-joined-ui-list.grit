@@ -8,16 +8,23 @@ language js(typescript);
     $separator <: `$reader($...)`,
     and {
       $separator <: JsIdentifierExpression(),
-      // Stop at the nearest scope, including an expression-bodied arrow that can shadow the name.
       $call <: within or {
         JsModule(items = $statements), JsScript(statements = $statements),
-        JsFunctionBody(statements = $statements), JsBlockStatement(statements = $statements),
-        JsArrowFunctionExpression(body = $statements)
-      },
-      $statements <: some `const $separator = $reader($...);`
+        JsFunctionBody(statements = $statements), JsBlockStatement(statements = $statements)
+      } as $declScope where {
+        $statements <: some JsVariableStatement(declaration = JsVariableDeclaration(declarators = some JsVariableDeclarator(id = $separator, initializer = JsInitializerClause(expression = `$reader($...)`)))),
+        $call <: not within or {
+          JsArrowFunctionExpression(parameters = JsParameters(items = some JsFormalParameter(binding = $separator))),
+          JsArrowFunctionExpression(parameters = $separator),
+          JsFunctionExpression(parameters = JsParameters(items = some JsFormalParameter(binding = $separator))),
+          JsFunctionDeclaration(parameters = JsParameters(items = some JsFormalParameter(binding = $separator))),
+          JsBlockStatement(statements = some JsVariableStatement(declaration = JsVariableDeclaration(declarators = some JsVariableDeclarator(id = $separator, initializer = JsInitializerClause(expression = not `$reader($...)`))))),
+          JsFunctionBody(statements = some JsVariableStatement(declaration = JsVariableDeclaration(declarators = some JsVariableDeclarator(id = $separator, initializer = JsInitializerClause(expression = not `$reader($...)`)))))
+        }
+      }
     }
   },
-  $reader <: r"^(?:globalThis\.)?(?:t|uiText|say|readText|readLocaleText|readWorkbenchText|text)(?:\.text)?$",
+  $reader <: r"^(?:(?:globalThis|host)\.)?(?:t|uiText|tryUiText|say|readText|readLocaleText|readWorkbenchText|text)(?:\.text)?$",
   register_diagnostic(
     span = $call,
     message = "molis/no-hand-joined-ui-list: format interface lists with listArg / format.list instead of joining with a translated word.",

@@ -19,11 +19,12 @@ test("Dataset names a column in the open table, sharing edits across languages a
   let model: Awaited<ReturnType<typeof recordingTextModel>>, name = "", invalid = "";
   const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, {
     projectPlugins: ["dataset"],
+    requireChrome: true,
     prepareHome: async home => {
       model = await recordingTextModel(t, home, () => invalid || cogniaScriptedResponse({ name: "submit_answer", input: { name } }));
     },
   });
-  if (!browser) return;
+  assert.ok(browser, "A dedicated Chrome is required");
   const { origin, projectId, web, navigate, command, sessionId, homeDirectory } = browser;
   const base = `/projects/${projectId}/api/plugins/${DATASET_PLUGIN_ID}/datasets`;
   const { dataset } = await web.post<{ dataset: DatasetRecord }>(base, { title: "PRIVATE_TABLE" });
@@ -153,8 +154,8 @@ test("Dataset retries an oversized naming request by reference, preserving the e
 });
 
 test("Dataset builds its empty table in the frame, confirms a paste and filters the imported rows", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["dataset"] });
-  assert.ok(browser);
+  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["dataset"], requireChrome: true });
+  assert.ok(browser, "A dedicated Chrome is required");
   const { origin, projectId, command, sessionId, navigate } = browser;
   const { click, waitFor, frameCommand, evaluate } = await pluginFrameBrowser(t, browser, DATASET_PLUGIN_ID);
   const next = encodeURIComponent(`/projects/${projectId}/?openPlugin=${DATASET_PLUGIN_ID}`);

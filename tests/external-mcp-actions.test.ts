@@ -81,7 +81,6 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
     assert.equal(view.action.effect, "destructive");
     const actions = bindActionClient(client, () => user);
     assert.ok(!(await workflowChoices(cursor => actions.invoke(w.actionSteps, { cursor }))).some(row => row.ref.capability_id === ref.capability_id), "the step list does not offer it");
-    const stops = "这一步是删除类操作，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手删除。";
     await assert.rejects(actions.invoke(w.create, { title: "消息记成外部笔记", chain: { stations: [{ plugin: "feed" },
       { plugin: "action", action: { ref, title: view.action.title, group: view.provider.title, mapping: { note: { from: "title" } } } }],
       links: [{ kind: "function", title_template: "", body_template: "{body}", instructions: "" }] } }),
@@ -216,7 +215,10 @@ test("D-22 a read-only agent reaches only trusted project reads through the real
       const view = views.find(row => row.action.title === tool.name)!;
       assert.deepEqual([view.operation, view.action.effect], isRead ? ["query", "read"]
         : ["command", tool.name === "send" ? "external_send" : "destructive"]);
-      if (isRead) assert.match(await read(tool.name), /actual reply/);
+      if (isRead) {
+        const output = await read(tool.name);
+        assert.match(typeof output === "string" ? output : output.text, /actual reply/);
+      }
       else await assert.rejects(read(tool.name), { code: "HOST_RESPONSE_INVALID" });
     }
   };
@@ -481,7 +483,7 @@ test("Decision 74 / 97 / KV-Cache: MCP action.description stays stable English w
     homeClient.invoke({
       ...homeUser,
       validate_authority: () => {
-        if (++validateCalls > 1) throw new ActionError("actions.forbidden", "revoked before effect");
+        if (++validateCalls > 1) throw new ActionError("actions.forbidden", "revoked before effect", { text_key: "" });
       },
     }, resourceRef, { uri: "doc://1" }),
     { code: "actions.forbidden" },
@@ -508,7 +510,7 @@ test("62-1A: revoking an active remembered MCP grant with explicit expired: fals
   const caller = await local.host.localPersonContext(project.reference);
   const granted = await local.host.permissions!.service.recordGrant(caller, {
     scope,
-    subjectKey: subjectKeyOf({ kind: "plugin", pluginId: owner.plugin_id }),
+    subjectKey: subjectKeyOf({ kind: "plugin", pluginUuid: owner.plugin_id }),
     capability: target.key,
     effect: "allow",
     origin: "explicit_grant",

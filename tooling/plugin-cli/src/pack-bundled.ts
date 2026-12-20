@@ -1,10 +1,12 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { pluginErrors, type PluginLocalesDeclaration, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { ContentPackageDraft } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { completeContentPackagePayload } from '@molis-ai/molis-work-plugin-sdk';
 import { parsePluginPackage } from '@molis-ai/molis-work-plugin-runtime';
-import { contentDraftFromFolder, prepareContentDraft, type PackContentOptions } from './pack-content.js';
+import { assertSkillsDirectory, contentDraftFromFolder, prepareContentDraft, type PackContentOptions } from './pack-content.js';
+import { packageFileReader } from './project-reader.js';
 
 /** The file beside `skills/` that writes a content pack's publishing choices. */
 export const BUNDLED_PACK_OPTIONS_FILE = 'pack-content.json';
@@ -19,11 +21,19 @@ const text = (value: unknown, key: string, required: boolean): string | undefine
   return value;
 };
 
+async function readBundledPackText(directory: string): Promise<string> {
+  const read = await packageFileReader(directory);
+  return (await read(BUNDLED_PACK_OPTIONS_FILE)).toString('utf8');
+}
+
 /** The choices `pack-content.json` writes, read strictly: a key it does not take, or a value of the wrong kind, is refused by name. */
 export async function readBundledPackOptions(directory: string): Promise<PackContentOptions> {
   let raw: unknown;
-  try { raw = JSON.parse(await readFile(join(directory, BUNDLED_PACK_OPTIONS_FILE), 'utf8')); }
-  catch { throw pluginErrors.package_invalid('Cannot read or parse skill pack options', { key: 'workbench.plugin-cli.error.options-unreadable', args: { file: BUNDLED_PACK_OPTIONS_FILE } }); }
+  try { raw = JSON.parse(await readBundledPackText(directory)); }
+  catch (error) {
+    if (error instanceof ActionError && error.code === 'plugin.package_invalid') throw error;
+    throw pluginErrors.package_invalid('Cannot read or parse skill pack options', { key: 'workbench.plugin-cli.error.options-unreadable', args: { file: BUNDLED_PACK_OPTIONS_FILE } });
+  }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw pluginErrors.package_invalid('Skill pack options must be an object', { key: 'workbench.plugin-cli.error.options-object', args: { file: BUNDLED_PACK_OPTIONS_FILE } });
   const fields = raw as Record<string, unknown>;
   for (const key of Object.keys(fields)) if (!OPTION_KEYS.has(key)) throw pluginErrors.package_invalid('Unknown skill pack option', {
@@ -49,7 +59,7 @@ export type SystemPackDefault = 'auto' | 'manual';
  * in every Home's catalog from the first start, each in `default_state` until the person changes it. Absent: an ordinary bundled pack.
  */
 export async function readSystemPackChoice(directory: string): Promise<{ default_state: SystemPackDefault } | undefined> {
-  const system = (JSON.parse(await readFile(join(directory, BUNDLED_PACK_OPTIONS_FILE), 'utf8')) as { system?: unknown }).system;
+  const system = (JSON.parse(await readBundledPackText(directory)) as { system?: unknown }).system;
   if (system === undefined) return undefined;
   const state = system && typeof system === 'object' && !Array.isArray(system) && Object.keys(system).every(key => key === 'default_state') ? (system as { default_state?: unknown }).default_state : undefined;
   if (state !== 'auto' && state !== 'manual') throw pluginErrors.package_invalid('Invalid default state for system skill pack', {
@@ -66,7 +76,7 @@ export async function readSystemPackChoice(directory: string): Promise<{ default
 export async function packSystemPack(directory: string, outputDirectory: string, outputs?: Set<string>): Promise<{ draft: ContentPackageDraft; file: string }> {
   const options = await readBundledPackOptions(directory), system = await readSystemPackChoice(directory);
   if (!system) throw pluginErrors.package_invalid('System skill pack has no system options', { key: 'workbench.plugin-cli.error.system-required', args: { file: BUNDLED_PACK_OPTIONS_FILE, field: 'system' } });
-  const draft = await contentDraftFromFolder(join(directory, 'skills'), options);
+  const draft = await contentDraftFromFolder(await assertSkillsDirectory(directory), options);
   completeContentPackagePayload(draft, { publisher_id: options.publisherId });
   const file = join(outputDirectory, `${options.pluginId}.json`);
   if (outputs?.has(file)) throw pluginErrors.package_invalid('Duplicate plugin UUID in the same build', { key: 'workbench.plugin-cli.error.duplicate-pack' });
@@ -84,7 +94,7 @@ export async function bundleContentProject(directory: string): Promise<PluginPac
 
 export async function prepareContentProject(directory: string, mode: 'pack' | 'install') {
   const options = await readBundledPackOptions(directory);
-  const { draft, localeNotes } = await prepareContentDraft(join(directory, 'skills'), options, mode);
+  const { draft, localeNotes } = await prepareContentDraft(await assertSkillsDirectory(directory), options, mode);
   const payload = completeContentPackagePayload(draft, { publisher_id: options.publisherId });
   return { bundle: parsePluginPackage({ payload }), localeNotes };
 }

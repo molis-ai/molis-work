@@ -31,7 +31,6 @@ import { readComposerMaterials } from "../apps/local-host/dist/assistant/assista
 import { AssistantInputs } from "../apps/local-host/dist/assistant/assistant-inputs.js";
 import { formatSentMaterialBlock, sourceMaterials } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
 import { pageText } from "./fixtures/page-text.js";
-import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
 test("the same file reads in the page language while what the model reads stays the same in every page language", () => {
@@ -93,7 +92,7 @@ test("CUI-11: reopening the second of two identical material ids uses its own ro
   const access = new AssistantMaterialAccess(store, "web-user", undefined, async (parent, item) => {
     assert.equal(parent.work_id, work.work_id);
     assert.equal(item.object?.version, "V2");
-    if (!allowed) throw new ActionError("actions.denied", "Read access has ended");
+    if (!allowed) throw new ActionError("actions.denied", "Read access has ended", { text_key: "" });
   });
   for (const id of ["old", "second", "part"]) {
     const source = id === "old" ? { ...material, text: "one" } : { ...material, text: "two", object: { kind: "test", id: "doc", version: "V2" },
@@ -406,7 +405,8 @@ test("a picture the person brings is kept by the platform's attachments and show
         return made;
       });
       const requestId = `session-moved-${what.replace(/\W+/g, "-")}`;
-      await assert.rejects(service.send({ text: `建会话时${what}`, request_id: requestId, scope: personalPartition.project_id }, {}), (error: unknown) => error instanceof ActionError);
+      await assert.rejects(service.send({ text: `建会话时${what}`, request_id: requestId, scope: personalPartition.project_id }, {}),
+        (error: unknown) => error instanceof ActionError && (error.code.startsWith("assistant.") || error.code.startsWith("actions.")));
       assert.equal(fresh().session_id, null, `${what}: no session recorded on the work`);
       moving.mock.restore();
     }

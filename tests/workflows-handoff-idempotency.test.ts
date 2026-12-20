@@ -108,7 +108,7 @@ for (const stage of ["preparation", "response"] as const) test(`workflow AI revo
   } });
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
   const caller = { actor_id: "user", project_id: PROJECT, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...(await host.localPersonContext(reference)).permissions],
-    validate_authority: () => { if (!allowed) throw new ActionError("actions.revoked", "原调用已撤权"); } };
+    validate_authority: () => { if (!allowed) throw new ActionError("actions.revoked", "原调用已撤权", { text_key: "" }); } };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   const pages = openPagesStore(home, PROJECT);
   try {

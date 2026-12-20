@@ -5,7 +5,7 @@
 
 /** Prepare a reader for local calendar parts in a zone, with midnight at hour 00. */
 export function zonedParts(timeZone: string | undefined, { seconds, shortOffset }: { seconds?: boolean; shortOffset?: boolean } = {}) {
-  const format = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit",
+  const format = new Intl.DateTimeFormat("en-CA", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit",
     day: "2-digit", hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}),
     ...(shortOffset ? { timeZoneName: "shortOffset" } : {}) });
   return (at: number | Date): Record<string, string> => Object.fromEntries(format.formatToParts(at).map(part => [part.type, part.value]));

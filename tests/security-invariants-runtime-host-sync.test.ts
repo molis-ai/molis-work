@@ -346,7 +346,7 @@ test('PR-42 / P0-32: bindRuntimeSyncCollection forwards binding.locate and scope
   };
   const bound = await bindRuntimeSyncCollection(
     {
-      manifest: id => id === pluginId ? manifest : undefined,
+      manifest: (id: string) => id === pluginId ? manifest : undefined,
       enabledPluginIds: () => [pluginId],
       ensureStarted: async () => instance as never,
     } as never,

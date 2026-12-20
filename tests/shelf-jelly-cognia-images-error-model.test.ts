@@ -88,7 +88,11 @@ const PLATFORM: ReadonlyArray<readonly [string, number]> = [
 ];
 
 /** The shared words the Host's edge gives a refusal that names none of its own: the dictionary sentence of its code or, for an owner's code, of its status. */
-const words = (key: string): string => pagePack("workbench", "zh").messages[key]!;
+const words = (key: string): string => {
+  const message = pagePack("workbench", "zh").messages[key];
+  assert.ok(typeof message === "string", key);
+  return message;
+};
 const STATUS_WORDS: Readonly<Record<number, string>> = {
   400: "common.error.invalid", 403: "common.error.forbidden", 404: "common.error.not-found", 409: "common.error.conflict", 413: "common.error.too-large",
   429: "common.error.rate-limited", 499: "common.error.cancelled", 502: "common.error.upstream", 503: "common.error.unavailable", 500: "common.error.internal",
@@ -243,7 +247,7 @@ test("a platform code answers the status of its kind at every owner's edge", asy
     const edge = await failingEdge(owner, t);
     try {
       for (const [code, status] of PLATFORM) {
-        const answer = await edge.fail(new ActionError(code, `平台 ${code}`));
+        const answer = await edge.fail(new ActionError(code, `平台 ${code}`, { text_key: "" }));
         // 104-2 SEC: an owner's own refusal reads as its kind, never the platform's sentence for its code (Shelf too: its own refusals pass
         // its door like any plugin's; a refusal it passes on from the platform keeps the platform's words).
         const key = PLUGIN_WORDS[code] ?? PLATFORM_WORDS[code]!;
@@ -310,7 +314,7 @@ test("a failed Shelf job comes back with the shelf beside the error, and the sta
     const cases: Array<[unknown, number, string]> = [
       [new ActionError("actions.model_required", "No usable text model", { text_key: "common.error.model-required" }), 503, "actions.model_required"],
       [shelfErrors.no_text("No PDF text", { key: "workbench.shelf.error.pdf-no-text" }), 400, "shelf.no_text"],
-      [new ActionError("actions.plugin_disabled", "此项目未启用该插件"), 403, "actions.plugin_disabled"],
+      [new ActionError("actions.plugin_disabled", "此项目未启用该插件", { text_key: "" }), 403, "actions.plugin_disabled"],
     ];
     for (const [error, status, code] of cases) {
       edge.setFailure(error);

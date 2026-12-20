@@ -308,7 +308,7 @@ test("V16 a plugin_uuid is a lowercase UUID: a reverse-domain name, capitals and
   );
 });
 
-test("A1 DOC-10 S-105 parsePluginManifest rejects unknown top-level fields and unknown keys in permissions", () => {
+test("A1 S-105 parsePluginManifest rejects unknown top-level fields and unknown keys in permissions", () => {
   const manifest = {
     plugin_uuid: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9",
     name: "Notes",

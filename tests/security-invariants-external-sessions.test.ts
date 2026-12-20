@@ -794,7 +794,7 @@ test("S-sessions-person-decides 5: plugins with knowledge:read cannot proxy-read
     const listed = await projectClient.invoke(pluginCaller, { ...knowledgeActions.list, provider_id: KNOWLEDGE_PROVIDER_ID }, {}) as { pieces: Array<{ subject: { kind: string } }> };
     assert.equal(listed.pieces.some(p => p.subject.kind === "external_session"), false);
 
-    for (const [rev, allowAi] of [[0, false], [0, true]] as const) {
+    for (const allowAi of [false, true] as const) {
       if (allowAi) {
         await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: proj.project_id });
       }
@@ -1545,8 +1545,7 @@ test("S-sessions-untrusted-text 4: the person reads a long message whole, while 
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
     });
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
       await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
       const key = (await svc.list({ view: "project" }, AI_READER)).sessions[0]!.session_key;
@@ -1665,6 +1664,7 @@ process.stdin.on("data", chunk => {
     await chmod(fakeCodex, 0o755);
     const codexRpc = createHostCodexProtocolsPort({ homeRoot: userHome, sourceEnv: {}, resolveBinary: async () => ({ binary: fakeCodex, env: {} }) });
 
+    assert.ok(codexRpc);
     const base = createHostSessionsPorts(homeDir, () => undefined, () => {}, { homeRoot: userHome, env: { CODEX_HOME: codexDir } });
     const svc = new SessionsService(homeDir, {
       ...base,
@@ -1679,8 +1679,7 @@ process.stdin.on("data", chunk => {
       },
     });
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "codex", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "codex", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
       await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
       const key = (await svc.list({ view: "project" }, AI_READER)).sessions[0]!.session_key;
@@ -1990,7 +1989,7 @@ test("P0-03 & P1-25 sessions enforce isDirectHuman, redact >64KiB JSON & boundar
       );
       await svc.discoveryRun({ entry_id: "claude-code" }, PERSON);
       await svc.waitForDiscoveryIdle();
-      const unfiledKey = (await svc.list({ view: "unfiled" }, PERSON)).sessions.find(s => s.title.includes("Suggest me"))!.session_key;
+      const unfiledKey = (await svc.list({ view: "unfiled" }, PERSON)).sessions.find(s => s.title?.includes("Suggest me") ?? false)!.session_key;
       let suggestBeforeEffectCalls = 0;
       await assert.rejects(
         svc.attributionSuggest(
@@ -2022,10 +2021,12 @@ test("P0-03 & P1-25 sessions enforce isDirectHuman, redact >64KiB JSON & boundar
       await svc.scopeSet({ sources: [{ entry_id: "droid", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
       const droidSource = (await svc.list({ view: "all" }, PERSON)).sources.find(s => s.entry_id === "droid")!;
+      assert.ok("location_key" in droidSource && droidSource.location_key !== null);
+      const droidLocationKey = droidSource.location_key;
       let toolSearchBeforeEffectCalled = false;
       await assert.rejects(
         svc.toolSearch(
-          { entry_id: "droid", location_key: droidSource.location_key, query: "Droid" },
+          { entry_id: "droid", location_key: droidLocationKey, query: "Droid" },
           {
             ...PERSON,
             beforeEffect: async () => {

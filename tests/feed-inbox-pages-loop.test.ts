@@ -382,7 +382,7 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
       model: { availability: () => ({ available: true }), choices: () => [], complete: async prompt => {
         lastPrompt = promptCallData(prompt).text;
         return { text: rawReply, value: reply, ...(rawReply ? { json_invalid: true as const } : {}), validateResult() {
-          if (!modelCurrent) throw new ActionError("actions.forbidden", "model binding changed");
+          if (!modelCurrent) throw new ActionError("actions.forbidden", "model binding changed", { text_key: "" });
         } };
       } },
       inboxEntries: async () => [{ entry_id: "e1", subject_type: "feed_item", subject_id: "i1", status: "open" }] as never,
@@ -391,7 +391,7 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
       checkTarget: async (reference, input) => {
         assert.equal(reference.capability_id, FEED_PLAN_DRAFT_TARGET.capability_id); checked.push(input);
         await waitForTarget?.();
-        if (!reachable) throw new ActionError("actions.forbidden", "not granted");
+        if (!reachable) throw new ActionError("actions.forbidden", "not granted", { text_key: "" });
         assertActionInput(inboxActions.generatePages.action.input_schema, input);
       },
     });

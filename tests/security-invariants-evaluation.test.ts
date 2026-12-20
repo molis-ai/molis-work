@@ -117,7 +117,7 @@ function setupHarness(t: test.TestContext) {
             beforeEffectAction();
             return;
           }
-          throw new ActionError("actions.cancelled", `并发操作在落库前已取消：${reference.capability_id}`);
+          throw new ActionError("actions.cancelled", `并发操作在落库前已取消：${reference.capability_id}`, { text_key: "" });
         }
       }
     },
@@ -158,7 +158,7 @@ test("S-evaluation-isolation 1: evaluation actions refuse non-person and delegat
     assert.deepEqual(visible, [], `${audience} must not discover evaluation actions`);
     await assert.rejects(
       service.invoke(caller, evaluationActions.samplesList, {}),
-      (err: unknown) => err instanceof ActionError,
+      { code: "actions.forbidden" },
       `${audience} must be refused`,
     );
   }
@@ -561,7 +561,7 @@ test("S-evaluation-isolation 6: cancelled or revoked beforeEffect calls write ze
 
   // 1. Pre-aborted signal writes nothing.
   const controller = new AbortController();
-  controller.abort(new ActionError("actions.cancelled", "调用已取消"));
+  controller.abort(new ActionError("actions.cancelled", "调用已取消", { text_key: "" }));
   const cancelledCaller = person({ signal: controller.signal });
 
   await assert.rejects(
@@ -667,7 +667,7 @@ test("S-evaluation-isolation 6: late cancellation after the nested hold write le
 
   // 3. Real AbortController.abort() after the nested hold write must still cleanly roll back the newly created hold.
   const abortController = new AbortController();
-  fx.setCancelBeforeEffect("evaluation.samples.put", 4, () => abortController.abort(new ActionError("actions.cancelled", "实时信号已取消")));
+  fx.setCancelBeforeEffect("evaluation.samples.put", 4, () => abortController.abort(new ActionError("actions.cancelled", "实时信号已取消", { text_key: "" })));
   await assert.rejects(
     fx.service.invoke(
       person({ signal: abortController.signal }),
@@ -791,7 +791,7 @@ test("S-evaluation-isolation C-09: rounds.start and rounds.resume re-check befor
       if (reference.capability_id === "evaluation.rounds.start" || reference.capability_id === "evaluation.rounds.resume") {
         beforeEffectCalls += 1;
         if (cancelAfterResolve && beforeEffectCalls >= 3) {
-          throw new ActionError("actions.cancelled", `Post-await revocation on ${reference.capability_id}`);
+          throw new ActionError("actions.cancelled", `Post-await revocation on ${reference.capability_id}`, { text_key: "" });
         }
       }
     },
@@ -858,7 +858,7 @@ test("S-evaluation-isolation C-09: rounds.start and rounds.resume re-check befor
   cancelAfterResolve = false;
   beforeEffectCalls = 0;
   const controller = new AbortController();
-  resolveHook = () => controller.abort(new ActionError("actions.cancelled", "Aborted during resolveModel"));
+  resolveHook = () => controller.abort(new ActionError("actions.cancelled", "Aborted during resolveModel", { text_key: "" }));
   await assert.rejects(
     service.invoke(person({ signal: controller.signal }), evaluationActions.roundsStart, { scope: { kind: "set", set_id: "tool" } }),
     refused("actions.cancelled"),

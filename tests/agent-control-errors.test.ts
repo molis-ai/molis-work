@@ -1,4 +1,4 @@
-import { agentPrompt } from "./fixtures/agent-prompts.js";
+import { resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { agentHostCapabilities as agent, type AgentRunControl, type AgentRunRef, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, type AgentRunControl, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PrologueAgentAdapter, type PrologueEvent, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
@@ -51,8 +51,8 @@ async function adapterFor(options: { answer?: Answer; stop?: () => void } = {}) 
   const handle = await adapter.start({
     ...owner, session: { session_id: "session-1", runtime_id: "prologue" }, task: "看看这段代码", role_id: "reader",
     directory: { canonical_path: "/tmp/ws", realpath_verified: true },
-    role: { role_id: "reader", execution: "read-only", prompts: [agentPrompt("p", "b")], host_tools: [] },
-  } as AgentStartRequest);
+    role: { role_id: "reader", execution: "read-only", prompts: [resolvedPrompt("p", "b")], host_tools: [] },
+  });
   for (const listener of listeners) listener({ type: "awaiting-input", pendingRef: { id: "q1", revision: 1 }, kind: "text", why: "重试几次？" });
   return { adapter, ref: handle.ref };
 }
@@ -161,7 +161,7 @@ test("an SDK error the table does not list, or a plain failure, reaches the call
 });
 
 test("a Molis refusal passes through unchanged", async () => {
-  const own = new ActionError("agent.answer_invalid", "请填写原问题的文字回答", { kind: "invalid" });
+  const own = new ActionError("agent.answer_invalid", "请填写原问题的文字回答", { text_key: "", kind: "invalid" });
   const item = await adapterFor({ answer: async () => { throw own; } });
   assert.equal(await refusal(item.adapter.control(item.ref, answer)), own);
   const unwired = await adapterFor();

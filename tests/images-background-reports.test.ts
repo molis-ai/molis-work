@@ -170,7 +170,7 @@ test("Saved images and prompts never schedule a generation, and only a committed
     // A picture restored from a work-assets bundle: the 成果库 keeps its bytes, and Images reads them there.
     artifacts: {
       async content(reference: { version_uuid: string }) {
-        if (reference.version_uuid === refusedVersion) throw new ActionError("actions.forbidden", "Image access was withdrawn");
+        if (reference.version_uuid === refusedVersion) throw new ActionError("actions.forbidden", "Image access was withdrawn", { text_key: "" });
         if (reference.version_uuid === published) return null;
         assert.equal(reference.version_uuid, restored);
         return new Uint8Array(bytes);
@@ -198,7 +198,7 @@ test("Saved images and prompts never schedule a generation, and only a committed
   await assert.rejects(copy(uuid, { ...caller, permissions: ["images:read", "images:write"] }), { code: "actions.forbidden" });
   let revoked = false;
   pause = true;
-  const late = copy(uuid, { ...caller, assert_authority_current() { if (revoked) throw new ActionError("actions.forbidden", "revoked"); } });
+  const late = copy(uuid, { ...caller, assert_authority_current() { if (revoked) throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); } });
   await reading.promise;
   revoked = true;
   release.resolve();

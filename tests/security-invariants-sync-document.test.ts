@@ -15,20 +15,20 @@ function fixture(storage?: SyncDocumentStorage) {
   let text: string | null = null, active = true, missing = false, bad = false, unavailable = false;
   const port = storage ?? { read: () => text, compareAndSet(expected, value) { if (expected !== text) return false; text = value; return true; } };
   const open = (visibleKey?: string) => createSyncDocument<Data>({ spaceId: 'personal:alice', storage: port,
-    authorizeKey(_data, key) { if (visibleKey && key !== visibleKey) throw errors.revoked('outside project'); },
-    authorize() { if (!active) throw errors.revoked('revoked'); }, initial: () => ({ items: [] }),
+    authorizeKey(_data, key) { if (visibleKey && key !== visibleKey) throw errors.revoked('outside project', { key: "" }); },
+    authorize() { if (!active) throw errors.revoked('revoked', { key: "" }); }, initial: () => ({ items: [] }),
     validate(value) {
       if (!value || typeof value !== 'object' || !('items' in value) || !Array.isArray(value.items)
         || value.items.some(row => !row || typeof row.id !== 'string' || typeof row.body !== 'string')
-        || new Set(value.items.map(row => row.id)).size !== value.items.length) throw errors.invalid('invalid facts');
+        || new Set(value.items.map(row => row.id)).size !== value.items.length) throw errors.invalid('invalid facts', { key: "" });
       return value as Data;
     },
     locate(data,key){return data.items.some(row=>row.id===key)?`/?openPlugin=${NOTES_PLUGIN_ID}&openItem=${encodeURIComponent(key)}`:null;},
     observe: data => new Map(data.items.map(row => [row.id, createHash('sha256').update(row.body).digest('hex')])),
-    read(data, key) { if (bad) throw new SyntaxError('PRIVATE_DOCUMENT_SENTINEL'); if(unavailable&&key==='one')throw errors.unavailable('PRIVATE_ORIGINAL_PATH'); return data.items.find(row => row.id === key)?.body ?? null; },
+    read(data, key) { if (bad) throw new SyntaxError('PRIVATE_DOCUMENT_SENTINEL'); if(unavailable&&key==='one')throw errors.unavailable('PRIVATE_ORIGINAL_PATH', { key: "" }); return data.items.find(row => row.id === key)?.body ?? null; },
     apply(data, key, value) {
-      if (missing) throw errors.waiting('missing', undefined, { sync_waiting: true });
-      if (value !== null && typeof value !== 'string') { data.items.length = 0; throw errors.invalid('PRIVATE_DOCUMENT_SENTINEL'); }
+      if (missing) throw errors.waiting('missing', { key: "" }, { sync_waiting: true });
+      if (value !== null && typeof value !== 'string') { data.items.length = 0; throw errors.invalid('PRIVATE_DOCUMENT_SENTINEL', { key: "" }); }
       data.items = data.items.filter(row => row.id !== key);
       if (typeof value === 'string') data.items.push({ id: key, body: value });
     },
@@ -120,7 +120,7 @@ test('S-135 PCSYNC-06/25 public document uses real private-KV CAS and rejects re
     publisher: { publisher_id: 'example' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }], permissions: [{ permission: 'storage:private', reason: 'notes' }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
   let active = true;
-  const context = { plugin_id: manifest.plugin_uuid, install_id: 'notes-install', provider_id: manifest.plugin_uuid, installation_generation: '1', deployment: 'local' as const, grants: ['storage:private'], requireGrant() { if (!active) throw errors.revoked('revoked'); } };
+  const context = { plugin_id: manifest.plugin_uuid, install_id: 'notes-install', provider_id: manifest.plugin_uuid, installation_generation: '1', deployment: 'local' as const, grants: ['storage:private'], requireGrant() { if (!active) throw errors.revoked('revoked', { key: "" }); } };
   try {
     const absent = { read: () => null } as SyncDocumentStorage;
     assert.throws(() => createSyncDocument({ spaceId: 'personal:alice', storage: absent, authorize() {},authorizeKey(){}, initial: () => ({}), validate: value => value,
@@ -179,12 +179,12 @@ test('an SDK document at any version but the current one is refused without rewr
 test('S-137 SDK documents require explicit pure key authority and retain historical project scope',()=>{
  type Row={project:string;body:string};type Scoped={items:Record<string,Row>};
  let raw:string|null=null,active=true,hidden=false,reads=0,failDuringKey=false,unknownFailure=false;
- const authorize=()=>{if(!active)throw errors.revoked('ACCOUNT_STOPPED');};
+ const authorize=()=>{if(!active)throw errors.revoked('ACCOUNT_STOPPED', { key: "" });};
  const owner={spaceId:'personal:alice',authorize,storage:{read:()=>raw,compareAndSet(expected:string|null,value:string){if(expected!==raw)return false;raw=value;return true;}},
   authorizeKey(data:Scoped,key:string,value?:unknown){
-   if(failDuringKey){active=false;throw errors.revoked('key refused');}if(unknownFailure)throw new Error('OWNER_FAILED');
+   if(failDuringKey){active=false;throw errors.revoked('key refused', { key: "" });}if(unknownFailure)throw new Error('OWNER_FAILED');
    const candidate=value&&typeof value==='object'&&'project' in value?value.project:null;
-   if(hidden&&(data.items[key]?.project==='a'||candidate==='a'))throw errors.revoked('hidden project');
+   if(hidden&&(data.items[key]?.project==='a'||candidate==='a'))throw errors.revoked('hidden project', { key: "" });
   },
   initial:():Scoped=>({items:{}}),validate:(value:unknown)=>value as Scoped,observe:(data:Scoped)=>new Map(Object.entries(data.items).map(([key,value])=>[key,JSON.stringify(value)])),
   read(data:Scoped,key:string){reads++;return data.items[key]??null;},apply(data:Scoped,key:string,value:unknown){if(value===null)delete data.items[key];else data.items[key]=value as Row;},

@@ -143,7 +143,7 @@ test("createActionMcpPorts with known uses O(1) discoverOne on standard names, r
 
   const ambiguousService: ActionClient = {
     discover: () => assert.fail("ambiguous discoverOne must not fall back to discover"),
-    discoverOne: () => { throw new ActionError("actions.provider_ambiguous", "ambiguous provider"); },
+    discoverOne: () => { throw new ActionError("actions.provider_ambiguous", "ambiguous provider", { text_key: "" }); },
     invoke: () => assert.fail("ambiguous target must not invoke"),
   };
   const ambiguousPorts = createActionMcpPorts({

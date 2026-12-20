@@ -1,5 +1,4 @@
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
-import { pageText } from "./fixtures/page-text.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readReviewNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -100,7 +99,7 @@ async function restoredGitDecision(t: import("node:test").TestContext, freeReade
   // The person's decision lives in the decision store; the projection beside it keeps what was learned afterwards (the reconciliation).
   const decision: StoredDecision = { status: "approved", decided_by: "original-reviewer", decided_at: new Date().toISOString(), note: "the original decision",
     reconciliation: { actor_id: "original-verifier", at: new Date().toISOString(), reason: "The original effect was checked and did not dispatch." } };
-  await ports.decisionStore.save({ reference: request.reference, decision: "approve", actor_id: "original-reviewer", decided_at: decision.decided_at!, note: decision.note,
+  await ports.decisionStore.save({ reference: request.reference, decision: "approve", actor_id: "original-reviewer", decided_at: decision.decided_at!, note: typeof decision.note === "string" ? decision.note : null,
     source: { kind: "person", actor_id: "original-reviewer" } }, request, { beforeEffect() {}, assertCurrent() {} });
   await ports.saveDecision(effect.proposal.inputFingerprint, decision);
   const answered = await sdk.effects.answer(effect.pending.ref, { kind: "effect-approval", answer: "allow" });
@@ -429,7 +428,6 @@ test("BL-359: closing while a Git decision is saving proves cancellation without
   assert.equal((await sdk.effects.inspectDispatch(effect.ref)).state, "not-dispatched");
   assert.equal(executions, 0);
   assert.equal(ports.decisions.size, 1, "saving finished before the original wait rejected the answer");
-  const en = pageText("en");
   assert.deepEqual([ports.queue.receipt(request.review_id)?.effect_error?.text, ports.queue.receipt(request.review_id)?.effect_error?.reason], [{ owner: "workbench", key: "workbench.prologue.error.not-run-reason" }, { owner: "workbench", key: "workbench.prologue.error.decision-expired" }]);
   assert.equal(ports.queue.receipt(request.review_id)?.delivery_error, undefined);
   assert.deepEqual(events, []);

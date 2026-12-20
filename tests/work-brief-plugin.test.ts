@@ -529,8 +529,13 @@ test("WBR-06 WBR-07 a next step runs the prepared action once as the person; a c
   assert.equal(await marks(null), undefined);
   assert.equal(await code(call(workBriefActions.setNext, { brief_id: id, option_id: note, state: "later" })), "work_brief.conflict", "an option that ran is not re-marked");
   assert.equal(await code(call(workBriefActions.setNext, { brief_id: id, option_id: "gone", state: "later" })), "work_brief.option_stale");
-  // Only the person runs a next step: the assistant cannot click for them.
-  assert.notEqual(await code(call(workBriefActions.runNext, { brief_id: id, option_id: close }, { ...caller, audience: "agent" })), "accepted");
+  // Only the person runs a next step: the assistant cannot click a live, non-stale option for them.
+  const freshForAgent = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [], next: [
+    { text: "记进展（仅限本人）", why: "验证非人类拦截", act: { kind: "action", reference: reference(riskActions.addNote), input: { risk_id: made.risk_id, text: "助理不应执行" } } },
+  ] } });
+  const freshOptionId = freshForAgent.version!.next[0]!.option_id;
+  assert.equal(await code(call(workBriefActions.runNext, { brief_id: freshForAgent.brief.brief_id, option_id: freshOptionId }, { ...caller, audience: "agent" })), "actions.forbidden");
+  assert.equal(JSON.stringify(await call(riskActions.get, { risk_id: made.risk_id })).includes("助理不应执行"), false);
 
   // A blank note passes the input schema but the owner refuses it when called. The page can read only its own and shared words.
   const blank = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [], next: [

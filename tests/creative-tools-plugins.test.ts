@@ -169,7 +169,7 @@ test("Forms：建题、预览提交、结果计数，重开还在；出题是本
     await assert.rejects(actions.invoke(formActions.draft, { id, prompt: "团队使用的工具" }),
       { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
     await actions.invoke(formActions.update, { id,
-      questions: [{ id: "q1", type: "singleChoice", title: "用得最多的工具", required: true, order: 1, options: [{ id: "a", label: "编辑器" }, { id: "b", label: "终端" }] }] });
+      questions: [{ id: "q1", type: "singleChoice", title: "用得最多的工具", required: true, options: [{ id: "a", label: "编辑器" }, { id: "b", label: "终端" }] }] });
     const generatedForm = (await actions.invoke(formActions.generate, { id, prompt: "你最常用的工具是什么" })).form;
     assert.equal(generatedForm.questions.at(-1)?.title, "你最常用的工具是什么");
     assert.equal(generatedForm.questions.at(-1)?.type, "text");
@@ -246,8 +246,8 @@ test("PPT：多页编辑、主题色、JSON 导出字段，重开还在", async 
       id,
       color_primary: "#5e6ad2",
       slides: [
-        { id: "s1", title: "开场", bullets: ["这一季做了什么"], notes: "慢一点", order: 1 },
-        { id: "s2", title: "下一步", bullets: ["把问卷接回来", "把表格接回来"], notes: "", order: 2 },
+        { id: "s1", title: "开场", bullets: ["这一季做了什么"], notes: "慢一点" },
+        { id: "s2", title: "下一步", bullets: ["把问卷接回来", "把表格接回来"], notes: "" },
       ],
     });
     const deck = updated.presentation;

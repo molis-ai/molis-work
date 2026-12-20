@@ -3,6 +3,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createWorkBriefPlugin, workBriefActions } from "@molis-ai/molis-work-plugin-work-brief";
@@ -19,10 +20,13 @@ test("the directory places the home brief among dated topics and marks attention
   const handlers = createPresentationHandlers({ read: run => run(new BriefStore(client, "personal")),
     directory: () => { throw new Error("Listing briefs should not query their sources"); } });
   const id = manifest.plugin_uuid;
-  const { boundActions } = createIsolatedPluginHarness({ plugins: [{
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...new Set(manifest.actions!.flatMap(action => action.action.permissions))] },
+    plugins: [{
     id, actions: manifest.actions!.map(action => ({ ...action, provider: { kind: "plugin", title: "work-brief", provider_id: id }, availability: { available: true } })),
     invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input),
-  }] });
+  }],
+  });
   await client.transaction(async () => {}, tx => {
     const store = new BriefStore(tx, "personal");
     const save = (brief_id: string, title: string, at: string) => {

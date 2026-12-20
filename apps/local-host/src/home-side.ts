@@ -135,7 +135,7 @@ export function pluginAgentRuntime(home: PluginPlatformHome) {
 /**
  * A plugin a Host is given for a test or a probe: a definition, or a start-list entry holding one.
  */
-export type PluginFixture = PluginDefinition | PluginOwnerFilesEntry;
+export type PluginFixture = PluginDefinition | (PluginOwnerFilesEntry & Pick<PluginPlatformEntry, "localePacks">);
 
 /**
  * The test fixtures the Host bound to this Home was given, as start entries for a project's platform. A fixture is not

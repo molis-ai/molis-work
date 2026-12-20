@@ -161,7 +161,7 @@ test("external Artifact import checks live authority and plugin state after fetc
       };
       const controller = new AbortController();
       const pending = client.invoke({ ...caller, signal: controller.signal, validate_authority: async () => {
-        if (!allowed) throw new ActionError("mcp.action_revoked", "撤权");
+        if (!allowed) throw new ActionError("mcp.action_revoked", "撤权", { text_key: "" });
       } }, a.importExternal, { source: "google-docs", url: "https://docs.google.com/document/d/fixtureDocument12345/edit" });
       const rejection = mode === "success" ? null : assert.rejects(pending, mode === "revoked" ? { code: "mcp.action_revoked" }
         : mode === "disabled" ? { code: "actions.plugin_disabled" } : { name: "AbortError" });

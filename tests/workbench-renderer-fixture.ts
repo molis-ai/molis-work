@@ -6,7 +6,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createLocalHostWorkbenchRenderer, currentLocale, installHostUiText, pluginPackageText, runWithLocale, runWithRegisteredText, type buildMolisWorkWebView } from "@molis-ai/molis-work-app-local-host";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import { buildFeedReaderUiModel, buildFeedStageUiModel } from "../plugins/native/feed/dist/browser/stage-ui.js";
-import { renderFeedWorkbench, renderSourceWorkbench, renderPersistedFeedItemDetail as drawItem } from "../plugins/native/feed/dist/browser/workbench.js";
+import { renderFeedWorkbench, renderPersistedFeedItemDetail as drawItem } from "../plugins/native/feed/dist/browser/workbench.js";
 import { feedManifest, feedSourcePresentationId, type FeedReaderData, type FeedItemRecord, type FeedSnapshot, type FeedStageData } from "@molis-ai/molis-work-plugin-feed";
 import { gmailIntegrationManifest, gmailSourcePresentation, rssSourcePresentation } from "@molis-ai/molis-work-integration-catalog";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -128,8 +128,10 @@ export function goalFixture(view: MolisWorkWebView, goalId?: string, archive = f
 }
 
 function collectionParts(view: MolisWorkWebView, goalId: string | undefined, selection: "current" | "archive" | "trash") {
-  const page = frozenGoalsStage(view, selection, goalId);
-  page.context = { demo: view.demo === true, creatable_kinds: creatableKinds(view.shown_plugins ?? [], pluginDirectoryFor(view.plugin_directory ?? pagePluginDirectory())) };
+  const page = {
+    ...frozenGoalsStage(view, selection, goalId),
+    context: { demo: view.demo === true, creatable_kinds: creatableKinds(view.shown_plugins ?? [], pluginDirectoryFor(view.plugin_directory ?? pagePluginDirectory())) },
+  };
   return goalParts(page, view.project?.project_id ?? "", view.project?.display_name ?? "", currentLocale());
 }
 export const renderMolisWorkRefreshFragment = (view: MolisWorkWebView, goalId?: string, archive = false, trash = false) =>

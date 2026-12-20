@@ -122,7 +122,7 @@ test("S-surface-composition SCS-16 moving onto the release's next package rechec
   const assertPresentation = (candidate: PluginManifest) => {
     const catalog = presentationCatalog([...(candidate.actions ?? []), ...sources], true);
     const problems = validatePresentationDeclaration(candidate, catalog);
-    if (problems.length) throw new ActionError("plugin.declaration_invalid", problems.join(" "));
+    if (problems.length) throw new ActionError("plugin.declaration_invalid", problems.join(" "), { text_key: "" });
     return undefined;
   };
   const exact = new PluginRuntime(repository, undefined, { owners: ownersOf([listed]), assertPresentation }).installPreinstalled(listed).install;

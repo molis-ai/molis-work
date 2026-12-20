@@ -30,7 +30,6 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AGENT_TOOLS, AgentReviewQueue, createPrologueNodeAdapter, isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host";
 import { ActionService, attachNonBlockingCall, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
-import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
 import { ActionError, actionErrorFromAvailability, defineSubjectContextAction, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient, AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { homePrompts, AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
@@ -746,7 +745,7 @@ for (const coded of [true, false]) test(`a system action's local diagnostic stay
     handlers: [{ ...action, handle() {
       attempts.push(diagnostic);
       if (!coded) throw new Error(diagnostic);
-      throw new ActionError("actions.subject_unavailable", diagnostic);
+      throw new ActionError("actions.subject_unavailable", diagnostic, { text_key: "" });
     } }],
   });
   try {
@@ -1108,7 +1107,9 @@ async function lateWriteReceipt(t: TestContext, scenario: "stop" | "carry" | "re
       if (scenario === "replay") {
         const interrupted = t.mock.method(f.store, "create", () => { throw new Error("Work store unavailable"); }, { times: 1 });
         await assert.rejects(transfer([]), { code: "assistant.needs_check", text_key: "workbench.assistant.error.archive-incomplete" });
-        const committed = interrupted.mock.calls[0]!.arguments[0].handoff!;
+        const createInput = interrupted.mock.calls[0]?.arguments[0];
+        assert.ok(createInput?.handoff);
+        const committed = createInput.handoff;
         assert.equal((await lifecycle.read(original)).view.state, "archived");
         assert.equal(f.store.get("web-user", source).archived, false);
         assert.equal(f.store.successor("web-user", source), undefined);
@@ -1814,7 +1815,7 @@ test("an owner's refusal is stored as its code under the call id before it cross
   const view = { capability_id: "fixture.notes.write", operation: "command", provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" },
     action: write.action, availability: { available: true } } as unknown as ActionView;
   const order: string[] = [];
-  const client = { discover: async () => [view], invoke: async () => { throw new ActionError("todo.item_locked", "这条待办正被别人改"); } };
+  const client = { discover: async () => [view], invoke: async () => { throw new ActionError("todo.item_locked", "这条待办正被别人改", { text_key: "" }); } };
   const { executors } = prologueActionGateway({ client, operate: true } as never, 65_000, undefined, undefined, undefined,
     async (callId, refusal) => { order.push(`stored ${callId} ${refusal.code}`); });
   await assert.rejects(Promise.resolve(executors["change-capability"]!({ callId: "call-7", args: { capability_id: "fixture.notes.write", provider_id: view.provider.provider_id, input: { text: "x" } } } as never)
@@ -2016,8 +2017,8 @@ test("an input the contract accepts and its owner refuses carries the owner's ow
     action: write.action, availability: { available: true } } as ActionView;
   const reference = { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" };
   const refusal = "主题 document-1 不是这里的一项：从列表或搜索结果里原样复制 [id, version]";
-  const owner = async () => { throw new ActionError("actions.input_invalid", `${refusal}${"。".repeat(1000)}`); };
-  const fits = async (_ref: unknown, input: unknown) => { if (typeof (input as { text?: unknown })?.text !== "string") throw new ActionError("actions.input_invalid", "输入不符合能力合同：/text type"); };
+  const owner = async () => { throw new ActionError("actions.input_invalid", `${refusal}${"。".repeat(1000)}`, { text_key: "" }); };
+  const fits = async (_ref: unknown, input: unknown) => { if (typeof (input as { text?: unknown })?.text !== "string") throw new ActionError("actions.input_invalid", "输入不符合能力合同：/text type", { text_key: "" }); };
   const run = (client: object, tool: string, input: unknown) => prologueActionGateway({ client: { discover: async () => [view], ...client }, operate: true } as never).executors[tool]!({ args: { ...reference, input } } as never);
   for (const tool of ["read-capability", "change-capability"]) {
     const read = tool === "read-capability" ? { ...view, operation: "query", action: { ...view.action, kind: "query", effect: "read" } } as ActionView : view;
@@ -2045,7 +2046,7 @@ test("private review details stay off the model surface even when the failure ha
     action: { ...count.action, effect: "read" } } as ActionView;
   const args = { capability_id: view.capability_id, provider_id: provider.provider_id, input: {} };
   for (const code of ["agent.review_not_permitted", "agent.review_version_changed", "agent.pending_not_open"]) {
-    const fail = async () => { throw new ActionError(code, "PRIVATE_86 原本の情報"); };
+    const fail = async () => { throw new ActionError(code, "PRIVATE_86 原本の情報", { text_key: "" }); };
     const client = { discover: async () => [view], invoke: fail };
     const problem = await gatewayProblem({ client: { ...client, check: fail }, operate: true }, "read-capability", args);
     assert.deepEqual(problem, { code, why: code });
@@ -2695,7 +2696,7 @@ test("a revision or other number written as text is passed on as written, and th
   const problem = await gatewayProblem({ client, operate: true } as never, "change-capability", args);
   assert.equal(problem?.code, "actions.input_invalid");
   assert.ok(problem?.why.includes(JSON.stringify(badVersion)), "the value outside the input excerpt is found by its JSON Pointer");
-  const textOnly = { ...client, async check() { throw new ActionError("actions.input_invalid", "Invalid property /patch/version~1~0"); } };
+  const textOnly = { ...client, async check() { throw new ActionError("actions.input_invalid", "Invalid property /patch/version~1~0", { text_key: "" }); } };
   const unrelated = await gatewayProblem({ client: textOnly, operate: true } as never, "change-capability", args);
   assert.ok(unrelated && !unrelated.why.includes(JSON.stringify(badVersion)), "message text cannot select a field to quote");
 });
@@ -3050,7 +3051,7 @@ test("capability inputs keep their declared shape, refusals explain bad input, a
   const view = { ...write, provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } } as ActionView;
   declare(view);
   assert.deepEqual((parameterBranches("change-capability") as { input: Array<{ title: string }> }).input.map(one => one.title), ["fixture.notes.write"]);
-  const client = { discover: async () => [view], check: async (_ref: unknown, input: unknown) => { if (typeof (input as { text?: unknown })?.text !== "string") throw new ActionError("actions.input_invalid", "输入不符合能力合同：/text type"); } };
+  const client = { discover: async () => [view], check: async (_ref: unknown, input: unknown) => { if (typeof (input as { text?: unknown })?.text !== "string") throw new ActionError("actions.input_invalid", "输入不符合能力合同：/text type", { text_key: "" }); } };
   assert.match((await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: ["会后发纪要"] }))?.why ?? "",
     /^actions\.input_invalid: Invalid input, not a permission problem; nothing ran\. .*you sent array/, "the refusal the model reads leads with its code");
   assert.equal((await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: ["会后发纪要"] }))?.code,
@@ -3109,7 +3110,7 @@ test("the memory gateway selects only the receipt for this outcome and never for
     assert.equal(/interrupted/i.test(result.note), note === "memoryErasedUnrecorded");
     assert.deepEqual(selected, [GATEWAY_FEEDBACK[note].prompt_id]);
   }
-  memory.remember = async () => { throw new ActionError("memory.forbidden", original, { kind: "forbidden" }); };
+  memory.remember = async () => { throw new ActionError("memory.forbidden", original, { text_key: "", kind: "forbidden" }); };
   await assert.rejects(run("remember", { scope: "personal", text: original, said: original }), (error: Error) => {
     assert.match(error.message, /memory\.forbidden.*refused/i);
     assert.ok(!error.message.includes(original));

@@ -85,7 +85,7 @@ test("D25 a suggestion read after its action stopped being offered, or by a call
   }
   const revoked = await codingCards();
   try {
-    const execution = { beforeEffect: async () => { throw new ActionError("plugins.activation_revoked", "activation revoked"); }, assert_authority_current: () => {} };
+    const execution = { beforeEffect: async () => { throw new ActionError("plugins.activation_revoked", "activation revoked", { text_key: "" }); }, assert_authority_current: () => {} };
     const read = await revoked.call("coding.read-runs", { sessionId: "app" }, { execution } as never);
     assert.notEqual(read.status, 200);
     assert.equal(revoked.cards().length, 0, "a revoked call writes no card");
@@ -113,7 +113,7 @@ test("D25 the person runs a card once, exactly as its suggestion named, with the
 });
 
 test("D25 (D26) how a card's run ended reads by the Host's refusal kind: a changed contract is stale, a refused input failed and may be tried again", async () => {
-  let refusal: ActionError = new ActionError("actions.definition_changed", "contract changed");
+  let refusal: ActionError = new ActionError("actions.definition_changed", "contract changed", { text_key: "" });
   const f = await codingCards({ run: async () => { throw refusal; } });
   try {
     await f.call("coding.read-runs", { sessionId: "app" });
@@ -123,7 +123,7 @@ test("D25 (D26) how a card's run ended reads by the Host's refusal kind: a chang
   {
     const g = await codingCards({ run: async () => { throw refusal; } });
     try {
-      refusal = new ActionError("actions.input_invalid", "text must be a string");
+      refusal = new ActionError("actions.input_invalid", "text must be a string", { text_key: "" });
       await g.call("coding.read-runs", { sessionId: "app" });
       const failed = await g.call("coding.card-run", { sessionId: "app", cardId: "card-offer-1" }, { body: { revision: 1, values: {} } });
       const card = (failed.body as { card: { status: string; revision: number } }).card;

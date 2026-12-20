@@ -8,7 +8,7 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 const chrome = sharedGoalChrome();
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
-type Page = Pick<Browser, "evaluate" | "waitFor" | "click">;
+type Page = Pick<Browser, "evaluate" | "waitFor"> & { click(selector: string): Promise<void> };
 
 async function click(page: Page, selector: string) {
   await page.waitFor(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`, 20_000);

@@ -172,8 +172,8 @@ test("each Shelf option sends one preamble, its selected instruction, the Agent'
   register.save(translate, translation, allowedEditor("owner"));
   const selected = (request: Request, id: string) => request.messages.some(row => {
     if (row.role !== "user") return false;
-    const parts = Array.isArray(row.content) ? row.content.map(part => part.text) : [row.content];
-    return parts.some(part => typeof part === "string" && part.includes(`"option":${JSON.stringify(id)}`));
+    const parts = Array.isArray(row.content) ? row.content.map((part: { text?: string }) => part.text) : [row.content];
+    return parts.some((part: unknown) => typeof part === "string" && part.includes(`"option":${JSON.stringify(id)}`));
   });
   for (const option_id of ["page", "full"]) {
     await f.actions.invoke(a.generate, { recipe: "combine", item_ids: [item.item_id, second.item_id], option_id });

@@ -96,7 +96,7 @@ test("refusal", () => {
   const counter = (file: string) => path.join(repo, file + ".attempts");
   const attempts = () => files.map(file => readFileSync(counter(file), "utf8").length);
   const exitCode = await runParallel(repo, files.map(file => path.join(repo, file)),
-    { jobs: 1, browserJobs: 1, timeoutSeconds: 30, retries: 2, testArgs: [] });
+    { jobs: 1, browserJobs: 1, timeoutSeconds: 30, retries: 2, testArgs: [], verbose: false });
   assert.equal(exitCode, 1);
   assert.deepEqual(attempts(), [1, 1, 3]);
 

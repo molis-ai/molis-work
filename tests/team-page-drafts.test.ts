@@ -104,11 +104,15 @@ test('room drafts isolate opaque operations, update only surviving author spans 
   save({append:operation(first),edits:[edits(first,3,'甲撤销')]});
   save({append:operation(second),edits:[edits(first,3,'甲'),edits(second,4,'乙')]});
   assert.deepEqual(recovery(),['甲乙']);
-  assert.deepEqual(JSON.parse(String(teamPageDraft(home,{...owner,install_id:'v2'},read).value)),[]);
+  const readValue = (answer: ReturnType<typeof teamPageDraft>) => {
+    assert.ok("value" in answer);
+    return answer.value;
+  };
+  assert.deepEqual(JSON.parse(String(readValue(teamPageDraft(home,{...owner,install_id:'v2'},read)))),[]);
   save({ack:first});
   save({ack:first});
   assert.deepEqual(recovery(),['乙']);
-  assert.deepEqual(JSON.parse(String(teamPageDraft(home,owner,read).value)).map((row:{op:{id:string}})=>row.op.id),[second]);
+  assert.deepEqual(JSON.parse(String(readValue(teamPageDraft(home,owner,read)))).map((row:{op:{id:string}})=>row.op.id),[second]);
   const bot=crypto.randomUUID();
   assert.throws(()=>save({append:{...operation(bot),ai:true},edits:[edits(bot,3,'AI')]}), {code:'actions.input_invalid'});
   save({ack:second});

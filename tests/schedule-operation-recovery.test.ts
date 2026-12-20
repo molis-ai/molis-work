@@ -26,7 +26,7 @@ async function makeUnknown(sdk: BoundActionClient,
 // SCH-REC-01, SCH-REC-02: the same reviewed run can be handed to the currently running installation.
 test('operation recovery is a public authorized Host/HTTP action; plugin callers, unavailable targets and other projects are refused', async t => {
   const f = await scheduleRuntimeFixture(t);
-  f.execute(async () => { throw new ActionError("actions.outcome_unknown", "调用中断"); });
+  f.execute(async () => { throw new ActionError("actions.outcome_unknown", "调用中断", { text_key: "" }); });
   const id = await makeUnknown(f.sdk, f.tick);
   const caller = { actor_id: 'owner', project_id: f.project.project_id, audience: 'user' as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: SCHEDULE_ACTION_PERMISSIONS };
   const bound = bindActionClient(f.client, () => caller);
@@ -94,7 +94,7 @@ test('Schedule appends a scheduled operation after a full page of reminders and 
 });
 
 test('narrow Schedule UI reviews unknown outcomes, cancels safely and skips the reviewed run on the installation current at submit', { timeout: 60_000 }, async t => {
-  const owner = scheduledOwnerPlugin(); owner.execute(async () => { throw new ActionError("actions.outcome_unknown", "调用中断"); });
+  const owner = scheduledOwnerPlugin(); owner.execute(async () => { throw new ActionError("actions.outcome_unknown", "调用中断", { text_key: "" }); });
   const b = await openGoalBrowser(t, true, undefined, null, undefined, undefined, {}, { project: [owner.definition] }); if (!b) return;
   const child = await pluginFrameBrowser(t, b, builtinPluginUuid("schedule"));
   const projectId = b.projectId!;

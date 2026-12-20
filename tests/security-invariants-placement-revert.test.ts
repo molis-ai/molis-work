@@ -61,7 +61,7 @@ function world({ lieTo, opening, authority, moving }: WorldOptions = {}) {
     actions.registerProvider({ provider: { provider_id: NOTES_PLUGIN_ID, plugin_id: NOTES_PLUGIN_ID, title: "笔记", kind: "plugin", project_id: project }, definitions: [reader, mover],
       handlers: [
         { ...reader, handle: caller => {
-          if (note.project !== caller.project_id) throw new ActionError("notes.not_found", "笔记不存在");
+          if (note.project !== caller.project_id) throw new ActionError("notes.not_found", "笔记不存在", { text_key: "" });
           return subjectContext({ subject: { kind: "note", id: "n1" }, revision: String(note.version), title: "检查清单", content: "", open: { surface: NOTES_PLUGIN_ID, id: "n1" } });
         } },
         bindObjectMoveHandler(mover, async (input, caller) => {
@@ -187,19 +187,19 @@ function carryWorld({ remove, putting }: CarryOptions = {}) {
       handlers: [
         { ...reader, handle: caller => {
           const note = notes.get(caller.project_id!);
-          if (!note) throw new ActionError("notes.not_found", "笔记不存在", { kind: "not_found" });
+          if (!note) throw new ActionError("notes.not_found", "笔记不存在", { text_key: "", kind: "not_found" });
           return subjectContext({ subject: { kind: "note", id: "n1" }, revision: String(note.version), title: note.body, content: "", open: { surface: NOTES_PLUGIN_ID, id: "n1" } });
         } },
         { ...exporter, handle: caller => {
           exports.set(caller.project_id!, (exports.get(caller.project_id!) ?? 0) + 1);
-          if (!notes.has(caller.project_id!)) throw new ActionError("notes.not_found", "笔记不存在", { kind: "not_found" });
+          if (!notes.has(caller.project_id!)) throw new ActionError("notes.not_found", "笔记不存在", { text_key: "", kind: "not_found" });
           return { subject: { kind: "note", id: "n1" }, revision: String(notes.get(caller.project_id!)!.version), record: record(caller.project_id!) };
         } },
         { ...putter, handle: async (caller, input) => {
           await putting?.();
           const { record: carried } = input as { record: { body: string; version: number } };
           if (notes.has(caller.project_id!)) {
-            if (!sameCarriedRecord(record(caller.project_id!), carried)) throw new ActionError("notes.conflict", "目标位置已经有这份笔记，而且内容不同", { kind: "conflict" });
+            if (!sameCarriedRecord(record(caller.project_id!), carried)) throw new ActionError("notes.conflict", "目标位置已经有这份笔记，而且内容不同", { text_key: "", kind: "conflict" });
           } else notes.set(caller.project_id!, { version: carried.version, body: carried.body });
           return { subject: { kind: "note", id: "n1" }, project_id: caller.project_id!, revision: String(notes.get(caller.project_id!)!.version) };
         } },
@@ -208,8 +208,8 @@ function carryWorld({ remove, putting }: CarryOptions = {}) {
           removes.set(at, (removes.get(at) ?? 0) + 1);
           const refusal = cut ? "cut" : refusing ? remove?.(at) : undefined;
           if (refusal === "cut") { cut = true; throw new Error("宿主停了"); }
-          if (refusal === "conflict") throw new ActionError("notes.conflict", "笔记刚被修改", { kind: "conflict" });
-          if (String(notes.get(at)?.version) !== revision) throw new ActionError("notes.conflict", "笔记刚被修改", { kind: "conflict" });
+          if (refusal === "conflict") throw new ActionError("notes.conflict", "笔记刚被修改", { text_key: "", kind: "conflict" });
+          if (String(notes.get(at)?.version) !== revision) throw new ActionError("notes.conflict", "笔记刚被修改", { text_key: "", kind: "conflict" });
           notes.delete(at);
           return { subject: { kind: "note", id: "n1" }, removed: true };
         } },
@@ -480,7 +480,7 @@ test("AP-12 carryMove checks beforeEffect before noteCarrying, clears carrying e
 
   // 2. Definite pre-effect forbidden refusal from target put clears the carrying edge immediately.
   {
-    const w = carryWorld({ putting: async () => { throw new ActionError("actions.forbidden", "目标禁止写入"); } });
+    const w = carryWorld({ putting: async () => { throw new ActionError("actions.forbidden", "目标禁止写入", { text_key: "" }); } });
     await assert.rejects(w.service().move(old, "q4"), { code: "actions.forbidden" });
     assert.equal(w.service().pendingCarries(), 0, "definite pre-effect forbidden refusal clears carrying edge");
   }

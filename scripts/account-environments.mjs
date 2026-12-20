@@ -12,6 +12,20 @@ const authOrigins = {
   prod: 'https://molis-auth-production.sparkling-silence-0a49.workers.dev',
 };
 
+function isNonPublicIpLiteral(hostname) {
+  const host = hostname.replace(/^\[|\]$/gu, '').toLowerCase();
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u.exec(host);
+  if (ipv4) {
+    const [a, b] = ipv4.slice(1).map(Number);
+    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127)
+      || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  }
+  if (!host.includes(':')) return false;
+  if (host === '::' || host === '::1' || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe8') || host.startsWith('fe9') || host.startsWith('fea') || host.startsWith('feb')) return true;
+  const mapped = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/u.exec(host);
+  return mapped ? isNonPublicIpLiteral(mapped[1]) : false;
+}
+
 export function workSettings(name, configRoot = root, { publicOnly = false, installed = name === 'prod' } = {}) {
   const { config } = loadProperties(configRoot, name, {
     environmentId: id, applicationId: id, clientId: id,
@@ -24,7 +38,7 @@ export function workSettings(name, configRoot = root, { publicOnly = false, inst
         const testDomain = url.hostname === 'test.molis.ai' || url.hostname.endsWith('.test.molis.ai');
         return url.origin === value && url.protocol === 'https:' &&
           !Object.values(authOrigins).includes(url.origin) && testDomain === (name === 'test') &&
-          !isLoopbackHostname(url.hostname) && !url.hostname.endsWith('.localhost');
+          !isLoopbackHostname(url.hostname) && !url.hostname.endsWith('.localhost') && !isNonPublicIpLiteral(url.hostname);
       } catch { return false; }
     },
   }, publicOnly ? null : {});

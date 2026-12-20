@@ -82,8 +82,8 @@ function register(service: ActionService, state: Source, provider: { provider_id
       { ...ownReader, handle: (_caller, input) => {
         state.reads += 1;
         const note = state.notes.get((input as { subject_id: string }).subject_id);
-        if (!note) throw state.absent?.() ?? new ActionError("actions.subject_unavailable", "笔记已删除");
-        if (note.refuse) throw note.refuse instanceof Error ? note.refuse : new ActionError(note.refuse.code, note.refuse.text);
+        if (!note) throw state.absent?.() ?? new ActionError("actions.subject_unavailable", "笔记已删除", { text_key: "" });
+        if (note.refuse) throw note.refuse instanceof Error ? note.refuse : new ActionError(note.refuse.code, note.refuse.text, { text_key: "" });
         return subjectContext({ subject: { kind: "note", id: note.id }, revision: String(note.version), title: note.title, content: note.body });
       } },
     ],
@@ -177,7 +177,7 @@ test("QEA-12 a cancelled query does not cancel the shared index or duplicate the
   register(f.actions, notes, { provider_id: "notes-a", project_id: "a" });
   const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
   notes.onList = () => entered.resolve(); notes.hold = released.promise;
-  const abort = new AbortController(), reason = new ActionError("actions.cancelled", "query abandoned");
+  const abort = new AbortController(), reason = new ActionError("actions.cancelled", "query abandoned", { text_key: "" });
   const first = assert.rejects(ask(f, { ...owner("a"), signal: abort.signal }, "quartz"), error => error === reason);
   try {
     await entered.promise;
@@ -198,7 +198,7 @@ test("QEA-11 opening personal-space results preserves the original caller's canc
   const hit = (await ask(f, owner(PERSONAL_SPACE_PROJECT_ID), "quartz")).hits[0]!;
   assert.deepEqual(hit.partition_label, { kind: "personal", partition_id: PERSONAL_SPACE_PROJECT_ID });
   const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
-  const abort = new AbortController(), reason = new ActionError("actions.cancelled", "open abandoned");
+  const abort = new AbortController(), reason = new ActionError("actions.cancelled", "open abandoned", { text_key: "" });
   const invoke = f.actions.invoke.bind(f.actions);
   t.mock.method(f.actions, "invoke", async (...args: Parameters<typeof invoke>) => {
     if (args[1].capability_id === reader.capability_id) { entered.resolve(); await released.promise; }
@@ -523,8 +523,8 @@ test("Ruling A1 (P1-02): permission refusals during search.open return unavailab
         ...privReader,
         handle: (_caller, input) => {
           const id = (input as { subject_id: string }).subject_id;
-          if (id === "priv-1") throw new ActionError("shelf.forbidden", "敏感材料仅本人可见，AI 与插件不可读取内容");
-          throw new ActionError("actions.forbidden", "无权读取");
+          if (id === "priv-1") throw new ActionError("shelf.forbidden", "敏感材料仅本人可见，AI 与插件不可读取内容", { text_key: "" });
+          throw new ActionError("actions.forbidden", "无权读取", { text_key: "" });
         },
       },
     ],
@@ -924,8 +924,8 @@ for (const where of ["validate_authority", "assert_authority_current"] as const)
     const f = await fixture(t);
     register(f.actions, source([{ id: "a1", title: "A 项目合同", body: "甲方付款条款", version: 1 }]), { provider_id: "notes", project_id: "a" });
     assert.deepEqual(ids(await ask(f, owner("a"), "合同")), ["a1"], "with its reader the caller finds it");
-    for (const refusal of [new ActionError("fixture.reader_withheld", "不再交给这个调用者", { kind: "forbidden" }), new ActionError("actions.forbidden", "没有读取权限"),
-      new ActionError("mcp.action_revoked", "此客户端的能力授权已撤销", { kind: "forbidden" })]) {
+    for (const refusal of [new ActionError("fixture.reader_withheld", "不再交给这个调用者", { text_key: "", kind: "forbidden" }), new ActionError("actions.forbidden", "没有读取权限", { text_key: "" }),
+      new ActionError("mcp.action_revoked", "此客户端的能力授权已撤销", { text_key: "", kind: "forbidden" })]) {
       assert.deepEqual(ids(await ask(f, readerRefusing(where, refusal), "合同")), [], `${refusal.code}: the reader is left out, and with it what only it would show`);
     }
   });
@@ -933,7 +933,7 @@ for (const where of ["validate_authority", "assert_authority_current"] as const)
     const f = await fixture(t);
     register(f.actions, source([{ id: "a1", title: "A 项目合同", body: "甲方付款条款", version: 1 }]), { provider_id: "notes", project_id: "a" });
     assert.deepEqual(ids(await ask(f, owner("a"), "合同")), ["a1"]);
-    for (const failure of [new ActionError("fixture.reader_broken", "读取器坏了", { kind: "invalid" }), new ActionError("mcp.action_revoked", "此客户端的能力授权已撤销"), new Error("读取器坏了")]) {
+    for (const failure of [new ActionError("fixture.reader_broken", "读取器坏了", { text_key: "", kind: "invalid" }), new ActionError("mcp.action_revoked", "此客户端的能力授权已撤销", { text_key: "" }), new Error("读取器坏了")]) {
       await assert.rejects(ask(f, readerRefusing(where, failure), "合同"), (error: unknown) => error === failure,
         `${failure instanceof ActionError ? failure.code : "a plain Error"}: not a refusal, so the query fails as before`);
     }
@@ -956,7 +956,7 @@ for (const where of ["validate_authority", "assert_authority_current"] as const)
         { provider_id: "notes", project_id: "a", plugin_id: scenario.plugin_id });
       register(f.actions, source([{ id: "b1", title: "B 项目合同", body: "乙方付款条款", version: 1 }]), { provider_id: "memos", project_id: "a", plugin_id: "memos" },
         { entries: "memos.search.entries", reader: "memos.subject.read" });
-      const response = await ask(f, readerRefusing(where, new ActionError("fixture.reader_withheld", "不再交给这个调用者", { kind: "forbidden" })), "合同");
+      const response = await ask(f, readerRefusing(where, new ActionError("fixture.reader_withheld", "不再交给这个调用者", { text_key: "", kind: "forbidden" })), "合同");
       assert.deepEqual(ids(response), ["b1"], `${scenario.label}: the refused reader is left out; the other reader's result still comes back`);
       assert.equal(records.length, 1, `${scenario.label}: exactly one record for the one discarded reader`);
       const record = records[0]!;

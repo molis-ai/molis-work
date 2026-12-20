@@ -122,7 +122,7 @@ test("F-pm3-14: actions.configuration_changed writes no failed status (S-18) and
     const req1 = { ...record, request_id: "cfg-changed-during-model" };
     await assert.rejects(
       generatePagesFromMaterials(stores, caller, req1, async () => {
-        throw new ActionError("actions.configuration_changed", "生成期间模型已切换");
+        throw new ActionError("actions.configuration_changed", "生成期间模型已切换", { text_key: "" });
       }),
       { code: "actions.configuration_changed" },
     );
@@ -139,7 +139,7 @@ test("F-pm3-14: actions.configuration_changed writes no failed status (S-18) and
     await assert.rejects(
       generatePagesFromMaterials(stores, caller, req2, async () => ({
         text: "Stale draft",
-        validateResult() { throw new ActionError("actions.configuration_changed", "提交前模型已切换"); },
+        validateResult() { throw new ActionError("actions.configuration_changed", "提交前模型已切换", { text_key: "" }); },
       })),
       { code: "actions.configuration_changed" },
     );
@@ -164,7 +164,7 @@ test("F-pm3-14: a refused write inside fail() still releases the attempt lease i
     beforeEffect: async () => {
       checks += 1;
       // Call 1: beginGeneration write, Call 2: refusedEnds() inside fail(), Call 3: failGeneration write.
-      if (checks === 3) throw new ActionError("actions.revoked", "Revoked");
+      if (checks === 3) throw new ActionError("actions.revoked", "Revoked", { text_key: "" });
     },
   };
   try {
@@ -222,7 +222,7 @@ test("plugins-07: startup recovery marks lease-expired running generations as fa
       project_id: record.project_id,
       grants,
       requireGrant(permission: string) {
-        if (!grants.includes(permission)) throw new ActionError("actions.forbidden", `missing ${permission}`);
+        if (!grants.includes(permission)) throw new ActionError("actions.forbidden", `missing ${permission}`, { text_key: "" });
       },
       services: {
         database: adapter,

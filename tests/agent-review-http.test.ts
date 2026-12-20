@@ -444,7 +444,7 @@ test('SUP-04: recovery enforces project ownership and Host identity, closes not-
     assert.equal(request.document.kind, 'text-edit', 'browser cannot replace the stored review');
     if (revokeWhileReading) accountCurrent = false;
     return { revision: 'host-version', observed_at: 'now', files: [], matches_before: true, matches_after: false };
-  }, { assertAccountCurrent() { if (!accountCurrent) throw new ActionError("actions.forbidden", "original account revoked"); } });
+  }, { assertAccountCurrent() { if (!accountCurrent) throw new ActionError("actions.forbidden", "original account revoked", { text_key: "" }); } });
   try {
     const queue = item.agentHost.reviews;
     queue.request(pending('mine')); queue.request(pending('foreign', 'other-project'));
@@ -671,7 +671,7 @@ test("F-hc-11: /api/agent/reviews/decide rechecks account currency after refresh
   let effects = 0;
   const item = await fixture(undefined, {
     assertAccountCurrent() {
-      if (!accountCurrent) throw new ActionError("actions.unavailable", "account switched");
+      if (!accountCurrent) throw new ActionError("actions.unavailable", "account switched", { text_key: "" });
     },
   });
   try {
@@ -717,7 +717,7 @@ test("F-hc-11: /api/agent/reviews/decide rechecks account currency after refresh
       host,
       agentHost: unscopedAgentHost,
       actorId: "user",
-      assertAccountCurrent: () => { throw new ActionError("actions.unavailable", "account unavailable"); },
+      assertAccountCurrent: () => { throw new ActionError("actions.unavailable", "account unavailable", { text_key: "" }); },
     }))).then(handled => {
       if (!handled) { response.writeHead(404); response.end(); }
     });

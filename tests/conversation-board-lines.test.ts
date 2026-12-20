@@ -24,7 +24,7 @@ const view: AgentConversationBoardView = { session_id: "talk", version: 9, tasks
   { id: "later", generation: 1, title: "活动后回访", title_from: "ai", state: "queued" },
   { id: "orphan", generation: 1, title: "上级已不在板上", title_from: "host", state: "failed", parent: "gone", attempt: { session_id: "talk", commands: [], checkpoints: [] } },
 ] };
-const worker = (holder: NonNullable<AgentConversationBoardView["tasks"][number]["holder"]>) => holder.kind === "session" ? { icon: holder.relation === "subtask" ? "users" as const : "sparkles" as const } : undefined;
+const worker = (holder: NonNullable<AgentConversationBoardView["tasks"][number]["holder"]>) => holder.kind === "session" ? { icon: holder.relation === "subtask" ? "user" as const : "sparkles" as const } : undefined;
 
 test("the circle and the list count each retained leaf once across attempts, stages and partial results", () => {
   const { counts, total, leaves } = conversationTaskProgress(view.tasks);
@@ -42,7 +42,7 @@ test("a board the AI wrote nothing on still says who holds each task, where it s
   const [draft, translate, send] = plan!.children!;
   assert.deepEqual([draft!.state, draft!.note, draft!.opens], ["done", undefined, true]);
   assert.deepEqual([translate!.state, translate!.note, translate!.opens], ["skipped", "跳过", false]);
-  assert.deepEqual([send!.state, send!.note, send!.worker, send!.current, send!.opens], ["running", "2 分", { icon: "users" }, true, true]);
+  assert.deepEqual([send!.state, send!.note, send!.worker, send!.current, send!.opens], ["running", "2 分", { icon: "user" }, true, true]);
   // The person's task leads to the question itself even with no attempt; one not yet started opens nothing and says nothing.
   assert.deepEqual([phones!.state, phones!.note, phones!.opens, phones!.worker], ["waiting", "等你", true, undefined]);
   assert.deepEqual([later!.state, later!.note, later!.opens], ["queued", undefined, false]);

@@ -85,7 +85,7 @@ test("Feed uses a newly installed anonymous service, RSS and a video channel acr
   let owner = await home.host.localPersonContext(home.reference);
   const stage = () => client().invoke(owner, feedQueryActions.stage, {});
   const catalog = (await stage()).source_catalog.find(row => row.id === "field-notes");
-  assert.equal(catalog?.setup.presets?.[0]?.label, "Field notes");
+  assert.equal(catalog?.setup?.presets?.[0]?.label, "Field notes");
   assert.ok(!(await homeConnectorDirectory(home.home)).some(row => row.connector_id === "field-notes"));
   const sync = (source_id: string) => client().invoke(owner, feedSourceActions.sync, { source_id });
   const ids: string[] = [];

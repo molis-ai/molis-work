@@ -194,7 +194,7 @@ test('an unavailable collection does not block unrelated selected collections',a
   // Enable through the synthetic server, as another device may have selected this known collection.
   await f.transport('http://127.0.0.1:8788/v1/policy',{method:'PUT',body:JSON.stringify({...f.clients[0].policy(),selections:[selection,artifactSyncSelection]})});
   const good:SyncRegistration={selection,title:'文档与文件夹',refresh:async()=>{},prepare:async()=>{},withReplica:run=>f.withReplica(1,run)};
-  const bad:SyncRegistration={...good,selection:artifactSyncSelection,title:'成果及固定版本',refresh:async()=>{throw new ActionError('fixture.unsupported_content','UNSUPPORTED_CONTENT');}};
+  const bad:SyncRegistration={...good,selection:artifactSyncSelection,title:'成果及固定版本',refresh:async()=>{throw new ActionError('fixture.unsupported_content','UNSUPPORTED_CONTENT', { text_key: "" });}};
   const c=new PersonalSync({home:f.homes[1],spaceId:f.space.spaceId,endpoint:'http://127.0.0.1:8788',fetch:f.transport,authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic-only'},registrations:[bad,good]});t.after(()=>c.close());
   await c.run();assert.deepEqual(c.status().error,[{code:'fixture.unsupported_content',collection:bad.title,namespace:syncNamespace(bad.selection)}]);assert.equal(f.withStore(1,s=>s.get(page.id).title),'Still syncs');
 });
@@ -714,7 +714,7 @@ test('PCSYNC-20 aggregate and workflow owners report only their own project chan
 test('upload preparation runs only for selected uploads and isolates an unavailable derived-history key',async t=>{
  const f=fixture(t),a=f.withStore(0,store=>store.create({title:'waiting archive'})),b=f.withStore(0,store=>store.create({title:'healthy archive'}));let preparations=0,maintenance=0,waiting=true;
  const key=JSON.stringify(['project','document',a.id]);
- const registration:SyncRegistration={selection,title:'derived exports',refresh:async()=>{},prepare:async()=>{},withReplica:run=>f.withReplica(0,replica=>run({...replica,maintain(){maintenance++;}})),prepareUploads:async()=>{preparations++;return waiting?[{key,error:new ActionError('fixture.history_active','SDK history still active')}]:[];}};
+ const registration:SyncRegistration={selection,title:'derived exports',refresh:async()=>{},prepare:async()=>{},withReplica:run=>f.withReplica(0,replica=>run({...replica,maintain(){maintenance++;}})),prepareUploads:async()=>{preparations++;return waiting?[{key,error:new ActionError('fixture.history_active','SDK history still active', { text_key: "" })}]:[];}};
  const client=new PersonalSync({home:f.homes[0],spaceId:f.space.spaceId,endpoint:'http://127.0.0.1:8788',fetch:f.transport,authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic-only'},registrations:[registration]});t.after(()=>client.close());
  await client.run();assert.equal(preparations,0,'an unselected owner does not export histories or initialize a Runtime');assert.equal(maintenance,0,'unselected owners do not collect files');
  await client.save({...client.policy(),selections:[selection]});await client.run();assert.ok(preparations>0);assert.ok(maintenance>0,'selected owners run bounded cleanup after processing uploads');assert.deepEqual(client.status().error,[{code:'fixture.history_active',collection:registration.title,namespace:syncNamespace(registration.selection)}]);await f.clients[1].run();
@@ -1215,7 +1215,7 @@ test('BL-mr21-personal-purge-finalize: real discoverRuntimeSyncCollections (Shel
   const deletion = new ProjectDeletionService(withCatalog, {
     isPanelAlive: () => false,
     isProjectBusy: () => false,
-    releaseProject: databasePath => host.closeProject(databasePath),
+    releaseProject: async databasePath => { await host.closeProject(databasePath); },
   });
   const lease = {
     userId: 'alice',

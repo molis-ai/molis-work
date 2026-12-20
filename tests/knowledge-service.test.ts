@@ -280,7 +280,7 @@ test("F-horiz-runtime-34 read, grep, organize, locate and glob enforce post-awai
     const roundId = `revoke-${op}`;
     const access = {
       ...f.access(roundCaller(roundId)),
-      beforeEffect: async () => { if (revoked) throw new ActionError("actions.forbidden", "已撤权"); },
+      beforeEffect: async () => { if (revoked) throw new ActionError("actions.forbidden", "已撤权", { text_key: "" }); },
     };
     const pending = op === "read"
       ? service.read(access, { subject: { kind: "page", id: "p1" } })
@@ -309,7 +309,7 @@ test("F-horiz-runtime-34 read, grep, organize, locate and glob enforce post-awai
   // 3. KnowledgeOrganizer re-checks assertCurrent after final sourceState await before store.put.
   const subject = { kind: "page", id: "org-1" };
   let stateCalls = 0, current = true;
-  const assertCurrent = () => { if (!current) throw new ActionError("actions.forbidden", "目录授权失效"); };
+  const assertCurrent = () => { if (!current) throw new ActionError("actions.forbidden", "目录授权失效", { text_key: "" }); };
   const piece = {
     subject, source_key: "src:org", provider_id: "pages", plugin_id: builtinPluginUuid("pages"), plugin_title: "Pages",
     revision: "r1", title: "待整理", summary: "", content: "正文内容", content_policy: "context" as const,
@@ -342,17 +342,17 @@ test("F-horiz-runtime-34 read, grep, organize, locate and glob enforce post-awai
   await assert.rejects(
     () => locateSections(
       { question: "q", subjects: [{ kind: "page", id: "p1" }] },
-      async () => { throw new ActionError("knowledge.unreadable", "读不到"); },
+      async () => { throw new ActionError("knowledge.unreadable", "读不到", { text_key: "" }); },
       locator,
-      async () => { throw new ActionError("actions.forbidden", "已撤权"); },
+      async () => { throw new ActionError("actions.forbidden", "已撤权", { text_key: "" }); },
     ),
     { code: "actions.forbidden" },
   );
   const archivedAll = await locateSections(
     { question: "q", subjects: [{ kind: "page", id: "p1" }] },
-    async () => { throw new ActionError("knowledge.unreadable", "已归档"); },
+    async () => { throw new ActionError("knowledge.unreadable", "已归档", { text_key: "" }); },
     locator,
-    async () => { throw new ActionError("knowledge.unreadable", "已归档"); },
+    async () => { throw new ActionError("knowledge.unreadable", "已归档", { text_key: "" }); },
   );
   assert.deepEqual([archivedAll.sections, archivedAll.unread.length], [[], 1]);
 

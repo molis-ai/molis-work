@@ -45,10 +45,10 @@ function harness() {
   let callerCurrent = true;
   const operations = (declaration = manifest(), actor_id = ACTOR, project_id = DEMO_PROJECT_ID, keptContent?: (version: ArtifactVersionRecord) => Promise<unknown>) => createPluginArtifactOperations({
     api, process, manifest: declaration, actor_id, project_id, author: () => author, assertInput: assertActionInput, ...(keptContent ? { keptContent } : {}),
-    assertCallerCurrent() { if (!callerCurrent) throw new ActionError("actions.forbidden", "Caller revoked"); },
+    assertCallerCurrent() { if (!callerCurrent) throw new ActionError("actions.forbidden", "Caller revoked", { text_key: "" }); },
     authorize(permission) {
       authorized.push(permission);
-      if (!grants.has(permission)) throw new ActionError("actions.forbidden", "Grant revoked");
+      if (!grants.has(permission)) throw new ActionError("actions.forbidden", "Grant revoked", { text_key: "" });
     },
   });
   const snapshot = () => ({ artifacts: api.query.listArtifacts(DEMO_PROJECT_ID), process: process.query.listArtifacts(DEMO_PROJECT_ID),
@@ -324,7 +324,7 @@ test("W5-01-D1-04: factory options mutation cannot change the bound actor, proje
     const foreign = rig.operations(manifest(), "other-person").process.record(item("another-person-process")).artifact;
     const options = { api: rig.api, process: rig.process, manifest: manifest(), actor_id: ACTOR, project_id: DEMO_PROJECT_ID,
       assertInput: assertActionInput, assertCallerCurrent() {}, authorize(permission: "artifact:read" | "artifact:write") {
-        if (!rig.grants.has(permission)) throw new ActionError("actions.forbidden", "Grant revoked");
+        if (!rig.grants.has(permission)) throw new ActionError("actions.forbidden", "Grant revoked", { text_key: "" });
       } };
     const ops = createPluginArtifactOperations(options);
     const report = await rig.produce(artifact("bound-report"));
@@ -363,7 +363,7 @@ test("W5-01-D1-04: factory options mutation cannot change the bound actor, proje
 test("a version another plugin keeps itself is offered to a plugin that consumes its type, and its content comes from its owner", async () => {
   const rig = harness();
   try {
-    const keeper = "4f8f3e0e-1f7a-4c8e-9a43-0c6b9b1b2a10", version_uuid = randomUUID();
+    const keeper = "4f8f3e0e-1f7a-4c8e-9a43-0c6b9b1b2a10", version_uuid: string = randomUUID();
     rig.api.commands.reconcileOwnerVersions(DEMO_PROJECT_ID, { plugin_id: keeper, binding_signature: keeper }, { versions: [{ version_uuid, object_kind: "doc", object_id: "doc-1", ordinal: 1,
       source_revision: "1", artifact_type_id: TYPE, schema_version: 1, title: "Kept", media_type: "application/json", sha256: "a".repeat(64), size: 10,
       fixed_at: "2026-12-11T00:00:00.000Z", fixed_by: ACTOR, withdrawn_at: null, local_refs_json: null }] });

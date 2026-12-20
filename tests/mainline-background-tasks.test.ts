@@ -207,7 +207,7 @@ test("WLN-39 background.tasks.read lists the project's task providers through th
   assert.equal(plugin.state.calls.length, before, "a provider that is off is not called");
 
   // A provider that fails is an issue by its code; what it says in its error stays out.
-  plugin.state.answer = () => { throw new ActionError("homebg.broken", "secret detail the provider wrote"); };
+  plugin.state.answer = () => { throw new ActionError("homebg.broken", "secret detail the provider wrote", { text_key: "" }); };
   const failed = await client.invoke(person(a.project_id), mainlineActions.tasks, {});
   assert.deepEqual(failed.tasks, []);
   assert.deepEqual(failed.issues.map(issue => [issue.source.capability_id, issue.code]), [["homebg.tasks", "homebg.broken"]]);
@@ -267,7 +267,7 @@ test("WLN-39, WLN-34 background.tasks.command asks the provider again and runs o
   assert.equal(plugin.state.stops.length, before);
 
   // The provider's own failure comes back as it is, with nothing retried.
-  plugin.state.stop = async () => { throw new ActionError("homebg.stop_refused", "这个任务停不下来"); };
+  plugin.state.stop = async () => { throw new ActionError("homebg.stop_refused", "这个任务停不下来", { text_key: "" }); };
   await assert.rejects(client.invoke(me, mainlineActions.command, request(j1)), code("homebg.stop_refused"));
   assert.equal(plugin.state.stops.length, before + 1, "called once");
 });

@@ -34,7 +34,7 @@ for (const stop of ["cancel", "revoke", "withdraw", "copy-change", "job-cancel"]
     } }));
     const service = typedActionClient(new ActionService()); let dispose = service.registerProvider(registration);
     const context = { ...caller, signal: controller.signal, validate_authority: () => {
-      if (!allowed) throw new ActionError("actions.forbidden", "revoked during extraction");
+      if (!allowed) throw new ActionError("actions.forbidden", "revoked during extraction", { text_key: "" });
     } };
     let pending: Promise<unknown> | undefined, rejected: Promise<void> | undefined;
     try {

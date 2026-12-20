@@ -1565,6 +1565,8 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
     assert.equal(gestureChecks, gesturesBefore + 1, "single gesture consumed on open");
     const overlay2 = body.querySelector("[data-composer-frame-picker='sources']");
     assert.ok(overlay2);
+    assert.equal(overlay2.querySelector("img"), null, "SLIM-17: HTML in labels.title is escaped, never rendered as an element");
+    assert.equal(overlay2.querySelector("[onerror]"), null, "SLIM-17: inline event handler attributes never reach the DOM");
     overlay2.querySelector("[data-composer-picker-source='0']")!.click();
     await tick();
     // Verify initial pick call forced near.plugin_id to frame-own-uuid (spoofed foreign id stripped).
@@ -2536,7 +2538,7 @@ test("stage data computes creatable_kinds from the refreshed shown() list", asyn
   ];
   const server = createServer((req, res) => {
     void runWithLocale("en", () => handlePluginStageDataHttp(req, res, new URL(req.url!, "http://127.0.0.1"), {
-      readArtifactDisplay: async () => null,
+      readArtifactDisplay: async () => () => undefined,
       shown,
       invalidateWebView() {},
       context: { route_prefix: "", project: null, demo: false, plugin_directory: directory as never },

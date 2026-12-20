@@ -129,7 +129,7 @@ async function cursorAfter(client: LocalHostHttpClient, prefix: string, before: 
     assert.ok(performance.now() < deadline, 'Public cursor did not catch up'); await new Promise(resolve => setTimeout(resolve, 100));
   }
 }
-async function browser(t: TestContext) { const b = await openGoalBrowser(t, 'seeded', seedBoard, null, undefined, undefined, { chrome }); assert.ok(b, 'A dedicated Chrome is required'); return b; }
+async function browser(t: TestContext) { const b = await openGoalBrowser(t, 'seeded', seedBoard, null, undefined, undefined, { chrome, requireChrome: true }); assert.ok(b, 'A dedicated Chrome is required'); return b; }
 
 test('RAC-2840: an unrelated Goal write advances cursor with zero host refresh bleed, preserves the current source menu, and appears when Goals opens', { timeout: 120_000 }, async t => {
   const b = await browser(t), client = http(b), prefix = `/projects/${b.projectId}`;
@@ -314,8 +314,8 @@ test('91B-0b Feed restores each tab’s filters through frame reuse, split and r
 });
 
 test('91B-0b a Goal opened from Feed keeps its work view, an empty copy keeps its board and a late read cannot change the new choice', async t => {
-  const b = await openGoalBrowser(t, 'user', undefined, null, undefined, undefined, { chrome, projectPlugins: ['feed', 'goals'] });
-  if (!b) return;
+  const b = await openGoalBrowser(t, 'user', undefined, null, undefined, undefined, { chrome, requireChrome: true, projectPlugins: ['feed', 'goals'] });
+  assert.ok(b, 'A dedicated Chrome is required');
   const plugin = builtinPluginUuid('goals'), prefix = `/projects/${b.projectId}`;
   await page(b, t);
   await b.setViewport(1680, 960);
@@ -378,8 +378,8 @@ test('91B-0b a Goal opened from Feed keeps its work view, an empty copy keeps it
 });
 
 test('91B-0b a spark opened beside Feed shows the requested body on first mount and reload', async t => {
-  const b = await openGoalBrowser(t, 'user', undefined, null, undefined, undefined, { chrome, projectPlugins: ['feed', 'lingguang'] });
-  if (!b) return;
+  const b = await openGoalBrowser(t, 'user', undefined, null, undefined, undefined, { chrome, requireChrome: true, projectPlugins: ['feed', 'lingguang'] });
+  assert.ok(b, 'A dedicated Chrome is required');
   const plugin = builtinPluginUuid('lingguang'), path = `/projects/${b.projectId}/api/plugins/${plugin}/sparks`;
   const { spark } = await http(b).post<{ spark: { id: string } }>(path, { title: 'Morning', body: 'Light on the sill' });
   await http(b).post(path, { title: 'Evening', body: 'The other note' });
@@ -451,7 +451,8 @@ test('T405-17B5-UI-01: a real Feed refresh preserves retained menu focus and nev
 // #2475 M2 C-08: on the source's own page, deleting it together with its local history asks first, and the person's cancel sends no
 // DELETE; keeping the history deletes at once, with no question, and says what was kept.
 test('#2475 M2 C-08 a source page asks before deleting local history, a cancel deletes nothing, and keeping history deletes at once', { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, 'seeded', seedBoard, null, undefined, undefined, { chrome }); if (!b) return;
+  const b = await openGoalBrowser(t, 'seeded', seedBoard, null, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(b, 'A dedicated Chrome is required');
   const projectId = b.projectId; assert.ok(projectId);
   const sources = createLocalFeedSourceService(b.store.db, projectId);
   const kept = (await sources.register({ kind: 'web_query', query: 'm2-keep-history', name: 'M2 keep history' })).source;

@@ -83,7 +83,7 @@ test("WLN-11 objects.open@1 asks the owner's reader as the caller: its place is 
   const off = clientOf([reader("note", false)], () => note);
   await assert.rejects(openObject(CALLER, off.client, { subject: note.subject }), (error: unknown) => error instanceof ActionError && error.code === "actions.plugin_disabled");
   assert.deepEqual([none.calls, off.calls], [[], []], "nothing is read where no reader answers this caller");
-  const refused = clientOf([reader("note")], () => { throw new ActionError("actions.forbidden", "没有读取这个对象的权限"); });
+  const refused = clientOf([reader("note")], () => { throw new ActionError("actions.forbidden", "没有读取这个对象的权限", { text_key: "" }); });
   await assert.rejects(openObject(CALLER, refused.client, { subject: note.subject }), (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden");
   const other = clientOf([reader("note")], () => ({ ...note, subject: { kind: "note", id: "n2" }, open: { surface: builtinPluginUuid("pages"), id: "n2" } }));
   await assert.rejects(openObject(CALLER, other.client, { subject: note.subject }), (error: unknown) => error instanceof ActionError && error.code === "actions.subject_mismatch");

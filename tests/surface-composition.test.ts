@@ -252,10 +252,10 @@ test("IUI-02 folds only proved fallback subjects and preserves the normal values
   const views = [fallback, declared].map(view => ({ ...view, action: { ...view.action, execution: { cost: "none" as const } } }));
   const reads: string[] = [];
   const h = harness({ discover: () => ({ views: [...views, values()], retain: () => () => undefined }),
-    values: async () => { throw new ActionError("actions.forbidden", "private denied value"); },
+    values: async () => { throw new ActionError("actions.forbidden", "private denied value", { text_key: "" }); },
     subject: async (_view, { subject_id: id }) => {
       reads.push(id);
-      if (id === "refused") throw new ActionError("actions.forbidden", "private denied subject");
+      if (id === "refused") throw new ActionError("actions.forbidden", "private denied subject", { text_key: "" });
       return { subject: { kind: "fallback", id: id === "mismatch" ? "other-id" : id },
         title: id === "raw-title" ? id : "Name " + id, revision: "1", content: "private body", next_cursor: null, truncated: false,
         ...(id === "five" ? { open: { surface: "foreign", id } } : {}) };

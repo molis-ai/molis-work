@@ -399,7 +399,7 @@ test("RAC-393 S-84 only the person's own action installs: no other audience reac
     for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
       const seen = (await actions.discover(caller({ audience }))).filter(view => view.capability_id.startsWith("plugins.install."));
       assert.deepEqual(seen, [], `${audience} does not see them`);
-      await assert.rejects(preview(caller({ audience })), error => error instanceof ActionError, `${audience} cannot call them`);
+      await assert.rejects(preview(caller({ audience })), refused("actions.forbidden"), `${audience} cannot call them`);
     }
     await assert.rejects(preview(caller()), refused("actions.forbidden"), "the entry gave no user action");
     h.nothingWritten();
@@ -427,7 +427,7 @@ test("RAC-961 RAC-962 S-80 S-84 a package that asks for the Home is refused at t
     actions.registerProvider(pluginConsentProvider(h.ledger)); actions.registerProvider(pluginInstallProvider(h.service));
     const call = (context: ActionCallContext) => actions.invoke(context, { capability_id: pluginInstallActions.preview.capability_id }, { bundle: home() });
     const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: who.project_id, permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
-    for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) await assert.rejects(call(caller({ audience })), error => error instanceof ActionError, `${audience} cannot preview a Home package`);
+    for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) await assert.rejects(call(caller({ audience })), refused("actions.forbidden"), `${audience} cannot preview a Home package`);
     await assert.rejects(call(caller()), refused("actions.forbidden"), "a user call without the entry's user action");
     h.nothingWritten();
   } finally { await h.done(); }

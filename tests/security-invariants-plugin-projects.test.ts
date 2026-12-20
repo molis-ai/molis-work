@@ -87,7 +87,7 @@ test("S-96 RAC-1060 a plugin that does not declare projects:exist is answered on
   assert.deepEqual(await none.client().exist([space.project_id]), { [space.project_id]: true });
   const port = { existing: async () => new Set(["kept"]) };
   assert.deepEqual(await createPluginProjectsClient(port, gate).exist(["kept"]), { kept: true });
-  const refused = { assertActive() {}, requireGrant() { throw new ActionError("actions.forbidden", "refused", { kind: "forbidden" }); } };
+  const refused = { assertActive() {}, requireGrant() { throw new ActionError("actions.forbidden", "refused", { text_key: "", kind: "forbidden" }); } };
   await assert.rejects(createPluginProjectsClient(port, refused).exist(["kept"]), { code: "actions.forbidden" });
 });
 
@@ -101,7 +101,7 @@ test("S-96 RAC-1060 the person turning projects:exist off still refuses, and a p
   assert.deepEqual(await asking.client().exist([space.project_id]), { [space.project_id]: true }, "the space's default answers first");
   await served.host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: space.project_id },
     { scope: { kind: "partition", partitionId: space.project_id }, subjectKey: pluginSubjectKey(asking.id), capability: capability.service(PLUGIN_PROJECTS_EXIST_PERMISSION), enabled: false });
-  await assert.rejects(asking.client().exist([space.project_id]), (error: { code?: string }) => typeof error.code === "string",
+  await assert.rejects(asking.client().exist([space.project_id]), (error: { code?: string }) => error.code === "plugin.grant_denied" || error.code === "actions.plugin_permission" || error.code === "actions.forbidden",
     "the person's narrowing refuses with no answer");
   const outsider = projectsProbe("projectselsewhere", false), elsewhere = await serveHomeRuntime(t, { pluginFixtures: { project: [outsider.entry()] } });
   const theirs = await elsewhere.project("S-96 another Home");

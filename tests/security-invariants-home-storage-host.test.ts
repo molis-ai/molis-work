@@ -230,7 +230,7 @@ for (const scenario of [{ mode: "host", pending: false }, { mode: "host", pendin
   const beforeTransport = "configureFailure" in scenario;
   test(`RAC-105-A-13: ${mode}${beforeTransport ? " before transport registration" : ""} initialization exposes ${pending ? "pending" : "failed"} cleanup and only then permits same-Home reopening`, { timeout: 30_000 }, async t => {
     const cause = new Error("initial construction cause");
-    const reason = new ActionError("actions.input_invalid", "late initializer refusal", { cause });
+    const reason = new ActionError("actions.input_invalid", "late initializer refusal", { text_key: "", cause });
     const f = failedConstruction(t, { ...scenario, reason });
     assert.equal(f.failure, reason); assert.ok(f.failure instanceof ActionError);
     assert.equal(f.failure.code, "actions.input_invalid"); assert.equal(f.failure.message, reason.message); assert.equal(f.failure.cause, cause);
@@ -280,7 +280,7 @@ test("RAC-105-A-14: a failed borrowed Web transport never closes or releases its
 });
 
 test("RAC-105-A-14: non-extensible errors, existing close properties and primitive reasons preserve their original cause", { timeout: 30_000 }, async t => {
-  const cause = new Error("original wrapped cause"), frozen = Object.freeze(new ActionError("actions.input_invalid", "frozen initial failure", { cause, kind: "invalid" }));
+  const cause = new Error("original wrapped cause"), frozen = Object.freeze(new ActionError("actions.input_invalid", "frozen initial failure", { text_key: "", cause, kind: "invalid" }));
   let foreignCloseCalls = 0;
   const foreign = Object.assign(new Error("initial failure with an unrelated close"), { close: () => { foreignCloseCalls++; } });
   for (const [name, reason] of [["frozen ActionError", frozen], ["foreign close", foreign], ["falsy reason", 0]] as const) await t.test(name, async t => {
@@ -366,7 +366,7 @@ for (const resource of ["search", "placement"] as const) for (const lateFailure 
 
 for (const mode of ["host", "web"] as const) {
   test(`RAC-105-A-15: the failed ${mode} initializer's public cleanup has the same bounded wait and retains its pending work`, { timeout: 30_000 }, async t => {
-    const reason = new ActionError("actions.input_invalid", "original initializer failure"), records: Parameters<typeof captureHostLog>[0] = [];
+    const reason = new ActionError("actions.input_invalid", "original initializer failure", { text_key: "" }), records: Parameters<typeof captureHostLog>[0] = [];
     const restoreLog = captureHostLog(records); t.after(restoreLog);
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const f = failedConstruction(t, { mode, pending: true, reason });

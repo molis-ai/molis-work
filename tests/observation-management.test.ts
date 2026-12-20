@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
+import { observationActions, type ObservationCleanupPreview, type ObservationCleanupResult } from "@molis-ai/molis-work-contracts/services/observation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import {
@@ -886,9 +886,9 @@ test("Japanese UI date filters preview and delete the same local civil day acros
   f.layer.flush();
   const caller = person({ locale: "ja", project_id: null });
   const range = { time_range: "custom" as const, since: "2026-11-01", until: "2026-11-01" };
-  const preview = await f.service.invoke(caller, observationActions.cleanupPreview, range);
+  const preview = await f.service.invoke(caller, observationActions.cleanupPreview, range) as ObservationCleanupPreview;
   assert.equal(preview.matching_records, 2);
-  const applied = await f.service.invoke(caller, observationActions.cleanupApply, range);
+  const applied = await f.service.invoke(caller, observationActions.cleanupApply, range) as ObservationCleanupResult;
   assert.equal(applied.deleted_records, preview.matching_records);
   assert.deepEqual(readRecords(f.db()).map(row => row.fact).filter(fact => fact.startsWith("notes.")).sort(), ["notes.next", "notes.prior"]);
 });

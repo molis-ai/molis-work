@@ -48,7 +48,8 @@ type Sent = { operation?: string; preview_id?: string } | null;
 const WAIT_MS = 30_000;
 
 async function open(t: TestContext) {
-  const browser = await openGoalBrowser(t, true, undefined, null); if (!browser) return null;
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants package-install-sheet E2E");
   await browser.setViewport(1440, 960);
   const atLeast = <T extends { waitFor(expression: string, timeoutMs?: number): Promise<void> }>(target: T): T => {
     const original = target.waitFor.bind(target);
@@ -332,8 +333,8 @@ test("B47-F3 S-94 the project repair button reopens the repaired package surface
 });
 
 test("RAC-2606 S-94 only the project row can dispatch a lifecycle request", sandboxTimeout, async t => {
-  const browser = await openGoalBrowser(t, "user");
-  if (!browser) return;
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants package-install-sheet E2E");
   const prefix = "/projects/" + browser.projectId;
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + "/settings/plugins" }, browser.sessionId));
   await browser.waitFor("Boolean(document.querySelector('[data-plugin-trust-settings]'))");

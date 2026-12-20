@@ -70,13 +70,13 @@ function roleAuthority(state: () => MemberState, tools: () => string[] | null = 
   return {
     resolveCharacter: (choice: CharacterTaskSelection) => {
       if (choice.kind === "personal" && choice.character_id === "editor") return structuredClone(ORIGINAL);
-      if (choice.kind !== "project" || choice.member_id !== "m-editor" || state() === "removed") throw new ActionError("characters.disabled", "角色已移出");
+      if (choice.kind !== "project" || choice.member_id !== "m-editor" || state() === "removed") throw new ActionError("characters.disabled", "角色已移出", { text_key: "" });
       if (state() === "disabled") throw new Error("所选角色已停用");
       return { ...structuredClone(EDITOR), host_tools: tools() };
     },
     readCharacter: (ref: AgentFrozenCharacter["ref"]) => {
       if (ref.kind === "personal") return structuredClone(ORIGINAL);
-      if (state() === "removed") throw new ActionError("characters.disabled", "角色已移出");
+      if (state() === "removed") throw new ActionError("characters.disabled", "角色已移出", { text_key: "" });
       return { ...structuredClone(EDITOR), host_tools: tools() };
     },
   };

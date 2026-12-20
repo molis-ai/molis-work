@@ -254,7 +254,7 @@ test('TCO-RT-01: an open room refreshes the rejected bearer and projects only an
     signal, assertCurrent() {},
     async accessToken(rejected?: string) {
       rotations.push(rejected);
-      if (logout && rejected === 'new') throw new ActionError('account.login_required', 'test session ended');
+      if (logout && rejected === 'new') throw new ActionError('account.login_required', 'test session ended', { text_key: "" });
       if (rejected === 'old') token = 'new';
       return token;
     },

@@ -41,7 +41,7 @@ CI 跟进发现：首轮 Full suite 停在主线 #1057 新增的 `assistant-repe
 
 第三轮 CI（`a1c1e0bbe`，[运行 39946362515](https://github.com/molis-ai/molis-work/actions/runs/39946362515)）：常规 Verify 通过，全量第 1 分片在 `visual-review-consumers.e2e.test.ts` 的 VUX-27 窄屏测量失败（预期溢出大于 1 px，实际 0 px），第 4/5 分片通过，其余取消。#1082 已于 2026-10-23 合入 main（`1ded3c218`），相同修复已在本分支，不重复添加；当前主线组合预检无冲突。
 
-VUX-27 的原准备只等待 DOM 存在，但插件文档在桥接完成前仍为 hidden。将真实 `molis:plugin-connect` 消息延迟 600 ms 的隔离负对照，在本分支和干净 `f8c9b4246` 基线都读到 clientWidth/scrollWidth 为 0/0、祖先 hidden，随后自然变为 296/376 px，原断言准确失败。测试现先等待可见宽度，再等 `document.fonts.ready`，随后仍执行原来的 `more > 1`、渐隐和动态条带断言；相同延迟条件在两棵树上都通过。没有等待预期溢出值、改阈值或改产品源码。两棵树整体构建通过；基线原文件与修正后的本分支完整文件均 3/3 通过，修正的健康门禁通过。证据在 `validation/visual-{baseline-negative,baseline-fixed,candidate-fixed}.log`（下文证据目录）；Linux 最终全量仍须重新运行。本轮用指向最终 PR head 的 `integration/attention-1073-20261023` 验证分支触发已有 Full suite，让所有分片执行完，避免一个失败取消其余分片；不修改工作流或重复启动另一轮全量。
+核查 VUX-27：原准备只等待 DOM 存在，但插件文档在桥接完成前仍为 hidden。将真实 `molis:plugin-connect` 消息延迟 600 ms 的隔离负对照，在本分支和干净 `f8c9b4246` 基线都读到 clientWidth/scrollWidth 为 0/0、祖先 hidden，随后自然变为 296/376 px，原断言准确失败。测试现先等待可见宽度，再等 `document.fonts.ready`，随后仍执行原来的 `more > 1`、渐隐和动态条带断言；相同延迟条件在两棵树上都通过。没有等待预期溢出值、改阈值或改产品源码。两棵树整体构建通过；基线原文件与修正后的本分支完整文件均 3/3 通过，修正的健康门禁通过。证据在 `validation/visual-{baseline-negative,baseline-fixed,candidate-fixed}.log`（下文证据目录）；Linux 最终全量仍须重新运行。本轮用指向最终 PR head 的 `integration/attention-1073-20261023` 验证分支触发已有 Full suite，让所有分片执行完，避免一个失败取消其余分片；不修改工作流或重复启动另一轮全量。
 
 ## 验证与交付
 

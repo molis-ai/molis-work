@@ -248,7 +248,7 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
         return { offers: !row || !available ? [] : [{ offer_id: "notes.finish", title: "完成笔记", action: { capability_id: write.capability_id }, input: { id: input.subject.id, revision: row.revision, marker } }] };
       } }, { ...reader, handle: (_caller, input) => {
         const row = project.store.db.prepare("SELECT * FROM fixture_home_judgment_notes WHERE id = ?").get((input as { subject_id: string }).subject_id) as { id: string; revision: number; content: string } | undefined;
-        if (!row) throw new ActionError("actions.subject_unavailable", "笔记已不存在");
+        if (!row) throw new ActionError("actions.subject_unavailable", "笔记已不存在", { text_key: "" });
         onRead?.();
         return subjectContext({ subject: { kind: subject.kind, id: row.id }, revision: String(row.revision), title: "插件自有笔记", content: row.content });
       } }, { ...events, handle: () => ({ source: { surface: providerId, title: "笔记", icon: "note" }, events: [{ event_id: "own-note", subject, occurred_at: now,

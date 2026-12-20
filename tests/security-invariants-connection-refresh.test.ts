@@ -118,7 +118,7 @@ test("S-70 RAC-349 a call that ends before the resend sends nothing more, though
   const { seen, options } = await asana(t, ["stale-access"]);
   const accessRef = withConnectorConnections(home, store => store.binding(pluginSlotScope(target.install_id), target.plugin_id, target.slot_id)!.credential_ref!);
   const access = () => runWithMolisWorkHome(home, () => createFileSecretStore().get(accessRef));
-  const cancelled = new ActionError("actions.cancelled", "调用已取消");
+  const cancelled = new ActionError("actions.cancelled", "调用已取消", { text_key: "" });
   // Pin the real phase, not an authorization-check count: the refresh has committed, but the resend must not start.
   const ended = dispatch({ beforeEffect: async () => { if (access() === "fresh-access") throw cancelled; } });
   // The original cancellation identity/code is preserved rather than classified as authentication or transport failure.
@@ -177,7 +177,7 @@ test("S-70 RAC-349 GitHub device OAuth has an ordinary secret and no refresh mat
     [401, true, '{"errors":[{"message":"Not Authorized"}]}', "application/json"]);
   assert.deepEqual(seen, ["Bearer device-access"]);
   assert.equal(refreshes.length, 0);
-  assert.equal(port.describe(github).state, "connected");
+  assert.equal((await port.describe(github)).state, "connected");
   assert.doesNotMatch(JSON.stringify(answer), /device-access|credential_ref|refresh_ref/u);
 });
 
@@ -195,7 +195,7 @@ for (const missing of ["not-issued", "deleted"] as const) test(`S-70 RAC-349 API
   assert.deepEqual([answer.status, answer.authenticated, answer.body, answer.headers["content-type"]],
     [401, true, '{"errors":[{"message":"Not Authorized"}]}', "application/json"]);
   assert.deepEqual([seen, refreshes.length], [["Bearer stale-access"], 0]);
-  assert.equal(port.describe(target).state, "connected");
+  assert.equal((await port.describe(target)).state, "connected");
   assert.equal(listConnectorConnectionViews(home, "asana")[0]?.state, "connected");
   assert.doesNotMatch(JSON.stringify(answer), /stale-access|refresh-1|credential_ref|refresh_ref/u);
 });

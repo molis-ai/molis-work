@@ -826,9 +826,9 @@ test("PFG-22 口径 4 a saved layout without the side, or with a side of another
   assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(plain))), false, "a layout saved before the side joined is started again");
   for (const alter of ([
     (state) => { state.side.open = "true"; },
-    (state) => { state.side.width = "420"; },
+    (state) => { Reflect.set(state.side, "width", "420"); },
     (state) => { state.side.ratio = .35; },
-    (state) => { state.side.recent = [1]; },
+    (state) => { Reflect.set(state.side, "recent", [1]); },
     (state) => { state.side.blocks.push({ ...state.side.blocks[0], id: "t-double" }); },
     (state) => { state.side.blocks[0].kind = "item"; },
     (state) => { state.side.blocks[0].kind = "pane"; },

@@ -249,7 +249,7 @@ test("memory is one system.memory provider in the shared directory: the person m
   }
   const cancelled = new AbortController();
   const stopped = client.invoke({ ...person, signal: cancelled.signal }, memoryActions.erase, erasing);
-  cancelled.abort(new ActionError("actions.cancelled", "the person stopped it"));
+  cancelled.abort(new ActionError("actions.cancelled", "the person stopped it", { text_key: "" }));
   await assert.rejects(stopped, (error: { code?: string }) => { assert.equal(error.code, "actions.cancelled"); return true; });
   await unchanged("a cancelled erase");
   const erased = await asPerson.invoke(memoryActions.erase, erasing);
@@ -398,7 +398,7 @@ for (const phase of ["startup", "screen", "list", "sdk-commit"] as const) for (c
       ready: async () => { if (phase === "startup") await barrier(); } });
     t.after(async () => { release.resolve(); memory.close(); await adapter.close(); await localHost.close(); storageOwner.release(); await rm(root, { recursive: true, force: true }); });
     const controller = new AbortController(), caller: ActionCallContext = { ...person, signal: controller.signal,
-      validate_authority: reference => { if (revoked && reference.capability_id === memoryActions.write.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked"); } };
+      validate_authority: reference => { if (revoked && reference.capability_id === memoryActions.write.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked", { text_key: "" }); } };
     const pending = localHost.homeActionClient().invoke(caller, memoryActions.write, { scope: "personal", text: "记住：回答先列结论" });
     // A cancel during startup or screening is refused by the SDK as MEMORY_SCOPE_DENIED; in a later phase the abort itself surfaces.
     const rejection = assert.rejects(pending, stop === "revoke" ? { code: "actions.permission_revoked" } : phase === "startup" || phase === "screen" ? { code: "MEMORY_SCOPE_DENIED" } : { name: "AbortError" });
@@ -458,7 +458,7 @@ for (const stop of ["cancel", "revoke"] as const)
     finished = Promise.withResolvers<void>();
     const controller = new AbortController();
     const retry: ActionCallContext = { ...original, signal: controller.signal, validate_authority: reference => {
-      if (revoked && reference.capability_id === memoryActions.remove.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked");
+      if (revoked && reference.capability_id === memoryActions.remove.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked", { text_key: "" });
     } };
     const pending = client.invoke(retry, memoryActions.remove, request), rejected = assert.rejects(pending, { code: "memory.unavailable" });
     await entered.promise;
@@ -508,7 +508,7 @@ for (const stop of ["cancel", "revoke"] as const)
     const controller = new AbortController(), key = `memory-operation:${operation}:duplicate`;
     const originalCall: ActionCallContext = { ...person, memory_operation_id: operation };
     const controlled: ActionCallContext = { ...originalCall, signal: controller.signal, validate_authority: reference => {
-      if (revoked && reference.capability_id === memoryActions.write.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked");
+      if (revoked && reference.capability_id === memoryActions.write.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked", { text_key: "" });
     } };
     const request: MemoryWriteRequest = { scope: "personal", text, said: text };
     const pending = client.invoke(controlled, memoryActions.write, request), rejected = assert.rejects(pending, stop === "cancel" ? { name: "AbortError" } : { code: "actions.permission_revoked" });

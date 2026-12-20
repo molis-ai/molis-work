@@ -84,7 +84,7 @@ test("system configuration writes Home, Inbox and existing Feed rules through th
       // Revoke the management operation during asynchronous nested authorization; no disable may be persisted.
       let managementChecks = 0;
       await assert.rejects(host.actionClient(reference).invoke({ ...caller, validate_authority: action => {
-        if (action.capability_id === functionContextActions.configure.capability_id && ++managementChecks > 1) throw new ActionError("fixture.revoked", "管理授权已撤销");
+        if (action.capability_id === functionContextActions.configure.capability_id && ++managementChecks > 1) throw new ActionError("fixture.revoked", "管理授权已撤销", { text_key: "" });
       } }, functionContextActions.configure, configure(record.id, target, false)), { code: "fixture.revoked" });
       assert.equal((await readTarget()).revision, revision); assert.equal((await readTarget()).binding?.enabled, true);
       // Race after target reads: the owner writes another revision before the shared service attempts its save.
@@ -107,7 +107,7 @@ test("system configuration writes Home, Inbox and existing Feed rules through th
       } else {
         await assert.rejects(host.actionClient(reference).invoke({ ...caller, validate_permissions: permissions => {
           assert.ok(permissions.includes("inbox:write"), "the automatic side effect participates in the final permission check");
-          throw new ActionError("fixture.revoked", "自动入箱授权已撤销");
+          throw new ActionError("fixture.revoked", "自动入箱授权已撤销", { text_key: "" });
         } }, functionContextActions.configure, configure(record.id, target, true)), { code: "fixture.revoked" });
         assert.equal((await readTarget()).revision, revision);
       }

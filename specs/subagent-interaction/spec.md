@@ -366,11 +366,11 @@ Prologue 提供无 UI 的公共合同，不包含 Molis Work 文案、组件、W
 
 | 验收 | 本批必须补的证据 |
 | --- | --- |
-| SAI-01/02/15 | 真实助理 Work、助理相关 SDK 子任务、Coding 原生子任务消费同一组件；干净公共包与隔离安装包同一主路径；不得用组件夹具关闭。 |
-| SAI-03/04/08 | 子上下文逐字消费用户补充；制造读/发/切换/终态交错；同请求不重复、旧绑定和越权零输入/零启动；失败保留草稿。 |
-| SAI-05/09/10 | 同逻辑子任务的新尝试、停止/失败/中断显式继续、取消子树及兄弟隔离、未知副作用拒绝；真实进程重启和回执丢失。 |
-| SAI-06/07/14 | 原问题、审批与聊天分流；父运行/等待/终态三类回报，不重复、不自启；评价、对比和整合回归。 |
-| SAI-11/12/13 | 两入口实际浮窗主路径，主子输入及阅读互不干扰；键盘、IME、中英/深浅/三宽度、减少动态效果及长历史并发流式；工程实操与本人验收分记。 |
+| 证据 · SAI-01/02/15 | 真实助理 Work、助理相关 SDK 子任务、Coding 原生子任务消费同一组件；干净公共包与隔离安装包同一主路径；不得用组件夹具关闭。 |
+| 证据 · SAI-03/04/08 | 子上下文逐字消费用户补充；制造读/发/切换/终态交错；同请求不重复、旧绑定和越权零输入/零启动；失败保留草稿。 |
+| 证据 · SAI-05/09/10 | 同逻辑子任务的新尝试、停止/失败/中断显式继续、取消子树及兄弟隔离、未知副作用拒绝；真实进程重启和回执丢失。 |
+| 证据 · SAI-06/07/14 | 原问题、审批与聊天分流；父运行/等待/终态三类回报，不重复、不自启；评价、对比和整合回归。 |
+| 证据 · SAI-11/12/13 | 两入口实际浮窗主路径，主子输入及阅读互不干扰；键盘、IME、中英/深浅/三宽度、减少动态效果及长历史并发流式；工程实操与本人验收分记。 |
 
 验证按最终 diff 运行：整体 pnpm build；affected-tests 全量选择与包 README 必跑；所有本机用例通过机器槽、--jobs 1；SDK/Host 用本机协议服务驱动真实 SDK，不 mock 整个子任务 owner。API/Action 快照、健康/边界、资源预算、隔离 Home 实操、最终头独立评审与 CI Full 分别结算。当前只有源码与包声明核查、工作树创建及离线安装成功，未运行产品回归、模型或用户 Home，以上 SAI 均未因此关闭。
 
@@ -608,21 +608,21 @@ C 轨代码前合审补充两条实施边界：Host 重试必须同时有已核�
 
 | 编号 | 验证路径和可观察结果 |
 | --- | --- |
-| SAI-01 | `assistant-subtasks.e2e` 从 Home、项目分别打开真实 Work 与 SDK 子任务。`coding-subtask-real-entry.e2e` 从任务面板、时间线卡片、原成果面板进入同一子对话，核对角色、状态及原父任务。 |
-| SAI-02 | §12.17 的真实 Provider Coding 追问与 dev Auth 登录后的助理 SDK 追问，均沿原子 Session 保留上下文。Work 对话沿原委派执行端验证。 |
-| SAI-03 | `prologue-subagent-conversation`、`agent-input-delivery` 核对原本人输入、接收及消费回执。模型实际读取该输入，界面只把有本人原件的消息标为本人。 |
-| SAI-04 | `subtask-conversation.e2e`、`subtask-source` 与 `assistant-coding-subtask-question` 制造切换、原回执未知、两次请求竞争和草稿更新的交错，查询原请求无重复投递或派出。 |
-| SAI-05 | `prologue-subagent-conversation` 保留旧结果和逻辑子任务，明确继续只开一个 Run。同键重放与竞争启动沿原 Session，旧 Run 请求被拒。 |
-| SAI-06 | `assistant-subtask-original-question.e2e`、`assistant-subtask-original-review.e2e`、`prologue-subagent-conversation` 走原问卷和审批。普通补充不结算问题；重启后答题与明确继续各有独立原回执。 |
-| SAI-07 | `assistant-delegation`、`assistant-sdk-subtask-notices`、`prologue-subagents` 检查活跃、等待和终态父任务，原输入或结果关联原父 Run，终态父任务只收到新进展提示。 |
-| SAI-08 | `coding-subagents-http`、`prologue-subagents`、`prologue-subagent-conversation` 覆盖错 owner、安装、项目、旧 Run、失权及目录更换，拒绝后子模型零调用，原答案仍在原队列。 |
-| SAI-09 | `assistant-delegation`、`prologue-subagent-conversation` 与原审批收回回归覆盖兄弟停止隔离及迟到审批，撤权后的请求不替其他执行者派出或写入。 |
-| SAI-10 | §12.10 的真实 Node 重启分别覆盖共享目录、指定独立工作树和业务角色；检查原历史、同逻辑子任务、只消费一次、父 Run 保持终态及已知不可核对状态。 |
-| SAI-11 | `subtask-conversation.e2e`、`assistant-subtask-navigation.e2e`、`coding-subtask-real-entry.e2e` 检查焦点、选区、草稿、滚动、兄弟切换和输入法，兼顾原入口被重绘后的关闭回焦。 |
-| SAI-12 | 两入口实操和用户选定的 B 样稿见 §12.14、§12.17，最终本人试用记录留在 BL-b59-subtask-acceptance。 |
-| SAI-13 | 定样中英／深浅／三宽度和减少动态效果，真实短窗、键盘及长草稿浏览器回归见 §12.17～18；最终本人试用留在同一验收单。 |
-| SAI-14 | `coding-subtask-entry.e2e`、`coding-state-rings.e2e`、`assistant-subtask-original-review.e2e`、`prologue-writer-authority` 走原审批、停止、评价及成果面板。继续对话保持原成果的确认入口。 |
-| SAI-15 | `plugin-sample.e2e` 离线安装公开 contracts/SDK 后验证子任务 source、原请求及草稿；`vendor-provenance` 校验实际 SDK 产物和来源。Work 的真实入口沿 §12.17 实操。 |
+| [SAI-01](#9-验收标准) | `assistant-subtasks.e2e` 从 Home、项目分别打开真实 Work 与 SDK 子任务。`coding-subtask-real-entry.e2e` 从任务面板、时间线卡片、原成果面板进入同一子对话，核对角色、状态及原父任务。 |
+| [SAI-02](#9-验收标准) | §12.17 的真实 Provider Coding 追问与 dev Auth 登录后的助理 SDK 追问，均沿原子 Session 保留上下文。Work 对话沿原委派执行端验证。 |
+| [SAI-03](#9-验收标准) | `prologue-subagent-conversation`、`agent-input-delivery` 核对原本人输入、接收及消费回执。模型实际读取该输入，界面只把有本人原件的消息标为本人。 |
+| [SAI-04](#9-验收标准) | `subtask-conversation.e2e`、`subtask-source` 与 `assistant-coding-subtask-question` 制造切换、原回执未知、两次请求竞争和草稿更新的交错，查询原请求无重复投递或派出。 |
+| [SAI-05](#9-验收标准) | `prologue-subagent-conversation` 保留旧结果和逻辑子任务，明确继续只开一个 Run。同键重放与竞争启动沿原 Session，旧 Run 请求被拒。 |
+| [SAI-06](#9-验收标准) | `assistant-subtask-original-question.e2e`、`assistant-subtask-original-review.e2e`、`prologue-subagent-conversation` 走原问卷和审批。普通补充不结算问题；重启后答题与明确继续各有独立原回执。 |
+| [SAI-07](#9-验收标准) | `assistant-delegation`、`assistant-sdk-subtask-notices`、`prologue-subagents` 检查活跃、等待和终态父任务，原输入或结果关联原父 Run，终态父任务只收到新进展提示。 |
+| [SAI-08](#9-验收标准) | `coding-subagents-http`、`prologue-subagents`、`prologue-subagent-conversation` 覆盖错 owner、安装、项目、旧 Run、失权及目录更换，拒绝后子模型零调用，原答案仍在原队列。 |
+| [SAI-09](#9-验收标准) | `assistant-delegation`、`prologue-subagent-conversation` 与原审批收回回归覆盖兄弟停止隔离及迟到审批，撤权后的请求不替其他执行者派出或写入。 |
+| [SAI-10](#9-验收标准) | §12.10 的真实 Node 重启分别覆盖共享目录、指定独立工作树和业务角色；检查原历史、同逻辑子任务、只消费一次、父 Run 保持终态及已知不可核对状态。 |
+| [SAI-11](#9-验收标准) | `subtask-conversation.e2e`、`assistant-subtask-navigation.e2e`、`coding-subtask-real-entry.e2e` 检查焦点、选区、草稿、滚动、兄弟切换和输入法，兼顾原入口被重绘后的关闭回焦。 |
+| [SAI-12](#9-验收标准) | 两入口实操和用户选定的 B 样稿见 §12.14、§12.17，最终本人试用记录留在 BL-b59-subtask-acceptance。 |
+| [SAI-13](#9-验收标准) | 定样中英／深浅／三宽度和减少动态效果，真实短窗、键盘及长草稿浏览器回归见 §12.17～18；最终本人试用留在同一验收单。 |
+| [SAI-14](#9-验收标准) | `coding-subtask-entry.e2e`、`coding-state-rings.e2e`、`assistant-subtask-original-review.e2e`、`prologue-writer-authority` 走原审批、停止、评价及成果面板。继续对话保持原成果的确认入口。 |
+| [SAI-15](#9-验收标准) | `plugin-sample.e2e` 离线安装公开 contracts/SDK 后验证子任务 source、原请求及草稿；`vendor-provenance` 校验实际 SDK 产物和来源。Work 的真实入口沿 §12.17 实操。 |
 
 首屏实测（`479378f043` 对 `dbcf562a67`，2026-11-17）：第 59 批文案更新产生中英文启动词包的新内容地址。静态资源门禁已在独立基线对比通过，Coding +35,735 B，共用懒包 96,161 B。首屏门禁另按真实 HTTP 计量，报告以下实际净增。两个词包路径替代各自的旧版本。下表是用户批准时的测量；当前构建的较低上限见 §12.21 和本批首屏许可（历史 `tooling/gates/page-asset-allowances/batch-59-first-screen.json`，已于第 100 批退役）。
 

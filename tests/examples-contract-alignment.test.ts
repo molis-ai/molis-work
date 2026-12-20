@@ -113,8 +113,8 @@ test("P1-84: plugin-sample manifest uses version_uuid, localizes all actions, an
   for (const entry of manifest.actions!) {
     assert.equal(/[\u4e00-\u9fff]/u.test(entry.action.title), false, entry.capability_id);
     assert.equal(/[\u4e00-\u9fff]/u.test(entry.action.description), false, entry.capability_id);
-    assert.ok(entry.action.title_text?.key, `${entry.capability_id} missing title_text`);
-    assert.ok(entry.action.description_text?.key, `${entry.capability_id} missing description_text`);
+    assert.ok(entry.action.title_text && "key" in entry.action.title_text && entry.action.title_text.key, `${entry.capability_id} missing title_text`);
+    assert.ok(entry.action.description_text && "key" in entry.action.description_text && entry.action.description_text.key, `${entry.capability_id} missing description_text`);
   }
 });
 
@@ -252,10 +252,32 @@ test("P1-84: plugin-sample client isolates checklist processed keys per plugin a
     (globalThis as { molisWorkRequest?: unknown }).molisWorkRequest = prevReq;
   });
 
-  function makeElement(tag: string) {
+  interface FakeElement {
+    tagName: string;
+    style: Record<string, string>;
+    dataset: Record<string, string>;
+    textContent: string;
+    innerHTML: string;
+    hidden: boolean;
+    checked: boolean;
+    type: string;
+    name: string;
+    value: string;
+    children: FakeElement[];
+    onchange: (() => void) | null;
+    readonly childElementCount: number;
+    setAttribute(name: string, value: string): void;
+    hasAttribute(name: string): boolean;
+    toggleAttribute(name: string, force?: boolean): boolean;
+    append(...nodes: unknown[]): void;
+    replaceChildren(...nodes: unknown[]): void;
+    querySelector(selector: string): FakeElement | null;
+    querySelectorAll(): FakeElement[];
+  }
+  function makeElement(tag: string): FakeElement {
     const attrs = new Map<string, string>();
-    const children: ReturnType<typeof makeElement>[] = [];
-    const el = {
+    const children: FakeElement[] = [];
+    const el: FakeElement = {
       tagName: tag.toUpperCase(),
       style: {},
       dataset: {} as Record<string, string>,
@@ -277,7 +299,7 @@ test("P1-84: plugin-sample client isolates checklist processed keys per plugin a
         return force;
       },
       append(...nodes: unknown[]) {
-        for (const node of nodes) if (node && typeof node === "object") children.push(node as ReturnType<typeof makeElement>);
+        for (const node of nodes) if (node && typeof node === "object") children.push(node as FakeElement);
       },
       replaceChildren(...nodes: unknown[]) {
         children.length = 0;
@@ -396,10 +418,12 @@ test("P2-96: probe-plugin uses distinct locale keys, English methods, safe route
   const manifest = parsePluginManifest(probePlugin.manifest);
   assertPluginLocales(manifest, path => readFileSync(new URL(path, PROBE_DIR), "utf8"));
   for (const action of manifest.actions!) {
-    assert.notEqual(action.action.title_text?.key, action.action.description_text?.key, action.capability_id);
+    const titleKey = action.action.title_text && "key" in action.action.title_text ? action.action.title_text.key : undefined;
+    const descKey = action.action.description_text && "key" in action.action.description_text ? action.action.description_text.key : undefined;
+    assert.notEqual(titleKey, descKey, action.capability_id);
   }
   for (const permission of manifest.permissions!) {
-    assert.ok(permission.reason_text?.key, permission.permission);
+    assert.ok(permission.reason_text && "key" in permission.reason_text && permission.reason_text.key, permission.permission);
   }
   for (const method of probePlugin.methods!) {
     assert.equal(/[\u4e00-\u9fff]/u.test(JSON.stringify(method)), false, method.skill_id);
@@ -426,7 +450,7 @@ test("P2-96: probe-plugin uses distinct locale keys, English methods, safe route
   } as unknown as PluginStartContext);
   const createRoute = started.routes!.find(route => route.route_id === "probe.notes.create")!;
   for (const body of [null, "bad", { title: 42 }]) {
-    const reply = await createRoute.handle({ actor_id: "person-1", query: {}, body, execution: {} as ActionExecutionContext } as Parameters<typeof createRoute.handle>[0]);
+    const reply = await createRoute.handle({ actor_id: "person-1", query: {}, body, execution: {} as ActionExecutionContext } as unknown as Parameters<typeof createRoute.handle>[0]);
     assert.equal(reply.status, 400);
     assert.equal((reply.body as { code?: string }).code, "actions.input_invalid");
   }

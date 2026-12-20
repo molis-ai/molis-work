@@ -8,7 +8,7 @@ async function googleDocument(id: string, reader: DocumentRequests) {
   const content = await reader.text(`https://www.googleapis.com/drive/v3/files/${id}/export?mimeType=text%2Fplain`);
   return {
     title: string(page.name).trim() || catalogFallback("catalog.fallback.google-document"), content, format: "text" as const,
-    warnings: [{ key: "workbench.import.warning-google-docs-snapshot" }],
+    warnings: [{ key: "common.import.warning-google-docs-snapshot" }],
   };
 }
 

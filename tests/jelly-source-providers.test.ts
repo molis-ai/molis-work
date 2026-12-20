@@ -178,7 +178,7 @@ test("Xiaohongshu exact note identity, source text and bounded images are preser
   // P1-31 / S4-4-P1-04: never leak raw developer error.message when image extraction fails without text_key.
   const leaked = await runWithLocale("en", () => readMaterialSource(url, {
     async fetch(target) { return target === url ? page(url, html) : page(target, "image", "image/png"); },
-    async extractMaterial() { throw new ActionError("material.failed", "RAW_DEV_MESSAGE_MUST_NOT_LEAK"); },
+    async extractMaterial() { throw new ActionError("material.failed", "RAW_DEV_MESSAGE_MUST_NOT_LEAK", { text_key: "" }); },
   }));
   assert.doesNotMatch(leaked.coverage.issues.join(" "), /RAW_DEV_MESSAGE_MUST_NOT_LEAK/u);
   assert.match(leaked.coverage.issues.join(" "), /Couldn’t read this image/u);

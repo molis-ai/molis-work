@@ -23,7 +23,7 @@ async function feishuDocument(source: "feishu" | "lark", reference: DocumentLoca
     title: string(document.title).trim() || catalogFallback(source === "feishu" ? "catalog.fallback.feishu-document" : "catalog.fallback.lark-document"),
     content: string(record(body.data).content),
     format: "text" as const,
-    warnings: [{ key: "workbench.import.warning-lark-snapshot" }],
+    warnings: [{ key: "common.import.warning-lark-snapshot" }],
   };
 }
 

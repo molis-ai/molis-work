@@ -23,8 +23,8 @@ async function notionDocument(id: string, reader: DocumentRequests) {
     title: title || catalogFallback("catalog.fallback.notion-document"),
     content: data.markdown,
     format: "markdown" as const,
-    warnings: [{ key: "workbench.import.warning-notion-snapshot" }, ...(/<unknown\b/u.test(data.markdown)
-      ? [{ key: "workbench.import.warning-notion-unknown-blocks" }] : [])],
+    warnings: [{ key: "common.import.warning-notion-snapshot" }, ...(/<unknown\b/u.test(data.markdown)
+      ? [{ key: "common.import.warning-notion-unknown-blocks" }] : [])],
   };
 }
 

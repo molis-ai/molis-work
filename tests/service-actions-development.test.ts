@@ -119,6 +119,7 @@ test("development and task actions reach the provider through the selected accou
     assert.ok(slackCheck?.scopes?.includes("channels:read"));
     assert.ok(slackCheck?.scopes?.includes("groups:read"));
     const slackId = activateConnectorConnection(home, { kind: "token", input: { serviceId: "slack", displayName: "Slack", token: "xoxp-fixture" } }).connection_id;
+    assert.ok(slackCheck);
     rememberCandidateCheck(home, slackId, slackCheck);
     assert.deepEqual(await client.invoke(person, { capability_id: "slack.channel.list", provider_id: action("slack.channel.list").provider.provider_id }, { account: slackId }),
       { items: [{ id: "C1", name: "general" }], next_cursor: null });

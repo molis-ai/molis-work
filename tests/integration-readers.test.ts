@@ -233,7 +233,7 @@ test("shipped site workers follow public subtitles and note images through the s
   assert.deepEqual(enNote.fileNames, ["source-material.png"]);
   assert.match(enNote.content.text, /Topics: #news/u);
   assert.match(enNote.content.text, /\[Image 1\]\nImage text/u);
-  const leaked = await readEn(note, "https://cdn.example/image.png", new ActionError("material.extract_failed", "RAW_ENGLISH_DEV_MESSAGE_LEAKED"));
+  const leaked = await readEn(note, "https://cdn.example/image.png", new ActionError("material.extract_failed", "RAW_ENGLISH_DEV_MESSAGE_LEAKED", { text_key: "" }));
   assert.ok(!leaked.content.coverage.issues.join("\n").includes("RAW_ENGLISH_DEV_MESSAGE_LEAKED"));
   assert.ok(leaked.content.coverage.issues.some(issue => issue.includes("Couldn’t read this image")));
   const keyed = await readEn(note, "https://cdn.example/image.png", new ActionError("material.extract_failed", "RAW_DEV_ONLY", { text_key: "workbench.material.error.page-large" }));

@@ -1119,9 +1119,10 @@ test("P1-80 gmail sync preserves 429 Retry-After and identity classifies 403 ser
     current() {},
     async beforeEffect() {},
     account: {
-      describe: async () => ({ display_name: "Ada" }),
+      describe: async () => ({ bound: true, display_name: "Ada" }),
       request: async () => ({
         status: 403,
+        authenticated: true,
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ error: { errors: [{ reason: "service_disabled" }] } }),
       }),
@@ -1138,7 +1139,7 @@ test("P1-80 gmail sync preserves 429 Retry-After and identity classifies 403 ser
 test("P1-81 rss preserves WAF HTML as retryable provider feed_blocked_html and non-RSS HTML as configuration feed_not_rss", async () => {
   const plugin = createRssIntegrationPlugin();
   const started = await plugin.start({ requireGrant() {} } as never);
-  const pull = started.sources!["custom-rss"]!({ config: {}, has_account: false } as never).connector_driver;
+  const pull = (await started.sources!["custom-rss"]!({ config: {}, has_account: false } as never)).connector_driver;
   for (const [body, expectedFailure, expectedCode] of [
     ["<html><body>火山引擎安全验证 captcha</body></html>", "provider", "feed_blocked_html"],
     ["<html><body>Welcome to example site</body></html>", "configuration", "feed_not_rss"],

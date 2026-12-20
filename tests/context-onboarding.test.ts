@@ -1269,7 +1269,7 @@ test("3C #46 gmail.mail.no-body reason passes through readOnboardingMail, prepar
       id: "journey-no-body",
       status: "idle",
       sources: [{ kind: "mail", selected: true, files: read.files, issues: [prepared.issue] }],
-    } as ContextJourney);
+    } as unknown as ContextJourney);
     assert.match(presented.sources[0]!.files![0]!.reason ?? "", /No readable email body/u);
     assert.match(presented.sources[0]!.issues![0]!.reason ?? "", /No readable email body/u);
   });

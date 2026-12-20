@@ -56,6 +56,8 @@ test("research adapter verifies publication hashes and retains reading boundarie
   assert.match(entries[0]!.url, /\/blob\/a{40}\//);
   files.set("packages/twitter-ai-observation/daily-v1/research.json", "{}");
   await assert.rejects(readResearchLibrary(input), { code: "research.hash_mismatch" });
+  files.set("sources.json", JSON.stringify({ sources: "invalid" }));
+  await assert.rejects(readResearchLibrary(input), { code: "research.invalid_package", text_key: "common.error.invalid" });
 });
 
 function request(): PagesGenerationRecord {

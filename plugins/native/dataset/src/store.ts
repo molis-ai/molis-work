@@ -463,7 +463,7 @@ export function readFixedDataset(value: unknown): FixedDataset {
 
 export function fixedDatasetCsv(content: FixedDataset, newline = "\r\n", spreadsheet = false): string {
   // C-05: only a downloaded spreadsheet can interpret data as a formula. Keep published data unmodified.
-  const escape = (cell: string) => !cell && content.columns.length === 1 ? '""' : csvEscape(spreadsheet && /^[=+\-@]/u.test(cell) ? "'" + cell : cell);
+  const escape = (cell: string) => !cell && content.columns.length === 1 ? '""' : csvEscape(spreadsheet && /^[=+\-@\t\r]/u.test(cell) ? "'" + cell : cell);
   const header = content.columns.map(column => escape(column.name)).join(",");
   return [header, ...content.rows.map(row => row.map(escape).join(","))].join(newline);
 }

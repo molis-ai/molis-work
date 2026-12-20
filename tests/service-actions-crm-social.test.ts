@@ -201,7 +201,7 @@ test("Intercom reads conversations and contacts and sends replies and state chan
   assert.deepEqual(await call("intercom.contact.list", { cursor: page.next_cursor }), { items: [], next_cursor: null });
   const reply = { type: "admin", admin_id: "7", message_type: "comment", body: "你好！  Thank you.\nAda" };
   const close = { type: "admin", admin_id: "7", message_type: "close" };
-  const reopen = { admin_id: "7", message_type: "open" };
+  const reopen = { type: "admin", admin_id: "7", message_type: "open" };
   assert.deepEqual(await call("intercom.conversation.reply", { id: "42", ...reply }), { id: "42", state: "open" });
   assert.deepEqual(await call("intercom.conversation.close", { id: "42", ...close }), { id: "42", state: "closed" });
   assert.deepEqual(await call("intercom.conversation.reopen", { id: "42", ...reopen }), { id: "42", state: "open" });

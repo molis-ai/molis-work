@@ -1,5 +1,6 @@
 import { Plugin, PluginKey, TextSelection, type PluginView } from "prosemirror-state";
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { findHits, replaceAllFindHits, replaceFindHit, stepFindHit } from "./find.js";
 import type { Translate } from "./editor-types.js";
 import { t, overlayRoot } from "./editor-view-ui.js";
@@ -126,9 +127,11 @@ function createFindView(translate: Translate | undefined): PluginView {
     const index = hits.findIndex((hit) => hit.from >= view.state.selection.from);
     showHit(view, query, index >= 0 ? index : 0);
   });
+  const findIme = createImeGuard();
+  findIme.bind(input);
   input.addEventListener("keydown", (event) => {
     const view = findView;
-    if (!view) return;
+    if (!view || findIme.isActive(event)) return;
     if (event.key === "Escape") {
       event.preventDefault();
       close(view);
@@ -179,9 +182,11 @@ function createFindView(translate: Translate | undefined): PluginView {
     if (!value) return;
     view.dispatch(view.state.tr.setMeta(findKey, { ...value, replacement: replaceInput.value }));
   });
+  const replaceIme = createImeGuard();
+  replaceIme.bind(replaceInput);
   replaceInput.addEventListener("keydown", (event) => {
     const view = findView;
-    if (!view) return;
+    if (!view || replaceIme.isActive(event)) return;
     if (event.key === "Escape") {
       event.preventDefault();
       close(view);

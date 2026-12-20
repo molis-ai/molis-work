@@ -115,7 +115,13 @@ export const checkSwift = (root, files = trackedFiles(root)) => {
     const result = run("swiftc", ["-typecheck", "-parse-as-library", "-target", `${arch}-apple-${unit.target}`, unit.file], { cwd: root });
     if (result.status !== 0) problems.push(`swiftc -typecheck ${unit.file} failed:\n${tail(result.stderr + result.stdout)}`);
   }
-  for (const unit of SWIFT_UNITS.filter((candidate) => candidate.check === "executable" && candidate.files.every((file) => sources.includes(file)))) {
+  for (const unit of SWIFT_UNITS.filter((candidate) => candidate.check === "executable")) {
+    const missing = unit.files.filter((file) => !sources.includes(file));
+    if (missing.length > 0 && missing.length < unit.files.length) {
+      problems.push(`Swift executable unit is missing files: ${missing.join(", ")}`);
+      continue;
+    }
+    if (missing.length > 0) continue;
     const result = run("swiftc", ["-typecheck", "-swift-version", "5", "-target", `${arch}-apple-${unit.target}`, ...unit.frameworks.flatMap((framework) => ["-framework", framework]), ...unit.files], { cwd: root });
     if (result.status !== 0) problems.push(`swiftc -typecheck ${unit.files.join(" ")} failed:\n${tail(result.stderr + result.stdout)}`);
   }

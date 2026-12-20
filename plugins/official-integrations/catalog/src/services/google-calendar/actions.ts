@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, definite_failures, str } from "../action-helpers.js";
+import { cursor, definite_failures, segment, str } from "../action-helpers.js";
 
 const account = { service_id: "google-calendar", methods: ["oauth", "token"] } as const;
 const read = { ...account, scopes: ["https://www.googleapis.com/auth/calendar.readonly"] };
@@ -33,9 +33,8 @@ const list = serviceAction("google-calendar.event.list", {
 const get = serviceAction("google-calendar.event.read", {
   title: "Read a Google Calendar event", description: "Read an event by ID in the primary Google calendar.",
   title_text: { key: "google-calendar.event.read" }, description_text: { key: "google-calendar.event.read.description" },
-  account: read, effect: "read", input: objectSchema({ eventId: str }), output: event,
-}, async ({ eventId }, { request, refuse }) => {
-  if (eventId === "." || eventId === "..") return refuse("invalid");
+  account: read, effect: "read", input: objectSchema({ eventId: segment }), output: event,
+}, async ({ eventId }, { request }) => {
   const { data } = await request(`${path}/${encodeURIComponent(eventId)}?fields=${fields}`, { response: event });
   return details(data);
 });
@@ -59,7 +58,7 @@ const update = serviceAction("google-calendar.event.update", {
   title: "Update a Google Calendar event", description: "Change the specified fields of an event in the primary Google calendar.",
   title_text: { key: "google-calendar.event.update" }, description_text: { key: "google-calendar.event.update.description" },
   account: { ...account, scopes, send: patch }, effect: "external_send",
-  input: objectSchema({ eventId: { ...str, pattern: "^(?!\\.{1,2}$)[^/]+$" }, ...fieldsToWrite }, ["eventId"]), output: receipt,
+  input: objectSchema({ eventId: segment, ...fieldsToWrite }, ["eventId"]), output: receipt,
 }, async ({ eventId: _, ...changes }, { request, refuse }) => {
   if (!Object.keys(changes).length) return refuse("invalid");
   const { data } = await request(patch.path, { method: patch.method, headers: { "content-type": "application/json" },

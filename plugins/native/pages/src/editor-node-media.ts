@@ -179,18 +179,26 @@ export function imageNodeView(node: Node, view: EditorView, getPos: () => number
     read();
   };
   handle.addEventListener("mousedown", keepFocus);
+  let stopDrag: (() => void) | undefined;
   handle.addEventListener("pointerdown", (event) => {
     event.preventDefault();
     event.stopPropagation();
+    stopDrag?.();
     const img = media.querySelector("img");
     const startX = event.clientX;
     const startWidth = (img ?? frame).getBoundingClientRect().width;
+    const cleanup = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      if (stopDrag === cleanup) stopDrag = undefined;
+    };
     const move = (ev: PointerEvent) => {
       frame.style.width = safePagesImageWidth(startWidth + ev.clientX - startX) + "px";
     };
+    const cancel = () => { cleanup(); paint(); };
     const up = (ev: PointerEvent) => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+      cleanup();
       const pos = getPos();
       if (pos == null) return;
       const parent = frame.parentElement?.getBoundingClientRect().width ?? 0;
@@ -199,14 +207,17 @@ export function imageNodeView(node: Node, view: EditorView, getPos: () => number
       const tr = setImageWidth(view.state, pos, next);
       if (tr) view.dispatch(tr);
     };
+    stopDrag = cleanup;
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
   });
   frame.append(media, handle, caption);
   paint();
   return {
     dom: frame,
     ignoreMutation: () => true,
+    destroy() { stopDrag?.(); },
     selectNode() {
       selected = true;
       frame.classList.add("is-selected");

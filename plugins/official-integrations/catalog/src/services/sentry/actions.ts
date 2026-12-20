@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, requestFailures, segment, str } from "../action-helpers.js";
+import { cursor, definite_failures, segment, str } from "../action-helpers.js";
 
 const account = { service_id: "sentry", methods: ["oauth", "token"], scopes: ["event:read"] } as const;
 const issue = objectSchema({ id: str, title: str, status: str, permalink: str });
@@ -45,7 +45,7 @@ const read = serviceAction("sentry.issue.read", {
 });
 
 const send = { method: "PUT", path: "/api/0/organizations/{organization}/issues/{issue}/",
-  definite_failures: requestFailures } as const;
+  definite_failures } as const;
 const receipt = objectSchema({ id: str, status: str });
 const update = serviceAction("sentry.issue.status", {
   title: "Sentry · Change issue status", description: "Resolve, ignore or reopen a Sentry issue.",

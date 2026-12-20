@@ -148,7 +148,7 @@ export function formResultsCsv(form: FormRecord, submissions: readonly FormSubmi
   const { header, rows } = formResultsTable(form, submissions);
   // RFC 4180: a cell with a quote, comma or line break is quoted, so a multi-line answer keeps its line breaks. A cell that a spreadsheet
   // would run as a formula gets a leading ' in the file only (CSV injection guard, C-05); the stored answer is unchanged.
-  const cell = (value: string) => /[",\r\n]/u.test(value) || /^[=+\-@]/u.test(value) ? '"' + (/^[=+\-@]/u.test(value) ? "'" : "") + value.replaceAll('"', '""') + '"' : value;
+  const cell = (value: string) => /[",\r\n]/u.test(value) || /^[=+\-@\t\r]/u.test(value) ? '"' + (/^[=+\-@\t\r]/u.test(value) ? "'" : "") + value.replaceAll('"', '""') + '"' : value;
   return "\ufeff" + [header, ...rows].map(row => row.map(cell).join(",")).join("\r\n") + "\r\n";
 }
 

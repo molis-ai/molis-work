@@ -17,7 +17,6 @@
     "google-drive.connection.token-label": "Google access token (drive.readonly)",
     "google-drive.guide.mcp-connected-note": "Access to the Google Workspace Developer Preview is required.",
     "google-drive.guide.mcp-link": "View the official Drive MCP (Developer Preview)",
-    "google-drive.guide.mcp-note": "Access to the Google Workspace Developer Preview is required. Molis Work hasn’t integrated this service yet.",
     "google-drive.guide.oauth-link": "Create Google OAuth client",
     "google-drive.guide.token-note": "Get a Drive user access token from OAuth Playground and paste it here. Replace it when it expires.",
     "google-drive.setup.create-oauth-client": "Create OAuth client",
@@ -25,6 +24,18 @@
     "google-drive.setup.get-a-token-in-oauth-playground": "Get a token in OAuth Playground",
     "google-drive.permission.network.reason": "Read Google Drive files and, with permission, upload and rename files",
     "google-drive.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
-    "google-drive.permission.secret.reason": "Use your securely stored Google Drive connection credentials"
+    "google-drive.permission.secret.reason": "Use your securely stored Google Drive connection credentials",
+    "google-drive.import.enter-document-s-https-url": "Enter the document’s HTTPS URL.",
+    "google-drive.import.error.unsafe-link": "Use an HTTPS document link without a username, password or custom port.",
+    "google-drive.import.error.source-mismatch": "This link doesn’t work with the selected source. Check the source and paste a direct link to the document.",
+    "google-drive.import.error.read-permission": "The document couldn’t be read. Check that the app has read access and the document is shared with it.",
+    "google-drive.import.error.not-found": "The document is missing or this account can’t read it. Check the link and sharing settings.",
+    "google-drive.import.document-tool-not-connected-yet-connect-capabilities-connections": "This document tool is not connected yet. Connect it in Settings › External connections, then return to import.",
+    "google-drive.import.error.app-credentials": "The app couldn’t connect. Check the service and app credentials in External connections, then reconnect.",
+    "google-drive.import.error.too-large": "This document exceeds the {limit} MB import limit. Split it into smaller documents and import them separately.",
+    "google-drive.import.error.network": "The document service couldn’t be reached. Check your connection and try again.",
+    "google-drive.import.error.empty": "No text was available to import. Check the document and your read access.",
+    "google-drive.import.error.unsupported": "This type of document can’t be imported directly. Export it as Markdown, plain text or HTML, then import the file.",
+    "google-drive.import.error.download-disabled": "The owner has disabled downloads, so the document text can’t be imported."
   }
 }

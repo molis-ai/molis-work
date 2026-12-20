@@ -62,6 +62,14 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
   const profile = CATALOG_SERVICE_REQUEST_PROFILES[connectorId];
   const origin = !profile?.origins && !profile?.tenant ? profile?.account_origins?.[0] : undefined;
   const read_methods = CATALOG_SOURCE_READ_METHODS[connectorId];
+  const hasDocumentImport = Object.values(DOCUMENT_SOURCES).some(source => source.service === connectorId);
+  const hasInboundCapability = feed || Boolean(spec.web_search) || hasDocumentImport || Boolean(mcp);
+  const capabilities = hasInboundCapability
+    ? [
+        { label: spec.inbound, fulfillment: "live" as const },
+        { label: { key: "common.connector.check-current-account" }, fulfillment: "live" as const },
+      ]
+    : [{ label: spec.inbound, fulfillment: "live" as const }];
   return {
     service_id: connectorId,
     ...(actions?.additional_scopes ? { additional_scopes: actions.additional_scopes, scope_upgrade: actions.scope_upgrade } : {}),
@@ -76,10 +84,7 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
     auth: { methods: [...cliMethods(connectorId), ...spec.token_label ? [{ kind: "token" as const, label: spec.token_label, placeholder: spec.token_placeholder }] : [],
       ...oauth ? [oauth] : [], ...mcp ? [mcp] : []] },
     auth_help: spec.auth_help,
-    capabilities: [
-      { label: spec.inbound, fulfillment: feed || spec.web_search ? "live" : "unfulfilled" },
-      { label: { key: "common.connector.check-current-account" }, fulfillment: "live" },
-    ],
+    capabilities,
     outbound_note: { key: "common.connector.account-available-actions" },
     setup_links: spec.setup_links,
     ...(profile ?? {}),

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { activateConnectorConnection, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { checkCandidateKey, rememberCandidateCheck } from "../apps/local-host/dist/connectors/access.js";
 import { withConnectorProtocols } from "../apps/local-host/dist/connectors/store.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
@@ -96,6 +97,51 @@ test("development and task actions reach the provider through the selected accou
       { data: { result: { record: { id: "PR_9" } } } }, { id: "PR_9" }, "addComment");
   });
 
+  await t.test("P1-77 real checkCandidateKey unlocks token reads without x-oauth-scopes and Slack keeps channel read scopes", async context => {
+    oauthNetwork(context, url => {
+      const target = new URL(url);
+      if (target.pathname === "/api/auth.test") {
+        return Response.json({ ok: true, user: "Ada", user_id: "U1", team_id: "T1" },
+          { headers: { "x-oauth-scopes": "channels:read,groups:read,search:read" } });
+      }
+      if (target.pathname === "/api/conversations.list") {
+        return Response.json({ ok: true, channels: [{ id: "C1", name: "general" }] });
+      }
+      if (target.pathname === "/2.0/user") {
+        return Response.json({ account_id: "bb-1", display_name: "Ada", username: "ada" });
+      }
+      if (target.pathname === "/2.0/repositories/a/docs/pullrequests") {
+        return Response.json({ values: [{ id: 7, title: "Open", state: "OPEN" }] });
+      }
+      throw new Error("unexpected URL: " + url);
+    });
+    const slackCheck = await checkCandidateKey(home, { serviceId: "slack", token: "xoxp-fixture" });
+    assert.ok(slackCheck?.scopes?.includes("channels:read"));
+    assert.ok(slackCheck?.scopes?.includes("groups:read"));
+    const slackId = activateConnectorConnection(home, { kind: "token", input: { serviceId: "slack", displayName: "Slack", token: "xoxp-fixture" } }).connection_id;
+    rememberCandidateCheck(home, slackId, slackCheck);
+    assert.deepEqual(await client.invoke(person, { capability_id: "slack.channel.list", provider_id: action("slack.channel.list").provider.provider_id }, { account: slackId }),
+      { items: [{ id: "C1", name: "general" }], next_cursor: null });
+
+    const bbCheck = await checkCandidateKey(home, { serviceId: "bitbucket", token: "ada@example.org:secret" });
+    assert.ok(bbCheck && bbCheck.scopes === undefined);
+    const bbId = activateConnectorConnection(home, { kind: "token", input: { serviceId: "bitbucket", displayName: "BB", token: "ada@example.org:secret" } }).connection_id;
+    rememberCandidateCheck(home, bbId, bbCheck);
+    assert.deepEqual(await client.invoke(person, { capability_id: "bitbucket.pull.list", provider_id: action("bitbucket.pull.list").provider.provider_id }, { account: bbId, workspace: "a", repository: "docs" }),
+      { items: [{ id: 7, title: "Open", state: "OPEN" }], next_cursor: null });
+
+    // All 7 previously inverted services allow "token" on reads; Intercom writes disallow "oauth".
+    for (const readId of [
+      "canva.design.search", "confluence.content.search", "figma.file.read",
+      "hubspot.contact.read", "salesforce.record.read", "teams.chat.list", "x.post.read",
+    ]) {
+      assert.ok(action(readId).action.account?.methods.includes("token"), `${readId} must allow token`);
+    }
+    for (const writeId of ["intercom.conversation.reply", "intercom.conversation.close", "intercom.conversation.reopen"]) {
+      assert.equal(action(writeId).action.account?.methods.includes("oauth"), false, `${writeId} must not advertise oauth write`);
+    }
+  });
+
   await t.test("GitLab encodes nested file paths and reopens a merge request", async context => {
     const gitlab = connect(context, "gitlab", "https://gitlab.com");
     const file = { file_path: "src/a b", blob_id: "abc", content: "YQ==", encoding: "base64" };
@@ -118,7 +164,7 @@ test("development and task actions reach the provider through the selected accou
     ], { ...pull, description: "Ready", comments: [{ id: 5, body: "Good" }], next_cursor: null });
     const content = { raw: "Thanks!" };
     const input = { ...repo, id: 3, content };
-    await bitbucket.send("bitbucket.pull.comment", path + "/3/comments", "pullrequest", input,
+    await bitbucket.send("bitbucket.pull.comment", path + "/3/comments", "pullrequest:write", input,
       { id: 6, content }, { id: 6 }, { method: "POST", body: { content } });
     bitbucket.replies.push(new Response(null, { status: 403 }));
     await assert.rejects(bitbucket.invoke("bitbucket.pull.comment", input), { code: "service.forbidden" });
@@ -309,5 +355,74 @@ test("development and task actions reach the provider through the selected accou
     const fields = { Done: false };
     await airtable.send("airtable.record.update", path + "/rec1", "data.records:write", { ...target, id: record.id, fields },
       { ...record, fields }, { id: record.id }, { method: "PATCH", body: { fields } });
+  });
+
+  await t.test("P1-74: definite HTTP refusals across all development write actions never become actions.outcome_unknown", async context => {
+    const cases: [string, string, string, [string, object, boolean?][]][] = [
+      ["airtable", "https://api.airtable.com", "data.records:write", [
+        ["airtable.record.create", { base: "app1", table: "tbl1", fields: { Done: true } }],
+        ["airtable.record.update", { base: "app1", table: "tbl1", id: "rec1", fields: { Done: false } }],
+      ]],
+      ["cloudflare", "https://api.cloudflare.com", "cache.purge", [
+        ["cloudflare.cache.purge", { zone: "z1", purge_everything: true }],
+      ]],
+      ["jira", "https://work.atlassian.net", "write:jira-work", [
+        ["jira.task.create", { fields: { project: { id: "10001" }, issuetype: { id: "5" }, summary: "Review" } }],
+        ["jira.task.update", { issue: "DEMO-2", fields: { summary: "Ship" } }],
+        ["jira.task.transition", { issue: "DEMO-2", transition: { id: "4" } }],
+        ["jira.task.comment", { issue: "DEMO-2", body: "Ready" }],
+      ]],
+      ["sentry", "https://sentry.io", "event:write", [
+        ["sentry.issue.status", { organization: "org", issue: "7", status: "resolved" }],
+      ]],
+      ["vercel", "https://api.vercel.com", "read-write:deployment", [
+        ["vercel.deployment.redeploy", { name: "site", deploymentId: "dpl_1", teamId: "t1" }],
+      ]],
+      ["github", "https://api.github.com", "repo", [
+        ["github.issue.create", { repositoryId: "R_1", title: "T" }, true],
+        ["github.issue.comment", { subjectId: "PR_9", body: "hi" }, true],
+        ["github.issue.close", { owner: "a", repository: "b", number: 9, state: "closed" }],
+        ["github.issue.reopen", { id: "I_1" }, true],
+        ["github.pull.close", { id: "PR_9" }, true],
+        ["github.pull.reopen", { id: "PR_9" }, true],
+      ]],
+      ["gitlab", "https://gitlab.com", "api", [
+        ["gitlab.issue.create", { projectPath: "a/b", title: "T" }, true],
+        ["gitlab.issue.comment", { noteableId: "gid://gitlab/Issue/1", body: "hi" }, true],
+        ["gitlab.issue.state", { projectPath: "a/b", iid: "4", stateEvent: "CLOSE" }, true],
+        ["gitlab.merge.state", { projectPath: "a/b", iid: "4", state: "OPEN" }, true],
+      ]],
+      ["monday", "https://api.monday.com", "boards:write", [
+        ["monday.task.create", { board: "1", title: "T" }, true],
+        ["monday.task.update", { board: "1", item: "2", column: "status", value: "Done" }, true],
+        ["monday.task.comment", { item: "43", body: "Check" }, true],
+      ]],
+    ];
+    for (const [serviceId, origin, scope, actions] of cases) {
+      await context.test(serviceId, async sub => {
+        const token = serviceId === "jira" ? "work.atlassian.net|user@example.org|private-test-jira-key" : "private-test-key-" + serviceId + "-p1-74";
+        const calls: string[] = [];
+        const replies: Response[] = [];
+        oauthNetwork(sub, (url, init) => {
+          assert.equal(new URL(url).origin, origin);
+          calls.push(init.method + " " + url);
+          return replies.shift()!;
+        });
+        const account = activateConnectorConnection(home, { kind: "token", input: { serviceId, displayName: serviceId + " P1-74", token } }).connection_id;
+        withConnectorProtocols(home, store => store.save({
+          connectionId: account, serviceId, protocol: "token",
+          grantedScopes: serviceId === "monday" ? [scope, "updates:write"] : [scope],
+        }));
+        for (const [id, fields, mutation] of actions) {
+          const properties = action(id).action.input_schema.properties as Record<string, { const: string }>;
+          const input = mutation ? { query: properties.query!.const, variables: fields } : fields;
+          for (const [status, code] of [[400, "service.invalid"], [403, "service.forbidden"], [401, "service.reauth_required"]] as const) {
+            replies.push(new Response(null, { status }));
+            await assert.rejects(client.invoke(person, { capability_id: id, provider_id: action(id).provider.provider_id }, { account, ...input }), { code });
+            assert.equal(calls.splice(0).length, 1);
+          }
+        }
+      });
+    }
   });
 });

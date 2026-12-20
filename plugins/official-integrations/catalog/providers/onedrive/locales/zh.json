@@ -15,7 +15,6 @@
     "onedrive.connection.summary": "个人与共享文件。",
     "onedrive.connection.token-label": "Microsoft Graph 访问令牌（Files.Read）",
     "onedrive.guide.cli-link": "查看 Microsoft Graph PowerShell",
-    "onedrive.guide.cli-note": "可用 Connect-MgGraph 登录并调用 Graph；Molis Work 不读取 PowerShell 会话。",
     "onedrive.guide.mcp-link": "Microsoft Work IQ MCP",
     "onedrive.guide.mcp-note": "需要租户管理员启用 Work IQ 预览、Copilot 许可和 Entra 应用权限。",
     "onedrive.guide.oauth-link": "注册 Microsoft Entra 应用",

@@ -33,13 +33,20 @@ export function addSlide(page: PptPage): void {
 /** Another slide chosen in the strip: the typed fields are kept in the deck, then the chosen slide's are filled in. */
 export function selectSlide(page: PptPage, row: HTMLElement): void {
   const { s } = page;
-  s.selected = page.liveRecord();
+  const previous = page.open();
+  const live = page.liveRecord();
+  const changed = JSON.stringify(live.slides) !== JSON.stringify(previous.slides)
+    || live.title !== previous.title
+    || live.color_primary !== previous.color_primary
+    || live.color_background !== previous.color_background
+    || live.color_text !== previous.color_text;
+  s.selected = live;
   s.slideKey = row.dataset.slideId || "";
   page.fillSlideFields(page.currentSlide());
   page.renderSlideList(s.selected);
   page.paintView(s.selected);
   page.showCurrentCard();
-  page.queueSave();
+  if (changed) page.queueSave();
 }
 
 export function moveSlide(page: PptPage, button: HTMLElement): void {

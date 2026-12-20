@@ -283,7 +283,7 @@ function catalogCursor(value: unknown, provider: string): CatalogCursor | null {
   };
 }
 
-export function catalogAccountPresentation(cursor: unknown, currentAccountLabel: string | null) {
+export function catalogAccountPresentation(cursor: unknown, currentAccountLabel: string | null, locale: string | null = activeUiLocale()) {
   if (!cursor || typeof cursor !== "object" || Array.isArray(cursor)) return null;
   const record = cursor as Record<string, unknown>;
   if (record.mode !== "live" || typeof record.provider !== "string") return null;
@@ -292,6 +292,6 @@ export function catalogAccountPresentation(cursor: unknown, currentAccountLabel:
     : currentAccountLabel;
   return {
     account_label: accountLabel,
-    scope: `${record.provider} · Molis Work 只调用只读接口`,
+    scope: catalogFallback("catalog.account.readonly-scope", { provider: record.provider }, locale),
   };
 }

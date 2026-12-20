@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, definite_failures, str } from "../action-helpers.js";
+import { cursor, definite_failures, segment, str } from "../action-helpers.js";
 
 // Discord checks the bot's guild and channel permissions, not the user's identify and guilds scopes.
 const account = { service_id: "discord", methods: ["token"] } as const;
@@ -9,7 +9,7 @@ const message = objectSchema({ id: str, author: objectSchema({ username: str }),
 const channels = serviceAction("discord.channel.list", {
   title: "List Discord channels", description: "List the channels in a Discord server using a bot account.",
   title_text: { key: "discord.channel.list" }, description_text: { key: "discord.channel.list.description" },
-  account, effect: "read", input: objectSchema({ guild_id: str }), output: objectSchema({ items: arraySchema(channel) }),
+  account, effect: "read", input: objectSchema({ guild_id: segment }), output: objectSchema({ items: arraySchema(channel) }),
 }, async ({ guild_id }, { request }) => {
   const { data } = await request(`/api/v10/guilds/${encodeURIComponent(guild_id)}/channels`, { response: arraySchema(channel) });
   return { items: data.map(({ id, name, type }) => ({ id, name, type })) };
@@ -18,7 +18,7 @@ const channels = serviceAction("discord.channel.list", {
 const history = serviceAction("discord.channel.messages", {
   title: "Read Discord channel messages", description: "Read Discord channel history. The bot needs message history permission and the Message Content intent for text.",
   title_text: { key: "discord.channel.messages" }, description_text: { key: "discord.channel.messages.description" },
-  account, effect: "read", input: objectSchema({ channel_id: str, cursor }, ["channel_id"]),
+  account, effect: "read", input: objectSchema({ channel_id: segment, cursor }, ["channel_id"]),
   output: objectSchema({ items: arraySchema(message), next_cursor: cursor }),
 }, async ({ channel_id }, { request, cursor }) => {
   const before = cursor.read();
@@ -38,7 +38,7 @@ const post = serviceAction("discord.message.send", {
   title_text: { key: "discord.message.send" }, description_text: { key: "discord.message.send.help" },
   account: { ...account, scopes, send }, effect: "external_send",
   // Discord accepts up to 2,000 characters in a bot message.
-  input: objectSchema({ channel_id: str, content: { ...str, maxLength: 2000 },
+  input: objectSchema({ channel_id: segment, content: { ...str, maxLength: 2000 },
     message_reference: { ...objectSchema({ message_id: str }), additionalProperties: false } }, ["channel_id", "content"]), output: receipt,
 }, async ({ channel_id, ...input }, { request, refuse }) => {
   const { data } = await request(send.path, { method: send.method, headers: { "content-type": "application/json" },

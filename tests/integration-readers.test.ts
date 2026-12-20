@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ArtifactsModule, createArtifactsSchema, type ArtifactsSqliteDatabase } from "@molis-ai/molis-work-module-artifacts";
@@ -201,4 +202,41 @@ test("shipped site workers follow public subtitles and note images through the s
   assert.match((await read(note, "https://cdn.example/image.png")).text, /Image text/u);
   await assert.rejects(read(note, "https://127.0.0.1/image.png"), { code: "material.source.private_address" });
   await assert.rejects(read(note, "https://other.example/image.png"), { code: "material.source.domain_not_allowed" });
+  // PR-61: site readers localize labels in the caller's locale and never leak raw error.message without a platform text_key.
+  const readEn = (url: string, image: string, extractFailure?: ActionError) => {
+    const fileNames: string[] = [];
+    return runWithLocale("en", () => readMaterialSource(url, {
+      home, allowed_hosts: [new URL(url).hostname, "api.bilibili.com", "cdn.example"],
+      async fetch(target, request) {
+        const page = (text: string, type = "text/html") => ({ data: Buffer.from(text), type, status: 200, final_url: target });
+        if (target === video) return page('<script>__INITIAL_STATE__={"videoData":{"bvid":"BVexample","cid":123}}</script>');
+        if (target.startsWith("https://api.bilibili.com/")) return page(JSON.stringify({ data: { subtitle: { subtitles: [{ subtitle_url: subtitles }] } } }), "application/json");
+        if (target === subtitles) return page(JSON.stringify({ body: Array.from({ length: 40 }, (_, i) => ({ from: i, to: i + 1, content: "Transcript " + i })) }), "application/json");
+        if (target === note) {
+          const entry = { noteId: "abc", desc: "A note", tags: ["news"], imageList: [{ urlDefault: image }] };
+          return page("<script>window.__INITIAL_STATE__=" + JSON.stringify({ noteDetailMap: { abc: { note: entry } } }) + ";</script>");
+        }
+        if (target === "https://cdn.example/image.png") return page("image", "image/png");
+        return fetchMaterialPublicBytes(target, request);
+      },
+      async extractMaterial(upload) {
+        fileNames.push(upload.file_name);
+        if (extractFailure) throw extractFailure;
+        return { file_name: upload.file_name, text: "Image text", extractor: "image", pages: [{ number: 1, text: "Image text", method: "test", confidence: null }],
+          coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } };
+      },
+    })).then(content => ({ content, fileNames }));
+  };
+  const enVideo = await readEn(video, "");
+  assert.match(enVideo.content.text, /\[0–1 s\] Transcript 0/u);
+  const enNote = await readEn(note, "https://cdn.example/image.png");
+  assert.deepEqual(enNote.fileNames, ["source-material.png"]);
+  assert.match(enNote.content.text, /Topics: #news/u);
+  assert.match(enNote.content.text, /\[Image 1\]\nImage text/u);
+  const leaked = await readEn(note, "https://cdn.example/image.png", new ActionError("material.extract_failed", "RAW_ENGLISH_DEV_MESSAGE_LEAKED"));
+  assert.ok(!leaked.content.coverage.issues.join("\n").includes("RAW_ENGLISH_DEV_MESSAGE_LEAKED"));
+  assert.ok(leaked.content.coverage.issues.some(issue => issue.includes("Couldn’t read this image")));
+  const keyed = await readEn(note, "https://cdn.example/image.png", new ActionError("material.extract_failed", "RAW_DEV_ONLY", { text_key: "workbench.material.error.page-large" }));
+  assert.ok(!keyed.content.coverage.issues.join("\n").includes("RAW_DEV_ONLY"));
+  assert.ok(keyed.content.coverage.issues.some(issue => issue.includes("too large to read")));
 });

@@ -9,12 +9,9 @@
     "notion.connection.token-label": "Notion Internal Integration Token",
     "notion.connection.token-placeholder": "ntn_… または secret_…",
     "notion.guide.cli-link": "Notion 公式 CLI を見る",
-    "notion.guide.cli-note": "Notion CLI はブラウザでログインして API を呼び出せますが、Molis Work はそのローカル認証を読み取りません。",
     "notion.guide.mcp-connected-note": "別途認証が必要です。現在の Notion API OAuth で選択したページは引き継がれません。",
     "notion.guide.mcp-link": "Notion 公式 MCP を見る",
-    "notion.guide.mcp-note": "別途認証が必要です。現在の Notion API OAuth で選択したページは引き継がれません。Molis Work ではまだ接続していません。",
     "notion.guide.oauth-link": "Notion OAuth 設定を見る",
-    "notion.guide.oauth-note": "アプリ内で Notion API OAuth に対応しています。Public connection を作成し、ローカルコールバックを設定してください。",
     "notion.guide.token-note": "公式 PAT または Internal Integration Token に対応しています。読み取れる内容はユーザー権限またはインテグレーションに共有されたページに限られます。",
     "notion.setup.create-notion-integration": "Notion インテグレーションを作成",
     "notion.setup.notion-oauth-setup-guide": "Notion OAuth 設定ガイド",
@@ -34,6 +31,19 @@
     "notion.page.comment": "Notion ページにコメント",
     "notion.page.comment.help": "指定した Notion ページにテキストのコメントを投稿します。",
     "notion.data-source.query": "Notion データソースを検索",
-    "notion.data-source.query.help": "条件と並び順を指定して、データソースの行とプロパティを取得します。"
+    "notion.data-source.query.help": "条件と並び順を指定して、データソースの行とプロパティを取得します。",
+    "notion.oauth.note": "アプリ内で Notion API OAuth に対応しています。Public connection を作成し、ローカルコールバックを設定してください。",
+    "notion.import.enter-document-s-https-url": "ドキュメントのHTTPS URLを入力してください。",
+    "notion.import.error.unsafe-link": "ユーザー名、パスワード、独自のポート番号を含まない HTTPS の文書リンクをお使いください。",
+    "notion.import.error.source-mismatch": "選択したサービスではこのリンクを取り込めません。サービスを確認し、文書への直接リンクを貼り付けてください。",
+    "notion.import.error.read-permission": "文書を読み込めませんでした。アプリに閲覧権限があり、文書がアプリに共有されているか確認してください。",
+    "notion.import.error.not-found": "文書が見つからないか、このアカウントでは読めません。リンクと共有設定を確認してください。",
+    "notion.import.document-tool-not-connected-yet-connect-capabilities-connections": "この文書ツールは未接続です。「設定 › 外部接続」で接続してから再取込してください。",
+    "notion.import.error.app-credentials": "アプリに接続できませんでした。外部接続でサービスとアプリの認証情報を確認してから、接続し直してください。",
+    "notion.import.error.too-large": "文書が取り込み上限の {limit} MB を超えています。分割してから個別に取り込んでください。",
+    "notion.import.error.network": "文書サービスに接続できませんでした。ネットワークを確認してからもう一度お試しください。",
+    "notion.import.error.empty": "取り込める本文がありません。文書の内容と閲覧権限を確認してください。",
+    "notion.import.error.page-missing": "ページが見つかりません。リンクやごみ箱を確認してください。",
+    "notion.import.error.incomplete": "文書の一部しか読み込めませんでした。子ページの共有設定を確認するか、文書を分割してからもう一度お試しください。"
   }
 }

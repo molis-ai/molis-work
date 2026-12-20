@@ -39,7 +39,7 @@ const status = (state: Mcp, text: string) => {
   state.q("[data-mcp-status]").textContent = text;
 };
 const api = <Answer>(state: Mcp, path: string, body?: unknown) =>
-  codingRequest<Answer>(state.host.pluginRoute, path, body, uiText.text("coding.mcp-config.failed"));
+  codingRequest<Answer>(state.host.pluginRoute, path, body, uiText.text("coding.mcp-config.failed"), { scope: state.host.scope, signal: state.host.scope.signal });
 
 const transport = (state: Mcp) => {
   const kind = state.field("transport").value;
@@ -86,7 +86,7 @@ function serverActions(state: Mcp, server: McpServer, busy: string | undefined) 
     const button = el("button", label, "mw-btn mw-btn--secondary");
     button.type = "button";
     button.setAttribute("aria-label", uiText.text("coding.mcp-config.action-label", { action: label, name: server.label }));
-    button.addEventListener("click", () => void action());
+    button.addEventListener("click", () => void action(), { signal: state.host.scope.signal });
     actions.append(button);
   };
   if (!busy) {
@@ -139,6 +139,7 @@ async function refresh(state: Mcp) {
   state.inFlight = true;
   try {
     const result = await api<{ mcp?: McpServer[]; workspaces: Workspace[] }>(state, "/state");
+    if (!state.host.scope.alive) return;
     state.servers = result.mcp || [];
     state.workspaces = result.workspaces;
     const select = state.field<HTMLSelectElement>("workspace"), key = JSON.stringify(state.workspaces), previous = select.value;
@@ -177,14 +178,18 @@ async function control(state: Mcp, server: McpServer, action: Control) {
   status(state, doing[action]);
   try {
     await api(state, "/mcp/" + encodeURIComponent(server.id) + "/control", { action });
+    if (!state.host.scope.alive) return;
     state.host.invalidate?.();
     status(state, action === "connect" ? uiText.text("coding.mcp-config.connected") : action === "remove" ? uiText.text("coding.mcp-config.removed") : uiText.text("coding.mcp-config.confirmed"));
   } catch (error) {
+    if (!state.host.scope.alive) return;
     showFailure(state.q("[data-mcp-status]"), error);
   } finally {
     if (action !== "cancel") state.pending.delete(server.id);
-    await refresh(state).catch(error => showFailure(state.q("[data-mcp-status]"), error));
-    render(state);
+    if (state.host.scope.alive) {
+      await refresh(state).catch(error => { if (state.host.scope.alive) showFailure(state.q("[data-mcp-status]"), error); });
+      if (state.host.scope.alive) render(state);
+    }
   }
 }
 
@@ -211,11 +216,13 @@ async function submit(state: Mcp, event: Event) {
   button.disabled = true;
   try {
     await api(state, "/mcp", formBody(state));
+    if (!state.host.scope.alive) return;
     state.host.invalidate?.();
     reset(state);
     await refresh(state);
-    status(state, uiText.text("coding.mcp-config.saved"));
+    if (state.host.scope.alive) status(state, uiText.text("coding.mcp-config.saved"));
   } catch (error) {
+    if (!state.host.scope.alive) return;
     showFailure(state.q("[data-mcp-status]"), error);
   } finally {
     button.disabled = false;
@@ -238,7 +245,8 @@ export function mountCodingSettings(host: CodingSettingsHost, settingsRoot: HTML
     return found as Kind;
   };
   const state: Mcp = { host, root, form, q, field, servers: [], workspaces: [], editing: null, pending: new Map(), inFlight: false };
-  form.addEventListener("submit", event => void submit(state, event));
+  const listenOptions = { signal: host.scope.signal };
+  form.addEventListener("submit", event => void submit(state, event), listenOptions);
   field<HTMLSelectElement>("auth_connection_id").addEventListener("change", () => {
     const select = field<HTMLSelectElement>("auth_connection_id");
     const option = select.selectedOptions[0];
@@ -247,23 +255,27 @@ export function mountCodingSettings(host: CodingSettingsHost, settingsRoot: HTML
     field("endpoint").value = endpoint;
     field<HTMLSelectElement>("auth").value = "connection";
     if (!field("label").value.trim() && option.textContent) field("label").value = option.textContent;
-  });
-  field("transport").addEventListener("change", () => transport(state));
-  q("[data-mcp-reset]").addEventListener("click", () => reset(state));
+  }, listenOptions);
+  field("transport").addEventListener("change", () => transport(state), listenOptions);
+  q("[data-mcp-reset]").addEventListener("click", () => reset(state), listenOptions);
   const read = () => refresh(state)
-    .then(() => status(state, uiText.text("coding.mcp-config.read")))
-    .catch(error => unreadable(state, error));
-  host.onRefresh(async () => { await refresh(state).catch(error => unreadable(state, error)); });
+    .then(() => { if (host.scope.alive) status(state, uiText.text("coding.mcp-config.read")); })
+    .catch(error => { if (host.scope.alive) unreadable(state, error); });
+  const offRefresh = host.onRefresh(async () => {
+    if (!host.scope.alive) return;
+    await refresh(state).catch(error => { if (host.scope.alive) unreadable(state, error); });
+  });
+  if (typeof offRefresh === "function") host.scope.own(offRefresh);
   const onVisibilityChanged = () => {
-    if (!state.root.isConnected || host.scope.signal.aborted) {
+    if (!state.root.isConnected || !host.scope.alive || host.scope.signal.aborted) {
       document.removeEventListener("visibilitychange", onVisibilityChanged);
       return;
     }
-    if (!isHidden(state) && !state.inFlight) void refresh(state).catch(error => unreadable(state, error));
+    if (!isHidden(state) && !state.inFlight) void refresh(state).catch(error => { if (host.scope.alive) unreadable(state, error); });
   };
-  document.addEventListener("visibilitychange", onVisibilityChanged);
+  document.addEventListener("visibilitychange", onVisibilityChanged, listenOptions);
   host.scope.own(() => document.removeEventListener("visibilitychange", onVisibilityChanged));
   transport(state);
   // The first read fills both the server list above the form and its workspace selector.
-  void read().finally(() => { form.hidden = false; });
+  void read().finally(() => { if (host.scope.alive) form.hidden = false; });
 }

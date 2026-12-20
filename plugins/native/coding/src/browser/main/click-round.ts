@@ -1,3 +1,4 @@
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { roundRequest } from "../../rounds.js";
@@ -113,14 +114,16 @@ function rename(page: Page) {
     host.openItem(CODING_PLUGIN_ID, id, sessionTitle(result.session));
     status(page, uiText.text("coding.session.name-saved"));
   };
+  const ime = createImeGuard();
+  ime.bind(field, lifetime.signal);
   lifetime.listen(field, "keydown", event => {
-    const { key, isComposing, keyCode } = event as KeyboardEvent;
-    if (isComposing || keyCode === 229) return;
-    if (key === "Enter") {
+    const keyEvent = event as KeyboardEvent;
+    if (ime.isActive(keyEvent)) return;
+    if (keyEvent.key === "Enter") {
       event.preventDefault();
       void save().catch(error => { if (s.current === id) status(page, { error }); });
     }
-    if (key === "Escape") title.textContent = sessionTitle(s.state.sessions.find(item => item.session_id === s.current)) || "";
+    if (keyEvent.key === "Escape") title.textContent = sessionTitle(s.state.sessions.find(item => item.session_id === s.current)) || "";
   });
   status(page, uiText.text("coding.session.rename-hint"));
 }
@@ -129,8 +132,10 @@ function rename(page: Page) {
 function openSkillPick(_page: Page, target: HTMLButtonElement) {
   const line = target.closest<HTMLElement>("[data-skill-round]"), box = target.getBoundingClientRect(), index = target.dataset.skillPick;
   if (!line) return;
+  let picks: unknown = [];
+  try { picks = JSON.parse(line.dataset.skillPicks || "[]"); } catch { picks = []; }
   document.dispatchEvent(new CustomEvent("molis:skill-pick-open", { cancelable: true, detail: { reply: "coding:" + line.dataset.skillRound, consumer: "coding",
-    picks: JSON.parse(line.dataset.skillPicks || "[]"), index: index === "" ? null : Number(index), box: { x: box.left, y: box.top, width: box.width, height: box.height } } }));
+    picks: Array.isArray(picks) ? picks : [], index: index === "" ? null : Number(index), box: { x: box.left, y: box.top, width: box.width, height: box.height } } }));
 }
 
 /**

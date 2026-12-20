@@ -121,11 +121,13 @@ export function scheduleCollection(projectId: string): PluginSyncCollectionDefin
         throw syncError("busy", "schedule.error.sync_task_active");
       }
       if (value === null) {
+        if (typeof current?.job_id === "string" && current.job_id) db.prepare("DELETE FROM schedule_jobs WHERE job_id=?").run(current.job_id);
         db.prepare("DELETE FROM schedule_conversation_turns WHERE task_id=?").run(id);
         db.prepare("DELETE FROM schedule_conversation_tasks WHERE task_id=?").run(id);
         return;
       }
       const { task } = parseWire(value, id, context.spaceId, projectId);
+      if (typeof current?.job_id === "string" && current.job_id) db.prepare("DELETE FROM schedule_jobs WHERE job_id=?").run(current.job_id);
       const columns = [...TASK_COLUMNS, "job_id"];
       const values = [...TASK_COLUMNS.map(column => column === "enabled" ? 0 : task[column] as string|number|null), null];
       db.prepare(`INSERT INTO schedule_conversation_tasks (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})

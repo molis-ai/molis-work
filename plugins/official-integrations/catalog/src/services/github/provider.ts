@@ -2,9 +2,7 @@ import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/servic
 import { controlledConnectorFetch, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogAction } from "../../fallback-text.js";
-import { githubLocales } from "../../locale-files.js";
-import { providerWords } from "../../provider-words.js";
-import { githubIntegrationManifest } from "./index.js";
+import { githubSays } from "./words.js";
 import { githubAccountIdentity, grantedScopes, type GithubAccountIdentity } from "./account-identity.js";
 /**
  * GitHub Connector — live mode by default.
@@ -25,8 +23,6 @@ type ConnectorPort = IntegrationProviderPort;
 type ConnectorSyncFailure = Extract<IntegrationProviderSyncResult, { ok: false }>;
 type ConnectorSyncResult = IntegrationProviderSyncResult;
 type ConnectorSyncSuccess = Extract<IntegrationProviderSyncResult, { ok: true }>;
-
-const githubSays = providerWords(() => githubIntegrationManifest, githubLocales);
 
 const FIXTURE_ISSUES: ConnectorIngestItem[] = [
   {
@@ -174,7 +170,9 @@ export function createGithubProvider(opts?: {
       try {
         const identity = await fetchGithubIdentity(fetchImpl, token, now());
         await control.beforeEffect(); control.current();
-        const scopeCopy = identity.scopes.length ? ` · scopes: ${identity.scopes.join(", ")}` : " · scope 将在首次通知拉取时验证";
+        const scopeCopy = identity.scopes.length
+          ? ` · ${githubSays("github.health.scopes", { scopes: identity.scopes.join(", ") })}`
+          : ` · ${githubSays("github.health.scope-pending")}`;
         return {
           ok: true,
           status: "connected",

@@ -2,8 +2,8 @@ import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const t = globalThis.t;
 const KINDS: Record<string, string> = { bug: "issues.kind.bug", experience: "issues.kind.experience", feature: "issues.kind.feature" };
-const types = (name: string) => `<div class="mw-toggle-group" role="radiogroup" aria-label="${t("issues.editor.type")}" data-issue-types="${name}">${Object.keys(KINDS)
-  .map(value => `<button type="button" role="radio" aria-checked="false" data-type="${value}">${t(KINDS[value]!)}</button>`).join("")}</div>`;
+const types = (name: string) => `<div class="mw-toggle-group" role="group" aria-label="${t("issues.editor.type")}" data-issue-types="${name}">${Object.keys(KINDS)
+  .map(value => `<button type="button" aria-pressed="false" data-type="${value}">${t(KINDS[value]!)}</button>`).join("")}</div>`;
 const shots = (key: string) => `<div class="issues-shots" data-issue-${key}></div>`;
 
 /**

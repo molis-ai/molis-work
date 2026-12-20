@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, requestFailures, segment, str } from "../action-helpers.js";
+import { cursor, definite_failures, segment, str } from "../action-helpers.js";
 
 const account = { service_id: "jira", methods: ["oauth", "token"] } as const;
 const reader = { ...account, scopes: ["read:jira-work"] };
@@ -46,7 +46,7 @@ const read = serviceAction("jira.task.read", {
     next_cursor: next < page.total ? cursor.next(String(next)) : null };
 });
 
-const send = { definite_failures: requestFailures, method: "POST", path: "/rest/api/3/issue" } as const;
+const send = { definite_failures, method: "POST", path: "/rest/api/3/issue" } as const;
 const receipt = objectSchema({ id: str, key: str });
 
 const reference = { ...objectSchema({ id: str }), additionalProperties: false };
@@ -65,7 +65,7 @@ const create = serviceAction("jira.task.create", {
 
 const empty = { ...account, scopes: ["write:jira-work"], response: "empty" } as const;
 const changed = objectSchema({ issue: str });
-const edit = { method: "PUT", path: "/rest/api/3/issue/{issue}", definite_failures: requestFailures } as const;
+const edit = { method: "PUT", path: "/rest/api/3/issue/{issue}", definite_failures } as const;
 const update = serviceAction("jira.task.update", {
   title: "Jira · Edit a task", description: "Change a Jira issue's summary, assignee or due date.",
   title_text: { key: "jira.task.update" }, description_text: { key: "jira.task.update.help" },
@@ -79,7 +79,7 @@ const update = serviceAction("jira.task.update", {
   return { issue };
 });
 
-const transition = { method: "POST", path: "/rest/api/3/issue/{issue}/transitions", definite_failures: requestFailures } as const;
+const transition = { method: "POST", path: "/rest/api/3/issue/{issue}/transitions", definite_failures } as const;
 const state = serviceAction("jira.task.transition", {
   title: "Jira · Change task status", description: "Apply a workflow transition to one Jira issue by transition ID.",
   title_text: { key: "jira.task.transition" }, description_text: { key: "jira.task.transition.help" },
@@ -91,7 +91,7 @@ const state = serviceAction("jira.task.transition", {
   return { issue };
 });
 
-const post = { method: "POST", path: "/rest/api/2/issue/{issue}/comment", definite_failures: requestFailures } as const;
+const post = { method: "POST", path: "/rest/api/2/issue/{issue}/comment", definite_failures } as const;
 const postComment = serviceAction("jira.task.comment", {
   title: "Jira · Comment on a task", description: "Post a text comment on a Jira issue by key or ID.",
   title_text: { key: "jira.task.comment" }, description_text: { key: "jira.task.comment.help" },

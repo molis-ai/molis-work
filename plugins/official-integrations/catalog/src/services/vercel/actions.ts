@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, requestFailures, segment, str } from "../action-helpers.js";
+import { cursor, definite_failures, segment, str } from "../action-helpers.js";
 
 const account = { service_id: "vercel", methods: ["oauth", "token"] } as const;
 const deployment = objectSchema({ uid: str, name: str, url: str, state: str });
@@ -45,7 +45,7 @@ const read = serviceAction("vercel.deployment.read", {
 });
 
 const send = { method: "POST", path: "/v13/deployments?teamId={teamId}",
-  definite_failures: requestFailures } as const;
+  definite_failures } as const;
 
 const redeploy = serviceAction("vercel.deployment.redeploy", {
   title: "Vercel · Redeploy", description: "Redeploy the specified Vercel deployment using its existing settings.",

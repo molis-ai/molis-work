@@ -177,6 +177,47 @@ export function composing(event: { isComposing?: boolean; keyCode?: number }): b
   return event.isComposing === true || event.keyCode === 229;
 }
 
+export interface ImeGuard {
+  /** Binds `compositionstart` and `compositionend` listeners on `target`. */
+  bind(target: EventTarget, signal?: AbortSignal): () => void;
+  /** True while composing, on WebKit keyCode 229, or within `tailMs` after `compositionend` for Enter/Escape. */
+  isActive(event?: { readonly key?: string; readonly isComposing?: boolean; readonly keyCode?: number; readonly timeStamp?: number }): boolean;
+  /** Clears any active composition state or tail timestamp. */
+  reset(): void;
+}
+
+/** CJK IME guard with the 500ms WebKit post-`compositionend` tail window (CUI-03, Dec 63). */
+export function createImeGuard(tailMs = 500): ImeGuard {
+  let active = false;
+  let endedAt: number | undefined;
+  const stampOf = (at: number | undefined) => typeof at === "number" && Number.isFinite(at) ? at : Date.now();
+  return {
+    bind(target: EventTarget, signal?: AbortSignal): () => void {
+      const onStart = () => { active = true; endedAt = undefined; };
+      const onEnd = (event: Event) => { active = false; endedAt = stampOf(event.timeStamp); };
+      target.addEventListener("compositionstart", onStart, signal ? { signal } : undefined);
+      target.addEventListener("compositionend", onEnd, signal ? { signal } : undefined);
+      return () => {
+        target.removeEventListener("compositionstart", onStart);
+        target.removeEventListener("compositionend", onEnd);
+      };
+    },
+    isActive(event): boolean {
+      if (active || (event && composing(event))) return true;
+      if (endedAt === undefined) return false;
+      if (event?.key !== undefined && event.key !== "Enter" && event.key !== "Escape") {
+        endedAt = undefined;
+        return false;
+      }
+      const stamp = stampOf(event?.timeStamp);
+      if (stamp >= endedAt && stamp - endedAt < tailMs) return true;
+      endedAt = undefined;
+      return false;
+    },
+    reset(): void { active = false; endedAt = undefined; },
+  };
+}
+
 /**
  * What a key does in a text area that sends (specs/unified-input-voice §10.5, user 2026-11-16; 2026-12-03 for every input): Enter
  * sends (a supplement while a turn runs), Shift+Enter breaks the line (the browser's own), nothing sends while an input method is

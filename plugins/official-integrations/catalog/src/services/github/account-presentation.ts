@@ -1,4 +1,6 @@
-/** Interpret GitHub notification cursor identity and the granted authorization shown to users. */
+import { githubSays } from "./words.js";
+
+/** Interpret GitHub notification cursor identity and the read-only source-sync authorization shown to users (separate write actions request their own granted scopes). */
 export function githubAccountPresentation(cursor: unknown, currentAccountLabel: string | null) {
   if (!cursor || typeof cursor !== "object" || Array.isArray(cursor)) return null;
   const record = cursor as Record<string, unknown>;
@@ -15,10 +17,10 @@ export function githubAccountPresentation(cursor: unknown, currentAccountLabel: 
       ? "classic_pat_or_oauth_notifications"
       : "unknown";
   const scopeCopy = authorizationKind === "classic_pat_or_oauth_repo"
-    ? "GitHub 通知 · Molis Work 只调用 GET · classic repo scope（权限较宽）"
+    ? githubSays("github.account.scope-repo")
     : authorizationKind === "classic_pat_or_oauth_notifications"
-      ? "GitHub 通知 · Molis Work 只调用 GET · notifications scope"
-      : "GitHub 通知 · Molis Work 只调用 GET · scope 由真实拉取验证";
+      ? githubSays("github.account.scope-notifications")
+      : githubSays("github.account.scope-unknown");
   return {
     account_label: accountLabel,
     scope: scopeCopy,
@@ -26,6 +28,7 @@ export function githubAccountPresentation(cursor: unknown, currentAccountLabel: 
       provider: "github",
       kind: authorizationKind,
       granted_scopes: scopes,
+      // Source sync reads only; separate write actions declare their own POST/PATCH scopes.
       molis_work_http_methods: ["GET"],
     },
   };

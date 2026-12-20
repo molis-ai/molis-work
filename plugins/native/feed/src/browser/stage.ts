@@ -285,7 +285,19 @@ export function feedStage(page: FeedPage) {
   };
   page.listen("keydown", event => {
     const target = event.target instanceof Element ? event.target : null;
-    if (event.key === "Escape") { const panel = q("[data-feed-filter-panel]"); if (panel && !panel.hidden) { panel.hidden = true; q("[data-feed-filter-trigger]")?.focus(); event.preventDefault(); } return; }
+    if (event.key === "Escape") {
+      const panel = q("[data-feed-filter-panel]");
+      if (panel && !panel.hidden) { panel.hidden = true; q("[data-feed-filter-trigger]")?.focus(); event.preventDefault(); return; }
+      const sourcesDialog = q("[data-feed-sources-dialog]");
+      if (sourcesDialog && !sourcesDialog.hidden && !sourcesDialog.hasAttribute("aria-busy")) {
+        q<HTMLButtonElement>("[data-feed-sources-close]")?.click();
+        event.preventDefault();
+        return;
+      }
+      const openMenu = host.root.querySelector<HTMLDetailsElement>("details[open]");
+      if (openMenu) { openMenu.open = false; openMenu.querySelector("summary")?.focus(); event.preventDefault(); }
+      return;
+    }
     const row = target?.closest<HTMLElement>(ENTRY);
     if (!row || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     const rows = all(ENTRY).filter(shown), index = rows.indexOf(row);

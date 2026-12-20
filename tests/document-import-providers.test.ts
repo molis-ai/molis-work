@@ -200,7 +200,7 @@ test("Google Docs download restrictions fail before requesting document content"
       calls += 1;
       return json({ id: GOOGLE_ID, mimeType: "application/vnd.google-apps.document", capabilities: { canDownload: false } });
     },
-  }), errorCode("permission_denied", 403, "workbench.import.error.download-disabled"));
+  }), errorCode("permission_denied", 403, "google-drive.import.error.download-disabled"));
   assert.equal(calls, 1);
 });
 
@@ -213,9 +213,9 @@ test("provider auth, rate-limit, redirect and network failures cannot become suc
   }
   await assert.rejects(readDocument({ source: "notion", url: NOTION_URL }, {
     token: "private-token", fetch: async () => { throw new Error("private-token in exception"); },
-  }), (error: unknown) => errorCode("network", 502, "workbench.import.error.network")(error) && !String(error).includes("private-token"));
+  }), (error: unknown) => errorCode("network", 502, "notion.import.error.network")(error) && !String(error).includes("private-token"));
   await assert.rejects(readDocument({ source: "notion", url: NOTION_URL }, { token: "" }), (error: unknown) =>
-    error instanceof ActionError && errorCode("needs_auth", 503, "workbench.import.document-tool-not-connected-yet-connect-capabilities-connections")(error)
+    error instanceof ActionError && errorCode("needs_auth", 503, "notion.import.document-tool-not-connected-yet-connect-capabilities-connections")(error)
     && error.recovery === "reconnect" && error.details?.credential_refused === true);
 });
 
@@ -231,7 +231,7 @@ test("document reads reject oversized declared and streamed responses", async t 
       token: "private-token", fetch: async () => new Response(stream, {
         headers: { "content-type": "text/event-stream", ...declared ? { "content-length": String(2 * 1024 * 1024 + 1) } : {} },
       }),
-    }), errorCode("too_large", 413, "workbench.import.error.too-large"));
+    }), errorCode("too_large", 413, "notion.import.error.too-large"));
     assert.equal(cancelled, true);
   }
 });

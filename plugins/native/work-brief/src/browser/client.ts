@@ -1,4 +1,4 @@
-import { codeOf, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_SLOTS } from "../identity.js";
 import type { BriefRefreshed, BriefSaved } from "../actions.js";
 import { renderBrief } from "./brief.js";
@@ -75,8 +75,12 @@ async function refresh(page: BriefPage): Promise<void> {
     const answer = await page.call<BriefRefreshed>("work-brief.briefs.refresh", briefId ? { brief_id: briefId } : {});
     state.delta = { changed: answer.changed, version: answer.version.version, changes: answer.changes };
     state.old = null;
-  } finally { state.busy = ""; }
-  await loadHead(page, { quiet: true });
+  } catch (error) {
+    state.busy = "";
+    page.render();
+    throw error;
+  }
+  await loadHead(page, { quiet: true, finishWrite: true });
 }
 
 /** Open a specific brief (topic brief or 111-2 saved copy), or return to the partition's home brief (`null`). */
@@ -241,9 +245,11 @@ export function mountWorkBrief(host: WorkBriefHost): void {
     if (state.pop && !target.closest(".wb-anchor")) { state.pop = ""; page.render(); }
   });
   // On the frame's document: a click on a popover's text leaves the focus on the page's body, and Escape still puts the popover away.
+  const ime = createImeGuard();
+  ime.bind(document, scope.signal);
   scope.listen(document, "keydown", event => {
     const key = event as KeyboardEvent;
-    if (key.key !== "Escape" || key.isComposing || (!state.pop && !state.editing)) return;
+    if (key.key !== "Escape" || ime.isActive(key) || (!state.pop && !state.editing)) return;
     key.preventDefault();
     closeLayer(page);
   });

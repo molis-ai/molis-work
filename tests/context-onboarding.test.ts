@@ -30,7 +30,8 @@ import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { todoPrompts } from "./fixtures/shipped-prompts.js";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
-import { CONTEXT_ONBOARDING_HOME_STORE, withContextJourneys, type ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
+import { CONTEXT_ONBOARDING_HOME_STORE, presentContextJourney, withContextJourneys, type ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
+import { prepareContextDocument } from "../apps/local-host/dist/context-onboarding-documents.js";
 import { readProjectArrival } from "../apps/local-host/dist/project-arrival.js";
 import { contextReferenceText, selectContextSources, stageContextFile, startContextJourney, waitContextJourney, adoptContextJourney, readContextJourney, removeIdleJourneyStaging, reopenContextJourney, updateContextDraft } from "../apps/local-host/dist/context-onboarding-service.js";
 import { codeRoot, contextSources, readContextSource, readOnboardingMail } from "../apps/local-host/dist/context-onboarding-sources.js";
@@ -1246,4 +1247,30 @@ test("P2-02: context-onboarding-staging invalid digest throws structured ActionE
   const serverFail = await fetch(`${origin}/api/onboarding/context`);
   assert.equal(serverFail.status, 500);
   assert.ok(unhandledError instanceof Error && unhandledError.message.includes("EIO"));
+});
+
+test("3C #46 gmail.mail.no-body reason passes through readOnboardingMail, prepareContextDocument and presentContextJourney", async t => {
+  const dir = await home(t);
+  await startService(dir, "gmail");
+  await runWithMolisWorkHome(dir, async () => {
+    const connection = withConnectorConnections(dir, s => s.createToken({ serviceId: "gmail", displayName: "Fixture account", token: "fixture-token", accountLabel: "fixture@example.com" }));
+    oauthNetwork(t, async input => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/messages")) return Response.json({ messages: [{ id: "empty123" }] });
+      return Response.json({ payload: { mimeType: "multipart/mixed", headers: [{ name: "Subject", value: "Attachment only" }], parts: [{ mimeType: "application/pdf", filename: "doc.pdf", body: { attachmentId: "att1" } }] } });
+    });
+    const read = await runWithLocale("en", () => readOnboardingMail(dir, { kind: "mail", service_id: "gmail", selected: true, connection_id: connection.connection_id, days: 7 }));
+    assert.equal(read.files.length, 1);
+    assert.match(read.files[0]!.reason ?? "", /No readable email body/u);
+    const prepared = await prepareContextDocument(dir, "journey-no-body", "mail", read.files[0]!);
+    assert.ok("issue" in prepared);
+    assert.match(prepared.issue.reason ?? "", /No readable email body/u);
+    const presented = presentContextJourney({
+      id: "journey-no-body",
+      status: "idle",
+      sources: [{ kind: "mail", selected: true, files: read.files, issues: [prepared.issue] }],
+    } as ContextJourney);
+    assert.match(presented.sources[0]!.files![0]!.reason ?? "", /No readable email body/u);
+    assert.match(presented.sources[0]!.issues![0]!.reason ?? "", /No readable email body/u);
+  });
 });

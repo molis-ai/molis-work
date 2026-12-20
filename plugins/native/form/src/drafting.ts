@@ -30,7 +30,7 @@ const askedQuestion = { type: "object", properties: { index, id: string, prompt:
 export const formDraftOutputSchema = (record: Record<string, unknown>) => ({ type: "object", properties: { status: { enum: ["done", "needs_input"] }, form: record, raw_reply: string, json_invalid: bool, truncated: bool,
   interaction: { type: "object", properties: { interaction_id: string, why: string, note: string, questions: { type: "array", items: askedQuestion } },
     required: ["interaction_id", "why", "questions"] } }, required: ["status"] });
-const LIFETIME_MS = 24 * 60 * 60 * 1000;
+const MAX_KEPT_DRAFTS = 200;
 const TYPES: readonly FormQuestionType[] = ["text", "singleChoice", "multiChoice", "dropdown", "rating", "date"];
 /** A question it drafted, in Form's terms. A missing title gets the form's own "question n"; options are for the choice types. */
 const replyDrafted = { type: "object", properties: { title: string, type: { enum: TYPES }, required: bool, options: { type: "array", items: string } }, required: ["type"] };
@@ -121,15 +121,20 @@ export function createFormDrafting(ports: FormDraftPorts) {
     kept.delete(id);
   };
   const expire = () => {
-    const cutoff = now() - LIFETIME_MS;
-    for (const [id, row] of kept) {
-      if (row.at >= cutoff) break;
-      forget(id);
+    while (kept.size > MAX_KEPT_DRAFTS) {
+      const oldest = kept.keys().next().value;
+      if (oldest === undefined) break;
+      forget(oldest);
     }
   };
   /** The questions asked before, answered: refused with each field's reason, or when they no longer fit the form. */
   const answered = (input: FormDraftRequest, form: FormRecord, actor: string) => {
-    const row = kept.get(input.interaction!.interaction_id);
+    const id = input.interaction!.interaction_id;
+    const row = kept.get(id);
+    if (row) {
+      kept.delete(id);
+      kept.set(id, row);
+    }
     if (!row || row.actor !== actor || row.form_id !== form.id || row.project_id !== form.project_id || row.prompt !== input.prompt.trim())
       throw formErrors.invalid("Follow-up questions expired or do not match the request", { key: "form.error.follow-up-expired" });
     if (row.refusal) throw new ActionError(row.refusal.code, "Model configuration changed while drafting questions",
@@ -204,6 +209,7 @@ export function createFormDrafting(ports: FormDraftPorts) {
           forget(id);
           kept.set(interaction_id, { form_id: form.id, project_id: form.project_id, actor: call.actor_id,
             prompt: request, questions, at: now(), earlier: answers });
+          expire();
           return { status: "needs_input", interaction: { interaction_id, why, questions, ...(note ? { note } : {}) },
             ...(answer.truncated ? { truncated: true as const } : {}) };
         } else result = { status: "drafted", questions: drafted(reply.questions, answer.truncated),

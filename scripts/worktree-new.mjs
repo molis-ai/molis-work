@@ -451,17 +451,17 @@ function main() {
   };
 
   if (plan.install) {
-    const offlineCode = runCommand("pnpm", ["install", "--offline", "--prefer-offline"], plan.worktreePath);
+    const offlineCode = runCommand("pnpm", ["install", "--frozen-lockfile", "--offline", "--prefer-offline"], plan.worktreePath);
     if (offlineCode === 0) {
-      status.install = "ok (pnpm install --offline --prefer-offline)";
+      status.install = "ok (pnpm install --frozen-lockfile --offline --prefer-offline)";
     } else {
-      console.error("worktree:new: offline store miss; falling back to `pnpm install`...");
-      const onlineCode = runCommand("pnpm", ["install"], plan.worktreePath);
+      console.error("worktree:new: offline store miss; falling back to `pnpm install --frozen-lockfile`...");
+      const onlineCode = runCommand("pnpm", ["install", "--frozen-lockfile"], plan.worktreePath);
       if (onlineCode !== 0) {
-        console.error(`worktree:new: pnpm install failed (exit ${onlineCode})`);
+        console.error(`worktree:new: pnpm install --frozen-lockfile failed (exit ${onlineCode})`);
         process.exit(onlineCode);
       }
-      status.install = "ok (online fallback `pnpm install`)";
+      status.install = "ok (online fallback `pnpm install --frozen-lockfile`)";
     }
   }
 

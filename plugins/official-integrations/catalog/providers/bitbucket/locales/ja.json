@@ -12,7 +12,6 @@
     "bitbucket.credential.api-token": "APIトークン",
     "bitbucket.guide.mcp-connected-note": "Bitbucket ワークスペースは Atlassian 組織に紐づいている必要があります。",
     "bitbucket.guide.mcp-link": "Atlassian Rovo MCP を見る",
-    "bitbucket.guide.mcp-note": "Bitbucket ワークスペースは Atlassian 組織に紐づいている必要があります。Molis Work ではまだ接続していません。",
     "bitbucket.guide.oauth-link": "Bitbucket OAuth 2.0 を見る",
     "bitbucket.guide.token-note": "Bitbucket App Password は廃止されました。API Token または OAuth ユーザーアクセストークンを使ってください。",
     "bitbucket.oauth.note": "Consumer で account、repository、pullrequest を設定してください。この接続でコメントを投稿するには pullrequest:write も選択します。",

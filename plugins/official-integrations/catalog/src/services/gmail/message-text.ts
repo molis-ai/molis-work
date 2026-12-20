@@ -9,5 +9,12 @@ export function messageText(part: GmailPart, depth = 0): string {
   }
   if (!part.body?.data || !["text/plain", "text/html"].includes(part.mimeType ?? "")) return "";
   const decoded = Buffer.from(part.body.data, "base64url").toString("utf8");
-  return part.mimeType === "text/html" ? decoded.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/giu, "").replace(/<[^>]+>/gu, " ").replace(/&nbsp;/gu, " ").replace(/&amp;/gu, "&").replace(/&lt;/gu, "<").replace(/&gt;/gu, ">") : decoded;
+  const HTML_ENTITIES: Readonly<Record<string, string>> = { "&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&apos;": "'" };
+  return part.mimeType === "text/html"
+    ? decoded
+      .replace(/<!--[\s\S]*?-->/gu, " ")
+      .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/giu, "")
+      .replace(/<[^>]+>/gu, " ")
+      .replace(/&(?:nbsp|amp|lt|gt|quot|apos|#39);/gu, entity => HTML_ENTITIES[entity] ?? entity)
+    : decoded;
 }

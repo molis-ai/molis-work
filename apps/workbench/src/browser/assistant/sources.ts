@@ -14,6 +14,15 @@ export function answerSources(thread: HTMLElement, session: Session, host: Host,
   let side: { controller: AbortController; available(): boolean } | undefined;
   function closeSide() { side?.controller.abort(); side = undefined; }
   const reset = () => { previews.dismiss(); closeSide(); };
+  // An object read from the full conversation uses the file panel's normal Back action, like an attachment.
+  function objectOrigin(): Preview["origin"] {
+    closeSide();
+    const controller = new AbortController(), id = session.curId, trigger = document.activeElement;
+    side = { controller, available: () => session.curId === id };
+    return { signal: controller.signal, back() {
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    } };
+  }
   function refresh() {
     previews.refresh();
     if (side && !side.available()) closeSide();
@@ -128,5 +137,5 @@ export function answerSources(thread: HTMLElement, session: Session, host: Host,
     { cited: t("workbench.assistant-source.cited"), attached: t("workbench.assistant-source.attached"), jump: (name, count) => t("workbench.assistant-source.jump", { name, count }) });
     return box;
   }
-  return { bind, readBack, markers, list, copy, reset, refresh, dispose() { reset(); previews.dispose(); } };
+  return { bind, readBack, objectOrigin, markers, list, copy, reset, refresh, dispose() { reset(); previews.dispose(); } };
 }

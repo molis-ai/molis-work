@@ -18,6 +18,7 @@ import type { createInfo } from "./info.js";
 import type { createLayout } from "./layout.js";
 import type { createMaterials } from "./materials.js";
 import type { createNotices } from "./notices.js";
+import type { createPermissions } from "./permissions.js";
 import type { createReceipts } from "./receipts.js";
 import type { createSend, Extra, ProjectOnce, SendError } from "./send.js";
 import { attr } from "./shared.js";
@@ -26,6 +27,7 @@ import type { ReadText, Host, Session, Selection, Display, Editor, Api } from ".
 
 interface Options {
   api: Api;
+  permissions: ReturnType<typeof createPermissions>;
   refreshDiscussion: () => void;
   switchTo: (id: string | null) => Promise<void>;
   scopeLabel: (scope: AssistantWork["scope"], title?: string) => string;
@@ -70,7 +72,7 @@ interface Options {
 }
 
 export function createComposer({
-  api, refreshDiscussion, switchTo, scopeLabel, info, targeting, choices, openSendTo, newDraftKey, heading,
+  api, permissions, refreshDiscussion, switchTo, scopeLabel, info, targeting, choices, openSendTo, newDraftKey, heading,
   paintAim, drafts, catalog, control, closeSendTo, isLive, paintItemPill, receipts, conversation, sender,
   starters, showError, host, readText, getWork, reload, poll, session, editorState, compose, workNav, setWorks,
   worksToggle, materials, notifications, layout, sideToggle, panel, display, island, setPanel, input,
@@ -88,6 +90,7 @@ export function createComposer({
   });
   // Each adapter owns its own attachment references. Dropping a conversation
   // releases the files even if it was not mounted when access ended.
+  const withFiles = new WeakSet<Draft>();
   const attachments = new WeakMap<Draft, ReturnType<typeof createAttachments>>();
 
   function enterDiscussion(threadId = "") {
@@ -271,7 +274,7 @@ export function createComposer({
       setTimeout(syncComposer, 0);
     }
   };
-  const shown = () => JSON.stringify([folders.current()?.workspace_id, display.discussionMode, display.discussionThreadId, receiverNow()?.label, Boolean(getWork()), deliveryNow(), controlsNow().map((one) => [one.id, one.label, "value" in one ? one.value : undefined, "options" in one ? one.options : undefined])]);
+  const shown = () => JSON.stringify([folders.current()?.workspace_id, permissions.needsPermission(), display.discussionMode, display.discussionThreadId, receiverNow()?.label, Boolean(getWork()), deliveryNow(), controlsNow().map((one) => [one.id, one.label, "value" in one ? one.value : undefined, "options" in one ? one.options : undefined])]);
   const assistantInputName = () => attr(input, "aria-label", words.input);
   let refreshComposerWords = assistantInputName;
   // A framed composer can remount in the same object tab. Keep the tab identity only for restoring its editor.
@@ -335,8 +338,14 @@ export function createComposer({
       receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return display.discussionMode ? [] : catalog.commands(); },
       attachments: upload, onMaterials: () => materials.paintMats(),
       near: () => { const page = materials.pageObject(); return page ? { kind: page.object.kind, id: page.object.id, plugin_id: page.context.plugin_id } : null; },
-      required: () => !display.discussionMode && receipts.expired() ? readText("workbench.assistant-send.review-target")
-        : !display.discussionMode && getWork()?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : !String(input.value || "").trim() ? readText("workbench.assistant-composer.write-something-first") : null,
+      required: () => {
+        if (!display.discussionMode) {
+          if (receipts.expired()) return readText("workbench.assistant-send.review-target");
+          if (getWork()?.reply_target) return readText("workbench.assistant-island.return-original-comment-continue");
+          if (permissions.needsPermission()) return permissions.requirement();
+        }
+        return !String(input.value || "").trim() ? readText("workbench.assistant-composer.write-something-first") : null;
+      },
       stop: () => control("stop"),
       submit: sendNow });
     const work = getWork(); composer!.setRunning(!display.discussionMode && Boolean(work && isLive(work.state)));
@@ -360,6 +369,10 @@ export function createComposer({
     // thread's). A new work's first Send moving it to that work waits until the composer has settled the Send.
     if ((page ? editorState.boundPage !== page : mountedFor !== desiredMount) && !(editorState.sending && editorState.handedOver && !page)) {
       // Destroy flushes captured edits, including typing before the shared script arrived.
+      if (composer && draftHere) {
+        if (composer.files().length || composer.materials().length) withFiles.add(draftHere);
+        else withFiles.delete(draftHere);
+      }
       folders.clear(); composer?.destroy(); editorState.boundPage?.bind(null); editorState.boundPage = null;
       editorState.handedOver = false; closeSendTo(false);
       return page ? mountPage(page) : mountComposer();
@@ -461,12 +474,15 @@ export function createComposer({
     const stop = () => { event.preventDefault(); event.stopPropagation(); }, put = ([pop, close, btnEl]: Popover) => pop && !pop.hidden && (stop(), close(false), (materials.visible(btnEl) ? btnEl : input)?.focus(), true);
     const [worksOpen, notices] = popovers();
     if (put(worksOpen)) return;
-    if (island.contains(event.target as Node) && panel && !panel.hidden && !layout.spacious() && display.drawerOpen) { stop(); display.drawerOpen = false; layout.paintLayout(); sideToggle?.focus(); return; }
+    if (display.presentation?.on && island.closest("[data-assistant-directory=over]")) {
+      stop(); display.presentation.closeDrawer(); document.querySelector<HTMLElement>("[data-directory-toggle], .arrival-titlebar [data-assistant-chrome]")?.focus(); return;
+    }
+    if (island.contains(event.target as Node) && panel && !panel.hidden && !layout.spacious() && display.drawerOpen) { stop(); layout.setSide(false); (island.closest("[data-workspace]")?.querySelector<HTMLElement>("[data-assistant-info-toggle]") ?? sideToggle)?.focus(); return; }
     if (put(notices)) return;
     // Then the conversation itself (innermost first: a menu, a list, the float — each takes its own Esc before this — maximise, the conversation).
     if (!panel || panel.hidden || !island.contains(event.target as Node)) return;
     stop();
-    if (display.presentation?.on) { display.presentation.set(false); island.querySelector<HTMLElement>("[data-assistant-expand]")?.focus(); }
+    if (display.presentation?.on) display.presentation.restore();
     else { setPanel(false); input.focus(); }
   }, { signal: session.signal });
   const rememberChoice = (event: Event) => {
@@ -477,5 +493,10 @@ export function createComposer({
   const destroyComposer = () => composer?.destroy();
   const getDraft = () => draftHere;
 
-  return { syncComposer, askAssistant, stripPending, hasMaterials, leaveDiscussion, externalMentions, addFiles, pickFile, getDraft, enterDiscussion, openConversation, say, checkingReceipt: sender.checkingReceipt, destroyComposer };
+  const hasPending = (id: string) => {
+    const draft = drafts.draftAdapters.get(id);
+    return !!draft && (materials.hasPicks(draft) || (draft === draftHere
+      ? Boolean(composer?.files().length || composer?.materials().length) : withFiles.has(draft)));
+  };
+  return { syncComposer, askAssistant, stripPending, hasPending, hasMaterials, leaveDiscussion, externalMentions, addFiles, pickFile, getDraft, enterDiscussion, openConversation, say, checkingReceipt: sender.checkingReceipt, destroyComposer };
 }

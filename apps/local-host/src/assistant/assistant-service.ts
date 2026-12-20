@@ -213,7 +213,7 @@ export class AssistantService {
 
   list(): Promise<AssistantWork[]> { return listWorkViews(this.store.list(this.actorId), this.ports, this.reads, this.notices); }
 
-  async workPage(request: PageRequest, readable: (works: readonly StoredWork[]) => ReadonlySet<string>): Promise<Page<AssistantWork>> {
+  async workPage(request: PageRequest & { archived?: boolean }, readable: (works: readonly StoredWork[]) => ReadonlySet<string>): Promise<Page<AssistantWork>> {
     const page = this.store.workPage(this.actorId, request);
     const visible = readable(page.items);
     const rows = page.items.filter(work => visible.has(work.scope.project_id));

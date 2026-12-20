@@ -8,7 +8,7 @@ import type { createConversation } from "./conversation.js";
 import { beforeSendFailure, type createDrafts, type Draft } from "./drafts.js";
 import type { createHead } from "./head.js";
 import type { createMaterials } from "./materials.js";
-import { inputRound, needsReceiptCheck, requireSendReceipt, type createReceipts } from "./receipts.js";
+import { inputRound, needsReceiptCheck, requireSendReceipt } from "./receipts.js";
 import { linkedRecovery, problemOf, type createRender } from "./render.js";
 import type {
   ReadText, Host, Session, Selection, Editor, Tray, Api, Store, WorkItem, SelectedText, Problem, Round, Question,
@@ -39,7 +39,6 @@ interface Options {
   showError: (error: unknown) => void;
   readText: ReadText;
   getWork: () => AssistantWork | null;
-  receipts: ReturnType<typeof createReceipts>;
   choices: ReturnType<typeof createChoosers>;
   materials: ReturnType<typeof createMaterials>;
   targeting: Selection;
@@ -61,7 +60,7 @@ interface Options {
 }
 
 export function createSend({
-  inPartition, drafts, paintList, showError, readText, getWork, receipts, choices, materials, targeting, heading, scoped, tray,
+  inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray,
   host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming, renderer, poll,
 }: Options) {
 
@@ -91,10 +90,8 @@ export function createSend({
   // the full selected passage and unsaved edits, never just a chip's caption.
   const sendContext = () => {
     const { captured_at, ...context } = materials.pageContext();
-    const target = receipts.target();
     return JSON.stringify([sendTarget(), targeting.pendingChar, editorState.itemScopeDismissed,
-      target, target === "answer" || receipts.into() ? receipts.answerTo() : session.view && inputRound(session.view)?.run_id,
-      context,
+      session.view && inputRound(session.view)?.run_id, context,
       materials.sendMaterials().map(item => item.draft ? item : [item.material_id, item.object])]);
   };
   const retainSent = (work: AssistantWork) => {
@@ -140,8 +137,6 @@ export function createSend({
       if (!visible && !intent.work && !intent.projectOnce && intent.current) store.set(intent.current, res.work.work_id);
       const carrier = res.work.executor?.kind === "plugin" ? choices.executorOffer(res.work.executor.plugin_id) : null;
       if (carrier) window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: res.work.work_id, capability_id: carrier.capability_ids["run.start"], session_id: res.work.executor.kind === "plugin" ? res.work.executor.session_id : undefined } }));
-      // A supplement's fate is its receipt line in the thread, and words kept for the next turn the composer's status line.
-      if (visible && res.outcome === "answered") host.showToast?.(readText("workbench.assistant-send.sent-answer"));
       // A lost Send that went again from another receiver went where it was first sent: the words in the box now are not its.
       return visible ? res : { ...res, elsewhere: true };
   }
@@ -250,14 +245,10 @@ export function createSend({
     } else if (session.curId) {
       body.work_id = session.curId;
       if (!pageSend) body.draft_revision = getWork()?.draft_revision;
-      // Answering the round's question is its own target; the Host takes a way of delivering only with a supplement (K0b).
-      const target = pageSend ? undefined : receipts.target();
-      if (target) body.target = target;
-      if (target === "answer") body.answer_to = receipts.answerTo();
-      if (target !== "answer" && (target === "steer" || extra.delivery)) {
+      if (extra.delivery) {
         const run = session.view?.work.work_id === body.work_id && inputRound(session.view)?.run_id;
         if (run) body.steer_run_id = run;
-        if (extra.delivery && extra.delivery !== "next-boundary") body.delivery = extra.delivery;
+        if (extra.delivery !== "next-boundary") body.delivery = extra.delivery;
       }
     } else {
       body.scope = choices.selectedPartition();

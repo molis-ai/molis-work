@@ -14,17 +14,14 @@ export class AssistantQuestionDrafts {
     return (this.ports.store.get(this.ports.actorId, workId).question_drafts ?? {}) as Record<string, InteractionValues>;
   }
 
-  save(workId: string, pendingId: string, values: unknown, draftRevision?: unknown): { draft: string; draft_revision: number } {
+  save(workId: string, pendingId: string, values: unknown): void {
     if (!/^[\w:.-]{1,200}$/.test(pendingId) || !values || typeof values !== "object" || Array.isArray(values)) {
       throw assistantErrors.invalid("Invalid question draft.", { key: "workbench.subtask-conversation.draft-unsaved" });
     }
-    if (draftRevision !== undefined && (!Number.isSafeInteger(draftRevision) || Number(draftRevision) < 1)) {
-      throw assistantErrors.invalid("Invalid composer draft revision.", { key: "workbench.subtask-conversation.draft-unsaved" });
-    }
     const work = this.ports.store.get(this.ports.actorId, workId);
     const kept = Object.entries(work.question_drafts ?? {}).filter(([id]) => id !== pendingId);
-    const saved = this.ports.store.update(this.ports.actorId, workId, work.revision, { ...(draftRevision === work.draft_revision ? { draft: "" } : {}), question_drafts: Object.fromEntries([...kept, [pendingId, values as InteractionValues]]) }, false);
-    return { draft: saved.draft, draft_revision: saved.draft_revision };
+    this.ports.store.update(this.ports.actorId, workId, work.revision,
+      { question_drafts: Object.fromEntries([...kept, [pendingId, values as InteractionValues]]) }, false);
   }
 
   drop(workId: string, pendingId: string, expected?: InteractionValues): void {

@@ -96,7 +96,7 @@ const CRAFT_BAR_STYLES = `
 
   /* ─── The foot: the resident input's own menus and the conversation over it (where the foot stands: the workbench's and the way in's own sheets) ─── */
   /* A page in front takes the input (one input, O2): the Assistant's own parts around the box are not about it. */
-  ${SHELL} [data-assistant-island][data-receiver="page"] :is(.assistant-context-strip, .assistant-next-row, .assistant-answer) { display: none !important; }
+  ${SHELL} [data-assistant-island][data-receiver="page"] :is(.assistant-context-strip, .assistant-next-row) { display: none !important; }
   /* Its menus (＋, @, the delivery ▾) rise over the open Assistant panel above the bar (z 50), as the island's menus did (z 60). */
   ${SHELL} .assistant-composer :is(.mw-compose__menu, .mw-composer__controls) { z-index: 60; }
   /* 「发给」 (one input, O4): the platform's menu in the top layer, risen from the tag (the island places it), the receiver now on the nav's active wash. */

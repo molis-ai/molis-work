@@ -277,7 +277,7 @@ test("F-host-subsystems-03 a save the queue refuses writes no row, and forwards 
   const db = new DatabaseSync(":memory:");
   const now = new Date("2026-11-20T08:00:00.000Z");
   new AssistantStore(db, () => now);
-  const work = { work_id: "w1", title: "跟进", session_id: "s1", archived: false };
+  const work: Work = { work_id: "w1", title: "跟进", session_id: "s1", archived: false, scope: { kind: "project", project_id: PERSONAL_SPACE_PROJECT_ID } };
   let beforeCommitSeen = false;
   let failQueue = false;
   const schedule: AgentScheduleCapability = {

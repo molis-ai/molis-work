@@ -28,8 +28,8 @@ async function failedCall(failure: unknown, locale: "zh" | "en" | "ja"): Promise
 test("the Host's MCP door answers an uncoded failure, a keyless refusal and an unknown key in the Home's words, never the message", async () => {
   const cases: Array<{ failure: unknown; code: string; key: string; secret: string }> = [
     { failure: new Error("ENOENT /Users/someone/private/path"), code: "actions.execution_failed", key: "common.error.internal", secret: "ENOENT" },
-    { failure: new ActionError("fixture.broken", "Fixture developer message"), code: "fixture.broken", key: "common.error.invalid", secret: "Fixture developer message" },
-    { failure: new ActionError("fixture.denied", "Denied by the owner's check", { kind: "forbidden" }), code: "fixture.denied", key: "common.error.forbidden", secret: "Denied by the owner" },
+    { failure: new ActionError("fixture.broken", "Fixture developer message", { text_key: "" }), code: "fixture.broken", key: "common.error.invalid", secret: "Fixture developer message" },
+    { failure: new ActionError("fixture.denied", "Denied by the owner's check", { kind: "forbidden", text_key: "" }), code: "fixture.denied", key: "common.error.forbidden", secret: "Denied by the owner" },
     { failure: new ActionError("fixture.broken", "Unknown key developer message", { text_key: "workbench.no-such-key-anywhere" }), code: "fixture.broken", key: "common.error.invalid", secret: "Unknown key developer message" },
   ];
   for (const { failure, code, key, secret } of cases) {
@@ -59,7 +59,7 @@ test("an embedded action MCP with no language says no key and no message for a k
       permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } };
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: "refuser", title: "Refuser", kind: "system" }, definitions: [definition],
-    handlers: [{ ...definition, handle: () => { throw new ActionError("fixture.denied", "Denied by the owner's check", { kind: "forbidden" }); } }] });
+    handlers: [{ ...definition, handle: () => { throw new ActionError("fixture.denied", "Denied by the owner's check", { kind: "forbidden", text_key: "" }); } }] });
   const caller: ActionCallContext = { actor_id: "client", project_id: "p", audience: "mcp", principal: { kind: "mcp_client", client_id: "client" }, permissions: [] };
   const ports = createActionMcpPorts({ service, context: () => caller, serverInfo: { name: "refuser", version: "1" } });
   const name = (await ports.tools)[0]!.name;
@@ -72,7 +72,7 @@ test("an embedded action MCP with no language says no key and no message for a k
 
 test("optional context a client cannot read says why in the words the Host supplies, and never a bare key without them", async () => {
   const host = { homeDirectory: "/test-home", runtimeContext: { runtime_id: "fixture", stable_work_context_id: "session", host_declares_stable: true } };
-  const refusal = () => { throw new ActionError("actions.forbidden", "Private guidance diagnostic", { kind: "forbidden" }); };
+  const refusal = () => { throw new ActionError("actions.forbidden", "Private guidance diagnostic", { kind: "forbidden", text_key: "" }); };
   const present = (words?: (error: unknown) => string) => createMcpContextPresenter({ homeHostUrl, connection: new RuntimeProjectConnection(),
     createError: (code, message) => new ActionError(code, message, { text_key: "common.error.invalid" }),
     readGuidance: async () => refusal(), readResumeSections: async () => refusal(), ...(words ? { words } : {}) });

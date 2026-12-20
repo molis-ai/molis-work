@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { AgentActionDelegationScope, AgentDelegationScope, AgentDelegationState, AgentDelegationSubject } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -36,7 +36,7 @@ async function fixture(t: TestContext) {
       const scope = next.subject.project_id === null ? { kind: "home" as const } : { kind: "partition" as const, partitionId: next.subject.project_id };
       const subjectKey = subjectKeyOf({ kind: "plugin", pluginUuid: next.subject.executor.plugin_id as PluginUuid });
       await permissions.recordGrant(
-        { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: next.subject.project_id, permissions: [] },
+        { principal: { kind: "human", entry: "workbench" }, project_id: next.subject.project_id },
         { scope, subjectKey, capability: `delegation:${id}`, effect: automatic ? "allow" : "deny", origin: automatic ? "action_as_grant" : "explicit_grant", source: "approval_card", coverage: { state: value } },
       );
       records.set(id, { version: expected + 1, value: structuredClone(value) });

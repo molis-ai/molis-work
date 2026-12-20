@@ -49,7 +49,7 @@ function fixture(now: () => number = () => Date.parse("2026-11-13T12:00:00.000Z"
       const scope = next.subject.project_id === null ? { kind: "home" as const } : { kind: "partition" as const, partitionId: next.subject.project_id };
       const subjectKey = subjectKeyOf({ kind: "plugin", pluginUuid: next.subject.executor.plugin_id as PluginUuid });
       await permissions.recordGrant(
-        { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: next.subject.project_id, permissions: [] },
+        { principal: { kind: "human", entry: "workbench" }, project_id: next.subject.project_id },
         { scope, subjectKey, capability: `delegation:${id}`, effect: automatic ? "allow" : "deny", origin: automatic ? "action_as_grant" : "explicit_grant", source: "approval_card", coverage: { state: value } },
       );
       calls.write++; records.set(id, { version: expected + 1, value: structuredClone(value) }); await faults.afterCommit?.();

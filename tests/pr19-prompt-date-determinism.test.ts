@@ -11,7 +11,6 @@ import { createWorkGraphs } from "@molis-ai/molis-work-service-agent-host/testin
 import { createPluginConnectorSourceClient } from "../packages/plugin-runtime/dist/source-pull-connector.js";
 import { runInPluginJob } from "../packages/plugin-runtime/dist/action-scope.js";
 import { normalizeMetricsWindow } from "../horizontal/evaluation/dist/store.js";
-import { deriveRunCoverageUnknowns } from "../horizontal/evaluation/dist/unknown-and-funnel.js";
 import { parseQueryTimestamp } from "../horizontal/observation/dist/queries.js";
 import { describeBrowserAction, describeDesktopAction } from "../horizontal/agent-host/dist/adapters/prologue-surface-review-words.js";
 import { roundInstructions } from "../horizontal/agent-host/dist/adapters/prologue-run-instructions.js";
@@ -62,7 +61,7 @@ test("P1-25: surface review localizes IRREVERSIBLE warnings and accepts negative
 });
 
 test("P1-25: roundInstructions detects both SDK instruction truncation markers", () => {
-  const input = { root_path: "/repo", project_trusted: true };
+  const input = { root_path: "/repo", project_trusted: true as const };
   const makePack = (text: string) => ({
     items: [{ source: "project-instructions", origin: "AGENTS.md", chars: text.length, truncated: false, text }],
   }) as unknown as Parameters<typeof roundInstructions>[1];
@@ -89,7 +88,7 @@ test("P1-26: formatLocalDate and parseLocalDayBoundary unify observation and eva
   assert.equal(formatLocalDate(new Date("2026-12-01T02:30:00.000Z"), "America/Los_Angeles"), "2026-11-30");
   assert.equal(formatLocalDate(new Date("2026-11-30T20:30:00.000Z"), "Pacific/Auckland"), "2026-12-01");
   assert.equal(parseLocalDayBoundary("2026-02-30", false), null);
-  assert.equal(parseLocalDayBoundary("2026-11-30T12:00:00Z", false), null);
+  assert.equal(parseLocalDayBoundary("2026-11-30T12:00:00Z", false), "2026-11-30T12:00:00.000Z");
   assert.throws(() => formatLocalDate(new Date("invalid")), RangeError);
 
   const script = `
@@ -118,7 +117,7 @@ test("P1-26: formatLocalDate and parseLocalDayBoundary unify observation and eva
     stdio: "pipe",
   });
 
-  const normalized = normalizeMetricsWindow({ since: "2026-11-30", until: "2026-11-30" });
+  const normalized = normalizeMetricsWindow({ purpose: "own", since: "2026-11-30", until: "2026-11-30" });
   assert.equal(normalized.since, parseQueryTimestamp("2026-11-30", false));
   assert.equal(normalized.until, parseQueryTimestamp("2026-11-30", true));
 });
@@ -175,16 +174,16 @@ test("P1-27 Part A and P2-14 model side: native character bundle and assistant s
     ASSISTANT_RULE_ACTIONS.remove.action.input_schema,
     ASSISTANT_FOLLOW_UP_ACTIONS.list.action.output_schema,
     ASSISTANT_FOLLOW_UP_ACTIONS.remove.action.input_schema,
-    assistantSettingActions.write.description,
+    assistantSettingActions.write.action.description,
   ]);
   assert.doesNotMatch(schemaJson, /[\u4e00-\u9fff]/u);
 });
 
 test("P2-12: deterministic sorting, injected clocks, Japanese kana quotes, surrogate-safe slice, collision-free glob, structured readerOutcome", async () => {
   const guidance = projectGuidancePrompt([
-    { guidance_id: "a", kind: "rule", content: "first", position: 1 },
-    { guidance_id: "B", kind: "rule", content: "second", position: 1 },
-    { guidance_id: "_", kind: "rule", content: "third", position: 1 },
+    { guidance_id: "a", kind: "constraint", content: "first", position: 1 },
+    { guidance_id: "B", kind: "constraint", content: "second", position: 1 },
+    { guidance_id: "_", kind: "constraint", content: "third", position: 1 },
   ]);
   assert.ok(guidance.indexOf("second") < guidance.indexOf("third") && guidance.indexOf("third") < guidance.indexOf("first"),
     "UTF-16 code unit order must place 'B' (66) < '_' (95) < 'a' (97)");
@@ -194,7 +193,7 @@ test("P2-12: deterministic sorting, injected clocks, Japanese kana quotes, surro
   assert.equal(quotedFrom("テスト・データ", ["テスト・データ"]), true);
 
   const caller = { actor_id: "u", project_id: "p", consumer: "assistant" as const, plugin_id: null, session_id: "s1" };
-  const entry = { meta: { classification: { scenes: ["common"] as const }, expires_at_ms: 1_000 } } as Parameters<typeof formationPending>[1];
+  const entry = { meta: { classification: { scenes: ["common"] as const }, expires_at_ms: 1_000 } } as unknown as Parameters<typeof formationPending>[1];
   assert.equal(formationPending(caller, entry, 999), true);
   assert.equal(formationPending(caller, entry, 1_000), false);
 

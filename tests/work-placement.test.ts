@@ -383,7 +383,7 @@ test("S-placement-conversion-source: caller URLs cannot bind a conversion to ano
     provider: { provider_id: "third-party-survey", plugin_id: "third-party-survey", title: "第三方调研", kind: "plugin", project_id: "q4" },
     definitions: [surveyRead],
     handlers: [bindActionHandler(surveyRead, ({ subject_id: id }) => {
-      if (id !== "survey-1") throw new ActionError("survey.not_found", "调研不存在");
+      if (id !== "survey-1") throw new ActionError("survey.not_found", "调研不存在", { text_key: "" });
       return subjectContext({ subject: { kind: "survey", id }, revision: "1", title: "调研 1", content: "" });
     })],
   });

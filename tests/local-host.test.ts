@@ -76,7 +76,7 @@ test("Local Host discovers one runtime and serializes the actions called through
 const refusesWait = (capability: string) => (error: unknown) => {
   const { code, cause } = error as { code?: string; cause?: unknown };
   assert.equal(code, "actions.definition_invalid");
-  assert.ok(Array.isArray(cause) && cause.some(problem => typeof problem === "string" && problem.includes(capability) && /operation 与 kind 不一致|operation 必须是 query 或 command/.test(problem)), String(cause));
+  assert.ok(Array.isArray(cause) && cause.some(problem => typeof problem === "string" && problem.includes(capability) && /operation does not match kind|operation must be query or command/.test(problem)), String(cause));
   return true;
 };
 

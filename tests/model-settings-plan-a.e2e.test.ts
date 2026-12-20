@@ -125,7 +125,7 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
       cut: [...document.querySelectorAll('.model-facts .mw-setting-row__control > *')].filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.textContent),
       leaked: document.documentElement.outerHTML.includes(${JSON.stringify(good)}) })`);
     assert.equal(page.rows, 4);
-    assert.match(page.reach, lang === "zh" ? /连得上 · \d\d-\d\d \d\d:\d\d 检查/ : /Reachable · checked \d\d-\d\d \d\d:\d\d/);
+    assert.match(page.reach, lang === "zh" ? /连得上 · \d{1,2}月\d{1,2}日 \d\d:\d\d 检查/ : /Reachable · checked [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d\d(?: [AP]M)?/);
     assert.equal(page.overflow, false, `no horizontal scrolling at ${width}`);
     assert.deepEqual(page.cut, [], `every fact is read whole at ${width} (${lang}): a narrow card stacks its rows instead of cutting the value`);
     assert.equal(page.leaked, false, "the key is nowhere in the page");

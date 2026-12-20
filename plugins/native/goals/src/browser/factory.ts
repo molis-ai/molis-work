@@ -402,7 +402,7 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
     updateRelationPreviews: relation.updateRelationPreviews,
     clearCollectionUiState: () => { try { sessionStorage.removeItem(storageKey()); } catch { /* ignore storage failure */ } },
     clearCurrentGoalUiState: () => { try { sessionStorage.removeItem(storageKey("current")); } catch { /* ignore storage failure */ } },
-    navigate, showToast, showError,
+    navigate, selectGoal: (goalId) => navigation.selectGoal(goalId), showToast, showError,
     restored: onGoalLeftView,
   });
   const lifecycle = lifecycleClient({ route, showError, navigate, refreshBoard: refreshBoardSafely, restored: onGoalLeftView });

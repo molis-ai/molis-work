@@ -1,4 +1,3 @@
-import { installAnchoredMenu } from "@molis-ai/molis-work-design-system/browser";
 import { questionEditors } from "./question-editors.js";
 import { pendingMessages } from "./pending.js";
 import { folderQuestion } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -366,7 +365,7 @@ export function createConversation({
         }
         receipts.line(thread, node, put, turn, round, work.executor.kind);
         if (kind === "assistant") {
-          // Keep this pair next to its reply even when a skill or a source list follows it.
+          // Keep the copy action next to its reply even when a skill or a source list follows it.
           const keys = keyed(node, "data-entry", "copy:" + turn.turn_id, () => {
             const row = el("span", "assistant-reply-keys");
             const btnEl = el("button", "assistant-copy mw-btn mw-btn--ghost mw-btn--sm mw-btn--icon-only");
@@ -376,7 +375,6 @@ export function createConversation({
             btnEl.append(kit.glyph("copy"));
             btnEl.addEventListener("click", () => copyFrom(btnEl, () => sources.copy(bubble)));
             row.append(btnEl);
-            addReplyMenu(row, work.scope.project_id, work.work_id, round.run_id, kit.glyph("more"));
             return row;
           });
           put(keys);
@@ -448,33 +446,4 @@ export function createConversation({
   };
   const dispose = () => { reset(); pending.clear(); sources.dispose(); scrollOwner()?.dispose(); };
   return { reset, dispose, refreshSources: sources.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack, EXPIRED_IMAGE, releaseQuestions, drawn, bindText };
-}
-
-/** Save this reply as an evaluation question. The anchored menu owns placement, focus and dismissal. */
-function addReplyMenu(row: HTMLElement, projectId: string, workId: string, runId: string, glyph: Element) {
-  const key = el("button", "assistant-reply-more mw-btn mw-btn--ghost mw-btn--sm mw-btn--icon-only");
-  const menu = el("div", "mw-menu mw-anchored-menu assistant-reply-menu");
-  menu.id = crypto.randomUUID();
-  menu.popover = "auto";
-  menu.setAttribute("role", "menu");
-  key.type = "button";
-  key.title = globalThis.t.text("workbench.assistant-dock.more");
-  key.setAttribute("aria-label", key.title);
-  key.setAttribute("aria-haspopup", "menu");
-  key.setAttribute("aria-expanded", "false");
-  key.dataset.anchoredMenu = "";
-  key.setAttribute("popovertarget", menu.id);
-  key.append(glyph);
-  key.addEventListener("click", installAnchoredMenu, { once: true });
-  // Let the browser dismiss the menu without also dismissing the conversation.
-  menu.addEventListener("keydown", event => { if (event.key === "Escape") event.stopPropagation(); });
-  const item = el("button", "mw-menu__item", globalThis.t.text("workbench.settings-evaluation.save-as-question"));
-  item.type = "button";
-  item.setAttribute("role", "menuitem");
-  item.addEventListener("click", () => {
-    const href = new URL("/settings/evaluation?draft=" + encodeURIComponent([projectId, workId, runId].join(":")), location.origin).href;
-    if (document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: { href }, cancelable: true }))) location.assign(href);
-  });
-  menu.append(item);
-  row.append(key, menu);
 }

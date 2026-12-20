@@ -28,12 +28,16 @@ export function installCommands(page: LingguangPage): void {
     el.titleInput.select();
     page.placed({ verb: "created", title: payload.spark.title, object: { kind: "lingguang_spark", id: payload.spark.id } });
   };
-  const convert = async () => {
+  const convert = async (target: Element) => {
     const open = s.selected;
     if (!open) return;
     await page.save();
+    const goal = Boolean(target.closest("[data-lingguang-to-goal]")), jelly = Boolean(target.closest("[data-lingguang-to-jelly]"));
+    if (goal && typeof page.host.surfaceFor === "function" && !page.host.surfaceFor("goal")) return;
     s.fates.delete(open.id);
-    window.dispatchEvent(new CustomEvent("molis:placement-request", { detail: { action: "convert", object: { kind: "lingguang_spark", id: open.id } } }));
+    window.dispatchEvent(new CustomEvent("molis:placement-convert", { detail: { source: { kind: "lingguang_spark", id: open.id },
+      ...(goal ? { attach_kind: "goal" } : { station: jelly ? "jelly" : "pages" }),
+      note: goal ? uiText.text("lingguang.convert.goal-note") : jelly ? uiText.text("lingguang.convert.jelly-note") : uiText.text("lingguang.convert.doc-note") } }));
   };
   const readLink = async () => {
     await page.save();
@@ -72,7 +76,7 @@ export function installCommands(page: LingguangPage): void {
   // What each button does. The first one the click is inside answers; a row opens through the list's own selection (list.ts).
   const commands: readonly (readonly [selector: string, run: (found: Element) => unknown])[] = [
     ["[data-lingguang-capture]", capture],
-    ["[data-lingguang-convert]", convert],
+    ["[data-lingguang-to-doc], [data-lingguang-to-goal], [data-lingguang-to-jelly]", convert],
     ["[data-lingguang-import-file]", async () => { await page.save(); el.fileInput.click(); }],
     ["[data-lingguang-read-link]", readLink],
     ["[data-lingguang-discard-current]", () => s.selected && discardIds([s.selected.id])],

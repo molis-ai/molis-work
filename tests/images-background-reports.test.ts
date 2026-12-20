@@ -187,10 +187,10 @@ test("Saved images and prompts never schedule a generation, and only a committed
     principal: { kind: "human", entry: "workbench" }, permissions: ["images:read", "images:write", "images:files:write", "artifact:write"] };
   const harness = createIsolatedPluginHarness({ defaultCaller: caller, plugins: [{ id, actions: service.discover(caller),
     invoke: (ref, input, who) => service.invoke(who, ref, input) }] });
-  const copy = (version_uuid: string, who = caller, inline = false) => {
+  const copy = (version_uuid: string, who = caller, inline = false, request_id = version_uuid === uuid ? "copy-picture" : "copy-recipe") => {
     const kind = imagesManifest.push!.kinds.find(k => k.kind === (version_uuid === uuid ? "generated_image" : "image_job"))!;
     return harness.actions.invoke(who, { capability_id: kind.continue_action }, {
-      request_id: "copy", artifact: { version_uuid, artifact_type_id: version_uuid === uuid ? "images.picture" : "images.recipe", availability: "available",
+      request_id, artifact: { version_uuid, artifact_type_id: version_uuid === uuid ? "images.picture" : "images.recipe", availability: "available",
         ...(inline ? { content_kind: "inline", payload: { prompt: "forged", size: "", aspect_ratio: "" } } : { content_kind: "reference", content_ref: version_uuid }) },
     }) as Promise<ArtifactContinueResult>;
   };
@@ -223,6 +223,11 @@ test("Saved images and prompts never schedule a generation, and only a committed
   await call.invoke(imagesActions.editCopy, { id: draft.id, prompt: "雪山日出" });
   assert.equal((await copy(recipe)).open.id, draft.id);
   assert.equal((await call.invoke(imagesActions.get, { id: draft.id })).job.prompt, "雪山日出");
+  // Reusing a settled request_id for a different version (across picture/recipe kinds) must reject with 409 conflict.
+  await assert.rejects(copy(recipe, caller, false, "copy-picture"), { code: "actions.conflict" });
+  await assert.rejects(copy(uuid, caller, false, "copy-recipe"), { code: "actions.conflict" });
+  assert.equal((await call.invoke(imagesActions.get, { id: draft.id })).job.prompt, "雪山日出");
+  assert.deepEqual(Buffer.from((await call.invoke(imagesActions.image, { id: picture.id, image_id: picture.images[0]!.id })).base64, "base64"), bytes);
   const pin = async (kind: string, subject_id: string) => {
     const declaration = imagesManifest.push!.kinds.find(item => item.kind === kind)!;
     await harness.actions.invoke(caller, { capability_id: declaration.pin_action }, { subject_id });

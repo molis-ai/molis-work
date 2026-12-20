@@ -10,7 +10,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ShelfItemRecord, ShelfSnapshot } from "../contract.js";
 import { clipLabel } from "../clip-label.js";
 import { isShelfFailure, shelfErrors } from "../index.js";
-import { isDirectShelfHuman } from "./direct-human.js";
+import { isDirectShelfHuman, isShelfClipboardSearchCaller } from "./direct-human.js";
 
 const ACTION_TEXT = {
   "search-entries": ["shelf.action.search-entries.title", "shelf.action.search-entries.description"],
@@ -139,7 +139,7 @@ function shelfSearchEntries(snapshot: ShelfSnapshot, caller: ActionCallContext):
 }
 
 function shelfClipboardSearchEntries(snapshot: ShelfSnapshot, caller: ActionCallContext): SearchEntry[] {
-  if (!isDirectShelfHuman(caller)) {
+  if (!isShelfClipboardSearchCaller(caller)) {
     throw shelfErrors.forbidden("Only the owner can search clipboard history", { key: "workbench.shelf.error.sensitive-read" }, { floor: "C-03" });
   }
   const untitled = tryUiText("shelf.search.clipboard") ?? "Clipboard";

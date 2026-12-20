@@ -121,7 +121,7 @@ test("RAC-115: a real input protocol refusal reaches the existing socket, stays 
     assert.ok(refusal.message.includes(privateMethod), "Chrome's original error contains private protocol details");
     const errors = () => messages.filter(message => message.type === "error");
     await until(errors, value => value.length === 1, "input failure on the existing browser socket", 5_000);
-    assert.deepEqual(errors(), [{ type: "error", message: readWorkbenchText("workbench.browser.error.check-result", "zh") }]);
+    assert.deepEqual(errors(), [{ type: "error", code: "browser.load_failed", text_key: "workbench.browser.error.check-result", message: readWorkbenchText("workbench.browser.error.check-result", "zh") }]);
     assert.equal(inputAttempts, 1, "no automatic retry after an uncertain input result");
     assert.equal(await evaluate("document.getElementById('probe').value"), "");
     const diagnostics = entries.filter(entry => entry.event === "input_dispatch_failed");

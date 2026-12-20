@@ -129,6 +129,8 @@ test("Pages touch targets include version actions, save retry and list controls 
   await browser.navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=ja&next=${encodeURIComponent(next)}` }, sessionId));
   await page.waitFor(located);
   await command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, sessionId);
+  // Apply touch emulation to the isolated plugin frame target too so OOPIF Linux Chromium reports `(pointer: coarse)`.
+  await page.frameCommand("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
   await page.waitFor("matchMedia('(pointer: coarse)').matches && innerWidth > 760");
   const checkTargets = async (selectors: string[]) => {
     const issues = await page.evaluate(`${JSON.stringify(selectors)}.flatMap(selector => {

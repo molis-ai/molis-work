@@ -28,7 +28,7 @@ function page(failFirst = false) {
       observe() { assert.fail("the shell tried to observe a candidate on a page with no card"); }
     },
     addEventListener: window.addEventListener.bind(window),
-    setInterval: (run: () => void) => { interval = run; return 1; },
+    setInterval: (run: () => void) => { interval = run; return 1; }, clearInterval: () => undefined,
     setTimeout: (run: () => void) => { timers.push(run); return timers.length; }, clearTimeout: () => undefined,
     molisWorkRequest: (url: string, init: { body: Sent["body"]; keepalive?: boolean }) => { sent.push({ url, body: init.body, keepalive: init.keepalive === true }); return failFirst && sent.length === 1 ? Promise.reject(new Error("offline")) : Promise.resolve({}); } });
   vm.runInContext(`globalThis.shown = null;`, context);

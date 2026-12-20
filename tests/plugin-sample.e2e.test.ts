@@ -72,6 +72,8 @@ test("91B-0a the sample ignores late replies after returning to the same note", 
     const read = reads[index]!;
     read.resolve({ subject: { kind: "sample_note", id: asked[index] }, title });
     await read.promise;
+    // `raceWithSignal` forwards resolution through one extra promise hop.
+    await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal(page.textContent, "Current A");
   }
 });

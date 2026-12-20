@@ -943,7 +943,8 @@ test("HTTP create receipt has no retired state aliases and covers requirements a
         idempotency_key: "http-child-fail-then-retry",
       }),
     });
-    assert.equal(failedParent.status, 400, await failedParent.clone().text());
+    assert.equal(failedParent.status, 404, await failedParent.clone().text());
+    assert.equal((await failedParent.clone().json() as { code?: string }).code, "goals.not_found");
     const recovered = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`, {
       method: "POST",
       headers: {

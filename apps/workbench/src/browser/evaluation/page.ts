@@ -6,6 +6,7 @@ import type { ObservationSettingsView } from "@molis-ai/molis-work-contracts/ser
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { SET_NAMES, callEvaluation, callObservation, delta, esc, mark, number, percent, readText, seconds, showFailure, titleOf, tokens, when } from "./common.js";
 import { openForm, type FormStart } from "./form.js";
+import { openImportPicker } from "./import-picker.js";
 import { openQuestion } from "./question.js";
 import { openMenu } from "./menu.js";
 
@@ -219,11 +220,12 @@ export function mountEvaluation(root: HTMLElement): () => void {
     const results = state.ownResults ?? {}, done = state.own.filter(sample => results[sample.sample_id]?.length);
     const right = done.filter(sample => results[sample.sample_id]![0]!.verdict === "passed").length;
     const before = done.filter(sample => results[sample.sample_id]![1]?.verdict === "passed").length;
+    const importBtn = renderButton({ variant: "secondary", label: readText("workbench.settings-evaluation.import-conversation"), attrs: { "data-ev-import": "" } });
     const add = renderButton({ variant: "secondary", label: readText("workbench.settings-evaluation.write-question"), attrs: { "data-ev-write": "" } });
     if (!state.own.length && !state.unreadable.own) return `<h2 class="ev-h2">${esc(readText("workbench.settings-evaluation.mine"))}</h2>
-      <p class="ev-lead">${esc(readText("workbench.settings-evaluation.mine-empty"))}</p>${renderButton({ variant: "secondary", label: readText("workbench.settings-evaluation.write-first"), attrs: { "data-ev-write": "" } })}`;
+      <p class="ev-lead">${esc(readText("workbench.settings-evaluation.mine-empty"))}</p><div class="ev-row">${renderButton({ variant: "secondary", label: readText("workbench.settings-evaluation.write-first"), attrs: { "data-ev-write": "" } })}${importBtn}</div>`;
     const origin = (sample: EvaluationSampleView) => results[sample.sample_id]?.length ? "" : readText("workbench.settings-evaluation.not-done-yet");
-    return `<h2 class="ev-h2">${esc(readText("workbench.settings-evaluation.mine"))}<span class="ev-gap"></span>${add}</h2>
+    return `<h2 class="ev-h2">${esc(readText("workbench.settings-evaluation.mine"))}<span class="ev-gap"></span>${importBtn}${add}</h2>
       ${done.length ? `<p class="ev-row ev-small"><strong>${esc(String(right))}</strong><span class="ev-low">/ ${esc(String(done.length))}</span>${done.some(sample => results[sample.sample_id]![1]) ? delta(right, before) : ""}
       <span class="ev-low">${esc(readText("workbench.settings-evaluation.mine-apart"))}</span></p>` : ""}
       ${state.own.map(sample => {
@@ -305,7 +307,7 @@ export function mountEvaluation(root: HTMLElement): () => void {
   };
 
   root.addEventListener("click", event => {
-    const target = (event.target as Element).closest<HTMLElement>("[data-ev-set],[data-ev-try],[data-ev-start],[data-ev-stop],[data-ev-resume],[data-ev-question],[data-ev-write],[data-ev-against],[data-ev-allow],[data-ev-pick],[data-ev-retry]");
+    const target = (event.target as Element).closest<HTMLElement>("[data-ev-set],[data-ev-try],[data-ev-start],[data-ev-stop],[data-ev-resume],[data-ev-question],[data-ev-write],[data-ev-import],[data-ev-against],[data-ev-allow],[data-ev-pick],[data-ev-retry]");
     if (!target || !body.contains(target)) return;
     const data = target.dataset;
     if (data.evRetry !== undefined) void read();
@@ -319,6 +321,7 @@ export function mountEvaluation(root: HTMLElement): () => void {
       const model = chosenModel(), { scope } = chosenScope();
       void act(() => callEvaluation("rounds/start", { scope, times: state.times, ...(model ? { model: { provider_id: model.provider_id, model_id: model.model_id } } : {}) }));
     } else if (data.evWrite !== undefined) openForm(root, { mode: "write" }, read);
+    else if (data.evImport !== undefined) openImportPicker(root, picked => openForm(root, { mode: "from", draft: `${picked.project_id}:${picked.work_id}:${picked.run_id}` }, read));
     else if (data.evQuestion !== undefined) {
       const sample_id = data.evQuestion, own = state.own.find(sample => sample.sample_id === sample_id);
       const loadedRounds = [state.latest, state.recent, state.current].filter((detail): detail is EvaluationRoundDetail => detail !== undefined);

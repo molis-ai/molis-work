@@ -27,12 +27,18 @@ async function fixture(t: TestContext, memory = false) {
   const repository = memory ? new MemoryPluginEventsRepository() : new SqlitePluginEventsRepository(db);
   const runtime = new PluginRuntime(installRecordsOf(db), undefined, { owners: ISOLATED_OWNERS }), supervisor = new PluginSupervisor(runtime);
   const bus = new PluginEventBus({ projectId: EVENT_BOARD, lifecycle: supervisor, repository });
-  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>(), aborted = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let holding = true;
   const subscriber = eventCrashDefinition(EVENT_SUBSCRIBER, async context => {
     context.beforeEffect();
     db.prepare("INSERT INTO effects (value) VALUES ('applied')").run();
-    if (holding) { entered.resolve(); await release.promise; context.beforeEffect(); }
+    if (holding) {
+      context.signal.addEventListener("abort", () => aborted.resolve(), { once: true });
+      if (context.signal.aborted) aborted.resolve();
+      entered.resolve();
+      await release.promise;
+      context.beforeEffect();
+    }
   });
   t.after(async () => {
     release.resolve(); await bus.close();
@@ -43,8 +49,11 @@ async function fixture(t: TestContext, memory = false) {
   const publish = (value: string) => bus.publish({ project_id: EVENT_BOARD, plugin_id: EVENT_SOURCE,
     install_id: supervisor.installation(EVENT_SOURCE)!.install_id }, { event_type_id: EVENT_TYPE, type_version: 1, payload: { value } });
   publish("first"); await entered.promise; publish("second");
-  bus.revoke(EVENT_BOARD, EVENT_SUBSCRIBER); await bus.drain();
+  bus.revoke(EVENT_BOARD, EVENT_SUBSCRIBER);
+  const drained = bus.drain();
+  await aborted.promise;
   holding = false; release.resolve();
+  await drained;
   assert.equal(bus.recoveries(EVENT_BOARD)[0]!.cursor.state, "quarantined");
   const count = () => (db.prepare("SELECT count(*) AS count FROM effects").get() as { count: number }).count;
   assert.equal(count(), 1, "the first handler committed before acknowledgement was interrupted");

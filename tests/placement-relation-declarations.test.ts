@@ -42,8 +42,9 @@ test("RAC-634 the check refuses a role that is not one of the five, a relation n
 
 test("RAC-634 the check refuses a target on any part but list, an unknown field, a noun text that is not a key, and a part whose operation or reach does not fit its role", () => {
   assert.notDeepEqual(problems([asRole(0, "list"), withRelation(goalsRelation[1]!, { relation: "goal", role: "bind", target: { kind: "goal", noun: "Goal" } })]), [], "target on bind");
-  assert.notDeepEqual(problems([withRelation(goalsRelation[0]!, { relation: "goal", role: "list", target: { kind: "goal", noun: "Goal" }, owner: "io.example" })]), [], "unknown field");
-  assert.notDeepEqual(problems([withRelation(goalsRelation[0]!, { relation: "goal", role: "list", target: { kind: "goal", noun: "Goal", owner: "io.example" } })]), [], "unknown target field");
+  // D-59 / A3: unknown fields on placement_relation and target are ignored rather than rejected.
+  assert.deepEqual(problems([withRelation(goalsRelation[0]!, { relation: "goal", role: "list", target: { kind: "goal", noun: "Goal" }, owner: "io.example" })]), [], "unknown field ignored");
+  assert.deepEqual(problems([withRelation(goalsRelation[0]!, { relation: "goal", role: "list", target: { kind: "goal", noun: "Goal", owner: "io.example" } })]), [], "unknown target field ignored");
   assert.notDeepEqual(problems([withRelation(goalsRelation[0]!, { relation: "goal", role: "list", target: { kind: "goal", noun: "Goal", noun_text: { text: "Goal" } } })]), [], "a noun text that is not a key");
   assert.notDeepEqual(problems([withRelation(goalsRelation[0]!, { relation: "goal", role: "bind" })]), [], "bind written on a query");
   assert.notDeepEqual(problems([withRelation(goalsRelation[0]!, { relation: "goal", role: "list", target: { kind: "goal", noun: "Goal" } }, { scope: "home" })]), [], "home scope");

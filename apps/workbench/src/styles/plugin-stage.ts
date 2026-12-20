@@ -183,18 +183,13 @@ export const PLUGIN_STAGE_LAYER_STYLES = STAGE_ENTRY_LAYER_STYLES + `
     a:is(.mw-stage-entry, .directory-list-row) { color: inherit; text-decoration: none; }
     :is(.mw-dir-row:is(.is-selected, [aria-current="page"]), .directory-list-row.is-selected, .mw-dir-row-wrap:has(:is(.is-selected, [aria-current="page"])))::before { content: none; }
     :is(.directory-list-row.is-selected, .mw-stage-entry:is(.is-selected, .is-open, [aria-selected="true"])) { background: var(--nav-active); color: var(--ink); }
-    .mw-stage-entry:has(.plugin-stage-kind) {
-      grid-template-columns: minmax(12rem, 1.2fr) 4.75rem 7.5rem minmax(10rem, 1fr) 4.5rem;
-      .mw-entry-status { justify-self: start; max-width: 100%; min-height: 0; padding: 0; background: transparent; border-radius: 0; }
-    }
   }
   .plugin-stage-chrome {
     position: absolute; top: 18px; left: 24px; z-index: 20; display: flex; align-items: center; gap: 8px;
     width: max-content; max-width: calc(100% - 40px); pointer-events: auto;
     .tree-create { flex: none; width: auto; svg { width: 14px; height: 14px; } }
   }
-  .plugin-stage-kind, .plugin-stage-fact, .plugin-stage-meta { justify-self: start; max-width: 100%; }
-  .plugin-stage-kind[data-kind] { --status-tone: var(--ink-soft); }
+  .plugin-stage-fact, .plugin-stage-meta { justify-self: start; max-width: 100%; }
   .plugin-stage-fact { color: var(--ink-soft); }
   .plugin-stage-workspace {
     position: relative; height: 100%;
@@ -208,7 +203,6 @@ ${STAGE_DETAIL_BAR_STYLES}  .mw-reference-detail { position: relative; }
     .mw-entry-source, .mw-stage-entry > time { display: none; }
     .plugin-stage-list {
       padding-top: 72px;
-      .mw-stage-entry:has(.plugin-stage-kind) { grid: auto / minmax(0, 1fr) max-content max-content; }
       :is(.plugin-stage-fact, .plugin-stage-meta) { display: none; }
     }
   }

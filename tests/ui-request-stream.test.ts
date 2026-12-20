@@ -53,7 +53,7 @@ test("RAC-35 HTTP and streamed failures retain code, status, details and body ca
       assert.deepEqual(Reflect.get(error.body as object, "details"), body.details); return true;
     });
   }
-  await assert.rejects(fixture(new Response("bad gateway", { status: 502 })).request.stream("/read", { fallback: "读取失败" }), { message: "读取失败", code: "ui_host.uncoded", body: "bad gateway" });
+  await assert.rejects(fixture(new Response("bad gateway", { status: 502 })).request.stream("/read", { fallback: "读取失败", readOnly: true }), { message: "读取失败", code: "ui_host.uncoded", body: "bad gateway" });
 });
 
 test("RAC-35 missing terminal, broken input, duplicate terminal and data after the terminal are refused", async () => {
@@ -68,11 +68,11 @@ test("RAC-35 missing terminal, broken input, duplicate terminal and data after t
   }
 });
 
-test("a damaged write keeps the caller's words and a check action specific to writes", async () => {
+test("a damaged write shows the unknown-outcome message rather than letting the caller fallback mask it, while a damaged read keeps the fallback", async () => {
   const fallback = "请在原对话核对结果";
   const broken = fixture(() => new Response(line(progress) + "{"));
   await assert.rejects(broken.request.stream("/reply", { fallback }),
-    { message: fallback, code: "ui_host.invalid_response", status: 200, recovery: "check_result" });
+    { message: "common.request-client.we-can-t-tell-whether-finished-refresh-page", code: "ui_host.invalid_response", status: 200, recovery: "check_result" });
   await assert.rejects(broken.request.stream("/read", { fallback, readOnly: true }),
     { message: fallback, code: "ui_host.invalid_response", status: 200, recovery: null });
   assert.equal(broken.sent.length, 2);

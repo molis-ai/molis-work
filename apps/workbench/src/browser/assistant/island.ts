@@ -257,12 +257,34 @@ export function createAssistant(host: Host) {
     materials.forgetRelated();
     if (!lifetime.signal.aborted) repaintMaterials();
   };
-  const removed = (id: string) => {
+  let handingOff: string | null = null, deferredRemoval: string | null = null;
+  const removeNow = (id: string) => {
     if (id !== session.curId || lifetime.signal.aborted) return;
     session.works = session.works.filter(work => work.work_id !== id);
     void showWork(null);
     release(id);
     showError(new Error(readText("workbench.assistant-stream.closed")));
+  };
+  const removed = (id: string) => {
+    if (id !== session.curId || lifetime.signal.aborted) return;
+    if (handingOff === id) { deferredRemoval = id; return; }
+    removeNow(id);
+  };
+  const handoffFlight = {
+    begin(source: string) { handingOff = source; deferredRemoval = null; },
+    end(source: string, succeeded: boolean) {
+      if (handingOff !== source) return false;
+      handingOff = null;
+      if (deferredRemoval !== source) return false;
+      deferredRemoval = null;
+      if (succeeded || source !== session.curId) {
+        session.works = session.works.filter(work => work.work_id !== source);
+        release(source);
+        return false;
+      }
+      removeNow(source);
+      return true;
+    },
   };
   const snapshot = (reopened = false) => {
     if (transientProblem && (
@@ -417,7 +439,7 @@ export function createAssistant(host: Host) {
   });
   const paintList = () => { paintFloating(); directory.paint(); };
   const renderer = createRender({
-    handoff: createHandoff(api, readText, side, panel, switchTo, reload, showError, lifetime.signal),
+    handoff: createHandoff(api, readText, side, panel, switchTo, reload, showError, lifetime.signal, handoffFlight),
     panel, host, island, pathPanel,
     surroundings: { paint: work => materials.surroundings.paint(work) },
     sideContext: { paint: () => materials.sideContext.paint() }, results,

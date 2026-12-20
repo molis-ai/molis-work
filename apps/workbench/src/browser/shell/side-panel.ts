@@ -319,7 +319,7 @@ export const createSidePane = ({
 
   tools.addEventListener("click", (event) => {
     const tool = (event.target as Element).closest<HTMLElement>("[data-side-tool]");
-    if (tool) press(tool.dataset.sideTool!, event.detail === 0);
+    if (tool) press(tool.dataset.sideTool!, event.detail > 0);
   });
   panel.addEventListener("click", (event) => {
     const target = event.target as Element,

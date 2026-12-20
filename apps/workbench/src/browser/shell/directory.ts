@@ -171,6 +171,7 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
     const surface = (event as CustomEvent<{surface: string}>).detail?.surface;
     if (!surface) return;
     invalidateClosed(surface);
+    drawn = "";
     list.querySelectorAll<HTMLElement>(`[data-directory-plugin="${CSS.escape(surface)}"]`).forEach(row => row.remove());
     refresh();
   });

@@ -32,10 +32,6 @@ export function firstRead(container: HTMLElement, scope: SessionScopeWithMeta, s
     button.disabled = busy || (!linked && !all.checked) || !form.querySelector("[data-first-allow]:checked:enabled");
   };
   form.onchange = update;
-  form.querySelector("details")?.addEventListener("toggle", event => {
-    const more = event.currentTarget as HTMLDetailsElement;
-    if (!more.open && more.querySelector("[data-first-allow]:checked")) more.open = true;
-  });
   form.onsubmit = async event => {
     event.preventDefault();
     update();

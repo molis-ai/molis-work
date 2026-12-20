@@ -308,10 +308,6 @@ export function mountSessionsSurface(
     reloadScope: () => loadSurfaceScopeMeta(ctx),
     changed: () => void organizer.refresh(),
   });
-  document.addEventListener("molis-work:sessions-permit-revoked", () => {
-    organizer.invalidate();
-    void organizer.refresh();
-  }, { signal });
   signal?.addEventListener("abort", () => {
     ctx.listRead?.controller.abort();
     ++ctx.scopeSeq;
@@ -410,7 +406,10 @@ export function mountSessionsSurface(
       if (selected && seq === ctx.detailSeq) return openSurfaceSession(ctx, selected, query, true);
     });
   }
-  scopeSheet.onSaved(scopeSaved, signal);
+  scopeSheet.onSaved(scopeSaved, signal, () => {
+    organizer.invalidate();
+    void organizer.refresh();
+  });
   void organizer.refresh();
   paintSurfaceList(ctx);
   void loadSurfaceScopeMeta(ctx).then(() => loadSurfaceList(ctx));

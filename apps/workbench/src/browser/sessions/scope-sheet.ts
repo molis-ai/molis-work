@@ -12,7 +12,7 @@ export type ScopeTabId = "tools" | "project_ai_read";
 
 export interface ScopeSheetController {
   open(tab?: ScopeTabId, options?: { overlay?: boolean }): Promise<void>;
-  onSaved(listener: (scope: SessionScopeWithMeta) => void, signal?: AbortSignal): void;
+  onSaved(listener: (scope: SessionScopeWithMeta) => void, signal?: AbortSignal, revoked?: () => void): void;
   notify(scope: SessionScopeWithMeta): void;
 }
 
@@ -113,7 +113,7 @@ interface ScopeInternalState {
   openSeq: number;
   readonly notes: Map<string, MwPermitNote>;
   readonly pendingPermits: Set<string>;
-  readonly listeners: Array<(next: SessionScopeWithMeta) => void>;
+  readonly listeners: Map<(next: SessionScopeWithMeta) => void, (() => void) | undefined>;
 }
 
 function showScopeAlert(target: HTMLElement, error: unknown, fallback: string, retry: () => void, steps?: { retry_save?: () => void }): void {
@@ -162,7 +162,7 @@ async function runPermitToggle(dlg: HTMLDialogElement, st: ScopeInternalState, p
       if (idx >= 0) (scope.project_ai_reads as ExternalSessionProjectAiRead[])[idx] = { ...row, ...updated, counts: row.counts };
     }
     if (!updated.allowed && pid === currentProjectId()) {
-      document.dispatchEvent(new CustomEvent("molis-work:sessions-permit-revoked"));
+      for (const revoked of st.listeners.values()) revoked?.();
     }
     const currentSw = switchEl();
     if (currentSw) currentSw.checked = updated.allowed;
@@ -221,7 +221,7 @@ async function runSaveToolsScope(dlg: HTMLDialogElement, st: ScopeInternalState,
       notice.setAttribute?.("role", "status");
       notice.textContent = uiText.text("workbench.sessions.scope-saved");
     }
-    for (const fn of st.listeners) fn(saved);
+    for (const fn of st.listeners.keys()) fn(saved);
     dlg.close();
   } catch (err) {
     if ((err as { code?: string })?.code === "sessions.scope_conflict") {
@@ -285,7 +285,7 @@ function bindScopeDialogEvents(dlg: HTMLDialogElement, st: ScopeInternalState, s
 }
 
 export function createSessionsScopeSheet(): ScopeSheetController {
-  const st: ScopeInternalState = { scope: null, activeTab: "tools", dirMode: "linked_projects", dirDirty: false, permitFilter: "", overlayMode: false, loading: false, loadFailed: false, openSeq: 0, notes: new Map(), pendingPermits: new Set(), listeners: [] };
+  const st: ScopeInternalState = { scope: null, activeTab: "tools", dirMode: "linked_projects", dirDirty: false, permitFilter: "", overlayMode: false, loading: false, loadFailed: false, openSeq: 0, notes: new Map(), pendingPermits: new Set(), listeners: new Map() };
   let wired = false;
   const dialog = () => document.querySelector<HTMLDialogElement>("[data-sessions-scope-sheet]");
 
@@ -373,13 +373,10 @@ export function createSessionsScopeSheet(): ScopeSheetController {
 
   return {
     open,
-    notify(scope) { for (const listener of st.listeners) listener(scope); },
-    onSaved(listener, signal) {
-      st.listeners.push(listener);
-      signal?.addEventListener("abort", () => {
-        const index = st.listeners.indexOf(listener);
-        if (index >= 0) st.listeners.splice(index, 1);
-      }, { once: true });
+    notify(scope) { for (const listener of st.listeners.keys()) listener(scope); },
+    onSaved(listener, signal, revoked) {
+      st.listeners.set(listener, revoked);
+      signal?.addEventListener("abort", () => st.listeners.delete(listener), { once: true });
     },
   };
 }

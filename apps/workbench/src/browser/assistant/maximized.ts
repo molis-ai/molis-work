@@ -1,4 +1,4 @@
-import { historyShortcut } from "../shell/tab-workspace-places.js";
+import { historyShortcut } from "../history-shortcuts.js";
 import type { SideShown } from "../side-tools/events.js";
 import type { FilesTarget } from "../side-tools/files/types.js";
 import type { createLayout } from "./layout.js";

@@ -71,21 +71,25 @@ function endpoint(path: string, projectOverride?: string): string {
   return `${currentRoutePrefix()}${path}`;
 }
 
-const post = <T>(path: string, body: unknown, proj?: string, signal?: AbortSignal): Promise<T> =>
-  req()(endpoint(path, proj), { method: "POST", body, signal }) as Promise<T>;
+const query = <T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> =>
+  req()(endpoint(path), { method: "POST", body, readOnly: true, signal }) as Promise<T>;
+
+const post = <T>(path: string, body: unknown, proj?: string): Promise<T> =>
+  req()(endpoint(path, proj), { method: "POST", body }) as Promise<T>;
 
 export const sessionsApi = {
-  list: (input: ExternalSessionListInput, signal?: AbortSignal) => post<PersonSessionListOutput>("/api/sessions/list", input, undefined, signal),
-  history: (input: ExternalSessionHistoryInput) => post<PersonSessionHistoryOutput>("/api/sessions/history", input),
+  list: (input: ExternalSessionListInput, signal?: AbortSignal) => query<PersonSessionListOutput>("/api/sessions/list", input, signal),
+  history: (input: ExternalSessionHistoryInput) => query<PersonSessionHistoryOutput>("/api/sessions/history", input),
   scopeRead: (includeCounts = true) =>
     req()(endpoint(`/api/sessions/scope${includeCounts ? "" : "?counts=0"}`), { method: "GET" }) as Promise<SessionScopeWithMeta>,
   scopeSet: (input: ExternalSessionScopeSetInput) => post<SessionScopeWithMeta>("/api/sessions/scope", input).then(scope => announceSessionWrite("scope", scope)),
   projectAiReadSet: (projectId: string, input: ExternalSessionProjectAiReadSetInput) =>
-    post<ExternalSessionProjectAiRead>("/api/sessions/project-ai-read", input, projectId && projectId !== currentProjectId() ? projectId : undefined).then(permit => announceSessionWrite("permit", permit)),
+    post<ExternalSessionProjectAiRead>("/api/sessions/project-ai-read", input, projectId && projectId !== currentProjectId() ? projectId : undefined)
+      .then(permit => announceSessionWrite({ kind: "permit", projectId: permit.project.project_id }, permit)),
   discoveryRun: (input: ExternalSessionDiscoveryRunInput = {}) => post<ExternalSessionDiscoveryRunOutput>("/api/sessions/discovery", input),
   attributionSet: (input: ExternalSessionAttributionInput) => post<ExternalSessionRow>("/api/sessions/attribution", input).then(row => announceSessionWrite("scope", row)),
   attributionSuggest: (input: ExternalSessionAttributionSuggestInput) => post<ExternalSessionAttributionSuggestOutput>("/api/sessions/suggest", input),
-  toolSearch: (input: ExternalSessionToolSearchInput, signal?: AbortSignal) => post<ExternalSessionToolSearchOutput>("/api/sessions/tool-search", input, undefined, signal),
+  toolSearch: (input: ExternalSessionToolSearchInput, signal?: AbortSignal) => query<ExternalSessionToolSearchOutput>("/api/sessions/tool-search", input, signal),
 };
 
 export function formatActivityTime(iso: string | null | undefined): string {

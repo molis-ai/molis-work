@@ -33,7 +33,7 @@ after(async () => {
 // SRB-01..SRB-16: Real Chrome E2E verification of the Workbench Sessions surface, Read Scope Sheet (both tabs + overlay),
 // Unfiled view, Droid search bar, Project Settings tool-brought folder confirmation, and Assistant untrusted context strip.
 
-async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<SessionsPorts>; olderSessions?: number; withGemini?: boolean } = {}) {
+async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<SessionsPorts>; olderSessions?: number; longTranscript?: boolean; withGemini?: boolean } = {}) {
   const chrome = locateTestChrome();
   if (!chrome) { t.skip("Chrome is required for Sessions Workbench E2E"); return null; }
   const rawRoot = await mkdtemp(path.join(os.tmpdir(), "swb-e2e-"));
@@ -56,6 +56,10 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
       JSON.stringify({ sessionId: "sess-alpha", cwd: alphaDir, timestamp: "2026-11-12T10:00:30Z", message: { role: "user", content: [
         { type: "tool_result", tool_use_id: "local-read", content: "Checked palette colors" },
       ] } }),
+      ...Array.from({ length: options.longTranscript ? 52 : 0 }, (_, i) => JSON.stringify({
+        sessionId: "sess-alpha", cwd: alphaDir, timestamp: new Date(Date.UTC(2026, 10, 12, 10, 0, 31, i)).toISOString(),
+        message: { role: i % 2 ? "assistant" : "user", content: `Review step ${i}` },
+      })),
       JSON.stringify({ sessionId: "sess-alpha", cwd: alphaDir, timestamp: "2026-11-12T10:01:00Z", message: { role: "assistant", content: "Updated contrast token cleanly" } }),
     ].join("\n") + "\n",
   );
@@ -233,7 +237,7 @@ test("SRB-19: the directory and reader share a record, find reveals folded hits 
 test("SRB-19/20/21: choose scoped sessions, grant, verify a quote, edit and reopen the saved selection without leaving the workbench", { timeout: 180_000 }, async t => {
   const ctx = await setupSessionsBrowser(t, { olderSessions: 2 });
   if (!ctx) return;
-  const { home, alpha, evaluate, waitFor, goto } = ctx;
+  const { home, alpha, beta, evaluate, waitFor, goto } = ctx;
   const quote = "Fix contrast token in dark mode";
   const model = await startModelStandIn("fixture-key", "", { tool: () => ({ name: "submit_answer", input: {
     title: "Dark mode review",
@@ -282,6 +286,13 @@ test("SRB-19/20/21: choose scoped sessions, grant, verify a quote, edit and reop
   await waitFor("document.querySelectorAll('[data-keep]').length === 2", 45_000);
   assert.ok(model.bodies.some(body => body.includes(quote) && body.includes("Body of ArchiveNeedleOldest")));
   assert.ok(model.bodies.every(body => !body.includes("Body of Archive item 1") && !body.includes("Investigate standalone spike")));
+  // Change only Beta's permission in another window while Alpha has unsaved edits.
+  const other = await ctx.anotherPage();
+  await other.goto(`/projects/${beta.project_id}/?openPlugin=sessions`);
+  await other.waitFor("typeof globalThis.molisOpenSessionsScope === 'function'");
+  await other.evaluate("globalThis.molisOpenSessionsScope('project_ai_read')");
+  const toggle = `document.querySelector('[data-permit-project].is-current [data-permit-switch="${beta.project_id}"]')`;
+  await other.waitFor(`${toggle}?.checked === false`);
   await evaluate(`(() => {
     const edit = document.querySelector('[data-edit="0"]');
     edit.value = 'Keep the darker border';
@@ -289,6 +300,13 @@ test("SRB-19/20/21: choose scoped sessions, grant, verify a quote, edit and reop
     document.querySelector('[data-keep="1"]').click();
     document.querySelector('input[name=documents-taker]')?.click();
   })()`);
+  for (const allowed of [true, false]) {
+    await other.evaluate(`${toggle}.click()`);
+    await other.waitFor(`${toggle}?.checked === ${allowed} && !${toggle}.disabled`);
+    const current = await (await home.request("/api/sessions/scope?counts=0")).json() as ExternalSessionScopeView;
+    assert.equal(current.project_ai_reads.find(r => r.project.project_id === beta.project_id)?.allowed, allowed);
+    assert.equal(await evaluate(`document.querySelector('[data-edit="0"]')?.value`), "Keep the darker border");
+  }
   await click('[data-organize=proof][data-index="0"]');
   await waitFor("document.querySelector('[data-sessions-organizer] mark')?.textContent === 'Fix contrast token in dark mode'");
   await click("[data-organize=back]");
@@ -303,6 +321,43 @@ test("SRB-19/20/21: choose scoped sessions, grant, verify a quote, edit and reop
   assert.equal(await evaluate("document.querySelectorAll('[data-sessions-organizer] .so-content').length"), 1);
   assert.equal(await evaluate("!!document.querySelector('[data-keep], [data-organize=save], [data-edit]')"), false);
   assert.equal(await evaluate("document.querySelector('[data-sessions-organizer] .mw-form__body').scrollWidth <= document.querySelector('[data-sessions-organizer] .mw-form__body').clientWidth"), true);
+});
+
+test("SRB-19: after failing to locate an older hit, the next hit and a return to the first both recover", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t, { longTranscript: true });
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto } = ctx;
+  assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: {
+    sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }],
+  } })).ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`);
+  await waitFor("document.querySelector('[data-session-key]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-session-key]').click()");
+  await waitFor("document.querySelector('.mw-transcript')?.textContent.includes('Updated contrast')");
+  await evaluate(`(() => {
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const request = new Request(input, init);
+      if (new URL(request.url).pathname.endsWith('/api/sessions/history') && (await request.clone().json()).from?.around) {
+        window.fetch = original;
+        const result = await original(request);
+        if (result.ok) return Response.json({ message: 'Transport unavailable', call_id: 'hit-503' }, { status: 503 });
+        return result;
+      }
+      return original(request);
+    };
+    document.querySelector('[data-detail-find]').click();
+    document.querySelector('[data-detail-query]').value = 'contrast';
+    document.querySelector('[data-detail-search-run]').click();
+  })()`);
+  await waitFor("document.querySelector('[data-detail-retry]')?.checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('[data-session-failure] [data-molis-call-id]')?.dataset.molisCallId"), "hit-503");
+  for (const [count, text] of [["2/2", "Updated contrast"], ["1/2", "Fix contrast"]]) {
+    await evaluate("document.querySelector('[data-detail-hit-next]').click()");
+    await waitFor(`document.querySelector('.sessions-detail-search output')?.textContent === '${count}' && document.querySelector('.mw-transcript mark[aria-current]')?.textContent === 'contrast'`);
+    assert.equal(await evaluate(`document.querySelector('.mw-transcript').textContent.includes('${text}') && !document.querySelector('[data-detail-retry]')`), true);
+  }
 });
 
 test("SRB-19: two sources remain readable through a timeout, a single-source retry, path search and split view", { timeout: 120_000 }, async t => {
@@ -381,6 +436,15 @@ test("SRB-19/20: a second window revokes AI and source access while the reader i
   await other.evaluate("document.querySelector('[data-permit-project].is-current [data-permit-switch]').click()");
   await waitFor("!document.querySelector('[data-sessions-organizer]')");
   assert.equal(await evaluate("!!document.querySelector('[data-sessions-detail][data-assistant-context] .mw-transcript')"), true);
+  // The same window can also enable and disable its own AI grant without losing the reader.
+  await evaluate("globalThis.molisOpenSessionsScope('project_ai_read')");
+  const local = "document.querySelector('[data-permit-project].is-current [data-permit-switch]')";
+  await waitFor(`${local}?.checked === false`);
+  for (const allowed of [true, false]) {
+    await evaluate(`${local}.click()`);
+    await waitFor(`${local}?.checked === ${allowed} && !${local}.disabled`);
+  }
+  await evaluate("document.querySelector('[data-sessions-scope-close]').click()");
   await other.evaluate("document.querySelector('[data-sessions-scope-close]').click()");
   await other.evaluate("document.querySelector('.sessions-head [data-sessions-open-scope]').click()");
   await other.waitFor("document.querySelector('[data-sessions-scope-sheet][open] [data-scope-allow=claude-code]')?.checked");
@@ -552,7 +616,7 @@ test("QEA-30: failed new-query read cannot reuse an older page cursor, and late 
     };
     const input = document.querySelector('[data-sessions-search]'); input.value = 'Archive'; input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
-  await waitFor("window.__queryFailed === true");
+  await waitFor("window.__queryFailed === true && document.querySelector('[data-sessions-retry]')?.checkVisibility()");
   await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.equal(await evaluate("Boolean(document.querySelector('[data-sessions-page]:not(:disabled)'))"), false, "old query cursors are unavailable even after failure");
   await evaluate(`(() => {
@@ -568,7 +632,7 @@ test("QEA-30: failed new-query read cannot reuse an older page cursor, and late 
       }
       return response;
     };
-    const input = document.querySelector('[data-sessions-search]'); input.value = 'Archive '; input.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('[data-sessions-retry]').click();
   })()`);
   await waitFor("window.__listReceived === true");
   await evaluate(`(() => { const input = document.querySelector('[data-sessions-search]'); input.value = 'Fix contrast'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);

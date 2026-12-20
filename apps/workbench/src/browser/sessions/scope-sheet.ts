@@ -12,7 +12,7 @@ export type ScopeTabId = "tools" | "project_ai_read";
 
 export interface ScopeSheetController {
   open(tab?: ScopeTabId, options?: { overlay?: boolean }): Promise<void>;
-  onSaved(listener: (scope: SessionScopeWithMeta) => void, signal?: AbortSignal, revoked?: () => void): void;
+  onSaved(listener: (scope: SessionScopeWithMeta) => void, signal?: AbortSignal, permitChanged?: () => void): void;
   notify(scope: SessionScopeWithMeta): void;
 }
 
@@ -160,8 +160,8 @@ async function runPermitToggle(dlg: HTMLDialogElement, st: ScopeInternalState, p
       const idx = scope.project_ai_reads.findIndex((r) => r.project.project_id === pid);
       if (idx >= 0) (scope.project_ai_reads as ExternalSessionProjectAiRead[])[idx] = { ...row, ...updated, counts: row.counts };
     }
-    if (!updated.allowed && pid === currentProjectId()) {
-      for (const revoked of st.listeners.values()) revoked?.();
+    if (pid === currentProjectId()) {
+      for (const permitChanged of st.listeners.values()) permitChanged?.();
     }
     const currentSw = switchEl();
     if (currentSw) currentSw.checked = updated.allowed;
@@ -373,8 +373,8 @@ export function createSessionsScopeSheet(): ScopeSheetController {
   return {
     open,
     notify(scope) { for (const listener of st.listeners.keys()) listener(scope); },
-    onSaved(listener, signal, revoked) {
-      st.listeners.set(listener, revoked);
+    onSaved(listener, signal, permitChanged) {
+      st.listeners.set(listener, permitChanged);
       signal?.addEventListener("abort", () => st.listeners.delete(listener), { once: true });
     },
   };

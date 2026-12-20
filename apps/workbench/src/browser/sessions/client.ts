@@ -455,11 +455,7 @@ export function mountSessionsSurface(
       if (seq !== ctx.scopeSeq || before !== ctx.scope) return;
       const current = (scope: SessionScopeWithMeta) => scope.project_ai_reads.find(row => row.current);
       const permit = current(next), prior = current(before);
-      // Revoking the project's AI grant also advances the shared scope version. Preserve the
-      // person's reader only for that single change, with the same sources and project folders.
-      const aiOnly = prior?.allowed && permit && !permit.allowed && permit.revision === prior.revision + 1 &&
-        next.scope_revision === before.scope_revision + 1;
-      if ((!aiOnly && next.scope_revision !== before.scope_revision) || personalReadScope(before) !== personalReadScope(next)) {
+      if (next.scope_revision !== before.scope_revision || personalReadScope(before) !== personalReadScope(next)) {
         scopeSaved(next);
         return;
       }
@@ -509,7 +505,7 @@ export function mountSessionsSurface(
     void recheck();
   }
   scopeSheet.onSaved(scopeSaved, signal, permitChanged);
-  watchSessionChanges(signal, () => void recheck(), scope => scope ? scopeSaved() : permitChanged());
+  watchSessionChanges(signal, currentProjectId(), () => void recheck(), scope => scope ? scopeSaved() : permitChanged());
   void organizer.refresh();
   paintSurfaceList(ctx);
   void loadSurfaceScopeMeta(ctx).then(() => loadSurfaceList(ctx));

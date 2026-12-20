@@ -5,14 +5,18 @@ const channel = (() => {
   catch { return null; } // Recheck when the page regains focus, including after a suspended webview resumes.
 })();
 
-export function announceSessionWrite<T>(kind: "scope" | "permit", result: T): T {
-  channel?.postMessage(kind);
+type SessionChange = "scope" | { kind: "permit"; projectId: string };
+
+export function announceSessionWrite<T>(change: SessionChange, result: T): T {
+  channel?.postMessage(change);
   return result;
 }
 
-export function watchSessionChanges(signal: AbortSignal | undefined, recheck: () => void, clear: (scope: boolean) => void) {
+export function watchSessionChanges(signal: AbortSignal | undefined, projectId: string, recheck: () => void, clear: (scope: boolean) => void) {
   channel?.addEventListener("message", event => {
-    if (event.data === "scope" || event.data === "permit") clear(event.data === "scope");
+    const change: SessionChange = event.data;
+    if (change === "scope") clear(true);
+    else if (change?.kind === "permit" && change.projectId === projectId) clear(false);
   }, { signal });
   window.addEventListener("focus", recheck, { signal });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) recheck(); }, { signal });

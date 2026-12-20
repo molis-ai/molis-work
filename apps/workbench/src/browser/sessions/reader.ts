@@ -55,12 +55,13 @@ export async function stepHit(ctx: Reader, direction: number) {
   const position = hitPosition(hist, hit);
   if (!position) return;
   const seq = ++ctx.detailSeq;
-  if (detail.entries.some(e => e.position === position)) ctx.detail = { ...detail, hit, loadingEarlier: false };
+  const found = { ...detail, hit, loadingEarlier: false, error: null, retry: undefined };
+  if (detail.entries.some(e => e.position === position)) ctx.detail = found;
   else {
     try {
       const next = await sessionsApi.history({ session_key: detail.row.session_key, from: { around: position } });
       if (seq !== ctx.detailSeq) return;
-      ctx.detail = { ...detail, hit, loadingEarlier: false, entries: next.entries, olderCursor: next.older_cursor, history: { ...next, matches: hist.matches, search: hist.search } };
+      ctx.detail = { ...found, entries: next.entries, olderCursor: next.older_cursor, history: { ...next, matches: hist.matches, search: hist.search } };
     } catch (error) {
       if (seq !== ctx.detailSeq) return;
       ctx.detail = { ...detail, loadingEarlier: false, error, retry: () => {

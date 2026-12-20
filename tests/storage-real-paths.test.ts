@@ -49,7 +49,7 @@ test("a key is made below a folder that cannot be entered, where the strict walk
   mkdirSync(closed);
   chmodSync(closed, 0);
   try {
-    assert.equal(homeKey(join(closed, "home")), join(closed, "home"));
+    assert.equal(homeKey(join(root, "link", "closed", "home")), join(closed, "home"));
     assert.throws(() => canonicalHomePath(join(closed, "home")), { code: "EACCES" });
     assert.throws(() => realPathThroughExisting(join(closed, "home")), { code: "EACCES" });
   } finally { chmodSync(closed, 0o700); }

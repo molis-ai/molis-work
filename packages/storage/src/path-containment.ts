@@ -39,13 +39,18 @@ export function canonicalHomePath(targetPath: string): string {
 /**
  * One name per Home for tables and registries in memory, however its path is spelled: through a link above it, in another letter case on
  * a disk that does not tell them apart, and the same before its folder is made as after. Unlike `canonicalHomePath` it never refuses, so
- * telling every listener that a permission was revoked cannot fail on a Home that has just become unreadable (C-09). It is a key only:
- * never open a file by it, and give other owners the Home's own path. It is in the disk's letter case while `resolveHomeDirectory` and
- * `realPathThroughExisting` keep the case that was typed, so the two are never compared as strings.
+ * telling every listener that a permission was revoked still finds them on a Home that has just become unreadable (C-09): the part that
+ * can be read is resolved, the rest is kept as given. It decides nothing about a file; opening a store by it goes through
+ * `canonicalHomePath`, which refuses. It is in the disk's letter case while `resolveHomeDirectory` and `realPathThroughExisting` keep the
+ * case that was typed, so give other owners the Home's own path and never compare the two as strings.
  */
 export function homeKey(home: string): string {
-  try { return canonicalHomePath(home); }
-  catch { return resolve(home); }
+  const resolved = resolve(home);
+  try { return realpathSync.native(resolved); }
+  catch {
+    const parent = dirname(resolved);
+    return parent === resolved ? resolved : join(homeKey(parent), basename(resolved));
+  }
 }
 
 /**

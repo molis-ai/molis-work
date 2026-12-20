@@ -570,7 +570,7 @@ export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
       if (item.kind === "run" && session && textRuns.has(session) && await textRuns.get(session) === item.id) continue;
       let saved = session && await index.read(session);
       if (!saved && session) {
-        // Read-only children in the main folder intentionally have no SessionIndex (prologue-run.ts:508-509);
+        // Read-only children in the main folder intentionally have no SessionIndex (prologue-round-children.ts);
         // trace back to their owning parent session via runtime.subagents.list() so project B cannot block project A (P1-14).
         const seen = new Set<string>([session]);
         let cursor: string | undefined = session;

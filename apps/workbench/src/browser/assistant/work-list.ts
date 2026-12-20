@@ -37,7 +37,7 @@ interface Options {
   session: Session;
   store: Store;
   scoped(key: string): string;
-  stateLabel(state: string): string;
+  workLabel(work: AssistantWork): string;
   scopeLabel(scope: AssistantWork["scope"], title?: string): string;
   ringState(state: string): string;
   problem(): unknown;
@@ -46,7 +46,7 @@ interface Options {
 }
 
 export function createWorkList({
-  nav, toggle, island, spacious, directory, field, heading, readText, session, store, scoped, stateLabel, scopeLabel, ringState, problem, refresh, select,
+  nav, toggle, island, spacious, directory, field, heading, readText, session, store, scoped, workLabel, scopeLabel, ringState, problem, refresh, select,
 }: Options) {
   const more = island.querySelector<HTMLElement>("[data-assistant-more]");
   let fromAdd = false;
@@ -69,7 +69,7 @@ export function createWorkList({
     const rows = session.works.map(work => {
       const mark = heading.markOf(work);
       const group = mark === "waiting" ? 0 : work.state === "running" || work.state === "paused" ? 1 : 2;
-      const meta = stateLabel(work.state) + " · " + scopeLabel(work.scope, work.scope_title);
+      const meta = workLabel(work) + " · " + scopeLabel(work.scope, work.scope_title);
       return { work, group, mark, meta };
     });
     const start = readText("workbench.assistant-island.new-work-2");

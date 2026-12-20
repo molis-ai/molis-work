@@ -89,4 +89,4 @@ const message = serviceAction("slack.message.send", {
 });
 
 export default { actions: [search, channels, history, message],
-  additional_scopes: [...scopes, ...channelReadScopes, ...historyScopes, ...searchScopes], scope_upgrade: "incremental" } satisfies ServiceActions;
+  additional_scopes: [...scopes, ...historyScopes, ...searchScopes], scope_upgrade: "incremental" } satisfies ServiceActions;

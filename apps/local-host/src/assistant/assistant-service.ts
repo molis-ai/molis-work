@@ -256,9 +256,8 @@ export class AssistantService {
   }
 
   /**
-   * One press of Send. It starts a round when the work is idle, reaches the running round when one is under way, and
-   * answers the round's open question when that is what the round is waiting for. A repeated press returns the first
-   * outcome and does nothing more. A round whose words the person did not write is marked (`writtenBy` for Host code, `input.written_by` from a page).
+   * One press of Send starts an idle round or supplements the current one, including while a question waits.
+   * A repeated press returns the first outcome and does nothing more. A round whose words the person did not write is marked (`writtenBy` for Host code, `input.written_by` from a page).
    */
   async send(input: AssistantSendInput, caller: AssistantSendCaller, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean): Promise<AssistantSendResult> {
     const author = writtenBy ?? input?.written_by ?? (input?.reask !== undefined ? "host" : undefined);
@@ -274,12 +273,11 @@ export class AssistantService {
     if (input.executor_session_id !== undefined && (input.work_id || choice?.kind !== "plugin" || typeof input.executor_session_id !== "string" || !input.executor_session_id)) {
       throw assistantErrors.invalid("Existing session requires new plugin work", { key: "workbench.assistant.error.new-session-only" });
     }
-    if (input.target === "answer" ? !input.work_id || !input.answer_to : input.answer_to !== undefined) throw assistantErrors.invalid("Missing work or question for answer", { key: "common.error.invalid" });
     if (input.submission_id !== undefined && (typeof input.submission_id !== "string" || !/^[A-Za-z0-9-]{8,}$/.test(input.submission_id))) throw assistantErrors.invalid("Invalid submission ID", { key: "common.error.invalid" });
     if (input.draft_revision !== undefined && (!input.work_id || !Number.isSafeInteger(input.draft_revision) || input.draft_revision < 1)) throw assistantErrors.invalid("Invalid draft revision", { key: "common.error.invalid" });
     if (input.subtask) {
       if (input.work_id !== input.subtask.binding?.work_id || !["send", "continue"].includes(input.subtask.operation)
-        || input.character !== undefined || input.target === "answer" || input.delivery !== undefined) throw assistantErrors.invalid("Invalid subtask input target", { key: "common.error.invalid" });
+        || input.character !== undefined || input.delivery !== undefined) throw assistantErrors.invalid("Invalid subtask input target", { key: "common.error.invalid" });
       this.store.get(this.actorId, input.work_id);
     }
     const claim = this.store.requests.claimRequest(this.actorId, String(input.request_id ?? ""), input.work_id);
@@ -298,7 +296,7 @@ export class AssistantService {
         ? await holdExistingWorkLifetime(this.ports, existing) : undefined;
       const partition = existing ? workReference(existing) : await this.partitionOf(caller.project_ref, input.scope);
       if (input.workspace_id !== undefined && (!caller.holdFolder || !original_input || author || caller.thread_context || input.subtask
-        || input.target || input.delivery || input.steer_run_id || input.about || choice?.kind === "plugin" || existing?.reply_target || existing?.delegated_by
+        || input.delivery || input.steer_run_id || input.about || choice?.kind === "plugin" || existing?.reply_target || existing?.delegated_by
         || existing?.executor.kind === "plugin" || caller.project_ref?.project_id !== partition.project_id))
         throw assistantErrors.scope("A project folder requires a personal Assistant send in this project", { key: "common.error.forbidden" });
       const folder = input.workspace_id !== undefined ? caller.holdFolder!(partition.project_id, input.workspace_id) : undefined;
@@ -351,7 +349,7 @@ export class AssistantService {
       if (work.reply_target && caller.thread_request !== work.thread_round?.attempt_id) throw assistantErrors.scope("Reply must continue in the original thread", { key: "workbench.assistant.error.original-comment" });
       if (created && input.executor_session_id) work = await adoptSession(this.store, this.actorId, work, await this.dispatcher.executorOf(work), input.executor_session_id, assertInput);
       if ((!author || input.reask !== undefined) && work.executor.kind === "assistant") {
-        inputHold = this.continuations.begin(work, input.reask === undefined ? text : undefined, { writeDraft: draftCurrent(), target: input.target });
+        inputHold = this.continuations.begin(work, input.reask === undefined ? text : undefined, { writeDraft: draftCurrent() });
         work = inputHold.work; savedDraft = work.draft_revision;
         // A newer draft can supersede preparation, never an accepted turn. The
         // original caller, assignment, work lifetime and authority still apply.
@@ -371,7 +369,7 @@ export class AssistantService {
       const beforeStart = async () => { await caller.beforeStart?.(); if (input.subtask && !accepted) await this.workSubtasks.assert(input.subtask.binding, input.subtask.operation); };
       const assertBeforeStart = () => { assertInput!(); if (input.subtask) assertSubtaskWork(this.store, this.actorId, input.subtask.binding); };
       const result = await this.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, folder, submission_id: input.submission_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; },
-        delivered: (run_id, outcome) => { delivered = { run_id, outcome }; }, answer_to: input.answer_to, steer_run_id: input.steer_run_id, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, roles: methods.roles, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: methods.handoff.assertCurrent, accepted: runId => { accepted = true; methods.handoff.accepted(runId); } });
+        delivered: (run_id, outcome) => { delivered = { run_id, outcome }; }, steer_run_id: input.steer_run_id, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, roles: methods.roles, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: methods.handoff.assertCurrent, accepted: runId => { accepted = true; methods.handoff.accepted(runId); } });
       delivered = undefined;
       if (input.submission_id !== undefined) result.submission_id = input.submission_id;
       try {

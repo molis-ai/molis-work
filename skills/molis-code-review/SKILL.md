@@ -33,7 +33,7 @@ description: 在明确要求审查 Molis Work 源码、PR 退化回归、设计�
 ### 1. 铁面死卡、零妥协项（定为 P0 / P1 / 必抓 P2，发现一处抓一处）
 
 - **安全底线与取消零写**：任何 `C-01..C-12` 破口（密钥泄露/截断先于脱敏/改已绑密钥地址/明文凭据文件、关联仓 `.env` 与私钥对 AI 放行、SSRF 重定向或联网插件绕过宿主转发口、`srcdoc`/SVG 注入、`shell: true`、Computer Use 六重防线失守、沙箱漏护安装根目录或 Linux `bwrap` 不可用未 fail-closed）、`C-09` 四条封闭例外之外的任何取消/撤权后写盘（含撤权后立即重授权的原在途运行、事务内漏复核外部撤权）、in-flight 去重或懒启动加载后未按等待调用方重核权限。
-- **权限脱管绕过 UPS**：生产可达路径上因 `permissions?: undefined` 缺省静默放行或漏订 `onRevoked`、私建第二套权限表/TTL/快照、手写 `principal.kind === "human"` 绕过 `isDirectHuman(caller)`、非动作旁路（SSE/搜索/游标续读/HTTP 直读/MCP/唤醒/同步 `AssetRef` 自生读取权）漏过 UPS、同域 `scope_default` 下偷读私密账号 Feed（`U-01`）或非人类建付费生图端点（`U-03`）。
+- **权限脱管绕过 UPS**：生产可达路径上因 `permissions?: undefined` 缺省静默放行或漏订 `onRevoked`、私建第二套权限表/TTL/快照、手写 `principal.kind === "human"` 或自定义 `isPerson`/`assertPerson` 绕过 `isDirectHuman(caller)`（UPS `PermissionCaller`）或 `isDirectLocalPerson(caller)`/`isDirectPerson(caller)`（动作与入口 `ActionCallContext`）、非动作旁路（SSE/搜索/游标续读/HTTP 直读/MCP/唤醒/同步 `AssetRef` 自生读取权）漏过 UPS、同域 `scope_default` 下偷读私密账号 Feed（`U-01`）或非人类建付费生图端点（`U-03`）。
 - **主链破窗与防腐铁律**：绕过五大唯一主链、跨包直写他人 SQLite 表、残留预 1.0 兼容迁移、截断/改写本人输入（决定 91）、自家写出文字再用正则读回当状态或用词表猜业务意图（决定 90）、要纯文本格式再剥代码块救 JSON（`R3`）、为过测试/评测堆砌工程控制或应试补丁式改提示词、平台按插件出身或 `kind` 分叉/给内置开特权后门（决定 95）、界面文字跨归属或在平台句写死插件名（决定 97）。
 - **越权替人拍板与严重体验阻断**：未过「三问准入」的运行期硬拦截/死墙钟强杀、单人 409 CAS 挡本机保存（`D6`）、丢弃已付费 AI 正文或吞掉截断/无效标记、授权确认卡截断长参数侵害本人知情权（决定 92 ④）、多候选歧义暗中代选、吞用户草稿/IME/焦点、报错伪装成空态、削弱安全拒绝测试断言（`F-TEST-03`）或给 `S-*` 安全测试配重试（`D15`）。
 - **隐性退化与跨层接缝破坏**：跨层契约/载荷拼接失配、只读或辅助路径产生破坏前置条件的副作用、跨边界丢失结构化错误身份、重构静默丢功能或留半迁移双轨、无批准裁定而删弱回归测试断言。

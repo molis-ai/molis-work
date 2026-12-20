@@ -101,18 +101,78 @@ function listedDeclaration(entry: NonNullable<ReturnType<typeof preinstalledEntr
   return { manifest: entry.manifest, localePacks: preinstalledRelease(entry).packaged.localePacks ?? null };
 }
 
+interface InstallationLockState {
+  activeReaders: number;
+  activeWriter: boolean;
+  queue: Array<{ readonly mode: 'shared' | 'exclusive'; readonly grant: () => void }>;
+}
+/**
+ * Per-(home, plugin_id) FIFO read-write lock: Home-wide mutations (`confirm`, `restore`, `uninstall`, `repair`) take
+ * an exclusive lock, while partition-local switches (`enable`, `disable`) take a shared Home lock plus an exclusive
+ * per-partition lock so independent partitions never deadlock each other (S-84) and never interleave with Home mutations.
+ */
+const installationLocks = new Map<string, InstallationLockState>();
+const partitionControlPending = new Map<string, Promise<void>>();
+
+async function withInstallationLock<T>(key: string, mode: 'shared' | 'exclusive', apply: () => Promise<T>): Promise<T> {
+  let state = installationLocks.get(key);
+  if (!state) {
+    state = { activeReaders: 0, activeWriter: false, queue: [] };
+    installationLocks.set(key, state);
+  }
+  const canEnter = mode === 'shared'
+    ? !state.activeWriter && state.queue.length === 0
+    : !state.activeWriter && state.activeReaders === 0 && state.queue.length === 0;
+  if (canEnter) {
+    if (mode === 'shared') state.activeReaders++;
+    else state.activeWriter = true;
+  } else {
+    await new Promise<void>(resolve => { state.queue.push({ mode, grant: resolve }); });
+  }
+  try {
+    return await apply();
+  } finally {
+    if (mode === 'shared') state.activeReaders--;
+    else state.activeWriter = false;
+    while (state.queue.length > 0) {
+      const next = state.queue[0]!;
+      if (next.mode === 'exclusive') {
+        if (state.activeWriter || state.activeReaders > 0) break;
+        state.queue.shift();
+        state.activeWriter = true;
+        next.grant();
+        break;
+      }
+      if (state.activeWriter) break;
+      state.queue.shift();
+      state.activeReaders++;
+      next.grant();
+    }
+    if (!state.activeWriter && state.activeReaders === 0 && state.queue.length === 0) {
+      installationLocks.delete(key);
+    }
+  }
+}
+
+async function withPartitionControlLock<T>(key: string, apply: () => Promise<T>): Promise<T> {
+  const previous = partitionControlPending.get(key);
+  let done!: () => void;
+  const next = new Promise<void>(resolve => { done = resolve; });
+  partitionControlPending.set(key, next);
+  try { await previous; return await apply(); }
+  finally { done(); if (partitionControlPending.get(key) === next) partitionControlPending.delete(key); }
+}
+
 /** One UUID owns a directory. Its installation row selects the approved bytes.
  * The previous bytes stay readable until the replacement has finished or rolled back. */
-const pending = new Map<string, Promise<void>>();
 export class PluginPackageStore {
-  async withInstallation<T>(id: string, apply: () => Promise<T>): Promise<T> {
+  async withInstallation<T>(id: string, apply: () => Promise<T>, options?: { readonly partitionId?: string }): Promise<T> {
     const key = JSON.stringify([this.home, id]);
-    const previous = pending.get(key);
-    let done!: () => void;
-    const next = new Promise<void>(resolve => { done = resolve; });
-    pending.set(key, next);
-    try { await previous; return await apply(); }
-    finally { done(); if (pending.get(key) === next) pending.delete(key); }
+    if (options?.partitionId !== undefined) {
+      const partitionKey = JSON.stringify([this.home, id, options.partitionId]);
+      return withInstallationLock(key, 'shared', () => withPartitionControlLock(partitionKey, apply));
+    }
+    return withInstallationLock(key, 'exclusive', apply);
   }
 
   private readonly home: string;

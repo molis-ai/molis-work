@@ -1,8 +1,8 @@
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { sessionRef, workPartition } from "./assistant-service-shared.js";
+import { pendingAssistantControl, sessionRef, workPartition } from "./assistant-service-shared.js";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentCollaborationSessionView, AgentCollaborationWait, AgentCollaborationWaitState, AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendInput, type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { reaskBusy, whenThere } from "./assistant-errors.js";
 import { assistantWorkEnding, inAssistantWorkEffect } from "./assistant-work-permissions.js";
@@ -92,6 +92,7 @@ export class AssistantContinuations {
     // Handover ignores a hold, but still needs the receipt of an accepted stop.
     if (work.delegated_by && work.executor.kind === "assistant" && this.ports.store.requests.pendingStops(this.ports.actorId, work.work_id).some(stop => stop.accepted)) return "needs-check";
     const hold = !inspectActual && work.executor.kind === "assistant" && work.continuation_hold;
+    if (hold && pendingAssistantControl(work, fallback)) return fallback;
     if (fallback === "needs-check" || fallback === "failed") {
       // A stop can be final while a separate operation (including a memory
       // write) still needs checking. Only the owner's receipt proves the stop.
@@ -109,7 +110,8 @@ export class AssistantContinuations {
     }
     // The hold blocks a stale continuation, but a failed first start has no turn to pause (ASC-34).
     if (hold === "input" && fallback === "idle" && !this.ports.store.rounds(work.work_id, 1).length) return "idle";
-    if (hold) return hold === "input" ? "paused" : hold;
+    if (hold === "input") return "paused";
+    if (hold === "stopped") return "stopped";
     // A step held for the person's yes waits on them, whatever the session last said (PWA-156).
     if (work.step_gate && work.executor.kind === "assistant") return "waiting-review";
     if (!["completed", "idle"].includes(fallback)) return fallback;
@@ -118,8 +120,9 @@ export class AssistantContinuations {
       let state: AssistantWorkState = fallback;
       if (next?.state === "blocked" || next?.state === "needs-reconciliation") state = "needs-check";
       else if (view?.wait?.state === "waiting" || next?.state === "eligible") {
-        state = "waiting-input";
-        if (view?.wait?.background_subtasks && (next?.state !== "eligible" || next.auto)) {
+        // A final answer can beat Pause. Only a real continuation is then left to resume.
+        state = hold === "paused" ? "paused" : "waiting-input";
+        if (state !== "paused" && view?.wait?.background_subtasks && (next?.state !== "eligible" || next.auto)) {
           // The parent wakes on a result or a question. Only the current board knows which child needs a person.
           const board = await (await this.ports.host()).adapter(RUNTIME).conversationBoard?.read(sessionRef(work));
           if (!board) return "unreadable";
@@ -135,7 +138,7 @@ export class AssistantContinuations {
     }
   }
   /** A user Send invalidates a start being prepared, even before its first await. Its SDK wait is withdrawn separately. */
-  begin(work: StoredWork, text?: string, options?: { writeDraft: boolean; target?: AssistantSendInput["target"] }) {
+  begin(work: StoredWork, text?: string, options?: { writeDraft: boolean }) {
     // Re-asking an old card is never an instruction to replace a send in progress.
     if (text === undefined && this.inputs.has(work.work_id)) throw reaskBusy();
     const token = Symbol(); this.inputs.set(work.work_id, token);
@@ -144,9 +147,9 @@ export class AssistantContinuations {
     const end = () => { if (current()) this.inputs.delete(work.work_id); this.end(work.work_id); };
     try {
       const before = work.continuation_hold;
-      // A re-ask or an answer belongs to one question. A refusal must not pause a different
+      // A re-ask belongs to one question. A refusal must not pause a different
       // turn or erase its review. Only acceptance may lift the previous hold.
-      const updated = text === undefined || options?.target === "answer" ? work : this.ports.store.update(this.ports.actorId, work.work_id, null,
+      const updated = text === undefined ? work : this.ports.store.update(this.ports.actorId, work.work_id, null,
         { ...(options?.writeDraft !== false ? { draft: text } : {}), continuation_hold: "input", step_gate: undefined }, false);
       const settle = (to: StoredWork["continuation_hold"]) => {
         if (current() && updated.continuation_hold !== to

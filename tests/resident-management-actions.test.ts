@@ -29,11 +29,9 @@ import { createHash } from "node:crypto";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 import { existsSync, readFileSync } from "node:fs";
 
-function oneRecord(host: Awaited<ReturnType<typeof residentManagement>>["host"], project: string, id: unknown, capability: string) {
-  assert.equal(typeof id, "string"); assert.notEqual(id, FORGED_CALL);
-  const rows = host.callLog!.find(String(id));
-  assert.deepEqual(rows.map(row => [(row as unknown as Record<string, unknown>).path ?? "action", row.capability_id, row.actor_id, row.audience, row.project_id]),
-    [["action", capability, LOCAL_PERSON_ACTOR_ID, "user", project]]);
+function assertUnloggedRead(host: Awaited<ReturnType<typeof residentManagement>>["host"], project: string, before: ReturnType<NonNullable<typeof host.callLog>["list"]>, id: unknown) {
+  assert.equal(id, undefined, "an ok review read omits _meta['molis-work/callId']");
+  assert.deepEqual(host.callLog!.list(project), before, "an ok review read leaves no call-log row");
 }
 
 test("W3-07-7-03 CLI and management MCP reuse the resident project and its actual operation number, including a database alias", async t => {
@@ -71,8 +69,9 @@ test("W3-07-7-03 CLI and management MCP reuse the resident project and its actua
   assert.equal(uniqueOperations.length, 1, "the review read is this CLI's one operation");
   const cliId = uniqueOperations[0]; assert.ok(typeof cliId === "string");
   assert.notEqual(cliId, FORGED_CALL); assert.match(cliId, /^[0-9a-f]{8}-[0-9a-f-]{27}$/);
-  assert.deepEqual(env.host.callLog!.find(cliId).map(row => [row.capability_id, row.ok, row.actor_id]), [["project.approvals.request.read", true, LOCAL_PERSON_ACTOR_ID]],
-    "the review read is settled once, as the platform's review action: the owner's own query under it leaves no row");
+  assert.deepEqual(env.host.callLog!.find(cliId), [],
+    "an ok review read query leaves no call-log row (action-call-log.ts)");
+  const beforeMcpRead = env.host.callLog!.list(env.project.project_id);
   const listed = await mcp.handleMessage({ id: 2, method: "tools/list" }) as { result: { tools: { name: string; inputSchema: { properties?: Record<string, unknown>; required?: string[] } }[] } };
   // 44B: management lists the platform's review and connection tools only; no plugin declares management tools.
   assert.ok(listed.result.tools.some(tool => tool.name === "molis_work_v1_review_request"), "management discovery does not require a Runtime gateway grant");
@@ -82,8 +81,8 @@ test("W3-07-7-03 CLI and management MCP reuse the resident project and its actua
     _meta: { call_id: FORGED_CALL, "molis-work/callId": FORGED_CALL } } }) as { result: McpToolResult };
   assert.notEqual(reply.result.isError, true, JSON.stringify(reply.result));
   const viaMcp = JSON.parse(reply.result.content.find(block => block.type === "text")!.text) as ReviewRequest;
-  assert.equal((viaMcp.reference as { owner: { project_id: string } }).owner.project_id, env.project.project_id, "the resident read the review in the alias's project");
-  oneRecord(env.host, env.project.project_id, reply.result._meta?.["molis-work/callId"], "project.approvals.request.read");
+  assert.equal(viaMcp.reference.owner.project_id, env.project.project_id, "the resident read the review in the alias's project");
+  assertUnloggedRead(env.host, env.project.project_id, beforeMcpRead, reply.result._meta?.["molis-work/callId"]);
   assert.deepEqual(env.host.callLog!.find(FORGED_CALL), []);
   assert.deepEqual(fallbackOpened, [], "neither entry opens another project executor");
   assert.deepEqual(env.opened, [env.reference.storage_key], "the resident reuses its already-open catalog path");
@@ -262,13 +261,14 @@ test("C-02 C-11 W3-07-7-03 the management doors take the Home, address and token
     async (home, origin) => { ensured.push([home, origin]); });
   const embedded = new LocalMcpServer(withMolisWorkProjectCatalog, "management", null, { homeDirectory: env.home, runtimeContext: context }, fallbackHost, env.origin);
   t.after(async () => { await installed.close(); await embedded.close(); await fallbackHost.close(); });
+  const beforeReads = env.host.callLog!.list(env.project.project_id);
   for (const [door, mcp] of [["installed", installed], ["embedded", embedded]] as const) {
     const reply = await mcp.handleMessage({ id: 1, method: "tools/call", params: { name: "molis_work_v1_review_request",
       arguments: { database_path: env.project.database_path, project_id: env.project.project_id, ...draft, ...forged } } }) as { result: McpToolResult };
     assert.notEqual(reply.result.isError, true, `${door}: ${JSON.stringify(reply.result)}`);
     const read = JSON.parse(reply.result.content.find(block => block.type === "text")!.text) as ReviewRequest;
     assert.equal((read.reference as { owner: { project_id: string } }).owner.project_id, env.project.project_id, door);
-    oneRecord(env.host, env.project.project_id, reply.result._meta?.["molis-work/callId"], "project.approvals.request.read");
+    assertUnloggedRead(env.host, env.project.project_id, beforeReads, reply.result._meta?.["molis-work/callId"]);
   }
   assert.deepEqual(ensured, [[env.home, env.origin]], "the installed door started the connection's resident, not the named one");
   const lines: string[] = []; const printing = t.mock.method(console, "log", (line: string) => { lines.push(line); });

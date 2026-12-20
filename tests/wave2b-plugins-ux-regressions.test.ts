@@ -636,11 +636,11 @@ test("Workflows P2: empty-state example uses live enabled stations (zero hardcod
   }
   assert.equal(titleInput.value, "原始标题pinyin", "Escape during IME composition does not wipe typed text");
   assert.equal(titleBlurred, false, "Escape during IME composition does not blur");
-  // After compositionend, normal Enter blurs cleanly.
+  // After compositionend and the 500ms WebKit IME tail guard, normal Enter blurs cleanly.
   titleInput.value = "新中文标题";
-  for (const fn of listeners.get("compositionend") ?? []) fn({ target: titleInput });
+  for (const fn of listeners.get("compositionend") ?? []) fn({ target: titleInput, timeStamp: 100 });
   for (const fn of listeners.get("keydown") ?? []) {
-    fn({ target: titleInput, key: "Enter", isComposing: false, keyCode: 13, preventDefault() { enterDefaultPrevented = true; } });
+    fn({ target: titleInput, key: "Enter", isComposing: false, keyCode: 13, timeStamp: 600, preventDefault() { enterDefaultPrevented = true; } });
   }
   assert.equal(titleBlurred, true, "Enter after compositionend commits and blurs normally");
 });

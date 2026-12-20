@@ -574,7 +574,8 @@ test("工作台客户端保存不重挂内核", () => {
   assert.doesNotMatch(client, /plugin-stage-kind/);
   assert.doesNotMatch(client, /dataset\.kind = "page"/);
   // The page asks the shared host for the routes (RAC-158): no project prefix or route list of its own.
-  assert.match(client, /\.pluginRoute\(/);
+  // Built client modules may hoist repeated property names into string constants (#3548).
+  assert.match(client, /(?:\.pluginRoute\(|"pluginRoute")/);
   assert.doesNotMatch(client, /dataset\.routePrefix|withProject/);
   assert.doesNotMatch(client, /window\.prompt|window\.confirm/);
 });

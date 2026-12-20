@@ -237,10 +237,17 @@ test("P1-89 C-04 workSettings refuses non-public IP literals for non-dev syncOri
     "https://10.0.0.1", "https://192.168.1.1", "https://172.16.0.1", "https://169.254.169.254",
     "https://0.0.0.0", "https://127.0.0.2", "https://100.64.0.1", "https://[fd00::1]",
     "https://[fe80::1]", "https://[::ffff:169.254.169.254]",
+    // P1-6: WHATWG URL-normalized hex IPv4-mapped IPv6, multicast, reserved IPv4/NAT64, and local-only hostnames.
+    "https://[::ffff:a9fe:a9fe]", "https://[::ffff:7f00:1]", "https://[ff02::1]",
+    "https://[64:ff9b::1]", "https://224.0.0.1", "https://240.0.0.1",
+    "https://metadata.internal", "https://printer.local", "https://router.lan",
   ]) {
     await writeFile(prodConfig, contents.replace(/^syncOrigin=.*$/mu, "syncOrigin=" + origin));
     assert.throws(() => workSettings("prod", pathToFileURL(directory + "/"), { publicOnly: true, installed: true }), /invalid field syncOrigin/u, origin);
   }
+  // Sanity: a legitimate public hostname is still accepted.
+  await writeFile(prodConfig, contents.replace(/^syncOrigin=.*$/mu, "syncOrigin=https://sync.molis.example"));
+  assert.equal(workSettings("prod", pathToFileURL(directory + "/"), { publicOnly: true, installed: true }).syncOrigin, "https://sync.molis.example");
 });
 
 test("P1-85 packBundledReleasePackages refuses symlinked pack-content.json and skills/ directories", async t => {

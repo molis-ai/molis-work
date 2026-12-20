@@ -117,7 +117,12 @@ test("SKC-01: a key the author wrote is quoted and cut short in the reason, and 
   const problems = refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], ...many } })));
   assert.equal(problems.length, 31);
   assert.deepEqual(problems[0], { reason: "没有代码入口的插件不能写 ui 下的 \"extra_0\"" });
-  assert.deepEqual(problems[30], { reason: "另有 10 项" });
+  assert.deepEqual(problems[30], {
+    code: "plugin.declaration.more_problems",
+    reason: "10 more problems",
+    text_key: "common.plugin-declaration.more-problems",
+    text_args: { count: 10 },
+  });
 });
 
 test("SKC-01: what a plugin without entrypoints must leave empty is refused when it is not", () => {
@@ -138,7 +143,7 @@ test("SKC-01: requires need no second list, with or without a code entrypoint (b
   assert.deepEqual(manifest.requires, requires);
   // The other checks of requires still hold for it.
   assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ requires: [{ capability_id: "todo.items.list", reason: "" }] })))),
-    ["依赖 todo.items.list 必须说明用途"]);
+    ["Requirement todo.items.list must include a reason"]);
   // A plugin with code follows the same rule: what the plugin calls is the permission service's to answer, not a Manifest list.
   assert.deepEqual(parsePluginManifest(declarationManifest({ requires })).requires, requires);
 });

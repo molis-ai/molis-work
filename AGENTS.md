@@ -12,7 +12,7 @@ Local-first Agent OS, collaborative workbench, and multi-plugin platform (`docs/
 
 - **Toolchain**: `Node 24.15.x` + `pnpm@11.9.0` (`pnpm install --frozen-lockfile --offline`).
 - **T0 (fast loop)**: `pnpm --filter <pkg> run build` + `node --test <test-file>` (write new unit tests with `createIsolatedPluginHarness` from `@molis-ai/molis-work-test-kit`; no hardcoded `>500ms` sleeps; no brittle regex/literal-copy self-tests).
-- **T1 (pre-PR)**: `pnpm t1` (`build`, `affected-tests`, `health:check`, `boundary:check`, `lint:ci`, `secrets:check`). Never run the full 14-shard `T2` suite locally.
+- **T1 (pre-PR)**: `pnpm t1` (`build`, `affected-tests`, `health:check`, `boundary:check`, `lint:ci`, `secrets:check`, `typecheck:tests`). Never run the full 14-shard `T2` suite locally.
 - **Anti-regression gates**: The G1–G5 gates (decision 66, decision 88 D13) block merges; they are listed in [`tooling/gates/README.md`](tooling/gates/README.md).
 - **Isolation**: Always work in a dedicated git worktree (`pnpm worktree:new <lane>`) unless already inside one; never edit the main checkout directly; stop processes by `pid` only (never `pkill` / `killall`).
 - **Source of truth**: Read TypeScript contracts, `pnpm health:check`, `pnpm boundary:check`, `pnpm lint:ci`, `docs/SSOT-MATRIX.md`, `docs/system/SECURITY-INVARIANTS.md`, and neighboring files in the package you are editing.

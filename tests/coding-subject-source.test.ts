@@ -37,7 +37,7 @@ test("a Coding reference preserves long replies across pages and identifies the 
   }
   assert.equal(content.split(reply).length - 1, 3);
   assert.doesNotMatch(content, /任务编号1/);
-  assert.match(content, /前 1 轮未列出.*coding\.runs\.list.*session_id=history.*before=1/);
+  assert.match(content, /1 earlier turns omitted \(coding\.runs\.list, session_id=history, before=1\)/);
   const earlier = await read("runs", { before: "1" }) as { runs: unknown[]; runs_offset: number };
   assert.equal(earlier.runs_offset, 0);
   assert.equal(earlier.runs.length, 1);
@@ -63,7 +63,7 @@ test("A4-K changing next intent invalidates the source atomically; a failed writ
   const changed = await f.call("/sessions/s1", { configuration: config("discuss") }, "PATCH");
   assert.equal(changed!.status, 200); const first = f.sessions.get(pid, "s1"), material = await read();
   assert.notEqual(first.updated_at, created.updated_at); assert.notEqual(material.revision, before.revision);
-  assert.match(material.content, /下一轮方式：discuss/);
+  assert.match(material.content, /next turn mode: discuss/);
   fail = true;
   const failed = await f.call("/sessions/s1", { configuration: config("review") }, "PATCH");
   assert.equal(failed!.status, 500); assert.doesNotMatch(JSON.stringify(failed!.body), /configuration write fault/, "an internal fault is not quoted to the page (C-02)"); fail = false;

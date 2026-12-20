@@ -7,7 +7,18 @@ import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 const field = "document.querySelector('[data-assistant-composer] textarea')";
-const chip = "[data-assistant-answer]";
+const card = "[data-assistant-thread] [data-question]";
+const submitAnswer = card + " [type=submit]";
+async function editAnswer(browser: SendBrowser, control: string, text: string) {
+  const selector = JSON.stringify(card + " " + control);
+  await browser.waitFor(`document.querySelector(${selector})?.checkVisibility()`);
+  await browser.evaluate(`(() => {
+    const input = document.querySelector(${selector});
+    input.focus();
+    input.value = ${JSON.stringify(text)};
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+}
 const ready = "!document.querySelector('[data-assistant-composer] .mw-composer[data-state=sending]')";
 async function key(browser: SendBrowser, key: "Enter" | "Escape", modifiers = 0) {
   const options = { key, code: key, modifiers, windowsVirtualKeyCode: key === "Enter" ? 13 : 27 };
@@ -121,7 +132,7 @@ test("CUI-18: reloading during startup restores the draft without replaying Ente
   } finally { close(); await barrier.close(); }
 });
 
-test("CUI-17: an incoming free-text question leaves a supplement in place and only an explicit answer reaches the card", { timeout: 90_000 }, async t => {
+test("CUI-17: a free-text question never takes the chat draft, Enter sends a supplement and only the card answers", { timeout: 90_000 }, async t => {
   const gate = Promise.withResolvers<void>();
   const behavior = { question: "free-text" as const, replyText: "", held: gate.promise };
   const browser = await sendBrowser(t, true, ["pages"], behavior, chrome);
@@ -138,51 +149,52 @@ test("CUI-17: an incoming free-text question leaves a supplement in place and on
     const id = await browser.evaluate<string>(CURRENT_WORK);
     await putInput(browser, "补充，影响两名同事");
     gate.resolve();
-    await browser.waitFor(`document.querySelector('${chip}')?.checkVisibility()`);
     const view = await waitWork(browser, id, v => v.rounds.at(-1)?.phase === "awaiting-input");
     const round = view.rounds.at(-1)!, question = round.awaiting_input[0]!;
     assert.deepEqual(round.activity.map(item => [item.verb, item.state]), [["ask", "started"]]);
     await browser.waitFor("document.querySelector('[data-assistant-thread] [data-question]')?.checkVisibility()");
-    const process = "document.querySelector('[data-assistant-thread] .assistant-steps[data-state]')";
-    assert.equal(await browser.evaluate(`${process}?.checkVisibility()`), false, "the pending question is already on its card");
+    const steps = "document.querySelector('[data-assistant-thread] .assistant-steps[data-state]')";
+    assert.equal(await browser.evaluate(`${steps}?.checkVisibility()`), false, "the pending question is already on its card");
     behavior.replyText = "已记录两名同事遇到的切换问题。";
-    assert.equal(await browser.evaluate(`document.querySelector('${chip}').textContent`), "补充这一轮");
+    assert.equal(await browser.evaluate(field + ".value"), "补充，影响两名同事");
+    assert.equal(await browser.evaluate("document.querySelector('[data-assistant-answer]')"), null);
     await browser.evaluate(`${field}.focus()`);
     await key(browser, "Enter");
     await browser.waitFor(ready);
     const after = await waitWork(browser, id, v => v.rounds[0]?.turns.some(turn => Boolean(turn.steer)) === true);
     assert.equal(after.rounds[0]!.phase, "awaiting-input");
-    assert.equal(posts[1]?.target, "steer"); assert.equal(posts[1]?.steer_run_id, round.run_id);
-    assert.equal(posts[1]?.answer_to, undefined);
+    assert.equal(after.rounds[0]!.awaiting_input[0]?.pending_id, question.pending_id);
+    assert.equal(after.rounds[0]!.turns.find(turn => turn.steer)?.text, "补充，影响两名同事");
+    assert.equal(posts[1]?.steer_run_id, round.run_id);
     assert.equal(await browser.evaluate("document.querySelectorAll('.assistant-round[data-pending]').length"), 0);
-    await browser.waitFor(`document.querySelector('${chip}').textContent === '回答上面的问题'`);
+    assert.equal(await browser.evaluate(`document.querySelector('${card} textarea').value`), "");
     const reply = "在工作台首页切换标签时，编辑内容消失了\n" + "对照记录  保留空格\n".repeat(1_800) + "最后一行 🟢";
-    await putInput(browser, reply);
+    await editAnswer(browser, "textarea", reply);
+    await putInput(browser, "下一轮再做回归测试");
     await browser.evaluate(`${field}.focus()`);
-    await key(browser, "Enter", 8 | 2);
-    await browser.waitFor(`document.querySelector('[data-assistant-composer] .mw-composer__status')?.checkVisibility()`);
-    assert.equal(posts.length, 2, "queue is unavailable for an answer and must not fall through to Enter");
-    assert.equal(await browser.evaluate(`${field}.value`), reply);
-    await browser.click(chip); await browser.click(chip);
-    await browser.evaluate(`${field}.focus()`); await key(browser, "Enter");
+    await key(browser, "Enter", (process.platform === "darwin" ? 4 : 2) | 8);
     await browser.waitFor(ready);
+    assert.equal((await readWork(browser, id)).rounds[0]?.phase, "awaiting-input");
+    assert.equal(posts[2]?.delivery, "after-run");
+    assert.equal(posts[2]?.steer_run_id, round.run_id);
+    assert.equal(await browser.evaluate(`document.querySelector('${card} textarea').value`), reply);
+    await browser.click(submitAnswer);
     const result = await waitWork(browser, id, v => v.work.state === "completed");
+    assert.ok(result.queued_inputs?.some(item => item.key === "send." + posts[2]!.request_id && item.text === "下一轮再做回归测试"));
     assert.equal(result.rounds[0]!.activity.find(step => step.verb === "ask")?.answer, reply);
-    await browser.waitFor(`${process}?.checkVisibility() && ${process}.innerText.includes("在工作台首页切换标签时，编辑内容消失了")`);
+    await browser.waitFor(`${steps}?.checkVisibility() && ${steps}.innerText.includes("在工作台首页切换标签时，编辑内容消失了")`);
     await browser.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false }, browser.sessionId);
-    await browser.evaluate(`${process}.querySelector("summary").focus()`);
+    await browser.evaluate(`${steps}.querySelector("summary").focus()`);
     await key(browser, "Enter");
-    await browser.waitFor(`${process}.open`);
+    await browser.waitFor(`${steps}.open`);
     const visible = await browser.evaluate<{ content: string; clipped: boolean }>(`(() => {
-      const node = ${process}.querySelector(".assistant-step-slot > span");
+      const node = ${steps}.querySelector(".assistant-step-slot > span");
       return { content: node.innerText, clipped: node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight };
     })()`);
     assert.equal(visible.clipped, false);
     assert.ok(visible.content.includes(reply), "the expanded receipt contains every line with spaces intact");
     assert.equal(posts.length, 3);
-    assert.equal(posts[2]?.target, "answer");
-    assert.deepEqual(posts[2]?.answer_to, { run_id: round.run_id, pending_id: question.pending_id, pending_revision: question.pending_revision });
-    assert.equal(posts[2]?.delivery, undefined); assert.equal(posts[2]?.steer_run_id, undefined);
+    assert.ok(posts.every(body => !("target" in body || "answer_to" in body)), "only the question card answers");
   } finally { gate.resolve(); close(); }
 });
 
@@ -433,19 +445,19 @@ test("CUI-17/18: losing a questionnaire draft reply never appends the same words
   const form = "document.querySelector('[data-assistant-thread] [data-question]')";
   const entry = form + "?.querySelector('[data-ix-value=t1]')";
   await putInput(browser, "准备复盘会"); await click(send);
-  await waitFor(`${entry} && document.querySelector('${chip}')?.checkVisibility()`);
+  await waitFor(`${entry} && ${ready}`);
   const id = await evaluate<string>(CURRENT_WORK);
   const text = "带上两份周报。";
-  await putInput(browser, text);
+  await putInput(browser, "先不要发出邀请。");
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/works/*/question-draft", requestStage: "Response" }]);
   try {
-    await click(send);
+    await editAnswer(browser, "[data-ix-value=t1]", text);
     const first = await barrier.next();
     assert.equal(first.responseStatusCode, 200);
     assert.equal(JSON.parse(first.request.postData!).values.t1, text);
     await barrier.drop(first);
     await waitFor(`${ready} && ${entry}?.value === '${text}'`);
-    assert.equal(await evaluate(field + ".value"), "", "once placed, words must not also be offered to send a second time");
+    assert.equal(await evaluate(field + ".value"), "先不要发出邀请。", "a card save never consumes the chat draft");
     const retry = "[data-assistant-thread] [data-question] [data-ix-note] button";
     await waitFor(`document.querySelector('${retry}')?.checkVisibility()`);
     await putInput(browser, "别的事情");
@@ -465,51 +477,64 @@ test("CUI-17/18: losing a questionnaire draft reply never appends the same words
   } finally { await barrier.close(); }
 });
 
-test("CUI-17/18: restoring an unsent answer after a supplement preserves both destinations", { timeout: 90_000 }, async t => {
-  const behavior = { replyText: "", question: "free-text" as const };
+test("CUI-17/18: restoring and retrying chat messages leaves the single text question and its own draft intact", { timeout: 90_000 }, async t => {
+  const behavior = { replyText: "", question: { why: "确认统计口径", questions: [
+    { id: "when", type: "text", prompt: "按哪一天统计？" },
+  ] } };
   const browser = await sendBrowser(t, true, ["pages"], behavior, chrome);
   if (!browser) return;
   const { click, evaluate, waitFor } = browser;
   const send = "[data-assistant-composer] [data-composer-send]";
   const restore = "[data-assistant-composer] [data-composer-status-action=restore]";
-  const choice = `document.querySelector('${chip}')`;
+  const entry = `document.querySelector('${card} [data-ix-value=t0]')`;
   await putInput(browser, "问一下要用的日期"); await click(send);
-  await waitFor(`${choice}?.checkVisibility() && ${ready}`);
+  await waitFor(`${entry}?.checkVisibility() && ${ready}`);
   const id = await evaluate<string>(CURRENT_WORK), view = await readWork(browser, id);
   const round = view.rounds.at(-1)!, original = round.awaiting_input[0]!;
+  const answer = "按签收日", message = "请把表格按门店排序。", later = "保留  原始列名";
+  await editAnswer(browser, "[data-ix-value=t0]", answer);
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
-  const answer = "按签收日", more = "请把表格按门店排序。";
   try {
-    await putInput(browser, answer); await click(send);
+    await putInput(browser, message); await click(send);
     const first = await barrier.next();
     const body = JSON.parse(first.request.postData!);
-    assert.deepEqual(body.answer_to, { run_id: round.run_id, pending_id: original.pending_id, pending_revision: original.pending_revision });
-    await click(chip); await putInput(browser, more);
-    assert.equal(await evaluate(choice + ".textContent"), "补充这一轮");
+    assert.equal(body.steer_run_id, round.run_id);
+    assert.equal(body.text, message);
+    assert.equal(body.answer_to, undefined);
+    await putInput(browser, later);
     await barrier.drop(first);
     const check = "[data-assistant-composer] [data-composer-status-action=check]";
     await waitFor(`document.querySelector('${check}')?.checkVisibility()`);
     await click(check);
     await waitFor(`document.querySelector('${restore}')?.checkVisibility()`);
     await click(restore);
-    assert.deepEqual(await evaluate(`[${field}.value, ${choice}.textContent]`), [answer, "回答上面的问题"]);
+    assert.deepEqual(await evaluate(`[${field}.value, ${entry}.value]`), [message, answer]);
     await click(restore);
-    assert.deepEqual(await evaluate(`[${field}.value, ${choice}.textContent]`), [more, "补充这一轮"]);
+    assert.deepEqual(await evaluate(`[${field}.value, ${entry}.value]`), [later, answer]);
     await click(restore);
     await click(send);
     const retried = await barrier.next();
     const next = JSON.parse(retried.request.postData!);
     assert.equal(next.request_id, body.request_id);
-    assert.deepEqual(next.answer_to, body.answer_to);
-    assert.equal(next.target, "answer");
-    behavior.replyText = "已按签收日统计。";
+    assert.equal(next.text, message);
+    assert.equal(next.steer_run_id, round.run_id);
+    assert.equal(next.target, undefined);
+    assert.equal(next.answer_to, undefined);
     await barrier.release(retried);
-    await waitWork(browser, id, work => work.work.state === "completed");
+    const pending = await waitWork(browser, id, work => work.rounds[0]!.turns.some(turn => !!turn.steer));
+    assert.equal(pending.rounds[0]!.awaiting_input[0]?.pending_id, original.pending_id);
+    assert.deepEqual(pending.rounds[0]!.turns.filter(turn => turn.steer).map(turn => turn.text), [message]);
+    assert.equal(await evaluate(entry + ".value"), answer);
+    assert.equal(browser.model!.requests.length, 1);
+    behavior.replyText = "已按签收日统计。";
+    await click(submitAnswer);
+    const done = await waitWork(browser, id, work => work.work.state === "completed");
+    assert.equal(done.rounds[0]!.activity.find(step => step.verb === "ask")?.answer, answer);
     assert.equal(browser.model!.requests.length, 2);
   } finally { await barrier.close(); }
 });
 
-test("CUI-17: a question answered elsewhere while its draft is moving keeps the original words and asks before retargeting", { timeout: 90_000 }, async t => {
+test("CUI-17: sending chat with a mixed questionnaire open preserves its fields, even when another window submits first", { timeout: 90_000 }, async t => {
   const behavior = { replyText: "", question: {
     why: "安排会议", questions: [
       { id: "minutes", type: "number" as const, prompt: "时长", integer: true },
@@ -520,19 +545,28 @@ test("CUI-17: a question answered elsewhere while its draft is moving keeps the 
   if (!browser) return;
   const { click, evaluate, waitFor } = browser;
   const send = "[data-assistant-composer] [data-composer-send]";
-  const choice = `document.querySelector('${chip}')`;
+  const entry = `document.querySelector('${card} [data-ix-value=t1]')`;
   await putInput(browser, "准备例会"); await click(send);
-  await waitFor(`${choice}?.textContent === "写进问卷" && ${ready}`);
+  await waitFor(`${entry}?.checkVisibility() && ${ready}`);
   const id = await evaluate<string>(CURRENT_WORK);
-  const text = "还要说明预算变更。";
-  await putInput(browser, text);
+  const text = "还要说明预算变更。", draft = "先讨论周报。";
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/works/*/question-draft", requestStage: "Request" }]);
   const { posts, close } = await trace(browser);
   try {
-    await click(send);
+    await editAnswer(browser, "[data-ix-value=t1]", draft);
     const late = await barrier.next();
     const { run_id, pending_id, pending_revision, values } = JSON.parse(late.request.postData!);
-    assert.equal(values.t1, text);
+    assert.equal(values.t1, draft);
+    await putInput(browser, text);
+    await evaluate(`${field}.focus()`); await key(browser, "Enter");
+    const pending = await waitWork(browser, id, work => work.rounds[0]!.turns.some(turn => !!turn.steer));
+    assert.equal(pending.work.state, "waiting-input");
+    assert.equal(pending.rounds[0]!.turns.find(turn => turn.steer)?.text, text);
+    assert.equal(await evaluate(entry + ".value"), draft);
+    assert.equal(posts[0]?.steer_run_id, run_id);
+    assert.equal(browser.model!.requests.length, 1);
+    const later = "还没发的下一条消息";
+    await putInput(browser, later);
     behavior.replyText = "例会安排完成。";
     const answer = { run_id, pending_id, pending_revision, values: { n0: "45", t1: "本次先讨论合同。" } };
     const answerUrl = new URL("answer", late.request.url);
@@ -542,16 +576,12 @@ test("CUI-17: a question answered elsewhere while its draft is moving keeps the 
     assert.equal(result.status, 200, result.code);
     await waitWork(browser, id, view => view.work.state === "completed");
     await barrier.release(late);
-    await waitFor(`${ready} && ${field}.value === '${text}' && ${choice}?.textContent === '原问题已变，改为补充'`);
-    await evaluate(`${field}.focus()`); await key(browser, "Enter");
-    const status = 'document.querySelector("[data-assistant-composer] .mw-composer__status")';
-    await waitFor(`${status}?.innerText.includes("核对发送方式")`);
-    assert.equal(await evaluate(`!!${status}.querySelector("button")`), false, "the closed question cannot be retried");
-    assert.equal(posts.length, 0);
-    assert.equal(await evaluate(field + ".value"), text);
-    const final = await readWork(browser, id);
-    assert.equal(final.work.draft, text);
+    await waitFor(`!document.querySelector('${card} [type=submit]') && ${ready}`);
+    const final = await waitWork(browser, id, view => view.work.draft === later);
+    assert.equal(await evaluate(field + ".value"), later);
+    assert.equal(posts.length, 1);
     assert.equal(final.rounds.at(-1)?.awaiting_input.length, 0);
+    assert.equal(final.rounds.at(-1)?.activity.find(step => step.verb === "ask")?.answer, "45\n本次先讨论合同。");
     assert.equal(browser.model!.requests.length, 2);
   } finally { close(); await barrier.close(); }
 });

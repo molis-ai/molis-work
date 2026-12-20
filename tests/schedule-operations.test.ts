@@ -294,14 +294,13 @@ test('a timed operation names its job by the whole 「plugin：operation」, how
   assert.equal(titles.operation('提'.repeat(300), '😀'.repeat(300)), '提'.repeat(300) + '：' + '😀'.repeat(300));
 });
 
-test('a timed operation whose result has no text keeps the first 2000 characters of its JSON, never half a character (RAC-1804)', async t => {
-  // The result has no string value of its own, so its text is its JSON: 「{"names":["」 (11 units) and 2000 🟢 (U+1F7E2, two units each). The first
-  // 2000 characters are those 11 and 1989 🟢 (3989 units); the first 2000 units would end on half of the 995th 🟢.
+test('a timed operation whose result has no text stores and delivers its full JSON without truncation (RAC-1804)', async t => {
   const h = await harness(t), id = h.operations.add(identity, { at, operation: 'summarize', inbox: true }).scheduleId;
-  t.after(h.bind({ describe: () => descriptor(), async call() { return { state: 'succeeded', value: { names: ['🟢'.repeat(2000)] } }; } }));
+  const value = { names: ['🟢'.repeat(2000)] };
+  t.after(h.bind({ describe: () => descriptor(), async call() { return { state: 'succeeded', value }; } }));
   await h.schedule.tick();
-  const text = '{"names":["' + '🟢'.repeat(1989);
-  assert.deepEqual(h.occurrences(id)[0]?.detail, { code: 'result', result: text }, 'the occurrence keeps the first 2000 characters of the JSON');
+  const text = JSON.stringify(value);
+  assert.deepEqual(h.occurrences(id)[0]?.detail, { code: 'result', result: text }, 'the occurrence keeps the full JSON');
   assert.deepEqual(h.inbox().map(item => item.summary), [text], 'the delivered text is the same');
 });
 

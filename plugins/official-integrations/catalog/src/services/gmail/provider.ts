@@ -175,7 +175,7 @@ async function checkGmailHealth(operations: GmailProviderOperations, control: Co
     const boundaryFailure = await classifyGmailHttpBoundaryFailure(
       res,
       "profile",
-      operations.getNowMs?.(),
+      () => operations.getNowMs?.() ?? Date.now(),
     );
     if (boundaryFailure) {
       return {

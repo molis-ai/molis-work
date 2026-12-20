@@ -27,8 +27,11 @@ export function installSelect(page: InboxPage): void {
       button.hidden = action === "open" ? !picked.some(status => !isActive(status)) : action === "clear" ? false : !picked.some(isActive);
     }
   };
+  const bar = page.q("[data-inbox-batch]");
   page.paintPicks = bindListboxSelection(list, {
     signal, selected: state.picked, keyOf, action: DONE,
+    bar,
+    clearSelector: '[data-inbox-batch-action="clear"]',
     open: key => page.open(key, true),
     onChange: renderBatch,
   });
@@ -36,24 +39,9 @@ export function installSelect(page: InboxPage): void {
     const row = targetOf(event)?.closest(DONE)?.closest<HTMLElement>(ROW);
     if (row) void page.toggleRow(keyOf(row));
   }, { signal });
-
-  const clear = () => {
-    state.picked.clear();
-    page.paintPicks();
-  };
-  // Esc on the bar lets go of the picks too, and the keyboard goes back to the list.
-  page.q("[data-inbox-batch]")?.addEventListener("keydown", (raw) => {
-    const event = raw as KeyboardEvent;
-    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !state.picked.size) return;
-    event.preventDefault();
-    const first = [...state.picked].map(key => page.rowOf(key)).find(row => row && !row.hidden);
-    clear();
-    (first ?? page.shownRows()[0])?.focus();
-  }, { signal });
-  page.q("[data-inbox-batch]")?.addEventListener("click", (event) => {
+  bar?.addEventListener("click", (event) => {
     const button = targetOf(event)?.closest<HTMLButtonElement>("[data-inbox-batch-action]");
-    if (!button) return;
-    if (button.dataset.inboxBatchAction === "clear") { clear(); page.shownRows()[0]?.focus(); return; }
+    if (!button || button.dataset.inboxBatchAction === "clear") return;
     void page.batch(button.dataset.inboxBatchAction ?? "", button);
   }, { signal });
 

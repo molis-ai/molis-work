@@ -23,7 +23,7 @@ test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved
   const create = ".mw-stage-tree .tree-create[data-lingguang-capture]";
   await stage.click(create);
   await stage.waitFor("document.querySelector('[data-lingguang-body]').checkVisibility()");
-  assert.equal(await stage.evaluate("document.querySelector('[data-lingguang-todo][data-context-intake=todo]').textContent"), "待办");
+  assert.equal(await stage.evaluate("document.querySelector('[data-lingguang-todo][data-context-intake=todo]').textContent"), pageText("zh", "lingguang")("lingguang.convert.todo"));
   const text = "Light on the sill <b>today</b>";
   await stage.click("[data-lingguang-body]");
   await stage.frameCommand("Input.insertText", { text });
@@ -71,6 +71,24 @@ test("91B-3 Lingguang: several sparks are picked in the list, a failed save is r
   await pick(lamp); await pick(untitled);
   await waitFor(seen("[data-lingguang-selection]"));
   assert.equal(await evaluate("document.querySelector('[data-selection-count]').textContent"), text("lingguang.list.selected", { count: 2 }));
+  // P2-4: Escape on the selection bar and clicking [data-selection-clear] both clear picks and return keyboard focus to the first picked row.
+  const press = async (key: string, code: number) => {
+    for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code }, sessionId);
+  };
+  const firstRowId = await evaluate<string>("document.querySelector('[data-lingguang-rows] [role=option]').getAttribute('data-lingguang-id')");
+  await evaluate("document.querySelector('[data-lingguang-brainstorm]').focus()", undefined, "person");
+  await waitFor("document.activeElement?.matches('[data-lingguang-brainstorm]')");
+  await press("Escape", 27);
+  await waitFor("!document.querySelector('[data-lingguang-selection]').checkVisibility()");
+  assert.equal(await evaluate("document.activeElement?.getAttribute('data-lingguang-id')"), firstRowId);
+  await pick(lamp);
+  await waitFor(seen("[data-lingguang-selection]"));
+  await click("[data-lingguang-selection] [data-selection-clear]");
+  await waitFor("!document.querySelector('[data-lingguang-selection]').checkVisibility()");
+  assert.equal(await evaluate("document.activeElement?.getAttribute('data-lingguang-id')"), lamp.id);
+
+  await pick(lamp); await pick(untitled);
+  await waitFor(seen("[data-lingguang-selection]"));
   await click("[data-lingguang-brainstorm]");
   await waitFor(seen("[data-lingguang-chat-input]"));
   assert.equal(await evaluate("document.querySelectorAll('[data-lingguang-context] article').length"), 2);

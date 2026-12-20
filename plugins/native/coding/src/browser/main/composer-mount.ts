@@ -180,9 +180,16 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
   // A `+` pick is the revision picked (C13); an `@` names the file as it is when the person sends, so the round takes its latest revision.
   const picks = input.materials.flatMap(item => item.kind === "material" ? [{ ref: item.ref, title: item.title }]
     : item.kind === "mention" ? [{ ref: item.ref, title: item.title, changed: "read-latest" as const }] : []);
+  const seenPicks = new Set<string>();
+  const uniquePicks = picks.filter(pick => {
+    const key = selectionMaterialKey(pick);
+    if (seenPicks.has(key)) return false;
+    seenPicks.add(key);
+    return true;
+  });
   // A new round takes the session's own materials too, each once.
-  const given: unknown[] = run ? picks : [...s.materialSelections.get(id) ?? []], known = new Set(given.map(selectionMaterialKey));
-  if (!run) for (const pick of picks) if (!known.has(selectionMaterialKey(pick))) { known.add(selectionMaterialKey(pick)); given.push(pick); }
+  const given: unknown[] = run ? uniquePicks : [...s.materialSelections.get(id) ?? []], known = new Set(given.map(selectionMaterialKey));
+  if (!run) for (const pick of uniquePicks) if (!known.has(selectionMaterialKey(pick))) { known.add(selectionMaterialKey(pick)); given.push(pick); }
   // Taken: the command chosen for them goes, and so does a draft of them kept since the person turned elsewhere and the box was let go.
   const box = refs.composer, taken = () => {
     command?.sent();
@@ -194,7 +201,7 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
   controls(page);
   try {
     if (run) {
-      status(page, await refs.inputReceipts.steer(id, run.ref.run_id, task, input.delivery ?? "next-boundary", picks, arrived, commandPrompt));
+      status(page, await refs.inputReceipts.steer(id, run.ref.run_id, task, input.delivery ?? "next-boundary", uniquePicks, arrived, commandPrompt));
       if (s.current === id) s.freshSentText?.add(task);
     } else {
       // What the person just sent is what they want to see, wherever they were reading.

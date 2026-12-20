@@ -354,10 +354,21 @@ export class SearchService {
 
   /** Indexed material for a trusted consumer, retaining the original provider revision across its waits. */
   indexedCatalog(access: SearchAccess) {
+    const observedAt = this.changeSeq;
     const revisions = new Map(this.changed);
     return authorizedSearchCatalog(this.options.index, access, this.options.onError, source => {
-      const key = `${source.view.provider.project_id ?? ""}|${source.reference.provider_id}`, revision = revisions.get(key);
-      return () => { if (this.closed || this.changed.get(key) !== revision) throw new ActionError("actions.forbidden", "Source changed during organization", { text_key: "workbench.knowledge.error.source-changed" }); };
+      const projectId = source.view.provider.project_id ?? null, providerId = source.reference.provider_id;
+      const key = `${projectId ?? ""}|${providerId}`, revision = revisions.get(key);
+      return () => {
+        if (this.closed
+          || registrationAfter(this.registrations, projectId, providerId, observedAt)
+          || clearedSequence(this.cleared, projectId, providerId) > observedAt) {
+          throw new ActionError("actions.forbidden", "Source changed during organization", { text_key: "workbench.knowledge.error.source-changed" });
+        }
+        if (this.changed.get(key) !== revision) {
+          throw new ActionError("knowledge.source_changed", "Source changed during organization", { kind: "conflict", text_key: "workbench.knowledge.error.source-changed" });
+        }
+      };
     });
   }
 

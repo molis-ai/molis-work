@@ -109,11 +109,11 @@ test("ASC-61 a saved provider reads as four plain rows: its key, whether it answ
   assert.doesNotMatch(never, /data-connection-progress/, "a saved provider has no first-key steps");
 
   const at = new Date(2026, 10, 6, 10, 8).toISOString();
-  assert.match(page({ at, outcome: "connected", current: true }), /data-mw-state="connected"[\s\S]*?连得上 · 11-06 10:08 检查/);
-  assert.match(page({ at, outcome: "connected", current: false }), /改过之后还没检查 · 上次 11-06 10:08 连得上/);
-  assert.match(page({ at, outcome: "failed", code: "model_provider.key_rejected", current: true }), /data-mw-state="failed"[\s\S]*?密钥被拒 · 11-06 10:08/);
+  assert.match(page({ at, outcome: "connected", current: true }), /data-mw-state="connected"[\s\S]*?连得上 · 11月6日 10:08 检查/);
+  assert.match(page({ at, outcome: "connected", current: false }), /改过之后还没检查 · 上次 11月6日 10:08 连得上/);
+  assert.match(page({ at, outcome: "failed", code: "model_provider.key_rejected", current: true }), /data-mw-state="failed"[\s\S]*?密钥被拒 · 11月6日 10:08/);
   const limited = page({ at, outcome: "failed", code: "model_provider.rate_limited", retry_at: new Date(2026, 10, 6, 10, 9).toISOString(), current: true });
-  assert.match(limited, /data-mw-state="retrying"[\s\S]*?请求太多或额度用完 · 11-06 10:08 · 11-06 10:09 后再查/, "a 429 says both causes and when it checks again");
+  assert.match(limited, /data-mw-state="retrying"[\s\S]*?请求太多或额度用完 · 11月6日 10:08 · 11月6日 10:09 后再查/, "a 429 says both causes and when it checks again");
   assert.match(advanced(limited), /model_provider\.rate_limited/, "the raw check is in 高级's diagnostics, not in the rows");
   assert.doesNotMatch(before(limited), /model_provider\./);
 
@@ -159,7 +159,7 @@ test("ASC-62 a save whose check the service refuses is coded, writes nothing, an
   assert.equal(((await saved.json()) as { checked: boolean }).checked, true);
   const html = await (await fetch(`${origin}/settings/models?provider=stand-in`)).text();
   assert.match(html, /class="mw-card model-facts"/, "the saved provider reads as its four rows");
-  assert.match(html, /连得上 · \d\d-\d\d \d\d:\d\d 检查/, "with the check the save just ran, and when");
+  assert.match(html, /连得上 · \d{1,2}月\d{1,2}日 \d\d:\d\d 检查/, "with the check the save just ran, and when");
   assert.match(html, /在你用的服务的控制台里找 API 密钥|data-model-connection/, "the key field says where to get a key, or offers the saved one");
   assert.equal(html.includes(good), false, "the key is nowhere in the page");
   assert.doesNotMatch(html, /模板已经填好/, "the stand-in's address is no template's, so the page does not say a template filled it");

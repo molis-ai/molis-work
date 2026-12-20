@@ -260,3 +260,34 @@ test("P0-08: registerWriteChecks skips .git and symlink-to-.env targets with zer
   }
   assert.equal(calls, 0, "protected paths and symlinks to them must never be sent to LSP");
 });
+
+test("C-03 P1-2: isProtectedWorkspacePath and write checks refuse .key private keys, symlinks to .key, and NTFS stream paths (.env::$DATA) with zero LSP reads", async t => {
+  for (const blocked of ["server.key", "tls/private.key", "tls\\private.key", "SERVER.KEY", ".env::$DATA", "sub/.env::$DATA", "tls/server.key::$DATA", ".git::$DATA/config"]) {
+    assert.equal(isProtectedWorkspacePath(blocked), true, `expected protected: ${blocked}`);
+  }
+  for (const allowed of ["src/a.ts", "tls/server.key.pub", ".env.example"]) {
+    assert.equal(isProtectedWorkspacePath(allowed), false, `expected allowed: ${allowed}`);
+  }
+
+  const { root, intelligence } = round(t);
+  mkdirSync(join(root, "tls"), { recursive: true });
+  writeFileSync(join(root, "server.key"), "PRIVATE KEY MATERIAL\n");
+  writeFileSync(join(root, "tls", "private.key"), "PRIVATE KEY MATERIAL\n");
+  symlinkSync(join(root, "tls", "private.key"), join(root, "alias-key.ts"));
+
+  for (const blocked of ["server.key", "tls/private.key", "alias-key.ts", ".env::$DATA", "tls/private.key::$DATA"]) {
+    await assert.rejects(intelligence.checkWrite({ path: blocked, before: undefined, after: "edited\n" }), /outside/u, blocked);
+  }
+
+  let calls = 0;
+  t.mock.method(intelligence, "checkWrite", async () => { calls += 1; throw new Error("must not call LSP"); });
+  let handle!: (context: { toolName: string; input: unknown }) => Promise<{ kind: string }>;
+  const hooks = { register: (hook: { handler: typeof handle }) => { handle = hook.handler; }, unregister() {} };
+  const stop = registerWriteChecks({ hooks } as never, new Map(), { sessionId: "c03-key", rootPath: root, intelligence });
+  t.after(stop);
+  for (const file of ["server.key", "tls/private.key", "alias-key.ts", ".env::$DATA", "tls/private.key::$DATA"]) {
+    assert.deepEqual(await handle({ toolName: "write", input: { path: file, text: "replaced\n" } }), { kind: "allow" }, `write ${file}`);
+    assert.deepEqual(await handle({ toolName: "edit", input: { path: file, find: "PRIVATE", replace: "REDACTED" } }), { kind: "allow" }, `edit ${file}`);
+  }
+  assert.equal(calls, 0, ".key private keys, symlinks to them, and NTFS stream paths must never be read or sent to LSP");
+});

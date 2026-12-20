@@ -1,18 +1,12 @@
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { ObservationUse } from "@molis-ai/molis-work-contracts/services/observation";
 import { observationErrors } from "./errors.js";
 import { usesViewOf, type StoredObservationSettings } from "./management-state.js";
 import type { ObservationEnvironment } from "./records.js";
 
 export function isPersonCaller(caller: ActionCallContext): boolean {
-  return (
-    caller.audience === "user"
-    && caller.actor_id === LOCAL_PERSON_ACTOR_ID
-    && isDirectHuman(caller)
-    && !caller.host_plugin
-    && !caller.calling_plugin_uuid
-  );
+  return isDirectLocalPerson(caller);
 }
 
 /** Assert the caller is the local person themselves (never delegated, never a scene or runtime audience). */

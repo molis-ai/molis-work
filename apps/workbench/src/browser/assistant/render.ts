@@ -3,7 +3,7 @@ import type { AssistantWork, AssistantRecovery } from "@molis-ai/molis-work-cont
 import type { createConversation } from "./conversation.js";
 import type { createHead } from "./head.js";
 import type { createInfo } from "./info.js";
-import { inputRound, type createReceipts } from "./receipts.js";
+import type { createReceipts } from "./receipts.js";
 import type { createSideKit } from "./side-kit.js";
 import type { createSidePath } from "./side-path.js";
 import { el, keyed, placer } from "./stage.js";
@@ -150,7 +150,7 @@ export function createRender({
     }
     pathPanel.renderAttention(work); pathPanel.renderPath(work); surroundings.paint(work); sideContext.paint(); results.renderResults(work); usagePane.paint(work);
     if (empty) { empty.hidden = Boolean(session.curId || session.curEvent); empty.textContent = readText("workbench.assistant-dock.empty-line", { name: session.project ? session.project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal") }); }
-    heading.paintEmpty(); receipts.paint(work && inputRound(session.view!));
+    heading.paintEmpty();
     const rounds = work ? session.view!.rounds : [];
     if (work) announceEffects(work, rounds);
     [...thread.children as HTMLCollectionOf<HTMLElement>].forEach((node) => { if (node.dataset.round && !rounds.some((round) => round.run_id === node.dataset.round)) { conversation.releaseQuestions(node); node.remove(); } });
@@ -302,7 +302,6 @@ export function createRender({
     shownRound = round;
     if (!textOnly || !conversation.appendReply(work, round, stable)) conversation.renderRound(work, round, true);
     if (!textOnly) {
-      receipts.paint(round);
       heardReply(work);
       info.paintSum();
     }

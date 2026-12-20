@@ -150,6 +150,7 @@ export function onPluginActivationRevoked(activation: PluginInstance | undefined
 /** Ends the activation, and with it every call of it still under way: they hear `actions.plugin_unavailable`, the same as its background work. */
 export function endPluginActivation(activation: PluginInstance): void {
   ended.add(activation);
+  advanceReadCheckGeneration();
   const pluginId = activationPlugins.get(activation), open = pluginId === undefined ? undefined : openActivations.get(pluginId);
   if (open?.delete(activation) && open.size === 0) openActivations.delete(pluginId!);
   const calls = activationCalls.get(activation);
@@ -169,6 +170,7 @@ export function endPluginActivation(activation: PluginInstance): void {
  * running, and a call begun after this is checked against the grants as they now are.
  */
 export function abortPluginActivationCalls(pluginId: string, reason: unknown, revoked: ActivationGrant): void {
+  advanceReadCheckGeneration();
   const key = grantKey(revoked);
   for (const activation of [...openActivations.get(pluginId) ?? []]) {
     const calls = activationCalls.get(activation);

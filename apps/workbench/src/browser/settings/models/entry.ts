@@ -271,6 +271,14 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
     progress(1, "failed");
     showFailure(error);
   };
+  const expectedConnectionUpdatedAt = (detail: HTMLElement): string | undefined => {
+    if (noKey()) return undefined;
+    const cred = credential();
+    if ("api_key" in cred && cred.api_key) return undefined;
+    const select = find<HTMLSelectElement>("[data-model-connection]");
+    if (select?.value) return select.selectedOptions[0]?.dataset.connectionUpdated || undefined;
+    return detail.dataset.modelConnectionUpdated || undefined;
+  };
   root.addEventListener("click", async (event) => {
     const button = (event.target as Element).closest("button");
     if (!button || !root.contains(button) || busy) return;
@@ -373,6 +381,8 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
           expected_updated_at: detail.dataset.modelUpdated,
         }, "DELETE");
         if (result.released_key?.connection_id) restore.connection_id = result.released_key.connection_id;
+        const restoreConnectionUpdatedAt = result.released_key?.revision || (restore.connection_id ? detail.dataset.modelConnectionUpdated : "");
+        if (restoreConnectionUpdatedAt) restore.expected_connection_updated_at = restoreConnectionUpdatedAt;
         await refresh();
         status(globalThis.t.text("workbench.settings-models.provider-removed"), false, async () => {
           begin();
@@ -413,9 +423,11 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
         );
         if (checking) progress(1, "running");
         else if (detail.hasAttribute("data-model-draft")) find("[data-model-check-progress]").hidden = true;
+        const expectedConnection = expectedConnectionUpdatedAt(detail);
         const saved = await mutate<SavedProvider>(encodeURIComponent(provider), {
           ...snapshotProvider(),
           expected_updated_at: detail.dataset.modelUpdated || undefined,
+          ...(expectedConnection ? { expected_connection_updated_at: expectedConnection } : {}),
           check_connection: checking,
         });
         dirty = false;

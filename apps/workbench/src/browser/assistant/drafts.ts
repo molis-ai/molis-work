@@ -32,15 +32,12 @@ export interface Draft extends Omit<ComposerDraftAdapter, "write"> {
 }
 export interface Flight { text: string; mount: string | null }
 
-type SavedQuestion = Pick<AssistantWork, "draft" | "draft_revision">;
-
-/** A card and its composer fill edit the same answers. Start the first save
- * synchronously for page flush and keep later edits in submission order. */
-export function questionDraft(path: string, target: { run_id: string; pending_id: string; pending_revision?: number }, post: (path: string, body: unknown) => Promise<SavedQuestion>) {
-  let writing: Promise<SavedQuestion> | undefined;
+/** Start the first card save synchronously for page flush. Keep later edits in submission order. */
+export function questionDraft(path: string, target: { run_id: string; pending_id: string; pending_revision?: number }, post: (path: string, body: unknown) => Promise<{ ok: true }>) {
+  let writing: Promise<{ ok: true }> | undefined;
   return {
-    write(values: InteractionValues, draft_revision?: number) {
-      const save = () => post(path + "/question-draft", { ...target, values, draft_revision });
+    write(values: InteractionValues) {
+      const save = () => post(path + "/question-draft", { ...target, values });
       const next = writing ? writing.then(save, save) : save();
       writing = next;
       const done = () => { if (writing === next) writing = undefined; };

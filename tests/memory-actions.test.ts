@@ -165,7 +165,7 @@ test("memory is one system.memory provider in the shared directory: the person m
   await assert.rejects(asAgent.invoke(memoryActions.write, { scope: "personal", text: "喜欢简短" }), { code: "memory.invalid", text_key: "workbench.memory.error.original-required" });
   const suggested = await asAgent.invoke(memoryActions.write, { scope: "personal", text: "回答用要点列表", said: "回答用要点列表" });
   assert.deepEqual([suggested.outcome, suggested.memory, suggested.candidate?.text, suggested.candidate?.basis], ["candidate", null, "回答用要点列表", "inferred"]);
-  assert.match(suggested.reason, /没有保存/);
+  assert.match(suggested.reason, /original message to this task is not saved here/);
   assert.deepEqual((await asPerson.invoke(memoryActions.list, {})).items, [], "nothing was recorded as the person's words");
   // It becomes a memory when the person accepts it: the local person's personal memory, as accepted.
   const kept = await asPerson.invoke(memoryActions.accept, { candidate_id: suggested.candidate!.candidate_id, expected_version: suggested.candidate!.version });
@@ -178,7 +178,7 @@ test("memory is one system.memory provider in the shared directory: the person m
   await asPerson.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { consumers: { ...personalPrefs.prefs.consumers, agent: false } } });
   const off = await asAgent.invoke(memoryActions.recall, { query: "用要点列表总结一下" });
   assert.equal(off.state, "off");
-  assert.match(off.reason ?? "", /AI 任务执行/);
+  assert.match(off.reason ?? "", /AI task execution/);
   // Permanent forgetting requires the person's own decision.
   await assert.rejects(client.invoke(currentAgent, memoryActions.remove, { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version }), { code: "actions.forbidden" });
   const fixed = { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version };

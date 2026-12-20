@@ -4,7 +4,7 @@
  * `createWorkflowsActionHandlers` binds these to the actions; they hold no state of their own.
  */
 import { declaredUndo, isIrreversible, presentActionResult, type ActionError, type ActionExecutionContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiLocale, say, tryUiText, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isActionStation, mapActionInput, type WorkflowActionStep, type WorkflowArrival, type WorkflowInstance, type WorkflowStepItem, type WorkflowPayload, type WorkflowStation } from "./model.js";
 import type { WorkflowsStore } from "./store.js";
 import type { WorkflowContentPorts, WorkflowsActionPorts } from "./actions.js";
@@ -125,7 +125,12 @@ export async function resolveStation(reach: Reach, content: WorkflowContentPorts
 }
 
 export async function labelOf(content: WorkflowContentPorts, plugin: string): Promise<string | undefined> {
-  return (await content.stations()).find(station => station.plugin === plugin || station.plugin_uuid === plugin)?.label;
+  const station = (await content.stations()).find(item => item.plugin === plugin || item.plugin_uuid === plugin);
+  if (!station) return undefined;
+  const titleText = station.provider?.title_text;
+  if (!titleText || !activeUiLocale()) return station.label;
+  const localized = say.text(titleText);
+  return localized === UI_TEXT_UNAVAILABLE ? station.label : localized;
 }
 
 /** The content a step holds, read through its own station; an action step hands on what it received. */

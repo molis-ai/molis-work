@@ -88,11 +88,21 @@ test("decision 91 a work's own rounds are paged, never dropped, and every half-w
   await assert.rejects(service.rounds(work.work_id, "run-elsewhere"), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
 
   const drafts = new AssistantQuestionDrafts({ store, actorId: "web-user" });
+  const chat = store.update("web-user", work.work_id, null, { draft: "先保留这条消息 🟢" }, false);
+  const checkChat = () => {
+    const current = store.get("web-user", work.work_id);
+    assert.equal(current.draft, chat.draft);
+    assert.equal(current.draft_revision, chat.draft_revision);
+  };
   const asked = Array.from({ length: 7 }, (_, index) => [`pending-${index}`, { answer: `第 ${index} 个回答 🟢\n${"细节".repeat(100)}` }] as const);
   for (const [pendingId, values] of asked) drafts.save(work.work_id, pendingId, values);
   assert.throws(() => drafts.save(work.work_id, "pending-0", []), { code: "assistant.invalid" });
-  assert.throws(() => drafts.save(work.work_id, "pending-0", { answer: "changed" }, 0), { code: "assistant.invalid" });
+  assert.throws(() => drafts.save(work.work_id, "", { answer: "changed" }), { code: "assistant.invalid" });
   assert.deepEqual(drafts.read(work.work_id), Object.fromEntries(asked), "all of them, as written");
+  checkChat();
+  drafts.drop(work.work_id, "pending-0");
+  assert.deepEqual(drafts.read(work.work_id), Object.fromEntries(asked.slice(1)));
+  checkChat();
 });
 
 test("conversation search returns only this person's readable work IDs, rechecking access on each page", async t => {

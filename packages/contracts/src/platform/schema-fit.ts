@@ -35,6 +35,7 @@ function schemaFits(actual: unknown, expected: Record<string, unknown>, input: b
     } else if (!expUnion.some(branch => schemaFits(actual, withCombinatorBase(expected, branch, ["anyOf", "oneOf"]), false))) {
       return false;
     }
+    return true;
   } else if (actUnion) {
     const merged = actUnion.map(branch => withCombinatorBase(actual, branch, ["anyOf", "oneOf"]));
     return input ? merged.some(branch => schemaFits(branch, expected, true)) : merged.every(branch => schemaFits(branch, expected, false));
@@ -51,6 +52,7 @@ function schemaFits(actual: unknown, expected: Record<string, unknown>, input: b
     } else if (!expAll.some(branch => schemaFits(actual, withCombinatorBase(expected, branch, ["allOf"]), true))) {
       return false;
     }
+    return true;
   } else if (actAll) {
     const merged = actAll.map(branch => withCombinatorBase(actual, branch, ["allOf"]));
     return input ? merged.every(branch => schemaFits(branch, expected, true)) : merged.some(branch => schemaFits(branch, expected, false));

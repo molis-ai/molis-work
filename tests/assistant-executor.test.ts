@@ -284,46 +284,51 @@ test("RC-06: an answer to a question names the question's own revision, and one 
   const round = exec.sessions.get((first.work.executor as { session_id: string }).session_id)!.runs.at(-1)!;
   round.phase = "awaiting-input";
   round.awaiting_input = [{ pending_id: "q1", pending_revision: 4, kind: "text", prompt: "用哪个名字？", options: [], allows_free_text: true }];
-  assert.equal((await service.send({ work_id: first.work.work_id, text: "minus", request_id: randomUUID(), target: "answer", answer_to: { run_id: round.ref.run_id, pending_id: "q1", pending_revision: 4 } }, caller)).outcome, "answered");
+  const answer = (to: { run_id: string; pending_id: string; pending_revision?: number }) =>
+    service.outcomes.answer(first.work.work_id, { ...to, text: "minus" }, caller);
+  await answer({ run_id: round.ref.run_id, pending_id: "q1", pending_revision: 4 });
+  assert.equal(exec.controls().at(-1)!.input.kind, "answer");
   assert.equal(exec.controls().at(-1)!.input.pending_revision, 4);
   const sent = exec.controls().length;
-  for (const answer_to of [
+  for (const to of [
     { run_id: round.ref.run_id, pending_id: "previous", pending_revision: 4 },
     { run_id: round.ref.run_id, pending_id: "q1", pending_revision: 3 },
     { run_id: "previous-round", pending_id: "q1", pending_revision: 4 },
   ]) {
-    await assert.rejects(service.send({ work_id: first.work.work_id, text: "星期三", request_id: randomUUID(), target: "answer", answer_to }, caller),
-      { code: "assistant.stale" });
+    await assert.rejects(answer(to), { code: "assistant.stale" });
   }
   assert.equal(exec.controls().length, sent, "an answer from another window cannot reach the new question");
   round.awaiting_input = [{ pending_id: "q2", kind: "text", prompt: "还要别的吗？", options: [], allows_free_text: true }];
   const before = exec.controls().length;
-  await assert.rejects(service.send({ work_id: first.work.work_id, text: "不用了", request_id: randomUUID(), target: "answer", answer_to: { run_id: round.ref.run_id, pending_id: "q1", pending_revision: 4 } }, caller), (error: unknown) => (error as { code?: string }).code === "assistant.stale");
+  await assert.rejects(answer({ run_id: round.ref.run_id, pending_id: "q2" }), { code: "assistant.stale" });
   assert.equal(exec.controls().length, before, "no default revision is made up");
   round.phase = "completed";
-  const answer_to = { run_id: round.ref.run_id, pending_id: "q1", pending_revision: 4 };
-  await assert.rejects(service.send({ work_id: first.work.work_id, text: "星期三", request_id: randomUUID(), target: "answer", answer_to }, caller), { code: "assistant.stale" });
+  await assert.rejects(answer({ run_id: round.ref.run_id, pending_id: "q1", pending_revision: 4 }), { code: "assistant.stale" });
   assert.equal(exec.started.length, 1, "a late answer never starts a new round");
 });
 
-test("RC-14: while a question waits, the person's choice decides where the words go; the Host never guesses an answer", async () => {
+test("RC-14: messages to an executor always supplement its waiting turn, including a single text question", async () => {
   const { exec, service, caller, plugin, project } = fixture();
   const first = await service.send({ executor: plugin, scope: project, text: "加一个 subtract 函数", request_id: randomUUID() }, caller);
   const round = exec.sessions.get((first.work.executor as { session_id: string }).session_id)!.runs.at(-1)!;
   round.phase = "awaiting-input";
   round.awaiting_input = [{ pending_id: "q1", pending_revision: 4, kind: "text", prompt: "用哪个名字？", options: [], allows_free_text: true }];
-  // Without a choice the words are a supplement, even though they could have answered the one free-text question.
-  assert.equal((await service.send({ work_id: first.work.work_id, text: "顺便补上测试", request_id: randomUUID() }, caller)).outcome, "steered");
-  assert.equal(exec.controls().at(-1)!.input.kind, "steer");
-  // Answering with materials is refused, never quietly sent as a supplement.
+  const work_id = first.work.work_id;
   const material = { material_id: "m1", kind: "text", title: "笔记", explicit: true, text: "minus" } as const;
+  const text = "顺便补上测试";
+  for (const materials of [[], [material]]) {
+    const sent = await service.send({ work_id, text, request_id: randomUUID(), materials }, caller);
+    assert.equal(sent.outcome, "steered");
+    const control = exec.controls().at(-1)!.input;
+    assert.equal(control.kind, "steer");
+    assert.ok(String(control.text).includes(text));
+    assert.equal(control.run_id, round.ref.run_id);
+  }
   const before = exec.controls().length;
-  await assert.rejects(service.send({ work_id: first.work.work_id, text: "minus", request_id: randomUUID(), target: "answer", answer_to: { run_id: round.ref.run_id, pending_id: "q1", pending_revision: 4 }, materials: [material] }, caller),
-    (error: unknown) => (error as { code?: string }).code === "assistant.invalid");
-  // A question no longer waiting is a stale choice: nothing is sent.
-  round.phase = "running"; round.awaiting_input = [];
-  await assert.rejects(service.send({ work_id: first.work.work_id, text: "minus", request_id: randomUUID(), target: "answer", answer_to: { run_id: round.ref.run_id, pending_id: "q1", pending_revision: 4 } }, caller),
-    (error: unknown) => (error as { code?: string }).code === "assistant.stale");
+  const answer_to = { run_id: round.ref.run_id, pending_id: "q1", pending_revision: 4 };
+  for (const fields of [{ target: "answer", answer_to }, { answer_to }, { target: "answer", answer_to, materials: [material] }]) {
+    await assert.rejects(service.send({ work_id, text: "minus", request_id: randomUUID(), ...fields }, caller), { code: "assistant.invalid" });
+  }
   assert.equal(exec.controls().length, before, "a refused choice sends nothing");
 });
 
@@ -641,16 +646,14 @@ test("a first plugin dispatch cannot record its answer in a work archived and re
   assert.equal(exec.started.length, 1);
 });
 
-for (const kind of ["answer", "steer"] as const) for (const late of [false, true]) {
-  test(`a plugin ${kind} ${late ? "accepted after cancellation keeps the request claimed" : "explicitly refused keeps the draft retryable"}`, { timeout: 10_000 }, async () => {
+for (const late of [false, true]) {
+  test(`a plugin supplement ${late ? "accepted after cancellation keeps the request claimed" : "explicitly refused keeps the draft retryable"}`, { timeout: 10_000 }, async () => {
     const { store, service, exec, plugin, caller, project } = fixture();
     const first = await service.send({ executor: plugin, scope: project, text: "ask me", request_id: randomUUID() }, caller);
     const work_id = first.work.work_id, round = exec.sessions.get(exec.started[0]!.session_id)!.runs.at(-1)!;
     round.phase = "awaiting-input";
     round.awaiting_input = [{ pending_id: "q1", pending_revision: 4, kind: "text", prompt: "Which name?", options: [], allows_free_text: true }];
-    const request = { work_id, text: "保留  这句话 🟢", request_id: randomUUID(), ...(kind === "answer" ? {
-      target: "answer" as const, answer_to: { run_id: round.ref.run_id, pending_id: "q1", pending_revision: 4 },
-    } : {}) };
+    const request = { work_id, text: "保留  这句话 🟢", request_id: randomUUID() };
     exec.receipt.accepted = late;
     if (late) {
       const entered = Promise.withResolvers<void>(), pending = Promise.withResolvers<void>();
@@ -669,7 +672,7 @@ for (const kind of ["answer", "steer"] as const) for (const late of [false, true
       assert.deepEqual(store.requests.read("web-user", request.request_id), { state: "not-sent" });
       exec.receipt.accepted = true;
       const sent = await service.send(request, caller);
-      assert.equal(sent.outcome, kind === "answer" ? "answered" : "steered");
+      assert.equal(sent.outcome, "steered");
       assert.equal(exec.controls().length, 2);
     }
   });

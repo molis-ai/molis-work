@@ -29,6 +29,7 @@ export async function validateMolisWorkMcpLauncher(context: McpLauncherValidatio
       stdio: ["pipe", "pipe", "pipe"],
     });
     let settled = false;
+    let failed = false;
     let buffer = "";
     let stderr = "";
     let expected = 1;
@@ -42,15 +43,20 @@ export async function validateMolisWorkMcpLauncher(context: McpLauncherValidatio
     };
     const timer = setTimeout(() => finish(false), MCP_VALIDATION_TIMEOUT_MS);
     child.on("error", () => finish(false));
-    child.on("exit", () => finish(false));
+    // Wait for stdio streams to close so stderr emitted just before exit is delivered to onStderr.
+    child.on("close", () => finish(false));
     // CI-MCP-PIPE-01: a launcher can close its input before replying; pipe errors are asynchronous and outlive a pending write.
-    child.stdin.on("error", () => finish(false));
+    // Mark failed and kill the child so close finishes with drained stderr instead of racing ahead of stderr data.
+    child.stdin.on("error", () => {
+      failed = true;
+      if (!settled) child.kill();
+    });
     child.stderr.on("data", (chunk: Buffer) => {
       stderr += chunk.toString("utf8");
       if (stderr.length > MAX_LAUNCHER_STDERR_BYTES) stderr = stderr.slice(-MAX_LAUNCHER_STDERR_BYTES);
     });
     child.stdout.on("data", (chunk: Buffer) => {
-      if (settled) return;
+      if (settled || failed) return;
       buffer += chunk.toString("utf8");
       const lines = buffer.split("\n");
       buffer = lines.pop() ?? "";

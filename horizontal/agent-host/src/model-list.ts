@@ -1,4 +1,9 @@
+import type { LookupAddress } from "node:dns";
+import { Agent as HttpAgent, request as httpRequest, type ClientRequest, type IncomingMessage, type RequestOptions as HttpRequestOptions } from "node:http";
+import { Agent as HttpsAgent, request as httpsRequest, type RequestOptions as HttpsRequestOptions } from "node:https";
 import { isIP } from "node:net";
+import type { Duplex, Readable, Transform } from "node:stream";
+import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLocalOnlyHostname, isLoopbackHostname, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
@@ -19,6 +24,10 @@ export const modelListErrors = defineErrorCodes("agent.model_list", {
 /** Sends one GET and gives back the status and body. The default is `fetchModelList`; tests pass their own. */
 export type ModelListSend = (request: { url: URL; headers: Readonly<Record<string, string>> }, signal: AbortSignal) => Promise<{ status: number; body: string }>;
 type ModelListResolveHost = (hostname: string) => Promise<readonly string[]>;
+export interface ModelListTransport {
+  readonly http?: typeof httpRequest;
+  readonly https?: typeof httpsRequest;
+}
 export interface ListedModel { model_id: string; display_name?: string }
 
 // R8 L5-16: host-owned bounded buffer. One page of a third party's answer is read whole into memory before parsing; past it the
@@ -43,17 +52,18 @@ function assertModelListUrl(endpoint: URL, allowQuery = false): void {
   if (isIP(host) !== 0 && !isPublicAddress(host)) throw invalidUrl();
 }
 
-async function assertModelListAddress(endpoint: URL, signal: AbortSignal, resolveHost: ModelListResolveHost): Promise<void> {
+async function assertModelListAddress(endpoint: URL, signal: AbortSignal, resolveHost: ModelListResolveHost): Promise<readonly LookupAddress[]> {
   // Built request URLs carry pagination/limit query params (`?limit=1000`, `?after=...`); base URLs forbid them in `modelListRequest`.
   assertModelListUrl(endpoint, true);
-  const host = bareHostname(endpoint);
-  if (isIP(host) !== 0) return;
   signal.throwIfAborted();
+  const host = bareHostname(endpoint);
+  const literal = isIP(host);
+  if (literal !== 0) return [{ address: host, family: literal as 4 | 6 }];
   let addresses: readonly string[];
   try { addresses = await resolveHost(host); }
   catch (error) {
     if (signal.aborted) throw signal.reason;
-    const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+    const code = errorCode(error);
     const reason = code === "ENOTFOUND" || code === "EAI_AGAIN" ? "dns" : "unreachable";
     const key = reason === "dns" ? "workbench.model-provider-setup.host-address-could-not-be-found-check-base"
       : "workbench.model-provider-setup.could-not-connect-address-check-base-url-network";
@@ -62,10 +72,17 @@ async function assertModelListAddress(endpoint: URL, signal: AbortSignal, resolv
   signal.throwIfAborted();
   const loopbackHost = isLoopbackHostname(host);
   const fakeIpProxy = !loopbackHost && hasModelProxy();
-  if (!addresses.length || addresses.some(address => isIP(address) === 0 || address.includes("%")
-    || (loopbackHost ? !isLoopbackHostname(address, { numeric: true }) : !isPublicAddress(address, { fakeIpProxy })))) {
-    throw invalidUrl();
+  const pinned: LookupAddress[] = [];
+  for (const address of addresses) {
+    const family = isIP(address);
+    if (family === 0 || address.includes("%")
+      || (loopbackHost ? !isLoopbackHostname(address, { numeric: true }) : !isPublicAddress(address, { fakeIpProxy }))) {
+      throw invalidUrl();
+    }
+    pinned.push({ address, family: family as 4 | 6 });
   }
+  if (!pinned.length) throw invalidUrl();
+  return pinned;
 }
 
 /**
@@ -118,44 +135,271 @@ export function readModelListPage(body: string): ModelListPage {
   return { models, after };
 }
 
-/** One GET: verifies endpoint and resolved addresses (C-04), no redirect followed (the key would go along), caller cancellation, at most 4 MiB read per page. */
+class OneHttpConnection extends HttpAgent {
+  readonly #onError: (error: Error) => void;
+  constructor(onError: (error: Error) => void) {
+    super({ keepAlive: false });
+    this.#onError = onError;
+  }
+  createConnection(options: HttpRequestOptions, callback?: (error: Error | null, stream: Duplex) => void): Duplex {
+    const connection = (HttpAgent.prototype as unknown as {
+      createConnection(opts: HttpRequestOptions, cb?: (error: Error | null, stream: Duplex) => void): Duplex;
+    }).createConnection.call(this, options, callback);
+    connection?.on("error", this.#onError);
+    return connection;
+  }
+}
+
+class OneHttpsConnection extends HttpsAgent {
+  readonly #onError: (error: Error) => void;
+  constructor(onError: (error: Error) => void) {
+    super({ keepAlive: false });
+    this.#onError = onError;
+  }
+  override createConnection(options: HttpsRequestOptions, callback?: (error: Error | null, stream: Duplex) => void): Duplex | null | undefined {
+    const connection = super.createConnection(options, callback);
+    connection?.on("error", this.#onError);
+    return connection;
+  }
+}
+
+function errorCode(error: unknown): string | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  if ("code" in error && typeof error.code === "string" && error.code) return error.code;
+  if ("cause" in error) {
+    const nested = errorCode(error.cause);
+    if (nested) return nested;
+  }
+  if ("errors" in error && Array.isArray(error.errors)) {
+    for (const item of error.errors) {
+      const nested = errorCode(item);
+      if (nested) return nested;
+    }
+  }
+  return undefined;
+}
+
+function unreachableError(error: unknown): Error {
+  const code = errorCode(error);
+  const reason = code === "ENOTFOUND" || code === "EAI_AGAIN" ? "dns" : code === "ECONNREFUSED" ? "refused" : "unreachable";
+  const key = reason === "dns" ? "workbench.model-provider-setup.host-address-could-not-be-found-check-base"
+    : reason === "refused" ? "workbench.model-provider-setup.could-not-connect-nothing-listening-there-check-base"
+    : "workbench.model-provider-setup.could-not-connect-address-check-base-url-network";
+  return modelListErrors.unreachable(`Model list connection failed (${reason})`, { key }, { reason });
+}
+
+function decoderOf(encoding: string, source: Readable): Readable | null {
+  if (!encoding || encoding === "identity") return source;
+  if (encoding === "gzip" || encoding === "x-gzip") return createGunzip();
+  if (encoding === "br") return createBrotliDecompress();
+  if (encoding === "deflate") return createInflate();
+  return null;
+}
+
+/** Opens one unpooled HTTP(S) GET pinned to the verified lookup addresses (C-04 / S-10), never following redirects. */
+async function openPinnedModelList(
+  request: { url: URL; headers: Readonly<Record<string, string>> },
+  pinned: readonly LookupAddress[],
+  signal: AbortSignal,
+  transport?: ModelListTransport,
+): Promise<IncomingMessage> {
+  signal.throwIfAborted();
+  const host = bareHostname(request.url);
+  const isHttps = request.url.protocol === "https:";
+  const literal = isIP(host) !== 0;
+  const port = request.url.port ? Number(request.url.port) : (isHttps ? 443 : 80);
+  const path = request.url.pathname + request.url.search;
+  const headers: Record<string, string> = { "accept-encoding": "gzip, br" };
+  for (const [name, value] of Object.entries(request.headers)) {
+    if (name.toLowerCase() !== "accept-encoding") headers[name] = value;
+  }
+  // Pin DNS to the addresses verified by `assertModelListAddress`; never query the resolver a second time.
+  const lookup = (
+    _hostname: string,
+    lookupOptions: { all?: boolean } | number | undefined,
+    callback: (error: Error | null, address: string | LookupAddress[], family?: number) => void,
+  ) => {
+    process.nextTick(() => {
+      if (signal.aborted) {
+        callback(Object.assign(new Error("Model list request aborted"), { code: "ABORT_ERR" }), []);
+        return;
+      }
+      if (typeof lookupOptions === "object" && lookupOptions?.all) callback(null, [...pinned]);
+      else callback(null, pinned[0]!.address, pinned[0]!.family);
+    });
+  };
+  return await new Promise<IncomingMessage>((resolve, reject) => {
+    let settled = false;
+    let outgoing: ClientRequest | undefined;
+    let early: Error | undefined;
+    const done = (response: IncomingMessage) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
+      resolve(response);
+    };
+    const fail = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
+      reject(signal.aborted ? signal.reason : error);
+    };
+    const onAbort = () => {
+      outgoing?.destroy();
+      fail(signal.reason);
+    };
+    const onSocketError = (error: Error) => {
+      if (outgoing) outgoing.destroy(error);
+      else early ??= error;
+    };
+    const onResponse = (response: IncomingMessage) => {
+      if (signal.aborted) {
+        response.destroy();
+        fail(signal.reason);
+        return;
+      }
+      done(response);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    try {
+      if (isHttps) {
+        const send = transport?.https ?? httpsRequest;
+        const agent = new OneHttpsConnection(onSocketError);
+        outgoing = send({
+          protocol: "https:",
+          hostname: host,
+          port,
+          path,
+          method: "GET",
+          headers,
+          lookup: lookup as never,
+          servername: literal ? undefined : host,
+          signal,
+          agent,
+        }, onResponse);
+      } else {
+        const send = transport?.http ?? httpRequest;
+        const agent = new OneHttpConnection(onSocketError);
+        outgoing = send({
+          protocol: "http:",
+          hostname: host,
+          port,
+          path,
+          method: "GET",
+          headers,
+          lookup: lookup as never,
+          signal,
+          agent,
+        }, onResponse);
+      }
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    outgoing.once("socket", () => {
+      if (outgoing?.reusedSocket) outgoing.destroy(new Error("Reused socket bypassed DNS pinning"));
+    });
+    outgoing.on("error", error => fail(error));
+    if (early) {
+      outgoing.destroy(early);
+      return;
+    }
+    outgoing.end();
+  });
+}
+
+function readModelListBody(response: IncomingMessage, signal: AbortSignal): Promise<string> {
+  if (signal.aborted) {
+    response.destroy();
+    return Promise.reject(signal.reason);
+  }
+  const encoding = String(response.headers["content-encoding"] ?? "").trim().toLowerCase();
+  const decoded = decoderOf(encoding, response);
+  if (!decoded) {
+    response.destroy();
+    return Promise.reject(modelListErrors.response_invalid(
+      "Model list response uses an unsupported encoding",
+      { key: "workbench.model-provider-list.service-s-answer-not-model-list-check-base" },
+    ));
+  }
+  const tooLarge = () => modelListErrors.response_invalid(
+    "Model list response exceeds the page limit",
+    { key: "workbench.model-provider-list.model-list-service-too-large-type-model-name" },
+    { reason: "too_large" },
+  );
+  return new Promise<string>((resolve, reject) => {
+    let settled = false;
+    let wireBytes = 0;
+    let decodedBytes = 0;
+    const chunks: Uint8Array[] = [];
+    const settle = (error: unknown, result: string) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
+      if (error !== undefined) {
+        response.destroy();
+        if (decoded !== response) decoded.destroy();
+        reject(error);
+      } else {
+        resolve(result);
+      }
+    };
+    const onAbort = () => settle(signal.reason, "");
+    signal.addEventListener("abort", onAbort, { once: true });
+    response.on("error", error => settle(signal.aborted ? signal.reason : unreachableError(error), ""));
+    response.on("aborted", () => settle(signal.aborted ? signal.reason : unreachableError(new Error("Response aborted")), ""));
+    response.on("close", () => {
+      if (!settled && response.complete === false) {
+        settle(signal.aborted ? signal.reason : unreachableError(new Error("Response closed before completion")), "");
+      }
+    });
+    response.on("data", (chunk: Uint8Array | string) => {
+      wireBytes += Buffer.byteLength(chunk);
+      if (wireBytes > MAX_BODY) settle(tooLarge(), "");
+    });
+    if (decoded !== response) {
+      response.on("end", () => {
+        if (wireBytes === 0) settle(undefined, "");
+      });
+      decoded.on("error", () => settle(
+        signal.aborted ? signal.reason : modelListErrors.response_invalid(
+          "Model list response decompression failed",
+          { key: "workbench.model-provider-list.service-s-answer-not-model-list-check-base" },
+        ),
+        "",
+      ));
+    }
+    decoded.on("data", (chunk: Uint8Array | string) => {
+      const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+      decodedBytes += bytes.byteLength;
+      if (decodedBytes > MAX_BODY) settle(tooLarge(), "");
+      else chunks.push(bytes);
+    });
+    decoded.on("end", () => settle(undefined, Buffer.concat(chunks).toString("utf8")));
+    if (decoded !== response) response.pipe(decoded as Transform);
+  });
+}
+
+/** One GET: verifies endpoint and pins resolved addresses (C-04 / S-10), no redirect followed (the key would go along), caller cancellation, at most 4 MiB read per page. */
 export async function fetchModelList(
   request: { url: URL; headers: Readonly<Record<string, string>> },
   signal: AbortSignal,
   resolveHost: ModelListResolveHost = resolveModelHostname,
+  transport?: ModelListTransport,
 ): Promise<{ status: number; body: string }> {
-  await assertModelListAddress(request.url, signal, resolveHost);
-  let response: Response;
-  try { response = await fetch(request.url, { headers: request.headers, redirect: "manual", signal }); }
+  const pinned = await assertModelListAddress(request.url, signal, resolveHost);
+  let response: IncomingMessage;
+  try { response = await openPinnedModelList(request, pinned, signal, transport); }
   catch (error) {
     if (signal.aborted) throw signal.reason;
-    const cause = error instanceof Error ? error.cause : undefined;
-    const code = cause && typeof cause === "object" && "code" in cause ? cause.code : undefined;
-    const reason = code === "ENOTFOUND" || code === "EAI_AGAIN" ? "dns" : code === "ECONNREFUSED" ? "refused" : "unreachable";
-    const key = reason === "dns" ? "workbench.model-provider-setup.host-address-could-not-be-found-check-base"
-      : reason === "refused" ? "workbench.model-provider-setup.could-not-connect-nothing-listening-there-check-base"
-      : "workbench.model-provider-setup.could-not-connect-address-check-base-url-network";
-    throw modelListErrors.unreachable(`Model list connection failed (${reason})`, { key }, { reason });
+    throw unreachableError(error);
   }
-  if (response.status < 200 || response.status >= 300 || !response.body) {
-    await response.body?.cancel();
-    return { status: response.status, body: "" };
+  const status = response.statusCode ?? 0;
+  if (status < 200 || status >= 300) {
+    response.destroy();
+    return { status, body: "" };
   }
-  const reader = response.body.getReader(), chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > MAX_BODY) { await reader.cancel(); throw modelListErrors.response_invalid("Model list response exceeds the page limit", { key: "workbench.model-provider-list.model-list-service-too-large-type-model-name" }, { reason: "too_large" }); }
-      chunks.push(value);
-    }
-  } catch (error) {
-    if (signal.aborted) throw signal.reason;
-    throw error;
-  }
-  return { status: response.status, body: Buffer.concat(chunks).toString("utf8") };
+  return { status, body: await readModelListBody(response, signal) };
 }
 
 /**

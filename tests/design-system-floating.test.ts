@@ -25,7 +25,7 @@ test("W1-02: a layer goes on the side that fits and stays inside the screen", ()
   assert.deepEqual(placeFloating(anchor(), { width: 200, height: 2000 }, viewport, "below").top, 8, "taller than the screen: held to the margin");
 });
 
-class FakeNode {}
+class FakeNode { nodeType = 1; }
 function withNode<T>(run: () => T): T {
   const saved = (globalThis as { Node?: unknown }).Node;
   Object.assign(globalThis, { Node: FakeNode });

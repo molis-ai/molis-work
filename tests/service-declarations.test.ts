@@ -41,11 +41,11 @@ test("RAC-311 the Manifest's image_generation declares its store, names and the 
     actions: { read: settings.read, save: settings.write } };
   assert.throws(() => parsePluginManifest(manifest(preferences({ model_configuration: retired }))), declarationRefusal(/settings_entries\.model_configuration/u));
   for (const [extra, mentions, permissions] of [
-    [{ image_generation: "images" }, /image_generation 必须为对象/u],
-    [{ image_generation: { ...IMAGES, bucket: "x" } }, /image_generation 不认这些字段：bucket/u],
+    [{ image_generation: "images" }, /image_generation must be an object/u],
+    [{ image_generation: { ...IMAGES, bucket: "x" } }, /Unknown fields in image_generation: bucket/u],
     [{ image_generation: { ...IMAGES, generate_permission: "notes:elsewhere" } }, /image_generation\.generate_permission/u],
     [{ image_generation: { ...IMAGES, read_permission: undefined } }, /image_generation\.read_permission/u],
-    [{ image_generation: IMAGES }, /image_generation 需要这份 Manifest 在 permissions 里声明 model:invoke/u, ["notes:read", "notes:write", "notes:generate"]],
+    [{ image_generation: IMAGES }, /image_generation requires declaring model:invoke in permissions/u, ["notes:read", "notes:write", "notes:generate"]],
   ] as const) assert.throws(() => parsePluginManifest(manifest(extra, permissions as string[] | undefined)), declarationRefusal(mentions, "plugin.manifest_invalid"), JSON.stringify(extra));
 });
 

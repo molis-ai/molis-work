@@ -11,7 +11,7 @@
 | **1. 权限链** | `UnifiedPermissionService`（`horizontal/permissions`：`check` / `holdsService` / `recordGrant` / `onRevoked` / `revocationSignal`） | 见下节「全量权限 100% 过 UPS 专项深审」七大破窗点 |
 | **2. 插件链** | `PartitionPluginHost` + 按 `local_access` 分档 `ExtensionHost`（至多 4 进程，`A9`）+ 分区独立 WAL 库 + 懒加载 `srcdoc` iframe | 内置插件同进程特权、共用 `molis-work.db` 遗留表、未打开就预挂全部页面、按固定数量强制回收隐藏框（`D17`）、插件越界访问外层文档 |
 | **3. 模型链** | Local Host -> `horizontal/agent-host`（全仓唯一 `@prologue/sdk` 依赖方）-> `@prologue/sdk` | 业务模块或插件直连厂商 HTTP API、绕过 `agent-host` 私调 SDK、多进程争抢同一 Home 模型运行时 |
-| **4. 动作链** | `ActionService`（`[provider_id, capability_id, project_id]`）+ 唯一回环网关 `/api/internal/action-service` | 调用方从 JSON 请求体自报 `actor`/`user` 身份（必须由宿主注入 `ActionCallContext` + `isDirectHuman()`，且网关入口拒绝自称 `agent:` 的外部客户端）、漏标 `EffectClass`、绕过动作服务直接调处理器（输入检查与权限核对随之一起跳过，处理器里“schema 已保证”的前提也不再成立） |
+| **4. 动作链** | `ActionService`（`[provider_id, capability_id, project_id]`）+ 唯一回环网关 `/api/internal/action-service` | 调用方从 JSON 请求体自报 `actor`/`user` 身份（必须由宿主注入 `ActionCallContext` 并经 `isDirectLocalPerson(caller)` / `isDirectPerson(caller)` 校验，且网关入口拒绝自称 `agent:` 的外部客户端）、漏标 `EffectClass`、绕过动作服务直接调处理器（输入检查与权限核对随之一起跳过，处理器里“schema 已保证”的前提也不再成立） |
 | **5. 刷新链** | 插件写后发精准作用域 `invalidate(target)` -> 外壳唯一 leader-elected 复用 `/api/events` SSE -> `host.onRefresh` + `(plugin_uuid, partition_id, revision)` 切片缓存 | 外壳散落 `setInterval` 轮询、盲目全局广播刷新、非语言切换调 `location.reload()` / `refreshShell`（`D10` 已删）、臆测 TTL 缓存过期 |
 
 ## 2. 全量权限 100% 过 UPS 专项深审（零旁路、零空回退、零平行账本）
@@ -60,9 +60,9 @@
 2. **严查私建平行权限表、JSON 名单、内存缓存快照或人工 TTL**：
    - 全仓排查 SQLite DDL、本地 JSON 文件与类字段中的 `grants` / `permits` / `allowlist` / `denylist` / `trusted` / `expires_at` / `ttl` / `*-authority.ts` / `*-policy.ts`。
    - 严禁把 `UPS.check` 的结果缓存在长生命周期变量里跨 `await` 复用（`UPS.check` 本身基于内存索引纯同步零磁盘 I/O，每次派发与写盘前必须现查最新状态）；严禁保留 `plugin-manifest` 对保留前缀（`RESERVED_CAPABILITY_PREFIXES`）的自授权漏检。
-3. **严查手写 `principal.kind === "human"` 绕过 `isDirectHuman(caller)`**：
-   - 全仓搜索 `.principal.kind === "human"` 或自定义 `isPerson` / `isHuman` 辅助函数。
-   - **唯一合法的直接本人判定只有 `isDirectHuman(caller)`**（必须同时满足 `principal.kind === "human" && delegated_by === undefined && scene_binding === undefined`）。若漏判 `delegated_by` 或 `scene_binding`，插件委托调用或场景自动执行就能冒充本人直接操作，甚至非法调用 UPS 的写接口（`recordGrant` / `patchToggle` / `revoke` / `setDirectoryAccess` / `setProjectTrustTier` 均须在入口首行强制 `isDirectHuman` 守 `C-05`）。
+3. **严查手写 `principal.kind === "human"` 或自定义 `isPerson` / `assertPerson` 绕过权威本人谓词**：
+   - 全仓搜索 `.principal.kind === "human"` 或自定义 `isPerson` / `assertPerson` / `isHuman` 辅助函数。
+   - **UPS `PermissionCaller` 校验统一用 `isDirectHuman(caller)`；动作与入口的 `ActionCallContext` 校验统一用 `isDirectLocalPerson(caller)`（不限定 `LOCAL_PERSON_ACTOR_ID` 时用 `isDirectPerson(caller)`）**，严禁手写 `principal.kind === "human"` 或自定义 `isPerson` / `assertPerson` 绕过插件与场景绑定字段检查（UPS 写接口 `recordGrant` / `patchToggle` / `revoke` / `setDirectoryAccess` / `setProjectTrustTier` 均须在入口首行强制 `isDirectHuman` 守 `C-05`）。
 4. **严查打乱或短路 UPS 唯一裁决顺序（Step 0 -> Step 5）**：
    - 对照 `permission-evaluate.ts`：任何外围代码不得在调 `UPS.check` 之前凭「同项目插件」「已有 token」或「只读动作」提前短路放行，确保 **Step 0 硬安全底线（`C-02..C-07`、`C-11` 跨账号/未勾选跨空间、`resourcePath` 凭据禁读 `D5`）** 与 **Step 1 本人显式 `deny` / 插件已停用 / 只读目录拒写** 永远不可被绕过。
 5. **严查非动作入口与旁路数据流漏过 UPS**：

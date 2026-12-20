@@ -96,7 +96,7 @@ test("public CLI exposes install, service, uninstall, and Molis Work V1; the V3 
     assert.doesNotMatch(logs.join("\n"), /profiles|strategy|coverage|handoff|replay/);
     assert.equal(await runPublicCli(["profiles"]), 1);
     assert.equal(await runPublicCli(["demo"]), 1);
-    assert.match(errors.join("\n"), /可用：install, service <operation>, uninstall, plugin <operation>, home snapshot, v1/);
+    assert.match(errors.join("\n"), /可用：install, service <operation>, uninstall, plugin <operation>, home <snapshot\|restore\|originals>, server <operation>, v1 <operation>。/);
   } finally {
     console.log = originalLog;
     console.error = originalError;

@@ -131,42 +131,74 @@ export class SqlitePluginRuntimeRepository implements PluginRuntimeRepository {
   private readonly table: string;
   private readonly version: string;
   private lookup?: WeakRef<ReturnType<PluginRuntimeDatabase["prepare"]>>;
+  private versionLookup?: WeakRef<ReturnType<PluginRuntimeDatabase["prepare"]>>;
+  private changesLookup?: WeakRef<ReturnType<PluginRuntimeDatabase["prepare"]>>;
   private snapshot?: { version: number; changes: number; records: InstallRows };
+  private readonly rows = new Map<string, { version: number; changes: number; row: InstallRow | null }>();
 
   constructor(private readonly db: PluginRuntimeDatabase, schema = "") {
     this.table = qualifyRuntimeTable(schema, "plugin_runtime_installs");
     this.version = `PRAGMA ${qualifyRuntimeTable(schema, "data_version")}`;
   }
 
-  private records(): InstallRows {
+  private stamp(): { version: number; changes: number; committed: boolean } {
     // data_version sees other connections' commits, total_changes sees our own writes. Neither
     // moves on ROLLBACK, so never publish a transaction's view (including a nested savepoint).
-    const version = (this.db.prepare(this.version).get() as { data_version: number }).data_version;
-    const changes = (this.db.prepare("SELECT total_changes() AS writes").get() as { writes: number }).writes;
+    let versionQuery = this.versionLookup?.deref();
+    if (!versionQuery) {
+      versionQuery = this.db.prepare(this.version);
+      this.versionLookup = new WeakRef(versionQuery);
+    }
+    let changesQuery = this.changesLookup?.deref();
+    if (!changesQuery) {
+      changesQuery = this.db.prepare("SELECT total_changes() AS writes");
+      this.changesLookup = new WeakRef(changesQuery);
+    }
+    const version = (versionQuery.get() as { data_version: number }).data_version;
+    const changes = (changesQuery.get() as { writes: number }).writes;
     const committed = (this.db.isTransaction ?? this.db.inTransaction) === false;
-    if (committed && this.snapshot?.version === version && this.snapshot.changes === changes) return this.snapshot.records;
+    return { version, changes, committed };
+  }
+
+  private records(stamp = this.stamp()): InstallRows {
+    if (stamp.committed && this.snapshot?.version === stamp.version && this.snapshot.changes === stamp.changes) return this.snapshot.records;
     const rows = this.db.prepare(`SELECT install_id, record_json FROM ${this.table} ORDER BY install_id`).all() as Array<{ install_id: string; record_json: string }>;
     const records: InstallRows = new Map();
     // A commit can belong to another table. Only identical bytes describe the same frozen record.
     for (const { install_id, record_json } of rows) {
-      const prior = this.snapshot?.records.get(install_id);
+      const prior = this.snapshot?.records.get(install_id) ?? this.rows.get(install_id)?.row ?? undefined;
       records.set(install_id, prior?.raw === record_json ? prior : { raw: record_json });
     }
-    if (committed) this.snapshot = { version, changes, records };
+    if (stamp.committed) {
+      this.snapshot = { version: stamp.version, changes: stamp.changes, records };
+      this.rows.clear();
+    }
     return records;
   }
 
   get(installId: string): PluginInstanceRecord | null {
-    // A start needs one installation even when an unrelated commit has invalidated the directory.
+    const stamp = this.stamp();
+    if (stamp.committed) {
+      if (this.snapshot?.version === stamp.version && this.snapshot.changes === stamp.changes) {
+        const known = this.snapshot.records.get(installId);
+        return known ? decode(known) : null;
+      }
+      const cached = this.rows.get(installId);
+      if (cached && cached.version === stamp.version && cached.changes === stamp.changes) {
+        return cached.row ? decode(cached.row) : null;
+      }
+    }
+    // Single-row lookup when the directory snapshot is stale or inside a transaction, keeping unrelated writes cheap.
     let query = this.lookup?.deref();
     if (!query) {
       query = this.db.prepare(`SELECT record_json FROM ${this.table} WHERE install_id = ?`);
       this.lookup = new WeakRef(query);
     }
-    const row = query.get(installId) as { record_json: string } | undefined;
-    if (!row) return null;
-    const known = this.snapshot?.records.get(installId);
-    return decode(known?.raw === row.record_json ? known : { raw: row.record_json });
+    const result = query.get(installId) as { record_json: string } | undefined;
+    const prior = this.snapshot?.records.get(installId) ?? this.rows.get(installId)?.row ?? undefined;
+    const row = result ? (prior?.raw === result.record_json ? prior : { raw: result.record_json }) : null;
+    if (stamp.committed) this.rows.set(installId, { version: stamp.version, changes: stamp.changes, row });
+    return row ? decode(row) : null;
   }
 
   list(pluginId?: string): PluginInstanceRecord[] {

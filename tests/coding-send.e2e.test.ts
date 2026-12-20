@@ -137,7 +137,8 @@ test("the way of working is chosen beside who the words go to, and a round that 
   assert.deepEqual([wide.strip, wide.row], [false, true], "no row of its own above the words");
   assert.ok(wide.says, "what holds for the next send is still read with the box");
   await page.evaluate(`document.querySelector('${CODING_BOX}').focus()`);
-  assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('${CODING_COMPOSER} .mw-composer__box')).boxShadow`), "none", "one outline, the bar's own round one");
+  // Who the words go to stands above the box, so the outline is the box's and the bar round both has none.
+  assert.deepEqual(await page.evaluate(`['[data-assistant-island]', '${CODING_COMPOSER} .mw-composer__box'].map(part => getComputedStyle(document.querySelector(part)).boxShadow === 'none')`), [true, false], "one outline, round what is written");
   // What a picture may come to is said beside it, and the round still changes no files.
   await page.evaluate(`(async()=>{const c=document.createElement('canvas');c.width=c.height=4;const blob=await new Promise(done=>c.toBlob(done,'image/png')),data=new DataTransfer();data.items.add(new File([blob],'shot.png',{type:'image/png'}));
     document.querySelector('${CODING_BOX}').dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));})()`);
@@ -151,7 +152,8 @@ test("the way of working is chosen beside who the words go to, and a round that 
     await page.wait(`!(${BAR}).blocked.length`, { timeoutMs: 10_000 }).catch(() => undefined);
     const narrow = await look();
     assert.deepEqual([narrow.strip, narrow.row, narrow.blocked], [false, true, []], `at ${width}px`);
-    assert.ok(narrow.words >= 44 && narrow.mode >= 44, `at ${width}px both the words and the choice can be pressed: ${JSON.stringify(narrow)}`);
+    // The choice is a circle the size of the keys beside it: 44px under a finger, smaller where there is a mouse.
+    assert.ok(narrow.words >= 44 && narrow.mode >= (width > 760 ? 32 : 44), `at ${width}px both the words and the choice can be pressed: ${JSON.stringify(narrow)}`);
   }
   await page.evaluate(`${choice}.closest('.mw-select-picker').querySelector('button').click()`);
   await page.evaluate("document.querySelector('[data-mw-select-option][data-value=edit]').click()");

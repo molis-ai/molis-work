@@ -293,9 +293,9 @@ export const PRIMITIVE_PLUGIN_CONTROLS = `
     background: var(--choice-surface, var(--paper)); color: var(--ink); text-decoration: none; cursor: pointer;
     box-shadow: var(--lift-1); font: inherit; font-size: 13px; line-height: 1.2; text-align: left;
     transition: background-color var(--dur-move) var(--ease-quint), color var(--dur-move) var(--ease-quint), box-shadow var(--dur-move) var(--ease-quint), transform var(--dur-hover) var(--ease-quint);
-    &:hover:not([aria-pressed="true"], [aria-checked="true"], [aria-current="true"]) { background: color-mix(in srgb, var(--ink) 3%, var(--choice-surface, var(--paper))); box-shadow: var(--lift-1); }
+    &:hover { background: color-mix(in srgb, var(--ink) 3%, var(--choice-surface, var(--paper))); }
     &:active { transform: scale(.97); }
-    &:is([aria-pressed="true"], [aria-checked="true"], [aria-current="true"]) { background: var(--action); color: var(--action-ink); box-shadow: var(--lift-1); .mw-choice__check { opacity: 1; transform: none; } }
+    &:is([aria-pressed="true"], [aria-checked="true"], [aria-current="true"]) { background: var(--action); color: var(--action-ink); .mw-choice__check { opacity: 1; transform: none; } }
   }
   :is(.mw-check, .mw-radio, .mw-tabs__tab, .mw-toggle, .mw-pagination__page, .mw-choice, .mw-calendar__day, .mw-dir-row):focus-visible,
   .mw-switch input:focus-visible + .mw-switch__track { ${CONTAINED_FOCUS_COMPACT}; }

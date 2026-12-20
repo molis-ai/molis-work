@@ -266,7 +266,7 @@ export const PLUGIN_STAGE_FINISH_STYLES = `
         padding-block: 32px 56px;
         padding-inline: var(--mw-page-insets, max(32px, 50% - 480px));
         /* Two columns of code do not fit the reading column: a page like that keeps its own, centred. */
-        &[data-stage-measure="wide"] { padding-inline: max(32px, calc((100% - var(--measure-wide, 1152px)) / 2)); }
+        &[data-stage-measure="wide"] { padding-inline: max(32px, 50% - 576px); }
         > .plugin-stage-chrome {
           z-index: 5; display: grid; grid: auto auto / minmax(0, 1fr); grid-auto-flow: column;
           gap: 4px 8px; min-height: 40px; margin: 0 0 24px;
